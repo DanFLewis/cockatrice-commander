@@ -48,6 +48,9 @@ message ServerInfo_Game {
     // decklists are sent to all players when loaded
     optional bool share_decklists_on_load = 15;
 
+    // Commander rules are enabled (command zone, commander tax and damage counters)
+    optional bool commander_rules = 17;
+
     // the current player count
     optional uint32 player_count = 30;
 
