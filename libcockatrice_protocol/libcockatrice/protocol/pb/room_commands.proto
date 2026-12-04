@@ -81,6 +81,9 @@ message Command_CreateGame {
 
     // shuffle the player order (seats) before each game starts
     optional bool shuffle_players = 15;
+
+    // enable Commander rules: command zone, commander tax and commander damage counters
+    optional bool commander_rules = 16;
 }
 
 message Command_JoinGame {

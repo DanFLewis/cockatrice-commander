@@ -52,6 +52,9 @@ private:
     QString annotation;
     bool destroyOnZoneChange;
     bool doesntUntap;
+    // Commander format: set when the card is designated a commander. Survives zone changes
+    // (unlike counters/PT/annotation, which resetState() clears) because the object persists.
+    bool commander;
 
     Server_Card *parentCard;
     QList<Server_Card *> attachedCards;
@@ -133,6 +136,14 @@ public:
     bool getDestroyOnZoneChange() const
     {
         return destroyOnZoneChange;
+    }
+    bool isCommander() const
+    {
+        return commander;
+    }
+    void setCommander(bool _commander)
+    {
+        commander = _commander;
     }
     Server_Card *getParentCard() const
     {

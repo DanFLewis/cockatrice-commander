@@ -96,6 +96,7 @@ private:
     int startingLifeTotal;
     bool shareDecklistsOnLoad;
     bool shufflePlayers;
+    bool commanderRules;
     int inactivityCounter;
     int startTimeOfThisGame, secondsElapsed;
     bool firstGameStarted;
@@ -202,6 +203,11 @@ public:
     bool getShufflePlayers() const
     {
         return shufflePlayers;
+    }
+    void linkCommanderDamageCounters();
+    bool getCommanderRules() const
+    {
+        return commanderRules;
     }
     Response::ResponseCode
     checkJoin(ServerInfo_User *user, const QString &_password, const GameRoleInfo &roleInfo, bool overrideRestrictions);

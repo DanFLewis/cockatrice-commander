@@ -1,0 +1,416 @@
+/** @file commander_rules_test.cpp
+ *  @brief Tests for the opt-in Commander bookkeeping: command zone, commander tax and commander damage.
+ *  @ingroup Tests
+ */
+
+#include "game/game_config.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_counter.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <QList>
+#include <climits>
+#include <QString>
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_del_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_counter.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
+#include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/room_event.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/protocol/pb/session_event.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/utility/card_ref.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+// Deterministic RNG: shuffles and the first-player pick always take the lowest value.
+class LowestRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class FakeUserInterface : public Server_AbstractUserInterface
+{
+public:
+    FakeUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+const QString COMMANDER_A = "Atraxa, Praetors' Voice";
+const QString COMMANDER_B = "Kenrith, the Returned King";
+const QString COMMANDER_C = "Edgar Markov";
+
+std::string makeDeck(const QString &commander)
+{
+    DeckList deck;
+    deck.setBannerCard(CardRef{commander});
+    deck.addCard(commander, "main");
+    for (int i = 0; i < 10; ++i) {
+        deck.addCard("Forest", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+int countLethalNotices(const GameEventStorage &ges)
+{
+    int count = 0;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext) &&
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::COMMANDER_DAMAGE_LETHAL) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+class CommanderRulesTest : public ::testing::Test
+{
+protected:
+    LowestRng testRng;
+    FakeServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User userA;
+    ServerInfo_User userB;
+    ServerInfo_User userC;
+    FakeUserInterface *uiA = nullptr;
+    FakeUserInterface *uiB = nullptr;
+    FakeUserInterface *uiC = nullptr;
+    Server_Game *game = nullptr;
+    Server_Player *playerA = nullptr;
+    Server_Player *playerB = nullptr;
+    Server_Player *playerC = nullptr; // only in three-player games
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        userA.set_name("A");
+        userA.set_user_level(ServerInfo_User::IsRegistered);
+        userB.set_name("B");
+        userB.set_user_level(ServerInfo_User::IsRegistered);
+        uiA = new FakeUserInterface(&server, userA);
+        uiB = new FakeUserInterface(&server, userB);
+        userC.set_name("C");
+        userC.set_user_level(ServerInfo_User::IsRegistered);
+        uiC = new FakeUserInterface(&server, userC);
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        delete uiA;
+        delete uiB;
+        delete uiC;
+        rng = nullptr;
+    }
+
+    void startGame(bool commanderRules, int playerCount = 2)
+    {
+        GameConfig config{.creatorInfo = userA,
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = playerCount,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = commanderRules ? 40 : 20,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = commanderRules};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        game->addPlayer(uiA, rc, GameRoleInfo{}, false);
+        game->addPlayer(uiB, rc, GameRoleInfo{}, false);
+        if (playerCount > 2) {
+            game->addPlayer(uiC, rc, GameRoleInfo{}, false);
+        }
+
+        const auto players = game->getPlayers();
+        playerA = qobject_cast<Server_Player *>(players.value(0));
+        playerB = qobject_cast<Server_Player *>(players.value(1));
+        ASSERT_NE(playerA, nullptr);
+        ASSERT_NE(playerB, nullptr);
+        if (playerCount > 2) {
+            playerC = qobject_cast<Server_Player *>(players.value(2));
+            ASSERT_NE(playerC, nullptr);
+            selectDeck(playerC, COMMANDER_C);
+            playerC->setReadyStart(true);
+        }
+
+        selectDeck(playerA, COMMANDER_A);
+        selectDeck(playerB, COMMANDER_B);
+        playerA->setReadyStart(true);
+        playerB->setReadyStart(true);
+        // doStartGameIfReady is a private slot reached through a queued signal; call it directly.
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    static void selectDeck(Server_Player *player, const QString &commander)
+    {
+        Command_DeckSelect cmd;
+        cmd.set_deck(makeDeck(commander));
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(player->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+    }
+
+    static Server_CardZone *zone(Server_Player *player, const char *name)
+    {
+        return player->getZones().value(name, nullptr);
+    }
+
+    static int counterValue(Server_Player *player, int counterId)
+    {
+        const Server_Counter *counter = player->getCounters().value(counterId, nullptr);
+        return counter ? counter->getCount() : INT_MIN;
+    }
+
+    static int life(Server_Player *player)
+    {
+        return counterValue(player, Server_Player::LIFE_COUNTER_ID);
+    }
+
+    static Server_Card *commanderOf(Server_Player *player)
+    {
+        const auto commanders = player->getCommanders();
+        return commanders.isEmpty() ? nullptr : const_cast<Server_Card *>(commanders.first());
+    }
+
+    static void move(Server_Player *player, Server_Card *card, const char *from, const char *to, GameEventStorage &ges)
+    {
+        CardToMove cardToMove;
+        cardToMove.set_card_id(card->getId());
+        const QList<const CardToMove *> cards = {&cardToMove};
+        ASSERT_EQ(player->moveCard(ges, zone(player, from), cards, zone(player, to), 0, 0, false, false, false),
+                  Response::RespOk);
+    }
+
+    static Response::ResponseCode incCounter(Server_Player *player, int counterId, int delta, GameEventStorage &ges)
+    {
+        Command_IncCounter cmd;
+        cmd.set_counter_id(counterId);
+        cmd.set_delta(delta);
+        ResponseContainer rc(0);
+        return player->cmdIncCounter(cmd, rc, ges);
+    }
+};
+
+TEST_F(CommanderRulesTest, CommanderStartsInCommandZoneAt40Life)
+{
+    startGame(true);
+
+    for (auto [player, name] : {std::pair{playerA, COMMANDER_A}, std::pair{playerB, COMMANDER_B}}) {
+        Server_CardZone *command = zone(player, ZoneNames::COMMAND);
+        ASSERT_NE(command, nullptr);
+        ASSERT_EQ(command->getCards().size(), 1);
+        Server_Card *commander = command->getCards().first();
+        EXPECT_EQ(commander->getName(), name);
+        EXPECT_TRUE(commander->isCommander());
+        EXPECT_EQ(life(player), 40);
+
+        const int taxId = player->getCommanderTaxCounterId(commander);
+        ASSERT_NE(taxId, -1);
+        EXPECT_EQ(counterValue(player, taxId), 0);
+
+        // The commander left the library; the rest of the deck stayed.
+        for (const Server_Card *card : zone(player, ZoneNames::DECK)->getCards()) {
+            EXPECT_NE(card->getName(), name);
+        }
+    }
+
+    // Each player tracks damage from the opposing commander, not their own.
+    EXPECT_NE(playerB->getCommanderDamageCounterId(commanderOf(playerA)), -1);
+    EXPECT_NE(playerA->getCommanderDamageCounterId(commanderOf(playerB)), -1);
+    EXPECT_EQ(playerA->getCommanderDamageCounterId(commanderOf(playerA)), -1);
+}
+
+TEST_F(CommanderRulesTest, TaxGoesUpByTwoPerCastFromCommandZone)
+{
+    startGame(true);
+    Server_Card *commander = commanderOf(playerA);
+    ASSERT_NE(commander, nullptr);
+    const int taxId = playerA->getCommanderTaxCounterId(commander);
+    const int counterCount = playerA->getCounters().size();
+    GameEventStorage ges;
+
+    move(playerA, commander, ZoneNames::COMMAND, ZoneNames::STACK, ges);
+    EXPECT_EQ(counterValue(playerA, taxId), 2);
+
+    // Returning to the command zone from anywhere keeps the same commander and tax.
+    move(playerA, commander, ZoneNames::STACK, ZoneNames::GRAVE, ges);
+    move(playerA, commander, ZoneNames::GRAVE, ZoneNames::COMMAND, ges);
+    EXPECT_EQ(counterValue(playerA, taxId), 2);
+    EXPECT_EQ(playerA->getCounters().size(), counterCount);
+
+    move(playerA, commander, ZoneNames::COMMAND, ZoneNames::TABLE, ges);
+    EXPECT_EQ(counterValue(playerA, taxId), 4);
+
+    // Moves that do not leave the command zone for the stack or battlefield are free.
+    move(playerA, commander, ZoneNames::TABLE, ZoneNames::EXILE, ges);
+    move(playerA, commander, ZoneNames::EXILE, ZoneNames::COMMAND, ges);
+    move(playerA, commander, ZoneNames::COMMAND, ZoneNames::HAND, ges);
+    EXPECT_EQ(counterValue(playerA, taxId), 4);
+}
+
+TEST_F(CommanderRulesTest, CommanderDamageLowersLifeAndFlagsLethalOnce)
+{
+    startGame(true);
+    const int damageId = playerB->getCommanderDamageCounterId(commanderOf(playerA));
+    ASSERT_NE(damageId, -1);
+
+    GameEventStorage ges;
+    ASSERT_EQ(incCounter(playerB, damageId, 20, ges), Response::RespOk);
+    EXPECT_EQ(life(playerB), 20);
+    EXPECT_EQ(countLethalNotices(ges), 0);
+
+    ASSERT_EQ(incCounter(playerB, damageId, 1, ges), Response::RespOk);
+    EXPECT_EQ(life(playerB), 19);
+    EXPECT_EQ(countLethalNotices(ges), 1);
+
+    // Already past 21: no second notice.
+    ASSERT_EQ(incCounter(playerB, damageId, 3, ges), Response::RespOk);
+    EXPECT_EQ(life(playerB), 16);
+    EXPECT_EQ(countLethalNotices(ges), 1);
+
+    // Correcting the tally down gives the life back.
+    Command_SetCounter set;
+    set.set_counter_id(damageId);
+    set.set_value(5);
+    ResponseContainer rc(0);
+    ASSERT_EQ(playerB->cmdSetCounter(set, rc, ges), Response::RespOk);
+    EXPECT_EQ(life(playerB), 35);
+}
+
+TEST_F(CommanderRulesTest, CardMovedIntoCommandZoneBecomesPartner)
+{
+    startGame(true);
+    Server_Card *partner = zone(playerA, ZoneNames::DECK)->getCards().first();
+    ASSERT_FALSE(partner->isCommander());
+
+    // The deck is a hidden zone, where the server reads card_id as a position, so move the top card by index.
+    GameEventStorage ges;
+    CardToMove top;
+    top.set_card_id(0);
+    const QList<const CardToMove *> cards = {&top};
+    ASSERT_EQ(playerA->moveCard(ges, zone(playerA, ZoneNames::DECK), cards, zone(playerA, ZoneNames::COMMAND), 0, 0,
+                                false, false, false),
+              Response::RespOk);
+
+    EXPECT_TRUE(partner->isCommander());
+    EXPECT_EQ(playerA->getCommanders().size(), 2);
+    EXPECT_NE(playerA->getCommanderTaxCounterId(partner), -1);
+    EXPECT_NE(playerB->getCommanderDamageCounterId(partner), -1);
+}
+
+TEST_F(CommanderRulesTest, DeletingDamageCounterDropsMapping)
+{
+    startGame(true);
+    const Server_Card *commander = commanderOf(playerA);
+    const int damageId = playerB->getCommanderDamageCounterId(commander);
+    ASSERT_NE(damageId, -1);
+
+    Command_DelCounter del;
+    del.set_counter_id(damageId);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(playerB->cmdDelCounter(del, rc, ges), Response::RespOk);
+    EXPECT_EQ(playerB->getCommanderDamageCounterId(commander), -1);
+}
+
+TEST_F(CommanderRulesTest, NoCommandZoneWithoutCommanderRules)
+{
+    startGame(false);
+    EXPECT_EQ(zone(playerA, ZoneNames::COMMAND), nullptr);
+    EXPECT_TRUE(playerA->getCommanders().isEmpty());
+    EXPECT_EQ(life(playerA), 20);
+}
+
+} // namespace
+
+TEST_F(CommanderRulesTest, ConcedeAndUnconcedeKeepCommanderDamageTracking)
+{
+    startGame(true, 3);
+    const int damageFromA = playerB->getCommanderDamageCounterId(commanderOf(playerA));
+    ASSERT_NE(damageFromA, -1);
+    GameEventStorage ges;
+    ASSERT_EQ(incCounter(playerB, damageFromA, 5, ges), Response::RespOk);
+    ASSERT_EQ(life(playerB), 35);
+
+    ResponseContainer rc(0);
+    ASSERT_EQ(playerA->cmdConcede(Command_Concede(), rc, ges), Response::RespOk);
+    ASSERT_TRUE(game->getGameStarted());
+    EXPECT_EQ(counterValue(playerB, damageFromA), 5); // kept on the table while A is out
+
+    ASSERT_EQ(playerA->cmdUnconcede(Command_Unconcede(), rc, ges), Response::RespOk);
+    Server_Card *newCommander = commanderOf(playerA);
+    ASSERT_NE(newCommander, nullptr);
+
+    // B picks the same counter back up: no duplicate, and the 5 damage is still there.
+    EXPECT_EQ(playerB->getCommanderDamageCounterId(newCommander), damageFromA);
+    int damageCounters = 0;
+    for (const Server_Counter *counter : playerB->getCounters()) {
+        damageCounters += counter->getName().startsWith("Cmdr dmg") ? 1 : 0;
+    }
+    EXPECT_EQ(damageCounters, 2); // one each for A's and C's commanders
+
+    // A tracks damage from both opposing commanders again, and it still reaches A's life.
+    const int damageFromB = playerA->getCommanderDamageCounterId(commanderOf(playerB));
+    ASSERT_NE(damageFromB, -1);
+    EXPECT_NE(playerA->getCommanderDamageCounterId(commanderOf(playerC)), -1);
+    ASSERT_EQ(incCounter(playerA, damageFromB, 3, ges), Response::RespOk);
+    EXPECT_EQ(life(playerA), 37);
+
+    // Damage from A's commander still mirrors onto B's life exactly once.
+    ASSERT_EQ(incCounter(playerB, damageFromA, 1, ges), Response::RespOk);
+    EXPECT_EQ(life(playerB), 34);
+}
