@@ -51,6 +51,9 @@ message ServerInfo_Game {
     // players are shuffled into new seats before each game starts
     optional bool shuffle_players = 16;
 
+    // Commander rules are enabled (command zone, commander tax and damage counters)
+    optional bool commander_rules = 17;
+
     // the current player count
     optional uint32 player_count = 30;
 

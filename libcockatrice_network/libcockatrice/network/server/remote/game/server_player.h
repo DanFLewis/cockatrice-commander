@@ -11,7 +11,10 @@
 class GameEventStorage;
 class ServerInfo_User;
 class Server_AbstractUserInterface;
+class Server_Card;
+class Server_CardZone;
 class Server_Counter;
+class color;
 class Server_Game;
 
 class Server_Player : public Server_AbstractPlayer
@@ -21,7 +24,26 @@ private:
     QMap<int, Server_Counter *> counters;
     QList<int> lastDrawList;
 
+    // Commander rules bookkeeping. Server_Card objects persist across zone changes, so card pointers
+    // stay valid until their owner's clearZones() (concede, game end) deletes the cards. Before that,
+    // the owner detaches them from every opponent's damage map (see detachCommanderDamage).
+    QMap<const Server_Card *, int> commanderTaxCounters;    // own commander -> tax counter id
+    QMap<const Server_Card *, int> commanderDamageCounters; // opposing commander -> damage counter id
+    // Damage counters for commanders whose owner conceded, keyed by (owner player id, card name), so an
+    // unconcede picks the same counter back up instead of creating a second one.
+    QMap<QPair<int, QString>, int> detachedCommanderDamage;
+
+    Server_Counter *createCounter(const QString &name, const color &counterColor, int value, GameEventStorage *ges);
+    void setCounterValue(Server_Counter *counter, int value, GameEventStorage &ges);
+    void onCounterChanged(int counterId, int oldValue, int newValue, GameEventStorage &ges);
+    void seedCommanderFromDeck(Server_CardZone *deckZone, Server_CardZone *commandZone);
+    void detachCommanderDamage(const Server_Player *owner);
+
 public:
+    static constexpr int LIFE_COUNTER_ID = 0;
+    static constexpr int COMMANDER_TAX_PER_CAST = 2;
+    static constexpr int COMMANDER_DAMAGE_LETHAL = 21;
+
     Server_Player(Server_Game *_game,
                   int _playerId,
                   const ServerInfo_User &_userInfo,
@@ -37,6 +59,28 @@ public:
 
     void setupZones() override;
     void clearZones() override;
+
+    /**
+     * Commander rules: marks the card as this player's commander and creates its tax counter.
+     * With linkOpponents, also gives every other player a commander damage counter for it
+     * (used mid-game; at game start Server_Game links all players once every zone is set up).
+     * Passing a null ges creates counters silently (only valid before the game state is sent).
+     */
+    void registerCommander(Server_Card *card, GameEventStorage *ges, bool linkOpponents);
+    void addCommanderDamageCounter(const Server_Card *commander, const Server_Player *owner, GameEventStorage *ges);
+    QList<const Server_Card *> getCommanders() const
+    {
+        return commanderTaxCounters.keys();
+    }
+    int getCommanderTaxCounterId(const Server_Card *commander) const
+    {
+        return commanderTaxCounters.value(commander, -1);
+    }
+    int getCommanderDamageCounterId(const Server_Card *commander) const
+    {
+        return commanderDamageCounters.value(commander, -1);
+    }
+    QString getPlayerName() const;
 
     Response::ResponseCode drawCards(GameEventStorage &ges, int number);
     void onCardBeingMoved(GameEventStorage &ges,

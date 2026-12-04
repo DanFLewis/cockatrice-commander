@@ -105,6 +105,11 @@ void Server_Player::setupZones()
     addZone(new Server_CardZone(this, ZoneNames::STACK, false, ServerInfo_Zone::PublicZone));
     addZone(new Server_CardZone(this, ZoneNames::GRAVE, false, ServerInfo_Zone::PublicZone));
     addZone(new Server_CardZone(this, ZoneNames::EXILE, false, ServerInfo_Zone::PublicZone));
+    Server_CardZone *commandZone = nullptr;
+    if (game->getCommanderRules()) {
+        commandZone = new Server_CardZone(this, ZoneNames::COMMAND, false, ServerInfo_Zone::PublicZone);
+        addZone(commandZone);
+    }
 
     addCounter(new Server_Counter(0, "life", makeColor(255, 255, 255), 25, game->getStartingLifeTotal()));
     addCounter(new Server_Counter(1, "w", makeColor(255, 255, 150), 20, 0));
@@ -159,12 +164,169 @@ void Server_Player::setupZones()
         }
     }
 
+    if (commandZone) {
+        seedCommanderFromDeck(deckZone, commandZone);
+        if (game->getGameStarted()) {
+            // Unconcede: this player's counters were reset, so track the opposing commanders again.
+            for (Server_AbstractPlayer *other : game->getPlayers()) {
+                auto *opponent = qobject_cast<Server_Player *>(other);
+                if (opponent && opponent != this) {
+                    for (const Server_Card *commander : opponent->getCommanders()) {
+                        addCommanderDamageCounter(commander, opponent, nullptr);
+                    }
+                }
+            }
+        }
+    }
+
     deckZone->shuffle();
+}
+
+void Server_Player::seedCommanderFromDeck(Server_CardZone *deckZone, Server_CardZone *commandZone)
+{
+    // The deck's banner card is the commander for decks imported from Moxfield/Archidekt and for
+    // decks where the player picked one. Other commanders (partners, backgrounds) are designated
+    // by moving them into the command zone, which registers them in onCardBeingMoved().
+    const QString bannerName = deck->getBannerCard().name;
+    if (bannerName.isEmpty()) {
+        return;
+    }
+    for (int i = 0; i < deckZone->getCards().size(); ++i) {
+        if (deckZone->getCards()[i]->getName() == bannerName) {
+            Server_Card *card = deckZone->getCard(i, nullptr, true);
+            commandZone->insertCard(card, -1, 0);
+            // At game start Server_Game links opponents once all players are set up. On unconcede the
+            // game is already running and the full state is resent afterwards, so link silently now.
+            registerCommander(card, nullptr, game->getGameStarted());
+            return;
+        }
+    }
+}
+
+QString Server_Player::getPlayerName() const
+{
+    return QString::fromStdString(userInfo->name());
+}
+
+Server_Counter *
+Server_Player::createCounter(const QString &name, const color &counterColor, int value, GameEventStorage *ges)
+{
+    auto *c = new Server_Counter(newCounterId(), name, counterColor, 20, value);
+    addCounter(c);
+
+    if (ges) {
+        Event_CreateCounter event;
+        ServerInfo_Counter *counterInfo = event.mutable_counter_info();
+        counterInfo->set_id(c->getId());
+        counterInfo->set_name(c->getName().toStdString());
+        counterInfo->mutable_counter_color()->CopyFrom(counterColor);
+        counterInfo->set_radius(c->getRadius());
+        counterInfo->set_count(c->getCount());
+        ges->enqueueGameEvent(event, playerId);
+    }
+    return c;
+}
+
+void Server_Player::setCounterValue(Server_Counter *counter, int value, GameEventStorage &ges)
+{
+    if (counter->setCount(value)) {
+        Event_SetCounter event;
+        event.set_counter_id(counter->getId());
+        event.set_value(counter->getCount());
+        ges.enqueueGameEvent(event, playerId);
+    }
+}
+
+void Server_Player::registerCommander(Server_Card *card, GameEventStorage *ges, bool linkOpponents)
+{
+    if (commanderTaxCounters.contains(card)) {
+        return;
+    }
+    card->setCommander(true);
+    Server_Counter *tax = createCounter(QString("Tax: %1").arg(card->getName()), makeColor(200, 170, 255), 0, ges);
+    commanderTaxCounters.insert(card, tax->getId());
+
+    if (!linkOpponents) {
+        return;
+    }
+    for (Server_AbstractPlayer *other : game->getPlayers()) {
+        auto *opponent = qobject_cast<Server_Player *>(other);
+        if (opponent && opponent != this) {
+            opponent->addCommanderDamageCounter(card, this, ges);
+        }
+    }
+}
+
+void Server_Player::addCommanderDamageCounter(const Server_Card *commander,
+                                              const Server_Player *owner,
+                                              GameEventStorage *ges)
+{
+    if (commanderDamageCounters.contains(commander)) {
+        return;
+    }
+    // Reattach the counter kept from before the owner conceded, if it is still there.
+    const QPair<int, QString> key{owner->getPlayerId(), commander->getName()};
+    const int detachedId = detachedCommanderDamage.value(key, -1);
+    detachedCommanderDamage.remove(key);
+    if (detachedId != -1 && counters.contains(detachedId)) {
+        commanderDamageCounters.insert(commander, detachedId);
+        return;
+    }
+    Server_Counter *c =
+        createCounter(QString("Cmdr dmg: %1 (%2)").arg(commander->getName(), owner->getPlayerName()),
+                      makeColor(255, 120, 120), 0, ges);
+    commanderDamageCounters.insert(commander, c->getId());
+}
+
+void Server_Player::detachCommanderDamage(const Server_Player *owner)
+{
+    for (const Server_Card *commander : owner->getCommanders()) {
+        if (commanderDamageCounters.contains(commander)) {
+            detachedCommanderDamage.insert({owner->getPlayerId(), commander->getName()},
+                                           commanderDamageCounters.take(commander));
+        }
+    }
+}
+
+void Server_Player::onCounterChanged(int counterId, int oldValue, int newValue, GameEventStorage &ges)
+{
+    if (!game->getCommanderRules()) {
+        return;
+    }
+    bool isCommanderDamage = false;
+    for (int id : commanderDamageCounters) {
+        isCommanderDamage |= id == counterId;
+    }
+    if (!isCommanderDamage) {
+        return;
+    }
+
+    // Commander damage is also ordinary damage: mirror the change onto life so players track it once.
+    // Lowering the tally (fixing a misclick) gives the life back.
+    if (Server_Counter *life = counters.value(LIFE_COUNTER_ID, nullptr)) {
+        setCounterValue(life, life->getCount() - (newValue - oldValue), ges);
+    }
+
+    if (oldValue < COMMANDER_DAMAGE_LETHAL && newValue >= COMMANDER_DAMAGE_LETHAL) {
+        Event_GameLogNotice event;
+        event.set_notice_type(Event_GameLogNotice::COMMANDER_DAMAGE_LETHAL);
+        ges.enqueueGameEvent(event, playerId);
+    }
 }
 
 void Server_Player::clearZones()
 {
+    // Our commanders are about to be deleted: opponents must stop keying their damage counters on them.
+    for (Server_AbstractPlayer *other : game->getPlayers()) {
+        auto *opponent = qobject_cast<Server_Player *>(other);
+        if (opponent && opponent != this) {
+            opponent->detachCommanderDamage(this);
+        }
+    }
     Server_AbstractPlayer::clearZones();
+    commanderTaxCounters.clear();
+    commanderDamageCounters.clear();
+    detachedCommanderDamage.clear();
     for (Server_Counter *counter : counters) {
         delete counter;
     }
@@ -222,6 +384,25 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
     Server_AbstractPlayer::onCardBeingMoved(ges, cardStruct, startzone, targetzone, undoingDraw);
 
     Server_Card *card = cardStruct.card;
+
+    if (game->getCommanderRules()) {
+        // Casting a commander from the command zone increases its tax. Only displayed, not enforced.
+        if (card->isCommander() && startzone->getName() == ZoneNames::COMMAND &&
+            (targetzone->getName() == ZoneNames::STACK || targetzone->getName() == ZoneNames::TABLE)) {
+            auto *owner = qobject_cast<Server_Player *>(startzone->getPlayer());
+            int taxId = owner ? owner->getCommanderTaxCounterId(card) : -1;
+            if (Server_Counter *tax = owner ? owner->counters.value(taxId, nullptr) : nullptr) {
+                owner->setCounterValue(tax, tax->getCount() + COMMANDER_TAX_PER_CAST, ges);
+            }
+        }
+        // Putting a card into your own command zone designates it as a commander (partners, backgrounds,
+        // or a deck without a banner card). Tokens are destroyed before reaching here.
+        if (targetzone->getName() == ZoneNames::COMMAND && !card->getDestroyOnZoneChange()) {
+            if (auto *owner = qobject_cast<Server_Player *>(targetzone->getPlayer())) {
+                owner->registerCommander(card, &ges, true);
+            }
+        }
+    }
 
     // "Undo draw" should only remain valid if the just-drawn card stays within the user's hand (e.g., they only
     // reorder their hand). If a just-drawn card leaves the hand then remove cards before it from the list
@@ -477,12 +658,14 @@ Server_Player::cmdIncCounter(const Command_IncCounter &cmd, ResponseContainer & 
         return Response::RespNameNotFound;
     }
 
+    const int oldValue = c->getCount();
     bool didChange = c->incrementCount(cmd.delta());
     if (didChange) {
         Event_SetCounter event;
         event.set_counter_id(c->getId());
         event.set_value(c->getCount());
         ges.enqueueGameEvent(event, playerId);
+        onCounterChanged(c->getId(), oldValue, c->getCount(), ges);
     }
 
     return Response::RespOk;
@@ -530,12 +713,14 @@ Server_Player::cmdSetCounter(const Command_SetCounter &cmd, ResponseContainer & 
         return Response::RespNameNotFound;
     }
 
+    const int oldValue = c->getCount();
     bool didChange = c->setCount(cmd.value());
     if (didChange) {
         Event_SetCounter event;
         event.set_counter_id(c->getId());
         event.set_value(c->getCount());
         ges.enqueueGameEvent(event, playerId);
+        onCounterChanged(c->getId(), oldValue, c->getCount(), ges);
     }
 
     return Response::RespOk;
@@ -558,6 +743,12 @@ Server_Player::cmdDelCounter(const Command_DelCounter &cmd, ResponseContainer & 
     }
     counters.remove(counterId);
     delete counter;
+    // Counter ids get reused, so forget commander links to a deleted counter.
+    for (auto *links : {&commanderTaxCounters, &commanderDamageCounters}) {
+        for (auto it = links->begin(); it != links->end();) {
+            it = it.value() == counterId ? links->erase(it) : std::next(it);
+        }
+    }
 
     Event_DelCounter event;
     event.set_counter_id(counterId);

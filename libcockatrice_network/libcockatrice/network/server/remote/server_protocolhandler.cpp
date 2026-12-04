@@ -1139,7 +1139,8 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
     }
 
     QString description = nameFromStdString(cmd.description());
-    int startingLifeTotal = cmd.has_starting_life_total() ? cmd.starting_life_total() : 20;
+    bool commanderRules = cmd.has_commander_rules() && cmd.commander_rules();
+    int startingLifeTotal = cmd.has_starting_life_total() ? cmd.starting_life_total() : (commanderRules ? 40 : 20);
 
     bool shareDecklistsOnLoad = cmd.has_share_decklists_on_load() ? cmd.share_decklists_on_load() : false;
     bool shufflePlayers = cmd.has_shuffle_players() ? cmd.shuffle_players() : false;
@@ -1165,7 +1166,8 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
                       .spectatorsSeeEverything = cmd.spectators_see_everything(),
                       .startingLifeTotal = startingLifeTotal,
                       .shareDecklistsOnLoad = shareDecklistsOnLoad,
-                      .shufflePlayers = shufflePlayers};
+                      .shufflePlayers = shufflePlayers,
+                      .commanderRules = commanderRules};
 
     auto *game = new Server_Game(config, room);
 

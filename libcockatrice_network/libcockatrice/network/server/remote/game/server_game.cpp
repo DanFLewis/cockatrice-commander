@@ -93,7 +93,7 @@ Server_Game::Server_Game(const GameConfig &config, Server_Room *_room)
       spectatorsAllowed(config.spectatorsAllowed), spectatorsNeedPassword(config.spectatorsNeedPassword),
       spectatorsCanTalk(config.spectatorsCanTalk), spectatorsSeeEverything(config.spectatorsSeeEverything),
       startingLifeTotal(config.startingLifeTotal), shareDecklistsOnLoad(config.shareDecklistsOnLoad),
-      shufflePlayers(config.shufflePlayers), inactivityCounter(0), startTimeOfThisGame(0), secondsElapsed(0),
+      shufflePlayers(config.shufflePlayers), commanderRules(config.commanderRules), inactivityCounter(0), startTimeOfThisGame(0), secondsElapsed(0),
       firstGameStarted(false), turnOrderReversed(false), startTime(QDateTime::currentDateTime()), pingClock(nullptr),
       deckValidationStrategy(new Server_DefaultDeckValidationStrategy),
       lifecycleStrategy(new Server_DefaultLifecycleStrategy), matchResultStrategy(new Server_NullMatchResultStrategy),
@@ -424,6 +424,9 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
     for (Server_AbstractPlayer *player : players.values()) {
         player->setupZones();
     }
+    if (commanderRules) {
+        linkCommanderDamageCounters();
+    }
 
     gameStarted = true;
     for (auto *player : players.values()) {
@@ -471,6 +474,27 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
 void Server_Game::startGameIfReady(bool forceStartGame)
 {
     emit sigStartGameIfReady(forceStartGame);
+}
+
+void Server_Game::linkCommanderDamageCounters()
+{
+    // Each player gets a damage counter for every opposing commander seeded from a deck banner.
+    // Runs once every player's setupZones() has seeded its commanders.
+    const QList<Server_AbstractPlayer *> allPlayers = getPlayers().values();
+    for (Server_AbstractPlayer *ownerBase : allPlayers) {
+        auto *owner = qobject_cast<Server_Player *>(ownerBase);
+        if (!owner) {
+            continue;
+        }
+        for (const Server_Card *commander : owner->getCommanders()) {
+            for (Server_AbstractPlayer *victimBase : allPlayers) {
+                auto *victim = qobject_cast<Server_Player *>(victimBase);
+                if (victim && victim != owner) {
+                    victim->addCommanderDamageCounter(commander, owner, nullptr);
+                }
+            }
+        }
+    }
 }
 
 void Server_Game::shufflePlayerSeats()
@@ -1138,6 +1162,7 @@ void Server_Game::getInfo(ServerInfo_Game &result) const
         result.set_spectators_omniscient(spectatorsSeeEverything);
         result.set_share_decklists_on_load(shareDecklistsOnLoad);
         result.set_shuffle_players(shufflePlayers);
+        result.set_commander_rules(commanderRules);
         result.set_spectators_count(getSpectatorCount());
         result.set_start_time(startTime.toSecsSinceEpoch());
     }

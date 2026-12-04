@@ -22,6 +22,7 @@ struct GameConfig
     int startingLifeTotal = 20;
     bool shareDecklistsOnLoad = true;
     bool shufflePlayers = false;
+    bool commanderRules = false;
 };
 
 #endif
