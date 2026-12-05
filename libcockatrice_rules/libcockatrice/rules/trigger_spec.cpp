@@ -17,6 +17,48 @@ TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
         return spec;
     }
     spec.mode = trigger.api;
+    if (trigger.api == QLatin1String("Phase")) {
+        // The gate below stays until the server slice that notes and offers Phase events (TRIG-S3b) removes it.
+        spec.unsupported.append(QStringLiteral("trigger:Phase"));
+        spec.event = Event::Phase;
+        bool ready = true;
+        static const QSet<QString> knownPhase = {"Phase", "ValidPlayer", "Execute", "TriggerZones", "OptionalDecider"};
+        for (const auto &[key, value] : trigger.params) {
+            if (isIgnoredParam(key) || key == QLatin1String("Secondary")) {
+                continue;
+            }
+            if (!knownPhase.contains(key) || key == QLatin1String("OptionalDecider")) {
+                spec.unsupported.append(QStringLiteral("trigger-param:Phase.") + key);
+                ready = false;
+            }
+        }
+        static const QHash<QString, int> phases = {{"Upkeep", 1},      {"Draw", 2},      {"Main1", 3},
+                                                   {"BeginCombat", 4}, {"EndCombat", 8}, {"Main2", 9},
+                                                   {"End of Turn", 10}};
+        spec.phase = phases.value(trigger.param(QStringLiteral("Phase")).trimmed(), -1);
+        if (spec.phase < 0) {
+            spec.unsupported.append(QStringLiteral("trigger-param:Phase.Phase"));
+            ready = false;
+        }
+        const QString who = trigger.param(QStringLiteral("ValidPlayer")).trimmed();
+        if (who.isEmpty() || who == QLatin1String("Player")) {
+            spec.player = PlayerFilter::Any;
+        } else if (who == QLatin1String("You")) {
+            spec.player = PlayerFilter::You;
+        } else if (who == QLatin1String("Opponent")) {
+            spec.player = PlayerFilter::Opponent;
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:Phase.ValidPlayer"));
+            ready = false;
+        }
+        const QString zones = trigger.param(QStringLiteral("TriggerZones")).trimmed();
+        if (!zones.isEmpty() && zones != QLatin1String("Battlefield")) {
+            spec.unsupported.append(QStringLiteral("trigger-param:Phase.TriggerZones"));
+            ready = false;
+        }
+        spec.phaseReady = ready;
+        return spec;
+    }
     if (trigger.api != QLatin1String("ChangesZone")) {
         spec.unsupported.append(QStringLiteral("trigger:") + trigger.api);
         return spec;
