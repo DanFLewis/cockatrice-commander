@@ -30,6 +30,9 @@ struct FaceSupport
 {
     /// True when an unsupported static or replacement keeps the whole face manual.
     bool vetoed = false;
+    /// Which kind of line caused the veto (both can be set).
+    bool vetoedByStatic = false;
+    bool vetoedByReplacement = false;
     QStringList vetoReasons;
     QList<AbilitySupport> abilities;
 

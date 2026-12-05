@@ -20,6 +20,7 @@ line there when you reserve one.
 | | 1303 | `Command_PromptResponse` |
 | | 1304 | `Command_QueryValidTargets` |
 | | 1310 | `Command_DeclareAttacker` |
+| | 1311 | `Command_DeclareBlocker` |
 | | 1312 | `Command_ConfirmCombat` |
 | `extend Response` | 1300 | `Response_ValidTargets` |
 | `extend GameEvent` | 2020 | `Event_ChangeZoneProperties` |
@@ -34,7 +35,12 @@ line there when you reserve one.
 | | 21 | `COMBAT_REFUSED` |
 | | 30-31 | `LETHAL_DAMAGE`, `LOYALTY_ZERO` |
 | | 35 | `TRIGGER_FLOOD_CAPPED` |
+| | 43 | `ENTERED_TAPPED` |
 | `CardAttribute` | 1-8 | `AttrTapped` through `AttrDamage` |
+| | 10 | `AttrActiveFace` |
+| `CardToMove` field | 5 | `active_face` |
+| `ServerInfo_Card` field | 21 | `active_face` |
+| `Command_ResolveCard` field | 2 | `face_name` |
 
 The older core ranges (1000-1036 for game commands and so on) are not repeated here; the test covers them.
 The `extend` blocks for `Response`, `SessionCommand`, `ModeratorCommand` and the rest are likewise checked per

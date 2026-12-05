@@ -50,6 +50,7 @@
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_set_sideboard_lock.pb.h>
@@ -191,6 +192,13 @@ Response::ResponseCode Server_AbstractParticipant::cmdPromptResponse(const Comma
 Response::ResponseCode Server_AbstractParticipant::cmdDeclareAttacker(const Command_DeclareAttacker & /*cmd*/,
                                                                       ResponseContainer & /*rc*/,
                                                                       GameEventStorage & /*ges*/)
+{
+    return Response::RespFunctionNotAllowed;
+}
+
+Response::ResponseCode Server_AbstractParticipant::cmdDeclareBlocker(const Command_DeclareBlocker & /*cmd*/,
+                                                                     ResponseContainer & /*rc*/,
+                                                                     GameEventStorage & /*ges*/)
 {
     return Response::RespFunctionNotAllowed;
 }
@@ -545,6 +553,7 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &command, Respo
     g->clearTriggerEvents(); // only events of this command may be offered triggers
     const Response::ResponseCode response = dispatchGameCommand(command, rc, ges);
     if (commandOffersTriggers(type) && response == Response::RespOk) {
+        g->applyEnterReplacements(ges); // the card is tapped before any trigger is offered
         g->offerTriggers(ges);
     } else {
         g->clearTriggerEvents(); // resolves, undos and other commands that move cards never offer
@@ -671,6 +680,8 @@ Response::ResponseCode Server_AbstractParticipant::dispatchGameCommand(const Gam
         case GameCommand::DECLARE_ATTACKER:
             return cmdDeclareAttacker(command.GetExtension(Command_DeclareAttacker::ext), rc, ges);
             break;
+        case GameCommand::DECLARE_BLOCKER:
+            return cmdDeclareBlocker(command.GetExtension(Command_DeclareBlocker::ext), rc, ges);
         case GameCommand::CONFIRM_COMBAT:
             return cmdConfirmCombat(command.GetExtension(Command_ConfirmCombat::ext), rc, ges);
             break;

@@ -48,6 +48,7 @@
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/command_set_sideboard_lock.pb.h>
 #include <libcockatrice/protocol/pb/command_set_sideboard_plan.pb.h>
@@ -1013,13 +1014,14 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
         }
         game->closePrompt(Event_PromptClosed::SUPERSEDED, QStringLiteral("replaced by a new resolve"), ges);
     }
-    return advanceResolve(card, stack, {}, ges);
+    return advanceResolve(card, stack, {}, ges, nameFromStdString(cmd.face_name()));
 }
 
 Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
                                                      Server_CardZone *stack,
                                                      const QList<QStringList> &answers,
-                                                     GameEventStorage &ges)
+                                                     GameEventStorage &ges,
+                                                     const QString &faceName)
 {
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
     if (!library) {
@@ -1030,7 +1032,7 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
     PromptCursor cursor(answers);
     QString partialWarning;
     const QString reason =
-        CardEffectResolver(game, this, *library).resolve(card, stack, ges, &record, &partialWarning, &cursor);
+        CardEffectResolver(game, this, *library).resolve(card, stack, ges, &record, &partialWarning, &cursor, faceName);
     Event_GameLogNotice event;
     event.set_card_name(cardName.toStdString());
     if (!reason.isEmpty()) {
@@ -1051,6 +1053,7 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
         pending.casterId = playerId;
         pending.cardId = card->getId();
         pending.cardName = cardName;
+        pending.faceName = faceName;
         pending.responderId = playerId;
         pending.answers = answers;
         pending.spec = cursor.needed;
@@ -1143,7 +1146,7 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
     }
     QList<QStringList> answers = pending.answers;
     answers.append(keys);
-    return caster->advanceResolve(card, stack, answers, ges);
+    return caster->advanceResolve(card, stack, answers, ges, pending.faceName);
 }
 
 Response::ResponseCode
@@ -1211,6 +1214,35 @@ Server_Player::cmdDeclareAttacker(const Command_DeclareAttacker &cmd, ResponseCo
     }
     QString cardName;
     const QString reason = combat::declareAttacker(game, this, *library, cmd, ges, cardName);
+    if (reason.isEmpty()) {
+        return Response::RespOk;
+    }
+    Event_GameLogNotice event;
+    event.set_notice_type(Event_GameLogNotice::COMBAT_REFUSED);
+    event.set_card_name(cardName.toStdString());
+    event.set_reason(reason.toStdString());
+    ges.enqueueGameEvent(event, playerId);
+    return Response::RespContextError;
+}
+
+Response::ResponseCode
+Server_Player::cmdDeclareBlocker(const Command_DeclareBlocker &cmd, ResponseContainer & /*rc*/, GameEventStorage &ges)
+{
+    if (!game->getAutomateCardEffects()) {
+        return Response::RespFunctionNotAllowed;
+    }
+    if (!game->getGameStarted()) {
+        return Response::RespGameNotStarted;
+    }
+    if (conceded) {
+        return Response::RespContextError;
+    }
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return Response::RespFunctionNotAllowed;
+    }
+    QString cardName;
+    const QString reason = combat::declareBlocker(game, this, *library, cmd, ges, cardName);
     if (reason.isEmpty()) {
         return Response::RespOk;
     }
