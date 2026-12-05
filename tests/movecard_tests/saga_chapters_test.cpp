@@ -557,6 +557,30 @@ TEST_F(SagaChaptersTest, ASagaPutOntoTheBattlefieldByAResolveIsOfferedItsLoreCou
     EXPECT_EQ(tokens[0]->getOfferedTriggerSource()->getName(), QStringLiteral("Test Saga"));
 }
 
+TEST_F(SagaChaptersTest, UndoingTheResolveThatPutASagaOntoTheBattlefieldWithdrawsItsLoreOffer)
+{
+    startGame();
+    Server_Card *saga = put(players[0], "Test Saga", ZoneNames::HAND);
+    Server_Card *spell = put(players[0], "Test Fetch", ZoneNames::STACK);
+    ASSERT_TRUE(saga && spell);
+    const unsigned id = resolveAsking(players[0], spell);
+    ASSERT_NE(id, 0u);
+    int pick = -1;
+    for (int i = 0; i < lastPrompt.options_size(); ++i) {
+        pick = lastPrompt.options(i).card().id() == saga->getId() ? i : pick;
+    }
+    ASSERT_GE(pick, 0);
+    ASSERT_EQ(answer(players[0], id, unsigned(pick)), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    GameCommand command;
+    command.MutableExtension(Command_UndoResolve::ext);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+    ges.sendToGame(game);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 0);
+    EXPECT_EQ(offers(players[0]).size(), 0);
+}
+
 TEST_F(SagaChaptersTest, AFinalChapterThatResolvesOffersTheTriggersWaitingForIt)
 {
     startGame();

@@ -3,6 +3,7 @@
 
 #include <QList>
 #include <QString>
+#include <QStringList>
 #include <memory>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/trigger_spellcast.h>
@@ -47,6 +48,11 @@ FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card
 
 /// The card's script face, or nullptr for cards without one (most tokens) or an unpicked half of a split card.
 const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Server_Card *card);
+
+/// Types that plain `AddType$` statics of face-up permanents give @p card (MANA-S7), e.g. a land type. Empty off the
+/// battlefield and for statics the server cannot read in full (those leave type tests unknown, see
+/// anyTypeChangingStatic).
+QStringList grantedTypesOf(const rules::CardScriptLibrary &library, const Server_Card *card);
 
 /// What selectors need to know about @p card. @p isSource marks the card whose effect is being
 /// evaluated and @p sourceAttachedTo that the source is attached to @p card. With @p source, the type and colour

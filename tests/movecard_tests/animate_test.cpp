@@ -91,6 +91,9 @@ const char *kScripts[][2] = {
     {"awaken", "Name:Test Awaken\nManaCost:1 G\nTypes:Instant\nA:SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Types$ Creature,Elemental | Keywords$ Haste\n"},
     {"bless", "Name:Test Bless\nManaCost:1 G\nTypes:Instant\nA:SP$ Animate | ValidTgts$ Creature | Power$ 5 | Toughness$ 5\n"},
     {"forever", "Name:Test Forever\nManaCost:1 G\nTypes:Instant\nA:SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Types$ Creature | Duration$ Permanent\n"},
+    {"rally", "Name:Test Rally\nManaCost:2 G\nTypes:Sorcery\nA:SP$ AnimateAll | ValidCards$ Land.YouCtrl | Power$ 2 | Toughness$ 2 | Types$ Creature | Keywords$ Haste\n"},
+    {"rallyforever", "Name:Test Rally Forever\nManaCost:2 G\nTypes:Sorcery\nA:SP$ AnimateAll | ValidCards$ Land | Power$ 1 | Toughness$ 1 | Types$ Creature | Duration$ Permanent\n"},
+    {"hostly", "Name:Test Hostly\nManaCost:2 G\nTypes:Sorcery\nA:SP$ Animate | ValidTgts$ Land | Power$ 1 | Toughness$ 1 | Duration$ UntilHostLeavesPlay\n"},
     {"meadow", "Name:Test Meadow\nTypes:Land\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -98,7 +101,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Awaken", "Test Awaken", "Test Bless", "Test Forever"}) {
+    for (const char *name : {"Test Awaken", "Test Awaken", "Test Bless", "Test Forever", "Test Rally", "Test Rally Forever", "Test Hostly"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -266,8 +269,9 @@ TEST_F(AnimateTest, SupportCheck)
     };
     EXPECT_TRUE(reasons("SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Types$ Creature").isEmpty());
     EXPECT_TRUE(reasons("AB$ Animate | Defined$ Self | Power$ 2 | Toughness$ 2 | Types$ Creature,Golem | Keywords$ Flying").isEmpty());
-    EXPECT_FALSE(reasons("SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Duration$ Permanent").isEmpty());
-    EXPECT_FALSE(reasons("SP$ AnimateAll | ValidCards$ Land | Power$ 3 | Toughness$ 3").isEmpty());
+    EXPECT_TRUE(reasons("SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Duration$ Permanent").isEmpty());
+    EXPECT_FALSE(reasons("SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Duration$ UntilHostLeavesPlay").isEmpty());
+    EXPECT_TRUE(reasons("SP$ AnimateAll | ValidCards$ Land | Power$ 3 | Toughness$ 3").isEmpty());
     EXPECT_FALSE(reasons("SP$ Animate | Defined$ Self | Power$ 3 | Toughness$ 3 | Colors$ Red").isEmpty());
     EXPECT_FALSE(reasons("SP$ Animate | Defined$ Self | Power$ 3 | Toughness$ 3 | Abilities$ Foo").isEmpty());
     EXPECT_FALSE(reasons("SP$ Animate | Defined$ Self | Power$ 3 | Toughness$ 3 | RemoveCreatureTypes$ True").isEmpty());
@@ -320,15 +324,82 @@ TEST_F(AnimateTest, SetPowerReplacesThePrintedOneAndCountersStillApply)
     EXPECT_EQ(bear->getPT(), QString("2/2"));
 }
 
-TEST_F(AnimateTest, PermanentDurationIsRefusedAndStaysManual)
+TEST_F(AnimateTest, PermanentDurationSurvivesTheTurnAndLeavesWithThePermanent)
 {
     startGame();
     Server_Card *land = put(players[0], "Test Meadow", ZoneNames::TABLE);
     Server_Card *spell = put(players[0], "Test Forever", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, land), Response::RespOk);
     GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    game->recomputeStatics(ges);
+    EXPECT_EQ(land->getPT(), QString("3/3"));
+    game->setActivePlayer(1);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(land->getPT(), QString("3/3"));
+    EXPECT_TRUE(serverrules::factsOf(server.library, land, true).types.contains("Creature"));
+    // leaving the battlefield drops it
+    Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
+    Server_CardZone *grave = players[0]->getZones().value(ZoneNames::GRAVE);
+    CardToMove move;
+    move.set_card_id(land->getId());
+    GameEventStorage moveGes;
+    ASSERT_EQ(players[0]->moveCard(moveGes, table, {&move}, grave, 0, 0), Response::RespOk);
+    game->recomputeStatics(moveGes);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(AnimateTest, UntilHostLeavesPlayStaysManual)
+{
+    startGame();
+    Server_Card *land = put(players[0], "Test Meadow", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Hostly", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, land), Response::RespOk);
+    GameEventStorage ges;
     EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(AnimateTest, AnimateAllAnimatesEveryMatchingPermanentAsOneUndoUnit)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Meadow", ZoneNames::TABLE);
+    Server_Card *mine2 = put(players[0], "Test Meadow", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Meadow", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Rally", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(game->getEotBuffs().size(), 2);
+    game->recomputeStatics(ges);
+    EXPECT_EQ(mine->getPT(), QString("2/2"));
+    EXPECT_EQ(mine2->getPT(), QString("2/2"));
+    EXPECT_TRUE(game->eotKeywordsOf(0, mine->getId()).contains("Haste"));
+    EXPECT_EQ(bear->getPT(), QString("2/2")); // printed, untouched
+    EXPECT_TRUE(game->eotTypesOf(0, bear->getId()).isEmpty());
+    EXPECT_TRUE(theirs->getPT().isEmpty());
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    game->recomputeStatics(ges);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(mine->getPT().isEmpty());
+    EXPECT_TRUE(mine2->getPT().isEmpty());
+}
+
+TEST_F(AnimateTest, AnimateAllPermanentCoversEveryBattlefieldAndKeepsPastTheTurn)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Meadow", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Meadow", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Rally Forever", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    game->recomputeStatics(ges);
+    EXPECT_EQ(mine->getPT(), QString("1/1"));
+    EXPECT_EQ(theirs->getPT(), QString("1/1"));
+    game->setActivePlayer(1);
+    EXPECT_EQ(game->getEotBuffs().size(), 2);
+    EXPECT_EQ(mine->getPT(), QString("1/1"));
+    EXPECT_EQ(theirs->getPT(), QString("1/1"));
 }
 
 } // namespace

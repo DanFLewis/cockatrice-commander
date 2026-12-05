@@ -23,7 +23,7 @@ add_library(
                              libcockatrice/rules/control_spec.cpp libcockatrice/rules/copy_spec.cpp
                              libcockatrice/rules/cost_payment.cpp
                              libcockatrice/rules/effect_registry.cpp libcockatrice/rules/effects/animate.cpp libcockatrice/rules/effects/attach.cpp libcockatrice/rules/effects/counter_pick.cpp libcockatrice/rules/effects/choose.cpp libcockatrice/rules/effects/copy_permanent.cpp libcockatrice/rules/effects/effect_static.cpp libcockatrice/rules/effects/fight.cpp libcockatrice/rules/effects/fixed_tokens.cpp libcockatrice/rules/effects/gain_control.cpp
-                             libcockatrice/rules/effects/library_look.cpp libcockatrice/rules/effects/library_search.cpp libcockatrice/rules/effects/prevent_damage.cpp libcockatrice/rules/effects/regenerate.cpp libcockatrice/rules/effects/set_state.cpp
+                             libcockatrice/rules/effects/dig_until.cpp libcockatrice/rules/effects/library_look.cpp libcockatrice/rules/effects/library_search.cpp libcockatrice/rules/effects/prevent_damage.cpp libcockatrice/rules/effects/regenerate.cpp libcockatrice/rules/effects/set_state.cpp
                              libcockatrice/rules/effects/tap_untap.cpp libcockatrice/rules/effects/tap_untap_all.cpp libcockatrice/rules/effects/proliferate.cpp
                              libcockatrice/rules/effects/zone.cpp libcockatrice/rules/effects/zone_all.cpp
                              libcockatrice/rules/etb_counter.cpp libcockatrice/rules/flow_spec.cpp libcockatrice/rules/keyword_grant.cpp
@@ -36,7 +36,7 @@ add_library(
                              libcockatrice/rules/triggers/attacker_blocked_by_creature.cpp libcockatrice/rules/triggers/attacker_unblocked.cpp libcockatrice/rules/triggers/changes_zone.cpp libcockatrice/rules/triggers/chapter.cpp libcockatrice/rules/triggers/damage_done.cpp
                              libcockatrice/rules/triggers/phase.cpp libcockatrice/rules/triggers/spell_cast.cpp
                              libcockatrice/rules/triggers/drawn.cpp libcockatrice/rules/triggers/taps.cpp
-                             libcockatrice/rules/triggers/life_gained.cpp libcockatrice/rules/triggers/final_chapter.cpp libcockatrice/rules/triggers/becomes_target.cpp libcockatrice/rules/triggers/changes_zone_all.cpp libcockatrice/rules/triggers/cycled.cpp
+                             libcockatrice/rules/triggers/life_gained.cpp libcockatrice/rules/triggers/final_chapter.cpp libcockatrice/rules/triggers/becomes_target.cpp libcockatrice/rules/triggers/changes_zone_all.cpp libcockatrice/rules/triggers/discarded.cpp libcockatrice/rules/triggers/cycled.cpp
                              libcockatrice/rules/unless_spec.cpp libcockatrice/rules/valid_selector.cpp libcockatrice/rules/zone_move_spec.cpp
 )
 

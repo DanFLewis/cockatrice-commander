@@ -647,11 +647,17 @@ TEST_F(ZoneEffectTest, FlickerReturnsTheRememberedCardAndUndoes)
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     EXPECT_EQ(int(zone(players[1], ZoneNames::EXILE)->getCards().size()), exile);
     EXPECT_EQ(int(zone(players[1], ZoneNames::TABLE)->getCards().size()), table);
-    // The returned card is a new object with a new id, so the earlier link's undo can't find it: undo is refused
-    // as a whole and nothing changes.
-    EXPECT_NE(undoResolve(players[0]), Response::RespOk);
+    // The returned card has a new id, so the first link's undo points at the id the card has once the second link's
+    // move is undone: the whole resolve goes back in reverse order.
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(int(zone(players[1], ZoneNames::TABLE)->getCards().size()), table);
     EXPECT_EQ(int(zone(players[1], ZoneNames::EXILE)->getCards().size()), exile);
+    EXPECT_EQ(int(zone(players[0], ZoneNames::STACK)->getCards().size()), 1);
+    bool bearBack = false;
+    for (const Server_Card *c : zone(players[1], ZoneNames::TABLE)->getCards()) {
+        bearBack = bearBack || c->getName() == QStringLiteral("Test Bear");
+    }
+    EXPECT_TRUE(bearBack);
 }
 
 TEST_F(ZoneEffectTest, MilledCardsAreRememberedAndExiledByTheNextLink)
@@ -666,9 +672,13 @@ TEST_F(ZoneEffectTest, MilledCardsAreRememberedAndExiledByTheNextLink)
     EXPECT_EQ(int(zone(players[0], ZoneNames::DECK)->getCards().size()), library - 2);
     EXPECT_EQ(int(zone(players[0], ZoneNames::EXILE)->getCards().size()), exile + 2);
     EXPECT_EQ(int(zone(players[0], ZoneNames::GRAVE)->getCards().size()), grave + 1); // only the spell itself
-    // Undo needs the milled cards back in the graveyard under their old ids; it is refused and nothing changes.
-    EXPECT_NE(undoResolve(players[0]), Response::RespOk);
-    EXPECT_EQ(int(zone(players[0], ZoneNames::EXILE)->getCards().size()), exile + 2);
+    // Each card moved twice (library, graveyard, exile): undo puts them back in reverse order, library first.
+    const QString top = zone(players[0], ZoneNames::DECK)->getCards().first()->getName();
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(int(zone(players[0], ZoneNames::EXILE)->getCards().size()), exile);
+    EXPECT_EQ(int(zone(players[0], ZoneNames::DECK)->getCards().size()), library);
+    EXPECT_EQ(int(zone(players[0], ZoneNames::GRAVE)->getCards().size()), grave);
+    EXPECT_NE(zone(players[0], ZoneNames::DECK)->getCards().first()->getName(), top);
 }
 
 TEST_F(ZoneEffectTest, ARememberingFromAnotherResolveIsRefused)

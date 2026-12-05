@@ -102,6 +102,17 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
     return spec;
 }
 
+AltCastSpec AltCastSpec::firstSupported(const CardFace &face, Kind wanted)
+{
+    for (const QString &line : face.keywords) {
+        const AltCastSpec spec = parse(line);
+        if (spec.kind == wanted && spec.isSupported()) {
+            return spec;
+        }
+    }
+    return AltCastSpec();
+}
+
 ScriptAbility AltCastSpec::typeCyclingLink() const
 {
     const QString type = cardType == QLatin1String("Basic") ? QStringLiteral("Land.Basic") : cardType;
