@@ -1,0 +1,467 @@
+/** @file library_look_test.cpp
+ *  @brief Tests for Scry, Surveil and Dig (PROMPT-S3): the support check, the pick and order prompts, who sees the
+ *         cards, stale answers and undo. Scripts are made-up cards.
+ *  @ingroup Tests
+ */
+
+#include "game/effect_handler.h"
+#include "game/game_config.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_counter.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+class LowestRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+};
+
+const char *kScripts[][2] = {
+    {"scry2", "Name:Test Scry\nManaCost:U\nTypes:Sorcery\nA:SP$ Scry | ScryNum$ 2\n"},
+    {"scry3", "Name:Test Scry Three\nManaCost:U\nTypes:Sorcery\nA:SP$ Scry | ScryNum$ 3\n"},
+    {"opt", "Name:Test Opt\nManaCost:U\nTypes:Instant\nA:SP$ Scry | ScryNum$ 1 | SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
+    {"surveil", "Name:Test Surveil\nManaCost:B\nTypes:Sorcery\nA:SP$ Surveil | Amount$ 2\n"},
+    {"sleight", "Name:Test Sleight\nManaCost:U\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | NoReveal$ True\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    for (const char *name : {"Test Scry", "Test Scry Three", "Test Opt", "Test Surveil", "Test Sleight"}) {
+        deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 40; ++i) {
+        deck.addCard("Test Bear", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+QList<Event_GameLogNotice> noticesOf(const GameEventStorage &ges, Event_GameLogNotice::NoticeType type)
+{
+    QList<Event_GameLogNotice> result;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext) &&
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() == type) {
+            result.append(event.GetExtension(Event_GameLogNotice::ext));
+        }
+    }
+    return result;
+}
+
+Event_PromptRequest requestOf(const GameEventStorage &ges, bool toOthers = false)
+{
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_PromptRequest::ext) &&
+            item->getRecipients().testFlag(GameEventStorageItem::SendToOthers) == toOthers) {
+            return event.GetExtension(Event_PromptRequest::ext);
+        }
+    }
+    return {};
+}
+
+class LibraryLookTest : public ::testing::Test
+{
+protected:
+    LowestRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[3];
+    QuietUserInterface *uis[3] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[3] = {};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &script : kScripts) {
+            server.library.addScript(script[0], script[1]);
+        }
+        for (int i = 0; i < 3; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame()
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 3,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = true};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 3; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    /// Moves the first card called @p name from the library to the stack, so only bears are left near the top.
+    static Server_Card *cast(Server_Player *player, const QString &name)
+    {
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+        Server_CardZone *stack = player->getZones().value(ZoneNames::STACK);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() == name) {
+                CardToMove move;
+                move.set_card_id(i); // the library addresses cards by position
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, deck, {&move}, stack, 0, 0), Response::RespOk);
+                return stack->getCards().last();
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    static QList<int> ids(const Server_CardZone *zone)
+    {
+        QList<int> result;
+        for (const Server_Card *card : zone->getCards()) {
+            result.append(card->getId());
+        }
+        return result;
+    }
+
+    static QList<int> library(Server_Player *player)
+    {
+        return ids(player->getZones().value(ZoneNames::DECK));
+    }
+
+    static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(card->getId());
+        ResponseContainer rc(0);
+        return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode answer(Server_Player *player,
+                                         unsigned promptId,
+                                         std::initializer_list<unsigned> options,
+                                         GameEventStorage &ges)
+    {
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(promptId);
+        for (unsigned o : options) {
+            cmd.add_option(o);
+        }
+        ResponseContainer rc(0);
+        return player->cmdPromptResponse(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode undoResolve(Server_Player *player)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
+    unsigned pendingId() const
+    {
+        return game->getPendingResolve() ? game->getPendingResolve()->promptId : 0;
+    }
+};
+
+TEST_F(LibraryLookTest, SupportCheck)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Scry | ScryNum$ 2")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Scry | ScryNum$ 1 | Defined$ You")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Surveil | Amount$ 3")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | NoReveal$ True")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 5 | ChangeNum$ 1 | Optional$ True | NoReveal$ True | DestinationZone$ Graveyard")),
+              QStringList{});
+    // What stays manual, and why.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Scry | ScryNum$ X")), QStringList{QStringLiteral("expr:Scry.ScryNum")});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Scry | ScryNum$ 21")), QStringList{QStringLiteral("cap:Scry.ScryNum")});
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 5 | ChangeNum$ 1 | NoReveal$ True | ChangeValid$ Creature"))
+                    .contains(QStringLiteral("param:Dig.ChangeValid")));
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ 1")).contains(QStringLiteral("dig:reveal")));
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | NoReveal$ True | DestinationZone$ Battlefield"))
+                    .contains(QStringLiteral("dig:destination")));
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ All | NoReveal$ True"))
+                    .contains(QStringLiteral("expr:Dig.ChangeNum")));
+    EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Scry")), nullptr);
+    EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Surveil")), nullptr);
+    EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Dig")), nullptr);
+}
+
+TEST_F(LibraryLookTest, ScryPutsPickedCardsOnTheBottomAndUndoes)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Scry");
+    const QList<int> before = library(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest full = requestOf(ges);
+    EXPECT_EQ(full.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    EXPECT_EQ(full.prompt().min(), 0u);
+    EXPECT_EQ(full.prompt().max(), 2u);
+    ASSERT_EQ(full.prompt().options_size(), 2);
+    // The looking player gets the cards; everyone else only that a look is going on.
+    EXPECT_EQ(full.prompt().options(0).card().id(), before[0]);
+    EXPECT_EQ(full.prompt().options(1).card().id(), before[1]);
+    EXPECT_EQ(requestOf(ges, true).prompt().options_size(), 0);
+    EXPECT_EQ(library(players[0]), before); // nothing moves until answered
+
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], full.prompt().prompt_id(), {0}, done), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u); // one card left, so no order question
+    QList<int> expected = before.mid(1);
+    expected.append(before[0]);
+    EXPECT_EQ(library(players[0]), expected);
+    const auto notices = noticesOf(done, Event_GameLogNotice::LIBRARY_LOOKED);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices[0].value(), 2);
+    EXPECT_EQ(notices[0].reason().find("1 to the bottom") != std::string::npos, true);
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(library(players[0]), before);
+}
+
+TEST_F(LibraryLookTest, ScryOrdersTheCardsLeftOnTop)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Scry Three");
+    const QList<int> before = library(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const unsigned pick = requestOf(ges).prompt().prompt_id();
+    GameEventStorage second;
+    ASSERT_EQ(answer(players[0], pick, {}, second), Response::RespOk); // none to the bottom
+    const Event_PromptRequest order = requestOf(second);
+    EXPECT_EQ(order.prompt().kind(), ServerInfo_Prompt::ORDER_CARDS);
+    ASSERT_EQ(order.prompt().options_size(), 3);
+    EXPECT_EQ(order.prompt().min(), 3u);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], order.prompt().prompt_id(), {2, 0, 1}, done), Response::RespOk);
+    EXPECT_EQ(library(players[0]).mid(0, 3), (QList<int>{before[2], before[0], before[1]}));
+    EXPECT_EQ(library(players[0]).mid(3), before.mid(3));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(library(players[0]), before);
+}
+
+TEST_F(LibraryLookTest, SurveilSendsPickedCardsToTheGraveyard)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Surveil");
+    const QList<int> before = library(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], requestOf(ges).prompt().prompt_id(), {1}, done), Response::RespOk);
+    EXPECT_EQ(library(players[0]), (QList<int>{before[0]}) + before.mid(2));
+    EXPECT_NE(players[0]->getZones().value(ZoneNames::GRAVE)->getCard(before[1]), nullptr);
+
+    // A card that left the graveyard by hand makes undo refuse and change nothing.
+    Server_CardZone *grave = players[0]->getZones().value(ZoneNames::GRAVE);
+    Server_CardZone *hand = players[0]->getZones().value(ZoneNames::HAND);
+    CardToMove move;
+    move.set_card_id(before[1]);
+    GameEventStorage manual;
+    ASSERT_EQ(players[0]->moveCard(manual, grave, {&move}, hand, 0, 0), Response::RespOk);
+    EXPECT_EQ(undoResolve(players[0]), Response::RespContextError);
+    EXPECT_EQ(library(players[0]), (QList<int>{before[0]}) + before.mid(2));
+}
+
+TEST_F(LibraryLookTest, DigTakesOneToHandAndOrdersTheRestOnTheBottom)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Sleight");
+    const QList<int> before = library(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest pick = requestOf(ges);
+    EXPECT_EQ(pick.prompt().min(), 1u);
+    EXPECT_EQ(pick.prompt().max(), 1u);
+    EXPECT_EQ(pick.prompt().options_size(), 3);
+    GameEventStorage second;
+    ASSERT_EQ(answer(players[0], pick.prompt().prompt_id(), {2}, second), Response::RespOk);
+    const Event_PromptRequest order = requestOf(second);
+    EXPECT_EQ(order.prompt().kind(), ServerInfo_Prompt::ORDER_CARDS);
+    ASSERT_EQ(order.prompt().options_size(), 2);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], order.prompt().prompt_id(), {1, 0}, done), Response::RespOk);
+    EXPECT_NE(players[0]->getZones().value(ZoneNames::HAND)->getCard(before[2]), nullptr);
+    QList<int> expected = before.mid(3);
+    expected << before[1] << before[0];
+    EXPECT_EQ(library(players[0]), expected);
+
+    // Shuffled or reordered by hand: undo is refused and nothing moves.
+    Server_CardZone *deck = players[0]->getZones().value(ZoneNames::DECK);
+    CardToMove move;
+    move.set_card_id(0);
+    GameEventStorage manual;
+    ASSERT_EQ(players[0]->moveCard(manual, deck, {&move}, deck, deck->getCards().size() - 1, 0), Response::RespOk);
+    const QList<int> shuffled = library(players[0]);
+    EXPECT_EQ(undoResolve(players[0]), Response::RespContextError);
+    EXPECT_EQ(library(players[0]), shuffled);
+}
+
+TEST_F(LibraryLookTest, AnAnswerAfterTheLibraryChangedIsRefusedAndMovesNothing)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Scry");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const unsigned id = requestOf(ges).prompt().prompt_id();
+    // Someone draws the top card by hand while the question is open.
+    Server_CardZone *deck = players[0]->getZones().value(ZoneNames::DECK);
+    CardToMove move;
+    move.set_card_id(0);
+    GameEventStorage manual;
+    ASSERT_EQ(players[0]->moveCard(manual, deck, {&move}, players[0]->getZones().value(ZoneNames::HAND), 0, 0),
+              Response::RespOk);
+    const QList<int> now = library(players[0]);
+    GameEventStorage done;
+    EXPECT_NE(answer(players[0], id, {0}, done), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_EQ(library(players[0]), now);
+}
+
+TEST_F(LibraryLookTest, ScryThenDrawDrawsTheCardAfterTheScryAndUndoesBoth)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Opt");
+    const QList<int> before = library(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], requestOf(ges).prompt().prompt_id(), {0}, done), Response::RespOk); // bottom it
+    EXPECT_NE(players[0]->getZones().value(ZoneNames::HAND)->getCard(before[1]), nullptr);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::DECK)->getCards().last()->getId(), before[0]);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(library(players[0]), before);
+}
+
+TEST_F(LibraryLookTest, ASmallLibraryLooksAtWhatIsThere)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Scry Three");
+    Server_CardZone *deck = players[0]->getZones().value(ZoneNames::DECK);
+    Server_CardZone *grave = players[0]->getZones().value(ZoneNames::GRAVE);
+    while (deck->getCards().size() > 1) {
+        CardToMove move;
+        move.set_card_id(1);
+        GameEventStorage manual;
+        ASSERT_EQ(players[0]->moveCard(manual, deck, {&move}, grave, 0, 0), Response::RespOk);
+    }
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(requestOf(ges).prompt().options_size(), 1);
+}
+
+} // namespace

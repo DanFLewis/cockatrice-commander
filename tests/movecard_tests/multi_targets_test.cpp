@@ -91,6 +91,7 @@ const char *kScripts[][2] = {
     {"pair", "Name:Test Pair\nManaCost:2 B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2\n"},
     {"split", "Name:Test Split\nManaCost:2 R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | TargetMax$ 2 | NumDmg$ 2 | DividedAsYouChoose$ 2\n"},
     {"xtargets", "Name:Test X Targets\nManaCost:2 R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | TargetMax$ X | NumDmg$ 2\n"},
+    {"bounce2", "Name:Test Bounce Two\nManaCost:2 U\nTypes:Instant\nA:SP$ ChangeZone | Origin$ Battlefield | Destination$ Hand | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2\n"},
     {"tapper", "Name:Test Tapper\nManaCost:2 U\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | TargetMax$ 2 | NumAtt$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
@@ -99,7 +100,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Volley", "Test Pair", "Test Split", "Test X Targets", "Test Tapper"}) {
+    for (const char *name : {"Test Volley", "Test Pair", "Test Split", "Test X Targets", "Test Tapper", "Test Bounce Two"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -348,6 +349,23 @@ TEST_F(MultiTargetsTest, DestroysEveryTarget)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
     EXPECT_EQ(count(players[2], ZoneNames::GRAVE, "Test Golem"), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[2], ZoneNames::TABLE, "Test Golem"), 1);
+}
+
+TEST_F(MultiTargetsTest, BouncesEveryTargetAsOneUnit)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *golem = put(players[2], "Test Golem", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Bounce Two", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, golem), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::HAND, "Test Bear"), 1);
+    EXPECT_EQ(count(players[2], ZoneNames::HAND, "Test Golem"), 1);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
     EXPECT_EQ(count(players[2], ZoneNames::TABLE, "Test Golem"), 1);

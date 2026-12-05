@@ -255,17 +255,36 @@ public:
         if (!ctx.targetCard) {
             return QStringLiteral("this spell targets a card, not a player");
         }
-        Server_Card *card = ctx.targetCard;
         // Forge's library positions: 0 is the top, -1 the bottom.
         const int x = spec.hasLibraryPosition && spec.libraryPosition == -1 ? -1 : 0;
-        if (origin == QLatin1String(ZoneNames::TABLE)) {
-            return planFromBattlefield(ctx, card, destination, x, out);
+        if (origin != QLatin1String(ZoneNames::TABLE) && origin != QLatin1String(ZoneNames::GRAVE)) {
+            return QStringLiteral("ChangeZone from %1 is not resolved by the server yet")
+                .arg(link.param(QStringLiteral("Origin")));
         }
-        if (origin == QLatin1String(ZoneNames::GRAVE)) {
-            return planFromGraveyard(ctx, card, destination, x, out);
+        // One planned move per target; all of them run in the one resolve, so the resolve undoes as a unit.
+        QList<EffectTarget> all = ctx.targets;
+        if (all.isEmpty()) {
+            all.append({ctx.targetPlayer, ctx.targetCard, ctx.targetController});
         }
-        return QStringLiteral("ChangeZone from %1 is not resolved by the server yet")
-            .arg(link.param(QStringLiteral("Origin")));
+        for (const EffectTarget &each : all) {
+            if (!each.card) {
+                return QStringLiteral("this spell targets a card, not a player");
+            }
+            EffectPlanContext one = ctx;
+            one.targetController = each.controller;
+            const QString reason = origin == QLatin1String(ZoneNames::TABLE)
+                                       ? planFromBattlefield(one, each.card, destination, x, out)
+                                       : planFromGraveyard(one, each.card, destination, x, out);
+            if (!reason.isEmpty()) {
+                return reason;
+            }
+        }
+        return {};
+    }
+
+    [[nodiscard]] bool multipleTargets() const override
+    {
+        return true;
     }
 
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override

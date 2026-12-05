@@ -1,0 +1,49 @@
+// SetState (Transform and Flip): the support side. The resolve side is game/effects/set_state_handler.cpp in the
+// network library. The parsing is rules::SetStateSpec (XFORM-S1a); only `Mode$ Transform` and `Mode$ Flip` on the
+// source itself or one targeted permanent are resolved. TurnFaceUp, TurnFaceDown, Unspecialize and Meld stay manual.
+
+#include "../effect_registry.h"
+#include "../set_state_spec.h"
+#include "../target_spec.h"
+
+namespace rules
+{
+
+namespace
+{
+
+QStringList checkSetState(const ScriptAbility &ability, bool)
+{
+    SetStateSpec spec;
+    if (!SetStateSpec::parseAbility(nullptr, ability, spec)) {
+        return {QStringLiteral("unparsed")};
+    }
+    QStringList reasons = spec.reasons;
+    if (spec.mode != SetStateSpec::Transform && spec.mode != SetStateSpec::Flip &&
+        spec.mode != SetStateSpec::UnknownMode) {
+        reasons.append(QStringLiteral("mode:") + SetStateSpec::modeName(spec.mode));
+    }
+    if (!spec.condition.isEmpty()) {
+        reasons.append(QStringLiteral("condition:SetState"));
+    }
+    if (spec.target == SetStateSpec::Targeted) {
+        if (spec.validTgts.isEmpty()) {
+            reasons.append(QStringLiteral("targets:none"));
+        } else if (TargetSpec::parse(spec.validTgts).players != TargetSpec::None) {
+            reasons.append(QStringLiteral("valid:Player"));
+        }
+    }
+    reasons.removeDuplicates();
+    return reasons;
+}
+
+} // namespace
+
+void registerSetStateChecks(EffectRegistry &registry)
+{
+    EffectCheck check;
+    check.check = checkSetState;
+    registry.add(QStringLiteral("SetState"), check);
+}
+
+} // namespace rules

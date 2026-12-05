@@ -90,7 +90,6 @@ Match SpellFilter::matches(const SpellFacts &spell) const
 void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::SpellCast;
-    spec.unsupported.append(QStringLiteral("trigger:SpellCast"));
     static const QSet<QString> known = {"ValidCard", "ValidActivatingPlayer", "TriggerZones", "OptionalDecider",
                                         "Execute", "PlayerTurn", "OpponentTurn"};
     for (const auto &param : trigger.params) {

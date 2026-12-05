@@ -88,6 +88,8 @@ public:
 
 const char *kRaise = "Name:Test Raise\nManaCost:1 B\nTypes:Sorcery\n"
                      "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ValidTgts$ Creature | TgtPrompt$ x\n";
+const char *kRaiseTwo = "Name:Test Raise Two\nManaCost:2 B\nTypes:Sorcery\n"
+                        "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2\n";
 const char *kReanimate = "Name:Test Reanimate\nManaCost:1 B\nTypes:Sorcery\n"
                          "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature\n";
 const char *kHate = "Name:Test Hate\nManaCost:B\nTypes:Instant\n"
@@ -105,7 +107,7 @@ const char *kAuraCard = "Name:Test Aura\nManaCost:1 W\nTypes:Enchantment Aura\nK
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Raise", "Test Reanimate", "Test Hate", "Test Bounce", "Test Aura", "Test Slow", "Test Bear", "Test Bear"}) {
+    for (const char *name : {"Test Raise", "Test Raise Two", "Test Reanimate", "Test Hate", "Test Bounce", "Test Aura", "Test Slow", "Test Bear", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -129,6 +131,7 @@ protected:
     {
         rng = &testRng;
         server.library.addScript("raise", kRaise);
+        server.library.addScript("raisetwo", kRaiseTwo);
         server.library.addScript("reanimate", kReanimate);
         server.library.addScript("hate", kHate);
         server.library.addScript("bounce", kBounce);
@@ -304,6 +307,22 @@ TEST_F(ZoneEffectTest, RegrowthReturnsAGraveyardCardToHandAndUndoes)
     EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().last()->getName(), QStringLiteral("Test Bear"));
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1);
+}
+
+TEST_F(ZoneEffectTest, RegrowthOfTwoGraveyardCardsIsOneUndoUnit)
+{
+    startGame();
+    Server_Card *a = put(players[1], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *b = put(players[1], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *spell = put(players[0], "Test Raise Two", ZoneNames::STACK);
+    ASSERT_NE(a, nullptr);
+    ASSERT_NE(b, nullptr);
+    ASSERT_EQ(arrow(players[0], spell, a), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, b), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 2);
 }
 
 TEST_F(ZoneEffectTest, UndoIsRefusedOnceTheCardHasMoved)
