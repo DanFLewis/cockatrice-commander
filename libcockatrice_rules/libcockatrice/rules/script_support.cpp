@@ -97,7 +97,8 @@ bool isInteger(const QString &value)
 /// The effects that act on each of several targets, one arrow per target (TargetMin$ / TargetMax$ above 1).
 bool takesSeveralTargets(const QString &api)
 {
-    return api == QLatin1String("DealDamage") || api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone");
+    return api == QLatin1String("DealDamage") || api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone") ||
+           api == QLatin1String("Fight");
 }
 
 /// Players a non-targeted effect may name with Defined$.
@@ -478,7 +479,7 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
     const PtStatic pt = PtStatic::parse(ability, face.svars);
     const bool cda = pt.kind == PtStatic::Cda;
     // A pure keyword grant (no P/T in the same line) the server evaluates from the board each call.
-    const KeywordGrant grant = KeywordGrant::parse(ability);
+    const KeywordGrant grant = KeywordGrant::parse(ability, face.svars);
     bool grantOk = grant.supported() && pt.kind == PtStatic::None;
     for (const QString &keyword : grant.keywords) {
         if (!isGrantableKeyword(keyword)) {
@@ -528,6 +529,11 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
             reasons.append(QStringLiteral("cda:param.") + key); // a defining static can't also add
         } else if (pt.defining && cdaKeys.contains(key)) {
             continue; // judged below, by whether the amounts parse
+        } else if ((key == QLatin1String("CheckSVar") || key == QLatin1String("SVarCompare") ||
+                    key == QLatin1String("IsPresent") || key == QLatin1String("PresentCompare") ||
+                    key == QLatin1String("PresentZone")) &&
+                   !pt.defining && (grantOk || (pt.kind == PtStatic::Additive && pt.condition.isSupported()))) {
+            continue; // the server measures this gate from the board (StaticCondition)
         } else if (!allowed.contains(key)) {
             reasons.append(pt.defining ? QStringLiteral("cda:param.") + key
                                        : QStringLiteral("static-param:Continuous.") + key);

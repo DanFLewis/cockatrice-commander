@@ -14,6 +14,7 @@
 #include "libcockatrice/protocol/pb/serverinfo_zone.pb.h"
 #include "libcockatrice/utility/card_ref.h"
 #include "libcockatrice/utility/playmat_params.h"
+#include "server_abilities.h"
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_counter.h"
@@ -51,6 +52,7 @@
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
@@ -1308,6 +1310,65 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve & /*cmd*/, ResponseConta
 
     game->popResolveRecord();
     event.set_notice_type(combatDamage ? Event_GameLogNotice::COMBAT_DAMAGE_UNDONE : Event_GameLogNotice::RESOLVE_UNDONE);
+    ges.enqueueGameEvent(event, playerId);
+    return Response::RespOk;
+}
+
+Response::ResponseCode
+Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseContainer & /*rc*/, GameEventStorage &ges)
+{
+    if (!game->getAutomateCardEffects()) {
+        return Response::RespFunctionNotAllowed;
+    }
+    if (!game->getGameStarted()) {
+        return Response::RespGameNotStarted;
+    }
+    if (conceded) {
+        return Response::RespContextError;
+    }
+    if (cmd.zone() != ZoneNames::TABLE) {
+        return Response::RespFunctionNotAllowed;
+    }
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return Response::RespFunctionNotAllowed;
+    }
+    Server_CardZone *table = zones.value(ZoneNames::TABLE);
+    Server_Card *card = table ? table->getCard(cmd.card_id()) : nullptr;
+    if (!card) {
+        return Response::RespNameNotFound;
+    }
+
+    const AbilityActivation result = activateAbility(this, *library, card, static_cast<int>(cmd.ability_index()), ges);
+    Event_GameLogNotice event;
+    event.set_card_name(result.cardName.toStdString());
+    if (!result.token) {
+        event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+        event.set_card_id(card->getId());
+        event.set_reason(result.reason.toStdString());
+        ges.enqueueGameEvent(event, playerId);
+        return result.unsupported ? Response::RespFunctionNotAllowed : Response::RespContextError;
+    }
+
+    QStringList issues;
+    if (cmd.pay_cost()) {
+        // The same automatic payment as Command_PayCost with no choices: paid only when there is one way to.
+        const CostPayResult paid = CostPayer(game, this, library).pay(result.token, CostPayRequest(), manaHistory, &ges);
+        if (paid.outcome == CostPayResult::Paid) {
+            manaHistory.append(paid.record);
+            while (manaHistory.size() > MAX_MANA_HISTORY) {
+                manaHistory.removeFirst();
+            }
+        } else {
+            issues << QStringLiteral("cost not paid; pay it by hand or with Command_PayCost");
+        }
+        issues << paid.issues;
+    }
+    event.set_notice_type(Event_GameLogNotice::ABILITY_ACTIVATED);
+    event.set_card_id(result.token->getId());
+    event.set_zone_name(ZoneNames::STACK);
+    event.set_value(static_cast<int>(cmd.ability_index()));
+    event.set_reason(issues.join(QStringLiteral("; ")).toStdString());
     ges.enqueueGameEvent(event, playerId);
     return Response::RespOk;
 }

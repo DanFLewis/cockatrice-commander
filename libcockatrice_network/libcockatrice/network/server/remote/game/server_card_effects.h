@@ -38,6 +38,7 @@ struct ResolveSnapshotCard
     /// An offered trigger token (see Server_Card::isOfferedTrigger): its index in the source face's triggers, the
     /// source's id and the player whose battlefield it was on, so undo can restore the marker.
     int offeredTrigger = -1;
+    int offeredAbility = -1; ///< an activated-ability token: the `A:` index on the source face (see Server_Card)
     int offeredTriggerSourceId = -1;
     int offeredTriggerSourcePlayerId = -1;
     QString name;
@@ -160,6 +161,10 @@ struct ResolveRecord
     bool spellWasToken = false;
     /// A handler put the spell on the battlefield itself (EffectPlan::placesSpell), so it is not in the graveyard.
     bool spellPlaced = false;
+    /// Where the resolved spell went when a graveyard redirect sent it elsewhere (empty: the graveyard), and its
+    /// card id there.
+    QString spellZone;
+    int spellMovedCardId = -1;
     int originalStackIndex = 0;
     int globalStackIndex = -1; ///< slot in the game-wide stack order, bottom to top; -1 if unknown
     ResolveSnapshotCard spellSnapshot;
@@ -262,13 +267,14 @@ struct ZeroToughnessMove
 
 /// Moves creatures with toughness 0 or less from their controllers' battlefields to their owners' graveyards
 /// through the ordinary move path (so dies triggers are recorded for offerTriggers), as one LeaveBattlefield step
-/// appended to @p record. A creature that can't be moved safely (owner gone, a replacement on the move, attached
+/// appended to @p record (a graveyard redirect sends it to the zone it names, with one notice from @p noticePlayerId). A creature that can't be moved safely (owner gone, a replacement it can't apply on the move, attached
 /// to a card of another owner) stays and says why. Indestructible and regeneration don't matter here.
 QList<ZeroToughnessMove> moveZeroToughness(Server_Game *game,
                                            const rules::CardScriptLibrary &library,
                                            const QList<QPair<Server_Player *, Server_Card *>> &creatures,
                                            ResolveRecord &record,
-                                           GameEventStorage &ges);
+                                           GameEventStorage &ges,
+                                           int noticePlayerId = -1);
 
 /// Undo halves for a LeaveBattlefield step: the check (empty when fine) and the move back. The latter
 /// returns the new id of every restored card, keyed by (controller id, card id before it left).

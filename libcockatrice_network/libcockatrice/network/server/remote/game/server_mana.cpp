@@ -545,18 +545,28 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             costProblems << QStringLiteral("cost:which-face");
         } else {
             spellFace = &chosen.script->faces[chosen.face];
-            rules::ScriptAbility spellLine;
-            for (const rules::ScriptAbility &ability : spellFace->abilities) {
-                if (ability.kind == QLatin1String("SP")) {
-                    spellLine = ability;
-                    break;
+            if (spell->isOfferedAbility()) {
+                // An ability token owes the ability's own Cost$; spell cost changes don't apply to it.
+                const int index = spell->getOfferedAbility();
+                if (index < spellFace->abilities.size()) {
+                    cost = rules::Cost::parse(spellFace->abilities[index].param(QStringLiteral("Cost")));
+                } else {
+                    costProblems << QStringLiteral("cost:no-ability");
                 }
-            }
-            cost = rules::Cost::forSpell(*spellFace, spellLine);
-            changes = costChanges(game, *library, spell, player, *spellFace);
-            if (!changes.vetoer.isEmpty()) {
-                result.costMayChange = true;
-                result.issues << QStringLiteral("cost may be changed by %1; check the payment").arg(changes.vetoer);
+            } else {
+                rules::ScriptAbility spellLine;
+                for (const rules::ScriptAbility &ability : spellFace->abilities) {
+                    if (ability.kind == QLatin1String("SP")) {
+                        spellLine = ability;
+                        break;
+                    }
+                }
+                cost = rules::Cost::forSpell(*spellFace, spellLine);
+                changes = costChanges(game, *library, spell, player, *spellFace);
+                if (!changes.vetoer.isEmpty()) {
+                    result.costMayChange = true;
+                    result.issues << QStringLiteral("cost may be changed by %1; check the payment").arg(changes.vetoer);
+                }
             }
         }
     }

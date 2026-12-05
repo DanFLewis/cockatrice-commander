@@ -2,6 +2,7 @@
 #define COCKATRICE_RULES_VALID_SELECTOR_H
 
 #include <QList>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 
@@ -38,6 +39,8 @@ struct CardFacts
     bool isToken = false;
     bool commanderKnown = false; ///< isCommander is meaningful (the server knows the card's commander flag)
     bool isCommander = false;
+    /// Counters on the card by Forge name (`P1P1`, `LORE`, upper case); only counters registered by name appear.
+    QMap<QString, int> counters;
 };
 
 enum class Match

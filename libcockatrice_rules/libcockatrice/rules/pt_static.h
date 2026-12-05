@@ -3,6 +3,7 @@
 
 #include "card_script.h"
 #include "count_expr.h"
+#include "static_condition.h"
 #include "valid_selector.h"
 
 #include <QMap>
@@ -57,6 +58,8 @@ struct PtStatic
     bool setsPower = false;     ///< Cda: SetPower$ present
     bool setsToughness = false; ///< Cda: SetToughness$ present
     bool defining = false;      ///< CharacteristicDefining$ True, whatever the kind
+    /// Additive: the `CheckSVar$` / `IsPresent$` gate (not conditional when the static is unconditional).
+    StaticCondition condition;
     /// Why an amount can't be used (`svar-missing:X`, `count:CardCounters`, ...), for the coverage report.
     QStringList reasons;
 

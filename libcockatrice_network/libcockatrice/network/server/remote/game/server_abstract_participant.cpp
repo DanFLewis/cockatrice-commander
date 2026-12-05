@@ -54,6 +54,7 @@
 #include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
@@ -235,6 +236,13 @@ Response::ResponseCode Server_AbstractParticipant::cmdDeclareBlocker(const Comma
 Response::ResponseCode Server_AbstractParticipant::cmdConfirmCombat(const Command_ConfirmCombat & /*cmd*/,
                                                                     ResponseContainer & /*rc*/,
                                                                     GameEventStorage & /*ges*/)
+{
+    return Response::RespFunctionNotAllowed;
+}
+
+Response::ResponseCode Server_AbstractParticipant::cmdActivateAbility(const Command_ActivateAbility & /*cmd*/,
+                                                                      ResponseContainer & /*rc*/,
+                                                                      GameEventStorage & /*ges*/)
 {
     return Response::RespFunctionNotAllowed;
 }
@@ -759,6 +767,8 @@ Response::ResponseCode Server_AbstractParticipant::dispatchGameCommand(const Gam
         case GameCommand::CONFIRM_COMBAT:
             return cmdConfirmCombat(command.GetExtension(Command_ConfirmCombat::ext), rc, ges);
             break;
+        case GameCommand::ACTIVATE_ABILITY:
+            return cmdActivateAbility(command.GetExtension(Command_ActivateAbility::ext), rc, ges);
         case GameCommand::TAP_FOR_MANA:
             return cmdTapForMana(command.GetExtension(Command_TapForMana::ext), rc, ges);
             break;

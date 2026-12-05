@@ -2,6 +2,7 @@
 #define SERVER_TRIGGER_OFFERS_H
 
 #include <QList>
+#include <QPair>
 #include <QPointer>
 #include <QString>
 #include <libcockatrice/rules/trigger_spec.h>
@@ -28,11 +29,20 @@ struct TriggerEvent
     int phase = -1;          ///< Phase events: the Cockatrice phase number that began
     int sourceControllerId = -1; ///< BecomesTarget events: who controls the spell or ability that targets; -1 unknown
     int turnPlayerId = -1;   ///< Phase and SpellCast events: whose turn it is ("your upkeep")
+    // Attacks events: the subject is the attacker; controllerId is its controller.
+    int defenderPlayerId = -1;           ///< the attacked player, or the controller of the attacked planeswalker
+    bool defenderIsPlaneswalker = false; ///< a planeswalker was attacked (a player is the default)
+    bool defenderIsBattle = false;       ///< something else was attacked (a battle, or a permanent of unknown type)
+    bool attackAlone = false;            ///< the only creature declared as an attacker
 };
 
 /// Turns the events of one command into offered-trigger tokens on the controllers' stacks, in creation order APNAP
 /// by seat from the active player, then event order, then trigger index. Honours the flood caps. Nothing runs
 /// until the controller resolves a token.
-void offerTriggers(Server_Game *game, const QList<TriggerEvent> &events, GameEventStorage &ges);
+/// When @p created is given, the (player id, card id) of every token put on a stack is appended to it.
+void offerTriggers(Server_Game *game,
+                   const QList<TriggerEvent> &events,
+                   GameEventStorage &ges,
+                   QList<QPair<int, int>> *created = nullptr);
 
 #endif
