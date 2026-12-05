@@ -31,6 +31,7 @@
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
@@ -2753,6 +2754,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     // The spell itself goes from the stack to the graveyard (offered triggers are ability tokens, not spells).
     effectsupport::MoveVerdict spellVerdict;
     bool flashbackExile = false;
+    bool adventureExile = false; // FACES-S: an adventure half that resolved is exiled "on an adventure"
     if (!card->isOfferedTrigger()) {
         spellVerdict = moveVerdict(library, players, card, caster, caster, QStringLiteral("Stack"),
                                    spellPlaced ? QStringLiteral("Battlefield") : QStringLiteral("Graveyard"));
@@ -2771,12 +2773,18 @@ QString CardEffectResolver::resolve(Server_Card *card,
             spellVerdict.zone = ZoneNames::EXILE;
             flashbackExile = true;
         }
+        if (!spellPlaced && !fizzled && !flashbackExile && !card->getDestroyOnZoneChange() && !card->getFaceDown() &&
+            choice.script->alternateMode == QLatin1String("Adventure") && choice.face == 1 && !spellVerdict.redirector) {
+            spellVerdict.zone = ZoneNames::EXILE;
+            adventureExile = true;
+        }
     }
 
     // ALT-S3: a spell whose Buyback cost was paid returns to its owner's hand instead of the graveyard. Flashback's exile
     // wins; a spell that is a copy has nothing to return; a replacement that already moves it is left to the player.
     bool buybackToHand = false;
-    if (!card->isOfferedTrigger() && !spellPlaced && !flashbackExile && !fizzled && card->isBuybackPaid() &&
+    if (!card->isOfferedTrigger() && !spellPlaced && !flashbackExile && !adventureExile && !fizzled &&
+        card->isBuybackPaid() &&
         !card->getDestroyOnZoneChange()) {
         if (spellVerdict.redirector) {
             return QStringLiteral("%1 changes where the spell goes and it has Buyback; resolve it by hand")
@@ -2789,7 +2797,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     // TGT-NONE: "Exile CARDNAME" as the last link: the resolved spell goes to exile instead of the graveyard. Flashback
     // already exiles it; Buyback's hand return wins over nothing (the script exiles it, so the two are manual together).
     bool spellToExile = false;
-    if (spellSelfExile && !card->isOfferedTrigger() && !spellPlaced && !flashbackExile && !fizzled &&
+    if (spellSelfExile && !card->isOfferedTrigger() && !spellPlaced && !flashbackExile && !adventureExile && !fizzled &&
         !card->getDestroyOnZoneChange()) {
         if (buybackToHand) {
             return QStringLiteral("%1 exiles itself and it has Buyback; resolve it by hand").arg(nameOf(card));
@@ -2814,7 +2822,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     record.originalStackIndex = qMax(0, stack->getCards().indexOf(card));
     record.globalStackIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
     record.spellSnapshot = snapshotCard(card, caster->getPlayerId(), caster->getPlayerId(), ZoneNames::GRAVE, 0);
-    if (spellVerdict.redirector || flashbackExile || buybackToHand || spellToExile) {
+    if (spellVerdict.redirector || flashbackExile || adventureExile || buybackToHand || spellToExile) {
         record.spellZone = spellVerdict.zone;
     }
 
@@ -3194,6 +3202,37 @@ QString CardEffectResolver::resolve(Server_Card *card,
             exiled.set_zone_name(ZoneNames::EXILE);
             exiled.set_reason("flashback");
             ges.enqueueGameEvent(exiled, caster->getPlayerId());
+        } else if (adventureExile) {
+            const QString name = nameOf(card);
+            Server_CardZone *exile = caster->getZones().value(ZoneNames::EXILE);
+            const QList<Server_Card *> exiledBefore = exile->getCards();
+            moveCards(ges, caster, stack, {card}, exile, 0);
+            // The move makes a new card in exile; `card` is gone.
+            Server_Card *exiled = nullptr;
+            for (Server_Card *candidate : exile->getCards()) {
+                if (!exiledBefore.contains(candidate)) {
+                    exiled = candidate;
+                }
+            }
+            const int spellId = exiled ? exiled->getId() : -1;
+            record.spellMovedCardId = spellId;
+            if (exiled) {
+                // Exile has no coordinates, so the attribute helper refuses it: set it and tell the clients.
+                exiled->setAnnotation(QStringLiteral("On an adventure"));
+                Event_SetCardAttr annotated;
+                annotated.set_zone_name(ZoneNames::EXILE);
+                annotated.set_card_id(spellId);
+                annotated.set_attribute(AttrAnnotation);
+                annotated.set_attr_value("On an adventure");
+                ges.enqueueGameEvent(annotated, caster->getPlayerId());
+            }
+            Event_GameLogNotice exiledNotice;
+            exiledNotice.set_notice_type(Event_GameLogNotice::ALT_CAST_EXILED);
+            exiledNotice.set_card_id(spellId);
+            exiledNotice.set_card_name(name.toStdString());
+            exiledNotice.set_zone_name(ZoneNames::EXILE);
+            exiledNotice.set_reason("adventure");
+            ges.enqueueGameEvent(exiledNotice, caster->getPlayerId());
         } else if (buybackToHand) {
             moveCards(ges, caster, stack, {card}, caster->getZones().value(ZoneNames::HAND), 0);
             record.spellMovedCardId = card->getId();
@@ -3310,8 +3349,8 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
         refuse(Response_ValidTargets::UNSUPPORTED, QStringLiteral("face-down spells are resolved by hand"));
         return;
     }
-    const auto lookup = library.find(spell->getName());
-    if (!lookup) {
+    const FaceChoice lookup = chooseFace(library, spell);
+    if (!lookup.script) {
         refuse(Response_ValidTargets::NO_SCRIPT, QStringLiteral("no card script for this card"));
         return;
     }
