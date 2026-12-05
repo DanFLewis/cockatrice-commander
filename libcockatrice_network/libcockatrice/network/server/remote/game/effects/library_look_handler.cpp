@@ -10,12 +10,15 @@
 #include "../server_cardzone.h"
 #include "../server_game.h"
 #include "../server_player.h"
+#include "../server_rules_support.h"
 
 #include <QHash>
 #include <QVariant>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -130,6 +133,7 @@ struct LookResult
     QList<int> grave;   ///< cards that go to the graveyard
     QList<int> hand;    ///< cards that go to the hand
     QString what;       ///< "scry 2" for the notice
+    QStringList announced; ///< names of the cards the script shows to everyone (a Dig that doesn't say NoReveal)
 };
 
 /// Does one player's look. Execute rechecks that the top of the library is what was planned; if it moved on the look
@@ -196,6 +200,9 @@ public:
         if (!movedHand.isEmpty()) {
             parts.append(QStringLiteral("%1 to the hand").arg(movedHand.size()));
         }
+        if (!result.announced.isEmpty()) {
+            parts.append(QStringLiteral("revealed %1").arg(result.announced.join(QStringLiteral(", "))));
+        }
         notice.set_value(result.looked.size());
         notice.set_reason((parts.isEmpty() ? result.what : QStringLiteral("%1: %2").arg(result.what, parts.join(", ")))
                               .toStdString());
@@ -243,6 +250,12 @@ public:
                 return QStringLiteral("Dig needs a number of cards to take the server can read; resolve it by hand");
             }
         }
+        const QString changeValid = link.param(QStringLiteral("ChangeValid")).trimmed();
+        const rules::ValidSelector selector = rules::ValidSelector::parse(changeValid.isEmpty() ? QStringLiteral("Card") : changeValid);
+        if (!selector.isSupported()) {
+            return QStringLiteral("Dig can't check %1; resolve it by hand").arg(changeValid);
+        }
+        const bool noReveal = link.param(QStringLiteral("NoReveal")).trimmed() == QLatin1String("True");
         const bool toGrave = link.param(QStringLiteral("DestinationZone")).trimmed() == QLatin1String("Graveyard");
         const bool optional = link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
         const QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
@@ -303,15 +316,37 @@ public:
             };
             QList<Server_Card *> chosen;
             if (isDig) {
-                const int take = qMin(change, n);
+                // Only cards that match ChangeValid$ can be taken; without it every looked card can.
+                QList<Server_Card *> eligible;
+                for (Server_Card *c : looked) {
+                    rules::CardFacts facts = serverrules::factsOf(*ctx.library, c, true, false);
+                    facts.ownerKnown = true; // a library is its owner's
+                    facts.youOwn = true;
+                    const rules::Match m = selector.matches(facts);
+                    if (m == rules::Match::Unknown) {
+                        return QStringLiteral("a card in the library can't be checked against %1; resolve it by hand")
+                            .arg(changeValid);
+                    }
+                    if (m == rules::Match::Yes) {
+                        eligible.append(c);
+                    }
+                }
+                const int take = qMin(change, int(eligible.size()));
                 const int least = optional ? 0 : take;
-                if (least == n) {
-                    chosen = looked; // nothing to choose
+                if (take == 0) {
+                    // nothing to take
+                } else if (least == eligible.size()) {
+                    chosen = eligible; // nothing to choose
                 } else if (!pick(QStringLiteral("Look at the top %1 cards: choose %2 to put into your %3")
                                      .arg(n).arg(take == 1 ? QStringLiteral("a card") : QStringLiteral("up to %1 cards").arg(take),
                                                  toGrave ? QStringLiteral("graveyard") : QStringLiteral("hand")),
-                                 least, take, looked, chosen)) {
+                                 least, take, eligible, chosen)) {
                     return {};
+                }
+                if (!noReveal) {
+                    for (const Server_Card *c : chosen) {
+                        result.announced.append(c->getName());
+                    }
                 }
             } else {
                 const QString text = api == QLatin1String("Scry")

@@ -30,6 +30,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeAttachHandler());
     add(effecthandlers::makeChooseHandler());
     add(effecthandlers::makeLibraryLookHandler());
+    add(effecthandlers::makeDigUntilHandler());
     add(effecthandlers::makeZoneAllHandler());
     add(effecthandlers::makeFixedTokensHandler());
     add(effecthandlers::makeGainControlHandler());

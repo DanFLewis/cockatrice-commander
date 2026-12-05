@@ -1,0 +1,423 @@
+// DigUntil: the resolve side. The support side is libcockatrice/rules/effects/dig_until.cpp.
+// The caster reveals cards from the top of their own library until one matches `Valid$`. That card goes to the hand,
+// the battlefield or exile; the other revealed cards go to the bottom of the library, the graveyard or exile. The
+// script says "reveal", so the cards and where they went are public (a DIG_UNTIL notice names them). The bottom order
+// is random when the script says so, otherwise the caster is asked for it through an ORDER_CARDS prompt.
+//
+// Planning reads the library once and changes nothing; execute rechecks that the top of the library is still what was
+// planned and skips (with a notice) if it moved. RememberFound$ / RememberRevealed$ add the cards to the resolve's
+// remembered cards. One undo record puts every card back on top in its first order. At most kMaxRevealed cards are
+// revealed per resolve; a bigger reveal is left to the players (design approach, principle 8).
+
+#include "../effect_handler.h"
+#include "../effect_support.h"
+#include "../server_card.h"
+#include "../server_cardzone.h"
+#include "../server_game.h"
+#include "../server_player.h"
+#include "../server_rules_support.h"
+
+#include <QVariant>
+#include <algorithm>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/utility/zone_names.h>
+
+using effecthandlers::findLivePlayer;
+using effecthandlers::nameOf;
+using effectsupport::forgeZone;
+
+namespace
+{
+
+const QString kFamily = QStringLiteral("DigUntil");
+
+/// The most cards one DigUntil reveals; a longer reveal stays manual.
+constexpr int kMaxRevealed = 60;
+
+QVariantList toVariants(const QList<int> &ids)
+{
+    QVariantList list;
+    for (int id : ids) {
+        list.append(id);
+    }
+    return list;
+}
+
+QList<int> fromVariants(const QVariant &value)
+{
+    QList<int> ids;
+    for (const QVariant &v : value.toList()) {
+        ids.append(v.toInt());
+    }
+    return ids;
+}
+
+QList<int> libraryIds(const Server_CardZone *deck)
+{
+    QList<int> ids;
+    for (const Server_Card *card : deck->getCards()) {
+        ids.append(card->getId());
+    }
+    return ids;
+}
+
+int positionOf(const Server_CardZone *deck, int cardId)
+{
+    const QList<Server_Card *> &cards = deck->getCards();
+    for (int i = 0; i < cards.size(); ++i) {
+        if (cards[i]->getId() == cardId) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/// Moves the library card with @p cardId to @p target at @p x (the library's own bottom is size - 1).
+bool moveFromLibrary(Server_Player *player, GameEventStorage &ges, int cardId, Server_CardZone *target, int x)
+{
+    Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+    const int pos = positionOf(deck, cardId);
+    if (pos < 0) {
+        return false;
+    }
+    CardToMove move;
+    move.set_card_id(pos); // the library addresses cards by position
+    return player->moveCard(ges, deck, {&move}, target, x, 0) == Response::RespOk;
+}
+
+bool moveToLibrary(Server_Player *player, GameEventStorage &ges, Server_CardZone *from, int cardId, int x)
+{
+    Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+    CardToMove move;
+    move.set_card_id(cardId);
+    return player->moveCard(ges, from, {&move}, deck, x, 0, false) == Response::RespOk;
+}
+
+void arrangeTop(Server_Player *player, GameEventStorage &ges, const QList<int> &ids)
+{
+    Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+    if (libraryIds(deck).mid(0, ids.size()) == ids) {
+        return;
+    }
+    for (int i = ids.size() - 1; i >= 0; --i) {
+        moveFromLibrary(player, ges, ids[i], deck, 0);
+    }
+}
+
+/// What one DigUntil decided.
+struct DigResult
+{
+    Server_Player *player = nullptr;
+    QList<int> revealed;       ///< the cards revealed, top first (the found card is the last of them when there is one)
+    QStringList revealedNames; ///< their names, for the public notice
+    int foundId = -1;          ///< the matching card, or -1 when none matched
+    QString foundName;
+    QString foundZone;         ///< ZoneNames of the found card's destination
+    QString restZone;          ///< ZoneNames of the rest's destination (the library: the bottom)
+    QList<int> restOrder;      ///< the rest in the order they go to the bottom, first the highest; empty when random
+    bool random = false;       ///< shuffle the rest's order when they go to the bottom
+};
+
+class DigUntilEffect : public PlannedEffect
+{
+public:
+    DigUntilEffect(Server_Game *_game, Server_Player *_caster, DigResult _result, QString _spellName)
+        : game(_game), caster(_caster), result(std::move(_result)), spellName(std::move(_spellName))
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_Player *player = result.player;
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+        Server_CardZone *foundTo = player->getZones().value(result.foundZone);
+        Server_CardZone *restTo = player->getZones().value(result.restZone);
+        Event_GameLogNotice notice;
+        notice.set_notice_type(Event_GameLogNotice::DIG_UNTIL);
+        notice.set_card_name(spellName.toStdString());
+        notice.set_zone_name(ZoneNames::DECK);
+        if (!deck || !foundTo || !restTo || libraryIds(deck).mid(0, result.revealed.size()) != result.revealed) {
+            notice.set_value(0);
+            notice.set_card_id(-1);
+            notice.set_reason(QStringLiteral("the reveal was skipped because the top of %1's library changed; do it by hand")
+                                  .arg(player->getPlayerName())
+                                  .toStdString());
+            ges.enqueueGameEvent(notice, caster->getPlayerId());
+            return;
+        }
+        QList<int> rest = result.revealed;
+        bool found = false;
+        if (result.foundId >= 0) {
+            rest.removeAll(result.foundId);
+            found = moveFromLibrary(player, ges, result.foundId, foundTo, 0);
+            if (found && result.foundZone == QLatin1String(ZoneNames::TABLE)) {
+                game->applyEnterReplacements(ges);
+            }
+        }
+        QList<int> order = result.restOrder.isEmpty() ? rest : result.restOrder;
+        if (result.random) {
+            for (int i = 0; i < order.size() - 1; ++i) {
+                order.swapItemsAt(i, int(rng->rand(i, order.size() - 1)));
+            }
+        }
+        QList<int> placed;
+        for (int id : order) {
+            const bool toLibrary = result.restZone == QLatin1String(ZoneNames::DECK);
+            const int x = toLibrary ? int(deck->getCards().size()) - 1 : 0;
+            if (moveFromLibrary(player, ges, id, restTo, x)) {
+                placed.append(id);
+            }
+        }
+
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kFamily;
+        step.playerId = player->getPlayerId();
+        step.data.insert(QStringLiteral("revealed"), toVariants(result.revealed));
+        step.data.insert(QStringLiteral("found"), found ? result.foundId : -1);
+        step.data.insert(QStringLiteral("foundZone"), result.foundZone);
+        step.data.insert(QStringLiteral("rest"), toVariants(placed));
+        step.data.insert(QStringLiteral("restZone"), result.restZone);
+        undoSteps.append(step);
+
+        notice.set_value(result.revealed.size());
+        notice.set_card_id(found ? result.foundId : -1);
+        notice.set_zone_name(result.foundZone.toStdString());
+        if (found) {
+            notice.set_card_name(result.foundName.toStdString());
+        }
+        QString reason = QStringLiteral("%1 revealed %2 (%3)")
+                             .arg(player->getPlayerName(), QString::number(result.revealed.size()),
+                                  result.revealedNames.join(QStringLiteral(", ")));
+        reason += found ? QStringLiteral(" and found %1").arg(result.foundName) : QStringLiteral(" and found nothing");
+        notice.set_reason(reason.toStdString());
+        ges.enqueueGameEvent(notice, player->getPlayerId());
+    }
+
+private:
+    Server_Game *game;
+    Server_Player *caster;
+    DigResult result;
+    QString spellName;
+};
+
+QString zoneOf(const QString &forge)
+{
+    if (forge == QLatin1String("Hand")) {
+        return ZoneNames::HAND;
+    }
+    if (forge == QLatin1String("Battlefield")) {
+        return ZoneNames::TABLE;
+    }
+    if (forge == QLatin1String("Exile")) {
+        return ZoneNames::EXILE;
+    }
+    if (forge == QLatin1String("Graveyard")) {
+        return ZoneNames::GRAVE;
+    }
+    return ZoneNames::DECK;
+}
+
+class DigUntilHandler : public EffectHandler
+{
+public:
+    QString family() const override
+    {
+        return kFamily;
+    }
+
+    QStringList apis() const override
+    {
+        return {QStringLiteral("DigUntil")};
+    }
+
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        const QString manual = QStringLiteral("this reveal is not resolved by the server yet");
+        Server_Player *player = ctx.caster;
+        Server_CardZone *deck = player ? player->getZones().value(ZoneNames::DECK) : nullptr;
+        if (!deck) {
+            return QStringLiteral("the library is unavailable");
+        }
+        const QString valid = link.param(QStringLiteral("Valid"), QStringLiteral("Card")).trimmed();
+        const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
+        if (!selector.isSupported()) {
+            return manual;
+        }
+        const QString foundForge = link.param(QStringLiteral("FoundDestination"), QStringLiteral("Hand")).trimmed();
+        const QString restForge = link.param(QStringLiteral("RevealedDestination"), QStringLiteral("Library")).trimmed();
+        DigResult result;
+        result.player = player;
+        result.foundZone = zoneOf(foundForge);
+        result.restZone = zoneOf(restForge);
+        result.random = link.param(QStringLiteral("RevealRandomOrder")).trimmed() == QLatin1String("True");
+
+        Server_Card *found = nullptr;
+        QList<Server_Card *> revealed;
+        for (Server_Card *card : deck->getCards()) {
+            if (revealed.size() >= kMaxRevealed) {
+                return QStringLiteral("this would reveal more than %1 cards; resolve it by hand").arg(kMaxRevealed);
+            }
+            rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true, false);
+            facts.ownerKnown = true; // a library is its owner's
+            facts.youOwn = true;
+            const rules::Match m = selector.matches(facts);
+            if (m == rules::Match::Unknown) {
+                return QStringLiteral("a card in the library can't be checked against %1; resolve it by hand").arg(valid);
+            }
+            revealed.append(card);
+            if (m == rules::Match::Yes) {
+                found = card;
+                break;
+            }
+        }
+        if (revealed.isEmpty()) {
+            return {}; // an empty library reveals nothing
+        }
+        QList<Server_Card *> rest = revealed;
+        if (found) {
+            rest.removeAll(found);
+            if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                    *ctx.library, ctx.players, rules::ReplacementSpec::MoveEvent, found, QStringLiteral("Library"),
+                    forgeZone(result.foundZone))) {
+                return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
+            }
+            if (result.foundZone == QLatin1String(ZoneNames::TABLE)) {
+                if (!effecthandlers::entersBattlefieldReason(ctx, found).isEmpty()) {
+                    return QStringLiteral("the found card can't be put onto the battlefield by the server; resolve it by hand");
+                }
+            }
+        }
+        if (result.restZone != QLatin1String(ZoneNames::DECK)) {
+            for (const Server_Card *card : rest) {
+                if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                        *ctx.library, ctx.players, rules::ReplacementSpec::MoveEvent, card, QStringLiteral("Library"),
+                        forgeZone(result.restZone))) {
+                    return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
+                }
+            }
+        }
+        if (result.restZone == QLatin1String(ZoneNames::DECK) && !result.random && rest.size() > 1) {
+            PromptSpec spec;
+            spec.kind = PromptSpec::OrderCards;
+            spec.responderId = player->getPlayerId();
+            spec.min = rest.size();
+            spec.max = rest.size();
+            spec.text = QStringLiteral("Put the revealed cards on the bottom of your library in any order (first is highest)");
+            for (const Server_Card *c : rest) {
+                PromptOption o;
+                o.key = QStringLiteral("c%1").arg(c->getId());
+                o.label = c->getName();
+                o.playerId = player->getPlayerId();
+                o.zoneName = ZoneNames::DECK;
+                o.cardId = positionOf(deck, c->getId());
+                spec.options.append(o);
+            }
+            QStringList keys;
+            if (!ctx.ask(spec, keys)) {
+                return {}; // the resolver reports the question, or why the stored answer no longer fits
+            }
+            for (const QString &key : keys) {
+                result.restOrder.append(key.mid(1).toInt());
+            }
+            if (result.restOrder.size() != rest.size()) {
+                return QStringLiteral("the order given doesn't cover the revealed cards; resolve it by hand");
+            }
+        }
+        for (const Server_Card *card : revealed) {
+            result.revealed.append(card->getId());
+            result.revealedNames.append(card->getName());
+        }
+        if (found) {
+            result.foundId = found->getId();
+            result.foundName = found->getName();
+        }
+        if (ctx.remembered) {
+            if (link.param(QStringLiteral("RememberFound")).trimmed() == QLatin1String("True") && found) {
+                ctx.remembered->cards.append(found);
+            }
+            if (link.param(QStringLiteral("RememberRevealed")).trimmed() == QLatin1String("True")) {
+                for (Server_Card *card : revealed) {
+                    ctx.remembered->cards.append(card);
+                }
+            }
+            if (link.has(QStringLiteral("RememberFound")) || link.has(QStringLiteral("RememberRevealed"))) {
+                ctx.remembered->produced = true;
+            }
+        }
+        out.effects.append(std::make_shared<DigUntilEffect>(ctx.game, ctx.caster, result, nameOf(ctx.spell)));
+        return {};
+    }
+
+    QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
+    {
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        Server_CardZone *deck = p ? p->getZones().value(ZoneNames::DECK) : nullptr;
+        if (!deck) {
+            return QStringLiteral("the player who revealed the cards is no longer in the game");
+        }
+        const int found = step.data.value(QStringLiteral("found")).toInt();
+        if (found >= 0) {
+            Server_CardZone *zone = p->getZones().value(step.data.value(QStringLiteral("foundZone")).toString());
+            if (!zone || !zone->getCard(found)) {
+                return QStringLiteral("the card that was found has left %1").arg(p->getPlayerName());
+            }
+        }
+        const QString restZone = step.data.value(QStringLiteral("restZone")).toString();
+        Server_CardZone *rest = p->getZones().value(restZone);
+        if (!rest) {
+            return QStringLiteral("the zone the revealed cards went to is gone");
+        }
+        const QList<int> library = libraryIds(deck);
+        const QList<int> restIds = fromVariants(step.data.value(QStringLiteral("rest")));
+        for (int id : restIds) {
+            const bool there = restZone == QLatin1String(ZoneNames::DECK) ? library.contains(id) : rest->getCard(id) != nullptr;
+            if (!there) {
+                return QStringLiteral("a revealed card has left where it was put");
+            }
+        }
+        if (restZone == QLatin1String(ZoneNames::DECK) && !restIds.isEmpty()) {
+            // The rest must still be the bottom of the library, which a shuffle or a later draw would have changed.
+            const QList<int> bottom = library.mid(qMax<qsizetype>(0, library.size() - restIds.size()));
+            QList<int> sortedBottom = bottom;
+            QList<int> sortedRest = restIds;
+            std::sort(sortedBottom.begin(), sortedBottom.end());
+            std::sort(sortedRest.begin(), sortedRest.end());
+            if (sortedBottom != sortedRest) {
+                return QStringLiteral("%1's library has been changed since the reveal").arg(p->getPlayerName());
+            }
+        }
+        return {};
+    }
+
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
+    {
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        const int found = step.data.value(QStringLiteral("found")).toInt();
+        if (found >= 0) {
+            Server_CardZone *zone = p->getZones().value(step.data.value(QStringLiteral("foundZone")).toString());
+            moveToLibrary(p, ges, zone, found, 0);
+        }
+        const QString restZone = step.data.value(QStringLiteral("restZone")).toString();
+        if (restZone != QLatin1String(ZoneNames::DECK)) {
+            Server_CardZone *rest = p->getZones().value(restZone);
+            for (int id : fromVariants(step.data.value(QStringLiteral("rest")))) {
+                moveToLibrary(p, ges, rest, id, 0);
+            }
+        }
+        arrangeTop(p, ges, fromVariants(step.data.value(QStringLiteral("revealed"))));
+    }
+};
+
+} // namespace
+
+std::shared_ptr<const EffectHandler> effecthandlers::makeDigUntilHandler()
+{
+    return std::make_shared<DigUntilHandler>();
+}

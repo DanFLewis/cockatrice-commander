@@ -4,6 +4,7 @@
 // sole-blocker ranking as Markdown (docs/forge-coverage.md). FORGE_COVERAGE_NAMES=path (one card name per
 // line, kept outside the repo) adds a per-name support section to the plain-text report only.
 
+#include <QDate>
 #include <QFile>
 #include <QHash>
 #include <QSet>
@@ -75,6 +76,7 @@ TEST(ForgeCoverage, Report)
 
     int faces = 0, unnamed = 0, vetoed = 0, automated = 0, fullyAutomated = 0, nothingToDo = 0;
     int abilities = 0, abilitiesSupported = 0, spells = 0, spellsSupported = 0;
+    int tierFull = 0, tierPartly = 0, tierManual = 0; // no blockers / automated with blockers / nothing automated
     QHash<QString, int> reasons;      // each reason counted once per face
     QHash<QString, int> unknownKeys;
     // Faces whose ONLY blocker is that reason, split by where it comes from.
@@ -256,6 +258,13 @@ TEST(ForgeCoverage, Report)
                 ++nothingToDo; // vanilla, or keywords only
             } else if (all) {
                 ++fullyAutomated;
+            }
+            if (seen.isEmpty()) {
+                ++tierFull;
+            } else if (support.anythingAutomated(face)) {
+                ++tierPartly;
+            } else {
+                ++tierManual;
             }
             for (const QString &r : seen) {
                 reasons[r]++;
@@ -514,12 +523,31 @@ TEST(ForgeCoverage, Report)
     m << "\n";
     s << "\n" << md;
 
+    QString topReasons, topList;
+    {
+        QTextStream tr(&topReasons), tl(&topList);
+        const auto topAll = ranked(reasons);
+        for (int i = 0; i < std::min<qsizetype>(topAll.size(), 25); ++i) {
+            tr << "| " << topAll[i].second << " | `" << cell(topAll[i].first) << "` |\n";
+            tl << topAll[i].second << "  " << topAll[i].first << "\n";
+        }
+    }
     const QString mdPath = qEnvironmentVariable("FORGE_COVERAGE_OUT");
     if (!mdPath.isEmpty()) {
         QFile mdFile(mdPath);
         ASSERT_TRUE(mdFile.open(QIODevice::WriteOnly | QIODevice::Text));
         QTextStream f(&mdFile);
-        f << "## Totals\n\n"
+        f << "Generated " << QDate::currentDate().toString(Qt::ISODate) << " from commander-rules "
+          << qEnvironmentVariable("FORGE_COVERAGE_SHA", QStringLiteral("unknown")) << " (FORGE_COVERAGE_SHA)"
+          << " against the Forge cardsfolder. Regenerate with FORGE_CARDSFOLDER, FORGE_COVERAGE_SHA and"
+          << " FORGE_COVERAGE_OUT=docs/forge-coverage.md set, running forge_coverage_test.\n\n"
+          << "## Totals\n\n"
+          << "- Fully automated (no blocking reason; includes faces with nothing to do): " << tierFull << " ("
+          << percent(tierFull, faces) << ")\n"
+          << "- Partly automated (something automated, something blocked): " << tierPartly << " ("
+          << percent(tierPartly, faces) << ")\n"
+          << "- Manual (nothing automated, something blocked): " << tierManual << " ("
+          << percent(tierManual, faces) << ")\n"
           << "- Files: " << files << ", faces: " << faces << "\n"
           << "- Faces with anything automated: " << automated << " (" << percent(automated, faces) << ")\n"
           << "- Faces with no abilities, statics or replacements: " << nothingToDo << " ("
@@ -531,7 +559,21 @@ TEST(ForgeCoverage, Report)
           << percent(abilitiesSupported, abilities) << ")\n"
           << "- Spell abilities (SP$) supported: " << spellsSupported << " / " << spells << " ("
           << percent(spellsSupported, spells) << ")\n\n"
+          << "## Top 25 refusal reasons by card face\n\n"
+          << "Every blocking reason counted once per face, whether or not it is the only one. These drive the next slices.\n\n"
+          << "| Faces | Reason |\n|---:|---|\n"
+          << topReasons << "\n"
           << md << kmd;
+    }
+    const QString topPath = qEnvironmentVariable("FORGE_COVERAGE_TOP");
+    if (!topPath.isEmpty()) {
+        QFile topFile(topPath);
+        ASSERT_TRUE(topFile.open(QIODevice::WriteOnly | QIODevice::Text));
+        QTextStream t(&topFile);
+        t << "# Coverage blockers: top 25 refusal reasons by card face\n\n"
+          << "Generated " << QDate::currentDate().toString(Qt::ISODate) << " from commander-rules "
+          << qEnvironmentVariable("FORGE_COVERAGE_SHA", QStringLiteral("unknown")) << "\n\n"
+          << topList;
     }
 
     const QString reportPath = qEnvironmentVariable("FORGE_COVERAGE_REPORT");

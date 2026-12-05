@@ -84,6 +84,7 @@ void Server_Card::resetState(bool keepAnnotations)
     damage = 0;
     setActiveFace(QString());
     copyOf.clear();
+    etbReplacementApplied = false;
 }
 
 void Server_Card::setDamage(int _damage)
