@@ -189,6 +189,11 @@ const char *kScripts[][2] = {
              "SVar:DBTurn:DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | RememberChanged$ True | SubAbility$ DBReturn\n"
              "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield | Transformed$ True | GainControl$ True | SubAbility$ DBCleanup\n"
              "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"binding", "Name:Test Binding Saga\nManaCost:2 B G\nTypes:Enchantment Saga\n"
+                "K:Chapter:3:DBDestroy,DBFetch,DBPump\n"
+                "SVar:DBDestroy:DB$ Destroy | ValidTgts$ Permanent.OppCtrl+nonLand | TgtPrompt$ Select target nonland permanent an opponent controls | SpellDescription$ Destroy target.\n"
+                "SVar:DBFetch:DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Forest | Tapped$ True | ChangeNum$ 1 | SpellDescription$ Search your library for a Forest card, put it onto the battlefield tapped, then shuffle.\n"
+                "SVar:DBPump:DB$ PumpAll | ValidCards$ Creature.YouCtrl | KW$ Deathtouch | SpellDescription$ Deathtouch.\n"},
     {"plain", "Name:Test Plain\nManaCost:2\nTypes:Artifact\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -197,7 +202,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Saga", "Test Saga", "Test Short Saga", "Test Ahead Saga", "Test Bogus Saga",
-                             "Test Plain", "Test Turning Saga", "Test Exiling Saga", "Test Hollow Saga", "Test Chapter Watcher", "Test Chapter Trigger Watcher", "Test Fetch", "Binding the Old Gods"}) {
+                             "Test Plain", "Test Turning Saga", "Test Exiling Saga", "Test Hollow Saga", "Test Chapter Watcher", "Test Chapter Trigger Watcher", "Test Fetch", "Binding the Old Gods", "Test Binding Saga"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -421,6 +426,22 @@ protected:
         cmd->add_option(option);
         GameEventStorage ges;
         const Response::ResponseCode code = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return code;
+    }
+
+    Response::ResponseCode arrowCmd(Server_Player *from, Server_Card *source, Server_Player *to, Server_Card *target)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_CreateArrow::ext);
+        cmd->set_start_player_id(from->getPlayerId());
+        cmd->set_start_zone(ZoneNames::STACK);
+        cmd->set_start_card_id(source->getId());
+        cmd->set_target_player_id(to->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_target_card_id(target->getId());
+        GameEventStorage ges;
+        const Response::ResponseCode code = from->processGameCommand(command, rc, ges);
         ges.sendToGame(game);
         return code;
     }
@@ -785,6 +806,94 @@ TEST_F(SagaChaptersTest, ALastChapterOfASagaWithNoBackFaceIsRefusedAndMovesNothi
     EXPECT_EQ(saga->getZone(), zone(players[0], ZoneNames::TABLE));
     EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 0);
     EXPECT_EQ(lore(saga), 2);
+}
+
+TEST_F(SagaChaptersTest, ABindingSagasChaptersRunInOrderAndItIsSacrificedAfterThree)
+{
+    startGame();
+    Server_Card *victim = put(players[1], "Test Plain", ZoneNames::TABLE);
+    ASSERT_NE(victim, nullptr);
+    Server_Card *saga = enter(players[0], "Test Binding Saga");
+    ASSERT_NE(saga, nullptr);
+    ASSERT_EQ(indexes(players[0]), (QList<int>{rules::kLoreOffer}));
+    ASSERT_EQ(resolve(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(lore(saga), 1);
+    ASSERT_EQ(indexes(players[0]), (QList<int>{rules::kChapterOfferBase}));
+    Server_Card *chapter = offers(players[0])[0];
+    // Without a target the chapter is refused; it never destroys the Saga itself.
+    EXPECT_NE(resolve(players[0], chapter), Response::RespOk);
+    EXPECT_EQ(saga->getZone()->getName(), QString(ZoneNames::TABLE));
+    // An arrow to its own Saga is an illegal target for "an opponent controls".
+    ASSERT_EQ(arrowCmd(players[0], chapter, players[0], saga), Response::RespOk);
+    EXPECT_NE(resolve(players[0], chapter), Response::RespOk);
+    EXPECT_EQ(saga->getZone()->getName(), QString(ZoneNames::TABLE));
+    EXPECT_EQ(victim->getZone()->getName(), QString(ZoneNames::TABLE));
+}
+
+TEST_F(SagaChaptersTest, ABindingSagaRunsAllThreeChaptersThenIsAdvisedToBeSacrificed)
+{
+    startGame();
+    Server_Card *victim = put(players[1], "Test Plain", ZoneNames::TABLE);
+    Server_Card *saga = enter(players[0], "Test Binding Saga");
+    ASSERT_NE(victim, nullptr);
+    ASSERT_NE(saga, nullptr);
+    ASSERT_EQ(resolve(players[0], offers(players[0])[0]), Response::RespOk);
+    Server_Card *chapter = offers(players[0])[0];
+    ASSERT_EQ(arrowCmd(players[0], chapter, players[1], victim), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], chapter), Response::RespOk);
+    EXPECT_EQ(victim->getZone()->getName(), QString(ZoneNames::GRAVE));
+    EXPECT_EQ(saga->getZone()->getName(), QString(ZoneNames::TABLE));
+
+    const int forests = zone(players[0], ZoneNames::TABLE)->getCards().size();
+    ASSERT_EQ(phase(players[0], 3), Response::RespOk); // after the draw step: another lore counter
+    ASSERT_EQ(indexes(players[0]), (QList<int>{rules::kLoreOffer}));
+    ASSERT_EQ(resolve(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(lore(saga), 2);
+    ASSERT_EQ(indexes(players[0]), (QList<int>{rules::kChapterOfferBase + 1}));
+    const unsigned promptId = resolveAsking(players[0], offers(players[0])[0]);
+    if (promptId != 0) { // the library search asks which Forest
+        ASSERT_EQ(answer(players[0], promptId, 0), Response::RespOk);
+    }
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), forests + 1);
+
+    // The next turn would offer the third counter the same way (once per turn); here it is added by hand.
+    ASSERT_EQ(setLore(players[0], saga, 3), Response::RespOk);
+    EXPECT_EQ(lore(saga), 3);
+    EXPECT_EQ(noticeCount(Event_GameLogNotice::SBA_SAGA_SACRIFICE), 0);
+    ASSERT_EQ(resolve(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(noticeCount(Event_GameLogNotice::SBA_SAGA_SACRIFICE), 1);
+}
+
+TEST_F(SagaChaptersTest, ACastBindingSagaIsOfferedItsLoreCounterWhenItsSpellResolves)
+{
+    startGame();
+    Server_Card *victim = put(players[1], "Test Plain", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Binding Saga", ZoneNames::STACK);
+    ASSERT_TRUE(victim && spell);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    ASSERT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1);
+    Server_Card *saga = zone(players[0], ZoneNames::TABLE)->getCards()[0];
+    ASSERT_EQ(indexes(players[0]), (QList<int>{rules::kLoreOffer}));
+    ASSERT_EQ(resolve(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(lore(saga), 1);
+    Server_Card *chapter = offers(players[0])[0];
+    EXPECT_NE(resolve(players[0], chapter), Response::RespOk); // no target yet: refused, nothing destroyed
+    EXPECT_EQ(saga->getZone()->getName(), QString(ZoneNames::TABLE));
+    ASSERT_EQ(arrowCmd(players[0], chapter, players[1], victim), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], chapter), Response::RespOk);
+    EXPECT_EQ(victim->getZone()->getName(), QString(ZoneNames::GRAVE));
+    EXPECT_EQ(saga->getZone()->getName(), QString(ZoneNames::TABLE));
+}
+
+TEST_F(SagaChaptersTest, ABindingSagaWithAutomationOffOffersNothingAndManualLoreStillWorks)
+{
+    startGame(false);
+    Server_Card *saga = enter(players[0], "Test Binding Saga");
+    ASSERT_NE(saga, nullptr);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    ASSERT_EQ(setLore(players[0], saga, 1), Response::RespOk);
+    EXPECT_EQ(lore(saga), 1);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 
 } // namespace
