@@ -8,6 +8,10 @@
 //    enters the battlefield under its owner's control, and gets the same enter-state replacements a hand move
 //    gets (enters tapped). A card that needs a choice or counters to enter (Auras, planeswalkers, clones) stays
 //    manual, and no enter-the-battlefield trigger is offered, as for every other resolve.
+//  - the caster's own hand, untargeted, to the battlefield or the top or bottom of their library (ZONE-S4). The caster
+//    picks one card among those matching ChangeType$ through a PICK_CARDS prompt that only they receive (everyone else
+//    gets the prompt without options); the pick is stored as a card id and checked against the hand when the resolve
+//    is planned again. Library origins stay manual.
 
 #include "../effect_handler.h"
 #include "../effect_support.h"
@@ -28,6 +32,7 @@
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/target_spec.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/rules/zone_move_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -169,6 +174,55 @@ private:
     int x;
 };
 
+/// A card leaves the caster's hand for the battlefield or the library. Undo records the destination and the card's
+/// slot in the hand, and is refused once the card has left the destination again.
+class LeaveHandEffect : public PlannedEffect
+{
+public:
+    LeaveHandEffect(Server_Game *_game, Server_Card *_card, Server_Player *_owner, QString _destination, int _x, bool _tapped)
+        : game(_game), card(_card), owner(_owner), destination(std::move(_destination)), x(_x), tapped(_tapped)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *hand = owner->getZones().value(ZoneNames::HAND);
+        Server_CardZone *to = owner->getZones().value(destination);
+        if (!hand || !to || hand->getCard(card->getId()) != card) {
+            return; // the hand changed since the pick; nothing is moved
+        }
+        const int slot = int(hand->getCards().indexOf(card));
+        const QString name = card->getName();
+        moveCards(ges, owner, hand, {card}, to, x);
+        if (destination == QLatin1String(ZoneNames::TABLE)) {
+            game->applyEnterReplacements(ges);
+            if (tapped && !card->getTapped()) {
+                owner->setCardAttrHelper(ges, owner->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrTapped,
+                                         QStringLiteral("1"));
+            }
+        }
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::Handler;
+        undoStep.handler = kFamily;
+        undoStep.playerId = owner->getPlayerId();
+        undoStep.cardId = card->getId();
+        undoStep.data.insert(QStringLiteral("origin"), QString(ZoneNames::HAND));
+        undoStep.data.insert(QStringLiteral("zone"), destination);
+        undoStep.data.insert(QStringLiteral("slot"), slot);
+        undoStep.data.insert(QStringLiteral("name"), name);
+        undoStep.data.insert(QStringLiteral("bottom"), x == -1);
+        undoSteps.append(undoStep);
+    }
+
+private:
+    Server_Game *game;
+    Server_Card *card;
+    Server_Player *owner;
+    QString destination;
+    int x;
+    bool tapped;
+};
+
 class ZoneHandler : public EffectHandler
 {
 public:
@@ -253,16 +307,20 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         const rules::ZoneMoveSpec spec = rules::ZoneMoveSpec::parse(link);
-        if (!spec.unsupported.isEmpty() || spec.origins.size() != 1 || !spec.hasDestination) {
+        QStringList unsupported = spec.unsupported;
+        unsupported.removeAll(QStringLiteral("zone-param:Optional")); // read by planFromHand
+        if (!unsupported.isEmpty() || spec.origins.size() != 1 || !spec.hasDestination) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
         const QString origin = zoneNameFor(spec.origins.first());
         const QString destination = zoneNameFor(spec.destination);
+        if (!ctx.targeted && origin == QLatin1String(ZoneNames::HAND)) {
+            return planFromHand(link, spec, ctx, destination, libraryX(spec), out);
+        }
         if (!ctx.targeted) {
             return QStringLiteral("a ChangeZone without a target is not resolved by the server yet");
         }
-        // Forge's library positions: 0 is the top, -1 the bottom.
-        const int x = spec.hasLibraryPosition && spec.libraryPosition == -1 ? -1 : 0;
+        const int x = libraryX(spec);
         const QList<EffectTarget> targets =
             !ctx.targets.isEmpty() ? ctx.targets
                                    : QList<EffectTarget>{{ctx.targetPlayer, ctx.targetCard, ctx.targetController}};
@@ -292,7 +350,7 @@ public:
     {
         Server_Player *owner = findLivePlayer(game, step.playerId);
         const QString zoneName = step.data.value(QStringLiteral("zone")).toString();
-        Server_CardZone *grave = owner ? owner->getZones().value(ZoneNames::GRAVE) : nullptr;
+        Server_CardZone *grave = owner ? owner->getZones().value(originOf(step)) : nullptr;
         Server_CardZone *to = owner ? owner->getZones().value(zoneName) : nullptr;
         if (!grave || !to) {
             return QStringLiteral("a player's zones are unavailable");
@@ -315,7 +373,7 @@ public:
     {
         Server_Player *owner = findLivePlayer(game, step.playerId);
         const QString zoneName = step.data.value(QStringLiteral("zone")).toString();
-        Server_CardZone *grave = owner->getZones().value(ZoneNames::GRAVE);
+        Server_CardZone *grave = owner->getZones().value(originOf(step)); // where the card came from
         Server_CardZone *from = owner->getZones().value(zoneName);
         CardToMove back;
         if (zoneName == QLatin1String(ZoneNames::DECK)) {
@@ -329,6 +387,18 @@ public:
     }
 
 private:
+    /// Forge's library positions: 0 is the top, -1 the bottom.
+    static int libraryX(const rules::ZoneMoveSpec &spec)
+    {
+        return spec.hasLibraryPosition && spec.libraryPosition == -1 ? -1 : 0;
+    }
+
+    /// The zone an undo step's card came from: the hand for hand-origin moves, else the graveyard.
+    static QString originOf(const ResolveUndoStep &step)
+    {
+        return step.data.value(QStringLiteral("origin"), QString(ZoneNames::GRAVE)).toString();
+    }
+
     /// The zone (ZoneNames) the link's target is in, or an empty string for origins the family does not handle.
     static QString originZone(const rules::ScriptAbility &link)
     {
@@ -373,6 +443,129 @@ private:
         return {};
     }
 
+    /// Why a card can't be put onto the battlefield by the server, or an empty string.
+    static QString entersBattlefieldReason(const EffectPlanContext &ctx, const Server_Card *card)
+    {
+        const rules::CardFace *face = serverrules::faceOf(*ctx.library, card);
+        if (!face) {
+            return QStringLiteral("no card script for %1; put it onto the battlefield by hand").arg(nameOf(card));
+        }
+        // These need a choice (a host to enchant, a clone's copy) or enter with counters the server can't place.
+        for (const QString &type : {QStringLiteral("Aura"), QStringLiteral("Planeswalker"), QStringLiteral("Battle"),
+                                    QStringLiteral("Saga")}) {
+            if (hasTypeWord(face, type)) {
+                return QStringLiteral("%1 needs a choice or counters to enter; put it onto the battlefield by hand")
+                    .arg(nameOf(card));
+            }
+        }
+        for (const QString &keyword : face->keywords) {
+            if (keyword.startsWith(QLatin1String("etbCounter")) || keyword.startsWith(QLatin1String("Enchant"))) {
+                return QStringLiteral("%1 enters with counters or a host; put it onto the battlefield by hand")
+                    .arg(nameOf(card));
+            }
+        }
+        if (rules::checkSupport(*face).vetoed) {
+            return QStringLiteral("%1 has a static or replacement the server can't apply; put it onto the "
+                                  "battlefield by hand")
+                .arg(nameOf(card));
+        }
+        return {};
+    }
+
+    /// One card of the caster's own hand, picked by the caster among those matching ChangeType$, goes to the
+    /// battlefield or the library. Nothing is asked when the choice is forced (one candidate and no "may").
+    static QString planFromHand(const rules::ScriptAbility &link,
+                                const rules::ZoneMoveSpec &spec,
+                                const EffectPlanContext &ctx,
+                                const QString &destination,
+                                int x,
+                                EffectPlan &out)
+    {
+        if (destination != QLatin1String(ZoneNames::TABLE) && destination != QLatin1String(ZoneNames::DECK)) {
+            return QStringLiteral("this ChangeZone is not resolved by the server yet");
+        }
+        if (spec.hasChangeNum && spec.changeNum != 1) {
+            return QStringLiteral("this ChangeZone is not resolved by the server yet");
+        }
+        Server_Player *caster = ctx.caster;
+        Server_CardZone *hand = caster ? caster->getZones().value(ZoneNames::HAND) : nullptr;
+        if (!hand) {
+            return QStringLiteral("the hand is unavailable");
+        }
+        const QString valid = spec.changeType.isEmpty() ? QStringLiteral("Card") : spec.changeType;
+        const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
+        if (!selector.isSupported()) {
+            return QStringLiteral("this ChangeZone is not resolved by the server yet");
+        }
+        QList<Server_Card *> candidates;
+        for (Server_Card *card : hand->getCards()) {
+            rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true, false);
+            facts.ownerKnown = true; // a hand is its owner's
+            facts.youOwn = true;
+            const rules::Match m = selector.matches(facts);
+            if (m == rules::Match::Unknown) {
+                return QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(nameOf(card), valid);
+            }
+            if (m == rules::Match::Yes) {
+                candidates.append(card);
+            }
+        }
+        if (candidates.isEmpty()) {
+            return {}; // nothing in the hand to put
+        }
+        const bool mustChoose = link.param(QStringLiteral("Mandatory")).trimmed() == QLatin1String("True") &&
+                                link.param(QStringLiteral("Optional")).trimmed().isEmpty();
+        Server_Card *chosen = nullptr;
+        if (candidates.size() == 1 && mustChoose) {
+            chosen = candidates.first();
+        } else {
+            PromptSpec prompt;
+            prompt.kind = PromptSpec::PickCards;
+            prompt.responderId = caster->getPlayerId(); // only the hand's owner gets the options
+            prompt.min = mustChoose ? 1 : 0;
+            prompt.max = 1;
+            prompt.text = destination == QLatin1String(ZoneNames::TABLE)
+                              ? QStringLiteral("Choose a card from your hand to put onto the battlefield")
+                              : QStringLiteral("Choose a card from your hand to put %1 your library")
+                                    .arg(x == -1 ? QStringLiteral("on the bottom of") : QStringLiteral("on top of"));
+            for (const Server_Card *card : candidates) {
+                PromptOption o;
+                o.key = QStringLiteral("c%1").arg(card->getId());
+                o.label = card->getName();
+                o.playerId = caster->getPlayerId();
+                o.zoneName = ZoneNames::HAND;
+                o.cardId = card->getId();
+                prompt.options.append(o);
+            }
+            QStringList keys;
+            if (!ctx.ask(prompt, keys)) {
+                return {}; // the resolver reports the question, or why the stored answer no longer fits
+            }
+            if (keys.isEmpty()) {
+                return {}; // the caster declined
+            }
+            chosen = hand->getCard(keys.first().mid(1).toInt());
+            if (!chosen) {
+                return QStringLiteral("the chosen card is no longer in the hand");
+            }
+        }
+        if (chosen->getDestroyOnZoneChange() || chosen->getFaceDown()) {
+            return QStringLiteral("%1 is a copy or face-down card; resolve it by hand").arg(nameOf(chosen));
+        }
+        if (const Server_Card *replacer =
+                effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::MoveEvent, chosen,
+                                                QStringLiteral("Hand"), forgeZone(destination))) {
+            return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
+        }
+        if (destination == QLatin1String(ZoneNames::TABLE)) {
+            if (const QString reason = entersBattlefieldReason(ctx, chosen); !reason.isEmpty()) {
+                return reason;
+            }
+        }
+        out.effects.append(std::make_shared<LeaveHandEffect>(ctx.game, chosen, caster, destination, x, spec.tapped));
+        return {};
+    }
+
     static QString planFromGraveyard(const EffectPlanContext &ctx,
                                      Server_Card *card,
                                      Server_Player *owner,
@@ -397,28 +590,8 @@ private:
             return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
         }
         if (destination == QLatin1String(ZoneNames::TABLE)) {
-            const rules::CardFace *face = serverrules::faceOf(*ctx.library, card);
-            if (!face) {
-                return QStringLiteral("no card script for %1; put it onto the battlefield by hand").arg(nameOf(card));
-            }
-            // These need a choice (a host to enchant, a clone's copy) or enter with counters the server can't place.
-            for (const QString &type : {QStringLiteral("Aura"), QStringLiteral("Planeswalker"), QStringLiteral("Battle"),
-                                        QStringLiteral("Saga")}) {
-                if (hasTypeWord(face, type)) {
-                    return QStringLiteral("%1 needs a choice or counters to enter; put it onto the battlefield by hand")
-                        .arg(nameOf(card));
-                }
-            }
-            for (const QString &keyword : face->keywords) {
-                if (keyword.startsWith(QLatin1String("etbCounter")) || keyword.startsWith(QLatin1String("Enchant"))) {
-                    return QStringLiteral("%1 enters with counters or a host; put it onto the battlefield by hand")
-                        .arg(nameOf(card));
-                }
-            }
-            if (rules::checkSupport(*face).vetoed) {
-                return QStringLiteral("%1 has a static or replacement the server can't apply; put it onto the "
-                                      "battlefield by hand")
-                    .arg(nameOf(card));
+            if (const QString reason = entersBattlefieldReason(ctx, card); !reason.isEmpty()) {
+                return reason;
             }
         }
         out.effects.append(std::make_shared<LeaveGraveyardEffect>(ctx.game, card, owner, destination, x));
