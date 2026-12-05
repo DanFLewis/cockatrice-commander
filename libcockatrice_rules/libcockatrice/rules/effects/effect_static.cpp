@@ -10,6 +10,7 @@
 #include "../effect_registry.h"
 #include "../keyword_grant.h"
 #include "../pt_static.h"
+#include "../target_spec.h"
 
 namespace rules
 {
@@ -40,10 +41,44 @@ ScriptAbility effectTriggerLine(const QString &svarValue)
 EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<QString, QString> &svars)
 {
     EffectStaticSpec spec;
-    static const QSet<QString> allowed = {"StaticAbilities", "Triggers", "Duration", "Name", "Defined", "Image"};
+    static const QSet<QString> allowed = {"StaticAbilities", "Triggers", "Duration", "Name", "Defined", "Image",
+                                         "RememberObjects", "ExileOnMoved", "ForgetOnMoved", "ValidTgts", "TargetMin", "TargetMax"};
     spec.reasons = checkLinkParams(link, allowed, false);
     if (link.has(QStringLiteral("Defined")) && link.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
         spec.reasons.append(QStringLiteral("param:Effect.Defined"));
+    }
+
+    // FX-S4: the cards the effect remembers, and what happens when one of them moves.
+    spec.rememberObjects = link.param(QStringLiteral("RememberObjects")).trimmed();
+    spec.exileOnMoved = link.param(QStringLiteral("ExileOnMoved")).trimmed();
+    spec.forgetOnMoved = link.param(QStringLiteral("ForgetOnMoved")).trimmed();
+    static const QSet<QString> rememberForms = {"Targeted", "Self", "Remembered", "RememberedCard"};
+    static const QSet<QString> moveZones = {"Battlefield", "Exile", "Graveyard"};
+    if (link.has(QStringLiteral("RememberObjects")) && !rememberForms.contains(spec.rememberObjects)) {
+        spec.reasons.append(QStringLiteral("param:Effect.RememberObjects.") + spec.rememberObjects);
+    }
+    if (spec.rememberObjects == QLatin1String("Targeted")) {
+        if (!link.has(QStringLiteral("ValidTgts"))) {
+            spec.reasons.append(QStringLiteral("targets:none")); // the parent's target is not kept
+        } else if (TargetSpec::parse(link.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
+            spec.reasons.append(QStringLiteral("valid:Player"));
+        }
+    } else if (link.has(QStringLiteral("ValidTgts"))) {
+        spec.reasons.append(QStringLiteral("param:Effect.ValidTgts")); // a target nothing reads
+    }
+    for (const auto &[key, zone] : {std::pair<QString, QString>{QStringLiteral("ExileOnMoved"), spec.exileOnMoved},
+                                    std::pair<QString, QString>{QStringLiteral("ForgetOnMoved"), spec.forgetOnMoved}}) {
+        if (!link.has(key)) {
+            continue;
+        }
+        if (!link.has(QStringLiteral("RememberObjects"))) {
+            spec.reasons.append(QStringLiteral("param:Effect.%1.nothing-remembered").arg(key)); // no object to watch
+        } else if (!moveZones.contains(zone)) {
+            spec.reasons.append(QStringLiteral("param:Effect.%1.%2").arg(key, zone)); // Stack, Hand, Library, ...
+        }
+    }
+    if (link.has(QStringLiteral("ExileOnMoved")) && link.has(QStringLiteral("ForgetOnMoved"))) {
+        spec.reasons.append(QStringLiteral("param:Effect.ForgetOnMoved.with-ExileOnMoved"));
     }
 
     // Triggers$: each named SVar is a trigger line. A mode the server can't offer, or an Execute chain it can't run,
@@ -68,6 +103,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                     continue;
                 }
                 const ScriptAbility trigger = effectTriggerLine(svars.value(triggerName));
+                if (link.has(QStringLiteral("RememberObjects")) || svars.value(triggerName).contains(QLatin1String("Remembered"))) {
+                    spec.reasons.append(QStringLiteral("trigger:remembered")); // triggers don't read the remembered set yet
+                }
                 if (!trigger.isValid() || trigger.kind != QLatin1String("Mode")) {
                     spec.reasons.append(QStringLiteral("trigger:unparsed"));
                     continue;
@@ -100,6 +138,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         return spec;
     }
     spec.svar = name;
+    if (svars.value(name).contains(QLatin1String("IsRemembered")) && spec.rememberObjects.isEmpty()) {
+        spec.reasons.append(QStringLiteral("static:remembered")); // reads a remembering this link never made
+    }
     spec.ability = ScriptAbility::parse(svars.value(name));
     if (!spec.ability.isValid() || spec.ability.kind != QLatin1String("Mode")) {
         spec.reasons.append(QStringLiteral("static:unparsed"));

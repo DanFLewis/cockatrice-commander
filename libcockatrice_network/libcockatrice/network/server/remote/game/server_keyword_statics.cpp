@@ -28,6 +28,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         const Server_Card *source;
         const rules::CardFace *face;
         QList<rules::ScriptAbility> statics;
+        const serverrules::EffectStaticSource *effect = nullptr; ///< FX-S4: what `IsRemembered` reads
     };
     QList<Holder> holders;
     for (const Server_Player *player : players) {
@@ -42,8 +43,9 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
             }
         }
     }
-    for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, library)) {
-        holders.append({effect.controller, effect.card, effect.face, {effect.ability}});
+    const QList<serverrules::EffectStaticSource> effectSources = serverrules::effectStaticSources(game, library);
+    for (const serverrules::EffectStaticSource &effect : effectSources) {
+        holders.append({effect.controller, effect.card, effect.face, {effect.ability}, &effect});
     }
     {
         for (const Holder &holder : holders) {
@@ -78,8 +80,11 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                         continue;
                     }
                 }
-                const rules::CardFacts facts =
+                rules::CardFacts facts =
                     serverrules::factsOf(library, card, youControl, source == card, source->getParentCard() == card, source);
+                if (holder.effect) {
+                    serverrules::markRemembered(facts, *holder.effect, card);
+                }
                 const rules::Match match = grant.affected.matches(facts);
                 if (match == rules::Match::Unknown) {
                     result.unknown = true;
