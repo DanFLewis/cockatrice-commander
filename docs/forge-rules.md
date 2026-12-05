@@ -219,6 +219,17 @@ cardsfolder.
    under the same flood caps. Only a clear match offers: a token with no script and no P/T is of unknown type
    and offers nothing. Cards that left in the same command still watch (a wipe by hand), with null source.
    Attachment props (`EnchantedBy`, ...) stay manual. Tests: `WatcherTriggersTest`, tests/rules/trigger_spec_test.cpp.
+7d. Phase triggers (trigger-types slice 3, TRIG-S3b). A face-up, scripted permanent's `Mode$ Phase` trigger
+   (`Phase$` Upkeep, Draw, Main1, BeginCombat, EndCombat, Main2 or End of Turn; `ValidPlayer$` You, Opponent,
+   Player or absent; `OptionalDecider$ You`) is offered when the turn reaches that phase, judged against the
+   turn player. `Server_Game::setActivePhase` offers each phase once per turn (a bitmask reset with the active
+   player); skipping ahead passes through the phases in between, and `nextTurn` offers the outgoing player's
+   phases it never reached, end step included. Offers use the same path and caps as 7/7c and are sent with
+   the phase change, so this does not use the MOVE_CARD command gate; game start, concede and leave offer
+   nothing. Known gaps: skipped phases are offered late; Untap, Cleanup, `IsPresent$`, `CheckSVar`,
+   `PlayerTurn$`/`OpponentTurn$`, other deciders and `Defined$ TriggeredPlayer` chains stay manual with a
+   `trigger-param:Phase.<Key>` or chain reason. Tests: tests/movecard_tests/phase_triggers_test.cpp,
+   tests/rules/trigger_spec_test.cpp.
 7b. `Token` effect. Creates tokens from Forge token scripts (`TokenScript$` is a file base name, since many
    scripts share a `Name:`). Supported: integer `TokenAmount$`, a list of scripts, `TokenOwner$ You`,
    `TokenTapped$`. Tokens are made on the caster's battlefield face-up with the script's name, colour, P/T and
@@ -287,7 +298,14 @@ face is read).
   Chosen`, `Amount$ X`, `SubAbility$`, conditions, extra cost parts, face-down or split cards, and any board
   holding a face-up `ManaConvert` static or a `Continuous` static that changes land types or abilities (Blood
   Moon, Urborg). `RestrictValid$` mana is added unrestricted and flagged `restriction_not_tracked`. Costs are
-  still not paid or checked, the pool never empties, and there is no priority or combat model.
+  paid only through `Command_PayCost` (below), the pool never empties, and there is no priority or combat model.
+- Paying costs: `Command_PayCost` pays the cost of a spell on the sender's stack with `rules::planPayment`. It
+  can tap listed sources first (all checked before anything changes), auto-pays only a forced plan, and makes
+  a chosen `payment` as given, reporting mismatches as issues; preview changes nothing. Commander tax comes
+  from cast info recorded when a commander moves from the command zone onto a stack. Taps, mana and life
+  undo as one `Command_UndoMana` step while the spell is still on the stack. Cost statics (`ReduceCost`,
+  `RaiseCost`, `SetCost`) and cost keywords are detected, not computed: they turn auto-pay off. X, Phyrexian,
+  twobrid, sacrifice and other v2 costs are paid by hand. No `AttrCostPaid` card field yet.
 - Damage: no combat damage, no prevention shields, and granted keywords (indestructible, deathtouch,
   regeneration) are not seen. Lethal damage from a later toughness drop is only highlighted by
   clients, never acted on. The loyalty rule for planeswalkers and battles is a heuristic: a target with

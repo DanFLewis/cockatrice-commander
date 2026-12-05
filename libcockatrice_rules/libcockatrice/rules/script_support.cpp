@@ -481,7 +481,7 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
 {
     const TriggerSpec spec = TriggerSpec::parse(trigger);
     reasons.append(spec.unsupported);
-    if (!trigger.isValid() || trigger.api != QLatin1String("ChangesZone")) {
+    if (!trigger.isValid() || (trigger.api != QLatin1String("ChangesZone") && trigger.api != QLatin1String("Phase"))) {
         return;
     }
     const QString execute = trigger.param(QStringLiteral("Execute")).trimmed();

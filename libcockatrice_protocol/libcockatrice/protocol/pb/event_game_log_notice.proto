@@ -69,6 +69,9 @@ message Event_GameLogNotice {
         MANA_UNDONE = 46;
         // Automated card effects: undo mana could not be performed; reason says why and nothing changed
         UNDO_MANA_FAILED = 47;
+        // Automated card effects: card_name's cost was paid; value is the mana spent, reason lists the mana
+        // (and life) spent and any advisory issues after a ';'. Undone by undo mana (MANA_UNDONE).
+        COST_PAID = 49;
     }
 
     extend GameEvent {

@@ -1,0 +1,30 @@
+syntax = "proto2";
+import "game_commands.proto";
+import "serverinfo_mana_pool.proto";
+
+// Automated card effects: pay the cost of a spell on the sender's stack from their pool. Advisory: the
+// server never refuses a payment the caster picked (`payment` set); a payment that doesn't match the cost
+// is made anyway and the mismatch is reported as an issue. Without `payment`, the server pays only when
+// there is exactly one way to (Response_PayCost.status FORCED); otherwise nothing changes and the response
+// says what is needed. With `preview`, nothing changes either way. The taps and the payment are undone
+// together by Command_UndoMana.
+message Command_PayCost {
+    extend GameCommand {
+        optional Command_PayCost ext = 1352;
+    }
+
+    // A permanent to tap for mana before paying, as Command_TapForMana would.
+    message Source {
+        optional sint32 card_id = 1 [default = -1];
+        optional sint32 ability_index = 2 [default = 0];
+        repeated string choice = 3;
+    }
+
+    optional sint32 card_id = 1 [default = -1];
+    optional bool preview = 2;
+    // The mana the caster chose to spend (after the sources are tapped). Absent: let the server pay if forced.
+    optional ServerInfo_ManaPool payment = 3;
+    // Life to pay with a chosen payment; absent means the cost's own PayLife amount.
+    optional sint32 life = 4;
+    repeated Source sources = 5;
+}
