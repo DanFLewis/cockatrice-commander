@@ -237,7 +237,7 @@ void offerTriggers(Server_Game *game,
         Server_CardZone *stack = controller->getZones().value(ZoneNames::STACK);
         int pending = 0;
         for (const Server_Card *card : stack->getCards()) {
-            pending += card->isOfferedTrigger() ? 1 : 0;
+            pending += card->isOfferedTrigger() && !card->isOfferedAbility() ? 1 : 0;
         }
         if (created >= capPerCommand || pending >= capPerPlayer) {
             ++omitted;

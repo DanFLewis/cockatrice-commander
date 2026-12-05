@@ -74,6 +74,9 @@ private:
     // its source card's triggers. offeredTrigger indexes the source face's triggers, or is -1 for any other card.
     int offeredTrigger = -1;
     QPointer<Server_ArrowTarget> offeredTriggerSource; // a Server_Card; QPointer needs the complete base type
+    // An ability token (Command_ActivateAbility): the index of the `A:` line on the source face, or -1. It
+    // shares offeredTriggerSource with a trigger offer, and a token is one or the other.
+    int offeredAbility = -1;
     // Automated payment (plan-mana-costs.md decision 9), server-only: the zone a card was put on a stack from and
     // the commander tax it owed then. Set by Server_Player::onCardBeingMoved on a move onto a stack, cleared on
     // any move off it. CostPayer reads it; nothing else is derived from it.
@@ -295,9 +298,24 @@ public:
     }
     /// Sets the marked damage, clamped to [0, MAX_COUNTER_VALUE].
     void setDamage(int _damage);
+    /// True for any stack token that stands for an ability rather than a spell: a trigger offer or an
+    /// activated ability (isOfferedAbility).
     bool isOfferedTrigger() const
     {
-        return offeredTrigger >= 0;
+        return offeredTrigger >= 0 || offeredAbility >= 0;
+    }
+    bool isOfferedAbility() const
+    {
+        return offeredAbility >= 0;
+    }
+    int getOfferedAbility() const
+    {
+        return offeredAbility;
+    }
+    void setOfferedAbility(int index, Server_Card *source)
+    {
+        offeredAbility = index;
+        offeredTriggerSource = source;
     }
     int getOfferedTrigger() const
     {

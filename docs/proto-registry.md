@@ -23,6 +23,7 @@ line there when you reserve one.
 | | 1311 | `Command_DeclareBlocker` |
 | | 1312 | `Command_ConfirmCombat` |
 | | 1342 | `Command_QueryCardSupport` |
+| | 1340 | `Command_ActivateAbility` |
 | | 1350 | `Command_TapForMana` |
 | | 1351 | `Command_UndoMana` |
 | | 1352 | `Command_PayCost` |
@@ -48,6 +49,7 @@ line there when you reserve one.
 | | 35 | `TRIGGER_FLOOD_CAPPED` |
 | | 36-38 | `SBA_LEGEND_RULE`, `SBA_ZERO_TOUGHNESS`, `SBA_UNATTACHED_AURA` |
 | | 39 | `EOT_BUFFS_CLEARED` |
+| | 40 | `ABILITY_ACTIVATED` |
 | | 41 | `SPELL_COUNTERED` |
 | | 43 | `ENTERED_TAPPED` |
 | | 44-47 | `MANA_ADDED`, `MANA_REFUSED`, `MANA_UNDONE`, `UNDO_MANA_FAILED` |
