@@ -120,56 +120,45 @@ const char *kScripts[][2] = {
               "S:Mode$ Continuous | AffectedDefined$ Equipped | AddKeyword$ First Strike\n"},
     {"warding", "Name:Test Warding\nManaCost:2 W\nTypes:Enchantment\n"
                 "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Ward:2\n"},
-    {"saga", "Name:Test Saga
-ManaCost:2 W
-Types:Enchantment Saga
-"},
-    {"bombadil", "Name:Test Bombadil
-ManaCost:W U B R G
-Types:Legendary Creature God
-PT:4/4
-"
-                 "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Indestructible & Haste | CheckSVar$ X | "
-                 "SVarCompare$ GE4 | Description$ x
-"
-                 "SVar:X:Count$Valid Saga.YouCtrl$CardCounters.LORE
-"},
-    {"thrall", "Name:Test Thrall
-ManaCost:2 B
-Types:Creature Zombie
-PT:1/1
-"
-               "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying | IsPresent$ Bear.YouCtrl
-"},
-    {"banner", "Name:Test Banner
-ManaCost:2 W
-Types:Enchantment
-"
-               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 2 | AddToughness$ 1 | "
-               "IsPresent$ Saga.YouCtrl | PresentCompare$ GE2
-"},
-    {"lorebanner", "Name:Test Lorebanner
-ManaCost:2 W
-Types:Enchantment
-"
-                   "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1 | CheckSVar$ X | "
-                   "SVarCompare$ GE3
-SVar:X:Count$Valid Saga.YouCtrl$CardCounters.LORE
-"},
-    {"dimbanner", "Name:Test Dimbanner
-ManaCost:2 W
-Types:Enchantment
-"
-                  "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | CheckSVar$ Missing
-"},
-    {"mystery", "Name:Test Mystery
-ManaCost:2 B
-Types:Creature Zombie
-PT:1/1
-"
-                "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying | CheckSVar$ Missing | "
-                "SVarCompare$ GE1
-"},
+    {"saga",
+        "Name:Test Saga\n"
+        "ManaCost:2 W\n"
+        "Types:Enchantment Saga\n"},
+    {"bombadil",
+        "Name:Test Bombadil\n"
+        "ManaCost:W U B R G\n"
+        "Types:Legendary Creature God\n"
+        "PT:4/4\n"
+        "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Indestructible & Haste | CheckSVar$ X | SVarCompare$ GE4\n"
+        "SVar:X:Count$Valid Saga.YouCtrl$CardCounters.LORE\n"},
+    {"thrall",
+        "Name:Test Thrall\n"
+        "ManaCost:2 B\n"
+        "Types:Creature Zombie\n"
+        "PT:1/1\n"
+        "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying | IsPresent$ Bear.YouCtrl\n"},
+    {"banner",
+        "Name:Test Banner\n"
+        "ManaCost:2 W\n"
+        "Types:Enchantment\n"
+        "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 2 | AddToughness$ 1 | IsPresent$ Saga.YouCtrl | PresentCompare$ GE2\n"},
+    {"lorebanner",
+        "Name:Test Lorebanner\n"
+        "ManaCost:2 W\n"
+        "Types:Enchantment\n"
+        "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1 | CheckSVar$ X | SVarCompare$ GE3\n"
+        "SVar:X:Count$Valid Saga.YouCtrl$CardCounters.LORE\n"},
+    {"dimbanner",
+        "Name:Test Dimbanner\n"
+        "ManaCost:2 W\n"
+        "Types:Enchantment\n"
+        "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | CheckSVar$ Missing\n"},
+    {"mystery",
+        "Name:Test Mystery\n"
+        "ManaCost:2 B\n"
+        "Types:Creature Zombie\n"
+        "PT:1/1\n"
+        "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying | CheckSVar$ Missing | SVarCompare$ GE1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
