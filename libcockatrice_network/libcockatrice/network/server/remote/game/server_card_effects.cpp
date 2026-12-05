@@ -4,6 +4,7 @@
 #include "effect_support.h"
 #include "server_arrow.h"
 #include "server_card.h"
+#include "server_combat.h"
 #include "server_cardzone.h"
 #include "server_game.h"
 #include "server_player.h"
@@ -72,6 +73,7 @@ struct Step
         Pump,
         Counter,
         Handler,
+        Regenerate, ///< a regeneration shield replaces the destruction of `card` on `controller`'s battlefield
     } kind;
     QList<Server_Player *> players = {};
     int amount = 0;
@@ -99,6 +101,9 @@ struct Step
     QList<EndOfTurnBuff> buffs = {};
     /// Handler: an effect planned by a registered EffectHandler
     std::shared_ptr<PlannedEffect> effect = {};
+    /// Damage, CardCounter (loyalty), Life: the step is damage dealt by a DealDamage / DamageAll link, so
+    /// DamageDone triggers watch it
+    bool dealsDamage = false;
 };
 
 /// The one target an arrow from the spell points at.
@@ -146,6 +151,76 @@ bool hasRegenerate(const rules::CardScriptLibrary &library, const Server_Card *c
         }
     }
     return false;
+}
+
+/// `NoRegen$ True` on a Destroy or DestroyAll link: the permanent is destroyed even through a shield.
+bool cantRegenerate(const rules::ScriptAbility &link)
+{
+    return link.param(QStringLiteral("NoRegen")).trimmed() == QLatin1String("True");
+}
+
+/// Whether a regeneration shield (MASS-S5) would replace the destruction of @p card on @p controller's battlefield.
+bool wouldRegenerate(Server_Game *game, const Server_Player *controller, const Server_Card *card)
+{
+    return controller && game->regenShieldsOf(controller->getPlayerId(), card->getId()) > 0;
+}
+
+/// Uses up one regeneration shield on @p card: it is tapped and its damage healed instead of being destroyed. The
+/// undo step records the damage and tapped state it had, and the shield, so an undo puts all three back.
+void regenerateCard(Server_Game *game,
+                    Server_Player *controller,
+                    Server_Card *card,
+                    ResolveRecord &record,
+                    GameEventStorage &ges,
+                    int noticePlayerId)
+{
+    const int playerId = controller->getPlayerId();
+    EndOfTurnBuff shield;
+    bool found = false;
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.regenShield && buff.targetPlayerId == playerId && buff.targetCardId == card->getId()) {
+            shield = buff;
+            found = true;
+            break;
+        }
+    }
+    if (!found) {
+        return;
+    }
+    game->removeEotBuffs({shield});
+    ResolveUndoStep undoStep;
+    undoStep.kind = ResolveUndoStep::Handler;
+    undoStep.handler = QStringLiteral("Regenerate");
+    undoStep.playerId = playerId;
+    undoStep.cardId = card->getId();
+    undoStep.tappedBefore = card->getTapped();
+    undoStep.delta = card->getDamage();
+    undoStep.addedBuffs = {shield};
+    undoStep.data.insert(QStringLiteral("mode"), QStringLiteral("consume"));
+    // Rule 701.19a: a regenerated creature is removed from combat. The whole combat is kept for the undo.
+    if (game->getCombat().isActive()) {
+        undoStep.combatBefore = std::make_shared<CombatState>(game->getCombat());
+        undoStep.data.insert(QStringLiteral("combat"), true);
+        undoStep.data.insert(QStringLiteral("wasAttacking"), card->getAttacking());
+        combat::cardLeft(game, ges, playerId, card->getId());
+        if (card->getAttacking()) {
+            controller->setCardAttrHelper(ges, playerId, ZoneNames::TABLE, card->getId(), AttrAttacking,
+                                          QStringLiteral("0"));
+        }
+    }
+    if (!card->getTapped()) {
+        controller->setCardAttrHelper(ges, playerId, ZoneNames::TABLE, card->getId(), AttrTapped, QStringLiteral("1"));
+    }
+    if (card->getDamage() > 0) {
+        controller->setCardAttrHelper(ges, playerId, ZoneNames::TABLE, card->getId(), AttrDamage, QStringLiteral("0"));
+    }
+    record.steps.append(undoStep);
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::REGENERATED);
+    notice.set_card_id(card->getId());
+    notice.set_card_name(nameOf(card).toStdString());
+    notice.set_value(undoStep.delta);
+    ges.enqueueGameEvent(notice, noticePlayerId);
 }
 
 bool hasType(const rules::CardFace *face, const QString &type)
@@ -806,6 +881,8 @@ QString CardEffectResolver::resolve(Server_Card *card,
     QList<Server_Card *> damageOrder;
     QMap<Server_Card *, Server_Player *> damageController;
     bool lethalPhase = false;
+    QSet<const Server_Card *> regenerating; // cards a shield saves in this resolve (once each)
+    QList<Step> regenerateSteps;            // run after the lethal pass
     QMap<std::pair<QString, int>, Step> redirectedSteps; // leaving cards a graveyard redirect sends elsewhere
     auto leave = [&](Server_Card *permanent, Server_Player *battlefield, Step &step) {
         if (leaving.contains(permanent)) {
@@ -876,6 +953,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 Step step{Step::Damage, {}, amount};
                 step.card = permanent;
                 step.controller = battlefield;
+                step.dealsDamage = true;
                 steps.append(step);
             }
             return QString();
@@ -885,6 +963,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
             step.card = permanent;
             step.controller = battlefield;
             step.counterId = counterId;
+            step.dealsDamage = true;
             steps.append(step);
             return QString();
         }
@@ -1064,7 +1143,18 @@ QString CardEffectResolver::resolve(Server_Card *card,
                         return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
                             .arg(nameOf(permanent), valid);
                     }
-                    if (m == rules::Match::Yes && !isIndestructible(library, permanent)) {
+                    if (m == rules::Match::Yes && !isIndestructible(library, permanent) && !cantRegenerate(link) &&
+                        wouldRegenerate(game, p, permanent)) {
+                        if (regenerating.contains(permanent) || plannedDamage.contains(permanent)) {
+                            return QStringLiteral("%1 would regenerate twice; resolve it by hand")
+                                .arg(nameOf(permanent));
+                        }
+                        regenerating.insert(permanent);
+                        Step regen{Step::Regenerate, {}, 0};
+                        regen.card = permanent;
+                        regen.controller = p;
+                        steps.append(regen);
+                    } else if (m == rules::Match::Yes && !isIndestructible(library, permanent)) {
                         const QString reason = leave(permanent, p, step);
                         if (!reason.isEmpty()) {
                             return reason;
@@ -1092,6 +1182,18 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 }
                 if (api == QLatin1String("Destroy") && isIndestructible(library, each.card)) {
                     continue; // the spell still resolves; the target survives
+                }
+                if (api == QLatin1String("Destroy") && !cantRegenerate(link) &&
+                    wouldRegenerate(game, each.controller, each.card)) {
+                    if (regenerating.contains(each.card) || plannedDamage.contains(each.card)) {
+                        return QStringLiteral("%1 would regenerate twice; resolve it by hand").arg(nameOf(each.card));
+                    }
+                    regenerating.insert(each.card);
+                    Step regen{Step::Regenerate, {}, 0};
+                    regen.card = each.card;
+                    regen.controller = each.controller;
+                    steps.append(regen);
+                    continue; // tapped and healed instead of destroyed
                 }
                 const QString reason = leave(each.card, each.controller, step);
                 if (!reason.isEmpty()) {
@@ -1147,7 +1249,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
                             .arg(QString::fromStdString(p->getUserInfo()->name()));
                     }
                 }
-                steps.append({Step::Life, affected, -amount});
+                Step hurt{Step::Life, affected, -amount};
+                hurt.dealsDamage = true;
+                steps.append(hurt);
                 return QString();
             };
             QString reason;
@@ -1439,6 +1543,15 @@ QString CardEffectResolver::resolve(Server_Card *card,
             } else if (total >= toughness) {
                 if (isIndestructible(library, creature)) {
                     flags.append({creature, QStringLiteral("it is indestructible")});
+                } else if (wouldRegenerate(game, damageController.value(creature), creature)) {
+                    if (regenerating.contains(creature)) {
+                        return QStringLiteral("%1 would regenerate twice; resolve it by hand").arg(nameOf(creature));
+                    }
+                    regenerating.insert(creature);
+                    Step regen{Step::Regenerate, {}, 0};
+                    regen.card = creature;
+                    regen.controller = damageController.value(creature);
+                    regenerateSteps.append(regen);
                 } else if (hasRegenerate(library, creature)) {
                     flags.append({creature, QStringLiteral("it can regenerate")});
                 } else {
@@ -1453,6 +1566,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
         }
         if (!lethal.cards.isEmpty()) {
             steps.append(lethal);
+        }
+        for (const Step &regen : regenerateSteps) {
+            steps.append(regen);
         }
     }
 
@@ -1488,6 +1604,21 @@ QString CardEffectResolver::resolve(Server_Card *card,
 
     QMap<const Server_Card *, int> dealt; // damage actually marked by this resolve, per card
     QList<Event_GameLogNotice> notices;
+    // DamageDone triggers: what dealt the damage (the permanent an offered trigger came from, else the spell) and
+    // its controller. An offered trigger whose permanent is gone has no known source: nothing is offered.
+    QList<TriggerEvent> damageEvents;
+    Server_Card *damageSource = card->isOfferedTrigger() ? sourcePermanent : card;
+    int damageSourceController = caster->getPlayerId();
+    if (damageSource && damageSource != card) {
+        auto *sourceOwner = damageSource->getZone() ? damageSource->getZone()->getPlayer() : nullptr;
+        damageSourceController = sourceOwner ? sourceOwner->getPlayerId() : -1;
+    }
+    auto noteDamage = [&](Server_Player *victim, Server_Card *victimCard) {
+        if (damageSource && damageSourceController != -1 && victim) {
+            damageEvents.append(
+                effectsupport::damageEvent(library, damageSource, damageSourceController, victim, victimCard, false));
+        }
+    };
     for (const Step &step : steps) {
         switch (step.kind) {
             case Step::Damage: {
@@ -1497,6 +1628,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
                                                    QString::number(before + step.amount));
                 const int delta = step.card->getDamage() - before;
                 dealt[step.card] += delta;
+                if (delta > 0 && step.dealsDamage) {
+                    noteDamage(step.controller, step.card);
+                }
                 if (delta > 0 && !killed.contains(step.card)) {
                     ResolveUndoStep undoStep;
                     undoStep.kind = ResolveUndoStep::Damage;
@@ -1518,6 +1652,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 ResponseContainer rc(0);
                 step.controller->cmdSetCardCounter(cmd, rc, ges);
                 const int delta = step.card->getCounter(step.counterId) - before;
+                if (delta < 0 && step.dealsDamage) {
+                    noteDamage(step.controller, step.card);
+                }
                 if (delta != 0) {
                     ResolveUndoStep undoStep;
                     undoStep.kind = ResolveUndoStep::CardCounter;
@@ -1590,6 +1727,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     const int before = p->getLifeTotal();
                     p->changeLife(step.amount, ges);
                     const int delta = p->getLifeTotal() - before;
+                    if (delta < 0 && step.dealsDamage) {
+                        noteDamage(p, nullptr);
+                    }
                     if (delta != 0) {
                         ResolveUndoStep undoStep;
                         undoStep.kind = ResolveUndoStep::Life;
@@ -1648,6 +1788,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
             }
             case Step::Handler:
                 step.effect->execute(ges, record.steps);
+                break;
+            case Step::Regenerate:
+                regenerateCard(game, step.controller, step.card, record, ges, caster->getPlayerId());
                 break;
             case Step::Designation: {
                 Server_Player *holder = step.players.first();
@@ -1813,6 +1956,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
             caster->moveCard(ges, stack, {&spellMove}, caster->getZones().value(ZoneNames::GRAVE), 0, 0);
         }
     }
+
+    // Offered last, so the board the triggers see is the one after the spell and what died of the damage.
+    record.offeredTokens = effectsupport::offerDamage(game, damageEvents, ges);
 
     if (recordOut) {
         *recordOut = std::move(record);
@@ -2178,7 +2324,8 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         }
     }
 
-    // Phase 2: apply exact inverse operations in reverse order.
+    // Phase 2: apply exact inverse operations in reverse order. The offers this resolve made go first.
+    effectsupport::withdrawOffers(game, record.offeredTokens, ges);
     if (record.noSpell) {
         // a state-based action: no spell to put back
     } else if (record.spellPlaced) {
@@ -2498,6 +2645,7 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
     DyingGroups dying;
     QSet<const Server_Card *> killed;
     QList<QPair<int, int>> died;
+    QList<Damaged> regenerated; // saved by a regeneration shield
     for (const Damaged &m : merged) {
         int toughness = 0;
         const bool known = ::toughnessOf(library, m.card, toughness);
@@ -2510,6 +2658,10 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
         }
         if (isIndestructible(library, m.card)) {
             flags.append({m.card, QStringLiteral("it is indestructible")});
+            continue;
+        }
+        if (wouldRegenerate(game, m.controller, m.card)) {
+            regenerated.append(m);
             continue;
         }
         if (hasRegenerate(library, m.card)) {
@@ -2540,6 +2692,9 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
 
     // The creatures that died leave as one step (the same move as a resolve's lethal pass).
     moveDying(ges, record, dying, &dealt, noticePlayerId);
+    for (const Damaged &m : regenerated) {
+        regenerateCard(game, m.controller, m.card, record, ges, noticePlayerId);
+    }
 
     for (const Flag &flag : flags) {
         Event_GameLogNotice notice;

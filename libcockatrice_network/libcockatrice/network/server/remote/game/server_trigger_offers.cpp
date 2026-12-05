@@ -169,6 +169,7 @@ void offerTriggers(Server_Game *game,
     }
 
     QList<Candidate> candidates;
+    QSet<QString> offeredOnce; // DamageDoneOnce: one offer per watcher, trigger, damage batch and damaged thing
     for (int e = 0; e < events.size(); ++e) {
         const TriggerEvent &event = events[e];
         // What the event kind needs is in its rules::TriggerEventRule (R/triggers/<mode>.cpp), not here.
@@ -197,6 +198,11 @@ void offerTriggers(Server_Game *game,
             if (rule->subjectIsAttacker) {
                 subjectFacts.attacking = true; // declared and confirmed: combat state is not visible to factsOf
             }
+        }
+        if (rule->subjectIsDamage) {
+            // The source's facts were captured when it dealt the damage.
+            context.damageToPlayer = event.damageToPlayer;
+            context.damageCombat = event.combatDamage;
         }
         const int count = rule->watchesLeavers ? watchers.size() : tableWatchers;
         for (int w = 0; w < count; ++w) {
@@ -245,6 +251,13 @@ void offerTriggers(Server_Game *game,
                 context.facts = subjectFacts;
                 context.facts.youControl = subjectController == watcher.controller->getPlayerId();
                 context.facts.isSource = isSource;
+                if (rule->subjectIsDamage) {
+                    const int watcherId = watcher.controller->getPlayerId();
+                    context.damageTargetYours = event.damagedPlayerId == watcherId;
+                    context.damageTarget = event.damagedFacts;
+                    context.damageTarget.youControl = context.damageTargetYours;
+                    context.damageTarget.isSource = watcher.card && watcher.card.data() == event.damagedCard.data();
+                }
                 context.sourceKnown = event.sourceControllerId >= 0;
                 context.sourceIsController = event.sourceControllerId == watcher.controller->getPlayerId();
                 if (rule->subjectIsAttacker) {
@@ -259,6 +272,18 @@ void offerTriggers(Server_Game *game,
                 const rules::TriggerSpec &spec = prep.specs[i];
                 if (spec.matches(event.kind) && rule->matches(spec, context) &&
                     watcher.controller->getZones().value(ZoneNames::STACK)) {
+                    if (event.kind == rules::TriggerSpec::Event::DamageDone && spec.damageDone.once) {
+                        const QString key = QStringLiteral("%1/%2/%3/%4/%5")
+                                                .arg(w)
+                                                .arg(i)
+                                                .arg(event.damageBatch)
+                                                .arg(event.damageToPlayer ? event.damagedPlayerId : -1)
+                                                .arg(quintptr(event.damagedCard.data()));
+                        if (offeredOnce.contains(key)) {
+                            continue;
+                        }
+                        offeredOnce.insert(key);
+                    }
                     candidates.append({e, w, i, rankOf(watcher.controller->getPlayerId())});
                 }
             }

@@ -1,5 +1,5 @@
-// Mode$ DamageDone / DamageDoneOnce: parsed only (damage_done.h); the trigger stays manual behind
-// `trigger:<Mode>` until the server slice that notes damage and offers these triggers removes the gate.
+// Mode$ DamageDone / DamageDoneOnce (damage_done.h): offered by the server for combat damage and the Damage
+// effect (TRIG-S7b). Shapes DamageDoneSpec does not parse stay manual with their reasons.
 
 #include "damage_done.h"
 
@@ -121,12 +121,32 @@ namespace
 
 void parseDamageDone(const ScriptAbility &trigger, TriggerSpec &spec)
 {
-    // Gate stays until the server slice that notes damage and offers these triggers (TRIG-S7b) removes it.
-    spec.unsupported.append(QStringLiteral("trigger:") + trigger.api);
+    spec.event = TriggerSpec::Event::DamageDone;
     spec.damageDone = DamageDoneSpec::parse(trigger);
     spec.optional = spec.damageDone.optional;
     spec.execute = spec.damageDone.execute;
     spec.unsupported.append(spec.damageDone.unsupported);
+}
+
+/// The source passes ValidSource$ (a clear yes only: Unknown never offers), the target passes ValidTarget$ and
+/// the damage is of the kind `CombatDamage$` names.
+bool damageMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    const DamageDoneSpec &d = spec.damageDone;
+    if ((d.combat == DamageDoneSpec::Combat::Only && !context.damageCombat) ||
+        (d.combat == DamageDoneSpec::Combat::NonCombat && context.damageCombat)) {
+        return false;
+    }
+    if (!d.source.any && (!d.source.cards || d.source.card.matches(context.facts) != Match::Yes)) {
+        return false; // a player is not a source of damage; only cards are judged
+    }
+    if (d.target.any) {
+        return true;
+    }
+    if (context.damageToPlayer) {
+        return d.target.acceptsPlayer(context.damageTargetYours);
+    }
+    return d.target.cards && d.target.card.matches(context.damageTarget) == Match::Yes;
 }
 
 } // namespace
@@ -137,6 +157,14 @@ void registerDamageDoneTrigger(TriggerModeRegistry &registry)
     mode.name = QStringLiteral("DamageDone");
     mode.apis = {QStringLiteral("DamageDone"), QStringLiteral("DamageDoneOnce")};
     mode.parse = parseDamageDone;
+    mode.checksChain = true;
+
+    TriggerEventRule damage;
+    damage.event = TriggerSpec::Event::DamageDone;
+    damage.matches = damageMatches;
+    damage.subjectIsDamage = true;
+    damage.defaultText = QStringLiteral("When damage is dealt.");
+    mode.events.append(damage);
     registry.add(mode);
 }
 
