@@ -801,3 +801,13 @@ if(WITH_ORACLE OR WITH_CLIENT)
     ${SETTINGS_INCLUDE_DIRS}
   )
 endif()
+
+# --- Protocol number registry guard ----------------------------------------------
+# Fails on duplicate extension numbers per extendee and duplicate enum values. Pure CMake, so
+# it needs no compiler step. Numbers in use are listed in docs/proto-registry.md.
+add_test(
+  NAME proto_numbers_test
+  COMMAND ${CMAKE_COMMAND} -DPROTO_DIR=${PROJECT_SOURCE_DIR}/libcockatrice_protocol -P
+          ${CMAKE_CURRENT_SOURCE_DIR}/protocol/check_proto_numbers.cmake
+)
+set_tests_properties(proto_numbers_test PROPERTIES LABELS ci TIMEOUT 60)
