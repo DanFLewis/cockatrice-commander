@@ -1103,6 +1103,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
         }
         // Registered families (effect_handler.h) first; the built-in effects below are the fallback.
         const EffectHandler *handler = EffectHandlerRegistry::instance().find(api);
+        if (handler && !handler->handles(link)) {
+            handler = nullptr; // the family covers only part of this API; the built-in effect resolves the rest
+        }
         if (targeted && allTargets.size() > 1 &&
             !(handler ? handler->multipleTargets() : isMultiTargetBuiltin(api))) {
             return QStringLiteral("%1 takes one target here, but this spell has %2 arrows; resolve it by hand")
