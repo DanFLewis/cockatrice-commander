@@ -175,6 +175,13 @@ cardsfolder.
    only records the card; `processGameCommand` makes the offers after a successful move, so resolves and
    undos never offer. Tokens carry server-only `offeredTrigger`/`offeredTriggerSource` state. Tests:
    tests/rules and `OfferedTriggersTest` in tests/movecard_tests/card_effects_test.cpp.)*
+7c. Watchers for ETB and dies (trigger-types slice 2). A face-up, scripted permanent whose `ChangesZone`
+   trigger has a supported `ValidCard$` selector (`Creature.Other+YouCtrl`, `Creature.OppCtrl`, ...) and
+   `TriggerZones$` absent or `Battlefield` is offered when a matching card enters or dies. Offers go on the
+   watcher's controller's stack, in turn order from the active player, then event order, then trigger index,
+   under the same flood caps. Only a clear match offers: a token with no script and no P/T is of unknown type
+   and offers nothing. Cards that left in the same command still watch (a wipe by hand), with null source.
+   Attachment props (`EnchantedBy`, ...) stay manual. Tests: `WatcherTriggersTest`, tests/rules/trigger_spec_test.cpp.
 7b. `Token` effect. Creates tokens from Forge token scripts (`TokenScript$` is a file base name, since many
    scripts share a `Name:`). Supported: integer `TokenAmount$`, a list of scripts, `TokenOwner$ You`,
    `TokenTapped$`. Tokens are made on the caster's battlefield face-up with the script's name, colour, P/T and
@@ -317,8 +324,8 @@ face is read).
   At most 100 tokens per resolve. Tokens made by script are typed; tokens made by hand are not.
 - Undo of a token-making spell removes its tokens, and is refused if one has moved or is gone (counters and
   tapping are fine).
-- Triggers stay manual (no offer is made) for: unsupported shapes and chains (watchers of other cards
-  such as `Creature.Other+YouCtrl`, `Card.Self+kicked`, `wasCast*`, `CheckSVar`/`IsPresent`/revolt
+- Triggers stay manual (no offer is made) for: unsupported shapes and chains (selectors the server can't judge,
+  such as `Card.Self+kicked`, `wasCast*`, `CheckSVar`/`IsPresent`/revolt
   conditions, `Static$ True`, other trigger modes), face-down and morph entries and turning a card face
   up, tokens and copies, cards another player or a judge puts on your battlefield, control changes,
   split cards, cards with a vetoing `S:` or `R:` line, MDFC and transform back faces, trigger ordering
