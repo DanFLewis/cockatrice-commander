@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/pt_static.h>
 
 using namespace rules;
 
@@ -144,4 +145,28 @@ TEST(KeywordGrant, NotAKeywordStatic)
     EXPECT_FALSE(grant("Mode$ CantBlockBy | AddKeyword$ Flying").present);
     EXPECT_FALSE(grant("SP$ Draw | AddKeyword$ Flying").present);
     EXPECT_FALSE(KeywordGrant::parse(ScriptAbility()).present);
+}
+
+TEST(KeywordGrant, FixedWardIsAcceptedOthersAreNot)
+{
+    EXPECT_TRUE(grant("Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Ward:2").supported());
+    EXPECT_TRUE(grant("Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Ward:{1}{U}").supported());
+    EXPECT_FALSE(grant("Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Ward:Pay 3 life").supported());
+}
+
+TEST(PtStaticAffectedDefined, EnchantedAndEquippedReadAsAttachedTo)
+{
+    for (const char *line : {"Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddPower$ 2 | "
+                             "AddToughness$ 2 | AddKeyword$ Flying",
+                             "Mode$ Continuous | AffectedDefined$ Equipped | AddPower$ 1"}) {
+        const PtStatic pt = PtStatic::parse(ScriptAbility::parse(QString::fromLatin1(line)));
+        EXPECT_EQ(pt.kind, PtStatic::Additive) << line;
+        CardFacts c = creature();
+        EXPECT_EQ(pt.affected.matches(c), Match::No) << line;
+        c.sourceAttachedTo = true;
+        EXPECT_EQ(pt.affected.matches(c), Match::Yes) << line;
+    }
+    const PtStatic remembered =
+        PtStatic::parse(ScriptAbility::parse("Mode$ Continuous | AffectedDefined$ Remembered | AddPower$ 1"));
+    EXPECT_NE(remembered.kind, PtStatic::Additive);
 }

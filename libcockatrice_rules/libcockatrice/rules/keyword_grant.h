@@ -40,6 +40,13 @@ struct KeywordGrant
     static KeywordGrant parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
 };
 
+/// The selector a Continuous static's `Affected$` / `AffectedDefined$` (Self, Enchanted, Equipped) names; empty
+/// with a reason appended to @p unsupported when the form is not readable.
+QString continuousAffectedSelector(const ScriptAbility &ability, QStringList &unsupported);
+
+/// `Ward:2` or `Ward:{1}{U}`: a ward with a fixed mana cost (shown, not enforced by the server).
+bool isFixedWard(const QString &keyword);
+
 } // namespace rules
 
 #endif
