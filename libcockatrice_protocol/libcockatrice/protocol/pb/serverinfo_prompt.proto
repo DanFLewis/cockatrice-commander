@@ -1,0 +1,43 @@
+syntax = "proto2";
+import "serverinfo_card.proto";
+
+// A question the server asks a player while it resolves a spell (docs/forge-rules.md, step 4).
+// Clients must drop prompts whose kind they do not know; the caster can cancel and manual play
+// is never blocked.
+message ServerInfo_Prompt {
+    enum Kind {
+        CONFIRM = 0;      // pick exactly one of the listed options (yes/no)
+        PICK_PLAYER = 1;  // pick player options
+        PICK_CARDS = 2;
+        PICK_MODE = 3;    // pick between min and max labelled modes
+        PICK_TEXT = 4;
+        DIVIDE = 5;
+        ORDER_CARDS = 6;
+    }
+
+    message Option {
+        optional string label = 1;
+        optional sint32 player_id = 2 [default = -1];
+        optional string zone_name = 3;
+        optional sint32 card_id = 4 [default = -1];
+        optional ServerInfo_Card card = 5;
+        optional string group = 6;
+    }
+
+    optional uint32 prompt_id = 1;
+    optional Kind kind = 2;
+    optional sint32 caster_player_id = 3 [default = -1];
+    // the player who must answer
+    optional sint32 responder_player_id = 4 [default = -1];
+    optional sint32 source_card_id = 5 [default = -1];
+    optional string source_card_name = 6;
+    optional string text = 7;
+    optional uint32 min = 8;
+    optional uint32 max = 9;
+    optional uint32 total = 10;
+    optional uint32 seconds_left = 11;
+    optional uint32 step = 12;
+    optional uint32 step_count = 13;
+    // empty in the copy sent to players who are not the responder
+    repeated Option options = 14;
+}
