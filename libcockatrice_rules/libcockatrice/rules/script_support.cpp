@@ -11,6 +11,7 @@
 #include "defined_spec.h"
 #include "effect_registry.h"
 #include "etb_counter.h"
+#include "hand_size_static.h"
 #include "keyword_grant.h"
 #include "pt_static.h"
 #include "replacement_spec.h"
@@ -649,8 +650,12 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         return;
     }
     // A combat restriction the server reports as advisory issues (CR-S2): supported ones don't veto the card.
-    // Conditional and Target$ ones are unsupported and fall through to the veto below.
+    // Conditional and unknown Target$ ones are unsupported and fall through to the veto below.
     if (CombatRestriction::parse(ability).isSupported()) {
+        return;
+    }
+    // Hand-size continuous statics (SetMaxHandSize$ / RaiseMaxHandSize$): applied during cleanup.
+    if (HandSizeStatic::parse(ability).isSupported()) {
         return;
     }
     // COST-S1: ReduceCost / RaiseCost are priced by the server when it plans a payment (CostPayer); one it can
