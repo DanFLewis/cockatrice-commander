@@ -248,7 +248,7 @@ public:
      * @param limit The maximum amount of cards to read
      * @return the amount of cards found
      */
-    int readElement(QXmlStreamReader *xml, int limit);
+    int readElement(QXmlStreamReader *xml, int limit, bool forceCommander = false);
 
     /**
      * @brief Serialize this node and its children to XML.
@@ -266,7 +266,7 @@ private:
      *
      * @return The amount of cards actually added.
      */
-    int readCardElement(QXmlStreamReader *xml, int remainingBudget);
+    int readCardElement(QXmlStreamReader *xml, int remainingBudget, bool forceCommander = false);
 };
 
 #endif // COCKATRICE_INNER_DECK_LIST_NODE_H
