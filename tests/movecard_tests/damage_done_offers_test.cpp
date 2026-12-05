@@ -1,4 +1,4 @@
-/** @file attacks_triggers_test.cpp
+/** @file damage_done_offers_test.cpp
  *  @brief DamageDone triggers offered when damage is dealt (TRIG-S7b): combat damage and the Damage effect.
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
@@ -248,7 +248,7 @@ protected:
         for (const char *from : {ZoneNames::DECK, ZoneNames::HAND}) {
             const QList<Server_Card *> cards = zone(player, from)->getCards();
             for (int index = 0; index < cards.size(); ++index) {
-                if (cards[index]->getName() != name || from == to) {
+                if (cards[index]->getName() != name || qstrcmp(from, to) == 0) {
                     continue;
                 }
                 const QList<Server_Card *> before = zone(player, to)->getCards();
