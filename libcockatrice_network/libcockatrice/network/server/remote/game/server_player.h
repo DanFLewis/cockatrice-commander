@@ -82,6 +82,7 @@ public:
      * Passing a null ges creates counters silently (only valid before the game state is sent).
      */
     void registerCommander(Server_Card *card, GameEventStorage *ges, bool linkOpponents);
+    void noticeCommanderPairing(const Server_Card *first, const Server_Card *second, GameEventStorage &ges);
     void addCommanderDamageCounter(const Server_Card *commander, const Server_Player *owner, GameEventStorage *ges);
     const QList<const Server_Card *> &getCommanders() const
     {
