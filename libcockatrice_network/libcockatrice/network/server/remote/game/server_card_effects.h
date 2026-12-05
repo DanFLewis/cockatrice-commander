@@ -94,12 +94,17 @@ struct EndOfTurnBuff
     /// ANIM-S2: an Animate with `Duration$ Permanent`: survives the end of the turn and lasts until the permanent
     /// leaves the battlefield.
     bool permanent = false;
+    /// ANIM-TRIG: an Animate with `Triggers$`: the SVars of the trigger lines (held by the face named `sourceName`, the
+    /// card that granted them) the permanent has until the buff ends. Offered like its printed triggers.
+    QStringList addTriggers;
+    QString grantProviderId;
     bool operator==(const EndOfTurnBuff &o) const
     {
         return targetPlayerId == o.targetPlayerId && targetCardId == o.targetCardId && addPower == o.addPower &&
                addToughness == o.addToughness && addKeywords == o.addKeywords && sourceName == o.sourceName &&
                regenShield == o.regenShield && preventAmount == o.preventAmount && setsPT == o.setsPT && setPower == o.setPower &&
-               setToughness == o.setToughness && addTypes == o.addTypes && permanent == o.permanent;
+               setToughness == o.setToughness && addTypes == o.addTypes && permanent == o.permanent &&
+               addTriggers == o.addTriggers && grantProviderId == o.grantProviderId;
     }
 };
 
