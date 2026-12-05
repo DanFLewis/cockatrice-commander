@@ -55,6 +55,8 @@ class Command_SetSideboardLock;
 class Command_SetDesignation;
 class Command_ResolveCard;
 class Command_UndoResolve;
+class Command_DeclareAttacker;
+class Command_ConfirmCombat;
 class Command_ChangeZoneProperties;
 class Command_SetPlaymat;
 class Command_SetPlayerOrder;
@@ -139,6 +141,10 @@ public:
     cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer &rc, GameEventStorage &ges);
+    virtual Response::ResponseCode
+    cmdDeclareAttacker(const Command_DeclareAttacker &cmd, ResponseContainer &rc, GameEventStorage &ges);
+    virtual Response::ResponseCode
+    cmdConfirmCombat(const Command_ConfirmCombat &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdSetPlaymat(const Command_SetPlaymat &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode cmdGameSay(const Command_GameSay &cmd, ResponseContainer &rc, GameEventStorage &ges);

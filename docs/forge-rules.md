@@ -115,6 +115,41 @@ cd forge-cards && git sparse-checkout set forge-gui/res/cardsfolder
 7. Offered triggers, `ChangesZone` ETB first.
 8. Then the frequency list from the coverage tool.
 
+## Combat
+
+Combat is tracked by a `CombatState` on `Server_Game` (`server_combat.h/.cpp`). It holds ids only (attacker,
+controller, defender player, defender planeswalker or battle if any) and is pruned from the live board, so it
+cannot drift from the table. It needs the game's automate-card-effects option, like Resolve; without it
+the combat commands answer `RespFunctionNotAllowed` and nothing else about the game changes.
+
+What slice S1 does:
+
+- `Command_DeclareAttacker` (1310) declares one creature as an attacker, retargets it when declared again, or
+  takes it out of combat (`remove`). The server checks: active player, declare attackers step (phase 5), the
+  creature is on the sender's battlefield, untapped, a creature (when its types are known) and without
+  `Defender` (from the card's own `K:` lines), and that the defender is a living opponent or a planeswalker or
+  battle on that opponent's battlefield. A failed check sends a `COMBAT_REFUSED` notice with the reason and
+  changes nothing; `force` ("Declare anyway") skips the checks about the creature, the step and the type of the
+  attacked permanent. A defender that is not a real, living opponent is always refused, because the state could
+  not hold it. A declared attacker gets the ordinary attacking attribute, so old clients show it.
+- `Command_ConfirmCombat` (1312, attackers) locks the declaration and taps every attacker without `Vigilance`
+  (remembering which ones it tapped); `unconfirm` untaps those again. Declaring or removing is refused while
+  the attackers are confirmed.
+- `Event_CombatChanged` (2030) carries the whole combat after every change. `Event_GameStateChanged.combat`
+  (field 20) carries it on join and reconnect, so a resuming player or spectator sees the same combat.
+- Pruning: a creature that leaves the battlefield or changes controller, an attacked permanent that leaves,
+  a player who concedes or leaves, setting the attacking attribute off by hand, any phase change outside
+  declare attackers to end of combat (5 to 8), and any turn change. Clearing at a phase change also turns the
+  attacking attribute off on the declared attackers.
+
+Manual play is never blocked. Phase changes, moves, taps, the attacking toggle, life and counter edits all work
+with or without combat state; setting attacking by hand creates no combat entry.
+
+Still manual: blockers (S2), combat damage, first strike, deathtouch, trample, lifelink, commander damage from
+combat, deaths from damage, and the attack and damage triggers. Not checked at all: summoning sickness, attack
+taxes, "must attack" and goad, "can't attack" statics, and keywords granted by other cards (only a card's own
+face is read).
+
 ## Known gaps
 
 - No mana, priority or combat model on the server; costs are not paid or checked.

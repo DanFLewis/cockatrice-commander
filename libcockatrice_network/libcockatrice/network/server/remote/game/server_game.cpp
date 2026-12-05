@@ -345,6 +345,7 @@ Event_GameStateChanged Server_Game::createGameStateChangedEvent(Server_AbstractP
         event.set_last_resolve_card_name(last.spellName.toStdString());
         event.set_last_resolve_player_id(last.casterPlayerId);
     }
+    combatState.fillInfo(event.mutable_combat());
 
     // Emit the player list in seat order so every client (including old ones
     // that ignore Event_PlayerOrderChanged) sees the current seating. Player
@@ -474,6 +475,7 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
     initiativeId = -1;
     pendingDesignations.clear();
     resolveHistory.clear();
+    combat::discard(this);
     nextTurn();
     room->getServer()->observeGameStartDurationMs(startupTimer.nsecsElapsed() / 1000000);
 
@@ -644,6 +646,7 @@ void Server_Game::stopGameIfFinished()
     initiativeId = -1;
     pendingDesignations.clear();
     resolveHistory.clear();
+    combat::discard(this);
 
     for (auto *player : players.values()) {
         player->clearZones();
@@ -859,6 +862,8 @@ void Server_Game::removeArrowsRelatedToPlayer(GameEventStorage &ges, Server_Abst
 {
     QMutexLocker locker(&gameMutex);
 
+    combat::playerLeft(this, ges, player->getPlayerId());
+
     // Remove all arrows of other players pointing to the player being removed or to one of his cards.
     // Also remove all arrows starting at one of his cards. This is necessary since players can create
     // arrows that start at another person's cards.
@@ -959,6 +964,12 @@ void Server_Game::setActivePhase(int newPhase)
     QMutexLocker locker(&gameMutex);
 
     removeArrows(newPhase);
+    if (combatState.isActive() && (newPhase < combat::FIRST_PHASE || newPhase > combat::LAST_PHASE)) {
+        // Combat lives from declare attackers to end of combat; leaving that window forgets it.
+        GameEventStorage ges;
+        combat::reset(this, ges);
+        ges.sendToGame(this);
+    }
     activePhase = newPhase;
 
     Event_SetActivePhase event;
@@ -1194,6 +1205,7 @@ void Server_Game::createGameJoinedEvent(Server_AbstractParticipant *joiningParti
         event2.set_last_resolve_card_name(last.spellName.toStdString());
         event2.set_last_resolve_player_id(last.casterPlayerId);
     }
+    combatState.fillInfo(event2.mutable_combat());
 
     bool omniscient = (joiningParticipant->isSpectator() && spectatorsSeeEverything) || joiningParticipant->isJudge();
     for (auto *participant : getParticipantsInSeatOrder()) {
