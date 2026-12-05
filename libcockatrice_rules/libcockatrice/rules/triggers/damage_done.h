@@ -1,0 +1,57 @@
+#ifndef COCKATRICE_RULES_TRIGGER_DAMAGE_DONE_H
+#define COCKATRICE_RULES_TRIGGER_DAMAGE_DONE_H
+
+#include "../card_script.h"
+#include "../valid_selector.h"
+
+#include <QString>
+#include <QStringList>
+
+namespace rules
+{
+
+/// What a damage trigger's `ValidSource$` / `ValidTarget$` accepts: comma-separated alternatives, each either a
+/// player word (`Player`, `You`, `Opponent`, `Player.Opponent`) or a card expression ValidSelector reads.
+struct DamageParty
+{
+    bool any = true;       ///< nothing written: every source or target
+    bool anyPlayer = false;  ///< `Player`
+    bool you = false;        ///< `You`: the trigger's controller
+    bool opponent = false;   ///< `Opponent` / `Player.Opponent`: a player other than the controller
+    bool cards = false;      ///< at least one card alternative is written
+    ValidSelector card;      ///< the card alternatives only, judged against the source or the damaged card
+    bool selfOnly = false;   ///< the card alternatives are exactly `Card.Self`
+
+    /// True when a player target is accepted. @p controlledByYou: the damaged player is the trigger's controller.
+    [[nodiscard]] bool acceptsPlayer(bool controlledByYou) const;
+};
+
+/// The `Mode$ DamageDone` / `Mode$ DamageDoneOnce` part of a `T:` line. Parsed by TriggerSpec::parse; the server
+/// half (TRIG-S7b) consults it once damage is noted. Parsed only: the trigger stays manual behind
+/// `trigger:DamageDone` / `trigger:DamageDoneOnce`.
+struct DamageDoneSpec
+{
+    enum class Combat
+    {
+        Any,     ///< `CombatDamage$` absent
+        Only,    ///< `CombatDamage$ True`
+        NonCombat ///< `CombatDamage$ False`
+    };
+
+    bool once = false;    ///< Mode$ DamageDoneOnce: one trigger for all damage a source dealt at once
+    DamageParty source;   ///< `ValidSource$`
+    DamageParty target;   ///< `ValidTarget$`
+    Combat combat = Combat::Any;
+    bool optional = false; ///< `OptionalDecider$ You`
+    QString execute;       ///< the `Execute$` SVar name
+
+    /// Stable reasons (`trigger-valid:...`, `trigger-param:<Mode>.<Key>`, `trigger-zone:...`); empty when every
+    /// parameter is understood. Does not include the `trigger:<Mode>` gate TriggerSpec adds.
+    QStringList unsupported;
+
+    static DamageDoneSpec parse(const ScriptAbility &trigger);
+};
+
+} // namespace rules
+
+#endif

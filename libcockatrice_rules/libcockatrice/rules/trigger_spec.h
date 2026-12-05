@@ -4,6 +4,7 @@
 #include "card_script.h"
 #include "trigger_attacks.h"
 #include "trigger_spellcast.h"
+#include "triggers/damage_done.h"
 #include "valid_selector.h"
 
 #include <QStringList>
@@ -57,6 +58,8 @@ struct TriggerSpec
     /// Attacks / AttackersDeclared triggers: the parsed shape. Its own `unsupported` reasons are folded into
     /// `unsupported` next to the `trigger:<Mode>` gate, which keeps the trigger manual.
     AttacksSpec attacks;
+    /// DamageDone / DamageDoneOnce triggers: the parsed shape (triggers/damage_done.h); parsed only, stays manual.
+    DamageDoneSpec damageDone;
 
     [[nodiscard]] bool supported() const
     {
