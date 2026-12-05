@@ -39,8 +39,13 @@ message Event_GameLogNotice {
         TRIGGER_OFFERED = 14;
         // Prompts: 15-19 are reserved for the prompt protocol.
         // Automated card effects: a combat command was refused; reason says why, card_name names the creature,
-        // and nothing changed. (20 and 22 are reserved for combat damage dealt and undone.)
+        // and nothing changed.
         COMBAT_REFUSED = 21;
+        // Automated card effects: combat damage was dealt; value is the damage_step it reached (1 first strike,
+        // 2 regular) and reason summarises who took what
+        COMBAT_DAMAGE_DEALT = 20;
+        // Automated card effects: the last combat damage was undone
+        COMBAT_DAMAGE_UNDONE = 22;
         // Automated card effects: card_name has marked damage at or above its toughness and was not moved; reason says why
         LETHAL_DAMAGE = 30;
         // Automated card effects: a planeswalker or battle (card_name) is at 0 loyalty or defense and was not moved

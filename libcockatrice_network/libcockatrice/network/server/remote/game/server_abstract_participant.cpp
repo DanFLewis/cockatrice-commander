@@ -56,6 +56,7 @@
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -246,6 +247,13 @@ Response::ResponseCode Server_AbstractParticipant::cmdTapForMana(const Command_T
 Response::ResponseCode Server_AbstractParticipant::cmdUndoMana(const Command_UndoMana & /*cmd*/,
                                                                ResponseContainer & /*rc*/,
                                                                GameEventStorage & /*ges*/)
+{
+    return Response::RespFunctionNotAllowed;
+}
+
+Response::ResponseCode Server_AbstractParticipant::cmdDealCombatDamage(const Command_DealCombatDamage & /*cmd*/,
+                                                                       ResponseContainer & /*rc*/,
+                                                                       GameEventStorage & /*ges*/)
 {
     return Response::RespFunctionNotAllowed;
 }
@@ -732,6 +740,9 @@ Response::ResponseCode Server_AbstractParticipant::dispatchGameCommand(const Gam
             break;
         case GameCommand::UNDO_MANA:
             return cmdUndoMana(command.GetExtension(Command_UndoMana::ext), rc, ges);
+            break;
+        case GameCommand::DEAL_COMBAT_DAMAGE:
+            return cmdDealCombatDamage(command.GetExtension(Command_DealCombatDamage::ext), rc, ges);
             break;
         case GameCommand::CHANGE_ZONE_PROPERTIES:
             return cmdChangeZoneProperties(command.GetExtension(Command_ChangeZoneProperties::ext), rc, ges);

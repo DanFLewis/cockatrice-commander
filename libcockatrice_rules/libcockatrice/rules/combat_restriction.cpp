@@ -56,11 +56,11 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
     } else if (mode == QLatin1String("CantBlock")) {
         result.kind = CantBlock;
         blockerKey = QStringLiteral("ValidCard");
-        allowed |= {"ValidCard"};
+        allowed.insert(QStringLiteral("ValidCard"));
     } else if (mode == QLatin1String("MustAttack")) {
         result.kind = MustAttack;
         attackerKey = QStringLiteral("ValidCreature");
-        allowed |= {"ValidCreature"};
+        allowed.insert(QStringLiteral("ValidCreature"));
     } else if (mode == QLatin1String("CantAttackUnless")) {
         result.kind = AttackCost;
         attackerKey = QStringLiteral("ValidCard");
@@ -72,7 +72,7 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
     } else if (mode == QLatin1String("CanAttackDefender")) {
         result.kind = IgnoreDefender;
         attackerKey = QStringLiteral("ValidCard");
-        allowed |= {"ValidCard"};
+        allowed.insert(QStringLiteral("ValidCard"));
     } else {
         return result;
     }

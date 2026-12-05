@@ -80,6 +80,7 @@ set(PROTO_FILES
     command_declare_attacker.proto
     command_declare_blocker.proto
     command_confirm_combat.proto
+    command_deal_combat_damage.proto
     command_set_player_order.proto
     command_set_playmat.proto
     command_set_sideboard_lock.proto
@@ -178,6 +179,7 @@ set(PROTO_FILES
     response_valid_targets.proto
     response_tap_for_mana.proto
     response_card_support.proto
+    response_combat_damage_plan.proto
     response_forgotpasswordrequest.proto
     response_get_admin_notes.proto
     response_get_games_of_user.proto
@@ -215,6 +217,7 @@ set(PROTO_FILES
     serverinfo_ban.proto
     serverinfo_card.proto
     serverinfo_combat.proto
+    serverinfo_combat_assignment.proto
     serverinfo_cardcounter.proto
     serverinfo_chat_message.proto
     serverinfo_counter.proto

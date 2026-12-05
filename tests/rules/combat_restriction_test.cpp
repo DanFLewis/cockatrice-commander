@@ -50,11 +50,12 @@ TEST(CombatRestriction, CantBlockByCheckSVarIsUnsupported)
 
 TEST(CombatRestriction, CantBlockByUnsupportedSelector)
 {
-    const CombatRestriction r = parse("Mode$ CantBlockBy | EffectZone$ Command | ValidBlocker$ Creature.powerGE7 | "
-                                      "Secondary$ True | Description$ Creatures with power 7 or greater can't attack or block.");
+    const CombatRestriction r =
+        parse("Mode$ CantBlockBy | EffectZone$ Command | ValidBlocker$ Creature.withCounterP1P1 | "
+              "Secondary$ True | Description$ Creatures with +1/+1 counters can't block.");
     EXPECT_EQ(r.kind, CombatRestriction::CantBeBlocked);
     EXPECT_FALSE(r.isSupported());
-    EXPECT_TRUE(r.reasons.contains("selector:powerGE7"));
+    EXPECT_TRUE(r.reasons.contains("selector:withCounterP1P1"));
 }
 
 TEST(CombatRestriction, CantAttackSimple)

@@ -245,6 +245,12 @@ message GameCommand {
         /// Server: Server_Player::cmdUndoMana
         /// Client: reflected via ordinary attribute, counter and log notice events
         UNDO_MANA = 1351;
+
+        /// Automated card effects: deal (or preview) the combat damage of the current step to players.
+        /// Server: Server_Player::cmdDealCombatDamage
+        /// Client: preview answered with Response_CombatDamagePlan; a deal is reflected via ordinary
+        /// counter events, Event_CombatChanged and Event_GameLogNotice
+        DEAL_COMBAT_DAMAGE = 1313;
     }
 
     extensions 100 to max;

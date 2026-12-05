@@ -1,0 +1,22 @@
+syntax = "proto2";
+
+// Automated card effects: combat damage from one creature to one target, in a damage plan or a deal command.
+message CombatAssignment {
+    // The creature dealing the damage and the player who controls it
+    optional sint32 source_player_id = 1 [default = -1];
+    optional sint32 source_card_id = 2 [default = -1];
+    // The player taking the damage, and the creature, planeswalker or battle of that player, or -1 for the player
+    optional sint32 target_player_id = 3 [default = -1];
+    optional sint32 target_card_id = 4 [default = -1];
+    optional sint32 amount = 5;
+    // Lethal damage to a blocker (reserved for damage to creatures)
+    optional bool lethal = 6;
+    // Dealt by a commander: counts on the victim's commander damage counter
+    optional bool commander = 7;
+    // Trample damage that goes over the blockers to the player (reserved for damage to creatures)
+    optional bool trample_over = 8;
+    // Infect: poison counters instead of life loss
+    optional bool poison = 9;
+    // The controller of the source gains life equal to the damage
+    optional bool lifelink = 10;
+}

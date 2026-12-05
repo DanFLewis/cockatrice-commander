@@ -25,9 +25,11 @@ line there when you reserve one.
 | | 1342 | `Command_QueryCardSupport` |
 | | 1350 | `Command_TapForMana` |
 | | 1351 | `Command_UndoMana` |
+| | 1313 | `Command_DealCombatDamage` |
 | `extend Response` | 1300 | `Response_ValidTargets` |
 | | 1305 | `Response_CardSupport` |
 | | 1310 | `Response_TapForMana` (`TAP_FOR_MANA`) |
+| | 1311 | `Response_CombatDamagePlan` |
 | `extend GameEvent` | 2020 | `Event_ChangeZoneProperties` |
 | | 2021 | `Event_ReverseTurn` |
 | | 2022 | `Event_GameLogNotice` |
@@ -37,7 +39,7 @@ line there when you reserve one.
 | | 2030 | `Event_CombatChanged` |
 | | 2040 | `Event_StackChanged` |
 | `Event_GameLogNotice.NoticeType` | 1-14 | `UNDO_DRAW_FAILED` through `TRIGGER_OFFERED` |
-| | 21 | `COMBAT_REFUSED` |
+| | 20-22 | `COMBAT_DAMAGE_DEALT`, `COMBAT_REFUSED`, `COMBAT_DAMAGE_UNDONE` |
 | | 30-31 | `LETHAL_DAMAGE`, `LOYALTY_ZERO` |
 | | 35 | `TRIGGER_FLOOD_CAPPED` |
 | | 39 | `EOT_BUFFS_CLEARED` |
