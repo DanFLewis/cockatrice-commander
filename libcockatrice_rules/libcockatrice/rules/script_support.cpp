@@ -7,6 +7,7 @@
 #include "choose_spec.h"
 #include "count_expr.h"
 #include "combat_restriction.h"
+#include "defined_spec.h"
 #include "effect_registry.h"
 #include "etb_counter.h"
 #include "keyword_grant.h"
@@ -40,7 +41,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"LoseLife", {"LifeAmount", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         // NoRegen ("can't be regenerated") is honoured by the resolver: such a creature is destroyed through a shield.
         {"DestroyAll", {"ValidCards", "NoRegen"}},
-        {"Destroy", {"ValidTgts", "NoRegen", "TargetMin", "TargetMax"}},
+        {"Destroy", {"ValidTgts", "Defined", "NoRegen", "TargetMin", "TargetMax"}},
         {"ChangeZone", {"ValidTgts", "Origin", "Destination", "LibraryPosition", "TargetMin", "TargetMax"}},
         // Damage prevention is not modelled, so "can't be prevented" changes nothing.
         // DividedAsYouChoose: the caster divides the damage among the targets through a DIVIDE prompt.
@@ -60,7 +61,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"RemoveCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         {"PutCounterAll", {"CounterType", "CounterNum", "ValidCards"}},
         // Until-end-of-turn buffs with fixed amounts and plain keywords; the server keeps them in EndOfTurnBuff.
-        {"Pump", {"ValidTgts", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax"}},
+        {"Pump", {"ValidTgts", "Defined", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax"}},
         {"PumpAll", {"ValidCards", "NumAtt", "NumDef", "KW"}},
         // Clears Forge's remembered/imprinted bookkeeping, which the server does not keep.
         {"Cleanup", {}},
@@ -105,6 +106,18 @@ bool takesSeveralTargets(const QString &api)
 {
     return api == QLatin1String("DealDamage") || api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone") ||
            api == QLatin1String("Fight");
+}
+
+/// The effects whose `Defined$` names cards (DefinedSpec) rather than players.
+bool takesDefinedCards(const QString &api)
+{
+    return api == QLatin1String("Pump") || api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone");
+}
+
+/// `Valid <selector>` forms of Defined$ for the effects that act on any number of permanents.
+bool definedAllowsValid(const QString &api)
+{
+    return api == QLatin1String("Pump") || api == QLatin1String("Destroy");
 }
 
 /// Players a non-targeted effect may name with Defined$.
@@ -187,6 +200,14 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         if (key == QLatin1String("Defined") && ability.api == QLatin1String("ChoosePlayer")) {
             if (value.trimmed() != QLatin1String("You")) {
                 reasons.append(QStringLiteral("defined:ChoosePlayer.") + value.trimmed());
+            }
+            continue;
+        }
+        if (key == QLatin1String("Defined") && allowed.contains(key) && takesDefinedCards(ability.api)) {
+            // DEFINED-S1: the subject is a card the server finds from the form (defined_spec.h).
+            reasons.append(DefinedSpec::parse(value).reasons(ability.api, definedAllowsValid(ability.api)));
+            if (ability.has(QStringLiteral("ValidTgts"))) {
+                reasons.append(QStringLiteral("defined:%1.with-ValidTgts").arg(ability.api));
             }
             continue;
         }
@@ -299,7 +320,8 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
         return;
     }
     if (!ability.has(QStringLiteral("ValidTgts"))) {
-        if (moves || (damages && !ability.has(QStringLiteral("Defined")))) {
+        if ((moves && !(takesDefinedCards(api) && ability.has(QStringLiteral("Defined")))) ||
+            (damages && !ability.has(QStringLiteral("Defined")))) {
             reasons.append(QStringLiteral("targets:none"));
         }
         if (damages && !ability.has(QStringLiteral("NumDmg"))) {
@@ -365,6 +387,7 @@ struct ChainFlow
 {
     QString hand;
     QString board;
+    bool remembers = false; ///< an earlier link of the chain remembers cards (`Remember...$`)
 };
 
 /// Checks one ability and everything it chains into through SubAbility$. @p targeted counts the
@@ -438,6 +461,22 @@ void checkChain(const CardFace &face,
             if (flow.board.isEmpty()) {
                 flow.board = modeFlow.board;
             }
+        }
+    }
+    if (takesDefinedCards(ability.api) && ability.has(QStringLiteral("Defined"))) {
+        // DEFINED-S1: `Targeted` needs an earlier link with an arrow; `Remembered` an earlier link that remembers.
+        const DefinedSpec defined = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
+        if (defined.needsTarget() && targeted == 0) {
+            reasons.append(QStringLiteral("defined:%1.%2-without-target").arg(ability.api, defined.form));
+        }
+        // ChangeZone keeps its own Remembered handling (checkChangeZoneRemembered, refusing at resolve time).
+        if (defined.needsRemembered() && !flow.remembers && ability.api != QLatin1String("ChangeZone")) {
+            reasons.append(QStringLiteral("defined:%1.Remembered-without-producer").arg(ability.api));
+        }
+    }
+    for (const auto &[key, value] : ability.params) {
+        if (key.startsWith(QLatin1String("Remember")) && value.trimmed() != QLatin1String("False")) {
+            flow.remembers = true;
         }
     }
     if (ability.has(QStringLiteral("ValidTgts")) && ++targeted == 2) {
