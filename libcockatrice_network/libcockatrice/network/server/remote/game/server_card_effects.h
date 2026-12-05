@@ -80,6 +80,7 @@ struct ResolveUndoStep
         Damage,      ///< damage marked on a creature that stayed (cardId, delta)
         CardCounter, ///< a loyalty or defense counter on a planeswalker or battle (cardId, counterId, delta)
         CreateTokens,
+        CounterSpell, ///< a spell countered off the stack (countered, counteredStackIndex, counteredGlobalIndex)
     } kind = Draw;
     int playerId = -1;
     int lifeDelta = 0;
@@ -94,6 +95,11 @@ struct ResolveUndoStep
     QList<ResolveSnapshotCard> leftBattlefield;
     QList<ResolveDetachedAttachment> detachedAttachments;
     QList<int> createdTokenIds; ///< CreateTokens: ids on the caster's battlefield
+    /// CounterSpell: the countered card as it was on playerId's stack (destinationZone says where it went), its
+    /// slot in that stack and in the game-wide stack order, so undo can put it back where it was.
+    ResolveSnapshotCard countered;
+    int counteredStackIndex = 0;
+    int counteredGlobalIndex = -1;
 };
 
 /// Complete record of a single resolved spell so Command_UndoResolve can reverse it as a unit.
@@ -117,7 +123,7 @@ struct ResolveRecord
  * Supported today: spells with exactly one spell ability whose chain uses only Draw, GainLife,
  * LoseLife, Mill (fixed count), BecomeMonarch and TakeInitiative (Commander games), Tap and Untap
  * of the one targeted permanent, DestroyAll, Destroy, ChangeZone (battlefield to graveyard, exile,
- * hand or library), DealDamage to a player and Cleanup, with no choices. At most one link may have a target, which
+ * hand or library), Counter (a spell on any stack), DealDamage to a player and Cleanup, with no choices. At most one link may have a target, which
  * comes from the one arrow the caster drew from the spell. Everything is checked before anything
  * changes, so a refused resolve (or refused undo) leaves the game as it was. Effects run through
  * the ordinary primitives (draw, set counter, move card), so clients see normal events.
@@ -146,7 +152,7 @@ public:
                     PromptCursor *cursor = nullptr,
                     const QString &faceName = {});
 
-    /// Fills @p out with the battlefield cards and players the spell @p spell (on the caster's stack
+    /// Fills @p out with the battlefield cards and players (for a counterspell, the stack cards, zone "stack") the spell @p spell (on the caster's stack
     /// or in their hand) could legally target, using the same checks as resolve(). Changes nothing.
     void validTargets(const Server_Card *spell, Response_ValidTargets &out) const;
 
