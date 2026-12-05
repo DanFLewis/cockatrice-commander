@@ -231,10 +231,12 @@ void SmtpClient::sendAllEmails()
     int port = settingsCache->value("smtp/port", 25).toInt();
     QByteArray username = settingsCache->value("smtp/username", "").toByteArray();
     QByteArray password = settingsCache->value("smtp/password", "").toByteArray();
+    QByteArray ehloDomain = settingsCache->value("smtp/ehlo_domain", "").toByteArray();
     bool acceptAllCerts = settingsCache->value("smtp/acceptallcerts", false).toBool();
 
     smtp->setUsername(username);
     smtp->setPassword(password);
+    smtp->setEhloDomain(ehloDomain);
 
     // Push due emails into QxtSmtp *before* connecting so they are already
     // queued when the authenticated() signal fires and QxtSmtp's internal
@@ -246,11 +248,11 @@ void SmtpClient::sendAllEmails()
         return;
     }
 
+    // Apply TLS peer verification mode for both implicit SSL (port 465) and STARTTLS (port 587).
+    smtp->sslSocket()->setPeerVerifyMode(acceptAllCerts ? QSslSocket::QueryPeer : QSslSocket::AutoVerifyPeer);
+
     // Connect
     if (connectionType == "ssl") {
-        if (acceptAllCerts) {
-            smtp->sslSocket()->setPeerVerifyMode(QSslSocket::QueryPeer);
-        }
         smtp->connectToSecureHost(host, port);
     } else {
         smtp->connectToHost(host, port);
