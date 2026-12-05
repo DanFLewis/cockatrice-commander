@@ -117,7 +117,13 @@ TEST(CostParse, CounterAndXParts)
 {
     const Cost c = Cost::parse("SubCounter<1/LOYALTY>");
     EXPECT_EQ(c.parts[0].selector, "LOYALTY");
-    EXPECT_EQ(c.unsupportedReasons(), QStringList{"cost:SubCounter"});
+    // PW-LOYALTY: a loyalty part is paid by CostPayer, so it is no reason; other counters still are.
+    EXPECT_TRUE(c.unsupportedReasons().isEmpty());
+    EXPECT_EQ(c.loyaltyDelta().value_or(99), -1);
+    EXPECT_EQ(Cost::parse("AddCounter<0/LOYALTY>").loyaltyDelta().value_or(99), 0);
+    EXPECT_EQ(Cost::parse("AddCounter<2/LOYALTY>").loyaltyDelta().value_or(99), 2);
+    EXPECT_FALSE(Cost::parse("SubCounter<X/LOYALTY>").loyaltyDelta().has_value());
+    EXPECT_EQ(Cost::parse("SubCounter<1/P1P1>").unsupportedReasons(), QStringList{"cost:SubCounter"});
     const Cost d = Cost::parse("3 B B T Sac<X/Creature.Other/other creature(s)>");
     EXPECT_TRUE(d.parts[0].amountIsX);
     EXPECT_EQ(Cost::parse("X 1 R").unsupportedReasons(), QStringList{"cost:X"});
