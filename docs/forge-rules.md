@@ -118,6 +118,14 @@ cd forge-cards && git sparse-checkout set forge-gui/res/cardsfolder
    value changed. `rules::PtStatic` classifies each `S:` line as additive, unsupported (sets P/T, X
    amounts, conditions: cards it might affect are left alone) or irrelevant. `ValidSelector` gained
    `EquippedBy`/`EnchantedBy`/`AttachedBy` and now answers Unknown for properties it doesn't know.
+   Variable P/T followed: `rules::CountExpr` evaluates `Count$Valid`/`ValidGraveyard`/`ValidBattlefield,Graveyard`
+   (selectors with `YouOwn`/`OppOwn` and type-word properties), `ValidHand` (sizes only), `NumInAllHands`,
+   `Domain`, `Number$` and `SVar$` with the `Plus`/`Minus`/`Times`/`NMinus`/`LimitMax`/`LimitMin`/`Twice`/`Thrice`/
+   `HalfUp`/`HalfDown` suffixes. Additive amounts may be such a count (`AddPower$ X`, `-X`), evaluated once per
+   source. A `CharacteristicDefining$ True` static with `SetPower`/`SetToughness` (kind `Cda`) sets its own card's
+   base in layer 7a before the anthems apply; any such static is scoped to its own card, so it no longer makes
+   other cards manual. A count that can't be known (a counted card of unknown type) leaves what it matches
+   manual, and a CDA card that turns manual gets its printed `*/*` back instead of a stale number.
    Tests: tests/rules and tests/movecard_tests/card_effects_test.cpp.)*
 7. Offered triggers, `ChangesZone` ETB first.
 8. Then the frequency list from the coverage tool.
@@ -151,6 +159,14 @@ cd forge-cards && git sparse-checkout set forge-gui/res/cardsfolder
   keeps its last number until edited. Statics from other zones, type-changing statics and granted
   keywords are not seen.
 - Copies, face-down and layers beyond additive 7c P/T: cards touched by them stay manual.
+- Variable P/T counts that aren't supported (the card stays manual): `CardCounters`, `Devotion`, `Chroma`,
+  `YourLifeTotal`, `Compare`, `ValidExile`, `ValidLibrary`, `xPaid`, `ChosenNumber`, `PlayerCount*`, anything
+  with a `$` after the selector, and `Remembered$`/`Imprinted$`/`Equipped$` amounts. Hand contents are hidden,
+  so only `Count$ValidHand Card.YouOwn`/`YouCtrl`/`OppOwn` (and `NumInAllHands`) work, not typed hand counts.
+  Battlefield `YouOwn`/`OppOwn` is unknown (owners aren't tracked there). CDA cards the server can't work out
+  (conditions, `AddType$`, other zones, `1+*` written in `PT:`, a base side that isn't a number) go manual and
+  show their printed `*/*`. Selector properties are limited to a fixed list of supertypes, card types and
+  basic land types; colours, `Token`, subtypes and `cmc`/`power` tests are unsupported.
 - Command-zone `Effect` objects and `RememberObjects` state (e.g. Palace Jailer) are not modelled.
 - Replacement effects (`R:`) are unsupported, and their cards stay manual.
 - Owner vs controller: the player whose battlefield a card is on controls it. The owner comes from the

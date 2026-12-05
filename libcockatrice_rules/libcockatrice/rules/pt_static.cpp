@@ -10,19 +10,48 @@ namespace rules
 namespace
 {
 
-bool parseAmount(const ScriptAbility &ability, const QString &key, int &amount)
+/// An integer, `X` or `-X`. Records why when it can't be used.
+bool parseAmount(const ScriptAbility &ability,
+                 const QString &key,
+                 const QMap<QString, QString> &svars,
+                 PtAmount &amount,
+                 QStringList &reasons)
 {
     if (!ability.has(key)) {
         return true; // absent means no change
     }
+    QString text = ability.param(key).trimmed();
     bool ok = false;
-    amount = ability.param(key).trimmed().toInt(&ok);
-    return ok;
+    const int value = text.toInt(&ok);
+    if (ok) {
+        amount.constant = value;
+        return true;
+    }
+    const bool negate = text.startsWith(QLatin1Char('-'));
+    if (negate) {
+        text = text.mid(1);
+    }
+    if (text.startsWith(QLatin1String("Affected"))) {
+        reasons.append(QStringLiteral("count:") + text); // counted from each affected card, not the source
+        return false;
+    }
+    if (!svars.contains(text)) {
+        reasons.append(QStringLiteral("svar-missing:") + text);
+        return false;
+    }
+    const CountExpr expr = CountExpr::parse(svars.value(text), svars);
+    if (!expr.isSupported()) {
+        reasons.append(expr.unsupported);
+        return false;
+    }
+    amount.negate = negate;
+    amount.expr = expr;
+    return true;
 }
 
 } // namespace
 
-PtStatic PtStatic::parse(const ScriptAbility &ability)
+PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
 {
     PtStatic result;
     if (!ability.isValid() || ability.api != QLatin1String("Continuous")) {
@@ -46,29 +75,45 @@ PtStatic PtStatic::parse(const ScriptAbility &ability)
     result.kind = Unsupported;
     // A characteristic-defining static only ever defines its own card, whether or not the server can
     // evaluate it. Without an Affected$ any other static can't say which cards it changes, so assume all.
-    const bool defining = ability.param(QStringLiteral("CharacteristicDefining")).trimmed() == QLatin1String("True");
-    result.affected = ValidSelector::parse(defining ? QStringLiteral("Card.Self")
+    result.defining = ability.param(QStringLiteral("CharacteristicDefining")).trimmed() == QLatin1String("True");
+    result.affected = ValidSelector::parse(result.defining ? QStringLiteral("Card.Self")
                                            : ability.has(QStringLiteral("Affected"))
                                                ? ability.param(QStringLiteral("Affected"))
                                                : QStringLiteral("Card"));
-    static const QSet<QString> allowed = {"Affected", "AddPower", "AddToughness", "AffectedZone"};
+    static const QSet<QString> additiveKeys = {"Affected", "AddPower", "AddToughness", "AffectedZone"};
+    static const QSet<QString> definingKeys = {"CharacteristicDefining", "EffectZone", "Affected", "SetPower",
+                                               "SetToughness"};
+    const QSet<QString> &allowed = result.defining ? definingKeys : additiveKeys;
     for (const auto &[key, value] : ability.params) {
         if (!isIgnoredParam(key) && !allowed.contains(key)) {
             return result;
         }
     }
+    if (result.defining) {
+        const QString zone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("All")).trimmed();
+        if ((zone != QLatin1String("All") && zone != QLatin1String("Battlefield")) ||
+            (ability.has(QStringLiteral("Affected")) &&
+             ability.param(QStringLiteral("Affected")).trimmed() != QLatin1String("Card.Self"))) {
+            return result;
+        }
+        result.setsPower = ability.has(QStringLiteral("SetPower"));
+        result.setsToughness = ability.has(QStringLiteral("SetToughness"));
+        if (!parseAmount(ability, QStringLiteral("SetPower"), svars, result.power, result.reasons) ||
+            !parseAmount(ability, QStringLiteral("SetToughness"), svars, result.toughness, result.reasons)) {
+            return result;
+        }
+        result.kind = Cda;
+        return result;
+    }
     if (!ability.has(QStringLiteral("Affected"))) {
         return result;
     }
-    int power = 0;
-    int toughness = 0;
-    if (!result.affected.isSupported() || !parseAmount(ability, QStringLiteral("AddPower"), power) ||
-        !parseAmount(ability, QStringLiteral("AddToughness"), toughness)) {
+    if (!result.affected.isSupported() ||
+        !parseAmount(ability, QStringLiteral("AddPower"), svars, result.power, result.reasons) ||
+        !parseAmount(ability, QStringLiteral("AddToughness"), svars, result.toughness, result.reasons)) {
         return result;
     }
     result.kind = Additive;
-    result.power = power;
-    result.toughness = toughness;
     return result;
 }
 

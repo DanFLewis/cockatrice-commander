@@ -18,6 +18,8 @@ struct CardFacts
     QStringList types; ///< every word of the type line: "Legendary", "Creature", "Elf", ...
     bool tapped = false;
     bool youControl = false; ///< controlled by the player resolving the effect
+    bool ownerKnown = false; ///< youOwn is meaningful (graveyard and hand cards; on the battlefield the owner is not tracked)
+    bool youOwn = false;     ///< owned by the player resolving the effect
     bool isSource = false;   ///< the card whose effect is resolving
     bool sourceAttachedTo = false; ///< the source is attached to this card (EquippedBy, EnchantedBy)
 };
