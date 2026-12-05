@@ -107,19 +107,8 @@ const char *kScripts[][2] = {
     {"cycler", "Name:Test Cycler\nManaCost:3 G\nTypes:Creature Beast\nPT:3/3\nK:Cycling:2\n"},
     {"fetcher", "Name:Test Fetcher\nManaCost:2\nTypes:Artifact\nK:TypeCycling:Basic:1\n"},
     {"plain", "Name:Test Plain\nManaCost:1\nTypes:Artifact\n"},
-    {"watcher", "Name:Test Watcher
-ManaCost:2
-Types:Enchantment
-T:Mode$ Cycled | ValidCard$ Card.YouOwn | TriggerZones$ Battlefield | Execute$ TrigLife | TriggerDescription$ Whenever you cycle a card, gain 1 life.
-SVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 1
-"},
-    {"selfcycler", "Name:Test Self Cycler
-ManaCost:2
-Types:Artifact
-K:Cycling:1
-T:Mode$ Cycled | ValidCard$ Card.Self | Execute$ TrigLife | TriggerDescription$ When you cycle this, gain 1 life.
-SVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 1
-"},
+    {"watcher", "Name:Test Watcher\nManaCost:2\nTypes:Enchantment\nT:Mode$ Cycled | ValidCard$ Card.YouOwn | TriggerZones$ Battlefield | Execute$ TrigLife | TriggerDescription$ Whenever you cycle a card, gain 1 life.\nSVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"selfcycler", "Name:Test Self Cycler\nManaCost:2\nTypes:Artifact\nK:Cycling:1\nT:Mode$ Cycled | ValidCard$ Card.Self | Execute$ TrigLife | TriggerDescription$ When you cycle this, gain 1 life.\nSVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     {"odd", "Name:Test Odd\nManaCost:2\nTypes:Artifact\nK:Cycling:PayLife<2>\n"},
 };
 
@@ -457,11 +446,11 @@ TEST_F(CyclingTest, TypeCyclingPutsTheSearchOnTheStackAndFindsALand)
     Server_Card *card = inHand(QStringLiteral("Test Fetcher"));
     ASSERT_NE(card, nullptr);
     const int id = card->getId();
-    addPool("x", 1);
+    addPool("g", 1);
     addPool("g", 1);
     const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
     GameEventStorage ges;
-    ASSERT_EQ(cycle(card, ges, true), Response::RespOk);
+    ASSERT_EQ(cycle(card, ges, true), Response::RespOk) << reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).toStdString();
     const auto notices = noticesOf(ges, Event_GameLogNotice::CYCLED);
     ASSERT_EQ(notices.size(), 1);
     EXPECT_EQ(notices[0].value(), 0); // nothing drawn: the search waits on the stack
@@ -491,7 +480,7 @@ TEST_F(CyclingTest, CycledSelfTriggerAndWatcherAreOffered)
     ASSERT_NE(watcher, nullptr);
     Server_Card *card = inHand(QStringLiteral("Test Self Cycler"));
     ASSERT_NE(card, nullptr);
-    addPool("x", 1);
+    addPool("g", 1);
     game->clearTriggerEvents();
     GameEventStorage ges;
     ASSERT_EQ(cycle(card, ges, true), Response::RespOk);
