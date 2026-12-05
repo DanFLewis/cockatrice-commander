@@ -24,7 +24,7 @@ struct TriggerSpec
         Dies,    ///< a card went from the battlefield to a graveyard
         Phase,   ///< a turn phase or step began
         Attacks, ///< a creature was declared as an attacker; parsed only, stays manual (see attacks)
-        SpellCast, ///< a spell was cast; parsed only (trigger_spellcast.h), the trigger stays manual behind `trigger:SpellCast`
+        SpellCast, ///< a card was cast from a hand or command zone (trigger_spellcast.h)
     };
     enum class PlayerFilter
     {
