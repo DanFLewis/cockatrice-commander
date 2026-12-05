@@ -961,6 +961,7 @@ void Server_Game::noteDiscard(QObject *card, int playerId)
     event.faceDown = c->getFaceDown();
     event.token = c->getDestroyOnZoneChange();
     event.controllerId = playerId; // the discarder, who owns the card
+    event.ownerId = playerId;
     event.turnPlayerId = activePlayer;
     if (library) {
         event.facts = serverrules::factsOf(*library, c, false, false);
@@ -968,7 +969,7 @@ void Server_Game::noteDiscard(QObject *card, int playerId)
     noteTriggerEvent(event);
 }
 
-void Server_Game::notePlayerEvent(rules::TriggerSpec::Event kind, int playerId)
+void Server_Game::notePlayerEvent(rules::TriggerSpec::Event kind, int playerId, int amount)
 {
     if (!automateCardEffects) {
         return;
@@ -976,6 +977,7 @@ void Server_Game::notePlayerEvent(rules::TriggerSpec::Event kind, int playerId)
     TriggerEvent event;
     event.kind = kind;
     event.controllerId = playerId;
+    event.eventAmount = amount;
     event.turnPlayerId = activePlayer;
     noteTriggerEvent(event);
 }
@@ -1223,18 +1225,23 @@ void Server_Game::noteZoneBatch(const TriggerEvent &batch)
     noteTriggerEvent(batch);
 }
 
-void Server_Game::offerZoneBatches(GameEventStorage &ges)
+void Server_Game::offerZoneBatches(GameEventStorage &ges, QList<QPair<int, int>> *createdOut)
 {
     QList<TriggerEvent> events;
     for (const TriggerEvent &event : pendingTriggerEvents) {
-        // A cycled card is the other thing an automated command (Command_ActivateAbility with cycle) offers.
-        if (event.kind == rules::TriggerSpec::Event::ChangesZoneAll || event.kind == rules::TriggerSpec::Event::Cycled ||
-            event.kind == rules::TriggerSpec::Event::Discarded) {
+        // Events an automated command (resolve, ability, combat damage, cost payment) offers without disturbing the
+        // manual-only enters/dies/taps/lifegained path.
+        if (event.kind == rules::TriggerSpec::Event::ChangesZoneAll ||
+            event.kind == rules::TriggerSpec::Event::ZoneChanged ||
+            event.kind == rules::TriggerSpec::Event::Cycled ||
+            event.kind == rules::TriggerSpec::Event::Discarded ||
+            event.kind == rules::TriggerSpec::Event::LifeLost ||
+            event.kind == rules::TriggerSpec::Event::Untaps) {
             events.append(event);
         }
     }
     pendingTriggerEvents.clear();
-    ::offerTriggers(this, events, ges);
+    ::offerTriggers(this, events, ges, createdOut);
 }
 
 void Server_Game::removeEotBuffs(const QList<EndOfTurnBuff> &buffs)

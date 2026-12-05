@@ -667,7 +667,7 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &command, Respo
         if (permanentEntered) {
             g->offerTriggers(ges, &sagaOffers); // withdrawn with the resolve if it is undone
         } else {
-            g->offerZoneBatches(ges); // what the server moved offers "one or more cards" triggers; no enters or dies
+            g->offerZoneBatches(ges, &sagaOffers); // automated moves, life loss and untaps; no enters or dies
         }
     } else {
         if (response == Response::RespOk && type != GameCommand::UNDO_RESOLVE) {

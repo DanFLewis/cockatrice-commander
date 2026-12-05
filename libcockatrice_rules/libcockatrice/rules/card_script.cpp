@@ -31,6 +31,33 @@ QString ScriptAbility::param(const QString &key, const QString &fallback) const
     return fallback;
 }
 
+namespace
+{
+/// Forge reads a missing Defined$ (with no ValidTgts$) as Self for the effects that act on a card. Make that explicit
+/// so the support check and the resolver see one form. Effects that choose their subject another way (Choices$,
+/// Bolster$, Adapt$ and similar) keep their own refusal reasons.
+void addImplicitSelf(ScriptAbility &ability)
+{
+    if (ability.kind != QLatin1String("SP") && ability.kind != QLatin1String("AB") && ability.kind != QLatin1String("DB")) {
+        return;
+    }
+    const QString &api = ability.api;
+    const bool selfDefault = api == QLatin1String("Pump") || api == QLatin1String("PutCounter") ||
+                             api == QLatin1String("RemoveCounter");
+    if (!selfDefault) {
+        return;
+    }
+    static const QStringList other = {"ValidTgts", "Defined", "Choices", "Bolster", "Adapt", "Monstrosity", "Proliferate",
+                                      "Tgt", "Placer", "AllDefined"};
+    for (const auto &pair : ability.params) {
+        if (other.contains(pair.first)) {
+            return;
+        }
+    }
+    ability.params.append({QStringLiteral("Defined"), QStringLiteral("Self")});
+}
+} // namespace
+
 ScriptAbility ScriptAbility::parse(const QString &text)
 {
     ScriptAbility result;
@@ -59,6 +86,7 @@ ScriptAbility ScriptAbility::parse(const QString &text)
             result.params.append({key, value});
         }
     }
+    addImplicitSelf(result);
     return result;
 }
 

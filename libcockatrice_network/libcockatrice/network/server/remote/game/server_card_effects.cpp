@@ -764,6 +764,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     const rules::FaceSupport support = rules::checkSupport(face);
 
     rules::ScriptAbility firstLink;
+    rules::TriggerScope triggerScope;
     QStringList fullReasons;
     Server_Card *sourcePermanent = nullptr; // the card an offered trigger came from, if it is still around
     bool delayedRemembers = false;          // DELAY-S1: the offered trigger is a delayed one that carries cards
@@ -880,6 +881,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 return QStringLiteral("this trigger's effect (%1) is missing from the card").arg(execute);
             }
             firstLink = rules::ScriptAbility::parse(face.svars.value(execute));
+            triggerScope = rules::triggerScopeFor(triggerLine);
         } else if (rules::isSagaOffer(index)) {
             // A Saga's lore counter or chapter: its link comes from the K:Chapter line, not from a T: line.
             if (const QString why = rules::sagaOfferLink(face, index, &firstLink); !why.isEmpty()) {
@@ -900,6 +902,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 return QStringLiteral("this trigger's effect (%1) is missing from the card").arg(execute);
             }
             firstLink = rules::ScriptAbility::parse(face.svars.value(execute));
+            triggerScope = rules::triggerScopeFor(face.triggers[index]);
         }
         sourcePermanent = card->getOfferedTriggerSource();
     } else {
@@ -942,6 +945,18 @@ QString CardEffectResolver::resolve(Server_Card *card,
         if (defined == QLatin1String("ChosenPlayer")) {
             if (chosenPlayer) {
                 result.append(chosenPlayer);
+            }
+            return result;
+        }
+        if (defined == QLatin1String("TriggeredPlayer") || defined == QLatin1String("TriggeredCardController")) {
+            if (Server_Player *p = findLivePlayer(game, card->getOfferedEventPlayer())) {
+                result.append(p);
+            }
+            return result;
+        }
+        if (defined == QLatin1String("TriggeredCardOwner")) {
+            if (Server_Player *p = findLivePlayer(game, card->getOfferedEventOwner())) {
+                result.append(p);
             }
             return result;
         }
@@ -1012,7 +1027,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
             }
         }
         QStringList keys;
-        const QStringList linkCheck = rules::checkAbilityLink(link, playerWasChosen, &face.svars);
+        const QStringList linkCheck = rules::checkAbilityLink(link, playerWasChosen, &face.svars, triggerScope);
         if (link.api == QLatin1String("Charm") && linkCheck.isEmpty()) {
             const QStringList modes = link.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts);
             const int most = link.param(QStringLiteral("CharmNum"), QStringLiteral("1")).toInt();
@@ -1210,7 +1225,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     QList<rules::ScriptAbility> supportedLinks;
     QList<int> targetedIdx; // indexes into supportedLinks of the links with ValidTgts$
     for (const rules::ScriptAbility &link : chain) {
-        const QStringList linkReasons = rules::checkAbilityLink(link, playerWasChosen, &face.svars);
+        const QStringList linkReasons = rules::checkAbilityLink(link, playerWasChosen, &face.svars, triggerScope);
         if (!linkReasons.isEmpty()) {
             skippedWarnings.append(describeSkippedLink(link, linkReasons));
             continue;

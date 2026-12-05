@@ -70,8 +70,8 @@ TEST(ForgeCoverage, Report)
         GTEST_SKIP() << "set FORGE_CARDSFOLDER to a Forge cardsfolder to run the coverage report";
     }
     QFile dump(qEnvironmentVariable("FORGE_COVERAGE_DUMP"));
-    if (!dump.fileName().isEmpty()) {
-        dump.open(QIODevice::WriteOnly | QIODevice::Text);
+    if (!dump.fileName().isEmpty() && !dump.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        ADD_FAILURE() << "failed to open FORGE_COVERAGE_DUMP: " << dump.fileName().toStdString();
     }
 
     CardScriptLibrary library;
