@@ -494,6 +494,7 @@ Response::ResponseCode Server_Player::drawCards(GameEventStorage &ges, int numbe
         notifyCommanderZoneChange(commander, handZone, ges);
     }
 
+    game->noteCardsDrawn(playerId, number);
     if (number > 0) {
         revealTopCardIfNeeded(deckZone, ges);
         int currentKnownCards = deckZone->getCardsBeingLookedAt();
@@ -866,6 +867,7 @@ Server_Player::cmdUndoDraw(const Command_UndoDraw & /*cmd*/, ResponseContainer &
     Response::ResponseCode retVal;
     auto *cardToMove = new CardToMove;
     cardToMove->set_card_id(lastDrawList.takeLast());
+    game->noteCardsDrawn(playerId, 1, true);
     retVal = moveCard(ges, zones.value(ZoneNames::HAND), QList<const CardToMove *>() << cardToMove,
                       zones.value(ZoneNames::DECK), 0, 0, false, true);
     delete cardToMove;

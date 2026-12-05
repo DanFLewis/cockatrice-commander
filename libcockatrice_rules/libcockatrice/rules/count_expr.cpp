@@ -51,6 +51,13 @@ struct CountExpr::Node
         OpponentCount,
         TargetHand,
         YourHand,
+        HistoryLifeGained,    ///< Count$LifeYouGainedThisTurn
+        HistoryOppLifeLost,   ///< Count$LifeOppsLostThisTurn
+        HistoryDrew,          ///< Count$YouDrewThisTurn
+        HistoryAttackers,     ///< Count$AttackersDeclared
+        HistoryMorbid,        ///< Count$Morbid.A.B: a creature died this turn
+        HistoryEntered,       ///< Count$ThisTurnEntered_<To>[_from_<From>]_<Valid>
+        HistoryCast,          ///< Count$ThisTurnCast_<Valid>
     };
     struct Op
     {
@@ -79,6 +86,9 @@ struct CountExpr::Node
     QString listProp;
     /// Cards: `$GreatestCardPower`, `$GreatestCardToughness`, `$GreatestCardManaCost`: the largest value instead of the count.
     QString greatest;
+    QString toZone;   ///< HistoryEntered: zone name entered
+    QString fromZone; ///< HistoryEntered: zone name left, empty for any
+    SpellFilter spellFilter; ///< HistoryCast
 };
 
 namespace
@@ -278,6 +288,49 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::YourHand:
             value = board.yourHandSize;
+            break;
+        case Node::HistoryLifeGained:
+            if (board.turnHistory) {
+                value = board.turnHistory->lifeGained.value(board.viewerId, 0);
+            }
+            break;
+        case Node::HistoryOppLifeLost:
+            if (board.turnHistory) {
+                int total = 0;
+                for (int id : board.opponentIds) {
+                    total += board.turnHistory->lifeLost.value(id, 0);
+                }
+                value = total;
+            }
+            break;
+        case Node::HistoryDrew:
+            if (board.turnHistory) {
+                value = board.turnHistory->drawn.value(board.viewerId, 0);
+            }
+            break;
+        case Node::HistoryAttackers:
+            if (board.turnHistory) {
+                value = board.turnHistory->attackersDeclared.value(board.viewerId, 0);
+            }
+            break;
+        case Node::HistoryMorbid:
+            if (board.turnHistory) {
+                const std::optional<bool> died =
+                    board.turnHistory->anyMove(QStringLiteral("grave"), QStringLiteral("table"), node.selector, board.viewerId);
+                if (died) {
+                    value = *died ? node.number : node.number2;
+                }
+            }
+            break;
+        case Node::HistoryEntered:
+            if (board.turnHistory) {
+                value = board.turnHistory->countMoves(node.toZone, node.fromZone, node.selector, board.viewerId);
+            }
+            break;
+        case Node::HistoryCast:
+            if (board.turnHistory) {
+                value = board.turnHistory->countCasts(node.spellFilter, board.viewerId);
+            }
             break;
         case Node::Ref:
             value = evaluateNode(*node.ref, board);
@@ -549,6 +602,72 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (keyword == QLatin1String("xPaid") && arg.isEmpty()) {
         node->kind = Node::XPaid; // the X the server recorded when it charged the cost; unknown otherwise
+        return node;
+    }
+    if (keyword == QLatin1String("LifeYouGainedThisTurn") && arg.isEmpty()) {
+        node->kind = Node::HistoryLifeGained;
+        return node;
+    }
+    if (keyword == QLatin1String("LifeOppsLostThisTurn") && arg.isEmpty()) {
+        node->kind = Node::HistoryOppLifeLost;
+        return node;
+    }
+    if (keyword == QLatin1String("YouDrewThisTurn") && arg.isEmpty()) {
+        node->kind = Node::HistoryDrew;
+        return node;
+    }
+    if (keyword == QLatin1String("AttackersDeclared") && arg.isEmpty()) {
+        node->kind = Node::HistoryAttackers;
+        return node;
+    }
+    if (keyword.startsWith(QLatin1String("Morbid.")) && arg.isEmpty()) {
+        // Count$Morbid.<if a creature died this turn>.<if not>
+        const QStringList amounts = keyword.mid(7).split(QLatin1Char('.'));
+        bool okA = false;
+        bool okB = false;
+        const int a = amounts.size() == 2 ? amounts[0].toInt(&okA) : 0;
+        const int b = amounts.size() == 2 ? amounts[1].toInt(&okB) : 0;
+        if (!okA || !okB) {
+            reasons.append(QStringLiteral("count:Morbid"));
+            return nullptr;
+        }
+        node->kind = Node::HistoryMorbid;
+        node->number = a;
+        node->number2 = b;
+        node->selector = ValidSelector::parse(QStringLiteral("Creature"));
+        return node;
+    }
+    if (keyword.startsWith(QLatin1String("ThisTurnEntered_")) && arg.isEmpty()) {
+        // Count$ThisTurnEntered_<To>[_from_<From>]_<Valid>
+        static const QHash<QString, QString> zones = {{"Battlefield", "table"}, {"Graveyard", "grave"},
+                                                      {"Hand", "hand"},         {"Library", "deck"},
+                                                      {"Exile", "rfg"},         {"Stack", "stack"},
+                                                      {"Command", "command"}};
+        const QStringList parts = keyword.mid(16).split(QLatin1Char('_'));
+        const bool hasFrom = parts.size() >= 4 && parts[1] == QLatin1String("from");
+        const QString validText = parts.mid(hasFrom ? 3 : 1).join(QLatin1Char('_'));
+        if (parts.size() < 2 || !zones.contains(parts[0]) || (hasFrom && !zones.contains(parts[2])) ||
+            validText.isEmpty()) {
+            reasons.append(QStringLiteral("count:ThisTurnEntered"));
+            return nullptr;
+        }
+        node->kind = Node::HistoryEntered;
+        node->toZone = zones.value(parts[0]);
+        node->fromZone = hasFrom ? zones.value(parts[2]) : QString();
+        if (!parseCountSelector(validText, false, *node, reasons)) {
+            return nullptr;
+        }
+        return node;
+    }
+    if (keyword.startsWith(QLatin1String("ThisTurnCast_")) && arg.isEmpty()) {
+        node->kind = Node::HistoryCast;
+        node->spellFilter = SpellFilter::parse(keyword.mid(13));
+        if (!node->spellFilter.isSupported()) {
+            for (const QString &part : node->spellFilter.unsupported) {
+                reasons.append(QStringLiteral("valid:") + part);
+            }
+            return nullptr;
+        }
         return node;
     }
     if (keyword == QLatin1String("YourLifeTotal") && arg.isEmpty()) {

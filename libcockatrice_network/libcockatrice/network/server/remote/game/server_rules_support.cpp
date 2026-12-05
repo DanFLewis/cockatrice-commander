@@ -283,6 +283,16 @@ rules::BoardView buildBoard(const QList<Server_Player *> &players,
     rules::BoardView board;
     if (controller && controller->getGame()) {
         board.yourTurn = controller->getGame()->getActivePlayer() == controller->getPlayerId();
+        // Only an automated game keeps this-turn history; otherwise those counts stay unknown (manual).
+        if (controller->getGame()->getAutomateCardEffects()) {
+            board.turnHistory = controller->getGame()->getTurnHistory();
+            board.viewerId = controller->getPlayerId();
+            for (const Server_Player *player : players) {
+                if (player != controller) {
+                    board.opponentIds.append(player->getPlayerId());
+                }
+            }
+        }
     }
     for (const Server_Player *player : players) {
         const bool mine = player == controller;

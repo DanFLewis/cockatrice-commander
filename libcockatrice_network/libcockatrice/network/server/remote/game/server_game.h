@@ -141,6 +141,11 @@ private:
     bool resolveEntered = false;
     /// Per-player spells cast this turn, in cast order, for `ActivatorThisTurnCast$` triggers. Reset in setActivePlayer.
     QHash<int, QList<rules::SpellFacts>> spellsCastThisTurn;
+    std::shared_ptr<rules::TurnHistory> turnHistory = std::make_shared<rules::TurnHistory>();
+    std::shared_ptr<const rules::TurnHistory> historyAtCommandStart = turnHistory;
+    int turnHistoryEpoch = 0; ///< bumped when a turn begins; a record of an earlier turn can't restore the history
+    rules::TurnHistory &editTurnHistory();
+    void recordTurnHistory(const TriggerEvent &event);
     static constexpr int MAX_TURN_CAST_HISTORY = 200;
     QHash<const QObject *, int> sagaReadAhead; ///< see noteSagaReadAhead
     QList<EndOfTurnBuff> eotBuffs;
@@ -300,6 +305,10 @@ public:
     {
         ++resolvesRecorded;
         resolveHistory.append(record);
+        if (!resolveHistory.last().turnHistoryBefore) {
+            resolveHistory.last().turnHistoryBefore = historyAtCommandStart;
+            resolveHistory.last().turnHistoryEpoch = turnHistoryEpoch;
+        }
         while (resolveHistory.size() > MAX_RESOLVE_HISTORY) {
             resolveHistory.removeFirst();
         }
@@ -353,6 +362,11 @@ public:
     void popResolveRecord()
     {
         if (!resolveHistory.isEmpty()) {
+            // Undoing a resolve takes back what it did to this turn's history, when the turn is still the same.
+            const ResolveRecord &last = resolveHistory.last();
+            if (last.turnHistoryBefore && last.turnHistoryEpoch == turnHistoryEpoch) {
+                turnHistory = std::make_shared<rules::TurnHistory>(*last.turnHistoryBefore);
+            }
             resolveHistory.removeLast();
         }
     }
@@ -380,7 +394,21 @@ public:
     void noteTriggerEvent(const TriggerEvent &event)
     {
         pendingTriggerEvents.append(event);
+        recordTurnHistory(event);
     }
+    /// What happened this turn (rules/turn_history.h): kept only while card effects are automated, cleared when a turn
+    /// begins. Shared and never changed in place once handed out, so a copy of the pointer is a snapshot.
+    std::shared_ptr<const rules::TurnHistory> getTurnHistory() const
+    {
+        return turnHistory;
+    }
+    /// A command is about to run: remembers the history so a resolve it records can give it back on undo.
+    void markCommandStart()
+    {
+        historyAtCommandStart = turnHistory;
+    }
+    /// Cards @p playerId drew (any path); the undo of a draw takes them back with @p undo.
+    void noteCardsDrawn(int playerId, int count, bool undo = false);
     /// Automated card effects: records a spell cast by @p playerId this turn and returns the snapshot up to and
     /// including this cast (used by `ActivatorThisTurnCast$` triggers). Bounded per player per turn.
     QList<rules::SpellFacts> recordSpellCast(int playerId, const rules::SpellFacts &spell)
