@@ -1,0 +1,430 @@
+// Scry, Surveil and Dig: the resolve side. The support side is libcockatrice/rules/effects/library_look.cpp.
+// The looking player is asked through the prompt protocol which of the top N cards of their library to move and in
+// what order to put the rest back. The card identities are in the prompt options, which the server sends only to
+// the responder; everyone else gets the prompt without options and a LIBRARY_LOOKED notice that names no card.
+// Planning reads the library once and changes nothing; the answers are stored as card ids, so an answer that no
+// longer fits the library (a shuffle, a draw) refuses the resolve instead of acting on the wrong card.
+
+#include "../effect_handler.h"
+#include "../server_card.h"
+#include "../server_cardzone.h"
+#include "../server_game.h"
+#include "../server_player.h"
+
+#include <QHash>
+#include <QVariant>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/utility/zone_names.h>
+
+using effecthandlers::findLivePlayer;
+using effecthandlers::nameOf;
+
+namespace
+{
+
+const QString kFamily = QStringLiteral("LibraryLook");
+
+/// The most cards one look covers (design approach, principle 8); the support check keeps larger ones manual.
+constexpr int kMaxLook = 20;
+
+QString keyOf(const Server_Card *card)
+{
+    return QStringLiteral("c%1").arg(card->getId());
+}
+
+QVariantList toVariants(const QList<int> &ids)
+{
+    QVariantList list;
+    for (int id : ids) {
+        list.append(id);
+    }
+    return list;
+}
+
+QList<int> fromVariants(const QVariant &value)
+{
+    QList<int> ids;
+    for (const QVariant &v : value.toList()) {
+        ids.append(v.toInt());
+    }
+    return ids;
+}
+
+QList<int> libraryIds(const Server_CardZone *deck)
+{
+    QList<int> ids;
+    for (const Server_Card *card : deck->getCards()) {
+        ids.append(card->getId());
+    }
+    return ids;
+}
+
+/// The library is addressed by position, so a card is found by its id.
+int positionOf(const Server_CardZone *deck, int cardId)
+{
+    const QList<Server_Card *> &cards = deck->getCards();
+    for (int i = 0; i < cards.size(); ++i) {
+        if (cards[i]->getId() == cardId) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/// Moves the library card with @p cardId to @p target at @p x (the library's own bottom is size - 1).
+bool moveFromLibrary(Server_Player *player, GameEventStorage &ges, int cardId, Server_CardZone *target, int x)
+{
+    Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+    const int pos = positionOf(deck, cardId);
+    if (pos < 0) {
+        return false;
+    }
+    CardToMove move;
+    move.set_card_id(pos);
+    return player->moveCard(ges, deck, {&move}, target, x, 0) == Response::RespOk;
+}
+
+/// Moves a card from a graveyard or hand back into the library at @p x.
+bool moveToLibrary(Server_Player *player, GameEventStorage &ges, Server_CardZone *from, int cardId, int x)
+{
+    Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+    CardToMove move;
+    move.set_card_id(cardId);
+    return player->moveCard(ges, from, {&move}, deck, x, 0, false) == Response::RespOk;
+}
+
+/// Puts @p ids at the top of the library in the order given, first on top.
+void arrangeTop(Server_Player *player, GameEventStorage &ges, const QList<int> &ids)
+{
+    Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+    if (libraryIds(deck).mid(0, ids.size()) == ids) {
+        return;
+    }
+    for (int i = ids.size() - 1; i >= 0; --i) {
+        moveFromLibrary(player, ges, ids[i], deck, 0);
+    }
+}
+
+/// Puts @p ids at the bottom of the library in the order given, the first of them the highest.
+void arrangeBottom(Server_Player *player, GameEventStorage &ges, const QList<int> &ids)
+{
+    Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+    const QList<int> now = libraryIds(deck);
+    if (now.size() >= ids.size() && now.mid(now.size() - ids.size()) == ids) {
+        return;
+    }
+    for (int id : ids) {
+        moveFromLibrary(player, ges, id, deck, deck->getCards().size() - 1);
+    }
+}
+
+/// What one player's look decided: which of the cards looked at go where.
+struct LookResult
+{
+    Server_Player *player = nullptr;
+    QList<int> looked;  ///< the top cards when planned, top first
+    QList<int> top;     ///< cards that stay on top, top first
+    QList<int> bottom;  ///< cards that go to the bottom, the first of them the highest
+    QList<int> grave;   ///< cards that go to the graveyard
+    QList<int> hand;    ///< cards that go to the hand
+    QString what;       ///< "scry 2" for the notice
+};
+
+/// Does one player's look. Execute rechecks that the top of the library is what was planned; if it moved on the look
+/// is skipped and a notice says so, since the answers were about other cards.
+class LibraryLookEffect : public PlannedEffect
+{
+public:
+    LibraryLookEffect(Server_Player *_caster, LookResult _result, QString _spellName)
+        : caster(_caster), result(std::move(_result)), spellName(std::move(_spellName))
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_Player *player = result.player;
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+        Server_CardZone *grave = player->getZones().value(ZoneNames::GRAVE);
+        Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
+        Event_GameLogNotice notice;
+        notice.set_notice_type(Event_GameLogNotice::LIBRARY_LOOKED);
+        notice.set_card_name(spellName.toStdString());
+        notice.set_zone_name(ZoneNames::DECK);
+        if (!deck || !grave || !hand || libraryIds(deck).mid(0, result.looked.size()) != result.looked) {
+            notice.set_value(0);
+            notice.set_reason(QStringLiteral("%1 was skipped because the top of %2's library changed; do it by hand")
+                                  .arg(result.what, player->getPlayerName())
+                                  .toStdString());
+            ges.enqueueGameEvent(notice, caster->getPlayerId());
+            return;
+        }
+        QList<int> movedGrave;
+        QList<int> movedHand;
+        for (int id : result.grave) {
+            if (moveFromLibrary(player, ges, id, grave, 0)) {
+                movedGrave.append(id);
+            }
+        }
+        for (int id : result.hand) {
+            if (moveFromLibrary(player, ges, id, hand, 0)) {
+                movedHand.append(id);
+            }
+        }
+        arrangeBottom(player, ges, result.bottom);
+        arrangeTop(player, ges, result.top);
+
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kFamily;
+        step.playerId = player->getPlayerId();
+        step.data.insert(QStringLiteral("looked"), toVariants(result.looked));
+        step.data.insert(QStringLiteral("top"), toVariants(result.top));
+        step.data.insert(QStringLiteral("bottom"), toVariants(result.bottom));
+        step.data.insert(QStringLiteral("grave"), toVariants(movedGrave));
+        step.data.insert(QStringLiteral("hand"), toVariants(movedHand));
+        undoSteps.append(step);
+
+        QStringList parts;
+        if (!result.bottom.isEmpty()) {
+            parts.append(QStringLiteral("%1 to the bottom").arg(result.bottom.size()));
+        }
+        if (!movedGrave.isEmpty()) {
+            parts.append(QStringLiteral("%1 to the graveyard").arg(movedGrave.size()));
+        }
+        if (!movedHand.isEmpty()) {
+            parts.append(QStringLiteral("%1 to the hand").arg(movedHand.size()));
+        }
+        notice.set_value(result.looked.size());
+        notice.set_reason((parts.isEmpty() ? result.what : QStringLiteral("%1: %2").arg(result.what, parts.join(", ")))
+                              .toStdString());
+        ges.enqueueGameEvent(notice, player->getPlayerId());
+    }
+
+private:
+    Server_Player *caster;
+    LookResult result;
+    QString spellName;
+};
+
+class LibraryLookHandler : public EffectHandler
+{
+public:
+    QString family() const override
+    {
+        return kFamily;
+    }
+
+    QStringList apis() const override
+    {
+        return {QStringLiteral("Scry"), QStringLiteral("Surveil"), QStringLiteral("Dig")};
+    }
+
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        const QString api = link.api;
+        const bool isDig = api == QLatin1String("Dig");
+        const QString countKey = isDig ? QStringLiteral("DigNum")
+                                       : (api == QLatin1String("Scry") ? QStringLiteral("ScryNum") : QStringLiteral("Amount"));
+        bool ok = false;
+        const int count = link.param(countKey).trimmed().toInt(&ok);
+        if (!ok || count < 1) {
+            return QStringLiteral("%1 needs a number of cards the server can read; resolve it by hand").arg(api);
+        }
+        if (count > kMaxLook) {
+            return QStringLiteral("%1 %2 is more than the server looks at (%3); resolve it by hand")
+                .arg(api, QString::number(count), QString::number(kMaxLook));
+        }
+        int change = 1;
+        if (isDig && link.has(QStringLiteral("ChangeNum"))) {
+            change = link.param(QStringLiteral("ChangeNum")).trimmed().toInt(&ok);
+            if (!ok || change < 1) {
+                return QStringLiteral("Dig needs a number of cards to take the server can read; resolve it by hand");
+            }
+        }
+        const bool toGrave = link.param(QStringLiteral("DestinationZone")).trimmed() == QLatin1String("Graveyard");
+        const bool optional = link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
+        const QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+        const QString spellName = nameOf(ctx.spell);
+
+        for (Server_Player *p : ctx.definedPlayers(defined)) {
+            Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
+            if (!deck) {
+                return QStringLiteral("%1's library is unavailable").arg(p->getPlayerName());
+            }
+            const int n = qMin(count, int(deck->getCards().size()));
+            if (n == 0) {
+                continue; // nothing to look at
+            }
+            LookResult result;
+            result.player = p;
+            QList<Server_Card *> looked = deck->getCards().mid(0, n);
+            QHash<QString, Server_Card *> byKey;
+            QHash<int, int> positionById;
+            for (int i = 0; i < looked.size(); ++i) {
+                result.looked.append(looked[i]->getId());
+                byKey.insert(keyOf(looked[i]), looked[i]);
+                positionById.insert(looked[i]->getId(), i);
+            }
+            // The option's card id is the card's place in the library, since the prompt looks cards up in the
+            // hidden library by position; the key is the card's id, which stays valid for the stored answers.
+            auto options = [&](const QList<Server_Card *> &cards) {
+                QList<PromptOption> list;
+                for (const Server_Card *c : cards) {
+                    PromptOption o;
+                    o.key = keyOf(c);
+                    o.label = c->getName();
+                    o.playerId = p->getPlayerId();
+                    o.zoneName = ZoneNames::DECK;
+                    o.cardId = positionById.value(c->getId());
+                    list.append(o);
+                }
+                return list;
+            };
+            auto pick = [&](const QString &text, int min, int max, const QList<Server_Card *> &cards,
+                            QList<Server_Card *> &chosen) {
+                PromptSpec spec;
+                spec.kind = PromptSpec::PickCards;
+                spec.responderId = p->getPlayerId();
+                spec.min = min;
+                spec.max = max;
+                spec.text = text;
+                spec.options = options(cards);
+                QStringList keys;
+                if (!ctx.ask(spec, keys)) {
+                    return false;
+                }
+                chosen.clear();
+                for (const QString &key : keys) {
+                    chosen.append(byKey.value(key));
+                }
+                return true;
+            };
+            QList<Server_Card *> chosen;
+            if (isDig) {
+                const int take = qMin(change, n);
+                const int least = optional ? 0 : take;
+                if (least == n) {
+                    chosen = looked; // nothing to choose
+                } else if (!pick(QStringLiteral("Look at the top %1 cards: choose %2 to put into your %3")
+                                     .arg(n).arg(take == 1 ? QStringLiteral("a card") : QStringLiteral("up to %1 cards").arg(take),
+                                                 toGrave ? QStringLiteral("graveyard") : QStringLiteral("hand")),
+                                 least, take, looked, chosen)) {
+                    return {};
+                }
+            } else {
+                const QString text = api == QLatin1String("Scry")
+                                         ? QStringLiteral("Scry %1: choose any cards to put on the bottom of your library").arg(n)
+                                         : QStringLiteral("Surveil %1: choose any cards to put into your graveyard").arg(n);
+                if (!pick(text, 0, n, looked, chosen)) {
+                    return {};
+                }
+            }
+            QList<Server_Card *> rest;
+            for (Server_Card *c : looked) {
+                if (!chosen.contains(c)) {
+                    rest.append(c);
+                }
+            }
+            QList<Server_Card *> ordered = rest;
+            if (rest.size() > 1) {
+                PromptSpec spec;
+                spec.kind = PromptSpec::OrderCards;
+                spec.responderId = p->getPlayerId();
+                spec.min = rest.size();
+                spec.max = rest.size();
+                spec.text = isDig ? QStringLiteral("Put the rest on the bottom of your library in any order (first is highest)")
+                                  : QStringLiteral("Put the rest on top of your library in any order (first is on top)");
+                spec.options = options(rest);
+                QStringList keys;
+                if (!ctx.ask(spec, keys)) {
+                    return {};
+                }
+                ordered.clear();
+                for (const QString &key : keys) {
+                    ordered.append(byKey.value(key));
+                }
+            }
+            for (const Server_Card *c : chosen) {
+                if (api == QLatin1String("Scry")) {
+                    result.bottom.append(c->getId());
+                } else if (api == QLatin1String("Surveil") || toGrave) {
+                    result.grave.append(c->getId());
+                } else {
+                    result.hand.append(c->getId());
+                }
+            }
+            for (const Server_Card *c : ordered) {
+                (isDig ? result.bottom : result.top).append(c->getId());
+            }
+            result.what = api == QLatin1String("Dig") ? QStringLiteral("looked at the top %1").arg(n)
+                                                      : QStringLiteral("%1 %2").arg(api.toLower()).arg(n);
+            out.effects.append(std::make_shared<LibraryLookEffect>(ctx.caster, result, spellName));
+        }
+        return {};
+    }
+
+    QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
+    {
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        Server_CardZone *deck = p ? p->getZones().value(ZoneNames::DECK) : nullptr;
+        Server_CardZone *grave = p ? p->getZones().value(ZoneNames::GRAVE) : nullptr;
+        Server_CardZone *hand = p ? p->getZones().value(ZoneNames::HAND) : nullptr;
+        if (!deck || !grave || !hand) {
+            return QStringLiteral("the player who looked at their library is no longer in the game");
+        }
+        for (int id : fromVariants(step.data.value(QStringLiteral("grave")))) {
+            if (!grave->getCard(id)) {
+                return QStringLiteral("a card put into %1's graveyard has left it").arg(p->getPlayerName());
+            }
+        }
+        for (int id : fromVariants(step.data.value(QStringLiteral("hand")))) {
+            if (!hand->getCard(id)) {
+                return QStringLiteral("a card put into %1's hand has left it").arg(p->getPlayerName());
+            }
+        }
+        // The cards that stayed in the library must still sit where the look left them. A card that is in the hand or
+        // graveyard instead was drawn or milled by a later step, which is undone first.
+        const QList<int> library = libraryIds(deck);
+        for (const QString &key : {QStringLiteral("top"), QStringLiteral("bottom")}) {
+            const bool top = key == QLatin1String("top");
+            QList<int> present;
+            for (int id : fromVariants(step.data.value(key))) {
+                if (library.contains(id)) {
+                    present.append(id);
+                } else if (!hand->getCard(id) && !grave->getCard(id)) {
+                    return QStringLiteral("a card %1 looked at has left their library").arg(p->getPlayerName());
+                }
+            }
+            const QList<int> there = top ? library.mid(0, present.size())
+                                         : library.mid(qMax(0, int(library.size()) - present.size()));
+            if (there != present) {
+                return QStringLiteral("%1's library has been reordered or shuffled since the look").arg(p->getPlayerName());
+            }
+        }
+        return {};
+    }
+
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
+    {
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE);
+        Server_CardZone *hand = p->getZones().value(ZoneNames::HAND);
+        for (int id : fromVariants(step.data.value(QStringLiteral("grave")))) {
+            moveToLibrary(p, ges, grave, id, 0);
+        }
+        for (int id : fromVariants(step.data.value(QStringLiteral("hand")))) {
+            moveToLibrary(p, ges, hand, id, 0);
+        }
+        // Every card looked at is in the library again; put them back in their first order on top.
+        arrangeTop(p, ges, fromVariants(step.data.value(QStringLiteral("looked"))));
+    }
+};
+
+} // namespace
+
+std::shared_ptr<const EffectHandler> effecthandlers::makeLibraryLookHandler()
+{
+    return std::make_shared<LibraryLookHandler>();
+}
