@@ -42,6 +42,7 @@
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/parsed_specs.h>
+#include <libcockatrice/rules/repeat_each.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/target_spec.h>
@@ -1068,6 +1069,13 @@ QString CardEffectResolver::resolve(Server_Card *card,
             }
             return result;
         }
+        if (rules::isRememberedPlayer(defined)) {
+            // REPEAT-EACH: the player this iteration of a RepeatEach is on.
+            if (Server_Player *p = findLivePlayer(game, rules::rememberedPlayerId(defined))) {
+                result.append(p);
+            }
+            return result;
+        }
         if (defined == QLatin1String("TargetedController")) {
             if (targetedController && !targetedController->getConceded()) {
                 result.append(targetedController);
@@ -1156,7 +1164,39 @@ QString CardEffectResolver::resolve(Server_Card *card,
         QStringList keys;
         const QStringList linkCheck =
             rules::checkAbilityLink(link, playerWasChosen, &face.svars, triggerScope, expandedHasTarget);
-        if (link.api == QLatin1String("Charm") && linkCheck.isEmpty()) {
+        if (link.api == QLatin1String("RepeatEach") && linkCheck.isEmpty()) {
+            // REPEAT-EACH: the sub-ability chain once for each player, the player standing in for Player.IsRemembered.
+            const rules::RepeatEachPlan plan = rules::RepeatEachPlan::parse(link, face.svars);
+            QList<Server_Player *> each;
+            for (Server_Player *p : players) {
+                if (plan.who == rules::RepeatEachPlan::Who::Players || p != caster) {
+                    each.append(p);
+                }
+            }
+            if (each.size() * plan.chain.size() > 64) {
+                halted = true;
+                prompts.refusal = QStringLiteral("this repeats too many effects to plan; resolve it by hand");
+                return;
+            }
+            for (Server_Player *p : each) {
+                const auto stat = [p](const QString &name) {
+                    if (name == QLatin1String("LifeTotal")) {
+                        return p->getLifeTotal();
+                    }
+                    const char *zoneName = name == QLatin1String("CardsInHand")      ? ZoneNames::HAND
+                                           : name == QLatin1String("CardsInLibrary") ? ZoneNames::DECK
+                                                                                      : ZoneNames::GRAVE;
+                    const Server_CardZone *zone = p->getZones().value(zoneName);
+                    return zone ? int(zone->getCards().size()) : 0;
+                };
+                for (const rules::ScriptAbility &each_link : plan.instantiate(p->getPlayerId(), stat)) {
+                    self(self, each_link, depth + 1);
+                    if (halted) {
+                        return;
+                    }
+                }
+            }
+        } else if (link.api == QLatin1String("Charm") && linkCheck.isEmpty()) {
             const QStringList modes = link.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts);
             const int most = link.param(QStringLiteral("CharmNum"), QStringLiteral("1")).toInt();
             const int least = link.param(QStringLiteral("MinCharmNum"), QString::number(most)).toInt();
@@ -1895,6 +1935,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
             if (link.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True")) {
                 remembered.cards.clear();
                 remembered.produced = false;
+                remembered.highestDiscarded = -1;
             }
             continue;
         }
@@ -2444,12 +2485,15 @@ QString CardEffectResolver::resolve(Server_Card *card,
             const bool discard = api == QLatin1String("Discard");
             const QString validKey = discard ? QStringLiteral("DiscardValid") : QStringLiteral("SacValid");
             const QString valid = link.param(validKey).trimmed();
+            // Mode$ Hand: the whole hand goes, nobody chooses; NumCards$ is not read.
+            const bool wholeHand = discard && link.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Hand");
             const rules::ValidSelector selector =
                 rules::ValidSelector::parse(valid.isEmpty() ? QStringLiteral("Card") : valid);
             int amount = 0;
-            if (!effectsupport::amountOf(link, discard ? QStringLiteral("NumCards") : QStringLiteral("Amount"),
-                                         handlerContext, &amount, QStringLiteral("1")) ||
-                amount < 0) {
+            if (!wholeHand &&
+                (!effectsupport::amountOf(link, discard ? QStringLiteral("NumCards") : QStringLiteral("Amount"),
+                                          handlerContext, &amount, QStringLiteral("1")) ||
+                 amount < 0)) {
                 return QStringLiteral("this spell has no amount the server can read");
             }
             const QList<Server_Player *> affected =
@@ -2476,7 +2520,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     }
                 }
                 QList<Server_Card *> chosen = candidates;
-                if (amount == 0) {
+                if (wholeHand) {
+                    chosen = candidates;
+                } else if (amount == 0) {
                     chosen.clear();
                 } else if (candidates.size() > amount) {
                     PromptSpec spec;
@@ -2517,6 +2563,10 @@ QString CardEffectResolver::resolve(Server_Card *card,
                             }
                         }
                     }
+                }
+                if (discard && link.param(QStringLiteral("RememberDiscarded")).trimmed() == QLatin1String("True")) {
+                    // Windfall: the count of the largest discard this link makes, for a later Draw's amount.
+                    remembered.highestDiscarded = qMax(remembered.highestDiscarded, int(chosen.size()));
                 }
                 if (discard) {
                     if (!chosen.isEmpty()) {

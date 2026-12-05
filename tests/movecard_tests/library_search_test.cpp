@@ -101,6 +101,23 @@ const char *kScripts[][2] = {
              "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature | SubAbility$ DBSearch\n"
              "SVar:DBSearch:DB$ ChangeZone | Optional$ True | Origin$ Library | Destination$ Battlefield | Tapped$ True | "
              "ChangeType$ Land.Basic | ChangeTypeDesc$ basic land | DefinedPlayer$ TargetedController | ShuffleNonMandatory$ True\n"},
+    {"cultivate", "Name:Test Cultivate\n"
+                  "ManaCost:2 G\n"
+                  "Types:Sorcery\n"
+                  "A:SP$ ChangeZone | Origin$ Library | Destination$ Library | ChangeType$ Land.Basic | ChangeNum$ 2 | RememberChanged$ True | Reveal$ True | Shuffle$ False | SubAbility$ DBChangeZone1\n"
+                  "SVar:DBChangeZone1:DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land.IsRemembered | ChangeNum$ 1 | Mandatory$ True | NoLooking$ True | Tapped$ True | Shuffle$ False | SubAbility$ DBChangeZone2\n"
+                  "SVar:DBChangeZone2:DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Land.IsRemembered | Mandatory$ True | NoLooking$ True | SubAbility$ DBCleanup\n"
+                  "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"passage", "Name:Test Passage\n"
+                  "ManaCost:1\n"
+                  "Types:Sorcery\n"
+                  "A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | Tapped$ True | ChangeType$ Land.Basic | RememberChanged$ True | SubAbility$ DBUntap\n"
+                  "SVar:DBUntap:DB$ Untap | Defined$ Remembered | ConditionPresent$ Land.YouCtrl | ConditionCompare$ GE4 | SubAbility$ DBCleanup\n"
+                  "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"worldly", "Name:Test Worldly\n"
+                  "ManaCost:G\n"
+                  "Types:Instant\n"
+                  "A:SP$ ChangeZone | Origin$ Library | Destination$ Library | LibraryPosition$ 0 | ChangeType$ Creature | ChangeNum$ 1\n"},
     {"forest", "Name:Test Forest\nManaCost:no cost\nTypes:Basic Land Forest\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -109,7 +126,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Ramp", "Test Tutor", "Test Quiet Tutor", "Test Nothing", "Test Two", "Test Mill Tutor",
-                             "Test Path", "Test Path"}) {
+                             "Test Path", "Test Path", "Test Cultivate", "Test Passage", "Test Worldly"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -547,3 +564,83 @@ TEST_F(LibrarySearchTest, DefinedPlayerTargetedControllerPromptsOpponentPrivatel
 }
 
 } // namespace
+
+TEST_F(LibrarySearchTest, CultivateSplitsRememberedLandsAndShuffles)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Cultivate");
+    const QList<int> before = library(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest first = requestOf(ges);
+    ASSERT_EQ(first.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    EXPECT_EQ(first.prompt().max(), 2u);
+    GameEventStorage second;
+    ASSERT_EQ(answer(players[0], first.prompt().prompt_id(), {0, 1}, second), Response::RespOk);
+    unsigned pending = pendingId();
+    GameEventStorage done;
+    if (pending != 0) { // which of the two goes onto the battlefield
+        const Event_PromptRequest split = requestOf(second);
+        ASSERT_EQ(split.prompt().options_size(), 2);
+        ASSERT_EQ(answer(players[0], pending, {0}, done), Response::RespOk);
+    } else {
+        done = second;
+    }
+    Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
+    Server_CardZone *hand = players[0]->getZones().value(ZoneNames::HAND);
+    ASSERT_EQ(table->getCards().size(), 1);
+    EXPECT_TRUE(table->getCards().first()->getTapped());
+    int lands = 0;
+    for (const Server_Card *card : hand->getCards()) {
+        lands += card->getName() == QLatin1String("Test Forest");
+    }
+    EXPECT_EQ(lands, 1);
+    EXPECT_EQ(library(players[0]).size(), before.size() - 2);
+    EXPECT_TRUE(hasShuffle(second) || hasShuffle(done));
+}
+
+TEST_F(LibrarySearchTest, PassageUntapsOnlyWithFourLands)
+{
+    startGame();
+    for (int i = 0; i < 3; ++i) {
+        putOnTable(players[0], "Test Forest");
+    }
+    Server_Card *spell = cast(players[0], "Test Passage");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], requestOf(ges).prompt().prompt_id(), {0}, done), Response::RespOk);
+    Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
+    ASSERT_EQ(table->getCards().size(), 4);
+    EXPECT_FALSE(table->getCards().last()->getTapped()); // the fourth land: untapped again
+
+    Server_Card *again = cast(players[1], "Test Passage");
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[1], again, ges2), Response::RespOk);
+    GameEventStorage done2;
+    ASSERT_EQ(answer(players[1], requestOf(ges2).prompt().prompt_id(), {0}, done2), Response::RespOk);
+    EXPECT_TRUE(players[1]->getZones().value(ZoneNames::TABLE)->getCards().first()->getTapped()); // only one land
+}
+
+TEST_F(LibrarySearchTest, WorldlyTutorPutsThePickOnTopAfterShuffling)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Worldly");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest req = requestOf(ges);
+    const int pickedId = req.prompt().options(0).card().id();
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], req.prompt().prompt_id(), {0}, done), Response::RespOk);
+    ASSERT_FALSE(library(players[0]).isEmpty());
+    EXPECT_EQ(library(players[0]).first(), pickedId);
+    EXPECT_TRUE(hasShuffle(done));
+}
+
+TEST_F(LibrarySearchTest, RampSearchSupportCheck)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Library | LibraryPosition$ 0 | ChangeType$ Creature")), QStringList{});
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | Shuffle$ False")).isEmpty());
+}
