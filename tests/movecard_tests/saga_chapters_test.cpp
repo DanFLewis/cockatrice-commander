@@ -64,8 +64,8 @@
 /// The real Forge script, from FORGE_CARDSFOLDER (empty when it is unset; the OfferTarget tests then skip).
 static std::string bindingPath()
 {
-    const char *folder = std::getenv("FORGE_CARDSFOLDER");
-    return folder && *folder ? std::string(folder) + "/b/binding_the_old_gods.txt" : std::string();
+    const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+    return folder.isEmpty() ? std::string() : (folder + QStringLiteral("/b/binding_the_old_gods.txt")).toStdString();
 }
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library

@@ -95,7 +95,8 @@ void addImplicitSelf(ScriptAbility &ability)
 
 bool ScriptAbility::isSpellSelfExile() const
 {
-    if (api != QLatin1String("ChangeZone") || param(QStringLiteral("Origin")).trimmed() != QLatin1String("Stack") ||
+    if ((kind != QLatin1String("SP") && kind != QLatin1String("DB")) || api != QLatin1String("ChangeZone") ||
+        param(QStringLiteral("Origin")).trimmed() != QLatin1String("Stack") ||
         param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile")) {
         return false;
     }

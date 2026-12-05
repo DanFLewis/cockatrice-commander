@@ -868,7 +868,7 @@ TEST_F(CombatTest, EachDefenderConfirmsTheirOwnBlocks)
     EXPECT_FALSE(game->getCombat().getBlockersConfirmed());
     EXPECT_EQ(game->getCombat().getBlockConfirmedBy(), QSet<int>({1}));
     ASSERT_EQ(combatEventsOf(first).size(), 1);
-    const auto &info = combatEventsOf(first).first().combat();
+    const auto info = combatEventsOf(first).first().combat();
     EXPECT_FALSE(info.blockers_confirmed());
     ASSERT_EQ(info.blockers_confirmed_player_id_size(), 1);
     EXPECT_EQ(info.blockers_confirmed_player_id(0), 1);

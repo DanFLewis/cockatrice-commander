@@ -116,7 +116,7 @@ void parseTriggers(AnimateSpec &spec, const QString &value, const QMap<QString, 
         }
         // The Execute chain: no target (an offered trigger asks no one), nothing remembered.
         QString execute = trigger.param(QStringLiteral("Execute")).trimmed();
-        for (int depth = 0; !execute.isEmpty() && depth < 12; ++depth) {
+        for (int step = 0; !execute.isEmpty() && step < 12; ++step) {
             const QString link = svars.value(execute);
             if (link.contains(QLatin1String("ValidTgts"))) {
                 refuse(spec, QStringLiteral("grants:Triggers.targeted"));
