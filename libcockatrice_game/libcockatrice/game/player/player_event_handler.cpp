@@ -615,6 +615,13 @@ void PlayerEventHandler::eventGameLogNotice(const Event_GameLogNotice &event)
         case Event_GameLogNotice::UNDO_DRAW_FAILED:
             emit logUndoDrawFailed(player);
             break;
+        case Event_GameLogNotice::CARD_RESOLVED:
+            emit logCardResolved(player, QString::fromStdString(event.card_name()));
+            break;
+        case Event_GameLogNotice::RESOLVE_REFUSED:
+            emit logResolveRefused(player, QString::fromStdString(event.card_name()),
+                                   QString::fromStdString(event.reason()));
+            break;
         default:
             qWarning() << "Received Event_GameLogNotice with unknown noticeType: " << type;
     }

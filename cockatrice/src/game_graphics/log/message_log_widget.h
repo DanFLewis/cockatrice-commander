@@ -113,6 +113,8 @@ public slots:
     void logUnattachCard(PlayerLogic *player, QString cardName);
     void logUndoDraw(PlayerLogic *player, QString cardName);
     void logUndoDrawFailed(PlayerLogic *player);
+    void logCardResolved(PlayerLogic *player, QString cardName);
+    void logResolveRefused(PlayerLogic *player, QString cardName, QString reason);
     void setContextJudgeName(QString player);
     void appendHtmlServerMessage(const QString &html,
                                  bool optionalIsBold = false,

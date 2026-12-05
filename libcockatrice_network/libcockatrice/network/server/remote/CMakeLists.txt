@@ -5,6 +5,7 @@ set(HEADERS
     game/server_arrow.h
     game/server_arrowtarget.h
     game/server_card.h
+    game/server_card_effects.h
     game/server_cardzone.h
     game/server_counter.h
     game/game_config.h
@@ -34,6 +35,7 @@ add_library(
   game/server_arrow.cpp
   game/server_arrowtarget.cpp
   game/server_card.cpp
+  game/server_card_effects.cpp
   game/server_cardzone.cpp
   game/server_counter.cpp
   game/server_game.cpp
@@ -55,7 +57,7 @@ target_include_directories(libcockatrice_network_server_remote PUBLIC .)
 
 # Make cockatrice_server depend on cockatrice_protocol
 target_link_libraries(
-  libcockatrice_network_server_remote PUBLIC libcockatrice_protocol libcockatrice_utility libcockatrice_rng
+  libcockatrice_network_server_remote PUBLIC libcockatrice_protocol libcockatrice_utility libcockatrice_rng libcockatrice_rules
                                              libcockatrice_deck_list ${COCKATRICE_QT_MODULES}
 )
 

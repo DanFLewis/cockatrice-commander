@@ -1140,6 +1140,10 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
 
     QString description = nameFromStdString(cmd.description());
     bool commanderRules = cmd.has_commander_rules() && cmd.commander_rules();
+    const bool automateCardEffects = cmd.has_automate_card_effects() && cmd.automate_card_effects();
+    if (automateCardEffects && !server->getCardScriptLibrary()) {
+        return Response::RespFunctionNotAllowed; // never silently create a manual game instead
+    }
     int startingLifeTotal = cmd.has_starting_life_total() ? cmd.starting_life_total() : (commanderRules ? 40 : 20);
 
     bool shareDecklistsOnLoad = cmd.has_share_decklists_on_load() ? cmd.share_decklists_on_load() : false;
@@ -1167,7 +1171,8 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
                       .startingLifeTotal = startingLifeTotal,
                       .shareDecklistsOnLoad = shareDecklistsOnLoad,
                       .shufflePlayers = shufflePlayers,
-                      .commanderRules = commanderRules};
+                      .commanderRules = commanderRules,
+                      .automateCardEffects = automateCardEffects};
 
     auto *game = new Server_Game(config, room);
 

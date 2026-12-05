@@ -237,6 +237,8 @@ signals:
     void logDrawCards(PlayerLogic *player, int number, bool deckIsEmpty);
     void logUndoDraw(PlayerLogic *player, QString cardName);
     void logUndoDrawFailed(PlayerLogic *player);
+    void logCardResolved(PlayerLogic *player, QString cardName);
+    void logResolveRefused(PlayerLogic *player, QString cardName, QString reason);
     void logMoveCard(PlayerLogic *player,
                      CardState *card,
                      CardZoneLogic *startZone,

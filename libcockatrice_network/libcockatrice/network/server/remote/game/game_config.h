@@ -23,6 +23,7 @@ struct GameConfig
     bool shareDecklistsOnLoad = true;
     bool shufflePlayers = false;
     bool commanderRules = false;
+    bool automateCardEffects = false;
 };
 
 #endif
