@@ -1,0 +1,39 @@
+#ifndef COCKATRICE_RULES_KEYWORD_GRANT_H
+#define COCKATRICE_RULES_KEYWORD_GRANT_H
+
+#include "card_script.h"
+#include "valid_selector.h"
+
+#include <QStringList>
+
+namespace rules
+{
+
+/**
+ * What one `S:Mode$ Continuous | AddKeyword$ ...` line grants, as far as the server understands it.
+ *
+ * `Affected$ <selector>` names the cards, `AffectedDefined$ Self` the card itself, and
+ * `AffectedDefined$ Enchanted|Equipped` the card the source is attached to (parsed as `.EnchantedBy` or
+ * `.EquippedBy` on the `Affected$` base). Only plain keywords are supported (`Flying`, `First Strike`,
+ * `Flying & Haste`); parameterised ones (`Protection from black`, `Ward:2`), conditions, other
+ * zones and side effects (`AddTrigger$`, `AddAbility$`, ...) put the line in `unsupported`.
+ * `AddPower$` / `AddToughness$` are allowed alongside: PtStatic reads those.
+ */
+struct KeywordGrant
+{
+    bool present = false; ///< a Continuous static with AddKeyword$
+    ValidSelector affected;
+    QStringList keywords; ///< each keyword as written, e.g. "First Strike"
+    QStringList unsupported; ///< stable reasons (`keyword:...`, `valid:...`, `param:...`, `affected:...`)
+
+    [[nodiscard]] bool supported() const
+    {
+        return present && unsupported.isEmpty() && !keywords.isEmpty();
+    }
+
+    static KeywordGrant parse(const ScriptAbility &ability);
+};
+
+} // namespace rules
+
+#endif
