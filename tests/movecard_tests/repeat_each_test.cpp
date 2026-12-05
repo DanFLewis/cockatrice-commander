@@ -16,7 +16,9 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
 #include <QList>
+#include <QProcessEnvironment>
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
@@ -26,6 +28,9 @@
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -100,14 +105,51 @@ const char *kScripts[][2] = {
     {"late", "Name:Test Late\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | Defined$ Player.IsRemembered | NumCards$ 1 | SubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ HX\nSVar:HX:PlayerCountRemembered$LifeTotal\n"},
     {"cards", "Name:Test Cards\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature | RepeatSubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ 1\n"},
     {"bare", "Name:Test Bare\nManaCost:B\nTypes:Sorcery\nA:SP$ LoseLife | Defined$ RememberedPlayer | LifeAmount$ 1\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"leech", "Name:Test Leech\nManaCost:1 B\nTypes:Creature Leech\nPT:1/1\nK:Lifelink\n"},
+    {"each", "Name:Test Each\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature.YouCtrl | RepeatSubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ RememberedController | LifeAmount$ 1\n"},
+    {"ordered", "Name:Test Ordered\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature | ChooseOrder$ True | RepeatSubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ RememberedController | LifeAmount$ 1\n"},
+    {"grave", "Name:Test Grave\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature | Zone$ Graveyard | RepeatSubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ RememberedController | LifeAmount$ 2\n"},
+    {"selfie", "Name:Test Selfie\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | DefinedCards$ Self | RepeatSubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ RememberedController | LifeAmount$ 4\n"},
+    {"recall", "Name:Test Recall\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | DefinedCards$ Remembered | RepeatSubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ RememberedController | LifeAmount$ 1\n"},
+    {"nest", "Name:Test Nest\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature | RepeatSubAbility$ DBInner\nSVar:DBInner:DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ 1\n"},
+    {"power", "Name:Test Power\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature | RepeatSubAbility$ DBHit\nSVar:DBHit:DB$ DealDamage | Defined$ RememberedController | DamageSource$ Remembered | NumDmg$ X\nSVar:X:Remembered$CardPower\n"},
     {"remember", "Name:Test Remember\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBDiscard\nSVar:DBDiscard:DB$ Discard | Defined$ Player.IsRemembered | Mode$ Hand | RememberDiscarded$ True\n"},
 };
+
+/// The real script of @p file ("r/rakdos_charm.txt"), or an empty string (FORGE_CARDSFOLDER unset).
+QString realScript(const QString &file)
+{
+    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    QFile f(folder + "/" + file);
+    return !folder.isEmpty() && f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+}
+
+const char *kRealScripts[][2] = {
+    {"r/rakdos_charm.txt", "rakdos"},
+    {"s/sylvan_library.txt", "sylvan"},
+};
+
+Event_PromptRequest requestOf(const GameEventStorage &ges)
+{
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_PromptRequest::ext) &&
+            !item->getRecipients().testFlag(GameEventStorageItem::SendToOthers)) {
+            return event.GetExtension(Event_PromptRequest::ext);
+        }
+    }
+    return {};
+}
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Drain", "Test All", "Test Halve", "Test Mill", "Test Late", "Test Cards", "Test Remember"}) {
+    for (const char *name : {"Test Drain", "Test All", "Test Halve", "Test Mill", "Test Late", "Test Cards", "Test Remember", "Test Each", "Test Ordered", "Test Grave", "Test Selfie", "Test Recall", "Test Nest", "Test Power", "Test Leech", "Rakdos Charm", "Sylvan Library"}) {
         deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 4; ++i) {
+        deck.addCard("Test Bear", "main");
     }
     deck.addCard("Test Bare", "main");
     for (int i = 0; i < 40; ++i) {
@@ -132,6 +174,12 @@ protected:
         rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
+        }
+        for (const auto &[file, name] : kRealScripts) {
+            const QString text = realScript(file);
+            if (!text.isEmpty()) {
+                server.library.addScript(name, text);
+            }
         }
         for (int i = 0; i < 2; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -263,6 +311,20 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
+    static Response::ResponseCode answer(Server_Player *player,
+                                         unsigned promptId,
+                                         std::initializer_list<unsigned> options,
+                                         GameEventStorage &ges)
+    {
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(promptId);
+        for (unsigned o : options) {
+            cmd.add_option(o);
+        }
+        ResponseContainer rc(0);
+        return player->cmdPromptResponse(cmd, rc, ges);
+    }
+
     static int handSize(Server_Player *player)
     {
         return zone(player, ZoneNames::HAND)->getCards().size();
@@ -356,4 +418,122 @@ TEST_F(RepeatEachTest, AutomationOffAutomatesNothing)
     GameEventStorage ges;
     resolve(players[0], spell, ges);
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
+}
+
+#define NEED_SCRIPTS()                                                                                                 \
+    if (realScript("r/rakdos_charm.txt").isEmpty()) {                                                                  \
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";                                                                   \
+    }
+
+TEST_F(RepeatEachTest, RealCharmEachCreatureHurtsItsController)
+{
+    NEED_SCRIPTS();
+    startGame();
+    put(players[0], "Test Bear");
+    put(players[0], "Test Bear");
+    put(players[1], "Test Bear");
+    CAST(spell, "Rakdos Charm", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest ask = requestOf(ges);
+    ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::PICK_MODE);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40) << "nothing changes until the mode is picked";
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], ask.prompt().prompt_id(), {2}, done), Response::RespOk); // "Each creature deals 1 damage"
+    EXPECT_EQ(players[0]->getLifeTotal(), 38);
+    EXPECT_EQ(players[1]->getLifeTotal(), 39);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+}
+
+TEST_F(RepeatEachTest, RealCharmWithNoCreaturesDoesNothing)
+{
+    NEED_SCRIPTS();
+    startGame();
+    CAST(spell, "Rakdos Charm", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    GameEventStorage done;
+    answer(players[0], requestOf(ges).prompt().prompt_id(), {2}, done);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+}
+
+TEST_F(RepeatEachTest, RealCharmStaysManualWhenACreatureHasLifelink)
+{
+    NEED_SCRIPTS();
+    startGame();
+    put(players[1], "Test Leech");
+    CAST(spell, "Rakdos Charm", players[0]);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    GameEventStorage done;
+    const Response::ResponseCode code = answer(players[0], requestOf(ges).prompt().prompt_id(), {2}, done);
+    EXPECT_NE(code == Response::RespOk && players[1]->getLifeTotal() != 40, true) << "the damage must not be applied";
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+}
+
+TEST_F(RepeatEachTest, SelectorPicksTheCardsAndZoneIsRead)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    put(players[0], "Test Bear");
+    put(players[1], "Test Bear");
+    CAST(each, "Test Each", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], each, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 38) << "only the caster's creatures";
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    put(players[1], "Test Bear", ZoneNames::GRAVE);
+    CAST(grave, "Test Grave", players[0]);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], grave, ges2), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 38) << "Zone$ Graveyard repeats for the graveyard card, hitting its owner";
+    EXPECT_EQ(players[0]->getLifeTotal(), 38);
+}
+
+TEST_F(RepeatEachTest, ChooseOrderAsksTheCasterToOrderTheCards)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    put(players[1], "Test Bear");
+    put(players[1], "Test Bear");
+    CAST(spell, "Test Ordered", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest ask = requestOf(ges);
+    ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::ORDER_CARDS);
+    ASSERT_EQ(ask.prompt().options_size(), 3);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], ask.prompt().prompt_id(), {2, 1, 0}, done), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 39);
+    EXPECT_EQ(players[1]->getLifeTotal(), 38);
+}
+
+TEST_F(RepeatEachTest, DefinedCardsSelfRunsOnceForTheSource)
+{
+    startGame();
+    CAST(spell, "Test Selfie", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 36);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+}
+
+TEST_F(RepeatEachTest, CardStateShapesStayManual)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    for (const char *name : {"Test Recall", "Test Nest", "Test Power"}) {
+        Server_Card *spell = put(players[0], name, ZoneNames::STACK);
+        ASSERT_NE(spell, nullptr);
+        GameEventStorage ges;
+        EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk) << name;
+        EXPECT_EQ(players[0]->getLifeTotal(), 40) << name;
+        EXPECT_EQ(players[1]->getLifeTotal(), 40) << name;
+    }
 }
