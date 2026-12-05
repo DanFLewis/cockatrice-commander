@@ -251,6 +251,18 @@ TEST(ScriptSupport, PicksThatFollowAChangeStayManual)
               QStringList{"prompt:after-discard"});
 }
 
+TEST(ScriptSupport, ExileCardnameFromTheStackIsASelfExileLink)
+{
+    EXPECT_TRUE(ScriptAbility::parse("DB$ ChangeZone | Origin$ Stack | Destination$ Exile").isSpellSelfExile());
+    EXPECT_FALSE(ScriptAbility::parse("DB$ ChangeZone | Origin$ Stack | Destination$ Exile | Defined$ Self").isSpellSelfExile());
+    CardFace face;
+    face.abilities.append(ScriptAbility::parse("SP$ Draw | NumCards$ 1 | SubAbility$ DBX"));
+    face.svars.insert("DBX", "DB$ ChangeZone | Origin$ Stack | Destination$ Exile");
+    EXPECT_TRUE(checkSupport(face).abilities[0].reasons.isEmpty());
+    face.svars["DBX"] = "DB$ ChangeZone | Origin$ Stack | Destination$ Exile | WithCountersType$ TIME";
+    EXPECT_FALSE(checkSupport(face).abilities[0].reasons.isEmpty());
+}
+
 TEST(ScriptSupport, MissingSubAbilitySvarIsReported)
 {
     CardFace face;

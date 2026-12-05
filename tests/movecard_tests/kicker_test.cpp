@@ -101,13 +101,14 @@ const char *kScripts[][2] = {
     {"kcre", "Name:Test Kicked Creature\nManaCost:G\nTypes:Creature Elf\nPT:1/1\nK:Kicker:1\n"
              "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self+kicked | Execute$ TrigDraw | TriggerDescription$ When this enters, if it was kicked, draw.\n"
              "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
+    {"exi", "Name:Test Exile\nManaCost:G\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1 | SubAbility$ DBExile\nSVar:DBExile:DB$ ChangeZone | Origin$ Stack | Destination$ Exile\n\n"},
     {"two", "Name:Test Two\nManaCost:U\nTypes:Sorcery\nK:Kicker:1:G\nA:SP$ Draw | NumCards$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bolt", "Test Many", "Test Buy", "Test Cond", "Test Cond", "Test Cond", "Test Sac", "Test Two", "Test Kicked Creature", "Test Kicked Creature"}) {
+    for (const char *name : {"Test Bolt", "Test Many", "Test Buy", "Test Cond", "Test Cond", "Test Cond", "Test Sac", "Test Two", "Test Kicked Creature", "Test Kicked Creature", "Test Exile"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -521,6 +522,27 @@ TEST_F(KickerTest, BuybackReturnsTheSpellToHandAndUndoPutsItBack)
     GameEventStorage undo;
     ASSERT_EQ(undoResolve(p, undo), Response::RespOk);
     EXPECT_EQ(handSize(p), handBefore);
+    EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 1);
+}
+
+TEST_F(KickerTest, ASpellThatExilesItselfGoesToExileAndUndoPutsItBack)
+{
+    startGame();
+    Server_Player *p = players[0];
+    CAST(spell, "Test Exile", p);
+    setPool(p, "g", 1);
+    GameEventStorage ges;
+    ASSERT_TRUE(pay(p, spell, ges, Pay{.hasPayment = true, .g = 1}).response.paid());
+    const int graveBefore = zone(p, ZoneNames::GRAVE)->getCards().size();
+    GameEventStorage resolveEvents;
+    ASSERT_EQ(resolve(p, spell, resolveEvents), Response::RespOk);
+    EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCards().size(), graveBefore);
+    EXPECT_EQ(zone(p, ZoneNames::EXILE)->getCards().size(), 1);
+    EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 0);
+
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(p, undo), Response::RespOk);
+    EXPECT_EQ(zone(p, ZoneNames::EXILE)->getCards().size(), 0);
     EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 1);
 }
 
