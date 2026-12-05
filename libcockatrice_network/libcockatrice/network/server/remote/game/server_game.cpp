@@ -1301,6 +1301,7 @@ void Server_Game::offerZoneBatches(GameEventStorage &ges, QList<QPair<int, int>>
             event.kind == rules::TriggerSpec::Event::Cycled ||
             event.kind == rules::TriggerSpec::Event::Discarded ||
             event.kind == rules::TriggerSpec::Event::LifeLost ||
+            event.kind == rules::TriggerSpec::Event::Taps ||
             event.kind == rules::TriggerSpec::Event::Untaps) {
             events.append(event);
         }
