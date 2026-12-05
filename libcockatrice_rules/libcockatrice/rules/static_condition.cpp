@@ -107,7 +107,8 @@ StaticCondition StaticCondition::parse(const ScriptAbility &ability)
         return result;
     }
 
-    for (const auto &[key, value] : ability.params) {
+    for (const auto &param : ability.params) {
+        const QString &key = param.first;
         if (isOtherConditionKey(key)) {
             result.conditional = true;
             result.reasons.append(QStringLiteral("param:") + key);
