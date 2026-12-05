@@ -479,6 +479,8 @@ public:
     /// Regeneration shields (EndOfTurnBuff::regenShield) on the card. A shield is consumed through
     /// effectsupport-style helpers in server_card_effects.cpp, and cleared with the other EOT buffs.
     int regenShieldsOf(int playerId, int cardId) const;
+    /// REPL-S4: the damage the card's prevention shields (EndOfTurnBuff::preventAmount) would still prevent.
+    int preventShieldOf(int playerId, int cardId) const;
     bool kickParticipant(int playerId);
     void startGameIfReady(bool forceStartGame);
     void stopGameIfFinished();

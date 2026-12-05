@@ -47,7 +47,7 @@ void registerDiscardedTrigger(TriggerModeRegistry &registry)
     TriggerEventRule rule;
     rule.event = TriggerSpec::Event::Discarded;
     rule.matches = discardedMatches;
-    rule.subjectIsOwned = true;
+    rule.subjectOwnedByController = true;
     rule.defaultText = QStringLiteral("When a card is discarded.");
     mode.events.append(rule);
     registry.add(mode);

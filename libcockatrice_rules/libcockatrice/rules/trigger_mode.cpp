@@ -24,6 +24,7 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerBecomesTargetTrigger(*this);
     registerChangesZoneAllTrigger(*this);
     registerDiscardedTrigger(*this);
+    registerCycledTrigger(*this);
 }
 
 TriggerModeRegistry &TriggerModeRegistry::instance()

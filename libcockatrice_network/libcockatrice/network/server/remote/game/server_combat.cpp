@@ -1,6 +1,7 @@
 #include "server_combat.h"
 
 #include "server_card.h"
+#include "effect_handler.h"
 #include "server_card_effects.h"
 #include "server_combat_restrictions.h"
 #include "server_cardzone.h"
@@ -1367,6 +1368,7 @@ QString CombatResolver::deal(Server_Player *dealer,
     };
     QList<creaturedamage::Damaged> damaged;
     QMap<QPair<int, int>, QString> damagedNames;
+    int preventedTotal = 0;
     for (const CombatAssignment &a : plan.assignment()) {
         if (a.amount() <= 0) {
             continue;
@@ -1377,14 +1379,25 @@ QString CombatResolver::deal(Server_Player *dealer,
         if (!victim || !controller || !source) {
             continue;
         }
+        int dealtAmount = a.amount();
         if (a.target_card_id() != -1) {
             Server_Card *target = tableCard(game, a.target_player_id(), a.target_card_id());
             if (!target) {
                 continue;
             }
+            // REPL-S4: prevention shields on the creature stop what they can; nothing is dealt for what is stopped.
+            const int prevented = effectsupport::usePreventShields(game, victim, target, a.amount(), record, ges,
+                                                                   game->getActivePlayer());
+            if (prevented > 0) {
+                preventedTotal += prevented;
+            }
+            if (prevented >= a.amount()) {
+                continue;
+            }
+            dealtAmount = a.amount() - prevented;
             const int before = target->getDamage();
             victim->setCardAttrHelper(ges, victim->getPlayerId(), ZoneNames::TABLE, target->getId(), AttrDamage,
-                                      QString::number(before + a.amount()));
+                                      QString::number(before + a.amount() - prevented));
             damaged.append({target, victim, target->getDamage() - before, a.deathtouch()});
             damagedNames.insert({victim->getPlayerId(), target->getId()}, nameOf(target));
             if (target->getDamage() > before) {
@@ -1414,10 +1427,13 @@ QString CombatResolver::deal(Server_Player *dealer,
             ResolveUndoStep gain;
             gain.kind = ResolveUndoStep::Life;
             gain.playerId = controller->getPlayerId();
-            gain.lifeDelta = a.amount();
-            controller->changeLife(a.amount(), ges);
+            gain.lifeDelta = dealtAmount;
+            controller->changeLife(dealtAmount, ges);
             record.steps.append(gain);
         }
+    }
+    if (preventedTotal > 0) {
+        summary += QStringLiteral("; %1 damage prevented").arg(preventedTotal);
     }
     // DamageDone offers come before the deaths: every source is still on its battlefield for the watchers.
     record.offeredTokens = effectsupport::offerDamage(game, damageEvents, ges);
@@ -1553,6 +1569,11 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
             case ResolveUndoStep::Life:
                 if (Server_Player *p = findLivePlayer(game, step.playerId)) {
                     p->changeLife(-step.lifeDelta, ges);
+                }
+                break;
+            case ResolveUndoStep::Handler:
+                if (const EffectHandler *handler = EffectHandlerRegistry::instance().findFamily(step.handler)) {
+                    handler->undo(game, step, ges);
                 }
                 break;
             default:

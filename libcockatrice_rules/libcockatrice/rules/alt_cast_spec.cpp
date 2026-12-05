@@ -102,4 +102,12 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
     return spec;
 }
 
+ScriptAbility AltCastSpec::typeCyclingLink() const
+{
+    const QString type = cardType == QLatin1String("Basic") ? QStringLiteral("Land.Basic") : cardType;
+    return ScriptAbility::parse(QStringLiteral("DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ %1 | "
+                                               "ChangeNum$ 1 | Reveal$ True")
+                                    .arg(type));
+}
+
 } // namespace rules

@@ -1056,7 +1056,9 @@ void Server_Game::offerZoneBatches(GameEventStorage &ges)
 {
     QList<TriggerEvent> events;
     for (const TriggerEvent &event : pendingTriggerEvents) {
-        if (event.kind == rules::TriggerSpec::Event::ChangesZoneAll || event.kind == rules::TriggerSpec::Event::Discarded) {
+        // A cycled card is the other thing an automated command (Command_ActivateAbility with cycle) offers.
+        if (event.kind == rules::TriggerSpec::Event::ChangesZoneAll || event.kind == rules::TriggerSpec::Event::Cycled ||
+            event.kind == rules::TriggerSpec::Event::Discarded) {
             events.append(event);
         }
     }
@@ -1172,7 +1174,22 @@ QString Server_Game::eotSummaryOf(int playerId, int cardId) const
     if (regenShieldsOf(playerId, cardId) > 0) {
         parts.append(QStringLiteral("regeneration shield"));
     }
+    if (const int shield = preventShieldOf(playerId, cardId); shield > 0) {
+        parts.append(shield >= EndOfTurnBuff::kPreventAll ? QStringLiteral("prevents all damage")
+                                                         : QStringLiteral("prevents the next %1 damage").arg(shield));
+    }
     return parts.join(QStringLiteral(", "));
+}
+
+int Server_Game::preventShieldOf(int playerId, int cardId) const
+{
+    qint64 total = 0;
+    for (const EndOfTurnBuff &buff : eotBuffs) {
+        if (buff.preventAmount > 0 && buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
+            total += buff.preventAmount;
+        }
+    }
+    return int(qMin<qint64>(total, EndOfTurnBuff::kPreventAll));
 }
 
 int Server_Game::regenShieldsOf(int playerId, int cardId) const

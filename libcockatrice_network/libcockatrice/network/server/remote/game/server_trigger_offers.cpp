@@ -234,6 +234,11 @@ void offerTriggers(Server_Game *game,
         const int count = rule->watchesLeavers ? watchers.size() : tableWatchers;
         for (int w = 0; w < count; ++w) {
             const Watcher &watcher = watchers[w];
+            // A cycled card sees its own cycling only, never the other events of the command.
+            if (watcher.leaverEvent >= 0 && watcher.leaverEvent != e &&
+                events[watcher.leaverEvent].kind == rules::TriggerSpec::Event::Cycled) {
+                continue;
+            }
             // A leaver of a ChangesZoneAll batch watches batches only, and a dies leaver watches the other events only,
             // so a card leaving the battlefield is never counted twice.
             if (watcher.leaverEvent >= 0 &&
@@ -281,9 +286,9 @@ void offerTriggers(Server_Game *game,
                 context.facts = subjectFacts;
                 context.facts.youControl = subjectController == watcher.controller->getPlayerId();
                 context.facts.isSource = isSource;
-                if (rule->subjectIsOwned) {
-                    context.facts.ownerKnown = true;
-                    context.facts.youOwn = context.facts.youControl; // controllerId is the owner
+                if (rule->subjectOwnedByController) {
+                    context.facts.ownerKnown = true; // it was in its controller's hand
+                    context.facts.youOwn = context.facts.youControl;
                 }
                 if (rule->subjectIsDamage) {
                     const int watcherId = watcher.controller->getPlayerId();
