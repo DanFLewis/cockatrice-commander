@@ -1,13 +1,14 @@
-set(HEADERS libcockatrice/rules/card_script.h libcockatrice/rules/card_script_library.h
-            libcockatrice/rules/combat_restriction.h libcockatrice/rules/commander_pairing.h libcockatrice/rules/cost.h
-            libcockatrice/rules/cost_modifier.h libcockatrice/rules/count_expr.h libcockatrice/rules/etb_counter.h
-            libcockatrice/rules/keyword_grant.h libcockatrice/rules/pt_static.h libcockatrice/rules/replacement_spec.h
+set(HEADERS libcockatrice/rules/attach_spec.h libcockatrice/rules/card_script.h
+            libcockatrice/rules/card_script_library.h libcockatrice/rules/combat_restriction.h
+            libcockatrice/rules/commander_pairing.h libcockatrice/rules/cost.h libcockatrice/rules/cost_modifier.h
+            libcockatrice/rules/count_expr.h libcockatrice/rules/etb_counter.h libcockatrice/rules/keyword_grant.h
+            libcockatrice/rules/pt_static.h libcockatrice/rules/replacement_spec.h
             libcockatrice/rules/script_support.h libcockatrice/rules/target_spec.h libcockatrice/rules/token_effect.h
             libcockatrice/rules/trigger_spec.h libcockatrice/rules/valid_selector.h libcockatrice/rules/zone_move_spec.h
 )
 
 add_library(
-  libcockatrice_rules STATIC ${HEADERS} libcockatrice/rules/card_script.cpp
+  libcockatrice_rules STATIC ${HEADERS} libcockatrice/rules/attach_spec.cpp libcockatrice/rules/card_script.cpp
                              libcockatrice/rules/card_script_library.cpp libcockatrice/rules/combat_restriction.cpp
                              libcockatrice/rules/commander_pairing.cpp libcockatrice/rules/cost.cpp
                              libcockatrice/rules/cost_modifier.cpp libcockatrice/rules/count_expr.cpp
