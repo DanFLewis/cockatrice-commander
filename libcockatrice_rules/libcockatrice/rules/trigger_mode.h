@@ -63,6 +63,7 @@ struct TriggerEventRule
     bool subjectIsPlayer = false; ///< the subject is a player (drew, gained life): the context carries subjectIsController
     bool subjectIsLive = false;   ///< the subject is a card still on a battlefield, read when the offer is made
     bool subjectIsDamage = false; ///< the subject is the source of damage; the event carries what it hit (TriggerEvent damage fields)
+    bool subjectOwnedByController = false; ///< the subject card was in its controller's hand or library: its owner is its controller (a cycled card)
     bool watchesLeavers = false;  ///< cards that left in the same command are watchers too
     QString defaultText;          ///< offer annotation when the T: line has no TriggerDescription$
 };
@@ -116,6 +117,7 @@ void registerLifeGainedTrigger(TriggerModeRegistry &registry);
 void registerBecomesTargetTrigger(TriggerModeRegistry &registry);
 void registerFinalChapterTrigger(TriggerModeRegistry &registry);
 void registerChangesZoneAllTrigger(TriggerModeRegistry &registry);
+void registerCycledTrigger(TriggerModeRegistry &registry);
 
 } // namespace rules
 

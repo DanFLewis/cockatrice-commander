@@ -1,6 +1,7 @@
 #ifndef COCKATRICE_RULES_ALT_CAST_SPEC_H
 #define COCKATRICE_RULES_ALT_CAST_SPEC_H
 
+#include "card_script.h"
 #include "cost.h"
 
 #include <QString>
@@ -8,6 +9,16 @@
 
 namespace rules
 {
+
+/// The index an offered token carries when it stands for the library search of a TypeCycling keyword (TRIG-CYCLE):
+/// `kTypeCyclingOfferBase + n` for the n-th (0-based) `TypeCycling` line of the face. Above every Saga chapter and below
+/// the offers of a resolved Effect (kEffectTriggerOfferBase), so the resolver tests it first.
+constexpr int kTypeCyclingOfferBase = 90000;
+constexpr int kTypeCyclingOfferLimit = 90032; ///< at most this many TypeCycling lines on one face
+[[nodiscard]] inline bool isTypeCyclingOffer(int offeredIndex)
+{
+    return offeredIndex >= kTypeCyclingOfferBase && offeredIndex < kTypeCyclingOfferLimit;
+}
 
 /**
  * What one `K:` line for an alternative or additional cast says (plan-wave3.md track 14): Cycling,
@@ -54,6 +65,10 @@ struct AltCastSpec
     {
         return kind != None && reasons.isEmpty();
     }
+
+    /// TypeCycling: the library search the keyword stands for, as the `ChangeZone` link a spell would carry (`Basic` is
+    /// `Land.Basic`; a selector with a dot or comma is kept). Valid only for kind TypeCycling.
+    [[nodiscard]] ScriptAbility typeCyclingLink() const;
 
     /// Parses one `K:` value (without the `K:` prefix), as stored in CardFace::keywords.
     static AltCastSpec parse(const QString &keyword);
