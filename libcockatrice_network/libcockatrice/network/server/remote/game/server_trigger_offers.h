@@ -1,0 +1,33 @@
+#ifndef SERVER_TRIGGER_OFFERS_H
+#define SERVER_TRIGGER_OFFERS_H
+
+#include <QList>
+#include <QPointer>
+#include <QString>
+#include <libcockatrice/rules/trigger_spec.h>
+#include <libcockatrice/rules/valid_selector.h>
+
+class GameEventStorage;
+class QObject;
+class Server_Game;
+
+/// Something that happened during one gated command and may trigger cards. The subject is held weakly (a token
+/// is destroyed on the way to the graveyard); everything a trigger needs about it is captured at event time.
+struct TriggerEvent
+{
+    rules::TriggerSpec::Event kind = rules::TriggerSpec::Event::None;
+    QPointer<QObject> subject; ///< a Server_Card
+    QString name;
+    QString providerId;
+    bool faceDown = false;
+    bool token = false;      ///< destroyed instead of moved (a created token)
+    int controllerId = -1;   ///< the battlefield the card entered or left
+    rules::CardFacts facts;  ///< last-known facts (for watchers, later slices)
+};
+
+/// Turns the events of one command into offered-trigger tokens on the controllers' stacks, in creation order APNAP
+/// by seat from the active player, then event order, then trigger index. Honours the flood caps. Nothing runs
+/// until the controller resolves a token.
+void offerTriggers(Server_Game *game, const QList<TriggerEvent> &events, GameEventStorage &ges);
+
+#endif
