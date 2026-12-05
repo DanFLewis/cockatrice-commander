@@ -133,13 +133,27 @@ const char *kScripts[][2] = {
                "K:ETBReplacement:Other:ChooseP\nSVar:ChooseP:DB$ ChoosePlayer | Defined$ You\n"},
     {"elf", "Name:Test Elf\nManaCost:G\nTypes:Creature Elf\nPT:1/1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    // CHOSEN-STATE: modelled on an imprint mox, a choose-a-permanent removal spell and a choose-a-colour anthem.
+    {"goblin", "Name:Test Goblin\nManaCost:R\nTypes:Creature Goblin\nPT:1/1\n"},
+    {"mox", "Name:Test Mox\nManaCost:0\nTypes:Artifact\n"
+            "A:AB$ ChangeZone | Cost$ T | Origin$ Hand | Destination$ Exile | ChangeType$ Creature | ChangeNum$ 1 | "
+            "Imprint$ True\n"
+            "A:AB$ ChangeZone | Cost$ T | Defined$ Imprinted | Origin$ Exile | Destination$ Hand\n"},
+    {"picker", "Name:Test Picker\nManaCost:2\nTypes:Artifact\n"
+               "A:AB$ ChooseCard | Cost$ T | Choices$ Creature.YouCtrl | Mandatory$ True | SubAbility$ DBDestroy\n"
+               "SVar:DBDestroy:DB$ Destroy | Defined$ ChosenCard\n"
+               "A:AB$ ChooseCard | Cost$ T | Defined$ You | Choices$ Creature | ChoiceZone$ Hand\n"},
+    {"banner", "Name:Test Banner\nManaCost:2\nTypes:Artifact\n"
+               "A:AB$ ChooseColor | Cost$ T | Defined$ You\n"
+               "S:Mode$ Continuous | Affected$ Creature.ChosenColor+YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Cave", "Test Elf", "Test Bear", "Test Adaptive", "Test Hue", "Test Solo", "Test Fancy", "Test Player"}) {
+         {"Test Cave", "Test Elf", "Test Bear", "Test Adaptive", "Test Hue", "Test Solo", "Test Fancy", "Test Player",
+          "Test Goblin", "Test Mox", "Test Picker", "Test Banner"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -500,7 +514,7 @@ TEST_F(ChooseTest, ChosenTypeSelectorReadsTheSourcesChoice)
     EXPECT_EQ(selector.matches(facts), rules::Match::Yes);
     facts.sourceChosenType = QStringLiteral("Bear");
     EXPECT_EQ(selector.matches(facts), rules::Match::No);
-    EXPECT_FALSE(rules::ValidSelector::parse(QStringLiteral("Creature.ChosenColor")).isSupported());
+    EXPECT_TRUE(rules::ValidSelector::parse(QStringLiteral("Creature.ChosenColor")).isSupported()); // CHOSEN-STATE
 }
 
 TEST_F(ChooseTest, AStaticReadsTheChosenType)
@@ -652,6 +666,189 @@ TEST_F(ChooseTest, CreatureTypesComeFromTheCardScripts)
     const QStringList some = library.creatureTypes();
     EXPECT_EQ(rules::ChooseSpec::parse(link, &some).options, some);
     EXPECT_FALSE(rules::ChooseSpec::parse(rules::ScriptAbility::parse("DB$ ChooseType | Type$ Card"), &none).options.isEmpty());
+}
+
+// --- CHOSEN-STATE -----------------------------------------------------------------------------------------------
+
+class ChosenStateTest : public ChooseTest
+{
+protected:
+    /// Moves the first card called @p name from the library to the hand.
+    Server_Card *toHand(Server_Player *player, const QString &name)
+    {
+        Server_CardZone *deck = zone(player, ZoneNames::DECK);
+        for (int i = 0; i < deck->getCards().size(); ++i) {
+            if (deck->getCards()[i]->getName() == name) {
+                CardToMove cardMove;
+                cardMove.set_card_id(i);
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, deck, {&cardMove}, zone(player, ZoneNames::HAND), 0, 0),
+                          Response::RespOk);
+                return zone(player, ZoneNames::HAND)->getCards().last();
+            }
+        }
+        for (Server_Card *card : zone(player, ZoneNames::HAND)->getCards()) {
+            if (card->getName() == name) {
+                return card;
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    /// Answers the pending pick with the option for @p card.
+    Response::ResponseCode pick(const Server_Card *card, GameEventStorage &ges)
+    {
+        const auto &options = game->getPendingResolve()->spec.options;
+        for (int i = 0; i < options.size(); ++i) {
+            if (options[i].cardId == card->getId()) {
+                return answer(unsigned(i), ges);
+            }
+        }
+        ADD_FAILURE() << "no option for " << card->getName().toStdString();
+        return Response::RespContextError;
+    }
+
+    /// Resolves @p card's ability @p index, answering a pick (if any) with @p choice.
+    void runPicking(Server_Card *card, int index, const Server_Card *choice)
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(run(card, index, ges), Response::RespOk);
+        if (pendingId() != 0) {
+            GameEventStorage done;
+            ASSERT_EQ(pick(choice, done), Response::RespOk);
+        }
+        ASSERT_EQ(pendingId(), 0u);
+        EXPECT_TRUE(reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty())
+            << reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).toStdString();
+    }
+};
+
+TEST_F(ChosenStateTest, RulesReadTheNewForms)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChooseCard | Choices$ Creature.YouCtrl | Mandatory$ True"))
+                    .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChooseCard | Choices$ Creature | ChoiceZone$ Hand")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChooseCard | Defined$ Player | Choices$ Creature")).isEmpty());
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ Destroy | Defined$ ChosenCard")).isEmpty());
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Exile | "
+                                                      "ChangeType$ Creature | ChangeNum$ 1 | Imprint$ True"))
+                    .isEmpty());
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Imprinted | Origin$ Exile | Destination$ Hand"))
+            .isEmpty());
+
+    rules::CardFacts green;
+    green.types = {QStringLiteral("Creature")};
+    green.colorsKnown = true;
+    green.colors = {QStringLiteral("green")};
+    green.sourceChosenKnown = true;
+    green.sourceChosenColor = QStringLiteral("Green");
+    const rules::ValidSelector chosen = rules::ValidSelector::parse(QStringLiteral("Creature.ChosenColor"));
+    ASSERT_TRUE(chosen.isSupported());
+    EXPECT_EQ(chosen.matches(green), rules::Match::Yes);
+    green.sourceChosenColor = QStringLiteral("Red");
+    EXPECT_EQ(chosen.matches(green), rules::Match::No);
+    green.colorsKnown = false;
+    EXPECT_EQ(chosen.matches(green), rules::Match::Unknown);
+
+    QStringList colors;
+    EXPECT_TRUE(rules::faceColors(QString(), QStringLiteral("1 R G"), colors));
+    EXPECT_EQ(colors.join(QLatin1Char(',')).toLower(), QStringLiteral("red,green"));
+}
+
+TEST_F(ChosenStateTest, ImprintedCardIsKeptAndReadBackAndUndone)
+{
+    startGame();
+    Server_Card *mox = put(players[0], QStringLiteral("Test Mox"));
+    Server_Card *elf = toHand(players[0], QStringLiteral("Test Elf"));
+    ASSERT_TRUE(mox && elf);
+    runPicking(mox, 0, elf);
+    EXPECT_EQ(elf->getZone()->getName(), QString(ZoneNames::EXILE));
+    ASSERT_EQ(mox->getImprintedCards().size(), 1);
+    EXPECT_EQ(mox->getImprintedCards().first()->getName(), QStringLiteral("Test Elf"));
+
+    ASSERT_EQ(undoResolve(), Response::RespOk); // the exile and the imprint are one unit
+    EXPECT_TRUE(mox->getImprintedCards().isEmpty());
+    EXPECT_EQ(elf->getZone()->getName(), QString(ZoneNames::HAND));
+
+    runPicking(mox, 0, elf);
+    mox->setTapped(false);
+    Server_Card *exiled = mox->getImprintedCards().value(0);
+    ASSERT_NE(exiled, nullptr);
+    runPicking(mox, 1, nullptr); // Defined$ Imprinted reads the card back from exile
+    EXPECT_EQ(exiled->getZone()->getName(), QString(ZoneNames::HAND));
+}
+
+TEST_F(ChosenStateTest, ImprintClearsWhenTheSourceLeaves)
+{
+    startGame();
+    Server_Card *mox = put(players[0], QStringLiteral("Test Mox"));
+    Server_Card *elf = toHand(players[0], QStringLiteral("Test Elf"));
+    ASSERT_TRUE(mox && elf);
+    runPicking(mox, 0, elf);
+    ASSERT_EQ(mox->getImprintedCards().size(), 1);
+    mox->resetState();
+    EXPECT_TRUE(mox->getImprintedCards().isEmpty());
+}
+
+TEST_F(ChosenStateTest, ChosenCardIsReadByTheNextLinkAndUndone)
+{
+    startGame();
+    Server_Card *elf = put(players[0], QStringLiteral("Test Elf"));
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"));
+    Server_Card *picker = put(players[0], QStringLiteral("Test Picker"));
+    ASSERT_TRUE(elf && bear && picker);
+    GameEventStorage ges;
+    ASSERT_EQ(run(picker, 0, ges), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickCards);
+    EXPECT_EQ(game->getPendingResolve()->spec.options.size(), 2);
+    GameEventStorage done;
+    ASSERT_EQ(pick(bear, done), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(bear->getId()), nullptr); // destroyed
+    EXPECT_NE(zone(players[0], ZoneNames::TABLE)->getCard(elf->getId()), nullptr);
+    EXPECT_EQ(picker->getChosenCards().size(), 1);
+
+    ASSERT_EQ(undoResolve(), Response::RespOk);
+    EXPECT_TRUE(picker->getChosenCards().isEmpty());
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 3);
+}
+
+TEST_F(ChosenStateTest, ChooseCardFromHandStaysManual)
+{
+    startGame();
+    Server_Card *picker = put(players[0], QStringLiteral("Test Picker"));
+    ASSERT_NE(picker, nullptr);
+    Command_ActivateAbility cmd; // the server doesn't automate it: no prompt, no state
+    cmd.set_card_id(picker->getId());
+    cmd.set_ability_index(1);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    players[0]->cmdActivateAbility(cmd, rc, ges);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_TRUE(picker->getChosenCards().isEmpty());
+}
+
+TEST_F(ChosenStateTest, ChosenColorAnthem)
+{
+    startGame();
+    Server_Card *elf = put(players[0], QStringLiteral("Test Elf"));
+    Server_Card *goblin = put(players[0], QStringLiteral("Test Goblin"));
+    Server_Card *banner = put(players[0], QStringLiteral("Test Banner"));
+    ASSERT_TRUE(elf && goblin && banner);
+    GameEventStorage ges;
+    ASSERT_EQ(run(banner, 0, ges), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    GameEventStorage done;
+    ASSERT_EQ(answer(3, done), Response::RespOk); // White, Blue, Black, Red, Green: Red
+    ASSERT_EQ(banner->getChosenColor(), QStringLiteral("Red"));
+    GameEventStorage recompute;
+    recomputePtStatics(game, server.library, recompute);
+    EXPECT_EQ(goblin->getPT(), QStringLiteral("2/2"));
+    EXPECT_NE(elf->getPT(), QStringLiteral("2/2"));
 }
 
 } // namespace

@@ -77,6 +77,11 @@ private:
     bool monstrous = false;          ///< a Monstrosity effect resolved on this permanent (cleared by resetState())
     QString chosenType;
     QString chosenColor;
+    // CHOSEN-STATE: the cards a ChooseCard of this permanent chose and the cards imprinted on it (`Imprint$ True`,
+    // `ImprintChosen$`), read as `Defined$ ChosenCard` / `Defined$ Imprinted`. Objects, not ids: a card keeps its object
+    // across zone changes. Tracking state only, cleared by resetState() when this permanent leaves the battlefield.
+    QList<QPointer<Server_ArrowTarget>> chosenCards;
+    QList<QPointer<Server_ArrowTarget>> imprintedCards;
     // Commander format: set when the card is designated a commander. Survives zone changes
     // (unlike counters/PT/annotation, which resetState() clears) because the object persists.
     bool commander;
@@ -381,6 +386,11 @@ public:
     {
         chosenColor = value;
     }
+    /// CHOSEN-STATE: the chosen / imprinted cards that still exist, in the order they were added.
+    QList<Server_Card *> getChosenCards() const;
+    QList<Server_Card *> getImprintedCards() const;
+    void setChosenCards(const QList<Server_Card *> &cards);
+    void setImprintedCards(const QList<Server_Card *> &cards);
     /// "Elf, Red": what ServerInfo_Card.chosen and the annotation's "Chosen:" line say; empty when nothing is chosen.
     QString chosenSummary() const
     {

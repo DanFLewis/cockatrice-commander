@@ -81,6 +81,8 @@ void Server_Card::resetState(bool keepAnnotations)
         setChosenType(QString());
         setChosenColor(QString());
     }
+    chosenCards.clear(); // CHOSEN-STATE: a new object as far as the rules are concerned
+    imprintedCards.clear();
     setDoesntUntap(false);
     setSummoningSick(false);
     damage = 0;
@@ -89,6 +91,49 @@ void Server_Card::resetState(bool keepAnnotations)
     etbReplacementApplied = false;
     etbCountersApplied = false;
     monstrous = false;
+}
+
+namespace
+{
+QList<Server_Card *> liveCards(const QList<QPointer<Server_ArrowTarget>> &list)
+{
+    QList<Server_Card *> out;
+    for (const QPointer<Server_ArrowTarget> &each : list) {
+        if (auto *card = qobject_cast<Server_Card *>(each.data())) {
+            out.append(card);
+        }
+    }
+    return out;
+}
+
+QList<QPointer<Server_ArrowTarget>> pointers(const QList<Server_Card *> &cards)
+{
+    QList<QPointer<Server_ArrowTarget>> out;
+    for (Server_Card *card : cards) {
+        out.append(QPointer<Server_ArrowTarget>(card));
+    }
+    return out;
+}
+} // namespace
+
+QList<Server_Card *> Server_Card::getChosenCards() const
+{
+    return liveCards(chosenCards);
+}
+
+QList<Server_Card *> Server_Card::getImprintedCards() const
+{
+    return liveCards(imprintedCards);
+}
+
+void Server_Card::setChosenCards(const QList<Server_Card *> &cards)
+{
+    chosenCards = pointers(cards);
+}
+
+void Server_Card::setImprintedCards(const QList<Server_Card *> &cards)
+{
+    imprintedCards = pointers(cards);
 }
 
 void Server_Card::setDamage(int _damage)

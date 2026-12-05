@@ -1,5 +1,7 @@
 #include "valid_selector.h"
 
+#include "cost.h"
+
 #include <QRegularExpression>
 #include <QSet>
 
@@ -167,13 +169,51 @@ Match notType(Match m)
 
 } // namespace
 
+bool faceColors(const QString &colorsLine, const QString &manaCost, QStringList &out)
+{
+    static const QList<QPair<QChar, QString>> order = {{QLatin1Char('W'), QStringLiteral("White")},
+                                                       {QLatin1Char('U'), QStringLiteral("Blue")},
+                                                       {QLatin1Char('B'), QStringLiteral("Black")},
+                                                       {QLatin1Char('R'), QStringLiteral("Red")},
+                                                       {QLatin1Char('G'), QStringLiteral("Green")}};
+    out.clear();
+    QSet<QChar> letters;
+    if (!colorsLine.trimmed().isEmpty()) {
+        for (const QString &word : colorsLine.toLower().split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            for (const auto &[letter, name] : order) {
+                if (word.trimmed() == name.toLower()) {
+                    letters.insert(letter);
+                }
+            }
+        }
+    } else if (!manaCost.trimmed().isEmpty() && manaCost.trimmed() != QLatin1String("no cost")) {
+        const ManaCost cost = ManaCost::parse(manaCost);
+        if (!cost.valid) {
+            return false;
+        }
+        for (const ManaShard &shard : cost.shards) {
+            if (shard.kind != ManaShard::Colorless) {
+                for (const QChar letter : shard.colors) {
+                    letters.insert(letter);
+                }
+            }
+        }
+    }
+    for (const auto &[letter, name] : order) {
+        if (letters.contains(letter)) {
+            out.append(name);
+        }
+    }
+    return true;
+}
+
 ValidSelector ValidSelector::parse(const QString &text, bool allowX)
 {
     static const QSet<QString> props = {"YouCtrl", "OppCtrl", "YouDontCtrl", "Other",
                                         "Self",    "tapped",  "untapped", "EquippedBy",
                                         "EnchantedBy", "AttachedBy", "YouOwn", "OppOwn", "attacking", "blocking",
                                         "nonToken", "!token", "token", "kicked",
-                                        "IsCommander", "IsNotCommander", "ChosenType", "IsRemembered", "!IsRemembered"};
+                                        "IsCommander", "IsNotCommander", "ChosenType", "ChosenColor", "IsRemembered", "!IsRemembered"};
     ValidSelector selector;
     for (const QString &alternative : text.trimmed().split(QLatin1Char(','))) {
         const QString part = alternative.trimmed();
@@ -247,6 +287,13 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
             m = !card.sourceChosenKnown ? Match::Unknown
                 : card.sourceChosenType.isEmpty() ? Match::No
                                                   : hasType(card, card.sourceChosenType);
+        } else if (prop == QLatin1String("ChosenColor")) {
+            // CHOSEN-STATE: the card is of the colour its source chose; with nothing chosen it matches nothing.
+            m = !card.sourceChosenKnown ? Match::Unknown
+                : card.sourceChosenColor.isEmpty() ? Match::No
+                : !card.colorsKnown                ? Match::Unknown
+                : card.colors.contains(card.sourceChosenColor, Qt::CaseInsensitive) ? Match::Yes
+                                                                                     : Match::No;
         } else if (prop == QLatin1String("IsRemembered")) {
             m = !card.rememberedKnown ? Match::Unknown : card.isRemembered ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("!IsRemembered")) {

@@ -441,6 +441,34 @@ public:
         if (spec.transformed && (spec.defined != QLatin1String("Remembered") || ctx.targeted)) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
+        // CHOSEN-STATE: Imprint$ True keeps the moved cards on the source permanent (Defined$ Imprinted later); only a
+        // pick from the hand or a targeted / Defined$ move from the battlefield or graveyard does it, with the source
+        // still on the battlefield.
+        Server_Card *imprintOn = nullptr;
+        if (spec.imprint) {
+            Server_Card *source = ctx.sourcePermanent;
+            if (!source || !source->getZone() || source->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
+                !ctx.remembered || (!spec.defined.isEmpty() && spec.defined != QLatin1String("Targeted") &&
+                                    spec.defined != QLatin1String("Self")) ||
+                (!ctx.targeted && spec.defined.isEmpty() && origin != QLatin1String(ZoneNames::HAND))) {
+                return QStringLiteral("this imprints on a permanent the server can't follow; resolve it by hand");
+            }
+            imprintOn = source;
+        }
+        if (!ctx.targeted && (spec.defined == QLatin1String("Imprinted") || spec.defined == QLatin1String("ChosenCard")) &&
+            (origin == QLatin1String(ZoneNames::EXILE) || origin == QLatin1String(ZoneNames::GRAVE))) {
+            QList<EffectTarget> named;
+            if (const QString reason =
+                    definedresolver::resolveCards(rules::DefinedSpec::parse(spec.defined), ctx, origin, named);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            QList<Server_Card *> cards;
+            for (const EffectTarget &each : named) {
+                cards.append(each.card);
+            }
+            return planCards(spec, ctx, cards, origin, destination, libraryX(spec), out);
+        }
         if (!ctx.targeted && spec.defined == QLatin1String("Remembered") && origin == QLatin1String(ZoneNames::DECK)) {
             return effecthandlers::planLibraryRemembered(link, spec, ctx, out);
         }
@@ -472,7 +500,15 @@ public:
             return planPickFromBattlefield(link, spec, ctx, destination, libraryX(spec), out);
         }
         if (!useDefined && !ctx.targeted && origin == QLatin1String(ZoneNames::HAND)) {
-            return planChosen(link, spec, ctx, origin, destination, libraryX(spec), out);
+            QList<Server_Card *> moved;
+            const QString reason = planChosen(link, spec, ctx, origin, destination, libraryX(spec), out, &moved);
+            if (reason.isEmpty() && imprintOn) {
+                imprint(ctx, imprintOn, moved, out);
+            }
+            return reason;
+        }
+        if (imprintOn && !useDefined && !ctx.targeted) {
+            return QStringLiteral("this imprints on a permanent the server can't follow; resolve it by hand");
         }
         if (!useDefined && !ctx.targeted && origin == QLatin1String(ZoneNames::GRAVE)) {
             return planChosen(link, spec, ctx, origin, destination, libraryX(spec), out);
@@ -511,7 +547,21 @@ public:
                     .arg(link.param(QStringLiteral("Origin")));
             }
         }
+        if (imprintOn) {
+            QList<Server_Card *> moved;
+            for (const EffectTarget &each : targets) {
+                moved.append(each.card);
+            }
+            imprint(ctx, imprintOn, moved, out);
+        }
         return {};
+    }
+
+    /// CHOSEN-STATE: after the moves, @p cards are imprinted on @p source (for this resolve and later ones).
+    static void imprint(const EffectPlanContext &ctx, Server_Card *source, const QList<Server_Card *> &cards, EffectPlan &out)
+    {
+        ctx.remembered->imprinted.append(cards);
+        out.effects.append(effecthandlers::makeImprintEffect(source, cards));
     }
 
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
@@ -649,12 +699,14 @@ private:
                               const QString &origin,
                               const QString &destination,
                               int x,
-                              EffectPlan &out)
+                              EffectPlan &out,
+                              QList<Server_Card *> *moved = nullptr)
     {
         const QString manual = QStringLiteral("this ChangeZone is not resolved by the server yet");
         const bool fromHand = origin == QLatin1String(ZoneNames::HAND);
         const bool destinationOk =
             destination == QLatin1String(ZoneNames::TABLE) || destination == QLatin1String(ZoneNames::DECK) ||
+            (spec.imprint && destination == QLatin1String(ZoneNames::EXILE)) ||
             (!fromHand && (destination == QLatin1String(ZoneNames::HAND) || destination == QLatin1String(ZoneNames::EXILE)));
         if (!destinationOk) {
             return manual;
@@ -762,6 +814,9 @@ private:
         for (Server_Card *card : chosen) {
             if (spec.rememberChanged && ctx.remembered) {
                 ctx.remembered->cards.append(card);
+            }
+            if (moved) {
+                moved->append(card);
             }
             if (fromHand) {
                 out.effects.append(std::make_shared<LeaveHandEffect>(ctx.game, card, caster, destination, x, spec.tapped));
@@ -894,6 +949,18 @@ private:
             return QStringLiteral("this moves cards remembered by another effect, which the server doesn't keep; "
                                   "resolve it by hand");
         }
+        return planCards(spec, ctx, ctx.remembered->cards, origin, destination, x, out);
+    }
+
+    /// Moves @p cards (remembered, or named by Defined$ Imprinted / ChosenCard) out of the graveyard or exile.
+    static QString planCards(const rules::ZoneMoveSpec &spec,
+                             const EffectPlanContext &ctx,
+                             const QList<Server_Card *> &cards,
+                             const QString &origin,
+                             const QString &destination,
+                             int x,
+                             EffectPlan &out)
+    {
         const bool fromOk = origin == QLatin1String(ZoneNames::GRAVE) || origin == QLatin1String(ZoneNames::EXILE);
         if (spec.transformed && (origin != QLatin1String(ZoneNames::EXILE) || destination != QLatin1String(ZoneNames::TABLE))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
@@ -902,7 +969,7 @@ private:
             (spec.hasChangeNum && spec.changeNum < 1)) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
-        for (Server_Card *card : ctx.remembered->cards) {
+        for (Server_Card *card : cards) {
             if (card->getDestroyOnZoneChange() || card->getFaceDown()) {
                 return QStringLiteral("%1 is a copy or face-down card; resolve it by hand").arg(nameOf(card));
             }

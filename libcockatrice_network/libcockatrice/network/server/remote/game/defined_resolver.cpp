@@ -21,8 +21,9 @@ QString resolveCards(const rules::DefinedSpec &spec,
                      const QString &zoneName,
                      QList<EffectTarget> &out)
 {
-    const QString where = zoneName == QLatin1String(ZoneNames::TABLE) ? QStringLiteral("battlefield")
-                                                                      : QStringLiteral("graveyard");
+    const QString where = zoneName == QLatin1String(ZoneNames::TABLE)   ? QStringLiteral("battlefield")
+                          : zoneName == QLatin1String(ZoneNames::EXILE) ? QStringLiteral("exile")
+                                                                        : QStringLiteral("graveyard");
     // One named card: it must be in the zone the link works on, and not already leaving it.
     auto add = [&](Server_Card *card) -> QString {
         Server_CardZone *zone = card ? card->getZone() : nullptr;
@@ -104,6 +105,34 @@ QString resolveCards(const rules::DefinedSpec &spec,
                 }
             }
             return {};
+        case Kind::ChosenCard:
+        case Kind::Imprinted: {
+            // CHOSEN-STATE: the cards chosen earlier in this resolve, else the ones kept on the source permanent.
+            const bool chosen = spec.kind == Kind::ChosenCard;
+            QList<Server_Card *> cards;
+            if (chosen && ctx.remembered && ctx.remembered->chosenProduced) {
+                cards = ctx.remembered->chosen;
+            } else if (ctx.sourcePermanent) {
+                cards = chosen ? ctx.sourcePermanent->getChosenCards() : ctx.sourcePermanent->getImprintedCards();
+                if (!chosen && ctx.remembered) {
+                    for (Server_Card *card : ctx.remembered->imprinted) {
+                        if (!cards.contains(card)) {
+                            cards.append(card);
+                        }
+                    }
+                }
+            } else {
+                return QStringLiteral("this effect reads the %1 card of a permanent that is not on the battlefield; "
+                                      "resolve it by hand")
+                    .arg(chosen ? QStringLiteral("chosen") : QStringLiteral("imprinted"));
+            }
+            for (Server_Card *card : cards) {
+                if (const QString reason = add(card); !reason.isEmpty()) {
+                    return reason;
+                }
+            }
+            return {};
+        }
         case Kind::ValidCards: {
             if (zoneName != QLatin1String(ZoneNames::TABLE) || !spec.isSupported() || !ctx.library) {
                 return QStringLiteral("Defined$ %1 is not resolved by the server yet").arg(spec.form);
