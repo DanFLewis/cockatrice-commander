@@ -2,6 +2,8 @@
 #define SERVER_RULES_SUPPORT_H
 
 #include <QList>
+#include <QString>
+#include <memory>
 #include <libcockatrice/rules/valid_selector.h>
 
 class Server_Card;
@@ -12,6 +14,7 @@ namespace rules
 {
 class CardScriptLibrary;
 struct CardFace;
+struct CardScript;
 } // namespace rules
 
 /**
@@ -24,7 +27,23 @@ namespace serverrules
 /// Players still in the game: everyone who has not conceded.
 QList<Server_Player *> livePlayers(Server_Game *game);
 
-/// The card's script face, or nullptr for cards without one (most tokens).
+/// A script and the index of the face of it that a card is showing; face is -1 when that is ambiguous.
+struct FaceChoice
+{
+    std::shared_ptr<const rules::CardScript> script;
+    int face = -1;
+    explicit operator bool() const
+    {
+        return script != nullptr && face >= 0;
+    }
+};
+
+/// Which face of the card's script it is: @p faceName if it names one of the script's faces, else the card's
+/// active face, else the face its own name is, else the front face of a card that is not split. A split card
+/// named "A // B" with no usable face name is ambiguous (face -1). With no script, no script at all.
+FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card *card, const QString &faceName = {});
+
+/// The card's script face, or nullptr for cards without one (most tokens) or an unpicked half of a split card.
 const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Server_Card *card);
 
 /// What selectors need to know about @p card. @p isSource marks the card whose effect is being

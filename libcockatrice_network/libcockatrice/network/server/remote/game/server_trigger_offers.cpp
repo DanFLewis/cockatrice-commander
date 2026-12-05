@@ -74,7 +74,15 @@ void offerTriggers(Server_Game *game, const QList<TriggerEvent> &events, GameEve
         if (!controller || controller->getConceded()) {
             continue;
         }
-        const auto lookup = library->find(event.name);
+        auto lookup = library->find(event.name);
+        if (lookup && !event.activeFace.isEmpty()) {
+            for (int f = 0; f < lookup.script->faces.size(); ++f) {
+                if (lookup.script->faces[f].name == event.activeFace) {
+                    lookup.face = f;
+                    break;
+                }
+            }
+        }
         if (!lookup || lookup.face < 0) {
             continue; // no script, or a split card, where the server doesn't know which half it was
         }

@@ -90,6 +90,7 @@ struct PendingResolve
     int casterId = -1;
     int cardId = -1;
     QString cardName;
+    QString faceName;
     int responderId = -1;
     QList<QStringList> answers;
     PromptSpec spec;
