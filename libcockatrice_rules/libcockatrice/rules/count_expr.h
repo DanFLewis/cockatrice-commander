@@ -1,6 +1,7 @@
 #ifndef COCKATRICE_RULES_COUNT_EXPR_H
 #define COCKATRICE_RULES_COUNT_EXPR_H
 
+#include "turn_history.h"
 #include "valid_selector.h"
 
 #include <QList>
@@ -55,6 +56,12 @@ struct BoardView
     std::optional<int> opponentCount;
     /// The hand size of the effect's targeted player (`TargetedPlayer$CardsInHand`); unset without a player target.
     std::optional<int> targetPlayerHand;
+    /// What happened this turn (`Count$LifeYouGainedThisTurn`, `Count$Morbid`, `Count$ThisTurnEntered_...`, ...), seen
+    /// from viewerId with opponentIds as the opposing players; unset when the server does not track it, so those
+    /// amounts stay manual.
+    std::shared_ptr<const TurnHistory> turnHistory;
+    int viewerId = -1;
+    QList<int> opponentIds;
     int yourHandSize = 0;
     QList<int> oppHandSizes; ///< one entry per opponent; hand contents are hidden, only sizes are known
 };
