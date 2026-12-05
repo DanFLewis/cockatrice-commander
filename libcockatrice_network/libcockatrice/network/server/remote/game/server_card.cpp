@@ -71,6 +71,12 @@ void Server_Card::resetState(bool keepAnnotations)
         setAnnotation(QString());
     }
     setDoesntUntap(false);
+    damage = 0;
+}
+
+void Server_Card::setDamage(int _damage)
+{
+    damage = qBound(0, _damage, MAX_COUNTER_VALUE);
 }
 
 QString Server_Card::setAttribute(CardAttribute attribute, const QString &avalue, bool allCards)
@@ -114,6 +120,15 @@ QString Server_Card::setAttribute(CardAttribute attribute, const QString &avalue
         case AttrDoesntUntap:
             setDoesntUntap(avalue == "1");
             break;
+        case AttrDamage: {
+            bool ok = false;
+            const int parsed = avalue.toInt(&ok);
+            setDamage(ok ? parsed : 0);
+            if (event) {
+                event->set_attr_value(QString::number(damage).toStdString());
+            }
+            return QString::number(damage);
+        }
     }
     if (event) {
         event->set_attr_value(avalue.toStdString());
@@ -210,6 +225,9 @@ void Server_Card::getInfo(ServerInfo_Card *info)
     }
     if (doesntUntap) {
         info->set_doesnt_untap(true);
+    }
+    if (damage > 0) {
+        info->set_damage(damage);
     }
 
     QMapIterator<int, int> cardCounterIterator(counters);

@@ -3,6 +3,7 @@
 #include "pt_static.h"
 #include "target_spec.h"
 #include "token_effect.h"
+#include "trigger_spec.h"
 #include "valid_selector.h"
 
 #include <QHash>
@@ -28,7 +29,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"Destroy", {"ValidTgts", "NoRegen", "TargetMin", "TargetMax"}},
         {"ChangeZone", {"ValidTgts", "Origin", "Destination", "LibraryPosition", "TargetMin", "TargetMax"}},
         // Damage prevention is not modelled, so "can't be prevented" changes nothing.
-        {"DealDamage", {"ValidTgts", "NumDmg", "NoPrevention", "TargetMin", "TargetMax"}},
+        {"DealDamage", {"ValidTgts", "Defined", "NumDmg", "NoPrevention", "TargetMin", "TargetMax"}},
+        {"DamageAll", {"ValidCards", "ValidPlayers", "NumDmg", "NoPrevention"}},
         // Clears Forge's remembered/imprinted bookkeeping, which the server does not keep.
         {"Cleanup", {}},
         // Prompts (docs/forge-rules.md, step 4): the caster picks modes or a player.
@@ -125,6 +127,12 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
             continue;
         }
+        if (key == QLatin1String("ValidPlayers") && allowed.contains(key)) {
+            if (!supportedDefinedPlayers().contains(value.trimmed())) {
+                reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
+            }
+            continue;
+        }
         if (key == QLatin1String("ValidCards") && allowed.contains(key)) {
             for (const QString &part : ValidSelector::parse(value).unsupported) {
                 reasons.append(QStringLiteral("valid:") + part);
@@ -157,17 +165,26 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
     const QString &api = ability.api;
     const bool moves = api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone");
     const bool damages = api == QLatin1String("DealDamage");
+    if (api == QLatin1String("DamageAll")) {
+        if (!ability.has(QStringLiteral("NumDmg"))) {
+            reasons.append(QStringLiteral("expr:DamageAll.NumDmg"));
+        }
+        if (!ability.has(QStringLiteral("ValidCards")) && !ability.has(QStringLiteral("ValidPlayers"))) {
+            reasons.append(QStringLiteral("damage:DamageAll.nothing-valid"));
+        }
+        return;
+    }
     if (!ability.has(QStringLiteral("ValidTgts"))) {
-        if (moves || damages) {
+        if (moves || (damages && !ability.has(QStringLiteral("Defined")))) {
             reasons.append(QStringLiteral("targets:none"));
+        }
+        if (damages && !ability.has(QStringLiteral("NumDmg"))) {
+            reasons.append(QStringLiteral("expr:DealDamage.NumDmg"));
         }
     } else {
         const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
         if (moves && spec.players != TargetSpec::None) {
             reasons.append(QStringLiteral("valid:Player"));
-        }
-        if (damages && spec.players == TargetSpec::None) {
-            reasons.append(QStringLiteral("damage:cards-only"));
         }
         if (damages && !ability.has(QStringLiteral("NumDmg"))) {
             reasons.append(QStringLiteral("expr:DealDamage.NumDmg"));
@@ -317,41 +334,14 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
     }
 }
 
-/// A trigger the server can offer: a self ETB, `ChangesZone` to the battlefield from anywhere, whose
-/// Execute$ chain the resolver supports. Anything else about the trigger is a reason it stays manual.
+/// A trigger the server can offer: a self ETB or self dies (see TriggerSpec) whose Execute$ chain the resolver
+/// supports. Anything else about the trigger is a reason it stays manual.
 void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringList &reasons)
 {
-    if (!trigger.isValid()) {
-        reasons.append(QStringLiteral("unparsed"));
+    const TriggerSpec spec = TriggerSpec::parse(trigger);
+    reasons.append(spec.unsupported);
+    if (!trigger.isValid() || trigger.api != QLatin1String("ChangesZone")) {
         return;
-    }
-    if (trigger.api != QLatin1String("ChangesZone")) {
-        reasons.append(QStringLiteral("trigger:") + trigger.api);
-        return;
-    }
-    static const QSet<QString> known = {"Destination", "ValidCard", "Origin", "Execute", "OptionalDecider"};
-    for (const auto &[key, value] : trigger.params) {
-        if (isIgnoredParam(key) || key == QLatin1String("Secondary")) {
-            continue;
-        }
-        if (!known.contains(key)) {
-            reasons.append(QStringLiteral("trigger-param:ChangesZone.") + key);
-        }
-    }
-    if (trigger.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield")) {
-        reasons.append(QStringLiteral("trigger-zone:Destination.") + trigger.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed());
-    }
-    const QString origin = trigger.param(QStringLiteral("Origin"), QStringLiteral("Any")).trimmed();
-    if (origin != QLatin1String("Any")) {
-        reasons.append(QStringLiteral("trigger-zone:Origin.") + origin);
-    }
-    const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
-    if (valid != QLatin1String("Card.Self")) {
-        reasons.append(QStringLiteral("trigger-valid:") + (valid.isEmpty() ? QStringLiteral("(none)") : valid));
-    }
-    if (trigger.has(QStringLiteral("OptionalDecider")) &&
-        trigger.param(QStringLiteral("OptionalDecider")).trimmed() != QLatin1String("You")) {
-        reasons.append(QStringLiteral("trigger-param:ChangesZone.OptionalDecider"));
     }
     const QString execute = trigger.param(QStringLiteral("Execute")).trimmed();
     if (execute.isEmpty() || !face.svars.contains(execute)) {
@@ -381,15 +371,6 @@ QStringList checkAbilityLink(const ScriptAbility &ability, bool playerChosen)
     }
     return reasons;
 }
-
-bool isSelfEntersTrigger(const ScriptAbility &trigger)
-{
-    return trigger.isValid() && trigger.api == QLatin1String("ChangesZone") &&
-           trigger.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield") &&
-           trigger.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self") &&
-           trigger.param(QStringLiteral("Origin"), QStringLiteral("Any")).trimmed() == QLatin1String("Any");
-}
-
 bool changesTypes(const ScriptAbility &ability)
 {
     if (!ability.isValid() || ability.api != QLatin1String("Continuous")) {

@@ -41,6 +41,13 @@ message Event_GameLogNotice {
         // Automated card effects: a combat command was refused; reason says why, card_name names the creature,
         // and nothing changed. (20 and 22 are reserved for combat damage dealt and undone.)
         COMBAT_REFUSED = 21;
+        // Automated card effects: card_name has marked damage at or above its toughness and was not moved; reason says why
+        LETHAL_DAMAGE = 30;
+        // Automated card effects: a planeswalker or battle (card_name) is at 0 loyalty or defense and was not moved
+        LOYALTY_ZERO = 31;
+        // Automated card effects: a command's trigger offers hit the flood cap; value is how many were left out.
+        // Those triggers were not offered; resolve them by hand.
+        TRIGGER_FLOOD_CAPPED = 35;
     }
 
     extend GameEvent {

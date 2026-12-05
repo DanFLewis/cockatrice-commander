@@ -161,6 +161,17 @@ TEST(GameEventHandlerTest, SetCardAttrUpdatesSingleCard)
     EXPECT_TRUE(cat->getFaceDown());
 }
 
+TEST(GameEventHandlerTest, DamageAttributeDoesNotTapTheCard)
+{
+    GameHarness harness;
+    CardState *cat = harness.addCardToZone(ZoneNames::TABLE, QStringLiteral("Cat"), 7);
+    ASSERT_NE(cat, nullptr);
+
+    sendGameEvent(harness, 1, cardAttrEvent(ZoneNames::TABLE, 7, AttrDamage, "2"));
+
+    EXPECT_FALSE(cat->getTapped());
+}
+
 TEST(GameEventHandlerTest, SetCardAttrWithoutCardIdTouchesEveryCardInZone)
 {
     GameHarness harness;

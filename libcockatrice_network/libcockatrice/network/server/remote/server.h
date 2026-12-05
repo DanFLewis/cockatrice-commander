@@ -202,6 +202,16 @@ public:
     {
         return nullptr;
     }
+    /// Flood caps for offered triggers (docs/forge-rules.md): offers made by one command, and offers pending on
+    /// one player's stack.
+    virtual int getTriggerOfferCapPerCommand() const
+    {
+        return 25;
+    }
+    virtual int getTriggerOfferCapPerPlayer() const
+    {
+        return 50;
+    }
     /// Called once per actual game start with how long bringing every player's
     /// zones online took, so servers can spot deck sizes that wedge threads.
     virtual void observeGameStartDurationMs(qint64 /* elapsedMs */)

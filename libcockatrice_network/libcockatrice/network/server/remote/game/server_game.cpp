@@ -35,6 +35,8 @@
 #include "game/server_game_lifecycle_strategy.h"
 #include "game/server_match_result_strategy.h"
 #include "game/server_pt_statics.h"
+#include "game/server_trigger_offers.h"
+#include "libcockatrice/protocol/pb/card_attributes.pb.h"
 #include "libcockatrice/protocol/pb/command_move_card.pb.h"
 #include "libcockatrice/protocol/pb/game_event.pb.h"
 #include "libcockatrice/protocol/pb/game_event_container.pb.h"
@@ -885,52 +887,39 @@ void Server_Game::addPlayer(Server_AbstractUserInterface *userInterface,
     createGameJoinedEvent(newParticipant, rc, false);
 }
 
+void Server_Game::noteEntered(QObject *card)
+{
+    TriggerEvent event;
+    event.kind = rules::TriggerSpec::Event::Entered;
+    event.subject = card;
+    if (const auto *c = qobject_cast<const Server_Card *>(card)) {
+        event.name = c->getName();
+        event.providerId = c->getProviderId();
+        event.faceDown = c->getFaceDown();
+        event.token = c->getDestroyOnZoneChange();
+        if (const Server_CardZone *zone = c->getZone()) {
+            event.controllerId = zone->getPlayer() ? zone->getPlayer()->getPlayerId() : -1;
+        }
+    }
+    noteTriggerEvent(event);
+}
+
+QList<QPointer<QObject>> Server_Game::enteredCards() const
+{
+    QList<QPointer<QObject>> cards;
+    for (const TriggerEvent &event : pendingTriggerEvents) {
+        if (event.kind == rules::TriggerSpec::Event::Entered) {
+            cards.append(event.subject);
+        }
+    }
+    return cards;
+}
+
 void Server_Game::offerTriggers(GameEventStorage &ges)
 {
-    const QList<QPointer<QObject>> entered = enteredCards;
-    enteredCards.clear();
-    const rules::CardScriptLibrary *library = automateCardEffects ? room->getServer()->getCardScriptLibrary() : nullptr;
-    if (!library) {
-        return;
-    }
-    for (const QPointer<QObject> &enteredCard : entered) {
-        auto *card = qobject_cast<Server_Card *>(enteredCard.data());
-        Server_CardZone *table = card ? card->getZone() : nullptr;
-        auto *controller = table ? qobject_cast<Server_Player *>(table->getPlayer()) : nullptr;
-        if (!controller || controller->getConceded() || table->getName() != QLatin1String(ZoneNames::TABLE) ||
-            card->getFaceDown() || card->isOfferedTrigger()) {
-            continue;
-        }
-        const auto lookup = library->find(card->getName());
-        if (!lookup || lookup.face < 0) {
-            continue; // no script, or a split card, where the server doesn't know which half entered
-        }
-        const rules::CardFace &face = lookup.script->faces[lookup.face];
-        const rules::FaceSupport support = rules::checkSupport(face);
-        Server_CardZone *stack = controller->getZones().value(ZoneNames::STACK);
-        if (support.vetoed || !stack) {
-            continue;
-        }
-        for (int i = 0; i < face.triggers.size(); ++i) {
-            const QString source = QStringLiteral("T:%1").arg(i);
-            bool supported = false;
-            for (const rules::AbilitySupport &a : support.abilities) {
-                supported = supported || (a.source == source && a.supported);
-            }
-            if (!supported || !rules::isSelfEntersTrigger(face.triggers[i])) {
-                continue;
-            }
-            Server_Card *offer = controller->createTokenCard(
-                stack, {card->getName(), card->getProviderId()}, stack->getCards().size(), 0,
-                QStringLiteral("Trigger: when this enters. Resolve to run it, or move it away to decline."), true, ges);
-            offer->setOfferedTrigger(i, card);
-            Event_GameLogNotice notice;
-            notice.set_notice_type(Event_GameLogNotice::TRIGGER_OFFERED);
-            notice.set_card_id(offer->getId());
-            notice.set_card_name(card->getName().toStdString());
-            ges.enqueueGameEvent(notice, controller->getPlayerId());
-        }
-    }
+    const QList<TriggerEvent> events = pendingTriggerEvents;
+    pendingTriggerEvents.clear();
+    ::offerTriggers(this, events, ges);
 }
 
 void Server_Game::recomputeStatics(GameEventStorage &ges)
@@ -945,7 +934,7 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
 
 void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Event_Leave::LeaveReason reason)
 {
-    enteredCards.clear();
+    pendingTriggerEvents.clear();
     room->getServer()->removePersistentPlayer(QString::fromStdString(participant->getUserInfo()->name()), room->getId(),
                                               gameId, participant->getPlayerId());
     participants.remove(participant->getPlayerId());
@@ -1095,6 +1084,21 @@ void Server_Game::setActivePlayer(int _activePlayer)
 
     activePlayer = _activePlayer;
     endStepHandled = false;
+
+    // Damage wears off at the end of every turn; with card effects automated the server clears it here.
+    if (automateCardEffects) {
+        GameEventStorage damageGes;
+        for (Server_AbstractPlayer *p : getPlayers()) {
+            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+            for (Server_Card *c : table ? table->getCards() : QList<Server_Card *>()) {
+                if (c->getDamage() > 0) {
+                    p->setCardAttrHelper(damageGes, p->getPlayerId(), ZoneNames::TABLE, c->getId(), AttrDamage,
+                                         QStringLiteral("0"));
+                }
+            }
+        }
+        damageGes.sendToGame(this);
+    }
 
     Event_SetActivePlayer event;
     event.set_active_player_id(activePlayer);
