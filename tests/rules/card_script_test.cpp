@@ -465,7 +465,7 @@ TEST(ScriptSupport, TriggerChainsAllowOnlyOneTarget)
     face.triggers.append(ScriptAbility::parse(kSelfEtb));
     face.svars.insert("TrigDraw", "DB$ Destroy | ValidTgts$ Creature | SubAbility$ DBTwo");
     face.svars.insert("DBTwo", "DB$ Destroy | ValidTgts$ Artifact");
-    EXPECT_EQ(checkSupport(face).abilities[0].reasons, QStringList{"targets:many"});
+    EXPECT_EQ(checkSupport(face).abilities[0].reasons, QStringList{"targets:links"});
 }
 
 TEST(ScriptSupport, VetoingStaticMakesTheTriggerUnsupported)
@@ -557,7 +557,7 @@ TEST(ScriptSupport, SingleTargetEffectsAreChecked)
     face.svars.insert("DBBounce", "DB$ ChangeZone | Origin$ Battlefield | Destination$ Hand | ValidTgts$ Creature");
     const FaceSupport s = checkSupport(face);
     EXPECT_EQ(s.abilities[0].reasons, QStringList{"targets:none"});
-    EXPECT_EQ(s.abilities[1].reasons, QStringList{"targets:many"}) << "arrows give one target per spell";
+    EXPECT_EQ(s.abilities[1].reasons, QStringList{"targets:links"}) << "arrows give one target per spell";
     EXPECT_EQ(s.abilities[2].reasons,
               (QStringList{"zone:ChangeZone.Origin.Hand", "zone:ChangeZone.Destination.Battlefield"}));
     EXPECT_EQ(s.abilities[3].reasons, QStringList{"valid:Green"});
@@ -595,7 +595,7 @@ TEST(ScriptSupport, DamageToCreaturesDamageAllAndDefinedDamage)
     EXPECT_FALSE(s.abilities[4].supported);
     EXPECT_TRUE(s.abilities[5].supported) << s.abilities[5].reasons.join(", ").toStdString();
     EXPECT_FALSE(s.abilities[6].supported);
-    EXPECT_EQ(s.abilities[7].reasons, QStringList{"targets:many"});
+    EXPECT_EQ(s.abilities[7].reasons, QStringList{"targets:links"});
 }
 
 TEST(ScriptSupport, CheckAbilityLinkEvaluatesSingleLink)

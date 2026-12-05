@@ -524,17 +524,20 @@ QList<Server_Arrow *> arrowsFrom(Server_Player *caster, const Server_Card *spell
 /// The built-in effects that act on every target of a link with several arrows.
 bool isMultiTargetBuiltin(const QString &api)
 {
-    return api == QLatin1String("DealDamage") || api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone");
+    return api == QLatin1String("DealDamage") || api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone") ||
+           api == QLatin1String("Pump") || api == QLatin1String("PutCounter") || api == QLatin1String("RemoveCounter");
 }
 
 /// The range of targets @p link takes: `TargetMin$` (default 1) and `TargetMax$` (default 1), as the rules
 /// layer accepts them (plain integers only).
-void targetRange(const rules::ScriptAbility &link, int &min, int &max)
+void targetRange(const rules::ScriptAbility &link, int &min, int &max, int maxOverride = -1)
 {
     max = 1;
     min = 1;
     bool ok = false;
-    if (const int n = link.param(QStringLiteral("TargetMax")).trimmed().toInt(&ok); ok && n >= 1) {
+    if (maxOverride >= 0) {
+        max = qMax(1, maxOverride); // TargetMax$ X, worked out by the caller when the spell resolves
+    } else if (const int n = link.param(QStringLiteral("TargetMax")).trimmed().toInt(&ok); ok && n >= 1) {
         max = n;
     }
     if (const int n = link.param(QStringLiteral("TargetMin")).trimmed().toInt(&ok); ok && n >= 0) {
@@ -596,11 +599,12 @@ QString findTargets(const rules::CardScriptLibrary &library,
                     const Server_Card *source,
                     const rules::ScriptAbility &link,
                     QList<Target> &targets,
-                    const QStringList &otherZones = {})
+                    const QStringList &otherZones = {},
+                    int maxOverride = -1)
 {
     int min = 1;
     int max = 1;
-    targetRange(link, min, max);
+    targetRange(link, min, max, maxOverride);
     const QList<Server_Arrow *> arrows = arrowsFrom(caster, spell);
     if (arrows.isEmpty()) {
         QString reason = QStringLiteral("draw an arrow from this spell on the stack to its target, then resolve");
@@ -634,6 +638,25 @@ QString findTargets(const rules::CardScriptLibrary &library,
             }
         }
         targets.append(target);
+    }
+    // TargetsWithSameController$ / TargetsWithDifferentControllers$: read from whose zone each card is in.
+    const bool same = link.param(QStringLiteral("TargetsWithSameController")).trimmed() == QLatin1String("True");
+    const bool different = link.param(QStringLiteral("TargetsWithDifferentControllers")).trimmed() == QLatin1String("True");
+    if ((same || different) && targets.size() > 1) {
+        QSet<const Server_Player *> controllers;
+        for (const Target &each : targets) {
+            const Server_Player *who = each.card ? each.controller : each.player;
+            if (!who) {
+                return QStringLiteral("can't tell who controls one of the targets; resolve it by hand");
+            }
+            if (different && controllers.contains(who)) {
+                return QStringLiteral("this spell's targets must have different controllers; change an arrow");
+            }
+            controllers.insert(who);
+        }
+        if (same && controllers.size() > 1) {
+            return QStringLiteral("this spell's targets must share one controller; change an arrow");
+        }
     }
     return {};
 }
@@ -1161,7 +1184,33 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 target = warded;
                 break;
             }
-            const QString reason = findTargets(library, caster, card, sourcePermanent, link, allTargets, otherZones);
+            // TargetMax$ X and the like: an amount worked out from the board as the spell resolves.
+            int maxOverride = -1;
+            const QString maxText = link.param(QStringLiteral("TargetMax")).trimmed();
+            if (!maxText.isEmpty()) {
+                bool plain = false;
+                maxText.toInt(&plain);
+                if (!plain) {
+                    EffectPlanContext rangeContext;
+                    rangeContext.game = game;
+                    rangeContext.caster = caster;
+                    rangeContext.library = &library;
+                    rangeContext.spell = card;
+                    rangeContext.svars = &face.svars;
+                    rangeContext.sourcePermanent = sourcePermanent;
+                    rangeContext.players = players;
+                    int computed = 0;
+                    if (!effectsupport::amountOf(link, QStringLiteral("TargetMax"), rangeContext, &computed,
+                                                 QStringLiteral("1"))) {
+                        return QStringLiteral("can't work out how many targets this spell takes (TargetMax$ %1); "
+                                              "resolve it by hand")
+                            .arg(maxText);
+                    }
+                    maxOverride = qMax(0, computed);
+                }
+            }
+            const QString reason =
+                findTargets(library, caster, card, sourcePermanent, link, allTargets, otherZones, maxOverride);
             if (!reason.isEmpty()) {
                 return reason;
             }
@@ -1796,7 +1845,15 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 if (!target.card) {
                     return QStringLiteral("this spell targets a card, not a player");
                 }
-                reason = addCounters(target.card, target.controller);
+                for (const Target &each : allTargets) {
+                    if (!each.card) {
+                        return QStringLiteral("this spell targets a card, not a player");
+                    }
+                    reason = addCounters(each.card, each.controller);
+                    if (!reason.isEmpty()) {
+                        break;
+                    }
+                }
             } else {
                 // Defined$ Self: the permanent an offered trigger came from, while it is still on a battlefield.
                 Server_CardZone *zone = sourcePermanent ? sourcePermanent->getZone() : nullptr;
@@ -1935,9 +1992,14 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 if (!target.card || !target.controller) {
                     return QStringLiteral("this spell targets a player, not a card");
                 }
-                proto.targetPlayerId = target.controller->getPlayerId();
-                proto.targetCardId = target.card->getId();
-                step.buffs.append(proto);
+                for (const Target &each : allTargets) {
+                    if (!each.card || !each.controller) {
+                        return QStringLiteral("this spell targets a player, not a card");
+                    }
+                    proto.targetPlayerId = each.controller->getPlayerId();
+                    proto.targetCardId = each.card->getId();
+                    step.buffs.append(proto);
+                }
             } else {
                 const QString valid = link.param(QStringLiteral("ValidCards"));
                 const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
