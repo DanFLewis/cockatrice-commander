@@ -23,3 +23,4 @@ cockatrice_add_test(NAME flow_spec_test SOURCES flow_spec_test.cpp LIBS libcocka
 cockatrice_add_test(NAME alt_cast_spec_test SOURCES alt_cast_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME animate_spec_test SOURCES animate_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME saga_spec_test SOURCES saga_spec_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME defined_spec_test SOURCES defined_spec_test.cpp LIBS libcockatrice_rules)

@@ -260,10 +260,10 @@ protected:
 
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
     {
-        Command_ResolveCard cmd;
-        cmd.set_card_id(card->getId());
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(card->getId());
         ResponseContainer rc(0);
-        return player->cmdResolveCard(cmd, rc, ges);
+        return player->processGameCommand(command, rc, ges);
     }
 
     static Response::ResponseCode answer(Server_Player *player,
@@ -282,10 +282,11 @@ protected:
 
     static Response::ResponseCode undoResolve(Server_Player *player)
     {
-        Command_UndoResolve cmd;
+        GameCommand command;
+        command.MutableExtension(Command_UndoResolve::ext);
         ResponseContainer rc(0);
         GameEventStorage ges;
-        return player->cmdUndoResolve(cmd, rc, ges);
+        return player->processGameCommand(command, rc, ges);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -293,29 +294,62 @@ protected:
         return player->getZones().value(name);
     }
 
-    /// Moves the first card called @p name from hand or library to @p to and returns it.
+    /// Moves a card with a client's Command_MoveCard, so the server recomputes afterwards.
+    static Server_Card *move(Server_Player *player, Server_Card *card, const char *toZone)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(card->getZone()->getName().toStdString());
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(toZone);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        const QList<Server_Card *> before = zone(player, toZone)->getCards();
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+        for (Server_Card *moved : zone(player, toZone)->getCards()) {
+            if (!before.contains(moved)) {
+                return moved;
+            }
+        }
+        return nullptr;
+    }
+
+    /// Takes the first card called @p name from hand or library to @p to.
     static Server_Card *put(Server_Player *player, const QString &name, const char *to)
     {
-        for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
-            const QList<Server_Card *> cards = zone(player, from)->getCards();
-            for (int i = 0; i < cards.size(); ++i) {
-                if (cards[i]->getName() != name) {
-                    continue;
-                }
-                const QList<Server_Card *> before = zone(player, to)->getCards();
-                CardToMove move;
-                move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
+        Server_Card *inHand = nullptr;
+        for (Server_Card *card : zone(player, ZoneNames::HAND)->getCards()) {
+            if (card->getName() == name) {
+                inHand = card;
+                break;
+            }
+        }
+        const QList<Server_Card *> deck = zone(player, ZoneNames::DECK)->getCards();
+        for (int i = 0; i < deck.size() && !inHand; ++i) {
+            if (deck[i]->getName() == name) {
+                const QList<Server_Card *> before = zone(player, ZoneNames::HAND)->getCards();
+                CardToMove cardMove;
+                cardMove.set_card_id(i);
                 GameEventStorage ges;
-                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0), Response::RespOk);
-                for (Server_Card *moved : zone(player, to)->getCards()) {
+                EXPECT_EQ(player->moveCard(ges, zone(player, ZoneNames::DECK), {&cardMove},
+                                           zone(player, ZoneNames::HAND), 0, 0),
+                          Response::RespOk);
+                for (Server_Card *moved : zone(player, ZoneNames::HAND)->getCards()) {
                     if (!before.contains(moved)) {
-                        return moved;
+                        inHand = moved;
                     }
                 }
             }
         }
-        ADD_FAILURE() << "no " << name.toStdString();
-        return nullptr;
+        if (!inHand) {
+            ADD_FAILURE() << "no " << name.toStdString();
+            return nullptr;
+        }
+        return move(player, inHand, to);
     }
 
     static void setCounter(Server_Player *controller, Server_Card *card, const char *type, int value)
@@ -513,7 +547,7 @@ TEST_F(DefinedResolverTest, SelfChangeZoneFromTheGraveyardNeedsTheCardThere)
         EXPECT_EQ(resolve(players[0], token, ges), Response::RespContextError); // still on the battlefield
         EXPECT_TRUE(inZone(players[0], ZoneNames::TABLE, "Test Self Grave"));
     }
-    Server_Card *inGrave = put(players[0], "Test Self Grave", ZoneNames::GRAVE);
+    Server_Card *inGrave = move(players[0], card, ZoneNames::GRAVE);
     ASSERT_NE(inGrave, nullptr);
 }
 
@@ -558,9 +592,13 @@ TEST_F(DefinedResolverTest, AFormTheServerCannotReadChangesNothing)
 {
     startGame();
     Server_Card *card = put(players[0], "Test Trigger Pumper", ZoneNames::TABLE);
-    Server_Card *token = activate(players[0], card, 0);
+    Command_ActivateAbility cmd;
+    cmd.set_card_id(card->getId());
+    cmd.set_ability_index(0);
+    ResponseContainer rc(0);
     GameEventStorage ges;
-    EXPECT_NE(resolve(players[0], token, ges), Response::RespOk);
+    // an ability the server cannot read stays manual: no ability token is put on the stack
+    players[0]->cmdActivateAbility(cmd, rc, ges);
     EXPECT_EQ(card->getPT(), "2/2");
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }

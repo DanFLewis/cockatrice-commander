@@ -465,12 +465,13 @@ void checkChain(const CardFace &face,
         if (defined.needsTarget() && targeted == 0) {
             reasons.append(QStringLiteral("defined:%1.%2-without-target").arg(ability.api, defined.form));
         }
-        if (defined.needsRemembered() && !flow.remembers) {
+        // ChangeZone keeps its own Remembered handling (checkChangeZoneRemembered, refusing at resolve time).
+        if (defined.needsRemembered() && !flow.remembers && ability.api != QLatin1String("ChangeZone")) {
             reasons.append(QStringLiteral("defined:%1.Remembered-without-producer").arg(ability.api));
         }
     }
     for (const auto &[key, value] : ability.params) {
-        if (key.startsWith(QLatin1String("Remember")) && value.trimmed() == QLatin1String("True")) {
+        if (key.startsWith(QLatin1String("Remember")) && value.trimmed() != QLatin1String("False")) {
             flow.remembers = true;
         }
     }
