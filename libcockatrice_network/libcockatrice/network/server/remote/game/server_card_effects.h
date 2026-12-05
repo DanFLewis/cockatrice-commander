@@ -3,6 +3,8 @@
 
 #include <QList>
 #include <QMap>
+#include "server_prompt.h"
+
 #include <QString>
 
 class GameEventStorage;
@@ -10,6 +12,7 @@ class Server_Card;
 class Server_CardZone;
 class Server_Game;
 class Server_Player;
+class Response_ValidTargets;
 
 namespace rules
 {
@@ -47,6 +50,7 @@ struct ResolveSnapshotCard
     bool ptOverride = false; ///< the player set P/T by hand, so the server leaves it alone
     QString annotation;
     QMap<int, int> counters;
+    QMap<int, QString> counterTypes; ///< names of the named counters, by id
     QString tokenScript; ///< token script the token was made from, so it stays typed
     int attachPlayerId = -1;
     QString attachZone;
@@ -70,16 +74,23 @@ struct ResolveUndoStep
         Draw,
         Life,
         LeaveBattlefield,
+        Mill,
+        Tap,
+        Designation,
         Damage,      ///< damage marked on a creature that stayed (cardId, delta)
         CardCounter, ///< a loyalty or defense counter on a planeswalker or battle (cardId, counterId, delta)
         CreateTokens,
     } kind = Draw;
     int playerId = -1;
     int lifeDelta = 0;
-    int cardId = -1;    ///< Damage, CardCounter: the card on playerId's battlefield
+    int cardId = -1;    ///< Damage, CardCounter, Tap: the permanent on playerId's battlefield
     int counterId = 0;  ///< CardCounter
     int delta = 0;      ///< Damage: damage added; CardCounter: change in the counter (negative)
     QList<int> drawnCardIds;
+    QList<int> milledCardIds;   ///< Mill: ids in the graveyard, in the order they were milled (top first)
+    bool tappedBefore = false;  ///< Tap: its state before the resolve (it changed to the opposite)
+    int designation = 0;        ///< Designation: a Command_SetDesignation::Designation value
+    int previousHolder = -1;    ///< Designation: who held it before; playerId is the new holder
     QList<ResolveSnapshotCard> leftBattlefield;
     QList<ResolveDetachedAttachment> detachedAttachments;
     QList<int> createdTokenIds; ///< CreateTokens: ids on the caster's battlefield
@@ -104,8 +115,9 @@ struct ResolveRecord
  * the same way, from the Execute$ chain of the trigger it stands for.
  *
  * Supported today: spells with exactly one spell ability whose chain uses only Draw, GainLife,
- * LoseLife, DestroyAll, Destroy, ChangeZone (battlefield to graveyard, exile, hand or library),
- * DealDamage to a player and Cleanup, with no choices. At most one link may have a target, which
+ * LoseLife, Mill (fixed count), BecomeMonarch and TakeInitiative (Commander games), Tap and Untap
+ * of the one targeted permanent, DestroyAll, Destroy, ChangeZone (battlefield to graveyard, exile,
+ * hand or library), DealDamage to a player and Cleanup, with no choices. At most one link may have a target, which
  * comes from the one arrow the caster drew from the spell. Everything is checked before anything
  * changes, so a refused resolve (or refused undo) leaves the game as it was. Effects run through
  * the ordinary primitives (draw, set counter, move card), so clients see normal events.
@@ -121,12 +133,22 @@ public:
     /// chain is automated, supported links still resolve and @p warningOut receives a human-readable
     /// summary of the unautomated parts to finish by hand.
     /// A non-empty @p faceName that names one of the card's faces overrides the face the card is showing.
+    ///
+    /// Planning (everything up to the first board change) and execution are separate phases. With
+    /// a @p cursor, a choice that has no stored answer stops planning: resolve returns an empty
+    /// string with cursor->needed.valid set, and nothing has changed. Without a cursor such a
+    /// resolve is refused.
     QString resolve(Server_Card *card,
                     Server_CardZone *stack,
                     GameEventStorage &ges,
                     ResolveRecord *recordOut = nullptr,
                     QString *warningOut = nullptr,
+                    PromptCursor *cursor = nullptr,
                     const QString &faceName = {});
+
+    /// Fills @p out with the battlefield cards and players the spell @p spell (on the caster's stack
+    /// or in their hand) could legally target, using the same checks as resolve(). Changes nothing.
+    void validTargets(const Server_Card *spell, Response_ValidTargets &out) const;
 
     /// Undoes @p record as a single unit. Checks all preconditions before mutating anything;
     /// returns an empty string on success, or the reason nothing happened.

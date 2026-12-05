@@ -86,6 +86,15 @@ cardsfolder.
   are read and checked against `ValidTgts$` at Resolve; an illegal or missing target refuses the
   resolve with a reason. Arrows have no order, amounts or target slots, and are deleted when cards
   move or the phase changes, so multi-target and divided spells go through the prompt protocol.
+- **Valid-target query:** `Command_QueryValidTargets` (the caster's own stack or hand card) answers
+  with `Response_ValidTargets`: the battlefield cards and players the spell could target, plus
+  cards the server can't judge. It runs the same legality helpers as Resolve (`TargetSpec`,
+  `ValidSelector`, Shroud, Hexproof) and queues no game events, so nothing reaches other players,
+  spectators or the replay. It is advisory: arrows to any target stay allowed and Resolve checks
+  again. Only table cards are evaluated, and a face-down permanent is a typeless 2/2 with its
+  keywords skipped, so the answer can't reveal it. The status is `OK`, `NO_SCRIPT`, `NO_TARGETS`
+  or `UNSUPPORTED` (unparsed target part, several spell abilities or targeted effects, split card,
+  face-down spell).
 - **Coverage tool:** an opt-in test (set `FORGE_CARDSFOLDER`) parses the whole corpus and reports
   support per card, per ability and per whitelisted API, ranked by unknown API types and parameters.
   That ranking is the work queue. Planned: weight it by how often cards see play in Commander, not
@@ -106,6 +115,23 @@ cardsfolder.
    `ValidSelector` landed early, for `DestroyAll`'s `ValidCards$`. Tests: tests/rules and
    tests/movecard_tests/card_effects_test.cpp.)*
 4. Prompt protocol (server request, player response, webatrice UI).
+   *(slice S1 done on the server; webatrice UI and the Discard/Sacrifice/Scry slices to come.)*
+   A resolve that needs a choice stops before anything changes and asks. The server re-plans the
+   whole resolve on every answer against the live board (no suspended resolver, no locks), so
+   cancel, timeout, leaving the game and stale answers all change nothing. Protocol:
+   `Event_PromptRequest` (2024; the responder gets the options, everyone else a copy without them),
+   `Event_PromptClosed` (2025; ANSWERED, CANCELLED, TIMEOUT, STALE, SUPERSEDED),
+   `Command_PromptResponse` (1303; option indexes into the listed options, `cancel`), and
+   `pending_prompt` (field 10) on `Event_GameStateChanged` so a rejoining client sees the open
+   question. `RESOLVE_REFUSED` still carries the human reason. One resolve may wait at a time: a new
+   `Command_ResolveCard` from its caster supersedes it, another player's is refused. Each question
+   times out after `game/prompt_timeout_seconds` (default 120) in servatrice.ini. Manual play and
+   `Command_UndoResolve` are never blocked by an open prompt. S1 covers `Optional$ True` /
+   `OptionalDecider$ You` (yes/no), `Charm` (`Choices$`, `CharmNum$`, `MinCharmNum$`; the chosen
+   modes' SVar chains are spliced in, then the one-arrow rule applies) and `ChoosePlayer` with
+   `Defined$ ChosenPlayer`. A choice that depends on an earlier link's outcome can't be asked up
+   front and stays manual. The desktop client ignores prompts, so a resolve waits for the timeout
+   or the caster's cancel. Tests: PromptTest in tests/movecard_tests/card_effects_test.cpp.
 5. `ValidSelector` with single-target Resolve (Destroy, ChangeZone, DealDamage to players), with
    targets from arrows checked at resolve.
    *(done; no protocol change. The target is the one arrow the caster drew from the spell on the
@@ -122,6 +148,8 @@ cardsfolder.
    in a final step of the same Resolve; the server never destroys anything outside a Resolve.
    Protocol: `AttrDamage = 8`, `ServerInfo_Card.damage = 18`, notices `LETHAL_DAMAGE = 30` and
    `LOYALTY_ZERO = 31`. Tests: tests/rules and tests/movecard_tests/card_effects_test.cpp.)*
+5c. Valid-target query for client highlighting (`Command_QueryValidTargets` /
+   `Response_ValidTargets`), sharing Resolve's target legality checks. *(done, server side)*
 6. Additive P/T statics (`S:Mode$ Continuous` with `AddPower`/`AddToughness`) with the base
    and override fields above.
    *(done; no protocol change, the displayed P/T string and `Event_SetCardAttr` carry the result. After
@@ -156,6 +184,13 @@ cardsfolder.
    *(done; [forge-coverage.md](forge-coverage.md) ranks reasons by sole-blocker count, for spells,
    abilities and triggers, and by effect API. A dated snapshot, counts only; regenerate with
    `FORGE_COVERAGE_OUT`.)*
+   - 8a: simple effects *(done)*. `Mill` (integer `NumCards$`, `Defined$` or one targeted player),
+     `BecomeMonarch` and `TakeInitiative` (reuse the server's monarch/initiative holder, so they need
+     Commander rules and a `Defined$` that names exactly one player), and `Tap`/`Untap` of the one
+     arrow-targeted permanent. A tap or untap that changes nothing is a no-op. Undo: milled cards go
+     back on top of the library in order, tap state is restored, and the previous monarch/initiative
+     holder gets the designation back. Each undo is refused if the milled card left the graveyard,
+     the permanent's tapped state changed, or the designation moved on since the resolve.
 
 ## Combat
 
@@ -199,7 +234,11 @@ face is read).
   regeneration) are not seen. Lethal damage from a later toughness drop is only highlighted by
   clients, never acted on. The loyalty rule for planeswalkers and battles is a heuristic: a target with
   zero or several kinds of counter is refused. Regeneration is unsupported (`NoRegen` is ignored).
-- Choices and prompts (see prompt protocol): not built yet.
+- Choices and prompts: Optional, Charm and ChoosePlayer only (step 4, slice S1); Discard, Sacrifice,
+  Scry, Surveil, Dig, ChooseType/Color and divided damage are not built yet.
+- Mill only mills into the graveyard (`Destination$` is refused) and reads only an integer amount.
+  `TakeInitiative` does not venture into the Undercity, and the end-step monarch draw stays the
+  server's existing hook. `Tap`/`Untap` take one arrow target; `Defined$ Self`-style forms are refused.
 - Hidden information: peeks and library searches are unsupported until reviewed.
 - Undo: `Command_UndoResolve` undoes the most recent resolved spell or trigger as a single atomic unit
   (restoring the spell to the stack, reversing draws in library order, reversing life and player
@@ -279,8 +318,13 @@ face is read).
   flood the stack with offers; there is no cap yet.
 - Offers are logged as "creates token: <name>" by clients, and webatrice needs a Resolve action on stack
   tokens and to render `TRIGGER_OFFERED` (separate PR).
-- Valid-target highlighting and the stack with conditional auto-pass and priority are later work
-  that builds on `ValidSelector`, the prompt protocol and Resolve.
+- Valid-target query: Protection, Ward and cards whose type the server doesn't know (tokens without
+  a script) come back as `unknown_cards`; granted keywords, player hexproof and colour-based
+  protection are not seen, as in Resolve. Hand, library, graveyard and exile targets are never
+  listed. The webatrice highlighting that consumes the query is a separate change; the desktop
+  client doesn't send it.
+- The stack with conditional auto-pass and priority is later work that builds on `ValidSelector`,
+  the prompt protocol and Resolve.
 
 ## Global stack order
 
@@ -291,4 +335,3 @@ Stack zones stay per player: a spell lives in its owner's stack zone and every e
 - Changes only mark the order dirty. `Server_Game::flushRulesState` emits one `Event_StackChanged` (GameEvent extension 2040, the full list, so applying it is idempotent) after the command's own events. `Server_AbstractParticipant::processGameCommand` calls it after every command (including judge-forwarded ones); `removeParticipant` flushes on its own.
 - `Event_GameStateChanged.stack_order` (field 21) carries the same list on join, reconnect and every state refresh.
 - `ResolveRecord.globalStackIndex` remembers the spell's slot so `Command_UndoResolve` puts it back where it was, not on top.
-

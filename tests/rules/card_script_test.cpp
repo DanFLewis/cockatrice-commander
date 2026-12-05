@@ -49,7 +49,7 @@ const char *kSplit = "Name:Ember\n"
                      "Name:Frost\n"
                      "ManaCost:U\n"
                      "Types:Instant\n"
-                     "A:SP$ Tap | ValidTgts$ Permanent | SpellDescription$ y\n"
+                     "A:SP$ Scry | ScryNum$ 1 | SpellDescription$ y\n"
                      "Oracle:y\n";
 
 } // namespace
@@ -163,7 +163,7 @@ TEST(ScriptSupport, ChainIsJudgedThroughSubAbilities)
 
     const FaceSupport frost = checkSupport(script.faces[1]);
     EXPECT_FALSE(frost.abilities[0].supported);
-    EXPECT_EQ(frost.abilities[0].reasons, QStringList{"api:Tap"});
+    EXPECT_EQ(frost.abilities[0].reasons, QStringList{"api:Scry"});
 }
 
 TEST(ScriptSupport, UnknownParamOrExpressionBlocksTheAbility)
@@ -341,6 +341,35 @@ TEST(ScriptSupport, DefinedPlayersAndValidCardsAreChecked)
     EXPECT_EQ(s.abilities[2].reasons, QStringList{"valid:cmcLE3"});
 }
 
+// TakeInitiative and BecomeMonarch without Defined$ default to the caster, as in Forge.
+TEST(ScriptSupport, SimpleEffectsAreChecked)
+{
+    CardFace face;
+    const char *lines[] = {
+        "SP$ Mill | NumCards$ 3 | Defined$ You",
+        "SP$ Mill | NumCards$ 2 | ValidTgts$ Player",
+        "SP$ Mill | NumCards$ X | Defined$ You",
+        "SP$ Mill | NumCards$ 2 | Destination$ Exile",
+        "SP$ BecomeMonarch | Defined$ You",
+        "SP$ TakeInitiative",
+        "SP$ Tap | ValidTgts$ Creature",
+        "SP$ Untap | ValidTgts$ Creature.OppCtrl",
+        "SP$ Tap | ValidTgts$ Player",
+        "SP$ Untap",
+    };
+    for (const char *line : lines) {
+        face.abilities.append(ScriptAbility::parse(QString::fromLatin1(line)));
+    }
+    const FaceSupport s = checkSupport(face);
+    for (int i : {0, 1, 4, 5, 6, 7}) {
+        EXPECT_TRUE(s.abilities[i].supported) << i << ": " << s.abilities[i].reasons.join(", ").toStdString();
+    }
+    EXPECT_EQ(s.abilities[2].reasons, QStringList{"expr:Mill.NumCards"});
+    EXPECT_EQ(s.abilities[3].reasons, QStringList{"param:Mill.Destination"});
+    EXPECT_EQ(s.abilities[8].reasons, QStringList{"valid:Player"});
+    EXPECT_EQ(s.abilities[9].reasons, QStringList{"targets:none"});
+}
+
 TEST(ScriptSupport, SingleTargetEffectsAreChecked)
 {
     CardFace face;
@@ -493,6 +522,10 @@ TEST(TargetSpec, SplitsPlayersFromCards)
     EXPECT_EQ(cards.players, TargetSpec::None);
     EXPECT_EQ(cards.cards.matches(known({"Creature"}, false)), Match::Yes);
     EXPECT_EQ(cards.cards.matches(known({"Creature"}, true)), Match::No);
+
+    const TargetSpec anyUnsupported = TargetSpec::parse("Any,Creature.cmcLE3");
+    EXPECT_FALSE(anyUnsupported.isSupported());
+    EXPECT_EQ(anyUnsupported.unsupported, QStringList{"cmcLE3"});
 
     EXPECT_EQ(TargetSpec::parse("Player.Other").unsupported, QStringList{"Player.Other"});
     EXPECT_EQ(TargetSpec::parse("Creature.cmcLE3").unsupported, QStringList{"cmcLE3"});

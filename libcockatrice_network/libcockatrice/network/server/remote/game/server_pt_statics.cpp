@@ -281,6 +281,19 @@ void recomputePtStatics(Server_Game *game, const rules::CardScriptLibrary &libra
                 }
                 continue;
             }
+            // Layer 7c: +1/+1 and -1/-1 counters.
+            // Only counters registered by name count; an old client's plain ids 100/101 never did.
+            int counterDelta = 0;
+            for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {
+                const QString type = card->getCounterType(it.key());
+                if (type == QLatin1String("+1/+1")) {
+                    counterDelta += it.value();
+                } else if (type == QLatin1String("-1/-1")) {
+                    counterDelta -= it.value();
+                }
+            }
+            power += counterDelta;
+            toughness += counterDelta;
             const QString value = QStringLiteral("%1/%2").arg(power).arg(toughness);
             if (value != card->getPT()) {
                 updates.append({player, card, value});
