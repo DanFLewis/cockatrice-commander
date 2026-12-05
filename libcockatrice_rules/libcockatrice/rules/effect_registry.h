@@ -76,6 +76,7 @@ void registerProliferateChecks(EffectRegistry &registry);
 void registerAttachChecks(EffectRegistry &registry);
 void registerChooseChecks(EffectRegistry &registry);
 void registerLibraryLookChecks(EffectRegistry &registry);
+void registerDigUntilChecks(EffectRegistry &registry);
 void registerSetStateChecks(EffectRegistry &registry);
 void registerZoneChecks(EffectRegistry &registry);
 void registerZoneAllChecks(EffectRegistry &registry);
