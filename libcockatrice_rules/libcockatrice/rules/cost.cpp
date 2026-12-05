@@ -262,6 +262,22 @@ Cost Cost::withX(int x) const
     return out;
 }
 
+Cost Cost::plus(const Cost &extra, int times) const
+{
+    Cost out = *this;
+    for (int i = 0; i < times; ++i) {
+        out.mana.shards.append(extra.mana.shards);
+        out.mana.valid = out.mana.valid && extra.mana.valid;
+        out.mana.invalidTokens.append(extra.mana.invalidTokens);
+        out.tap = out.tap || extra.tap;
+        out.untap = out.untap || extra.untap;
+        out.parts.append(extra.parts);
+        out.unknownTokens.append(extra.unknownTokens);
+    }
+    out.empty = out.empty && extra.empty;
+    return out;
+}
+
 QStringList Cost::unsupportedReasons() const
 {
     QStringList reasons;

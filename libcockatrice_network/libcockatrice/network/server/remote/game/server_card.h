@@ -103,6 +103,10 @@ private:
     // server didn't charge one. Set on a paid cast, cleared when it is undone, when the card goes onto a stack
     // and when it leaves the stack and the battlefield.
     int xPaid = -1;
+    // ALT-S3, server-only: how many times CostPayer charged this spell's kicker (-1: unknown, the payment was by hand
+    // or sent no count) and whether it charged Buyback. Cleared like xPaid.
+    int timesKicked = -1;
+    bool buybackPaid = false;
 
 public:
     Server_Card(const CardRef &cardRef, int _id, int _coord_x, int _coord_y, Server_CardZone *_zone = nullptr);
@@ -205,6 +209,19 @@ public:
     void setXPaid(int value)
     {
         xPaid = value;
+    }
+    int getTimesKicked() const
+    {
+        return timesKicked;
+    }
+    bool isBuybackPaid() const
+    {
+        return buybackPaid;
+    }
+    void setKickerPaid(int kicks, bool buyback)
+    {
+        timesKicked = kicks;
+        buybackPaid = buyback;
     }
     bool isUnearthed() const
     {

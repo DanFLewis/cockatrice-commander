@@ -843,7 +843,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
         }
         return false;
     };
-    auto expand = [&](auto &&self, const rules::ScriptAbility &link, int depth) -> void {
+    auto expand = [&](auto &&self, const rules::ScriptAbility &rawLink, int depth) -> void {
         if (halted) {
             return;
         }
@@ -851,10 +851,27 @@ QString CardEffectResolver::resolve(Server_Card *card,
             skippedWarnings.append(QStringLiteral("remaining chained effects (chain too deep)"));
             return;
         }
-        if (!link.isValid()) {
+        if (!rawLink.isValid()) {
             halted = true;
             prompts.refusal = QStringLiteral("this spell's effect chain can't be read; resolve it by hand");
             return;
+        }
+        // ALT-S3: `Condition$ Kicked` runs the link only when the server recorded a kick; an unknown count is manual.
+        const bool kickedGate = rules::hasKickedCondition(rawLink);
+        const rules::ScriptAbility link = kickedGate ? rules::withoutKickedCondition(rawLink) : rawLink;
+        if (kickedGate) {
+            if (card->getTimesKicked() < 0) {
+                halted = true;
+                prompts.refusal = QStringLiteral("whether this spell was kicked isn't known (kicked:unknown); resolve it by hand");
+                return;
+            }
+            if (card->getTimesKicked() == 0) {
+                const QString skippedSub = rawLink.param(QStringLiteral("SubAbility"));
+                if (!skippedSub.isEmpty() && face.svars.contains(skippedSub)) {
+                    self(self, rules::ScriptAbility::parse(face.svars.value(skippedSub)), depth + 1);
+                }
+                return;
+            }
         }
         QStringList keys;
         const QStringList linkCheck = rules::checkAbilityLink(link, playerWasChosen, &face.svars);
@@ -1941,6 +1958,19 @@ QString CardEffectResolver::resolve(Server_Card *card,
         }
     }
 
+    // ALT-S3: a spell whose Buyback cost was paid returns to its owner's hand instead of the graveyard. Flashback's exile
+    // wins; a spell that is a copy has nothing to return; a replacement that already moves it is left to the player.
+    bool buybackToHand = false;
+    if (!card->isOfferedTrigger() && !spellPlaced && !flashbackExile && card->isBuybackPaid() &&
+        !card->getDestroyOnZoneChange()) {
+        if (spellVerdict.redirector) {
+            return QStringLiteral("%1 changes where the spell goes and it has Buyback; resolve it by hand")
+                .arg(nameOf(spellVerdict.redirector));
+        }
+        buybackToHand = true;
+        spellVerdict.zone = ZoneNames::HAND;
+    }
+
     ResolveRecord record;
     record.casterPlayerId = caster->getPlayerId();
     record.spellCardId = card->getId();
@@ -1950,7 +1980,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     record.originalStackIndex = qMax(0, stack->getCards().indexOf(card));
     record.globalStackIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
     record.spellSnapshot = snapshotCard(card, caster->getPlayerId(), caster->getPlayerId(), ZoneNames::GRAVE, 0);
-    if (spellVerdict.redirector || flashbackExile) {
+    if (spellVerdict.redirector || flashbackExile || buybackToHand) {
         record.spellZone = spellVerdict.zone;
     }
 
@@ -2311,6 +2341,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
             exiled.set_zone_name(ZoneNames::EXILE);
             exiled.set_reason("flashback");
             ges.enqueueGameEvent(exiled, caster->getPlayerId());
+        } else if (buybackToHand) {
+            moveCards(ges, caster, stack, {card}, caster->getZones().value(ZoneNames::HAND), 0);
+            record.spellMovedCardId = card->getId();
         } else if (spellVerdict.redirector) {
             // A replacement sends the resolved spell to another zone; undo takes it back from there.
             const QString name = nameOf(card);

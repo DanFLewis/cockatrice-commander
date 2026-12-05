@@ -1,0 +1,565 @@
+/** @file kicker_test.cpp
+ *  @brief Tests for ALT-S3: the payer says in Command_PayCost how many times a spell is kicked and whether to
+ *         pay Buyback; CostPayer adds those costs, the spell records the count, `Count$Kicked` / `Count$TimesKicked` and
+ *         `Condition$ Kicked` read it, and a bought-back spell returns to hand. A payment without the field leaves it manual. Scripts are made-up cards in Forge syntax.
+ *  @ingroup Tests
+ */
+
+#include "game/game_config.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_counter.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <QList>
+#include <QString>
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
+#include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+class LowestRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+};
+
+const char *kScripts[][2] = {
+    {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"bolt", "Name:Test Bolt\nManaCost:U\nTypes:Sorcery\nK:Kicker:1\nA:SP$ Draw | NumCards$ X\nSVar:X:Count$Kicked.3.1\n"},
+    {"many", "Name:Test Many\nManaCost:G\nTypes:Sorcery\nK:Multikicker:1\nA:SP$ Draw | NumCards$ X\nSVar:X:Count$TimesKicked\n"},
+    {"buy", "Name:Test Buy\nManaCost:G\nTypes:Sorcery\nK:Buyback:2\nA:SP$ Draw | NumCards$ 1\n"},
+    {"cond", "Name:Test Cond\nManaCost:U\nTypes:Sorcery\nK:Kicker:1\nA:SP$ Draw | NumCards$ 1 | SubAbility$ DBMore\nSVar:DBMore:DB$ Draw | NumCards$ 2 | Condition$ Kicked\n"},
+    {"sac", "Name:Test Sac\nManaCost:U\nTypes:Sorcery\nK:Kicker:Sac<1/Land>\nA:SP$ Draw | NumCards$ 1\n"},
+    {"two", "Name:Test Two\nManaCost:U\nTypes:Sorcery\nK:Kicker:1:G\nA:SP$ Draw | NumCards$ 1\n"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    for (const char *name : {"Test Bolt", "Test Many", "Test Buy", "Test Cond", "Test Cond", "Test Cond", "Test Sac", "Test Two"}) {
+        deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 30; ++i) {
+        deck.addCard("Forest", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+QList<Event_GameLogNotice> noticesOf(const GameEventStorage &ges, Event_GameLogNotice::NoticeType type)
+{
+    QList<Event_GameLogNotice> result;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext) &&
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() == type) {
+            result.append(event.GetExtension(Event_GameLogNotice::ext));
+        }
+    }
+    return result;
+}
+
+struct Paid
+{
+    Response::ResponseCode code = Response::RespInternalError;
+    Response_PayCost response;
+    bool hasResponse = false;
+
+    [[nodiscard]] bool hasIssueContaining(const char *text) const
+    {
+        for (const std::string &issue : response.issues()) {
+            if (QString::fromStdString(issue).contains(QLatin1String(text))) {
+                return true;
+            }
+        }
+        return false;
+    }
+};
+
+struct Pay
+{
+    bool preview = false;
+    int kicks = -1; ///< times kicked; negative sends none
+    bool buyback = false;
+    bool hasPayment = false;
+    int w = 0, u = 0, b = 0, r = 0, g = 0, c = 0;
+    QList<int> sources;          ///< card ids to tap (ability 0)
+    QList<QString> sourceChoice; ///< one choice per source, empty for none
+};
+
+class KickerTest : public ::testing::Test
+{
+protected:
+    LowestRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[2];
+    QuietUserInterface *uis[2] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[2] = {};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &[path, text] : kScripts) {
+            server.library.addScript(path, text);
+        }
+        for (int i = 0; i < 2; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame(bool commander = false, bool automate = true)
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 2,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = commander,
+                          .automateCardEffects = automate};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 2; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    static Server_CardZone *zone(Server_Player *player, const char *name)
+    {
+        return player->getZones().value(name, nullptr);
+    }
+
+    /// Moves the first card called @p name from hand or library to @p to and returns it.
+    static Server_Card *put(Server_Player *player, const QString &name, const char *to = ZoneNames::TABLE)
+    {
+        for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
+            const QList<Server_Card *> cards = zone(player, from)->getCards();
+            for (int i = 0; i < cards.size(); ++i) {
+                if (cards[i]->getName() == name) {
+                    const QList<Server_Card *> before = zone(player, to)->getCards();
+                    CardToMove move;
+                    move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
+                    GameEventStorage ges;
+                    EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
+                              Response::RespOk);
+                    for (Server_Card *moved : zone(player, to)->getCards()) {
+                        if (!before.contains(moved)) {
+                            return moved;
+                        }
+                    }
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    static void move(Server_Player *player, Server_Card *card, const char *from, const char *to)
+    {
+        CardToMove cardToMove;
+        cardToMove.set_card_id(card->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(player->moveCard(ges, zone(player, from), {&cardToMove}, zone(player, to), 0, 0), Response::RespOk);
+    }
+
+    static Server_Counter *counter(Server_Player *player, const QString &name)
+    {
+        for (Server_Counter *c : player->getCounters()) {
+            if (c->getName() == name) {
+                return c;
+            }
+        }
+        return nullptr;
+    }
+
+    static int pool(Server_Player *player, const QString &name)
+    {
+        const Server_Counter *c = counter(player, name);
+        return c ? c->getCount() : -1;
+    }
+
+    static void setPool(Server_Player *player, const QString &name, int value)
+    {
+        Server_Counter *c = counter(player, name);
+        ASSERT_NE(c, nullptr);
+        ASSERT_TRUE(c->setCount(value) || c->getCount() == value);
+    }
+
+    static Paid pay(Server_Player *player, const Server_Card *spell, GameEventStorage &ges, const Pay &p = {})
+    {
+        Command_PayCost cmd;
+        cmd.set_card_id(spell ? spell->getId() : 12345);
+        cmd.set_preview(p.preview);
+        if (p.kicks >= 0) {
+            cmd.set_kicks(p.kicks);
+        }
+        if (p.buyback) {
+            cmd.set_buyback(true);
+        }
+        if (p.hasPayment) {
+            auto *m = cmd.mutable_payment();
+            m->set_w(p.w);
+            m->set_u(p.u);
+            m->set_b(p.b);
+            m->set_r(p.r);
+            m->set_g(p.g);
+            m->set_c(p.c);
+        }
+        for (int i = 0; i < p.sources.size(); ++i) {
+            auto *source = cmd.add_sources();
+            source->set_card_id(p.sources[i]);
+            if (!p.sourceChoice.value(i).isEmpty()) {
+                source->add_choice(p.sourceChoice[i].toStdString());
+            }
+        }
+        ResponseContainer rc(0);
+        Paid result;
+        result.code = player->cmdPayCost(cmd, rc, ges);
+        if (auto *re = dynamic_cast<Response_PayCost *>(rc.getResponseExtension())) {
+            result.response = *re;
+            result.hasResponse = true;
+        }
+        return result;
+    }
+
+    static Response::ResponseCode undoMana(Server_Player *player, GameEventStorage &ges)
+    {
+        Command_UndoMana cmd;
+        ResponseContainer rc(0);
+        return player->cmdUndoMana(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(card ? card->getId() : 12345);
+        ResponseContainer rc(0);
+        return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
+    static int handSize(Server_Player *player)
+    {
+        return zone(player, ZoneNames::HAND)->getCards().size();
+    }
+};
+
+/// Casts @p name onto the stack with the given pool and pays it with @p p; returns the spell.
+#define CAST(spell, name, p) Server_Card *spell = put(p, name, ZoneNames::STACK); ASSERT_NE(spell, nullptr)
+
+TEST_F(KickerTest, KickerIsChargedOnceRecordedAndReadAtResolve)
+{
+    startGame();
+    Server_Player *p = players[0];
+    CAST(spell, "Test Bolt", p);
+    setPool(p, "u", 1);
+    setPool(p, "g", 1);
+    GameEventStorage previewEvents;
+    Paid preview = pay(p, spell, previewEvents, Pay{.preview = true, .kicks = 1});
+    ASSERT_EQ(preview.code, Response::RespOk);
+    EXPECT_EQ(preview.response.cost(), "U 1");
+    EXPECT_EQ(preview.response.kicks_paid(), 1);
+    EXPECT_EQ(spell->getTimesKicked(), -1) << "a preview records nothing";
+    GameEventStorage ges;
+    Paid paid = pay(p, spell, ges, Pay{.kicks = 1});
+    ASSERT_TRUE(paid.response.paid());
+    EXPECT_EQ(pool(p, "u") + pool(p, "g"), 0);
+    EXPECT_EQ(spell->getTimesKicked(), 1);
+    const int before = handSize(p);
+    GameEventStorage resolveEvents;
+    ASSERT_EQ(resolve(p, spell, resolveEvents), Response::RespOk);
+    EXPECT_EQ(handSize(p), before + 3) << "Count$Kicked.3.1 read the kick";
+}
+
+TEST_F(KickerTest, NotKickedPaysOnlyTheBaseCost)
+{
+    startGame();
+    Server_Player *p = players[0];
+    CAST(spell, "Test Bolt", p);
+    setPool(p, "u", 1);
+    setPool(p, "g", 1);
+    GameEventStorage ges;
+    ASSERT_TRUE(pay(p, spell, ges, Pay{.kicks = 0}).response.paid());
+    EXPECT_EQ(pool(p, "g"), 1);
+    EXPECT_EQ(spell->getTimesKicked(), 0);
+    const int before = handSize(p);
+    GameEventStorage resolveEvents;
+    ASSERT_EQ(resolve(p, spell, resolveEvents), Response::RespOk);
+    EXPECT_EQ(handSize(p), before + 1);
+}
+
+TEST_F(KickerTest, KickerTwiceIsRefusedAndMultikickerTakesAnyNumber)
+{
+    startGame();
+    Server_Player *p = players[0];
+    CAST(bolt, "Test Bolt", p);
+    setPool(p, "u", 1);
+    setPool(p, "g", 4);
+    GameEventStorage ges;
+    Paid twice = pay(p, bolt, ges, Pay{.kicks = 2});
+    EXPECT_FALSE(twice.response.paid());
+    EXPECT_TRUE(twice.hasIssueContaining("kicked once"));
+    EXPECT_EQ(pool(p, "g"), 4);
+    EXPECT_EQ(bolt->getTimesKicked(), -1);
+
+    CAST(many, "Test Many", p);
+    setPool(p, "u", 0);
+    setPool(p, "g", 4);
+    ASSERT_TRUE(pay(p, many, ges, Pay{.kicks = 3}).response.paid());
+    EXPECT_EQ(pool(p, "g"), 0) << "G plus three generic";
+    EXPECT_EQ(many->getTimesKicked(), 3);
+    const int before = handSize(p);
+    GameEventStorage resolveEvents;
+    ASSERT_EQ(resolve(p, many, resolveEvents), Response::RespOk);
+    EXPECT_EQ(handSize(p), before + 3);
+}
+
+TEST_F(KickerTest, UnreadableOrTwoCostKickersStayManual)
+{
+    startGame();
+    Server_Player *p = players[0];
+    CAST(sac, "Test Sac", p);
+    setPool(p, "u", 1);
+    GameEventStorage ges;
+    Paid sacPaid = pay(p, sac, ges, Pay{.kicks = 1});
+    EXPECT_FALSE(sacPaid.response.paid());
+    EXPECT_EQ(sac->getTimesKicked(), -1);
+    CAST(two, "Test Two", p);
+    setPool(p, "g", 2);
+    Paid twoPaid = pay(p, two, ges, Pay{.kicks = 1});
+    EXPECT_FALSE(twoPaid.response.paid());
+    EXPECT_TRUE(twoPaid.hasIssueContaining("two kicker costs"));
+    EXPECT_EQ(pool(p, "g"), 2);
+}
+
+TEST_F(KickerTest, UndoClearsTheKick)
+{
+    startGame();
+    Server_Player *p = players[0];
+    CAST(spell, "Test Bolt", p);
+    setPool(p, "u", 1);
+    setPool(p, "g", 1);
+    GameEventStorage ges;
+    ASSERT_TRUE(pay(p, spell, ges, Pay{.kicks = 1}).response.paid());
+    GameEventStorage undo;
+    ASSERT_EQ(undoMana(p, undo), Response::RespOk);
+    EXPECT_EQ(spell->getTimesKicked(), -1);
+    EXPECT_FALSE(spell->isBuybackPaid());
+    EXPECT_EQ(pool(p, "g"), 1);
+}
+
+TEST_F(KickerTest, WithoutTheFieldKickedStaysUnknownAndManual)
+{
+    startGame();
+    Server_Player *p = players[0];
+    CAST(spell, "Test Bolt", p);
+    setPool(p, "u", 1);
+    GameEventStorage ges;
+    Paid unknown = pay(p, spell, ges);
+    EXPECT_FALSE(unknown.response.paid()) << "without kicks the server can't tell what was meant: pay by hand";
+    ASSERT_TRUE(pay(p, spell, ges, Pay{.hasPayment = true, .u = 1}).response.paid());
+    EXPECT_EQ(spell->getTimesKicked(), -1);
+    const int before = handSize(p);
+    GameEventStorage resolveEvents;
+    resolve(p, spell, resolveEvents);
+    EXPECT_EQ(handSize(p), before) << "an unknown kick leaves the amount manual";
+}
+
+TEST_F(KickerTest, KickedConditionRunsOrSkipsTheLink)
+{
+    startGame();
+    Server_Player *p = players[0];
+    CAST(kicked, "Test Cond", p);
+    setPool(p, "u", 1);
+    setPool(p, "g", 1);
+    GameEventStorage ges;
+    ASSERT_TRUE(pay(p, kicked, ges, Pay{.kicks = 1}).response.paid());
+    int before = handSize(p);
+    GameEventStorage r1;
+    ASSERT_EQ(resolve(p, kicked, r1), Response::RespOk);
+    EXPECT_EQ(handSize(p), before + 3);
+
+    CAST(plain, "Test Cond", p);
+    setPool(p, "u", 1);
+    ASSERT_TRUE(pay(p, plain, ges, Pay{.kicks = 0}).response.paid());
+    before = handSize(p);
+    GameEventStorage r2;
+    ASSERT_EQ(resolve(p, plain, r2), Response::RespOk);
+    EXPECT_EQ(handSize(p), before + 1);
+
+    CAST(unknown, "Test Cond", p);
+    setPool(p, "u", 1);
+    ASSERT_TRUE(pay(p, unknown, ges, Pay{.hasPayment = true, .u = 1}).response.paid());
+    before = handSize(p);
+    GameEventStorage r3;
+    resolve(p, unknown, r3);
+    EXPECT_EQ(handSize(p), before) << "kicked is unknown: nothing automated";
+    EXPECT_NE(zone(p, ZoneNames::STACK)->getCard(unknown->getId()), nullptr);
+}
+
+TEST_F(KickerTest, BuybackReturnsTheSpellToHandAndUndoPutsItBack)
+{
+    startGame();
+    Server_Player *p = players[0];
+    CAST(spell, "Test Buy", p);
+    setPool(p, "g", 3);
+    GameEventStorage ges;
+    Paid paid = pay(p, spell, ges, Pay{.buyback = true});
+    ASSERT_TRUE(paid.response.paid());
+    EXPECT_TRUE(paid.response.buyback_paid());
+    EXPECT_EQ(pool(p, "g"), 0) << "G plus the Buyback 2";
+    EXPECT_TRUE(spell->isBuybackPaid());
+    const int graveBefore = zone(p, ZoneNames::GRAVE)->getCards().size();
+    const int handBefore = handSize(p);
+    GameEventStorage resolveEvents;
+    ASSERT_EQ(resolve(p, spell, resolveEvents), Response::RespOk);
+    EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCards().size(), graveBefore);
+    bool inHand = false;
+    for (const Server_Card *c : zone(p, ZoneNames::HAND)->getCards()) {
+        inHand = inHand || c->getName() == QLatin1String("Test Buy");
+    }
+    EXPECT_TRUE(inHand);
+    EXPECT_EQ(handSize(p), handBefore + 2) << "the drawn card and the spell";
+
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(p, undo), Response::RespOk);
+    EXPECT_EQ(handSize(p), handBefore);
+    EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 1);
+}
+
+TEST_F(KickerTest, WithoutBuybackTheSpellGoesToTheGraveyard)
+{
+    startGame();
+    Server_Player *p = players[0];
+    CAST(spell, "Test Buy", p);
+    setPool(p, "g", 1);
+    GameEventStorage ges;
+    ASSERT_TRUE(pay(p, spell, ges, Pay{.hasPayment = true, .g = 1}).response.paid());
+    GameEventStorage resolveEvents;
+    ASSERT_EQ(resolve(p, spell, resolveEvents), Response::RespOk);
+    EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCards().size(), 1);
+}
+
+TEST_F(KickerTest, TheKickIsForgottenWhenTheSpellLeavesTheStackAndBattlefield)
+{
+    startGame();
+    Server_Player *p = players[0];
+    CAST(spell, "Test Bolt", p);
+    setPool(p, "u", 1);
+    setPool(p, "g", 1);
+    GameEventStorage ges;
+    ASSERT_TRUE(pay(p, spell, ges, Pay{.kicks = 1}).response.paid());
+    move(p, spell, ZoneNames::STACK, ZoneNames::TABLE);
+    EXPECT_EQ(spell->getTimesKicked(), 1);
+    move(p, spell, ZoneNames::TABLE, ZoneNames::GRAVE);
+    EXPECT_EQ(spell->getTimesKicked(), -1);
+}
+
+} // namespace
