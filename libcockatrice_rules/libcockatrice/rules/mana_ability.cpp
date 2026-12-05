@@ -118,20 +118,90 @@ void parseReflected(const ScriptAbility &ability, ManaAbility &out)
     }
 }
 
-/// A mana ability the server runs costs `T`, plus `PayLife<N>` for a fixed N. Sets @p life to N.
-bool runnableCost(const ScriptAbility &ability, int &life)
+/// What a mana ability's cost asks of the server (MANA-S9).
+struct CostShape
 {
+    bool tap = false;
+    int life = 0;
+    bool sacSelf = false;
+    bool hasMana = false;
+    Cost mana;       ///< the mana part alone
+    QString blocker; ///< the first part the mana path does not pay, as the reason names it; empty when runnable
+};
+
+/// A mana ability the server runs costs a mix of `T`, a plain mana part, `PayLife<N>` for a fixed N and
+/// `Sac<1/CARDNAME>`. Anything else (tapping another permanent, discarding, exiling from a graveyard...) names its part.
+CostShape costShape(const ScriptAbility &ability)
+{
+    CostShape shape;
     const Cost cost = Cost::parse(ability.param(QStringLiteral("Cost")));
-    if (!cost.tap || !cost.mana.isEmpty() || cost.untap || !cost.unknownTokens.isEmpty()) {
+    shape.tap = cost.tap;
+    if (cost.untap) {
+        shape.blocker = QStringLiteral("Q");
+        return shape;
+    }
+    for (const QString &token : cost.unknownTokens) {
+        shape.blocker = token;
+        return shape;
+    }
+    for (const CostPart &part : cost.parts) {
+        if (part.kind == QLatin1String("PayLife") && !part.amountIsX && part.amount >= 1 && part.selector.isEmpty()) {
+            shape.life += part.amount;
+        } else if (part.kind == QLatin1String("Sac") && !shape.sacSelf && !part.amountIsX && part.amount == 1 &&
+                   part.targetsSelf()) {
+            shape.sacSelf = true;
+        } else {
+            shape.blocker = part.raw;
+            return shape;
+        }
+    }
+    if (!cost.mana.isEmpty()) {
+        Cost manaOnly;
+        manaOnly.mana = cost.mana;
+        manaOnly.empty = false;
+        const QStringList reasons = manaOnly.unsupportedReasons();
+        if (!cost.mana.valid || !reasons.isEmpty()) {
+            shape.blocker = reasons.isEmpty() ? QStringLiteral("mana") : reasons.first().mid(QStringLiteral("cost:").size());
+            return shape;
+        }
+        shape.hasMana = true;
+        shape.mana = manaOnly;
+    }
+    if (!shape.tap && !shape.sacSelf && !shape.hasMana && shape.life == 0) {
+        shape.blocker = QStringLiteral("none");
+    }
+    return shape;
+}
+
+/// True when `SubAbility$` is a plain self-damage link (`DB$ DealDamage | NumDmg$ N | Defined$ You`), as on
+/// painlands and Talismans. Anything else (Draw, PutCounter, Sacrifice, Effect, chained SubAbility$) returns false.
+bool parseSelfDamageSubAbility(const ScriptAbility &ability, const QMap<QString, QString> &svars, int &damageOut)
+{
+    const QString name = ability.param(QStringLiteral("SubAbility")).trimmed();
+    if (name.isEmpty() || !svars.contains(name)) {
         return false;
     }
-    life = 0;
-    for (const CostPart &part : cost.parts) {
-        if (part.kind != QLatin1String("PayLife") || part.amountIsX || part.amount < 1 || !part.selector.isEmpty()) {
+    const ScriptAbility sub = ScriptAbility::parse(svars.value(name));
+    if (!sub.isValid() || sub.kind != QLatin1String("DB") || sub.api != QLatin1String("DealDamage")) {
+        return false;
+    }
+    for (const auto &param : sub.params) {
+        if (isIgnoredParam(param.first)) {
+            continue;
+        }
+        if (param.first != QLatin1String("NumDmg") && param.first != QLatin1String("Defined")) {
             return false;
         }
-        life += part.amount;
     }
+    if (sub.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
+        return false;
+    }
+    bool ok = false;
+    const int dmg = sub.param(QStringLiteral("NumDmg")).trimmed().toInt(&ok);
+    if (!ok || dmg < 1) {
+        return false;
+    }
+    damageOut = dmg;
     return true;
 }
 
@@ -155,10 +225,10 @@ QStringList manaAbilityReasons(const CardFace &face, int abilityIndex)
         (ability.api != QLatin1String("Mana") && ability.api != QLatin1String("ManaReflected"))) {
         return {};
     }
-    int life = 0;
-    if (!runnableCost(ability, life)) {
-        // The cost has a part the mana path does not pay (tap another permanent, sacrifice, mana, discard, ...).
-        return {QStringLiteral("mana-cost:") + ability.param(QStringLiteral("Cost")).trimmed()};
+    const CostShape shape = costShape(ability);
+    if (!shape.blocker.isEmpty()) {
+        // The cost has a part the mana path does not pay (tap another permanent, discard, exile from a graveyard, ...).
+        return {QStringLiteral("mana-cost:") + shape.blocker};
     }
     const QString source = QStringLiteral("A:%1").arg(abilityIndex);
     for (const ManaAbility &mana : manaAbilities(face)) {
@@ -172,34 +242,48 @@ QStringList manaAbilityReasons(const CardFace &face, int abilityIndex)
 QList<ManaAbility> manaAbilities(const CardFace &face, const QStringList &extraTypes)
 {
     QList<ManaAbility> result;
-    static const QStringList vetoed = {QStringLiteral("SubAbility"),       QStringLiteral("ConditionPresent"),
-                                       QStringLiteral("ConditionCompare"), QStringLiteral("ConditionCheckSVar"),
-                                       QStringLiteral("IsPresent"),        QStringLiteral("ActivationLimit"),
-                                       QStringLiteral("Activation"),       QStringLiteral("ActivationZone")};
+    static const QStringList vetoed = {QStringLiteral("ActivationLimit"), QStringLiteral("Activation"),
+                                       QStringLiteral("ActivationZone")};
     for (int i = 0; i < face.abilities.size(); ++i) {
         const ScriptAbility &ability = face.abilities[i];
         if (ability.kind != QLatin1String("AB") ||
             (ability.api != QLatin1String("Mana") && ability.api != QLatin1String("ManaReflected"))) {
             continue;
         }
-        int lifeCost = 0;
-        if (!runnableCost(ability, lifeCost)) {
-            continue; // only `Cost$ T`, optionally with PayLife<N>, is a mana ability the server runs
+        const CostShape shape = costShape(ability);
+        if (!shape.blocker.isEmpty()) {
+            continue; // only the cost parts costShape() reads make a mana ability the server runs
         }
         ManaAbility mana;
         mana.source = QStringLiteral("A:%1").arg(i);
-        mana.lifeCost = lifeCost;
+        mana.lifeCost = shape.life;
+        mana.taps = shape.tap;
+        mana.sacrificesSelf = shape.sacSelf;
+        mana.hasManaCost = shape.hasMana;
+        mana.manaCost = shape.mana;
         mana.restricted = ability.has(QStringLiteral("RestrictValid"));
         for (const QString &key : vetoed) {
             if (ability.has(key)) {
                 mana.unsupported << QStringLiteral("param:%1").arg(key);
             }
         }
+        if (ability.api == QLatin1String("Mana") && ability.has(QStringLiteral("SubAbility"))) {
+            if (!parseSelfDamageSubAbility(ability, face.svars, mana.selfDamage)) {
+                mana.unsupported << QStringLiteral("param:SubAbility");
+            }
+        }
+        mana.condition = StaticCondition::parseParams(ability);
+        if (!mana.condition.isSupported()) {
+            mana.unsupported += mana.condition.reasons;
+        } else if (mana.condition.conditional) {
+            mana.unsupported += mana.condition.unmeasurable(face.svars);
+        }
         if (ability.api == QLatin1String("ManaReflected")) {
             parseReflected(ability, mana);
         } else {
             parseProduced(ability, face.svars, mana);
         }
+        mana.unsupported.removeDuplicates();
         result.append(mana);
     }
 
@@ -235,7 +319,8 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability)
         return result; // a static on cards in another zone changes nothing on the battlefield
     }
     result.present = true;
-    static const QSet<QString> allowed = {"Affected", "AffectedDefined", "AddType", "AffectedZone", "EffectZone"};
+    static const QSet<QString> allowed = {"Affected", "AffectedDefined", "AddType", "AffectedZone", "EffectZone",
+                                          "AddKeyword", "AddPower", "AddToughness"}; // the last three: other readers
     for (const auto &param : ability.params) {
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
             result.unsupported.append(QStringLiteral("param:") + param.first);

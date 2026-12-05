@@ -260,6 +260,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  target_only_test
+  SOURCES
+  target_only_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   fight_test
   SOURCES
   fight_test.cpp
@@ -637,6 +650,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  delayed_trigger_test
+  SOURCES
+  delayed_trigger_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   regenerate_test
   SOURCES
   regenerate_test.cpp
@@ -744,6 +770,32 @@ cockatrice_add_test(
   dig_until_test
   SOURCES
   dig_until_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  mana_effect_test
+  SOURCES
+  mana_effect_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  cost_change_test
+  SOURCES
+  cost_change_test.cpp
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng

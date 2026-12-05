@@ -19,7 +19,9 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerDamageDoneTrigger(*this);
     registerDrawnTrigger(*this);
     registerTapsTrigger(*this);
+    registerUntapsTrigger(*this);
     registerLifeGainedTrigger(*this);
+    registerLifeLostTrigger(*this);
     registerFinalChapterTrigger(*this);
     registerBecomesTargetTrigger(*this);
     registerChangesZoneAllTrigger(*this);

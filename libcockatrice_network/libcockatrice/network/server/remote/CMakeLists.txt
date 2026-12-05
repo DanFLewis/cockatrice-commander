@@ -53,9 +53,11 @@ add_library(
   game/effects/animate_handler.cpp
   game/effects/copy_permanent_handler.cpp
   game/effects/attach_handler.cpp
+  game/effects/permanent_handler.cpp
   game/effects/counter_pick_handler.cpp
   game/effects/choose_handler.cpp
   game/effects/effect_static_handler.cpp
+  game/effects/delayed_trigger_handler.cpp
   game/effects/fight_handler.cpp
   game/effects/immediate_trigger_handler.cpp
   game/effects/play_handler.cpp
@@ -65,8 +67,10 @@ add_library(
   game/effects/fixed_tokens_handler.cpp
   game/effects/prevent_damage_handler.cpp
   game/effects/regenerate_handler.cpp
+  game/effects/mana_handler.cpp
   game/effects/gain_control_handler.cpp
   game/effects/set_state_handler.cpp
+  game/effects/target_only_handler.cpp
   game/effects/tap_untap_handler.cpp
   game/effects/tap_untap_all_handler.cpp
   game/effects/proliferate_handler.cpp

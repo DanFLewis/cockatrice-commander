@@ -3,6 +3,7 @@
 #include "server_card.h"
 #include "server_counter.h"
 #include "server_cardzone.h"
+#include "server_effect_statics.h"
 #include "server_game.h"
 #include "server_player.h"
 #include "server_response_containers.h"
@@ -46,6 +47,7 @@ QString planTokens(const rules::CardScriptLibrary &library,
             .arg(effect.unsupported.join(QStringLiteral(", ")));
     }
     plan.tapped = effect.tapped;
+    plan.ownerIsTargetedController = effect.ownerIsTargetedController;
     if (!effect.amountExpr.isEmpty()) {
         int computed = 0;
         if (!ctx || !amountOf(link, QStringLiteral("TokenAmount"), *ctx, &computed)) {
@@ -122,6 +124,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
             board.sourcePower = own.power;
             board.sourceToughness = own.toughness;
         }
+        if (own.countersKnown) {
+            board.sourceCounters = own.counters;
+        }
     }
     if (ctx.spell && ctx.spell->getXPaid() >= 0) {
         board.xPaid = ctx.spell->getXPaid(); // the server charged it; a manual cast leaves X unknown
@@ -132,14 +137,45 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
     if (ctx.spell && ctx.spell->getOfferedEventCmc() >= 0) {
         board.triggerRememberedCmc = ctx.spell->getOfferedEventCmc();
     }
+    if (ctx.spell && ctx.spell->getOfferedEventAmount() >= 0) {
+        board.triggerLifeAmount = ctx.spell->getOfferedEventAmount();
+    }
     if (ctx.caster) {
         if (const Server_Counter *life = ctx.caster->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
             board.yourLife = life->getCount();
         }
     }
+    board.playerCount = static_cast<int>(ctx.players.size());
+    board.opponentCount = static_cast<int>(ctx.players.size()) - (ctx.players.contains(ctx.caster) ? 1 : 0);
+    if (ctx.targetPlayer) {
+        const Server_CardZone *hand = ctx.targetPlayer->getZones().value(ZoneNames::HAND);
+        if (hand) {
+            board.targetPlayerHand = static_cast<int>(hand->getCards().size());
+        }
+    }
+    if (ctx.remembered && ctx.remembered->produced) {
+        QList<rules::CardFacts> list;
+        for (const Server_Card *card : ctx.remembered->cards) {
+            const bool mine = card->getZone() && card->getZone()->getPlayer() == ctx.caster;
+            rules::CardFacts facts = serverrules::factsOf(library, card, mine);
+            if (card->getFaceDown()) {
+                facts.typesKnown = false;
+                facts.powerKnown = false;
+                facts.cmcKnown = false;
+            }
+            list.append(facts);
+        }
+        board.remembered = list;
+    }
     if (ctx.targetCard) {
-        const rules::CardFacts target = serverrules::factsOf(library, ctx.targetCard, ctx.targetController == ctx.caster);
-        if (target.powerKnown && !ctx.targetCard->getFaceDown()) {
+        rules::CardFacts target = serverrules::factsOf(library, ctx.targetCard, ctx.targetController == ctx.caster);
+        if (ctx.targetCard->getFaceDown()) {
+            target.typesKnown = false;
+            target.powerKnown = false;
+            target.cmcKnown = false;
+        }
+        board.targetedCard = target;
+        if (target.powerKnown) {
             board.targetPower = target.power;
         }
     }
@@ -488,6 +524,20 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
             }
         }
     }
+    if (!players.isEmpty() && players.first()->getGame()) {
+        for (const serverrules::EffectReplacementSource &source :
+             serverrules::effectReplacementSources(players.first()->getGame(), library)) {
+            for (const rules::ScriptAbility &r : source.lines) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*source.face, r);
+                // FX-PREVENT: an effect's supported prevention line is applied by effectPreventsDamage, so it never blocks.
+                const bool blocks = (spec.kind == rules::ReplacementSpec::Unsupported && !spec.prevention.supported()) ||
+                                    (redirectsBlock && spec.kind == rules::ReplacementSpec::GraveyardRedirect);
+                if (blocks && (spec.events & events) && !spec.selfOnly && spec.matchesMove(origin, destination)) {
+                    return source.card;
+                }
+            }
+        }
+    }
     return nullptr;
 }
 } // namespace
@@ -522,39 +572,59 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
     }
     const Server_Card *applied = nullptr;
     rules::ReplacementSpec appliedSpec;
+    // One replacement line held by @p holder (a permanent, or for an effect the card whose script made it) that
+    // @p p controls. Returns true when the verdict is settled (a blocker was set).
+    auto consider = [&](Server_Player *p, const Server_Card *holder, const rules::CardFace &face,
+                        const rules::ScriptAbility &r, bool fromEffect) {
+        const rules::ReplacementSpec spec = rules::cachedReplacementSpec(face, r);
+        if (spec.kind != rules::ReplacementSpec::GraveyardRedirect || !spec.matchesMove(origin, destination)) {
+            return false;
+        }
+        if (spec.redirect.selfOnly) {
+            if (fromEffect || holder != affected) {
+                return false;
+            }
+        } else {
+            // A global line: the card is judged as the line's controller sees it.
+            rules::CardFacts facts = serverrules::factsOf(library, affected, affectedController == p, false);
+            facts.ownerKnown = affectedOwner != nullptr;
+            facts.youOwn = affectedOwner == p;
+            const rules::Match match = spec.redirect.validCard.matches(facts);
+            if (match == rules::Match::Unknown) {
+                verdict.blocker = holder; // can't tell whether it applies
+                return true;
+            }
+            if (match == rules::Match::No) {
+                return false;
+            }
+        }
+        if (applied) {
+            verdict.blocker = holder; // two replacers: the affected player's choice, so by hand
+            return true;
+        }
+        applied = holder;
+        appliedSpec = spec;
+        return false;
+    };
     for (Server_Player *p : players) {
         Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
         for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
             const rules::CardFace *face = permanent->getFaceDown() ? nullptr : faceOf(library, permanent);
             for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
-                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
-                if (spec.kind != rules::ReplacementSpec::GraveyardRedirect || !spec.matchesMove(origin, destination)) {
-                    continue;
-                }
-                if (spec.redirect.selfOnly) {
-                    if (permanent != affected) {
-                        continue;
-                    }
-                } else {
-                    // A global line: the card is judged as the line's controller sees it.
-                    rules::CardFacts facts = serverrules::factsOf(library, affected, affectedController == p, false);
-                    facts.ownerKnown = affectedOwner != nullptr;
-                    facts.youOwn = affectedOwner == p;
-                    const rules::Match match = spec.redirect.validCard.matches(facts);
-                    if (match == rules::Match::Unknown) {
-                        verdict.blocker = permanent; // can't tell whether it applies
-                        return verdict;
-                    }
-                    if (match == rules::Match::No) {
-                        continue;
-                    }
-                }
-                if (applied) {
-                    verdict.blocker = permanent; // two replacers: the affected player's choice, so by hand
+                if (consider(p, permanent, *face, r, false)) {
                     return verdict;
                 }
-                applied = permanent;
-                appliedSpec = spec;
+            }
+        }
+    }
+    // FX-REPL: the replacement lines of resolved Effects count beside the permanents' own.
+    if (!players.isEmpty() && players.first()->getGame()) {
+        for (const serverrules::EffectReplacementSource &source :
+             serverrules::effectReplacementSources(players.first()->getGame(), library)) {
+            for (const rules::ScriptAbility &r : source.lines) {
+                if (consider(source.controller, source.card, *source.face, r, true)) {
+                    return verdict;
+                }
             }
         }
     }
@@ -631,6 +701,74 @@ int usePreventShields(Server_Game *game,
         ges.enqueueGameEvent(notice, noticePlayerId);
     }
     return prevented;
+}
+
+void noticeEffectPrevented(GameEventStorage &ges, int noticePlayerId, const Server_Card *victimCard, int amount, const QString &effectName)
+{
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::DAMAGE_PREVENTED);
+    notice.set_card_id(victimCard ? victimCard->getId() : -1);
+    notice.set_card_name(victimCard ? victimCard->getName().toStdString() : std::string());
+    notice.set_value(amount);
+    notice.set_reason(effectName.toStdString());
+    ges.enqueueGameEvent(notice, noticePlayerId);
+}
+
+bool effectPreventsDamage(Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          const Server_Card *source,
+                          int sourceControllerId,
+                          const Server_Player *victim,
+                          const Server_Card *victimCard,
+                          int amount,
+                          bool combat,
+                          QString *effectName)
+{
+    if (amount <= 0 || !victim || !game->getAutomateCardEffects()) {
+        return false;
+    }
+    for (const serverrules::EffectReplacementSource &entry : serverrules::effectReplacementSources(game, library)) {
+        for (const rules::ScriptAbility &line : entry.lines) {
+            const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*entry.face, line);
+            const rules::ReplacementSpec::Prevention &p = spec.prevention;
+            if (!p.supported() || (p.combatOnly && !combat)) {
+                continue;
+            }
+            const int holder = entry.controller->getPlayerId();
+            if (!p.anySource) {
+                if (!source) {
+                    continue;
+                }
+                rules::CardFacts facts = serverrules::factsOf(library, source, sourceControllerId == holder, false);
+                if (combat) {
+                    facts.attacking = source->getAttacking();
+                }
+                if (p.source.matches(facts) != rules::Match::Yes) {
+                    continue;
+                }
+            }
+            if (!p.anyTarget) {
+                bool hit = false;
+                if (victimCard) {
+                    if (p.hasTargetCard) {
+                        hit = p.targetCard.matches(serverrules::factsOf(library, victimCard, victim->getPlayerId() == holder,
+                                                                        false)) == rules::Match::Yes;
+                    }
+                } else {
+                    const bool mine = victim->getPlayerId() == holder;
+                    hit = p.targetPlayer || (p.targetYou && mine) || (p.targetOpponent && !mine);
+                }
+                if (!hit) {
+                    continue;
+                }
+            }
+            if (effectName) {
+                *effectName = entry.card->getName();
+            }
+            return true;
+        }
+    }
+    return false;
 }
 
 TriggerEvent damageEvent(const rules::CardScriptLibrary &library,

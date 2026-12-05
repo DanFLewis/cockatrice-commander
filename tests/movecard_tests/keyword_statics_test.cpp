@@ -10,6 +10,7 @@
 #include "game/server_combat.h"
 #include "game/server_keyword_statics.h"
 #include "game/server_pt_statics.h"
+#include "game/server_rules_support.h"
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
@@ -114,6 +115,12 @@ const char *kScripts[][2] = {
                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying & Haste\n"},
     {"self", "Name:Test Selfish\nManaCost:2\nTypes:Creature Cat\nPT:1/1\n"
              "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Vigilance\n"},
+    {"charger", "Name:Test Charger\nManaCost:2\nTypes:Creature Cat\nPT:1/1\n"
+                "S:Mode$ Continuous | AffectedDefined$ Self | Affected$ Card.attacking | AddKeyword$ Trample\n"},
+    {"grower", "Name:Test Grower\nManaCost:2\nTypes:Creature Cat\nPT:1/1\n"
+               "S:Mode$ Continuous | AffectedDefined$ Self | Affected$ Card.counters_GE1_P1P1 | AddKeyword$ Reach\n"},
+    {"hive", "Name:Test Hive\nManaCost:2\nTypes:Creature Sliver\nPT:1/1\n"
+             "S:Mode$ Continuous | Affected$ Permanent.Sliver | AddKeyword$ Haste\n"},
     {"aura", "Name:Test Aura\nManaCost:1 W\nTypes:Enchantment Aura\n"
              "S:Mode$ Continuous | AffectedDefined$ Enchanted | AddKeyword$ Lifelink\n"},
     {"sword", "Name:Test Sword\nManaCost:2\nTypes:Artifact Equipment\n"
@@ -159,15 +166,32 @@ const char *kScripts[][2] = {
         "Types:Creature Zombie\n"
         "PT:1/1\n"
         "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying | CheckSVar$ Missing | SVarCompare$ GE1\n"},
+    {"dasher",
+        "Name:Test Dasher\n"
+        "ManaCost:1 R\n"
+        "Types:Creature Elf\n"
+        "PT:1/1\n"
+        "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Haste | Condition$ PlayerTurn\n"},
+    {"hellbender",
+        "Name:Test Hellbender\n"
+        "ManaCost:1 R\n"
+        "Types:Creature Elf\n"
+        "PT:2/2\n"
+        "S:Mode$ Continuous | AffectedDefined$ Self | AddPower$ 3 | AddToughness$ 1 | Condition$ Hellbent\n"},
+    {"halo",
+        "Name:Test Halo\n"
+        "ManaCost:2 W\n"
+        "Types:Enchantment Aura\n"
+        "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddPower$ 2 | AddToughness$ 2 | AddKeyword$ Flying | AddType$ Angel\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Anthem", "Test Selfish", "Test Aura", "Test Aura", "Test Sword",
+    for (const char *name : {"Test Bear", "Test Bear", "Test Anthem", "Test Selfish", "Test Charger", "Test Grower", "Test Hive", "Test Aura", "Test Aura", "Test Sword",
                              "Test Warding", "Test Saga", "Test Saga", "Test Bombadil", "Test Thrall", "Test Banner",
-                             "Test Mystery", "Test Lorebanner", "Test Dimbanner"}) {
+                             "Test Mystery", "Test Lorebanner", "Test Dimbanner", "Test Dasher", "Test Hellbender", "Test Halo"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -334,8 +358,6 @@ protected:
     }
 };
 
-} // namespace
-
 TEST_F(KeywordStaticsTest, AnthemGrantsToYourCreaturesOnly)
 {
     startGame();
@@ -356,6 +378,35 @@ TEST_F(KeywordStaticsTest, SelfGrantReachesOnlyItself)
     Server_Card *cat = put(players[0], "Test Selfish", ZoneNames::TABLE);
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     EXPECT_EQ(kw(cat).keywords, (QStringList{"Vigilance"}));
+    EXPECT_TRUE(kw(bear).keywords.isEmpty());
+}
+
+TEST_F(KeywordStaticsTest, SelfWhileAttackingGrantsOnlyWhileAttacking)
+{
+    startGame();
+    Server_Card *cat = put(players[0], "Test Charger", ZoneNames::TABLE);
+    EXPECT_TRUE(kw(cat).keywords.isEmpty());
+    EXPECT_FALSE(kw(cat).unknown);
+    cat->setAttacking(true);
+    EXPECT_EQ(kw(cat).keywords, (QStringList{"Trample"}));
+}
+
+TEST_F(KeywordStaticsTest, SelfWithCounterGrantsOnceItHasTheCounter)
+{
+    startGame();
+    Server_Card *cat = put(players[0], "Test Grower", ZoneNames::TABLE);
+    EXPECT_TRUE(kw(cat).keywords.isEmpty());
+    EXPECT_FALSE(kw(cat).unknown); // no counters at all: every counter is known
+    ASSERT_TRUE(cat->setCounterWithType(1, QStringLiteral("+1/+1"), 1));
+    EXPECT_EQ(kw(cat).keywords, (QStringList{"Reach"}));
+}
+
+TEST_F(KeywordStaticsTest, TribalSubtypeGrantReachesOnlyThatType)
+{
+    startGame();
+    Server_Card *sliver = put(players[0], "Test Hive", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    EXPECT_EQ(kw(sliver).keywords, (QStringList{"Haste"}));
     EXPECT_TRUE(kw(bear).keywords.isEmpty());
 }
 
@@ -562,3 +613,55 @@ TEST_F(KeywordStaticsTest, PtStaticWithAnUnmeasurableGateLeavesTheCardManual)
     recomputePtStatics(game, server.library, ges, &uncertain);
     EXPECT_TRUE(uncertain.contains(bear));
 }
+
+TEST_F(KeywordStaticsTest, PlayerTurnGateFollowsTheActivePlayer)
+{
+    startGame();
+    Server_Card *dasher = put(players[0], "Test Dasher", ZoneNames::TABLE);
+    const int mine = players[0]->getPlayerId();
+    const int theirs = players[1]->getPlayerId();
+    game->setActivePlayer(mine);
+    EXPECT_EQ(kw(dasher).keywords, (QStringList{"Haste"}));
+    EXPECT_FALSE(kw(dasher).unknown);
+    game->setActivePlayer(theirs);
+    EXPECT_TRUE(kw(dasher).keywords.isEmpty());
+    EXPECT_FALSE(kw(dasher).unknown);
+}
+
+TEST_F(KeywordStaticsTest, HellbentPtStaticFollowsYourHandSize)
+{
+    startGame();
+    Server_Card *card = put(players[0], "Test Hellbender", ZoneNames::TABLE);
+    const auto recompute = [&]() {
+        GameEventStorage ges;
+        QSet<const Server_Card *> uncertain;
+        recomputePtStatics(game, server.library, ges, &uncertain);
+        EXPECT_FALSE(uncertain.contains(card));
+    };
+    const QList<Server_Card *> handCards = zone(players[0], ZoneNames::HAND)->getCards();
+    for (Server_Card *inHand : handCards) {
+        move(players[0], inHand, ZoneNames::GRAVE);
+    }
+    recompute();
+    EXPECT_EQ(card->getPT(), QString("5/3")); // no cards in hand
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    move(players[0], bear, ZoneNames::HAND);
+    recompute();
+    EXPECT_EQ(card->getPT(), QString("2/2"));
+}
+
+TEST_F(KeywordStaticsTest, AddTypeShareLineWithPtAndKeywordGrant)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *halo = put(players[0], "Test Halo", ZoneNames::TABLE);
+    attach(players[0], halo, bear);
+    EXPECT_EQ(kw(bear).keywords, (QStringList{"Flying"}));
+    GameEventStorage ges;
+    QSet<const Server_Card *> uncertain;
+    recomputePtStatics(game, server.library, ges, &uncertain);
+    EXPECT_EQ(bear->getPT(), QString("4/4"));
+    EXPECT_TRUE(serverrules::grantedTypesOf(server.library, bear).contains("Angel"));
+}
+
+} // namespace

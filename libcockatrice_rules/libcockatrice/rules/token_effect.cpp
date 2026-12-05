@@ -56,7 +56,9 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
                 effect.amount = amount;
             }
         } else if (key == QLatin1String("TokenOwner")) {
-            if (value != QLatin1String("You")) {
+            if (value == QLatin1String("TargetedController")) {
+                effect.ownerIsTargetedController = true;
+            } else if (value != QLatin1String("You")) {
                 refuse(QStringLiteral("token-owner:") + value);
             }
         } else if (key == QLatin1String("TokenTapped")) {

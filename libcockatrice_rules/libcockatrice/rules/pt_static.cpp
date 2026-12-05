@@ -91,7 +91,7 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
     static const QSet<QString> additiveKeys = {"Affected",    "AffectedDefined", "AddPower",
                                                "AddToughness", "AddKeyword",    "AffectedZone", "CheckSVar",
                                                "SVarCompare",  "IsPresent",       "PresentCompare",
-                                               "PresentZone"};
+                                               "PresentZone",  "AddType",       "Condition"}; // AddType: TypeGrant reads it
     static const QSet<QString> definingKeys = {"CharacteristicDefining", "EffectZone", "Affected", "SetPower",
                                                "SetToughness"};
     const QSet<QString> &allowed = result.defining ? definingKeys : additiveKeys;

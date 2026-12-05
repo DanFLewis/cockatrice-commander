@@ -3,6 +3,7 @@
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_game.h"
+#include "server_counter.h"
 #include "server_player.h"
 
 #include <libcockatrice/rules/card_script.h>
@@ -134,8 +135,12 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     facts.attacking = card->getAttacking();
     facts.commanderKnown = true;
     facts.isCommander = card->isCommander();
+    facts.countersKnown = true;
     for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {
         const QString type = card->getCounterType(it.key()); // only counters registered by name
+        if (it.value() > 0 && type.isEmpty()) {
+            facts.countersKnown = false; // an unnamed counter may be of any kind
+        }
         if (type.isEmpty() || it.value() <= 0) {
             continue;
         }
@@ -153,9 +158,9 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
         facts.tokenKnown = true;
         facts.isToken = true;
         facts.cmcKnown = true; // a token has no mana cost
-    } else if (!card->getCopyOf().isEmpty() && card->getDestroyOnZoneChange()) {
+    } else if (card->getDestroyOnZoneChange()) {
         facts.tokenKnown = true;
-        facts.isToken = true; // a token copy: it has the copied mana cost, so cmc stays as the face says
+        facts.isToken = true; // a token copy or manual token; copies keep their copied mana cost
     }
     if (card->getFaceDown()) {
         facts.typesKnown = true; // a face-down permanent is a 2/2 creature with no other types
@@ -167,6 +172,15 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
         facts.cmc = rules::ManaCost::parse(face->manaCost).manaValue();
         facts.keywordsKnown = true;
         facts.keywords = face->keywords;
+        if (!facts.powerKnown && card->getPT().isEmpty()) {
+            int p = 0;
+            int t = 0;
+            if (face->basePowerToughness(p, t)) {
+                facts.powerKnown = true;
+                facts.power = p;
+                facts.toughness = t;
+            }
+        }
         if (card->getTokenScript().isEmpty() && !facts.tokenKnown) {
             facts.tokenKnown = true; // a scripted card that isn't from a token script is a real card
         }
@@ -276,6 +290,9 @@ rules::BoardView buildBoard(const QList<Server_Player *> &players,
                             bool typesMutable)
 {
     rules::BoardView board;
+    if (controller && controller->getGame()) {
+        board.yourTurn = controller->getGame()->getActivePlayer() == controller->getPlayerId();
+    }
     for (const Server_Player *player : players) {
         const bool mine = player == controller;
         if (const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE)) {
@@ -308,6 +325,39 @@ rules::BoardView buildBoard(const QList<Server_Player *> &players,
     return board;
 }
 
+rules::Match phaseGateHolds(Server_Game *game,
+                            const rules::CardScriptLibrary &library,
+                            const rules::TriggerSpec &spec,
+                            const rules::CardFace &face,
+                            const Server_Player *controller,
+                            const Server_Card *source)
+{
+    if (!spec.gate.hasSVarCheck) {
+        return rules::Match::Yes;
+    }
+    if (!controller) {
+        return rules::Match::Unknown;
+    }
+    const QList<Server_Player *> players = livePlayers(game);
+    rules::BoardView board = buildBoard(players, library, controller, source, anyTypeChangingStatic(players, library));
+    if (const Server_Counter *life = controller->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
+        board.yourLife = life->getCount();
+    }
+    if (source && !source->getFaceDown()) {
+        const rules::CardFacts own = factsOf(library, source, true, true);
+        if (own.powerKnown) {
+            board.sourcePower = own.power;
+            board.sourceToughness = own.toughness;
+        }
+        if (own.countersKnown) {
+            board.sourceCounters = own.counters;
+        }
+    }
+    board.playerCount = static_cast<int>(players.size());
+    board.opponentCount = static_cast<int>(players.size()) - (players.contains(const_cast<Server_Player *>(controller)) ? 1 : 0);
+    return spec.gate.evaluate(spec.gate.measure(board, face.svars));
+}
+
 /// True when any face-up permanent has a that adds, removes or sets types. Then no type test
 /// on a battlefield card can be trusted, and what relies on one is left manual.
 bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::CardScriptLibrary &library)
@@ -323,7 +373,19 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
                 continue;
             }
             for (const rules::ScriptAbility &ability : face->statics) {
+                // A plain AddType$ of subtypes only (a land type, Angel) is read by grantedTypesOf, which feeds factsOf,
+                // so it leaves card-type tests (Creature, Land ...) answerable. A card type, or anything else, does not.
                 if (rules::changesTypes(ability)) {
+                    const rules::TypeGrant grant = rules::TypeGrant::parse(ability);
+                    static const QStringList cardTypes = {"Artifact", "Battle", "Creature", "Enchantment", "Instant",
+                                                          "Kindred",  "Land",   "Planeswalker", "Sorcery", "Tribal"};
+                    bool subtypesOnly = grant.supported();
+                    for (const QString &type : grant.types) {
+                        subtypesOnly = subtypesOnly && !cardTypes.contains(type);
+                    }
+                    if (subtypesOnly) {
+                        continue;
+                    }
                     return true;
                 }
             }

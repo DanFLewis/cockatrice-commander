@@ -54,6 +54,7 @@ struct CardFacts
     QMap<QString, int> counters;
     /// Value of `X` for dynamic numeric selectors (`cmcLEX`, `powerGEX`), when supplied by the resolving spell.
     std::optional<int> xValue;
+    bool countersKnown = false; ///< every counter on the card appears in counters (none unnamed)
 };
 
 enum class Match

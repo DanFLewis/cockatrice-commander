@@ -2,6 +2,7 @@
 #define COCKATRICE_RULES_TRIGGER_SPEC_H
 
 #include "card_script.h"
+#include "static_condition.h"
 #include "trigger_attacks.h"
 #include "trigger_spellcast.h"
 #include "triggers/damage_done.h"
@@ -22,6 +23,7 @@ struct TriggerSpec
         None,    ///< not an event the server can see
         Entered, ///< a card entered the battlefield
         Dies,    ///< a card went from the battlefield to a graveyard
+        ZoneChanged, ///< a card changed zones (other Origin$ / Destination$ combinations; triggers/changes_zone.cpp)
         Phase,   ///< a turn phase or step began
         Attacks, ///< a creature was declared as an attacker (Mode$ Attacks)
         AttackersDeclared, ///< the attackers were confirmed (once per declaration; triggers/attackers_declared.cpp)
@@ -32,7 +34,9 @@ struct TriggerSpec
         DamageDone, ///< a card dealt damage to a player or a permanent (triggers/damage_done.h)
         Drawn,     ///< a player drew a card (the card is never named; triggers/drawn.cpp)
         Taps,      ///< a permanent became tapped (triggers/taps.cpp)
+        Untaps,    ///< a permanent became untapped (triggers/untaps.cpp)
         LifeGained, ///< a player's life total went up (triggers/life_gained.cpp)
+        LifeLost,   ///< a player's life total went down (triggers/life_lost.cpp)
         BecomesTarget, ///< a permanent became the target of a spell or ability on a stack (triggers/becomes_target.cpp)
         ChapterResolved,  ///< a Saga's final chapter ability resolved (Mode$ AbilityResolves; triggers/final_chapter.cpp)
         ChapterTriggered, ///< a Saga's final chapter was offered (Mode$ AbilityTriggered; triggers/final_chapter.cpp)
@@ -52,6 +56,10 @@ struct TriggerSpec
     PlayerFilter player = PlayerFilter::Any; ///< Phase triggers: `ValidPlayer$`, whose phase it is
     /// Phase triggers: every parameter is one the server can judge (the Execute$ chain is checked separately).
     bool phaseReady = false;
+    /// Phase triggers: `CheckSVar$` / `SVarCompare$`, the gate Forge tests when the phase begins and again on
+    /// resolution. `gate.hasSVarCheck` is false for an ungated trigger. Whether the face's SVars can be read is
+    /// judged where they are known (checkSupport: `trigger-param:Phase.CheckSVar`).
+    StaticCondition gate;
     bool selfOnly = false; ///< `ValidCard$ Card.Self` exactly: only the card itself can set it off
     ValidSelector validCard; ///< `ValidCard$`, judged against the card that entered or died
     ValidSelector validBlocker; ///< AttackerBlocked / AttackerBlockedByCreature: `ValidBlocker$`, judged against the blocker
@@ -65,6 +73,10 @@ struct TriggerSpec
         OpponentTurn
     };
     TurnFilter turn = TurnFilter::Any;
+    /// SpellCast triggers: `ActivatorThisTurnCast$` (`EQ2`, `EQ1`, `GT1`, ...), tested against how many spells
+    /// matching `spellFilter` the activator has cast this turn (including the spell being cast).
+    bool hasCastCount = false;
+    ConditionCompare castCountCompare;
     bool optional = false; ///< SpellCast triggers: `OptionalDecider$ You`
     QString execute;       ///< SpellCast triggers: the `Execute$` SVar name
     ScriptAbility executeAbility; ///< SpellCast triggers: that SVar parsed, set by parseSpellCastTrigger
@@ -75,7 +87,7 @@ struct TriggerSpec
     AttacksSpec attacks;
     /// DamageDone / DamageDoneOnce triggers: the parsed shape (triggers/damage_done.h); the server offers it from the combat damage deal and the Damage effect.
     DamageDoneSpec damageDone;
-    /// ChangesZoneAll triggers: `Origin$` and `Destination$` as zone names ("table", "grave", ...); empty means any.
+    /// ChangesZone (ZoneChanged) / ChangesZoneAll triggers: `Origin$` and `Destination$` as zone names ("table", "grave", ...); empty means any.
     QStringList originZones;
     QStringList destinationZones;
 

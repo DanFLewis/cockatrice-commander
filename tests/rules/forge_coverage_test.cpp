@@ -69,6 +69,10 @@ TEST(ForgeCoverage, Report)
     if (folder.isEmpty()) {
         GTEST_SKIP() << "set FORGE_CARDSFOLDER to a Forge cardsfolder to run the coverage report";
     }
+    QFile dump(qEnvironmentVariable("FORGE_COVERAGE_DUMP"));
+    if (!dump.fileName().isEmpty() && !dump.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        ADD_FAILURE() << "failed to open FORGE_COVERAGE_DUMP: " << dump.fileName().toStdString();
+    }
 
     CardScriptLibrary library;
     const int files = library.index(folder);
@@ -140,6 +144,11 @@ TEST(ForgeCoverage, Report)
                 }
             }
             const FaceSupport support = checkSupport(face);
+            if (dump.isOpen() && !support.vetoReasons.isEmpty()) { // FORGE_COVERAGE_DUMP: one line per vetoed face
+                QStringList rs = support.vetoReasons;
+                rs.sort();
+                dump.write((face.name + QChar(9) + rs.join(QLatin1Char(',')) + QChar(10)).toUtf8());
+            }
             vetoed += support.vetoed ? 1 : 0;
             vetoedOnlyByReplacement += support.vetoedByReplacement && !support.vetoedByStatic ? 1 : 0;
             if (!face.replacements.isEmpty()) {
