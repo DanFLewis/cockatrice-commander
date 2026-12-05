@@ -267,6 +267,8 @@ protected:
     }
 };
 
+} // namespace
+
 #define CAST(spell, name, p) Server_Card *spell = put(p, name, ZoneNames::STACK); ASSERT_NE(spell, nullptr)
 
 TEST_F(RepeatEachTest, EachOpponentLosesLife)
@@ -291,7 +293,7 @@ TEST_F(RepeatEachTest, EachPlayerRunsTheWholeChainThenTheTail)
     ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), 40 - 2 + 1) << "the caster loses 2 in the loop and gains 1 from the tail";
     EXPECT_EQ(players[1]->getLifeTotal(), 38);
-    EXPECT_EQ(handSize(players[0]), hand0 - 1 + 1) << "the spell left the hand; each player drew one";
+    EXPECT_EQ(handSize(players[0]), hand0 + 1) << "each player drew one";
     EXPECT_EQ(handSize(players[1]), hand1 + 1);
 }
 
