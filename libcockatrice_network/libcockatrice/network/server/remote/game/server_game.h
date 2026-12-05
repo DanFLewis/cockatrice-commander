@@ -508,8 +508,9 @@ public:
     /// Remembers a ChangesZoneAll batch. Cards one command moves from and to the same zone names in several calls
     /// (an effect moving a graveyard one card at a time) are one batch.
     void noteZoneBatch(const TriggerEvent &batch);
-    /// Offers the automated-command events (ChangesZoneAll, ZoneChanged, Discarded, Cycled, LifeLost, Untaps) and
-    /// forgets every other event. Appends created (playerId, cardId) offers to @p createdOut when provided.
+    /// Offers the automated-command events (ChangesZoneAll, ZoneChanged, Discarded, Cycled, LifeLost, Untaps, a
+    /// created token entering) and forgets every other event. Appends created (playerId, cardId) offers to
+    /// @p createdOut when provided.
     void offerZoneBatches(GameEventStorage &ges, QList<QPair<int, int>> *createdOut = nullptr);
     bool isTurnOrderReversed() const
     {

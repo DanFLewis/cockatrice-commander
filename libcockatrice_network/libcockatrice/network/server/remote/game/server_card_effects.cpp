@@ -3090,6 +3090,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     for (const auto &[preventedCard, preventedAmount, preventedBy] : effectPrevented) {
         effectsupport::noticeEffectPrevented(ges, caster->getPlayerId(), preventedCard, preventedAmount, preventedBy);
     }
+    const int stepsBefore = record.steps.size(); // TOKEN-ETB: the tokens this resolve creates are noted below
     for (const Step &step : steps) {
         switch (step.kind) {
             case Step::Damage: {
@@ -3522,6 +3523,23 @@ QString CardEffectResolver::resolve(Server_Card *card,
             CardToMove spellMove;
             spellMove.set_card_id(card->getId());
             caster->moveCard(ges, stack, {&spellMove}, caster->getZones().value(ZoneNames::GRAVE), 0, 0);
+        }
+    }
+
+    // TOKEN-ETB: every token this resolve created (Token, fixed-token and copy APIs all record a CreateTokens step)
+    // entered the battlefield, so the command handler offers its enters triggers like a card's (noteEntered does
+    // nothing when automation is off).
+    for (int i = stepsBefore; i < record.steps.size(); ++i) {
+        const ResolveUndoStep &created = record.steps[i];
+        if (created.kind != ResolveUndoStep::CreateTokens) {
+            continue;
+        }
+        auto *owner = qobject_cast<Server_Player *>(game->getPlayers().value(created.playerId, nullptr));
+        Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+        for (int tokenId : created.createdTokenIds) {
+            if (Server_Card *token = table ? table->getCard(tokenId) : nullptr) {
+                game->noteEntered(token);
+            }
         }
     }
 
