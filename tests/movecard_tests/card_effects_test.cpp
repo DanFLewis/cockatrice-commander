@@ -23,9 +23,13 @@
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
@@ -144,6 +148,52 @@ const char *kScripts[][2] = {
                   "T:Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw\n"
                   "SVar:TrigDraw:DB$ Draw | NumCards$ 1\nAlternateMode:Split\n\nALTERNATE\n\n"
                   "Name:Test Gale\nManaCost:U\nTypes:Instant\n"},
+    {"banner", "Name:Test Banner\nManaCost:2 W\nTypes:Enchantment\n"
+               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
+    {"captain", "Name:Test Captain\nManaCost:1 W\nTypes:Creature Human\nPT:2/2\n"
+                "S:Mode$ Continuous | Affected$ Creature.Other+YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
+    {"blight", "Name:Test Blight\nManaCost:2 B\nTypes:Enchantment\n"
+               "S:Mode$ Continuous | Affected$ Creature.OppCtrl | AddPower$ -1 | AddToughness$ -1\n"},
+    {"mask", "Name:Test Mask\nManaCost:1 U\nTypes:Enchantment\n"
+             "S:Mode$ Continuous | Affected$ Creature | SetPower$ 1 | SetToughness$ 1\n"},
+    {"rally", "Name:Test Rally\nManaCost:2 R\nTypes:Creature Human\nPT:1/1\n"
+              "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ X\nSVar:X:Count$Valid Creature.YouCtrl\n"},
+    {"shifter", "Name:Test Shifter\nManaCost:3\nTypes:Creature Shapeshifter\nPT:*/*\n"},
+    {"blade", "Name:Test Blade\nManaCost:2\nTypes:Artifact Equipment\n"
+              "S:Mode$ Continuous | Affected$ Creature.EquippedBy | AddPower$ 2\n"},
+    {"elflord", "Name:Test Elf Lord\nManaCost:G G\nTypes:Creature Elf\nPT:1/1\n"
+                "S:Mode$ Continuous | Affected$ Elf.Other+YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
+    {"warden", "Name:Test Warden\nManaCost:2 W\nTypes:Creature Human\nPT:1/1\n"
+               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Vigilance\n"},
+    {"mood", "Name:Test Mood\nManaCost:2 R\nTypes:Creature Elemental\nPT:*/*\n"
+             "S:Mode$ Continuous | CharacteristicDefining$ True | Condition$ PlayerTurn | SetPower$ 4 | SetToughness$ 4\n"},
+    {"swarm", "Name:Test Swarm\nManaCost:3 G\nTypes:Creature Swarm\nPT:*/*\n"
+              "S:Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X | SetToughness$ X\n"
+              "SVar:X:Count$Valid Creature.YouCtrl\n"},
+    {"grower", "Name:Test Grower\nManaCost:1 B\nTypes:Creature Zombie\nPT:*/1+*\n"
+               "S:Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X | SetToughness$ Y\n"
+               "SVar:X:Count$ValidGraveyard Card.YouOwn\nSVar:Y:SVar$X/Plus.1\n"},
+    {"scholar", "Name:Test Scholar\nManaCost:2 U\nTypes:Creature Human Wizard\nPT:*/3\n"
+                "S:Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X\n"
+                "SVar:X:Count$ValidHand Card.YouOwn\n"},
+    {"tyrant", "Name:Test Tyrant\nManaCost:3 R\nTypes:Enchantment\n"
+               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ X\n"
+               "SVar:X:Count$Valid Land.YouCtrl/Twice\n"},
+    {"drain", "Name:Test Drain\nManaCost:3 B\nTypes:Enchantment\n"
+              "S:Mode$ Continuous | Affected$ Creature.OppCtrl | AddToughness$ -X\n"
+              "SVar:X:Count$Valid Land.YouCtrl\n"},
+    {"oddity", "Name:Test Oddity\nManaCost:2 G\nTypes:Enchantment\n"
+               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ X\n"
+               "SVar:X:Count$CardCounters.TEST\n"},
+    {"sprawl", "Name:Test Sprawl\nManaCost:5\nTypes:Creature Elemental\nPT:*/*\n"
+               "S:Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X | SetToughness$ X\n"
+               "SVar:X:Count$Domain\n"},
+    {"mire", "Name:Test Mire\nTypes:Land Swamp\n"},
+    {"morpher", "Name:Test Morpher\nManaCost:1 G\nTypes:Creature Shapeshifter\nPT:1/1\nK:Changeling\n"},
+    {"reshaper", "Name:Test Reshaper\nManaCost:2 U\nTypes:Enchantment\n"
+                 "S:Mode$ Continuous | Affected$ Land.YouCtrl | AddType$ Creature\n"},
+    {"pumper", "Name:Test Pumper\nManaCost:1 R\nTypes:Creature Beast\nPT:1/1\n"
+               "S:Mode$ Continuous | AffectedDefined$ Self | AddPower$ X\nSVar:X:Count$Valid Creature.Other+YouCtrl\n"},
     {"maybe", "Name:Test Maybe\nManaCost:B\nTypes:Instant\n"
               "A:SP$ Destroy | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1\n"},
 };
@@ -153,9 +203,13 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Insight", "Test Bargain", "Test Purge", "Test Bolt", "Test Bear", "Test Bear",
                              "Test Golem", "Test Sword", "Mystery Card", "Test Smite", "Test Banish", "Test Recall",
-                             "Test Bury", "Test Tuck", "Test Jab", "Test Ward Bear", "Test Mantle", "Test Maybe", "Test Chime", "Test Chime",
-                             "Test Twin", "Test Reaper", "Test Cobbler", "Test Shrouded",
-                             "Test Flame // Test Gale"}) {
+                             "Test Bury", "Test Tuck", "Test Jab", "Test Ward Bear", "Test Mantle", "Test Maybe",
+                             "Test Chime", "Test Chime", "Test Twin", "Test Reaper", "Test Cobbler", "Test Shrouded",
+                             "Test Flame // Test Gale", "Test Banner", "Test Captain", "Test Captain", "Test Blight",
+                             "Test Mask", "Test Rally", "Test Shifter", "Test Blade", "Test Elf Lord", "Test Warden",
+                             "Test Mood", "Test Swarm", "Test Grower", "Test Scholar", "Test Tyrant", "Test Drain",
+                             "Test Oddity", "Test Sprawl", "Test Mire", "Test Morpher", "Test Reshaper",
+                             "Test Pumper"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -1483,4 +1537,811 @@ TEST_F(OfferedTriggersTest, TokenIsNotCountedByAWipeAndSurvivesTheSourceLeaving)
     EXPECT_EQ(handSize(players[0]), handBefore + 1) << "the trigger resolves without its source";
 }
 
+/// Automated P/T (docs/forge-rules.md, build order step 6). Commands go through processGameCommand, as
+/// they do from a client, so the recompute after each command runs.
+class PtStaticsTest : public CardEffectsTest
+{
+protected:
+    struct PtEvent
+    {
+        int playerId;
+        int cardId;
+        QString value;
+    };
+
+    ResponseContainer rc{0};
+
+    Response::ResponseCode send(Server_Player *player, const GameCommand &command, GameEventStorage &ges)
+    {
+        return player->processGameCommand(command, rc, ges);
+    }
+
+    static QList<PtEvent> ptEvents(const GameEventStorage &ges)
+    {
+        QList<PtEvent> result;
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_SetCardAttr::ext) &&
+                event.GetExtension(Event_SetCardAttr::ext).attribute() == AttrPT) {
+                const auto &attr = event.GetExtension(Event_SetCardAttr::ext);
+                result.append({event.player_id(), attr.card_id(), QString::fromStdString(attr.attr_value())});
+            }
+        }
+        return result;
+    }
+
+    /// A command that changes nothing, to run the recompute.
+    void poke(Server_Player *player, GameEventStorage &ges)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_SetCardAttr::ext);
+        cmd->set_zone(ZoneNames::TABLE);
+        cmd->set_card_id(99999);
+        cmd->set_attribute(AttrTapped);
+        cmd->set_attr_value("1");
+        send(player, command, ges);
+    }
+    void poke(Server_Player *player)
+    {
+        GameEventStorage ges;
+        poke(player, ges);
+    }
+
+    /// Moves a card between zones with a client's Command_MoveCard.
+    Server_Card *move(Server_Player *from,
+                      Server_Card *card,
+                      Server_Player *to,
+                      const char *toZone,
+                      GameEventStorage &ges,
+                      const QString &pt = {},
+                      bool faceDown = false)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(from->getPlayerId());
+        cmd->set_start_zone(card->getZone()->getName().toStdString());
+        cmd->set_target_player_id(to->getPlayerId());
+        cmd->set_target_zone(toZone);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        CardToMove *entry = cmd->mutable_cards_to_move()->add_card();
+        entry->set_card_id(card->getId());
+        if (!pt.isEmpty()) {
+            entry->set_pt(pt.toStdString());
+        }
+        if (faceDown) {
+            entry->set_face_down(true);
+        }
+        const QList<Server_Card *> before = zone(to, toZone)->getCards();
+        EXPECT_EQ(send(from, command, ges), Response::RespOk);
+        for (Server_Card *moved : zone(to, toZone)->getCards()) {
+            if (!before.contains(moved)) {
+                return moved;
+            }
+        }
+        return nullptr;
+    }
+
+    /// Plays a card from @p player's hand (fetching it from the library if needed) onto their battlefield.
+    Server_Card *enter(Server_Player *player, const QString &name, GameEventStorage &ges, const QString &pt = {},
+                       bool faceDown = false)
+    {
+        Server_Card *inHand = nullptr;
+        for (Server_Card *card : zone(player, ZoneNames::HAND)->getCards()) {
+            if (card->getName() == name) {
+                inHand = card;
+                break;
+            }
+        }
+        if (!inHand) {
+            inHand = put(player, name, ZoneNames::HAND);
+        }
+        return inHand ? move(player, inHand, player, ZoneNames::TABLE, ges, pt, faceDown) : nullptr;
+    }
+    Server_Card *enter(Server_Player *player, const QString &name, const QString &pt = {})
+    {
+        GameEventStorage ges;
+        return enter(player, name, ges, pt);
+    }
+
+    void leave(Server_Player *player, Server_Card *card, const char *toZone = ZoneNames::GRAVE)
+    {
+        GameEventStorage ges;
+        move(player, card, player, toZone, ges);
+    }
+
+    Response::ResponseCode setPT(Server_Player *player, const Server_Card *card, const QString &value, GameEventStorage &ges)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_SetCardAttr::ext);
+        cmd->set_zone(ZoneNames::TABLE);
+        cmd->set_card_id(card->getId());
+        cmd->set_attribute(AttrPT);
+        cmd->set_attr_value(value.toStdString());
+        return send(player, command, ges);
+    }
+    Response::ResponseCode setPT(Server_Player *player, const Server_Card *card, const QString &value)
+    {
+        GameEventStorage ges;
+        return setPT(player, card, value, ges);
+    }
+
+    static QString pt(const Server_Card *card)
+    {
+        return card->getPT();
+    }
+};
+
+TEST_F(PtStaticsTest, CreatureEntersUnderAnAnthemWithOneEvent)
+{
+    startGame();
+    enter(players[0], "Test Banner");
+    GameEventStorage ges;
+    Server_Card *bear = enter(players[0], "Test Bear", ges);
+    ASSERT_NE(bear, nullptr);
+    EXPECT_EQ(pt(bear), "3/3");
+    const QList<PtEvent> events = ptEvents(ges);
+    ASSERT_EQ(events.size(), 1);
+    EXPECT_EQ(events[0].playerId, players[0]->getPlayerId());
+    EXPECT_EQ(events[0].cardId, bear->getId());
+    EXPECT_EQ(events[0].value, "3/3");
+}
+
+TEST_F(PtStaticsTest, LeavingAnthemRestoresBase)
+{
+    startGame();
+    Server_Card *banner = enter(players[0], "Test Banner");
+    Server_Card *bear = enter(players[0], "Test Bear");
+    ASSERT_EQ(pt(bear), "3/3");
+    GameEventStorage ges;
+    move(players[0], banner, players[0], ZoneNames::GRAVE, ges);
+    EXPECT_EQ(pt(bear), "2/2");
+    EXPECT_EQ(ptEvents(ges).size(), 1);
+}
+
+TEST_F(PtStaticsTest, CharacteristicDefiningStaticOnlyTouchesItsOwnCard)
+{
+    startGame();
+    enter(players[0], "Test Banner");
+    Server_Card *mood = enter(players[0], "Test Mood");
+    Server_Card *bear = enter(players[0], "Test Bear");
+    ASSERT_NE(mood, nullptr);
+    EXPECT_EQ(pt(bear), "3/3");
+    EXPECT_EQ(pt(mood), ""); // its own P/T is not computed, so the printed */* stays
+}
+
+TEST_F(PtStaticsTest, VariableAnthemFollowsItsCount)
+{
+    startGame();
+    Server_Card *bear = enter(players[0], "Test Bear");
+    enter(players[0], "Test Tyrant");
+    EXPECT_EQ(pt(bear), "2/2");
+    enter(players[0], "Forest");
+    EXPECT_EQ(pt(bear), "4/2");
+    Server_Card *second = enter(players[0], "Forest");
+    EXPECT_EQ(pt(bear), "6/2");
+    leave(players[0], second);
+    EXPECT_EQ(pt(bear), "4/2");
+}
+
+TEST_F(PtStaticsTest, NegativeVariableAnthemLowersOpposingCreatures)
+{
+    startGame();
+    Server_Card *theirs = enter(players[1], "Test Bear");
+    Server_Card *mine = enter(players[0], "Test Bear");
+    enter(players[0], "Test Drain");
+    EXPECT_EQ(pt(theirs), "2/2");
+    enter(players[0], "Forest");
+    enter(players[0], "Forest");
+    EXPECT_EQ(pt(theirs), "2/0");
+    EXPECT_EQ(pt(mine), "2/2");
+}
+
+TEST_F(PtStaticsTest, AnAnthemWhoseCountIsUnknownLeavesOnlyWhatItMatchesManual)
+{
+    startGame();
+    Server_Card *bear = enter(players[0], "Test Bear");
+    enter(players[0], "Test Tyrant");
+    enter(players[0], "Forest");
+    ASSERT_EQ(pt(bear), "4/2");
+    enter(players[0], "Mystery Card"); // might be a land, so Land.YouCtrl is unknown
+    EXPECT_EQ(pt(bear), "4/2");        // a computed number stays until the server can work it out again
+    Server_Card *theirs = enter(players[1], "Test Bear");
+    EXPECT_EQ(pt(theirs), "2/2");
+}
+
+TEST_F(PtStaticsTest, CdaCreatureCountsItselfAndGrowsAndShrinks)
+{
+    startGame();
+    GameEventStorage ges;
+    Server_Card *swarm = enter(players[0], "Test Swarm", ges);
+    ASSERT_NE(swarm, nullptr);
+    EXPECT_EQ(pt(swarm), "1/1");
+    ASSERT_EQ(ptEvents(ges).size(), 1);
+    Server_Card *bear = enter(players[0], "Test Bear");
+    EXPECT_EQ(pt(swarm), "2/2");
+    EXPECT_EQ(pt(bear), "2/2");
+    leave(players[0], bear);
+    EXPECT_EQ(pt(swarm), "1/1");
+}
+
+TEST_F(PtStaticsTest, CdaBaseTakesAnthemBonusesAndIgnoresOpposingCreatures)
+{
+    startGame();
+    Server_Card *swarm = enter(players[0], "Test Swarm");
+    enter(players[1], "Test Bear");
+    EXPECT_EQ(pt(swarm), "1/1");
+    enter(players[0], "Test Banner");
+    EXPECT_EQ(pt(swarm), "2/2");
+    Server_Card *bear = enter(players[0], "Test Bear");
+    EXPECT_EQ(pt(swarm), "3/3");
+    EXPECT_EQ(pt(bear), "3/3");
+}
+
+TEST_F(PtStaticsTest, CdaCardOnTheTableDoesNotStopOtherCardsBeingComputed)
+{
+    startGame();
+    enter(players[0], "Test Swarm");
+    enter(players[0], "Test Banner");
+    Server_Card *bear = enter(players[0], "Test Bear");
+    EXPECT_EQ(pt(bear), "3/3");
+}
+
+TEST_F(PtStaticsTest, CdaCountsTheGraveyardAndKeepsItsOwnPlusOne)
+{
+    startGame();
+    Server_Card *grower = enter(players[0], "Test Grower");
+    EXPECT_EQ(pt(grower), "0/1");
+    Server_Card *bear = enter(players[0], "Test Bear");
+    leave(players[0], bear);
+    EXPECT_EQ(pt(grower), "1/2");
+    enter(players[1], "Test Bear");
+    EXPECT_EQ(pt(grower), "1/2");
+}
+
+TEST_F(PtStaticsTest, CdaCountsTheHandAndFollowsDraws)
+{
+    startGame();
+    Server_Card *scholar = enter(players[0], "Test Scholar");
+    ASSERT_NE(scholar, nullptr);
+    EXPECT_EQ(pt(scholar), QStringLiteral("%1/3").arg(count(players[0], ZoneNames::HAND)));
+    const int before = count(players[0], ZoneNames::HAND);
+    GameCommand draw;
+    draw.MutableExtension(Command_DrawCards::ext)->set_number(2);
+    GameEventStorage ges;
+    ASSERT_EQ(send(players[0], draw, ges), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), before + 2);
+    EXPECT_EQ(pt(scholar), QStringLiteral("%1/3").arg(before + 2));
+}
+
+TEST_F(PtStaticsTest, DrawingWithNothingToUpdateSendsNoPtEvents)
+{
+    startGame();
+    enter(players[0], "Test Swarm");
+    enter(players[0], "Test Bear");
+    GameCommand draw;
+    draw.MutableExtension(Command_DrawCards::ext)->set_number(1);
+    GameEventStorage ges;
+    ASSERT_EQ(send(players[0], draw, ges), Response::RespOk);
+    EXPECT_TRUE(ptEvents(ges).isEmpty());
+    GameEventStorage pokeGes;
+    poke(players[0], pokeGes);
+    EXPECT_TRUE(ptEvents(pokeGes).isEmpty());
+}
+
+TEST_F(PtStaticsTest, UnscriptedCardUnderTheSameControllerMakesACdaCardManual)
+{
+    startGame();
+    Server_Card *swarm = enter(players[0], "Test Swarm");
+    ASSERT_EQ(pt(swarm), "1/1");
+    Server_Card *mystery = enter(players[0], "Mystery Card");
+    EXPECT_EQ(pt(swarm), "*/*") << "shows the printed P/T, not a stale number";
+    leave(players[0], mystery);
+    EXPECT_EQ(pt(swarm), "1/1");
+}
+
+TEST_F(PtStaticsTest, AnOpponentsUnscriptedCardDoesNotMakeACdaCardManual)
+{
+    startGame();
+    Server_Card *swarm = enter(players[0], "Test Swarm");
+    enter(players[1], "Mystery Card");
+    EXPECT_EQ(pt(swarm), "1/1");
+}
+
+TEST_F(PtStaticsTest, FaceDownCreatureMakesACdaCardManual)
+{
+    startGame();
+    Server_Card *swarm = enter(players[0], "Test Swarm");
+    GameEventStorage ges;
+    Server_Card *down = enter(players[0], "Test Bear", ges, {}, true);
+    ASSERT_NE(down, nullptr);
+    EXPECT_EQ(pt(swarm), "*/*");
+}
+
+TEST_F(PtStaticsTest, ManualPtOnACdaCardSticksUntilCleared)
+{
+    startGame();
+    Server_Card *swarm = enter(players[0], "Test Swarm");
+    ASSERT_EQ(setPT(players[0], swarm, "9/9"), Response::RespOk);
+    enter(players[0], "Test Bear");
+    EXPECT_EQ(pt(swarm), "9/9");
+    setPT(players[0], swarm, "");
+    EXPECT_EQ(pt(swarm), "2/2");
+}
+
+TEST_F(PtStaticsTest, FaceDownCdaCardIsLeftAlone)
+{
+    startGame();
+    GameEventStorage ges;
+    Server_Card *swarm = enter(players[0], "Test Swarm", ges, {}, true);
+    ASSERT_NE(swarm, nullptr);
+    EXPECT_EQ(pt(swarm), "");
+}
+
+TEST_F(PtStaticsTest, CdaCardInAnotherZoneGetsNoEvent)
+{
+    startGame();
+    Server_Card *swarm = put(players[0], "Test Swarm", ZoneNames::HAND);
+    ASSERT_NE(swarm, nullptr);
+    GameEventStorage ges;
+    enter(players[0], "Test Bear", ges);
+    for (const PtEvent &event : ptEvents(ges)) {
+        EXPECT_NE(event.cardId, swarm->getId());
+    }
+    Server_Card *onTable = enter(players[0], "Test Swarm");
+    GameEventStorage leaveGes;
+    move(players[0], onTable, players[0], ZoneNames::GRAVE, leaveGes);
+    EXPECT_TRUE(ptEvents(leaveGes).isEmpty());
+}
+
+TEST_F(PtStaticsTest, DomainCountsDistinctBasicLandTypes)
+{
+    startGame();
+    Server_Card *sprawl = enter(players[0], "Test Sprawl");
+    EXPECT_EQ(pt(sprawl), "0/0");
+    enter(players[0], "Forest");
+    EXPECT_EQ(pt(sprawl), "1/1");
+    enter(players[0], "Forest");
+    EXPECT_EQ(pt(sprawl), "1/1");
+    enter(players[0], "Test Mire");
+    EXPECT_EQ(pt(sprawl), "2/2");
+}
+
+TEST_F(PtStaticsTest, CdaWithAnUnsupportedCountShowsItsPrintedPt)
+{
+    startGame();
+    Server_Card *mood = enter(players[0], "Test Mood");
+    EXPECT_EQ(pt(mood), "");
+}
+
+TEST_F(PtStaticsTest, CommandThatChangesNothingSendsNoPtEvents)
+{
+    startGame();
+    enter(players[0], "Test Banner");
+    enter(players[0], "Test Bear");
+    GameEventStorage ges;
+    poke(players[0], ges);
+    EXPECT_TRUE(ptEvents(ges).isEmpty());
+}
+
+TEST_F(PtStaticsTest, OpposingCreaturesIgnoreYouCtrlButTakeOppCtrl)
+{
+    startGame();
+    enter(players[0], "Test Banner");
+    Server_Card *theirs = enter(players[1], "Test Bear");
+    EXPECT_EQ(pt(theirs), "2/2");
+    enter(players[0], "Test Blight");
+    EXPECT_EQ(pt(theirs), "1/1");
+}
+
+TEST_F(PtStaticsTest, OtherExcludesTheSource)
+{
+    startGame();
+    Server_Card *captain = enter(players[0], "Test Captain");
+    EXPECT_EQ(pt(captain), "2/2");
+    Server_Card *bear = enter(players[0], "Test Bear");
+    EXPECT_EQ(pt(bear), "3/3");
+    EXPECT_EQ(pt(captain), "2/2");
+    Server_Card *second = enter(players[0], "Test Captain");
+    EXPECT_EQ(pt(captain), "3/3");
+    EXPECT_EQ(pt(second), "3/3");
+    EXPECT_EQ(pt(bear), "4/4");
+}
+
+TEST_F(PtStaticsTest, SeveralStaticsStack)
+{
+    startGame();
+    enter(players[0], "Test Banner");
+    enter(players[0], "Test Captain");
+    Server_Card *bear = enter(players[0], "Test Bear");
+    EXPECT_EQ(pt(bear), "4/4");
+}
+
+TEST_F(PtStaticsTest, ManualEditIsAStickyOverride)
+{
+    startGame();
+    Server_Card *bear = enter(players[0], "Test Bear");
+    ASSERT_EQ(setPT(players[0], bear, "7/7"), Response::RespOk);
+    EXPECT_EQ(pt(bear), "7/7");
+    Server_Card *banner = enter(players[0], "Test Banner");
+    EXPECT_EQ(pt(bear), "7/7");
+    leave(players[0], banner);
+    EXPECT_EQ(pt(bear), "7/7");
+}
+
+TEST_F(PtStaticsTest, EmptyPTClearsTheOverride)
+{
+    startGame();
+    enter(players[0], "Test Banner");
+    Server_Card *bear = enter(players[0], "Test Bear");
+    setPT(players[0], bear, "7/7");
+    ASSERT_EQ(pt(bear), "7/7");
+    GameEventStorage ges;
+    setPT(players[0], bear, "", ges);
+    EXPECT_EQ(pt(bear), "3/3");
+    EXPECT_FALSE(bear->getPtOverride());
+}
+
+TEST_F(PtStaticsTest, SettingTheBaseValueClearsTheOverride)
+{
+    startGame();
+    enter(players[0], "Test Banner");
+    Server_Card *bear = enter(players[0], "Test Bear");
+    setPT(players[0], bear, "7/7");
+    setPT(players[0], bear, "2/2");
+    EXPECT_FALSE(bear->getPtOverride());
+    EXPECT_EQ(pt(bear), "3/3");
+}
+
+TEST_F(PtStaticsTest, LeavingAndReenteringClearsTheOverride)
+{
+    startGame();
+    Server_Card *bear = enter(players[0], "Test Bear");
+    setPT(players[0], bear, "7/7");
+    leave(players[0], bear);
+    Server_Card *again = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::GRAVE)->getCards()) {
+        again = card;
+    }
+    ASSERT_NE(again, nullptr);
+    GameEventStorage ges;
+    again = move(players[0], again, players[0], ZoneNames::TABLE, ges);
+    ASSERT_NE(again, nullptr);
+    EXPECT_FALSE(again->getPtOverride());
+    EXPECT_EQ(pt(again), "2/2");
+}
+
+TEST_F(PtStaticsTest, TokenTakesItsBaseFromTheClient)
+{
+    startGame();
+    Server_Card *banner = enter(players[0], "Test Banner");
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_CreateToken::ext);
+    cmd->set_zone(ZoneNames::TABLE);
+    cmd->set_card_name("Test Token");
+    cmd->set_pt("1/1");
+    cmd->set_x(0);
+    cmd->set_y(0);
+    GameEventStorage ges;
+    ASSERT_EQ(send(players[0], command, ges), Response::RespOk);
+    Server_Card *token = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        token = card->getName() == "Test Token" ? card : token;
+    }
+    ASSERT_NE(token, nullptr);
+    EXPECT_EQ(pt(token), "2/2");
+    leave(players[0], banner);
+    EXPECT_EQ(pt(token), "1/1");
+}
+
+TEST_F(PtStaticsTest, NonIntegerTokenAndScriptBasesAreLeftAlone)
+{
+    startGame();
+    enter(players[0], "Test Banner");
+    Server_Card *shifter = enter(players[0], "Test Shifter");
+    Server_Card *mystery = enter(players[0], "Mystery Card", "*/*");
+    EXPECT_EQ(pt(shifter), "");
+    EXPECT_EQ(pt(mystery), "*/*");
+}
+
+TEST_F(PtStaticsTest, CardWithoutAScriptUsesTheClientsBase)
+{
+    startGame();
+    enter(players[0], "Test Banner");
+    Server_Card *mystery = enter(players[0], "Mystery Card", "2/2");
+    ASSERT_NE(mystery, nullptr);
+    EXPECT_EQ(pt(mystery), "3/3");
+}
+
+TEST_F(PtStaticsTest, UnknownTypesStayManualWhenTheSelectorNeedsThem)
+{
+    startGame();
+    enter(players[0], "Test Elf Lord");
+    Server_Card *mystery = enter(players[0], "Mystery Card", "2/2");
+    ASSERT_NE(mystery, nullptr);
+    EXPECT_EQ(pt(mystery), "2/2");
+}
+
+TEST_F(PtStaticsTest, FaceDownCardsAreNeitherTargetsNorSources)
+{
+    startGame();
+    GameEventStorage ges;
+    Server_Card *banner = enter(players[0], "Test Banner", ges, {}, true);
+    Server_Card *bear = enter(players[0], "Test Bear");
+    ASSERT_NE(banner, nullptr);
+    EXPECT_EQ(pt(bear), "2/2") << "a face-down Banner gives nothing";
+
+    GameCommand flip;
+    auto *cmd = flip.MutableExtension(Command_FlipCard::ext);
+    cmd->set_zone(ZoneNames::TABLE);
+    cmd->set_card_id(banner->getId());
+    cmd->set_face_down(false);
+    GameEventStorage flipGes;
+    ASSERT_EQ(send(players[0], flip, flipGes), Response::RespOk);
+    EXPECT_EQ(pt(bear), "3/3");
+
+    GameCommand down;
+    auto *cmd2 = down.MutableExtension(Command_FlipCard::ext);
+    cmd2->set_zone(ZoneNames::TABLE);
+    cmd2->set_card_id(bear->getId());
+    cmd2->set_face_down(true);
+    GameEventStorage downGes;
+    ASSERT_EQ(send(players[0], down, downGes), Response::RespOk);
+    EXPECT_EQ(pt(bear), "3/3") << "a face-down card is left as it is";
+    leave(players[0], banner);
+    EXPECT_EQ(pt(bear), "3/3");
+}
+
+TEST_F(PtStaticsTest, AnUnsupportedPTStaticLeavesCreaturesItMightAffectManual)
+{
+    startGame();
+    Server_Card *mask = enter(players[0], "Test Mask");
+    Server_Card *bear = enter(players[0], "Test Bear", "2/2");
+    enter(players[0], "Test Banner");
+    EXPECT_EQ(pt(bear), "2/2") << "the server leaves it as the client set it";
+    leave(players[0], mask);
+    EXPECT_EQ(pt(bear), "3/3");
+}
+
+TEST_F(PtStaticsTest, UnsupportedStaticTaintsOnlyItsControllersCreatures)
+{
+    startGame();
+    enter(players[0], "Test Oddity");
+    Server_Card *mine = enter(players[0], "Test Bear", "2/2");
+    enter(players[0], "Test Banner");
+    enter(players[1], "Test Banner");
+    Server_Card *theirs = enter(players[1], "Test Bear");
+    EXPECT_EQ(pt(mine), "2/2");
+    EXPECT_EQ(pt(theirs), "3/3");
+}
+
+TEST_F(PtStaticsTest, EquipmentBuffsOnlyTheEquippedCreature)
+{
+    startGame();
+    Server_Card *blade = enter(players[0], "Test Blade");
+    Server_Card *bear = enter(players[0], "Test Bear");
+    Server_Card *other = enter(players[0], "Test Bear");
+    EXPECT_EQ(pt(bear), "2/2");
+    blade->setParentCard(bear);
+    poke(players[0]);
+    EXPECT_EQ(pt(bear), "4/2");
+    EXPECT_EQ(pt(other), "2/2");
+    blade->setParentCard(nullptr);
+    poke(players[0]);
+    EXPECT_EQ(pt(bear), "2/2");
+}
+
+TEST_F(PtStaticsTest, StolenCreatureSwitchesAnthems)
+{
+    startGame();
+    enter(players[0], "Test Banner");
+    Server_Card *bear = enter(players[0], "Test Bear");
+    ASSERT_EQ(pt(bear), "3/3");
+    GameEventStorage ges;
+    Server_Card *stolen = move(players[0], bear, players[1], ZoneNames::TABLE, ges);
+    ASSERT_NE(stolen, nullptr);
+    EXPECT_EQ(pt(stolen), "2/2");
+    bool sawNewId = false;
+    for (const PtEvent &event : ptEvents(ges)) {
+        sawNewId = sawNewId || (event.playerId == players[1]->getPlayerId() && event.cardId == stolen->getId() &&
+                                event.value == "2/2");
+    }
+    EXPECT_TRUE(sawNewId);
+    enter(players[1], "Test Banner");
+    EXPECT_EQ(pt(stolen), "3/3");
+}
+
+TEST_F(PtStaticsTest, ConcededPlayersStaticsStopApplying)
+{
+    startGame();
+    Server_Card *theirs = enter(players[1], "Test Bear");
+    enter(players[0], "Test Blight");
+    ASSERT_EQ(pt(theirs), "1/1");
+    GameCommand command;
+    command.MutableExtension(Command_Concede::ext);
+    GameEventStorage ges;
+    ASSERT_EQ(send(players[0], command, ges), Response::RespOk);
+    EXPECT_EQ(pt(theirs), "2/2");
+}
+
+TEST_F(PtStaticsTest, NothingIsAutomatedWhenTheGameDoesNot)
+{
+    startGame(false);
+    GameEventStorage ges;
+    enter(players[0], "Test Banner", ges);
+    Server_Card *bear = enter(players[0], "Test Bear", ges, "2/2");
+    EXPECT_EQ(pt(bear), "2/2");
+    EXPECT_EQ(ptEvents(ges).size(), 1) << "only the move's own P/T";
+    GameEventStorage editGes;
+    ASSERT_EQ(setPT(players[0], bear, "5/5", editGes), Response::RespOk);
+    EXPECT_EQ(pt(bear), "5/5");
+    EXPECT_EQ(ptEvents(editGes).size(), 1);
+    EXPECT_FALSE(bear->getPtOverride());
+}
+
+TEST_F(PtStaticsTest, ResolvingADestroyAllLeavesNoStaleEvents)
+{
+    startGame();
+    enter(players[0], "Test Banner");
+    Server_Card *golem = enter(players[0], "Test Golem");
+    enter(players[0], "Test Bear");
+    ASSERT_EQ(pt(golem), "4/4");
+    Server_Card *spell = put(players[0], "Test Purge", ZoneNames::STACK);
+    GameCommand command;
+    command.MutableExtension(Command_ResolveCard::ext)->set_card_id(spell->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(send(players[0], command, ges), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Golem"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 0);
+    EXPECT_EQ(pt(golem), "4/4");
+    EXPECT_TRUE(ptEvents(ges).isEmpty());
+}
+
+TEST_F(PtStaticsTest, StaticsWithoutPTTaintNothing)
+{
+    startGame();
+    enter(players[0], "Test Warden");
+    Server_Card *bear = enter(players[0], "Test Bear");
+    EXPECT_EQ(pt(bear), "2/2");
+    GameEventStorage ges;
+    poke(players[0], ges);
+    EXPECT_TRUE(ptEvents(ges).isEmpty());
+}
+
+TEST_F(PtStaticsTest, ScriptBaseAppliesWithoutAClientPT)
+{
+    startGame();
+    GameEventStorage ges;
+    Server_Card *bear = enter(players[0], "Test Bear", ges);
+    EXPECT_EQ(pt(bear), "2/2");
+    EXPECT_EQ(ptEvents(ges).size(), 1);
+}
+
+TEST_F(PtStaticsTest, BlankedTokenGoesBackToBaseUnderAnAnthem)
+{
+    startGame();
+    enter(players[0], "Test Banner");
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_CreateToken::ext);
+    cmd->set_zone(ZoneNames::TABLE);
+    cmd->set_card_name("Test Token");
+    cmd->set_pt("1/1");
+    GameEventStorage ges;
+    ASSERT_EQ(send(players[0], command, ges), Response::RespOk);
+    Server_Card *token = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        token = card->getName() == "Test Token" ? card : token;
+    }
+    ASSERT_NE(token, nullptr);
+    ASSERT_EQ(setPT(players[0], token, "5/5"), Response::RespOk);
+    ASSERT_EQ(pt(token), "5/5");
+    ASSERT_EQ(setPT(players[0], token, ""), Response::RespOk);
+    EXPECT_EQ(pt(token), "2/2");
+}
+
+TEST_F(PtStaticsTest, ManualCardWithBlankPTShowsItsBase)
+{
+    startGame();
+    enter(players[0], "Test Mask");
+    Server_Card *bear = enter(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    EXPECT_EQ(pt(bear), "2/2");
+}
+
+TEST_F(PtStaticsTest, FaceDownEditIsNotAnOverrideAndFlipUpClearsOne)
+{
+    startGame();
+    GameEventStorage ges;
+    Server_Card *bear = enter(players[0], "Test Bear", ges, {}, true);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_EQ(setPT(players[0], bear, "7/7"), Response::RespOk);
+    EXPECT_FALSE(bear->getPtOverride());
+
+    bear->setPtOverride(true);
+    GameCommand flip;
+    auto *cmd = flip.MutableExtension(Command_FlipCard::ext);
+    cmd->set_zone(ZoneNames::TABLE);
+    cmd->set_card_id(bear->getId());
+    cmd->set_face_down(false);
+    GameEventStorage flipGes;
+    ASSERT_EQ(send(players[0], flip, flipGes), Response::RespOk);
+    EXPECT_FALSE(bear->getPtOverride());
+    EXPECT_EQ(pt(bear), "2/2");
+}
+
+/// Undoing a resolve brings creatures back; their P/T must not pick up the anthem a second time.
+TEST_F(PtStaticsTest, UndoResolveKeepsBasePTAndOverride)
+{
+    startGame();
+    enter(players[0], "Test Banner");
+    // No script, so the P/T the client sent is its base.
+    Server_Card *plain = enter(players[0], "Mystery Card", "2/2");
+    Server_Card *edited = enter(players[0], "Test Bear");
+    ASSERT_NE(plain, nullptr);
+    ASSERT_EQ(pt(plain), "3/3");
+    ASSERT_EQ(plain->getBasePT(), "2/2");
+    ASSERT_EQ(setPT(players[0], edited, "7/7"), Response::RespOk);
+    ASSERT_TRUE(edited->getPtOverride());
+
+    Server_Card *spell = put(players[0], "Test Purge", ZoneNames::STACK);
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(players[0], spell, resolveGes), Response::RespOk);
+    ASSERT_EQ(count(players[0], ZoneNames::TABLE, "Mystery Card"), 0);
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    poke(players[0]);
+
+    for (const Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        if (card->getName() == "Mystery Card") {
+            EXPECT_EQ(card->getBasePT(), "2/2");
+            EXPECT_FALSE(card->getPtOverride());
+            EXPECT_EQ(pt(card), "3/3"); // not 4/4: the anthem is not part of the base
+        } else if (card->getName() == "Test Bear") {
+            EXPECT_TRUE(card->getPtOverride());
+            EXPECT_EQ(pt(card), "7/7");
+        }
+    }
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Mystery Card"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
 } // namespace
+
+TEST_F(PtStaticsTest, ChangelingGetsATribalAnthem)
+{
+    startGame();
+    enter(players[0], "Test Elf Lord");
+    Server_Card *morpher = enter(players[0], "Test Morpher");
+    EXPECT_EQ(pt(morpher), "2/2");
+}
+
+TEST_F(PtStaticsTest, SelfPumpCountsOtherCreatures)
+{
+    startGame();
+    Server_Card *pumper = enter(players[0], "Test Pumper");
+    EXPECT_EQ(pt(pumper), "1/1");
+    Server_Card *bear = enter(players[0], "Test Bear");
+    EXPECT_EQ(pt(pumper), "2/1");
+    EXPECT_EQ(pt(bear), "2/2");
+    enter(players[1], "Test Bear");
+    EXPECT_EQ(pt(pumper), "2/1");
+}
+
+TEST_F(PtStaticsTest, ATypeChangingStaticSendsTypeDependentCardsToManual)
+{
+    startGame();
+    Server_Card *swarm = enter(players[0], "Test Swarm");
+    ASSERT_EQ(pt(swarm), "1/1");
+    enter(players[0], "Test Reshaper");
+    EXPECT_EQ(pt(swarm), "*/*"); // the count can't be trusted, so the printed value comes back
+}
+
+TEST_F(PtStaticsTest, ACdaCardMadeManualByAnUnknownAnthemShowsItsPrintedPt)
+{
+    startGame();
+    Server_Card *swarm = enter(players[0], "Test Swarm");
+    ASSERT_EQ(pt(swarm), "1/1");
+    enter(players[0], "Test Oddity"); // an anthem the server can't evaluate
+    EXPECT_EQ(pt(swarm), "*/*");
+}

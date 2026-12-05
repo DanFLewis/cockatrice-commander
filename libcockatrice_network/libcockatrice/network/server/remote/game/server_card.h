@@ -50,6 +50,10 @@ private:
     bool facedown;
     QString color;
     QString ptString;
+    // Automated P/T (docs/forge-rules.md): the client's base for cards with no script P/T, and whether a
+    // manual P/T edit stops the server from recomputing ptString. Both are cleared by resetState().
+    QString basePT;
+    bool ptOverride;
     QString annotation;
     bool destroyOnZoneChange;
     bool doesntUntap;
@@ -130,6 +134,14 @@ public:
     {
         return ptString;
     }
+    QString getBasePT() const
+    {
+        return basePT;
+    }
+    bool getPtOverride() const
+    {
+        return ptOverride;
+    }
     QString getAnnotation() const
     {
         return annotation;
@@ -209,6 +221,14 @@ public:
     void setPT(const QString &_pt)
     {
         ptString = _pt;
+    }
+    void setBasePT(const QString &_basePT)
+    {
+        basePT = _basePT;
+    }
+    void setPtOverride(bool _ptOverride)
+    {
+        ptOverride = _ptOverride;
     }
     void setAnnotation(const QString &_annotation)
     {

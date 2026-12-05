@@ -1,0 +1,126 @@
+#include "pt_static.h"
+
+#include <QSet>
+
+#include "script_support.h"
+
+namespace rules
+{
+
+namespace
+{
+
+/// An integer, `X` or `-X`. Records why when it can't be used.
+bool parseAmount(const ScriptAbility &ability,
+                 const QString &key,
+                 const QMap<QString, QString> &svars,
+                 PtAmount &amount,
+                 QStringList &reasons)
+{
+    if (!ability.has(key)) {
+        return true; // absent means no change
+    }
+    QString text = ability.param(key).trimmed();
+    bool ok = false;
+    const int value = text.toInt(&ok);
+    if (ok) {
+        amount.constant = value;
+        return true;
+    }
+    const bool negate = text.startsWith(QLatin1Char('-'));
+    if (negate) {
+        text = text.mid(1);
+    }
+    if (text.startsWith(QLatin1String("Affected"))) {
+        reasons.append(QStringLiteral("count:") + text); // counted from each affected card, not the source
+        return false;
+    }
+    if (!svars.contains(text)) {
+        reasons.append(QStringLiteral("svar-missing:") + text);
+        return false;
+    }
+    const CountExpr expr = CountExpr::parse(svars.value(text), svars);
+    if (!expr.isSupported()) {
+        reasons.append(expr.unsupported);
+        return false;
+    }
+    amount.negate = negate;
+    amount.expr = expr;
+    return true;
+}
+
+} // namespace
+
+PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
+{
+    PtStatic result;
+    if (!ability.isValid() || ability.api != QLatin1String("Continuous")) {
+        return result;
+    }
+    const QStringList ptKeys = {QStringLiteral("AddPower"), QStringLiteral("AddToughness"),
+                                QStringLiteral("SetPower"), QStringLiteral("SetToughness")};
+    bool touchesPt = false;
+    for (const QString &key : ptKeys) {
+        touchesPt = touchesPt || ability.has(key);
+    }
+    if (!touchesPt) {
+        return result;
+    }
+    // A static that works on cards in another zone does not change what is on the battlefield.
+    if (ability.has(QStringLiteral("AffectedZone")) &&
+        ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Battlefield")) {
+        return result;
+    }
+
+    result.kind = Unsupported;
+    // A characteristic-defining static only ever defines its own card, whether or not the server can
+    // evaluate it. Without an Affected$ any other static can't say which cards it changes, so assume all.
+    result.defining = ability.param(QStringLiteral("CharacteristicDefining")).trimmed() == QLatin1String("True");
+    // `AffectedDefined$ Self` alone means the same as `Affected$ Card.Self`; any other use is unsupported.
+    const bool hasDefined = ability.has(QStringLiteral("AffectedDefined"));
+    const bool selfDefined = hasDefined && !ability.has(QStringLiteral("Affected")) &&
+                             ability.param(QStringLiteral("AffectedDefined")).trimmed() == QLatin1String("Self");
+    result.affected = ValidSelector::parse(result.defining ? QStringLiteral("Card.Self")
+                                           : selfDefined   ? QStringLiteral("Card.Self")
+                                           : ability.has(QStringLiteral("Affected"))
+                                               ? ability.param(QStringLiteral("Affected"))
+                                               : QStringLiteral("Card"));
+    static const QSet<QString> additiveKeys = {"Affected", "AffectedDefined", "AddPower", "AddToughness",
+                                               "AffectedZone"};
+    static const QSet<QString> definingKeys = {"CharacteristicDefining", "EffectZone", "Affected", "SetPower",
+                                               "SetToughness"};
+    const QSet<QString> &allowed = result.defining ? definingKeys : additiveKeys;
+    for (const auto &[key, value] : ability.params) {
+        if (!isIgnoredParam(key) && !allowed.contains(key)) {
+            return result;
+        }
+    }
+    if (result.defining) {
+        const QString zone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("All")).trimmed();
+        if ((zone != QLatin1String("All") && zone != QLatin1String("Battlefield")) ||
+            (ability.has(QStringLiteral("Affected")) &&
+             ability.param(QStringLiteral("Affected")).trimmed() != QLatin1String("Card.Self"))) {
+            return result;
+        }
+        result.setsPower = ability.has(QStringLiteral("SetPower"));
+        result.setsToughness = ability.has(QStringLiteral("SetToughness"));
+        if (!parseAmount(ability, QStringLiteral("SetPower"), svars, result.power, result.reasons) ||
+            !parseAmount(ability, QStringLiteral("SetToughness"), svars, result.toughness, result.reasons)) {
+            return result;
+        }
+        result.kind = Cda;
+        return result;
+    }
+    if ((hasDefined && !selfDefined) || (!hasDefined && !ability.has(QStringLiteral("Affected")))) {
+        return result;
+    }
+    if (!result.affected.isSupported() ||
+        !parseAmount(ability, QStringLiteral("AddPower"), svars, result.power, result.reasons) ||
+        !parseAmount(ability, QStringLiteral("AddToughness"), svars, result.toughness, result.reasons)) {
+        return result;
+    }
+    result.kind = Additive;
+    return result;
+}
+
+} // namespace rules
