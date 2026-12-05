@@ -830,6 +830,20 @@ cockatrice_add_test(
   server
 )
 
+
+cockatrice_add_test(
+  NAME
+  issue_sweep_test
+  SOURCES
+  issue_sweep_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
 cockatrice_add_test(
   NAME
   immediate_trigger_play_test

@@ -456,7 +456,10 @@ void PlayerEventHandler::eventDestroyCard(const Event_DestroyCard &event)
         }
     }
 
-    emit logDestroyCard(player, card->getName());
+    // An ability token only stands for its ability: it leaving the stack destroys nothing.
+    if (!event.ability_token()) {
+        emit logDestroyCard(player, card->getName());
+    }
     zone->takeCard(-1, event.card_id(), true);
     card->deleteView();
 }

@@ -21,6 +21,15 @@ void TurnHistory::addCast(const TurnCast &cast)
     casts.append(cast);
 }
 
+void TurnHistory::addSacrifice(const TurnSacrifice &sac)
+{
+    if (sacrifices.size() >= kMaxEntries) {
+        sacrificesTruncated = true;
+        return;
+    }
+    sacrifices.append(sac);
+}
+
 std::optional<int> TurnHistory::countMoves(const QString &to, const QString &from, const ValidSelector &selector,
                                            int viewerId) const
 {
@@ -85,6 +94,34 @@ std::optional<int> TurnHistory::countCasts(const SpellFilter &filter, int viewer
         total += m == Match::Yes ? 1 : 0;
     }
     if (castsTruncated) {
+        return std::nullopt;
+    }
+    return total;
+}
+
+std::optional<int> TurnHistory::countSacrifices(const ValidSelector &selector,
+                                                int viewerId,
+                                                SacrificeScope scope) const
+{
+    int total = 0;
+    bool unknown = false;
+    for (const TurnSacrifice &sac : sacrifices) {
+        if ((scope == SacrificeScope::You && sac.playerId != viewerId) ||
+            (scope == SacrificeScope::Opponents && sac.playerId == viewerId)) {
+            continue;
+        }
+        CardFacts facts = sac.facts;
+        facts.youControl = sac.playerId == viewerId;
+        facts.ownerKnown = sac.ownerId >= 0;
+        facts.youOwn = sac.ownerId == viewerId;
+        const Match m = selector.matches(facts);
+        if (m == Match::Unknown) {
+            unknown = true;
+        } else if (m == Match::Yes) {
+            ++total;
+        }
+    }
+    if (unknown || sacrificesTruncated) {
         return std::nullopt;
     }
     return total;

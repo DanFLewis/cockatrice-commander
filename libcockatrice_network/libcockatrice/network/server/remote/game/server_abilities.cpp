@@ -113,9 +113,9 @@ AbilityActivation activateAbility(Server_Player *player,
     }
     Server_Card *token = player->createTokenCard(stack, {source->getName(), source->getProviderId()},
                                                  stack->getCards().size(), 0,
-                                                 annotationFor(ability, source->getName()), true, ges);
+                                                 annotationFor(ability, source->getName()), true, ges, false,
+                                                 QString(), QString(), AbilityTokenMark{source, abilityIndex, -1});
     token->setActiveFace(source->getActiveFace());
-    token->setOfferedAbility(abilityIndex, source);
     result.token = token;
     if (ability.param(QStringLiteral("SorcerySpeed")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0) {
         // Advisory only: the ability is on the stack either way.

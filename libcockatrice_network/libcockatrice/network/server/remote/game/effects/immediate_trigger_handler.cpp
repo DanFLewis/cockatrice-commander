@@ -79,13 +79,12 @@ public:
         if (!stack) {
             return;
         }
-        Server_Card *offer = caster->createTokenCard(stack, {name, providerId}, stack->getCards().size(), 0,
-                                                     annotation, true, ges);
+        Server_Card *offer = caster->createTokenCard(
+            stack, {name, providerId}, stack->getCards().size(), 0, annotation, true, ges, false, QString(), QString(),
+            AbilityTokenMark{static_cast<Server_Card *>(sourcePermanent.data()), -1, rules::kImmediateTriggerOffer});
         if (!activeFace.isEmpty()) {
             offer->setActiveFace(activeFace);
         }
-        offer->setOfferedTrigger(rules::kImmediateTriggerOffer,
-                                 static_cast<Server_Card *>(sourcePermanent.data()));
         offer->setOfferedTriggerSvar(executeSvar);
         offer->setOfferedEventPlayer(eventPlayer);
         offer->setOfferedEventCmc(eventCmc);

@@ -7,4 +7,8 @@ message Event_DestroyCard {
     }
     optional string zone_name = 1;
     optional uint32 card_id = 2;
+    // true when the destroyed card was an ability token (a trigger or activated ability on the stack, see
+    // ServerInfo_Card.ability_token), which only stands for the ability: it left the stack, nothing was destroyed.
+    // Clients should not log it as destroying card_name's source.
+    optional bool ability_token = 3;
 }

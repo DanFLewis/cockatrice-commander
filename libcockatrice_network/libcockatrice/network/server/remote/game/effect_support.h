@@ -49,6 +49,12 @@ QString planTokens(const rules::CardScriptLibrary &library,
                    TokenPlan &plan,
                    const EffectPlanContext *ctx = nullptr);
 
+/// What one token of @p script will be once it is on the battlefield, for counts later in the same resolve.
+rules::CardFacts plannedTokenFacts(const rules::CardScriptLibrary &library,
+                                   const QString &script,
+                                   bool youControl,
+                                   bool tapped);
+
 /// Reads the integer parameter @p key of @p link (@p fallback when absent). Returns false, with *out set to 0,
 /// when it is not a plain integer. The one place a handler or the resolver reads an amount, so later slices can
 /// resolve X and SVar amounts here through @p ctx.
