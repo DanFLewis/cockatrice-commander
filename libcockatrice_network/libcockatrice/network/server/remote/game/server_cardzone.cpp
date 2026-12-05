@@ -22,6 +22,8 @@
 #include "libcockatrice/protocol/pb/serverinfo_zone.pb.h"
 #include "server_abstract_player.h"
 #include "server_card.h"
+#include "server_game.h"
+#include <libcockatrice/utility/zone_names.h>
 
 #include <QDebug>
 #include <QListIterator>
@@ -155,6 +157,7 @@ int Server_CardZone::removeCard(Server_Card *card, bool &wasLookedAt)
         removeCardFromCoordMap(card, card->getX(), card->getY());
     }
     card->setZone(nullptr);
+    notifyStack(card, false);
 
     return index;
 }
@@ -171,6 +174,7 @@ Server_Card *Server_CardZone::getCard(int id, int *position, bool remove)
                 if (remove) {
                     cards.removeAt(i);
                     tmp->setZone(nullptr);
+                    notifyStack(tmp, false);
                 }
                 return tmp;
             }
@@ -187,6 +191,7 @@ Server_Card *Server_CardZone::getCard(int id, int *position, bool remove)
         if (remove) {
             cards.removeAt(id);
             tmp->setZone(nullptr);
+            notifyStack(tmp, false);
         }
         return tmp;
     }
@@ -328,10 +333,26 @@ void Server_CardZone::insertCard(Server_Card *card, int x, int y)
         }
     }
     card->setZone(this);
+    notifyStack(card, true);
+}
+
+void Server_CardZone::notifyStack(const Server_Card *card, bool added)
+{
+    if (name != ZoneNames::STACK || player == nullptr || player->getGame() == nullptr) {
+        return;
+    }
+    if (added) {
+        player->getGame()->stackCardAdded(player->getPlayerId(), card->getId());
+    } else {
+        player->getGame()->stackCardRemoved(player->getPlayerId(), card->getId());
+    }
 }
 
 void Server_CardZone::clear()
 {
+    if (name == ZoneNames::STACK && !cards.isEmpty() && player != nullptr && player->getGame() != nullptr) {
+        player->getGame()->stackPurgePlayer(player->getPlayerId());
+    }
     for (auto card : cards) {
         delete card;
     }
