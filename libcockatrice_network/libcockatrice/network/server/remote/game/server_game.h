@@ -359,6 +359,10 @@ public:
     }
     /// Remembers @p card, which just entered its mover's battlefield from another zone.
     void noteEntered(QObject *card);
+    /// Remembers an event about @p card (a Server_Card) as it is now, e.g. it became tapped or targeted.
+    void noteCardEvent(rules::TriggerSpec::Event kind, QObject *card, int sourceControllerId = -1);
+    /// Remembers an event that happened to a player (drew a card, gained life). Nothing when automation is off.
+    void notePlayerEvent(rules::TriggerSpec::Event kind, int playerId);
     void clearEntered()
     {
         clearTriggerEvents();

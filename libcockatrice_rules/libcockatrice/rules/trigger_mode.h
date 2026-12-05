@@ -19,6 +19,9 @@ struct TriggerContext
     CardFacts facts;                        ///< Entered / Dies / Attacks events: the card as the watcher sees it
     SpellFacts spell;                       ///< SpellCast events: the spell, with youControl set for the watcher
     bool casterIsController = false;        ///< SpellCast events: the watcher's controller cast the spell
+    bool subjectIsController = false;       ///< Drawn / LifeGained events: the player it happened to is the watcher's controller
+    bool sourceKnown = false;               ///< BecomesTarget events: the targeting spell or ability's controller is known
+    bool sourceIsController = false;        ///< BecomesTarget events: the watcher's controller controls that source
     // Attacks events: what the attacker attacked, as the watcher's controller sees it.
     bool attackedKnown = false;             ///< the attacked player or planeswalker is known (a battle is not)
     bool attackedIsPlaneswalker = false;    ///< a planeswalker, otherwise a player
@@ -36,6 +39,7 @@ struct TriggerEventRule
     bool subjectless = false;     ///< no card moved (a phase began): only the context's phase fields are set
     bool subjectIsAttacker = false; ///< the subject is a declared attacker (live) and the context carries what it attacked
     bool subjectIsSpell = false;  ///< the subject is a spell just put on a stack: the context carries its SpellFacts
+    bool subjectIsPlayer = false; ///< the subject is a player (drew, gained life): the context carries subjectIsController
     bool subjectIsLive = false;   ///< the subject is a card still on a battlefield, read when the offer is made
     bool watchesLeavers = false;  ///< cards that left in the same command are watchers too
     QString defaultText;          ///< offer annotation when the T: line has no TriggerDescription$
@@ -80,6 +84,10 @@ void registerPhaseTrigger(TriggerModeRegistry &registry);
 void registerAttacksTrigger(TriggerModeRegistry &registry);
 void registerSpellCastTrigger(TriggerModeRegistry &registry);
 void registerDamageDoneTrigger(TriggerModeRegistry &registry);
+void registerDrawnTrigger(TriggerModeRegistry &registry);
+void registerTapsTrigger(TriggerModeRegistry &registry);
+void registerLifeGainedTrigger(TriggerModeRegistry &registry);
+void registerBecomesTargetTrigger(TriggerModeRegistry &registry);
 
 } // namespace rules
 
