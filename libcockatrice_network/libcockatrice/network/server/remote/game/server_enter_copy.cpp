@@ -3,6 +3,7 @@
 #include "server_enter_copy.h"
 
 #include "../server.h"
+#include "../server_room.h"
 #include "effect_handler.h"
 #include "server_card.h"
 #include "server_card_effects.h"
@@ -16,6 +17,7 @@
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/copy_spec.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace

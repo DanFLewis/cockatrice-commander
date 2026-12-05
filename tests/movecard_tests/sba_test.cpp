@@ -606,17 +606,23 @@ TEST_F(SbaTest, VanillaZeroZeroDiesOnEntry)
     EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Vanilla Zero"), 1);
 }
 
-TEST_F(SbaTest, EntersAsACopyZeroZeroIsNotMovedButNoticed)
+TEST_F(SbaTest, EntersAsACopyWaitsForItsAnswerAndIsNotMoved)
 {
+    put(players[0], "Test Bear");
     Server_Card *clone = put(players[0], "Test Clone");
     ASSERT_NE(clone, nullptr);
+    // The server asks which permanent to copy; until it is answered the 0/0 stays and is not trusted.
+    ASSERT_NE(game->getPendingResolve(), nullptr);
     EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Clone"), 1);
-    const auto notices = noticesOf(Event_GameLogNotice::SBA_ZERO_TOUGHNESS);
-    ASSERT_EQ(notices.size(), 1);
-    EXPECT_EQ(notices[0].card_id(), clone->getId());
-    EXPECT_TRUE(QString::fromStdString(notices[0].reason()).contains("move it by hand"));
     EXPECT_FALSE(game->hasResolveHistory());
     EXPECT_FALSE(ptUntrustedReason(server.library, clone, game->getSbaState()).isEmpty());
+}
+
+TEST_F(SbaTest, EntersAsACopyWithNothingToCopyIsTrustedAndDies)
+{
+    put(players[0], "Test Clone");
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Clone"), 1);
 }
 
 TEST_F(SbaTest, EntersWithCountersZeroZeroIsNotMoved)
