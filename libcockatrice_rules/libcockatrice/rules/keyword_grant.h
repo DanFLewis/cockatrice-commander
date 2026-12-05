@@ -47,6 +47,19 @@ QString continuousAffectedSelector(const ScriptAbility &ability, QStringList &un
 /// `Ward:2` or `Ward:{1}{U}`: a ward with a fixed mana cost (shown, not enforced by the server).
 bool isFixedWard(const QString &keyword);
 
+/// The cost of a `Ward:<cost>` keyword (any cost text, e.g. `2`, `{1}{U}`, `PayLife<2>`); false for other keywords.
+bool wardCostOf(const QString &keyword, QString &cost);
+
+/// The index an offered token carries when it stands for a Ward trigger: `kWardOfferBase + n` for the n-th (0-based)
+/// `Ward:` keyword of the permanent, printed or granted. Above every Saga chapter and TypeCycling offer, below the
+/// offers of a resolved Effect, so the resolver tests it before the Saga offers.
+constexpr int kWardOfferBase = 91000;
+constexpr int kWardOfferLimit = 91032; ///< at most this many Ward keywords on one permanent
+[[nodiscard]] inline bool isWardOffer(int offeredIndex)
+{
+    return offeredIndex >= kWardOfferBase && offeredIndex < kWardOfferLimit;
+}
+
 } // namespace rules
 
 #endif

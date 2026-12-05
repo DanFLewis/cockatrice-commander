@@ -45,6 +45,7 @@ struct TriggerEvent
     QString originZone;         ///< ChangesZoneAll events: the zone name the batch left
     QString destinationZone;    ///< ChangesZoneAll events: the zone name it arrived in
     int sourceControllerId = -1; ///< BecomesTarget events: who controls the spell or ability that targets; -1 unknown
+    QPointer<QObject> sourceCard; ///< BecomesTarget events: the spell on a stack that targets (a Server_Card), when known
     int turnPlayerId = -1;   ///< Phase and SpellCast events: whose turn it is ("your upkeep")
     // Attacks events: the subject is the attacker; controllerId is its controller.
     int defenderPlayerId = -1;           ///< the attacked player, or the controller of the attacked planeswalker

@@ -1,9 +1,11 @@
 #ifndef COCKATRICE_SERVER_KEYWORD_STATICS_H
 #define COCKATRICE_SERVER_KEYWORD_STATICS_H
 
+#include <QString>
 #include <QStringList>
 
 class Server_Card;
+class Server_Player;
 class Server_Game;
 
 namespace rules
@@ -24,5 +26,26 @@ struct GrantedKeywords
  * adds nothing and sets `unknown`. Face-down permanents neither grant nor receive.
  */
 GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
+
+/// What a permanent's keywords, printed or granted, say about being targeted.
+enum class TargetKeywordVerdict
+{
+    Allowed,
+    Blocked, ///< Shroud, Hexproof, or Hexproof from a quality the targeting object has
+    Unknown  ///< protection, or a hexproof quality or grant the server can't read: left to the players
+};
+
+/**
+ * Whether @p caster (the controller of the spell or ability @p targeting, which may be null when unknown) may
+ * target @p card, which @p controller controls: Shroud stops everyone, Hexproof stops opponents, and `Hexproof:<quality>`
+ * stops opponents' sources the quality (read with the ValidSelector code) matches. Ward does not stop targeting.
+ * Fills @p reason for Blocked and Unknown.
+ */
+TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &library,
+                                          const Server_Card *card,
+                                          const Server_Player *controller,
+                                          const Server_Player *caster,
+                                          const Server_Card *targeting,
+                                          QString &reason);
 
 #endif
