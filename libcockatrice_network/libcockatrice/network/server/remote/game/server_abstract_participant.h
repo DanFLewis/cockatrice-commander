@@ -62,6 +62,7 @@ class Command_UndoMana;
 class Command_DeclareAttacker;
 class Command_DeclareBlocker;
 class Command_ConfirmCombat;
+class Command_DealCombatDamage;
 class Command_ChangeZoneProperties;
 class Command_SetPlaymat;
 class Command_SetPlayerOrder;
@@ -162,6 +163,8 @@ public:
     cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdUndoMana(const Command_UndoMana &cmd, ResponseContainer &rc, GameEventStorage &ges);
+    virtual Response::ResponseCode
+    cmdDealCombatDamage(const Command_DealCombatDamage &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdSetPlaymat(const Command_SetPlaymat &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode cmdGameSay(const Command_GameSay &cmd, ResponseContainer &rc, GameEventStorage &ges);

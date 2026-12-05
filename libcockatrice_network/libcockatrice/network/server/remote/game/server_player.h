@@ -109,6 +109,9 @@ public:
     void forgetDrawnCard(int cardId);
     /// Adds @p delta to the life counter, with the same events and loss checks as a manual change.
     void changeLife(int delta, GameEventStorage &ges);
+    /// Adds @p delta to the counter with the same events and checks as a manual change (commander damage
+    /// counters mirror onto life). Returns false when the counter doesn't exist.
+    bool changeCounter(int counterId, int delta, GameEventStorage &ges);
     bool hasLifeCounter() const;
     int getLifeTotal() const;
     void onCardBeingMoved(GameEventStorage &ges,
@@ -171,6 +174,8 @@ public:
     cmdConfirmCombat(const Command_ConfirmCombat &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     Response::ResponseCode
     cmdDeclareBlocker(const Command_DeclareBlocker &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
+    Response::ResponseCode
+    cmdDealCombatDamage(const Command_DealCombatDamage &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
 
     /// Plans (and, once every choice is answered, executes) the resolve of @p card with the
     /// @p answers given so far. Asks the next question when one is missing. No prompt may be open.

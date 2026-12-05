@@ -8,8 +8,10 @@
 
 class Command_ConfirmCombat;
 class Command_DeclareAttacker;
+class Command_DealCombatDamage;
 class Command_DeclareBlocker;
 class GameEventStorage;
+class Response_CombatDamagePlan;
 class Server_Game;
 class Server_Player;
 class ServerInfo_Combat;
@@ -19,6 +21,7 @@ namespace rules
 class CardScriptLibrary;
 }
 class Server_Card;
+struct ResolveRecord;
 
 /// The keywords (K: lines) of the card's own face. Script-less tokens are unseen; keywords from Pump/PumpAll are included,
 /// face-down cards have none. The seam the trigger/static plans plug into later.
@@ -52,6 +55,7 @@ private:
     bool attackersConfirmed_ = false;
     bool blockersConfirmed_ = false;
     int damageStep_ = 0;
+    QSet<QPair<int, int>> dealtFirstStrike_;
     QSet<QPair<int, int>> tappedByDeclare_;
     QList<CombatIssue> issues_;
 
@@ -75,6 +79,20 @@ public:
     int getDamageStep() const
     {
         return damageStep_;
+    }
+    /// 0 = nothing dealt yet, 1 = first-strike damage dealt, 2 = regular damage dealt
+    void setDamageStep(int step)
+    {
+        damageStep_ = step;
+    }
+    /// Creatures (player id, card id) that already dealt their damage in the first-strike step.
+    const QSet<QPair<int, int>> &getDealtFirstStrike() const
+    {
+        return dealtFirstStrike_;
+    }
+    void setDealtFirstStrike(const QSet<QPair<int, int>> &dealt)
+    {
+        dealtFirstStrike_ = dealt;
     }
     const QSet<QPair<int, int>> &getTappedByDeclare() const
     {
@@ -163,5 +181,32 @@ void reset(Server_Game *game, GameEventStorage &ges);
 /// Ends the combat after the game ended or restarted; nobody is told.
 void discard(Server_Game *game);
 } // namespace combat
+
+/// Combat damage to players (Combat S3): one plan builder used by both the preview and the deal, the deal
+/// itself as one undo unit, and its undo. Damage to creatures, planeswalkers and battles is not applied:
+/// blocked attackers, blockers and attacks on permanents are reported as manual issues.
+class CombatResolver
+{
+public:
+    CombatResolver(Server_Game *game, const rules::CardScriptLibrary &library) : game(game), library(library)
+    {
+    }
+
+    /// Fills @p plan from the combat as it stands. With @p explicitAssignments non-empty those numbers are
+    /// used as they are (sources and targets are checked against the combat); otherwise the server works
+    /// them out and any attacker it is unsure of becomes a REFUSED issue. Changes nothing.
+    void plan(const Command_DealCombatDamage &cmd, Response_CombatDamagePlan &plan) const;
+
+    /// Deals the combat damage as one undo unit and pushes it on the resolve history. Returns the reason
+    /// nothing happened, or an empty string; @p summary then says who took what.
+    QString deal(Server_Player *dealer, const Command_DealCombatDamage &cmd, GameEventStorage &ges, QString &summary);
+
+    /// Reverses a CombatDamage record; checks everything first, so a refusal changes nothing.
+    static QString undo(Server_Game *game, const ResolveRecord &record, GameEventStorage &ges);
+
+private:
+    Server_Game *game;
+    const rules::CardScriptLibrary &library;
+};
 
 #endif
