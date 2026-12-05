@@ -102,6 +102,14 @@ cd forge-cards && git sparse-checkout set forge-gui/res/cardsfolder
 4. Prompt protocol (server request, player response, webatrice UI).
 5. `ValidSelector` with single-target Resolve (Destroy, ChangeZone, DealDamage to players), with
    targets from arrows checked at resolve.
+   *(done; no protocol change. The target is the one arrow the caster drew from the spell on the
+   stack; other players' arrows and arrow colours are ignored, and zero or several arrows refuse.
+   `TargetSpec` splits `ValidTgts$` into player terms (`Player`, `Opponent`, `Player.Opponent`,
+   `Any`) and a `ValidSelector` for cards, and `checkSupport` allows one targeted link per chain.
+   Destroy and ChangeZone (battlefield to graveyard, exile, hand, or library top or bottom) send the
+   card to its owner's zone, DealDamage and targeted GainLife/LoseLife change a player's life.
+   Shroud, Hexproof, Protection and Ward on the target's own script refuse. Tests:
+   tests/rules and tests/movecard_tests/card_effects_test.cpp.)*
 6. Additive P/T statics (`S:Mode$ Continuous` with `AddPower`/`AddToughness`) with the base,
    counters and override fields above.
 7. Offered triggers, `ChangesZone` ETB first.
@@ -129,7 +137,19 @@ cd forge-cards && git sparse-checkout set forge-gui/res/cardsfolder
 - Replacement effects (`R:`) are unsupported, and their cards stay manual.
 - Owner vs controller: the player whose battlefield a card is on controls it. The owner comes from the
   "Owner:" line Cockatrice adds to the annotation when a card moves to another player's zone, so
-  DestroyAll sends a stolen card to its owner's graveyard. Other control-dependent rules are not modelled.
+  DestroyAll, Destroy and ChangeZone send a stolen card to its owner's zone. Other control-dependent rules
+  are not modelled.
+- Targets: one per spell, from one arrow drawn from the spell once it is on the stack (cards in hand
+  can't be arrow sources). Multi-target, divided and "up to" spells need the prompt protocol; a
+  `TargetMin$ 0` spell with no arrow is refused, so a spell cast with no target is moved by hand.
+- Targeting restrictions are read only from the target's own script: keywords granted by other
+  cards, and tokens without a script, are not seen. Protection and Ward always refuse.
+- DealDamage resolves only at players. `ValidTgts$ Any` counts as supported in the coverage report
+  although an arrow at a creature, planeswalker or battle is refused. Lifelink and Infect spells are
+  refused, and so is any damage while a face-up permanent has an `R:` line for `DamageDone`; other
+  prevention (emblems, command-zone effects) is not seen.
+- A commander moved by Destroy or ChangeZone is not redirected to the command zone; the usual
+  commander zone-change notice is raised and its owner moves it by hand.
 - Tokens come from Forge's separate `tokenscripts` folder and are left out of the first slices.
 - Valid-target highlighting and the stack with conditional auto-pass and priority are later work
   that builds on `ValidSelector`, the prompt protocol and Resolve.

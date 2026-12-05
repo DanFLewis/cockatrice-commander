@@ -1,5 +1,6 @@
 #include "script_support.h"
 
+#include "target_spec.h"
 #include "valid_selector.h"
 
 #include <QHash>
@@ -22,8 +23,9 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // Regeneration is not modelled, so "can't be regenerated" changes nothing.
         {"DestroyAll", {"ValidCards", "NoRegen"}},
         {"Destroy", {"ValidTgts", "NoRegen", "TargetMin", "TargetMax"}},
-        {"ChangeZone", {"ValidTgts", "Origin", "Destination", "TargetMin", "TargetMax"}},
-        {"DealDamage", {"ValidTgts", "NumDmg", "TargetMin", "TargetMax"}},
+        {"ChangeZone", {"ValidTgts", "Origin", "Destination", "LibraryPosition", "TargetMin", "TargetMax"}},
+        // Damage prevention is not modelled, so "can't be prevented" changes nothing.
+        {"DealDamage", {"ValidTgts", "NumDmg", "NoPrevention", "TargetMin", "TargetMax"}},
         // Clears Forge's remembered/imprinted bookkeeping, which the server does not keep.
         {"Cleanup", {}},
     };
@@ -87,6 +89,17 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             }
             continue;
         }
+        if (key == QLatin1String("ValidTgts") && allowed.contains(key)) {
+            for (const QString &part : TargetSpec::parse(value).unsupported) {
+                reasons.append(QStringLiteral("valid:") + part);
+            }
+            continue;
+        }
+        if (key == QLatin1String("LibraryPosition") && allowed.contains(key) && value.trimmed() != QLatin1String("0") &&
+            value.trimmed() != QLatin1String("-1")) {
+            reasons.append(QStringLiteral("expr:%1.%2").arg(ability.api, key));
+            continue;
+        }
         if (!allowed.contains(key) && !commonParams().contains(key)) {
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
         } else if (numericParams().contains(key) && !isInteger(value)) {
@@ -95,8 +108,47 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
     }
 }
 
-/// Checks one ability and everything it chains into through SubAbility$.
-void checkChain(const CardFace &face, const ScriptAbility &ability, QStringList &reasons, int depth = 0)
+/// What a single-target effect can target and where it moves things. Targets come from arrows,
+/// which give one target per spell (docs/forge-rules.md, build order step 5).
+void checkTargets(const ScriptAbility &ability, QStringList &reasons)
+{
+    const QString &api = ability.api;
+    const bool moves = api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone");
+    const bool damages = api == QLatin1String("DealDamage");
+    if (!ability.has(QStringLiteral("ValidTgts"))) {
+        if (moves || damages) {
+            reasons.append(QStringLiteral("targets:none"));
+        }
+    } else {
+        const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        if (moves && spec.players != TargetSpec::None) {
+            reasons.append(QStringLiteral("valid:Player"));
+        }
+        if (damages && spec.players == TargetSpec::None) {
+            reasons.append(QStringLiteral("damage:cards-only"));
+        }
+        if (api == QLatin1String("GainLife") || api == QLatin1String("LoseLife")) {
+            for (const QString &term : spec.cardTerms) {
+                reasons.append(QStringLiteral("valid:") + term);
+            }
+        }
+    }
+    if (api == QLatin1String("ChangeZone")) {
+        static const QSet<QString> destinations = {"Graveyard", "Exile", "Hand", "Library"};
+        const QString origin = ability.param(QStringLiteral("Origin"), QStringLiteral("(none)")).trimmed();
+        const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
+        if (origin != QLatin1String("Battlefield")) {
+            reasons.append(QStringLiteral("zone:ChangeZone.Origin.") + origin);
+        }
+        if (!destinations.contains(destination)) {
+            reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
+        }
+    }
+}
+
+/// Checks one ability and everything it chains into through SubAbility$. @p targeted counts the
+/// links with targets; arrows can only supply one.
+void checkChain(const CardFace &face, const ScriptAbility &ability, QStringList &reasons, int &targeted, int depth = 0)
 {
     if (depth > 16) {
         reasons.append(QStringLiteral("chain:too-deep"));
@@ -111,6 +163,10 @@ void checkChain(const CardFace &face, const ScriptAbility &ability, QStringList 
         reasons.append(QStringLiteral("api:") + ability.api);
     } else {
         checkParams(ability, api.value(), reasons);
+        checkTargets(ability, reasons);
+    }
+    if (ability.has(QStringLiteral("ValidTgts")) && ++targeted == 2) {
+        reasons.append(QStringLiteral("targets:many"));
     }
 
     const QString sub = ability.param(QStringLiteral("SubAbility"));
@@ -121,7 +177,7 @@ void checkChain(const CardFace &face, const ScriptAbility &ability, QStringList 
         reasons.append(QStringLiteral("svar-missing:") + sub);
         return;
     }
-    checkChain(face, ScriptAbility::parse(face.svars.value(sub)), reasons, depth + 1);
+    checkChain(face, ScriptAbility::parse(face.svars.value(sub)), reasons, targeted, depth + 1);
 }
 
 void checkStatic(const ScriptAbility &ability, QStringList &reasons)
@@ -176,7 +232,8 @@ FaceSupport checkSupport(const CardFace &face)
         AbilitySupport entry;
         entry.source = QStringLiteral("A:%1").arg(i);
         entry.api = a.api;
-        checkChain(face, a, entry.reasons);
+        int targeted = 0;
+        checkChain(face, a, entry.reasons, targeted);
         entry.supported = entry.reasons.isEmpty() && !result.vetoed;
         result.abilities.append(entry);
     }
