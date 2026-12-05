@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/pt_static.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/token_effect.h>
@@ -195,14 +196,100 @@ TEST(ScriptSupport, ReplacementOrNonAdditiveStaticVetoesTheWholeFace)
     EXPECT_FALSE(s.anythingAutomated(face));
 }
 
-TEST(ScriptSupport, TriggersAreNotRunYet)
+namespace
+{
+
+/// A face with one trigger line and an SVar TrigDraw that draws a card.
+FaceSupport supportForTrigger(const QString &trigger, const QString &svar = "DB$ Draw | NumCards$ 1")
 {
     CardFace face;
-    face.triggers.append(ScriptAbility::parse("Mode$ ChangesZone | Destination$ Battlefield | Execute$ TrigDraw"));
-    const FaceSupport s = checkSupport(face);
+    face.triggers.append(ScriptAbility::parse(trigger));
+    face.svars.insert("TrigDraw", svar);
+    return checkSupport(face);
+}
+
+const QString kSelfEtb = "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                         "Execute$ TrigDraw | TriggerDescription$ When this enters, draw a card.";
+
+} // namespace
+
+TEST(ScriptSupport, SelfEntersTriggerWithADrawChainIsSupported)
+{
+    const FaceSupport s = supportForTrigger(kSelfEtb);
     ASSERT_EQ(s.abilities.size(), 1);
-    EXPECT_FALSE(s.abilities[0].supported);
+    EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(", ").toStdString();
     EXPECT_EQ(s.abilities[0].source, "T:0");
+    EXPECT_TRUE(isSelfEntersTrigger(ScriptAbility::parse(kSelfEtb)));
+    CardFace face;
+    face.triggers.append(ScriptAbility::parse(kSelfEtb));
+    face.svars.insert("TrigDraw", "DB$ Draw");
+    EXPECT_TRUE(s.anythingAutomated(face));
+}
+
+TEST(ScriptSupport, OriginMayBeAbsentAndOptionalDeciderYouIsSupported)
+{
+    EXPECT_TRUE(supportForTrigger("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw")
+                    .abilities[0]
+                    .supported);
+    EXPECT_TRUE(supportForTrigger("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | "
+                                  "Execute$ TrigDraw | OptionalDecider$ You | Secondary$ True")
+                    .abilities[0]
+                    .supported);
+}
+
+TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
+{
+    auto reasons = [](const QString &line, const QString &svar = "DB$ Draw | NumCards$ 1") {
+        return supportForTrigger(line, svar).abilities[0].reasons;
+    };
+    EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | Execute$ TrigDraw"), QStringList{"trigger:Attacks"});
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.Other+YouCtrl | "
+                      "Execute$ TrigDraw"),
+              QStringList{"trigger-valid:Creature.Other+YouCtrl"});
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self+kicked | "
+                      "Execute$ TrigDraw"),
+              QStringList{"trigger-valid:Card.Self+kicked"});
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Graveyard | Destination$ Battlefield | ValidCard$ Card.Self | "
+                      "Execute$ TrigDraw"),
+              QStringList{"trigger-zone:Origin.Graveyard"});
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Graveyard | ValidCard$ Card.Self | Execute$ TrigDraw"),
+              QStringList{"trigger-zone:Destination.Graveyard"});
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw | "
+                      "Static$ True"),
+              QStringList{"trigger-param:ChangesZone.Static"});
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw | "
+                      "CheckSVar$ X"),
+              QStringList{"trigger-param:ChangesZone.CheckSVar"});
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw | "
+                      "OptionalDecider$ Opponent"),
+              QStringList{"trigger-param:ChangesZone.OptionalDecider"});
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ Nope"),
+              QStringList{"svar-missing:Nope"});
+    EXPECT_EQ(reasons(kSelfEtb, "DB$ Dig | DigNum$ 3"), QStringList{"api:Dig"});
+    EXPECT_EQ(reasons(kSelfEtb, "DB$ Destroy | ValidTgts$ Creature | SubAbility$ TrigDraw2"),
+              QStringList{"svar-missing:TrigDraw2"});
+}
+
+TEST(ScriptSupport, TriggerChainsAllowOnlyOneTarget)
+{
+    CardFace face;
+    face.triggers.append(ScriptAbility::parse(kSelfEtb));
+    face.svars.insert("TrigDraw", "DB$ Destroy | ValidTgts$ Creature | SubAbility$ DBTwo");
+    face.svars.insert("DBTwo", "DB$ Destroy | ValidTgts$ Artifact");
+    EXPECT_EQ(checkSupport(face).abilities[0].reasons, QStringList{"targets:many"});
+}
+
+TEST(ScriptSupport, VetoingStaticMakesTheTriggerUnsupported)
+{
+    CardFace face;
+    face.triggers.append(ScriptAbility::parse(kSelfEtb));
+    face.svars.insert("TrigDraw", "DB$ Draw");
+    face.replacements.append(ScriptAbility::parse("Event$ Moved | ValidCard$ Card.Self"));
+    const FaceSupport s = checkSupport(face);
+    EXPECT_TRUE(s.vetoed);
+    EXPECT_TRUE(s.abilities[0].reasons.isEmpty());
+    EXPECT_FALSE(s.abilities[0].supported);
+    EXPECT_FALSE(s.anythingAutomated(face));
 }
 
 TEST(ScriptSupport, CleanupNoRegenAndSingleTargetCountsAreSupported)
@@ -263,6 +350,14 @@ TEST(ScriptSupport, SingleTargetEffectsAreChecked)
     EXPECT_EQ(s.abilities[8].reasons, QStringList{"valid:Creature"});
     EXPECT_TRUE(s.abilities[9].supported) << s.abilities[9].reasons.join(", ").toStdString();
     EXPECT_EQ(s.abilities[10].reasons, QStringList{"expr:DealDamage.NumDmg"}) << "no damage amount";
+}
+
+TEST(ScriptSupport, CheckAbilityLinkEvaluatesSingleLink)
+{
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ Draw | NumCards$ 1")).isEmpty());
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Scry | ScryNum$ 1")), QStringList{"api:Scry"});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ GainLife | LifeAmount$ X")),
+              QStringList{"expr:GainLife.LifeAmount"});
 }
 
 namespace
@@ -458,4 +553,521 @@ TEST(CardScriptLibrary, IndexTokensReadsAFolder)
     EXPECT_TRUE(library.findToken("Y_2_2_TWO"));
     EXPECT_FALSE(library.findToken("z"));
     EXPECT_EQ(library.indexTokens(dir.filePath("missing")), 0);
+}
+
+TEST(ValidSelector, UnknownPropertyIsUnknownNotIgnored)
+{
+    CardFacts bear = known({"Creature", "Bear"});
+    EXPECT_EQ(ValidSelector::parse("Creature.powerGE4").matches(bear), Match::Unknown);
+    EXPECT_EQ(ValidSelector::parse("Land.powerGE4").matches(bear), Match::No) << "the base settles it";
+    EXPECT_EQ(ValidSelector::parse("Creature.powerGE4+OppCtrl").matches(bear), Match::No) << "a known property fails";
+    bear.youControl = false;
+    EXPECT_EQ(ValidSelector::parse("Creature.powerGE4+OppCtrl").matches(bear), Match::Unknown);
+}
+
+TEST(ValidSelector, AttachmentPropertiesNeedTheSourceAttached)
+{
+    CardFacts bear = known({"Creature"});
+    EXPECT_EQ(ValidSelector::parse("Creature.EquippedBy").matches(bear), Match::No);
+    EXPECT_EQ(ValidSelector::parse("Creature.EnchantedBy").matches(bear), Match::No);
+    bear.sourceAttachedTo = true;
+    EXPECT_EQ(ValidSelector::parse("Creature.EquippedBy").matches(bear), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Creature.EnchantedBy").matches(bear), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Creature.AttachedBy").matches(bear), Match::Yes);
+    EXPECT_TRUE(ValidSelector::parse("Creature.EquippedBy").isSupported());
+}
+
+TEST(ValidSelector, SelfMatchesOnlyTheSource)
+{
+    CardFacts card = known({"Creature"});
+    EXPECT_EQ(ValidSelector::parse("Card.Self").matches(card), Match::No);
+    card.isSource = true;
+    EXPECT_EQ(ValidSelector::parse("Card.Self").matches(card), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Creature.Other").matches(card), Match::No);
+}
+
+TEST(PtStaticParse, AdditiveAnthem)
+{
+    const PtStatic s = PtStatic::parse(ScriptAbility::parse(
+        "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ -1 | Description$ x"));
+    EXPECT_EQ(s.kind, PtStatic::Additive);
+    EXPECT_EQ(s.power.constant, 1);
+    EXPECT_EQ(s.toughness.constant, -1);
+    EXPECT_EQ(PtStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | AddPower$ 2 | "
+                                                   "AffectedZone$ Battlefield"))
+                  .kind,
+              PtStatic::Additive);
+}
+
+TEST(PtStaticParse, UnsupportedWhenTheServerCannotEvaluateIt)
+{
+    for (const char *line : {"Mode$ Continuous | Affected$ Creature | SetPower$ 1 | SetToughness$ 1",
+                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ X",
+                             "Mode$ Continuous | Affected$ Creature | AddPower$ 1 | Condition$ PlayerTurn",
+                             "Mode$ Continuous | AddPower$ 1",
+                             "Mode$ Continuous | Affected$ Creature.powerGE4 | AddPower$ 1",
+                             "Mode$ Continuous | Affected$ Creature | AddPower$ 1 | AddKeyword$ Flying"}) {
+        EXPECT_EQ(PtStatic::parse(ScriptAbility::parse(line)).kind, PtStatic::Unsupported) << line;
+    }
+}
+
+TEST(PtStaticParse, NoneWhenItDoesNotTouchBattlefieldPT)
+{
+    EXPECT_EQ(PtStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | AddKeyword$ Vigilance"))
+                  .kind,
+              PtStatic::None);
+    EXPECT_EQ(PtStatic::parse(ScriptAbility::parse(
+                                  "Mode$ Continuous | Affected$ Creature | AddPower$ 1 | AffectedZone$ Graveyard"))
+                  .kind,
+              PtStatic::None);
+    EXPECT_EQ(PtStatic::parse(ScriptAbility::parse("Mode$ CantBlockBy | Affected$ Creature | AddPower$ 1")).kind,
+              PtStatic::None);
+}
+
+TEST(PtStaticParse, MissingAffectedAssumesEveryCard)
+{
+    const PtStatic s = PtStatic::parse(ScriptAbility::parse("Mode$ Continuous | SetPower$ 1"));
+    ASSERT_EQ(s.kind, PtStatic::Unsupported);
+    EXPECT_EQ(s.affected.matches(known({"Land"})), Match::Yes);
+}
+
+TEST(PtStaticParse, CharacteristicDefiningStaticIsScopedToItsOwnCard)
+{
+    const PtStatic s = PtStatic::parse(ScriptAbility::parse(
+        "Mode$ Continuous | CharacteristicDefining$ True | Condition$ PlayerTurn | SetPower$ 4 | SetToughness$ 4"));
+    ASSERT_EQ(s.kind, PtStatic::Unsupported);
+    CardFacts self = known({"Creature"});
+    self.isSource = true;
+    EXPECT_EQ(s.affected.matches(self), Match::Yes);
+    EXPECT_EQ(s.affected.matches(known({"Creature"})), Match::No);
+    EXPECT_EQ(s.affected.matches(known({"Land"})), Match::No);
+}
+
+namespace
+{
+
+CardFacts ownedBy(const QStringList &types, bool youOwn)
+{
+    CardFacts card = known(types, youOwn);
+    card.ownerKnown = true;
+    card.youOwn = youOwn;
+    return card;
+}
+
+const QMap<QString, QString> kNoSvars;
+
+std::optional<int> count(const QString &text, const BoardView &board, const QMap<QString, QString> &svars = {})
+{
+    const CountExpr expr = CountExpr::parse(text, svars);
+    EXPECT_TRUE(expr.isSupported()) << text.toStdString() << " " << expr.unsupported.join(",").toStdString();
+    return expr.evaluate(board);
+}
+
+QStringList reasonsFor(const QString &text, const QMap<QString, QString> &svars = {})
+{
+    return CountExpr::parse(text, svars).unsupported;
+}
+
+} // namespace
+
+TEST(CountExpr, CountsBattlefieldCardsAndAppliesSuffixes)
+{
+    BoardView board;
+    board.battlefield = {known({"Creature"}), known({"Creature"}), known({"Creature"}, false), known({"Land"})};
+    EXPECT_EQ(count("Count$Valid Creature.YouCtrl", board), 2);
+    EXPECT_EQ(count("Count$ValidBattlefield Creature", board), 3);
+    EXPECT_EQ(count("Count$Valid Creature.YouCtrl/Plus.1", board), 3);
+    EXPECT_EQ(count("Count$Valid Creature.YouCtrl/Minus.5", board), -3);
+    EXPECT_EQ(count("Count$Valid Creature.YouCtrl/Twice", board), 4);
+    EXPECT_EQ(count("Count$Valid Creature.YouCtrl/Thrice", board), 6);
+    EXPECT_EQ(count("Count$Valid Creature.YouCtrl/Times.3", board), 6);
+    EXPECT_EQ(count("Count$Valid Creature.YouCtrl/NMinus.5", board), 3);
+    EXPECT_EQ(count("Count$Valid Creature.YouCtrl/LimitMax.1", board), 1);
+    EXPECT_EQ(count("Count$Valid Creature.YouCtrl/LimitMin.5", board), 5);
+    EXPECT_EQ(count("Count$Valid Creature/HalfUp", board), 2);
+    EXPECT_EQ(count("Count$Valid Creature/HalfDown", board), 1);
+    EXPECT_EQ(count("Number$4/Minus.1", board), 3);
+}
+
+TEST(CountExpr, ASuffixCanNameAnotherSvar)
+{
+    BoardView board;
+    board.battlefield = {known({"Land"}), known({"Land"}), known({"Creature"})};
+    const QMap<QString, QString> svars = {{"X", "Count$Valid Land.YouCtrl"},
+                                          {"Y", "SVar$X/Plus.1"},
+                                          {"Z", "Count$Valid Creature.YouCtrl"}};
+    EXPECT_EQ(count("SVar$Y/Twice", board, svars), 6);
+    EXPECT_EQ(count("SVar$X/Plus.Z", board, svars), 3);
+}
+
+TEST(CountExpr, UnknownCardsMakeTheCountUnknownUnlessSettledByAKnownProperty)
+{
+    BoardView board;
+    board.battlefield = {known({"Creature"}), CardFacts{}};
+    board.battlefield.last().youControl = true;
+    EXPECT_FALSE(count("Count$Valid Creature.YouCtrl", board).has_value());
+    EXPECT_EQ(count("Count$Valid Card.YouCtrl", board), 2);
+    board.battlefield.last().youControl = false; // an opponent's mystery card is not ours to count
+    EXPECT_EQ(count("Count$Valid Creature.YouCtrl", board), 1);
+    EXPECT_FALSE(count("Count$Valid Creature.OppCtrl", board).has_value());
+}
+
+TEST(CountExpr, GraveyardsAreCountedByOwner)
+{
+    BoardView board;
+    board.yourGraveyard = {ownedBy({"Creature"}, true), ownedBy({"Land"}, true)};
+    board.oppGraveyards = {ownedBy({"Creature"}, false)};
+    board.battlefield = {known({"Creature"})};
+    EXPECT_EQ(count("Count$ValidGraveyard Card.YouOwn", board), 2);
+    EXPECT_EQ(count("Count$ValidGraveyard Creature.YouOwn", board), 1);
+    EXPECT_EQ(count("Count$ValidGraveyard Creature", board), 2);
+    EXPECT_EQ(count("Count$ValidBattlefield,Graveyard Creature", board), 3);
+    EXPECT_EQ(count("Count$ValidGraveyard Card.YouOwn/Plus.1", board), 3);
+
+    CardFacts unscripted; // a card the server has no script for
+    unscripted.ownerKnown = true;
+    unscripted.youOwn = true;
+    board.yourGraveyard.append(unscripted);
+    EXPECT_EQ(count("Count$ValidGraveyard Card.YouOwn", board), 3);
+    EXPECT_FALSE(count("Count$ValidGraveyard Creature.YouOwn", board).has_value());
+    EXPECT_EQ(count("Count$ValidGraveyard Land.OppOwn", board), 0);
+}
+
+TEST(CountExpr, HandsAreKnownBySizeOnly)
+{
+    BoardView board;
+    board.yourHandSize = 3;
+    board.oppHandSizes = {2, 4};
+    EXPECT_EQ(count("Count$ValidHand Card.YouOwn", board), 3);
+    EXPECT_EQ(count("Count$ValidHand Card.YouCtrl", board), 3);
+    EXPECT_EQ(count("Count$ValidHand Card.OppOwn", board), 6);
+    EXPECT_EQ(count("Count$NumInAllHands", board), 9);
+    EXPECT_TRUE(reasonsFor("Count$ValidHand Creature.YouOwn").contains("count:ValidHand"));
+    EXPECT_TRUE(reasonsFor("Count$ValidHand Card.OppCtrl").contains("count:ValidHand"));
+}
+
+TEST(CountExpr, DomainCountsDistinctBasicLandTypesYouControl)
+{
+    BoardView board;
+    board.battlefield = {known({"Basic", "Land", "Forest"}), known({"Basic", "Land", "Forest"}),
+                         known({"Land", "Island", "Swamp"}), known({"Basic", "Land", "Mountain"}, false),
+                         known({"Creature"})};
+    EXPECT_EQ(count("Count$Domain", board), 3);
+    CardFacts mystery;
+    mystery.youControl = true;
+    board.battlefield.append(mystery);
+    EXPECT_FALSE(count("Count$Domain", board).has_value());
+
+    BoardView mutableBoard;
+    CardFacts forest = known({"Land", "Forest"});
+    forest.typesMutable = true;
+    mutableBoard.battlefield.append(forest);
+    EXPECT_FALSE(count("Count$Domain", mutableBoard).has_value());
+}
+
+TEST(CountExpr, ReportsWhatItCannotCount)
+{
+    EXPECT_TRUE(reasonsFor("Count$CardCounters.TEST").contains("count:CardCounters"));
+    EXPECT_TRUE(reasonsFor("Count$Devotion.Red").contains("count:Devotion"));
+    EXPECT_TRUE(reasonsFor("Count$xPaid").contains("count:xPaid"));
+    EXPECT_TRUE(reasonsFor("Count$ValidExile Card.YouOwn").contains("count:ValidExile"));
+    EXPECT_TRUE(reasonsFor("Count$Valid Creature.cmcLE3").contains("valid:cmcLE3"));
+    EXPECT_TRUE(reasonsFor("Count$Valid Card.YouCtrl$GreatestCardManaCost").contains("valid:$GreatestCardManaCost"));
+    EXPECT_TRUE(reasonsFor("Count$Valid Creature.YouCtrl/Bogus").contains("count-math:Bogus"));
+    EXPECT_TRUE(reasonsFor("Count$Valid Creature.YouCtrl/Plus").contains("count-math:Plus"));
+    EXPECT_TRUE(reasonsFor("Count$ValidGraveyard Permanent.YouOwn").contains("valid:Permanent"));
+    EXPECT_TRUE(reasonsFor("Count$Valid Creature.EquippedBy").contains("valid:EquippedBy"));
+    EXPECT_TRUE(reasonsFor("SVar$Nope").contains("svar-missing:Nope"));
+    EXPECT_TRUE(reasonsFor("Count$Valid Land.YouCtrl/Plus.Nope").contains("svar-missing:Nope"));
+    EXPECT_TRUE(reasonsFor("SVar$A", {{"A", "SVar$B"}, {"B", "SVar$A"}}).contains("count:svar-depth"));
+    EXPECT_TRUE(reasonsFor("SVar$A", {{"A", "Count$CardCounters.P1P1"}}).contains("count:CardCounters"));
+    EXPECT_FALSE(CountExpr::parse("", {}).isSupported());
+}
+
+TEST(ValidSelector, OwnershipNeedsAKnownOwner)
+{
+    const ValidSelector mine = ValidSelector::parse("Card.YouOwn");
+    const ValidSelector theirs = ValidSelector::parse("Card.OppOwn");
+    EXPECT_EQ(mine.matches(ownedBy({"Land"}, true)), Match::Yes);
+    EXPECT_EQ(mine.matches(ownedBy({"Land"}, false)), Match::No);
+    EXPECT_EQ(theirs.matches(ownedBy({"Land"}, false)), Match::Yes);
+    EXPECT_EQ(theirs.matches(ownedBy({"Land"}, true)), Match::No);
+    EXPECT_EQ(mine.matches(known({"Land"})), Match::Unknown); // the battlefield doesn't track owners
+}
+
+TEST(ValidSelector, TypeWordsWorkAsPropertiesButColoursDoNot)
+{
+    const ValidSelector snow = ValidSelector::parse("Land.Snow+YouCtrl");
+    ASSERT_TRUE(snow.isSupported());
+    EXPECT_EQ(snow.matches(known({"Snow", "Land"})), Match::Yes);
+    EXPECT_EQ(snow.matches(known({"Basic", "Land"})), Match::No);
+    EXPECT_TRUE(ValidSelector::parse("Creature.Legendary").isSupported());
+    EXPECT_EQ(ValidSelector::parse("Creature.Red").unsupported, QStringList{"Red"});
+    EXPECT_EQ(ValidSelector::parse("Creature.Token").unsupported, QStringList{"Token"});
+}
+
+TEST(PtStaticParse, CharacteristicDefiningStaticsAreCda)
+{
+    const QMap<QString, QString> svars = {{"X", "Count$Valid Creature.YouCtrl"},
+                                          {"Y", "SVar$X/Plus.1"},
+                                          {"Z", "Count$ValidHand Card.YouOwn"}};
+    const PtStatic both = PtStatic::parse(
+        ScriptAbility::parse("Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X | SetToughness$ Y"), svars);
+    ASSERT_EQ(both.kind, PtStatic::Cda);
+    EXPECT_TRUE(both.setsPower);
+    EXPECT_TRUE(both.setsToughness);
+    BoardView board;
+    board.battlefield = {known({"Creature"}), known({"Creature"})};
+    EXPECT_EQ(both.power.evaluate(board), 2);
+    EXPECT_EQ(both.toughness.evaluate(board), 3);
+
+    const PtStatic powerOnly = PtStatic::parse(
+        ScriptAbility::parse("Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Z | EffectZone$ All | "
+                             "Description$ x"),
+        svars);
+    ASSERT_EQ(powerOnly.kind, PtStatic::Cda);
+    EXPECT_TRUE(powerOnly.setsPower);
+    EXPECT_FALSE(powerOnly.setsToughness);
+
+    const PtStatic fixed = PtStatic::parse(
+        ScriptAbility::parse("Mode$ Continuous | CharacteristicDefining$ True | Affected$ Card.Self | "
+                             "SetPower$ 3 | SetToughness$ 4 | EffectZone$ Battlefield"),
+        svars);
+    ASSERT_EQ(fixed.kind, PtStatic::Cda);
+    EXPECT_EQ(fixed.power.evaluate({}), 3);
+}
+
+TEST(PtStaticParse, CdaThatTheServerCannotEvaluateIsUnsupportedAndScopedToItself)
+{
+    const QMap<QString, QString> svars = {{"X", "Count$CardCounters.TEST"}, {"Y", "Count$Valid Land.YouCtrl"}};
+    for (const char *line :
+         {"Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X",
+          "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Missing",
+          "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Y | Condition$ PlayerTurn",
+          "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Y | EffectZone$ Graveyard",
+          "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Y | AddType$ Artifact",
+          "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Y | Affected$ Creature",
+          "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ AffectedX"}) {
+        const PtStatic s = PtStatic::parse(ScriptAbility::parse(line), svars);
+        EXPECT_EQ(s.kind, PtStatic::Unsupported) << line;
+        EXPECT_TRUE(s.defining) << line;
+        CardFacts self = known({"Creature"});
+        self.isSource = true;
+        EXPECT_EQ(s.affected.matches(self), Match::Yes) << line;
+        EXPECT_EQ(s.affected.matches(known({"Creature"})), Match::No) << line;
+    }
+}
+
+TEST(PtStaticParse, AdditiveAmountsMayBeCounts)
+{
+    const QMap<QString, QString> svars = {{"X", "Count$Valid Land.YouCtrl/Twice"}, {"Y", "Count$CardCounters.TEST"}};
+    const PtStatic grow = PtStatic::parse(
+        ScriptAbility::parse("Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ X"), svars);
+    ASSERT_EQ(grow.kind, PtStatic::Additive);
+    BoardView board;
+    board.battlefield = {known({"Land"}), known({"Land"}), known({"Creature"})};
+    EXPECT_EQ(grow.power.evaluate(board), 4);
+    EXPECT_EQ(grow.toughness.evaluate(board), 0);
+
+    const PtStatic shrink = PtStatic::parse(
+        ScriptAbility::parse("Mode$ Continuous | Affected$ Creature.OppCtrl | AddToughness$ -X"), svars);
+    ASSERT_EQ(shrink.kind, PtStatic::Additive);
+    EXPECT_EQ(shrink.toughness.evaluate(board), -4);
+
+    const PtStatic counters = PtStatic::parse(
+        ScriptAbility::parse("Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ Y"), svars);
+    EXPECT_EQ(counters.kind, PtStatic::Unsupported);
+    EXPECT_TRUE(counters.reasons.contains("count:CardCounters"));
+    EXPECT_EQ(PtStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | AddPower$ X"), {}).kind,
+              PtStatic::Unsupported);
+}
+
+TEST(CardScriptParse, ParsePtSideReadsOnlyAPlainInteger)
+{
+    int v = 0;
+    EXPECT_TRUE(parsePTSide("3", v));
+    EXPECT_EQ(v, 3);
+    EXPECT_TRUE(parsePTSide("-1", v));
+    EXPECT_EQ(v, -1);
+    EXPECT_FALSE(parsePTSide("*", v));
+    EXPECT_FALSE(parsePTSide("1+*", v));
+    EXPECT_FALSE(parsePTSide("", v));
+    QString p;
+    QString t;
+    EXPECT_TRUE(splitPT("*/1+*", p, t));
+    EXPECT_EQ(p, "*");
+    EXPECT_EQ(t, "1+*");
+    EXPECT_FALSE(splitPT("3", p, t));
+}
+
+namespace
+{
+CardFace cdaFace(const QString &pt, const QStringList &statics, const QMap<QString, QString> &svars = {})
+{
+    CardFace face;
+    face.pt = pt;
+    for (const QString &line : statics) {
+        face.statics.append(ScriptAbility::parse(line));
+    }
+    face.svars = svars;
+    return face;
+}
+} // namespace
+
+TEST(ScriptSupport, CharacteristicDefiningPtIsSupportedWhenTheServerCanCountIt)
+{
+    const QMap<QString, QString> svars = {{"X", "Count$Valid Creature.YouCtrl"}, {"Y", "Count$CardCounters.TEST"}};
+    const QString cda = "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X | SetToughness$ X";
+    EXPECT_FALSE(checkSupport(cdaFace("*/*", {cda}, svars)).vetoed);
+    EXPECT_FALSE(checkSupport(cdaFace("*/3", {"Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X"}, svars))
+                     .vetoed);
+    // none of these is a no-Affected static
+    EXPECT_FALSE(checkSupport(cdaFace("*/*", {cda}, svars)).vetoReasons.contains("static:Continuous.no-Affected"));
+
+    const auto reasons = [&](const QString &pt, const QString &line) {
+        return checkSupport(cdaFace(pt, {line}, svars)).vetoReasons;
+    };
+    EXPECT_TRUE(reasons("*/*", "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X").contains("cda:no-base.toughness"));
+    EXPECT_TRUE(reasons("*/1+*", "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X").contains("cda:no-base.toughness"));
+    EXPECT_TRUE(reasons("*/*", "Mode$ Continuous | CharacteristicDefining$ True | SetToughness$ X").contains("cda:no-base.power"));
+    EXPECT_TRUE(reasons("*/*", cda + " | Condition$ PlayerTurn").contains("cda:param.Condition"));
+    EXPECT_TRUE(reasons("*/*", cda + " | EffectZone$ Graveyard").contains("zone:Continuous.EffectZone.Graveyard"));
+    EXPECT_TRUE(reasons("*/*", "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Y | SetToughness$ Y")
+                    .contains("count:CardCounters"));
+    EXPECT_TRUE(reasons("*/*", "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Nope | SetToughness$ 1")
+                    .contains("svar-missing:Nope"));
+    // not characteristic-defining: setting P/T stays unsupported, as before
+    EXPECT_TRUE(reasons("2/2", "Mode$ Continuous | Affected$ Creature | SetPower$ 1")
+                    .contains("static-param:Continuous.SetPower"));
+}
+
+TEST(ScriptSupport, AdditiveStaticsWithCountsAreSupported)
+{
+    const QMap<QString, QString> svars = {{"X", "Count$Valid Land.YouCtrl"}, {"Y", "Count$CardCounters.TEST"}};
+    EXPECT_FALSE(checkSupport(cdaFace("", {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ X"}, svars)).vetoed);
+    const auto bad = checkSupport(cdaFace("", {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ Y"}, svars));
+    EXPECT_TRUE(bad.vetoReasons.contains("count:CardCounters"));
+    EXPECT_TRUE(checkSupport(cdaFace("", {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ Q"}, svars))
+                    .vetoReasons.contains("svar-missing:Q"));
+}
+
+TEST(ScriptSupport, ContinuousStaticReasons)
+{
+    CardFace face;
+    face.statics.append(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature.powerGE4 | AddPower$ 1"));
+    face.statics.append(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | AddPower$ 1 | AffectedZone$ Hand"));
+    face.statics.append(ScriptAbility::parse("Mode$ Continuous | AddPower$ 1"));
+    face.statics.append(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | SetPower$ 1"));
+    const FaceSupport s = checkSupport(face);
+    EXPECT_TRUE(s.vetoReasons.contains("valid:powerGE4"));
+    EXPECT_TRUE(s.vetoReasons.contains("zone:Continuous.AffectedZone.Hand"));
+    EXPECT_TRUE(s.vetoReasons.contains("static:Continuous.no-Affected"));
+    EXPECT_TRUE(s.vetoReasons.contains("static-param:Continuous.SetPower"));
+
+    CardFace fine;
+    fine.statics.append(
+        ScriptAbility::parse("Mode$ Continuous | Affected$ Creature.EquippedBy | AddPower$ 2 | AffectedZone$ Battlefield"));
+    EXPECT_FALSE(checkSupport(fine).vetoed);
+}
+
+TEST(CardScriptParse, ParsePtReadsOnlyTwoIntegers)
+{
+    int p = 0;
+    int t = 0;
+    EXPECT_TRUE(parsePT("2/2", p, t));
+    EXPECT_EQ(p, 2);
+    EXPECT_EQ(t, 2);
+    EXPECT_TRUE(parsePT("-1/3", p, t));
+    EXPECT_EQ(p, -1);
+    EXPECT_EQ(t, 3);
+    EXPECT_FALSE(parsePT("*/2", p, t));
+    EXPECT_FALSE(parsePT("", p, t));
+    EXPECT_FALSE(parsePT("3", p, t));
+}
+
+TEST(ValidSelector, NegatedWordsMustBeTypesNotColoursOrTokens)
+{
+    EXPECT_TRUE(ValidSelector::parse("Creature.nonLand").isSupported());
+    EXPECT_EQ(ValidSelector::parse("Creature.nonGreen").unsupported, QStringList{"nonGreen"});
+    EXPECT_EQ(ValidSelector::parse("Permanent.nonBlack").unsupported, QStringList{"nonBlack"});
+    EXPECT_EQ(ValidSelector::parse("Permanent.nonColorless").unsupported, QStringList{"nonColorless"});
+    EXPECT_EQ(ValidSelector::parse("Card.nonToken").unsupported, QStringList{"nonToken"});
+}
+
+TEST(ValidSelector, ChangelingMatchesCreatureSubtypesOnly)
+{
+    CardFacts morpher = known({"Creature", "Shapeshifter"});
+    morpher.changeling = true;
+    EXPECT_EQ(ValidSelector::parse("Elf").matches(morpher), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Goblin.YouCtrl").matches(morpher), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Creature.nonLand").matches(morpher), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Land.nonCreature").matches(morpher), Match::No);
+    EXPECT_EQ(ValidSelector::parse("Land").matches(morpher), Match::No);
+    EXPECT_EQ(ValidSelector::parse("Creature.Snow").matches(morpher), Match::No);
+    EXPECT_EQ(ValidSelector::parse("Equipment").matches(morpher), Match::No);
+    EXPECT_EQ(ValidSelector::parse("Token").matches(morpher), Match::Unknown);
+    // an ordinary creature is still only what its type line says
+    EXPECT_EQ(ValidSelector::parse("Elf").matches(known({"Creature", "Bear"})), Match::No);
+}
+
+TEST(ValidSelector, TypeTestsAreUnknownWhenStaticsMayChangeTypes)
+{
+    CardFacts bear = known({"Creature", "Bear"});
+    bear.typesMutable = true;
+    EXPECT_EQ(ValidSelector::parse("Creature").matches(bear), Match::Unknown);
+    EXPECT_EQ(ValidSelector::parse("Card.nonLand").matches(bear), Match::Unknown);
+    EXPECT_EQ(ValidSelector::parse("Card.YouCtrl").matches(bear), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Permanent").matches(bear), Match::Yes);
+}
+
+TEST(ScriptSupport, TypeChangingStaticsAreRecognised)
+{
+    EXPECT_TRUE(changesTypes(ScriptAbility::parse("Mode$ Continuous | Affected$ Land | AddType$ Creature")));
+    EXPECT_TRUE(changesTypes(ScriptAbility::parse("Mode$ Continuous | Affected$ Land | RemoveCardTypes$ True")));
+    EXPECT_TRUE(changesTypes(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | AddAllCreatureTypes$ True")));
+    EXPECT_TRUE(changesTypes(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | SetType$ Artifact")));
+    EXPECT_FALSE(changesTypes(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | AddPower$ 1")));
+}
+
+TEST(ScriptSupport, CdaThatAlsoAddsOrIsDuplicatedIsUnsupported)
+{
+    const QMap<QString, QString> svars = {{"X", "Count$Valid Creature.YouCtrl"}};
+    const QString cda = "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X | SetToughness$ X";
+    EXPECT_TRUE(checkSupport(cdaFace("*/*", {cda + " | AddPower$ 1"}, svars)).vetoed);
+    EXPECT_TRUE(checkSupport(cdaFace("*/*", {cda + " | AddToughness$ 1"}, svars)).vetoed);
+    EXPECT_TRUE(checkSupport(cdaFace("*/*", {cda, "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X"}, svars))
+                    .vetoed);
+    EXPECT_TRUE(checkSupport(cdaFace("*/3", {"Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X",
+                                              "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X"},
+                                     svars))
+                    .vetoed);
+    EXPECT_FALSE(checkSupport(cdaFace("*/*", {cda}, svars)).vetoed);
+    EXPECT_FALSE(checkSupport(cdaFace("*/3", {"Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X"}, svars))
+                     .vetoed);
+}
+
+TEST(CountExpr, ChainedMathSuffixesAreUnsupported)
+{
+    EXPECT_TRUE(reasonsFor("Count$Valid Creature.YouCtrl/Plus.1/Twice").contains("count-math:chained"));
+    EXPECT_TRUE(CountExpr::parse("Count$Valid Creature.YouCtrl/Twice", {}).isSupported());
+}
+
+TEST(PtStaticParse, AffectedDefinedSelfIsASelfPump)
+{
+    const QMap<QString, QString> svars = {{"X", "Count$Valid Creature.Other+YouCtrl"}};
+    const PtStatic self = PtStatic::parse(
+        ScriptAbility::parse("Mode$ Continuous | AffectedDefined$ Self | AddPower$ X | AddToughness$ X"), svars);
+    ASSERT_EQ(self.kind, PtStatic::Additive);
+    CardFacts source = known({"Creature"});
+    source.isSource = true;
+    EXPECT_EQ(self.affected.matches(source), Match::Yes);
+    EXPECT_EQ(self.affected.matches(known({"Creature"})), Match::No);
+    EXPECT_FALSE(checkSupport(cdaFace("1/1", {"Mode$ Continuous | AffectedDefined$ Self | AddPower$ X"}, svars)).vetoed);
+
+    for (const char *line : {"Mode$ Continuous | AffectedDefined$ Self | Affected$ Creature | AddPower$ 1",
+                             "Mode$ Continuous | AffectedDefined$ Enchanted | AddPower$ 1",
+                             "Mode$ Continuous | AffectedDefined$ Equipped | AddPower$ 1"}) {
+        EXPECT_EQ(PtStatic::parse(ScriptAbility::parse(line), svars).kind, PtStatic::Unsupported) << line;
+        EXPECT_TRUE(checkSupport(cdaFace("1/1", {line}, svars)).vetoed) << line;
+    }
 }

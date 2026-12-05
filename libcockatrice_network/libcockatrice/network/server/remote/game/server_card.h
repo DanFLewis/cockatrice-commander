@@ -24,6 +24,7 @@
 
 #include <QList>
 #include <QMap>
+#include <QPointer>
 #include <QString>
 #include <QtGlobal>
 #include <libcockatrice/utility/card_ref.h>
@@ -49,6 +50,10 @@ private:
     bool facedown;
     QString color;
     QString ptString;
+    // Automated P/T (docs/forge-rules.md): the client's base for cards with no script P/T, and whether a
+    // manual P/T edit stops the server from recomputing ptString. Both are cleared by resetState().
+    QString basePT;
+    bool ptOverride;
     QString annotation;
     bool destroyOnZoneChange;
     QString tokenScript; ///< Token script file name this card was made from (server-only); empty otherwise.
@@ -60,6 +65,10 @@ private:
     Server_Card *parentCard;
     QList<Server_Card *> attachedCards;
     Server_Card *stashedCard;
+    // Automated card effects, server-only (not in ServerInfo_Card): a token on a stack that stands for one of
+    // its source card's triggers. offeredTrigger indexes the source face's triggers, or is -1 for any other card.
+    int offeredTrigger = -1;
+    QPointer<Server_ArrowTarget> offeredTriggerSource; // a Server_Card; QPointer needs the complete base type
 
 public:
     Server_Card(const CardRef &cardRef, int _id, int _coord_x, int _coord_y, Server_CardZone *_zone = nullptr);
@@ -125,6 +134,14 @@ public:
     QString getPT() const
     {
         return ptString;
+    }
+    QString getBasePT() const
+    {
+        return basePT;
+    }
+    bool getPtOverride() const
+    {
+        return ptOverride;
     }
     QString getAnnotation() const
     {
@@ -206,6 +223,14 @@ public:
     {
         ptString = _pt;
     }
+    void setBasePT(const QString &_basePT)
+    {
+        basePT = _basePT;
+    }
+    void setPtOverride(bool _ptOverride)
+    {
+        ptOverride = _ptOverride;
+    }
     void setAnnotation(const QString &_annotation)
     {
         annotation = _annotation;
@@ -221,6 +246,23 @@ public:
     void setDestroyOnZoneChange(bool _destroy)
     {
         destroyOnZoneChange = _destroy;
+    }
+    bool isOfferedTrigger() const
+    {
+        return offeredTrigger >= 0;
+    }
+    int getOfferedTrigger() const
+    {
+        return offeredTrigger;
+    }
+    Server_Card *getOfferedTriggerSource() const
+    {
+        return static_cast<Server_Card *>(offeredTriggerSource.data());
+    }
+    void setOfferedTrigger(int index, Server_Card *source)
+    {
+        offeredTrigger = index;
+        offeredTriggerSource = source;
     }
     void setDoesntUntap(bool _doesntUntap)
     {
