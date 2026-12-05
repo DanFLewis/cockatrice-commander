@@ -629,6 +629,7 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &command, Respo
     }
     // Leaving removes this participant and may close the game; removeParticipant recomputes and flushes for itself.
     g->recomputeStatics(ges);
+    g->applyAdvisorySbas(ges, type == GameCommand::UNDO_RESOLVE);
     g->flushRulesState(ges);
     return response;
 }
