@@ -1,4 +1,4 @@
-/** @file attacks_triggers_test.cpp
+/** @file combat_triggers_test.cpp
  *  @brief AttackersDeclared, AttackerBlocked, AttackerBlockedByCreature and AttackerUnblocked triggers (TRIG-S8).
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
@@ -240,7 +240,7 @@ protected:
         for (const char *from : {ZoneNames::DECK, ZoneNames::HAND}) {
             const QList<Server_Card *> cards = zone(player, from)->getCards();
             for (int index = 0; index < cards.size(); ++index) {
-                if (cards[index]->getName() != name || from == to) {
+                if (cards[index]->getName() != name || qstrcmp(from, to) == 0) {
                     continue;
                 }
                 const QList<Server_Card *> before = zone(player, to)->getCards();
