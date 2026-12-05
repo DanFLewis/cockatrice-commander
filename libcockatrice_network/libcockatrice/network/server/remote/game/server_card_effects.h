@@ -3,6 +3,8 @@
 
 #include <QList>
 #include <QMap>
+#include "server_prompt.h"
+
 #include <QString>
 
 class GameEventStorage;
@@ -127,11 +129,17 @@ public:
     /// populated with everything needed to undo the resolve. When only part of the spell's effect
     /// chain is automated, supported links still resolve and @p warningOut receives a human-readable
     /// summary of the unautomated parts to finish by hand.
+    ///
+    /// Planning (everything up to the first board change) and execution are separate phases. With
+    /// a @p cursor, a choice that has no stored answer stops planning: resolve returns an empty
+    /// string with cursor->needed.valid set, and nothing has changed. Without a cursor such a
+    /// resolve is refused.
     QString resolve(Server_Card *card,
                     Server_CardZone *stack,
                     GameEventStorage &ges,
                     ResolveRecord *recordOut = nullptr,
-                    QString *warningOut = nullptr);
+                    QString *warningOut = nullptr,
+                    PromptCursor *cursor = nullptr);
 
     /// Undoes @p record as a single unit. Checks all preconditions before mutating anything;
     /// returns an empty string on success, or the reason nothing happened.
