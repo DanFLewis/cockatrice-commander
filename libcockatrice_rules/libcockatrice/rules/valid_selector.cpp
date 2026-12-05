@@ -83,6 +83,49 @@ const QSet<QString> &typeProps()
     return words;
 }
 
+/// `powerGE3`, `toughnessLE2`, `cmcGE4`: stat name, comparison and the number.
+bool parseNumeric(const QString &prop, QString &stat, bool &greater, int &value)
+{
+    static const QRegularExpression shape(QStringLiteral("^(power|toughness|cmc)(GE|LE)([0-9]+)$"));
+    const QRegularExpressionMatch m = shape.match(prop);
+    if (!m.hasMatch()) {
+        return false;
+    }
+    stat = m.captured(1);
+    greater = m.captured(2) == QLatin1String("GE");
+    value = m.captured(3).toInt();
+    return true;
+}
+
+/// `withFlying` / `withoutFlying`: the keyword and whether it is negated. Counter and other
+/// parameterised forms (`withCounterP1P1`) are not keywords.
+bool parseKeywordProp(const QString &prop, QString &keyword, bool &negated)
+{
+    static const QRegularExpression shape(QStringLiteral("^with(out)?([A-Z][A-Za-z]*)$"));
+    const QRegularExpressionMatch m = shape.match(prop);
+    if (!m.hasMatch() || m.captured(2).startsWith(QLatin1String("Counter")) ||
+        m.captured(2).startsWith(QLatin1String("Total")) || m.captured(2).startsWith(QLatin1String("Lethal"))) {
+        return false;
+    }
+    negated = !m.captured(1).isEmpty();
+    keyword = m.captured(2);
+    return true;
+}
+
+Match hasKeywordFact(const CardFacts &card, const QString &keyword)
+{
+    if (!card.keywordsKnown) {
+        return Match::Unknown;
+    }
+    for (const QString &k : card.keywords) {
+        const QString t = k.trimmed();
+        if (t == keyword || t.startsWith(keyword + QLatin1Char(':')) || t.startsWith(keyword + QLatin1Char(' '))) {
+            return Match::Yes;
+        }
+    }
+    return Match::No;
+}
+
 Match notType(Match m)
 {
     return m == Match::Yes ? Match::No : m == Match::No ? Match::Yes : Match::Unknown;
@@ -94,7 +137,7 @@ ValidSelector ValidSelector::parse(const QString &text)
 {
     static const QSet<QString> props = {"YouCtrl", "OppCtrl", "YouDontCtrl", "Other",
                                         "Self",    "tapped",  "untapped", "EquippedBy",
-                                        "EnchantedBy", "AttachedBy", "YouOwn", "OppOwn"};
+                                        "EnchantedBy", "AttachedBy", "YouOwn", "OppOwn", "attacking", "blocking", "nonToken"};
     ValidSelector selector;
     for (const QString &alternative : text.trimmed().split(QLatin1Char(','))) {
         const QString part = alternative.trimmed();
@@ -109,7 +152,11 @@ ValidSelector ValidSelector::parse(const QString &text)
         }
         for (const QString &prop : term.props) {
             const bool negatedType = prop.startsWith(QLatin1String("non")) && typeProps().contains(prop.mid(3));
-            if (!props.contains(prop) && !negatedType && !typeProps().contains(prop)) {
+            QString stat, keyword;
+            bool flag = false;
+            int number = 0;
+            if (!props.contains(prop) && !negatedType && !typeProps().contains(prop) &&
+                !parseNumeric(prop, stat, flag, number) && !parseKeywordProp(prop, keyword, flag)) {
                 selector.unsupported.append(prop);
             }
         }
@@ -145,12 +192,30 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
             m = card.tapped ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("untapped")) {
             m = card.tapped ? Match::No : Match::Yes;
-        } else if (typeProps().contains(prop)) {
-            m = hasType(card, prop);
-        } else if (prop.startsWith(QLatin1String("non")) && typeProps().contains(prop.mid(3))) {
-            m = notType(hasType(card, prop.mid(3)));
-        } else {
-            m = Match::Unknown; // a property the server does not know can't be answered
+        } else if (prop == QLatin1String("attacking")) {
+            m = card.attacking ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("blocking")) {
+            m = !card.blockingKnown ? Match::Unknown : card.blocking ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("nonToken")) {
+            m = !card.tokenKnown ? Match::Unknown : card.isToken ? Match::No : Match::Yes;
+        } else if (QString stat, keyword; true) {
+            bool flag = false;
+            int number = 0;
+            if (parseNumeric(prop, stat, flag, number)) {
+                const bool known = stat == QLatin1String("cmc") ? card.cmcKnown : card.powerKnown;
+                const int have = stat == QLatin1String("cmc")     ? card.cmc
+                                 : stat == QLatin1String("power") ? card.power
+                                                                  : card.toughness;
+                m = !known ? Match::Unknown : (flag ? have >= number : have <= number) ? Match::Yes : Match::No;
+            } else if (parseKeywordProp(prop, keyword, flag)) {
+                m = flag ? notType(hasKeywordFact(card, keyword)) : hasKeywordFact(card, keyword);
+            } else if (typeProps().contains(prop)) {
+                m = hasType(card, prop);
+            } else if (prop.startsWith(QLatin1String("non")) && typeProps().contains(prop.mid(3))) {
+                m = notType(hasType(card, prop.mid(3)));
+            } else {
+                m = Match::Unknown; // a property the server does not know can't be answered
+            }
         }
         result = both(result, m);
     }
