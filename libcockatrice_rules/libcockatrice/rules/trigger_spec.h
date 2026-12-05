@@ -2,6 +2,7 @@
 #define COCKATRICE_RULES_TRIGGER_SPEC_H
 
 #include "card_script.h"
+#include "static_condition.h"
 #include "trigger_attacks.h"
 #include "trigger_spellcast.h"
 #include "triggers/damage_done.h"
@@ -65,6 +66,10 @@ struct TriggerSpec
         OpponentTurn
     };
     TurnFilter turn = TurnFilter::Any;
+    /// SpellCast triggers: `ActivatorThisTurnCast$` (`EQ2`, `EQ1`, `GT1`, ...), tested against how many spells
+    /// matching `spellFilter` the activator has cast this turn (including the spell being cast).
+    bool hasCastCount = false;
+    ConditionCompare castCountCompare;
     bool optional = false; ///< SpellCast triggers: `OptionalDecider$ You`
     QString execute;       ///< SpellCast triggers: the `Execute$` SVar name
     ScriptAbility executeAbility; ///< SpellCast triggers: that SVar parsed, set by parseSpellCastTrigger

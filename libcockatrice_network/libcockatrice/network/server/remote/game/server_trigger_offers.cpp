@@ -257,6 +257,10 @@ void offerTriggers(Server_Game *game,
                 context.casterIsController = event.controllerId == watcher.controller->getPlayerId();
                 context.spell.card.youControl = context.casterIsController;
                 context.controllerIsTurnPlayer = watcher.controller->getPlayerId() == event.turnPlayerId;
+                context.castHistory = event.castHistory;
+                for (rules::SpellFacts &past : context.castHistory) {
+                    past.card.youControl = context.casterIsController;
+                }
             } else if (rule->subjectIsBatch) {
                 // Cards moved together: each is judged as this watcher's controller sees it.
                 const int watcherId = watcher.controller->getPlayerId();

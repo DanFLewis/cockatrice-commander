@@ -307,6 +307,38 @@ const char *kScripts[][2] = {
                   "ReplaceWith$ LandTapped\n"
                   "SVar:LandTapped:DB$ Tap | Defined$ Self | ETB$ True | ConditionPresent$ Land.YouCtrl | "
                   "ConditionCompare$ LT2\n"},
+    {"islandcheck", "Name:Test Islandcheck\nTypes:Land\n"
+                    "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
+                    "ReplaceWith$ LandTapped\n"
+                    "SVar:LandTapped:DB$ Tap | Defined$ Self | ETB$ True | ConditionPresent$ Island.YouCtrl,Swamp.YouCtrl | "
+                    "ConditionCompare$ EQ0\n"},
+    {"fastland", "Name:Test Fastland\nTypes:Land\n"
+                 "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
+                 "ReplaceWith$ LandTapped\n"
+                 "SVar:LandTapped:DB$ Tap | Defined$ Self | ETB$ True | ConditionPresent$ Land.YouCtrl | "
+                 "ConditionCompare$ GT2\n"},
+    {"crowdland", "Name:Test Crowdland\nTypes:Land\n"
+                  "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
+                  "ReplaceWith$ LandTapped\n"
+                  "SVar:LandTapped:DB$ Tap | Defined$ Self | ETB$ True | ConditionCheckSVar$ ETBCheck | "
+                  "ConditionSVarCompare$ LT2\n"
+                  "SVar:ETBCheck:PlayerCountOpponents$Amount\n"},
+    {"lifeland", "Name:Test Lifeland\nTypes:Land\n"
+                 "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
+                 "ReplaceWith$ LandTapped\n"
+                 "SVar:LandTapped:DB$ Tap | Defined$ Self | ETB$ True | ConditionCheckSVar$ X | "
+                 "ConditionSVarCompare$ GT13\n"
+                 "SVar:X:PlayerCountPlayers$LowestLifeTotal\n"},
+    {"shockland", "Name:Test Shockland\nTypes:Land\n"
+                  "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
+                  "ReplaceWith$ DBTap\n"
+                  "SVar:DBTap:DB$ Tap | ETB$ True | Defined$ Self | UnlessCost$ PayLife<2> | UnlessPayer$ You | "
+                  "StackDescription$ enters tapped.\n"},
+    {"revealland", "Name:Test Revealland\nTypes:Land\n"
+                   "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
+                   "ReplaceWith$ DBTap\n"
+                   "SVar:DBTap:DB$ Tap | ETB$ True | Defined$ Self | UnlessCost$ Reveal<1/Island> | UnlessPayer$ You\n"},
+    {"island", "Name:Island\nTypes:Basic Land Island\n"},
     {"sloth", "Name:Test Sloth\nManaCost:2\nTypes:Creature Sloth\nPT:3/3\n"
               "R:Event$ Untap | ValidCard$ Card.Self | ValidStepTurnToController$ You | Layer$ CantHappen | "
               "Description$ CARDNAME doesn't untap during your untap step.\n"},
@@ -398,6 +430,8 @@ std::string makeDeck()
                              "Test Growth", "Test Wither", "Test Oilrain", "Test Toxin",
                              "Test Pumper", "Test Ashen", "Test Voidstone", "Test Oppvoid", "Test Anchor", "Test Limbo", "Test Hush", "Test Shade", "Test Tide",
                              "Test Dryad Land", "Test Tapland", "Test Tapchime", "Test Checkland", "Test Sloth",
+                             "Test Islandcheck", "Test Fastland", "Test Crowdland", "Test Lifeland", "Test Shockland",
+                             "Test Revealland", "Island", "Island", "Island",
                              "Test Mind Rot", "Test Rummage", "Test Loot", "Test Sneer", "Test Cull", "Test Churner",
                              "Test Edict", "Test Mandate", "Test Counterspell", "Test Negate", "Test Denial",
                              "Test Lapse", "Test Decay", "Test Sequester", "Test Volley", "Test Lash"}) {
@@ -3494,16 +3528,154 @@ TEST_F(OfferedTriggersTest, TaplandEntersTappedOnAManualMove)
     EXPECT_EQ(notices[0].card_name(), "Test Tapland");
 }
 
-TEST_F(OfferedTriggersTest, PlainLandAndConditionalLandStayUntapped)
+TEST_F(OfferedTriggersTest, PlainLandAndUnsupportedRevealLandStayUntapped)
 {
     startGame();
     GameEventStorage ges;
     enter("Test Mire", ges);
-    enter("Test Checkland", ges);
+    enter("Test Revealland", ges);
     for (Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
         EXPECT_FALSE(card->getTapped()) << card->getName().toStdString();
     }
     EXPECT_TRUE(noticesOf(ges, Event_GameLogNotice::ENTERED_TAPPED).isEmpty());
+}
+
+TEST_F(OfferedTriggersTest, ConditionalPresentLandsEvaluatePreEtbBoard)
+{
+    startGame();
+    GameEventStorage ges;
+    // Checkland (Island/Swamp): with 0 Islands or Swamps it enters tapped; after an Island enters, a second enters untapped.
+    enter("Test Islandcheck", ges);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().last()->getTapped());
+
+    // Slowland (`Land.YouCtrl | LT2`): 1 other land on table (< 2) -> enters tapped.
+    enter("Test Checkland", ges);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().last()->getTapped());
+
+    // Fastland (`Land.YouCtrl | GT2`): 2 other lands on table (not > 2) -> enters untapped.
+    enter("Test Fastland", ges);
+    EXPECT_FALSE(zone(players[0], ZoneNames::TABLE)->getCards().last()->getTapped());
+
+    // Add a 4th land (Island) -> now 3 other lands before Island, and afterwards checkland sees Island.
+    enter("Island", ges);
+    EXPECT_FALSE(zone(players[0], ZoneNames::TABLE)->getCards().last()->getTapped());
+}
+
+TEST_F(OfferedTriggersTest, CrowdlandAndLowestLifeLandsEvaluatePlayers)
+{
+    startGame();
+    GameEventStorage ges;
+    // 3-player game = 2 opponents: Crowdland (LT2) enters untapped.
+    enter("Test Crowdland", ges);
+    EXPECT_FALSE(zone(players[0], ZoneNames::TABLE)->getCards().last()->getTapped());
+
+    // Lowest life is 40 (> 13): Lifeland (GT13) enters tapped.
+    enter("Test Lifeland", ges);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().last()->getTapped());
+
+    // Drop an opponent's life to 13 and have player 2 concede -> 1 opponent left and lowest life 13.
+    players[1]->changeLife(-27, ges);
+    players[2]->setConceded(true);
+
+    // Move Crowdland and Lifeland back and re-enter them to verify flipped outcomes.
+    Server_Card *crowd = nullptr;
+    Server_Card *lifeLand = nullptr;
+    for (Server_Card *c : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        if (c->getName() == QLatin1String("Test Crowdland")) {
+            crowd = c;
+        } else if (c->getName() == QLatin1String("Test Lifeland")) {
+            lifeLand = c;
+        }
+    }
+    ASSERT_NE(crowd, nullptr);
+    ASSERT_NE(lifeLand, nullptr);
+    {
+        CardToMove m;
+        m.set_card_id(crowd->getId());
+        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&m}, zone(players[0], ZoneNames::HAND), 0, 0),
+                  Response::RespOk);
+    }
+    {
+        CardToMove m;
+        m.set_card_id(lifeLand->getId());
+        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&m}, zone(players[0], ZoneNames::HAND), 0, 0),
+                  Response::RespOk);
+    }
+    GameEventStorage ges2;
+    enter("Test Crowdland", ges2);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().last()->getTapped()) << "only 1 live opponent left";
+    enter("Test Lifeland", ges2);
+    EXPECT_FALSE(zone(players[0], ZoneNames::TABLE)->getCards().last()->getTapped()) << "lowest life is 13";
+}
+
+TEST_F(OfferedTriggersTest, ShocklandPromptsUnlessPayLifeAndSupportsPayDeclineUndoAndLowLife)
+{
+    startGame();
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    enter("Test Shockland", ges);
+    Server_Card *shock = zone(players[0], ZoneNames::TABLE)->getCards().last();
+    ASSERT_EQ(shock->getName(), "Test Shockland");
+    EXPECT_FALSE(shock->getTapped()) << "waiting on UNLESS_PAY prompt";
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
+    const int promptId = game->getPendingResolve()->promptId;
+
+    // Answer "pay" (option 0): deducts 2 life, stays untapped, and Undo Resolve refunds the 2 life.
+    {
+        Command_PromptResponse resp;
+        resp.set_prompt_id(promptId);
+        resp.add_option(0);
+        GameEventStorage ansGes;
+        ASSERT_EQ(players[0]->cmdPromptResponse(resp, rc, ansGes), Response::RespOk);
+        EXPECT_EQ(game->getPendingResolve(), nullptr);
+        EXPECT_FALSE(shock->getTapped());
+        EXPECT_EQ(players[0]->getLifeTotal(), 38);
+    }
+    {
+        Command_UndoResolve undo;
+        GameEventStorage undoGes;
+        ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, undoGes), Response::RespOk);
+        EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    }
+
+    // Bounce back to hand and re-enter: answer "decline" (option 1) -> enters tapped, life unchanged.
+    {
+        CardToMove m;
+        m.set_card_id(shock->getId());
+        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&m}, zone(players[0], ZoneNames::HAND), 0, 0),
+                  Response::RespOk);
+    }
+    GameEventStorage ges2;
+    enter("Test Shockland", ges2);
+    shock = zone(players[0], ZoneNames::TABLE)->getCards().last();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    {
+        Command_PromptResponse resp;
+        resp.set_prompt_id(game->getPendingResolve()->promptId);
+        resp.add_option(1);
+        GameEventStorage ansGes;
+        ASSERT_EQ(players[0]->cmdPromptResponse(resp, rc, ansGes), Response::RespOk);
+        EXPECT_TRUE(shock->getTapped());
+        EXPECT_EQ(players[0]->getLifeTotal(), 40);
+        EXPECT_EQ(noticesOf(ansGes, Event_GameLogNotice::ENTERED_TAPPED).size(), 1);
+    }
+
+    // At 1 life (< 2), cannot pay 2 life: enters tapped immediately without opening a prompt.
+    players[0]->changeLife(-39, ges);
+    ASSERT_EQ(players[0]->getLifeTotal(), 1);
+    {
+        CardToMove m;
+        m.set_card_id(shock->getId());
+        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&m}, zone(players[0], ZoneNames::HAND), 0, 0),
+                  Response::RespOk);
+    }
+    GameEventStorage ges3;
+    enter("Test Shockland", ges3);
+    shock = zone(players[0], ZoneNames::TABLE)->getCards().last();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(shock->getTapped());
+    EXPECT_EQ(noticesOf(ges3, Event_GameLogNotice::ENTERED_TAPPED).size(), 1);
 }
 
 TEST_F(OfferedTriggersTest, NoReplacementWithoutTheFlag)
