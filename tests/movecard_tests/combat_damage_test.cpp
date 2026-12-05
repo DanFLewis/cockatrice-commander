@@ -162,7 +162,6 @@ QList<Event_CombatChanged> combatEventsOf(const GameEventStorage &ges)
 
 constexpr int kDeclareAttackers = 5;
 constexpr int kDeclareBlockers = 6;
-constexpr int kMain1 = 3;
 constexpr int kMain2 = 9;
 
 class CombatDamageTest : public ::testing::Test
