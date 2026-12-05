@@ -169,6 +169,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  activate_ability_test
+  SOURCES
+  activate_ability_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   mana_test
   SOURCES
   mana_test.cpp

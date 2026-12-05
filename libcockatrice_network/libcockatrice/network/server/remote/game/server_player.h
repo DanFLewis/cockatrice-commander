@@ -166,6 +166,8 @@ public:
     Response::ResponseCode
     cmdPromptResponse(const Command_PromptResponse &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     Response::ResponseCode
+    cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
+    Response::ResponseCode
     cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     Response::ResponseCode
     cmdUndoMana(const Command_UndoMana &cmd, ResponseContainer &rc, GameEventStorage &ges) override;

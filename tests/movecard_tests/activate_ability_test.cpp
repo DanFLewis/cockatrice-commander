@@ -1,0 +1,498 @@
+/** @file mana_test.cpp
+ *  @brief Tests for Command_ActivateAbility (plan-stack-effects-and-abilities.md B, ACT-S2): an activated
+ *         ability goes on the stack as an ability token that resolves through the ordinary resolver. Costs
+ *         are advisory. Scripts are made-up cards in Forge syntax.
+ *  @ingroup Tests
+ */
+
+#include "game/game_config.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_counter.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <QList>
+#include <QString>
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/event_set_counter.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
+#include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/response_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+class LowestRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    bool hasLibrary = true;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return hasLibrary ? &library : nullptr;
+    }
+};
+
+const char *kScripts[][2] = {
+    {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"seer", "Name:Test Seer\nManaCost:1 U\nTypes:Creature Human Wizard\nPT:1/1\n"
+             "A:AB$ Mana | Cost$ T | Produced$ U\n"
+             "A:AB$ Draw | Cost$ 1 T | NumCards$ 1 | SpellDescription$ Draw a card.\n"
+             "A:AB$ Bogus | Cost$ T | SpellDescription$ Does something unknown.\n"
+             "A:AB$ GainLife | Cost$ 5 | LifeAmount$ 3\n"},
+    {"charm", "Name:Test Charm\nManaCost:1\nTypes:Instant\nA:SP$ Draw | Cost$ 1 | NumCards$ 1\n"},
+    {"moon", "Name:Test Moon\nManaCost:2 R\nTypes:Enchantment\n"
+             "S:Mode$ Continuous | Affected$ Land.nonBasic | RemoveAllAbilities$ True | AddType$ Mountain\n"
+             "A:AB$ Draw | Cost$ 1 | NumCards$ 1\n"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    for (const char *name : {"Test Seer", "Test Charm", "Test Moon"}) {
+        deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 20; ++i) {
+        deck.addCard("Forest", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+QList<Event_GameLogNotice> noticesOf(const GameEventStorage &ges, Event_GameLogNotice::NoticeType type)
+{
+    QList<Event_GameLogNotice> result;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext) &&
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() == type) {
+            result.append(event.GetExtension(Event_GameLogNotice::ext));
+        }
+    }
+    return result;
+}
+
+class ActivateAbilityTest : public ::testing::Test
+{
+protected:
+    LowestRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[2];
+    QuietUserInterface *uis[2] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[2] = {};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &[path, text] : kScripts) {
+            server.library.addScript(path, text);
+        }
+        for (int i = 0; i < 2; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame(bool automate = true)
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 2,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = automate};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 2; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    static Server_CardZone *zone(Server_Player *player, const char *name)
+    {
+        return player->getZones().value(name, nullptr);
+    }
+
+    /// Moves the first card called @p name from hand or library to the battlefield and returns it.
+    static Server_Card *put(Server_Player *player, const QString &name)
+    {
+        for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
+            const QList<Server_Card *> cards = zone(player, from)->getCards();
+            for (int i = 0; i < cards.size(); ++i) {
+                if (cards[i]->getName() == name) {
+                    const QList<Server_Card *> before = zone(player, ZoneNames::TABLE)->getCards();
+                    CardToMove move;
+                    move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
+                    GameEventStorage ges;
+                    EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, ZoneNames::TABLE), 0, 0),
+                              Response::RespOk);
+                    for (Server_Card *moved : zone(player, ZoneNames::TABLE)->getCards()) {
+                        if (!before.contains(moved)) {
+                            return moved;
+                        }
+                    }
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    static int pool(Server_Player *player, const QString &counterName)
+    {
+        for (const Server_Counter *c : player->getCounters()) {
+            if (c->getName() == counterName) {
+                return c->getCount();
+            }
+        }
+        return -1;
+    }
+
+    static int totalPool(Server_Player *player)
+    {
+        int n = 0;
+        for (const char *name : {"w", "u", "b", "r", "g", "x"}) {
+            n += pool(player, QString::fromLatin1(name));
+        }
+        return n;
+    }
+
+    struct Tapped
+    {
+        Response::ResponseCode code;
+        Response_TapForMana response;
+        bool hasResponse = false;
+    };
+
+    static Tapped tap(Server_Player *player,
+                      const Server_Card *card,
+                      GameEventStorage &ges,
+                      int ability = 0,
+                      const QStringList &choice = {})
+    {
+        Command_TapForMana cmd;
+        cmd.set_card_id(card ? card->getId() : 12345);
+        cmd.set_ability_index(ability);
+        for (const QString &c : choice) {
+            cmd.add_choice(c.toStdString());
+        }
+        ResponseContainer rc(0);
+        Tapped result;
+        result.code = player->cmdTapForMana(cmd, rc, ges);
+        if (auto *re = dynamic_cast<Response_TapForMana *>(rc.getResponseExtension())) {
+            result.response = *re;
+            result.hasResponse = true;
+        }
+        return result;
+    }
+
+    static Response::ResponseCode undoMana(Server_Player *player, GameEventStorage &ges)
+    {
+        Command_UndoMana cmd;
+        ResponseContainer rc(0);
+        return player->cmdUndoMana(cmd, rc, ges);
+    }
+
+    static QString reasonOf(const GameEventStorage &ges, Event_GameLogNotice::NoticeType type)
+    {
+        const auto notices = noticesOf(ges, type);
+        return notices.isEmpty() ? QString() : QString::fromStdString(notices.first().reason());
+    }
+};
+
+
+class ActivateTest : public ActivateAbilityTest
+{
+protected:
+    /// Puts the seer on the battlefield and returns it.
+    Server_Card *seer()
+    {
+        return put(players[0], QStringLiteral("Test Seer"));
+    }
+
+    Response::ResponseCode activate(Server_Card *card,
+                                    int index,
+                                    GameEventStorage &ges,
+                                    bool payCost = false,
+                                    Server_Player *who = nullptr)
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(card ? card->getId() : 12345);
+        cmd.set_ability_index(index);
+        cmd.set_pay_cost(payCost);
+        ResponseContainer rc(0);
+        return (who ? who : players[0])->cmdActivateAbility(cmd, rc, ges);
+    }
+
+    Response::ResponseCode resolve(Server_Card *token, GameEventStorage &ges)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(token->getId());
+        ResponseContainer rc(0);
+        return players[0]->cmdResolveCard(cmd, rc, ges);
+    }
+
+    static int life(Server_Player *player)
+    {
+        return player->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
+    }
+
+    Server_Card *stackTop()
+    {
+        const QList<Server_Card *> cards = zone(players[0], ZoneNames::STACK)->getCards();
+        return cards.isEmpty() ? nullptr : cards.last();
+    }
+};
+
+TEST_F(ActivateTest, PutsAnAbilityTokenOnTheStackAndResolvesIt)
+{
+    startGame();
+    Server_Card *card = seer();
+    ASSERT_NE(card, nullptr);
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(activate(card, 1, ges), Response::RespOk);
+    Server_Card *token = stackTop();
+    ASSERT_NE(token, nullptr);
+    EXPECT_TRUE(token->isOfferedAbility());
+    EXPECT_EQ(token->getOfferedAbility(), 1);
+    EXPECT_EQ(token->getName(), QStringLiteral("Test Seer"));
+    EXPECT_NE(token->getAnnotation().indexOf(QStringLiteral("Draw a card.")), -1);
+    const auto notices = noticesOf(ges, Event_GameLogNotice::ABILITY_ACTIVATED);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices[0].card_id(), token->getId());
+    EXPECT_EQ(notices[0].value(), 1);
+    // The ability is not paid by activating it: the permanent stays untapped, the pool untouched.
+    EXPECT_FALSE(card->getTapped());
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
+
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(token, ges2), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore + 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().contains(card), true);
+}
+
+TEST_F(ActivateTest, DecliningIsMovingTheTokenOffTheStack)
+{
+    startGame();
+    Server_Card *card = seer();
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(activate(card, 1, ges), Response::RespOk);
+    Server_Card *token = stackTop();
+    ASSERT_NE(token, nullptr);
+    CardToMove move;
+    move.set_card_id(token->getId());
+    GameEventStorage ges2;
+    ASSERT_EQ(players[0]->moveCard(ges2, zone(players[0], ZoneNames::STACK), {&move},
+                                   zone(players[0], ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 0); // an ability token is not a card
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
+}
+
+TEST_F(ActivateTest, RefusesOnlyWhatCannotRun)
+{
+    startGame();
+    Server_Card *card = seer();
+    GameEventStorage ges;
+    // Ability 0 is a mana ability: it stays on TapForMana.
+    EXPECT_EQ(activate(card, 0, ges), Response::RespFunctionNotAllowed);
+    // No such index, and an index that is not an activated ability.
+    EXPECT_EQ(activate(card, 9, ges), Response::RespContextError);
+    // An unsupported chain keeps the existing reason.
+    GameEventStorage gesBogus;
+    EXPECT_EQ(activate(card, 2, gesBogus), Response::RespFunctionNotAllowed);
+    EXPECT_NE(reasonOf(gesBogus, Event_GameLogNotice::RESOLVE_REFUSED).indexOf(QStringLiteral("Bogus")), -1);
+    // A card that is not on the sender's battlefield.
+    EXPECT_EQ(activate(nullptr, 1, ges), Response::RespNameNotFound);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
+    // A face with an unsupported static keeps the whole card manual.
+    Server_Card *moon = put(players[0], QStringLiteral("Test Moon"));
+    GameEventStorage ges2;
+    EXPECT_EQ(activate(moon, 0, ges2), Response::RespFunctionNotAllowed);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
+    // Only the controller can activate it.
+    EXPECT_EQ(activate(card, 1, ges2, false, players[1]), Response::RespNameNotFound);
+}
+
+TEST_F(ActivateTest, AutomationOffAutomatesNothing)
+{
+    startGame(false);
+    Server_Card *card = seer();
+    GameEventStorage ges;
+    EXPECT_EQ(activate(card, 1, ges), Response::RespFunctionNotAllowed);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
+    EXPECT_TRUE(ges.getGameEventList().isEmpty());
+}
+
+TEST_F(ActivateTest, CostIsOfferedThroughPayCostNeverRequired)
+{
+    startGame();
+    Server_Card *card = seer();
+    Server_Card *forest = put(players[0], QStringLiteral("Forest"));
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], forest, ges).code, Response::RespOk);
+    ASSERT_EQ(pool(players[0], QStringLiteral("g")), 1);
+
+    // pay_cost off: nothing is spent. The token then answers PayCost with the ability's own cost ({1}).
+    GameEventStorage ges2;
+    ASSERT_EQ(activate(card, 1, ges2), Response::RespOk);
+    EXPECT_EQ(pool(players[0], QStringLiteral("g")), 1);
+    Server_Card *token = stackTop();
+    ASSERT_NE(token, nullptr);
+    Command_PayCost pay;
+    pay.set_card_id(token->getId());
+    pay.set_preview(true);
+    ResponseContainer rc(0);
+    GameEventStorage ges3;
+    ASSERT_EQ(players[0]->cmdPayCost(pay, rc, ges3), Response::RespOk);
+    auto *re = dynamic_cast<Response_PayCost *>(rc.getResponseExtension());
+    ASSERT_NE(re, nullptr);
+    EXPECT_EQ(re->cost(), "1");
+    EXPECT_TRUE(re->needs_tap()); // {T} stays by hand
+    EXPECT_EQ(pool(players[0], QStringLiteral("g")), 1);
+
+    // pay_cost on: paid from the pool when there is one way to, and recorded as one undo step.
+    GameEventStorage ges4;
+    ASSERT_EQ(activate(card, 1, ges4, true), Response::RespOk);
+    EXPECT_EQ(pool(players[0], QStringLiteral("g")), 0);
+    EXPECT_TRUE(reasonOf(ges4, Event_GameLogNotice::ABILITY_ACTIVATED).isEmpty() ||
+                reasonOf(ges4, Event_GameLogNotice::ABILITY_ACTIVATED).contains(QStringLiteral("tap")));
+    GameEventStorage ges5;
+    ASSERT_EQ(undoMana(players[0], ges5), Response::RespOk);
+    EXPECT_EQ(pool(players[0], QStringLiteral("g")), 1);
+}
+
+TEST_F(ActivateTest, AShortPoolDoesNotBlockActivation)
+{
+    startGame();
+    Server_Card *card = seer();
+    GameEventStorage ges;
+    ASSERT_EQ(activate(card, 3, ges, true), Response::RespOk); // GainLife costs {5}; the pool is empty
+    const auto notices = noticesOf(ges, Event_GameLogNotice::ABILITY_ACTIVATED);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_NE(notices[0].reason().find("not paid"), std::string::npos);
+    ASSERT_NE(stackTop(), nullptr);
+    const int before = life(players[0]);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(stackTop(), ges2), Response::RespOk);
+    EXPECT_EQ(life(players[0]), before + 3);
+}
+
+TEST_F(ActivateTest, ManualTappingStaysUnchanged)
+{
+    startGame();
+    Server_Card *card = seer();
+    GameEventStorage ges;
+    ASSERT_EQ(activate(card, 1, ges), Response::RespOk);
+    // Tapping by hand, and tapping for mana, work as before with an ability token on the stack.
+    GameEventStorage ges2;
+    ASSERT_EQ(tap(players[0], card, ges2, 0).code, Response::RespOk);
+    EXPECT_TRUE(card->getTapped());
+    EXPECT_EQ(pool(players[0], QStringLiteral("u")), 1);
+}
+
+} // namespace
+

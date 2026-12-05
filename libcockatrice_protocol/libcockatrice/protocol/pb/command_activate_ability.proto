@@ -1,0 +1,22 @@
+syntax = "proto2";
+import "game_commands.proto";
+
+// Automated card effects: activate a non-mana `A:AB$` ability of a permanent on the sender's battlefield. The
+// server puts an ability token on the sender's stack; resolving it (Command_ResolveCard) runs the ability's
+// effect chain, and moving it off the stack declines it. Costs are advisory: nothing is paid or checked unless
+// `pay_cost` is set (then the server runs Command_PayCost's automatic payment on the new token), and a cost
+// the server cannot pay is left to the player. Refused only for a missing permanent, a face-down permanent,
+// an ability index that does not exist, a mana ability (use Command_TapForMana) or a chain the server does
+// not automate; a notice says why. One token per command.
+message Command_ActivateAbility {
+    extend GameCommand {
+        optional Command_ActivateAbility ext = 1340;
+    }
+    optional sint32 card_id = 1 [default = -1];
+    // Zone of the permanent. Only "table" is supported.
+    optional string zone = 2 [default = "table"];
+    // Index into the face's `A:` lines (the `A:N` numbers of Command_QueryCardSupport), not a per-kind count.
+    optional uint32 ability_index = 3;
+    // Pay the ability's mana cost from the pool now, when there is exactly one way to.
+    optional bool pay_cost = 4 [default = false];
+}
