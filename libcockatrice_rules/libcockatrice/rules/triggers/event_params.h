@@ -6,6 +6,7 @@
 #include "../script_support.h"
 #include "../trigger_spec.h"
 
+#include <QHash>
 #include <QRegularExpression>
 #include <QSet>
 
@@ -60,6 +61,48 @@ inline ValidSelector cardSelector(const QString &text, TriggerSpec &spec, const 
                                 (text.trimmed().isEmpty() ? QStringLiteral("(none)") : text.trimmed()));
     }
     return selector;
+}
+
+/// Forge zone name to the server's zone name; empty for a zone the server has no representation for.
+inline QString serverZone(const QString &forge)
+{
+    static const QHash<QString, QString> zones = {
+        {"Battlefield", "table"}, {"Graveyard", "grave"}, {"Hand", "hand"},    {"Library", "deck"},
+        {"Exile", "rfg"},         {"Stack", "stack"},     {"Command", "command"}};
+    return zones.value(forge);
+}
+
+/// Fills @p out from a Forge zone list; an empty list or "Any" leaves it empty (every zone).
+inline void parseZones(const QString &text, const QString &key, QStringList &out, TriggerSpec &spec)
+{
+    for (const QString &raw : text.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString forge = raw.trimmed();
+        if (forge == QLatin1String("Any")) {
+            out.clear();
+            return;
+        }
+        const QString zone = serverZone(forge);
+        if (zone.isEmpty()) {
+            spec.unsupported.append(QStringLiteral("trigger-zone:") + key + QLatin1Char('.') + forge);
+        } else if (!out.contains(zone)) {
+            out.append(zone);
+        }
+    }
+}
+
+/// Parses optional PlayerTurn$ True / OpponentTurn$ True into @p spec.turn.
+inline void parseTurnFilter(const ScriptAbility &trigger, TriggerSpec &spec, const QString &mode)
+{
+    const bool yourTurn = trigger.param(QStringLiteral("PlayerTurn")).trimmed() == QLatin1String("True");
+    const bool theirTurn = trigger.param(QStringLiteral("OpponentTurn")).trimmed() == QLatin1String("True");
+    if ((trigger.has(QStringLiteral("PlayerTurn")) && !yourTurn) ||
+        (trigger.has(QStringLiteral("OpponentTurn")) && !theirTurn) || (yourTurn && theirTurn)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:") + mode + QStringLiteral(".Turn"));
+    } else if (yourTurn) {
+        spec.turn = TriggerSpec::TurnFilter::YourTurn;
+    } else if (theirTurn) {
+        spec.turn = TriggerSpec::TurnFilter::OpponentTurn;
+    }
 }
 
 } // namespace eventparams

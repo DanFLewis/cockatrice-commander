@@ -22,6 +22,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
@@ -161,6 +162,39 @@ const char *kScripts[][2] = {
                    "A:SP$ ChangeZoneAll | ChangeType$ Land | Origin$ Graveyard | Destination$ Exile\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"untap_mill", "Name:Test Untap Mill\nManaCost:2\nTypes:Artifact\n"
+                   "T:Mode$ Untaps | ValidCard$ Card | TriggerZones$ Battlefield | Execute$ TrigMill\n"
+                   "SVar:TrigMill:DB$ Mill | Defined$ TriggeredCardController | NumCards$ 1\n"},
+    {"lifelost_mill", "Name:Test Life Lost Mill\nManaCost:2\nTypes:Artifact\n"
+                      "T:Mode$ LifeLost | ValidPlayer$ Opponent | TriggerZones$ Battlefield | Execute$ TrigMill\n"
+                      "SVar:TrigMill:DB$ Mill | Defined$ TriggeredPlayer | NumCards$ X\n"
+                      "SVar:X:TriggerCount$LifeAmount\n"},
+    {"lifelost_turn", "Name:Test Life Lost Your Turn\nManaCost:2\nTypes:Artifact\n"
+                      "T:Mode$ LifeLost | ValidPlayer$ Opponent | PlayerTurn$ True | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                      "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"magecraft", "Name:Test Magecraft\nManaCost:2 U\nTypes:Creature Wizard\nPT:2/2\n"
+                  "T:Mode$ SpellCastOrCopy | ValidCard$ Instant,Sorcery | ValidActivatingPlayer$ You | "
+                  "TriggerZones$ Battlefield | Execute$ TrigDraw\n"
+                  "SVar:TrigDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
+    {"mill_watcher", "Name:Test Mill Watcher\nManaCost:1\nTypes:Artifact\n"
+                     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Graveyard | ValidCard$ Creature.!token+OppOwn | "
+                     "TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"leave_gy", "Name:Test Leave Gy\nManaCost:2\nTypes:Creature Knight\nPT:2/2\n"
+                 "T:Mode$ ChangesZone | Origin$ Graveyard | Destination$ Any | ValidCard$ Card.Creature+Other+YouOwn | "
+                 "TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                 "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"leave_table", "Name:Test Leave Table\nManaCost:2\nTypes:Artifact\n"
+                    "T:Mode$ ChangesZone | Origin$ Battlefield | ValidCard$ Card.Self | Execute$ TrigLife\n"
+                    "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"grave_effect", "Name:Test Grave Effect\nManaCost:U B\nTypes:Creature Wizard\nPT:2/2\n"
+                     "A:AB$ Effect | Cost$ 0 | Triggers$ EffectTrig\n"
+                     "SVar:EffectTrig:Mode$ ChangesZone | Origin$ Any | Destination$ Graveyard | "
+                     "ValidCard$ Card.!token+OppOwn | TriggerZones$ Command | Execute$ TrigLose\n"
+                     "SVar:TrigLose:DB$ LoseLife | Defined$ TriggeredCardOwner | LifeAmount$ 1\n"},
+    {"hurt", "Name:Test Hurt\nManaCost:B\nTypes:Sorcery\nA:SP$ LoseLife | Defined$ Opponent | LifeAmount$ 3\n"},
+    {"mill_spell", "Name:Test Mill Spell\nManaCost:U\nTypes:Sorcery\nA:SP$ Mill | Defined$ Opponent | NumCards$ 2\n"},
 };
 
 std::string makeDeck()
@@ -169,7 +203,10 @@ std::string makeDeck()
     for (const char *name : {"Test Draw Mine", "Test Draw Any", "Test Draw Second", "Test Taps Self", "Test Taps Opp",
                              "Test Life You", "Test Life Opp", "Test Target Self", "Test Target First", "Test Bolt",
                              "Test Zall Enter", "Test Zall Graveyard", "Test Zall Dies", "Test Zall Limit",
-                             "Test Zall Draw Any", "Test Zall Draw Land", "Test Zall Exile"}) {
+                             "Test Zall Draw Any", "Test Zall Draw Land", "Test Zall Exile", "Test Bear",
+                             "Test Untap Mill", "Test Life Lost Mill", "Test Life Lost Your Turn", "Test Magecraft",
+                             "Test Mill Watcher", "Test Leave Gy", "Test Leave Table", "Test Grave Effect",
+                             "Test Hurt", "Test Mill Spell"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -300,9 +337,25 @@ protected:
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_SetCardAttr::ext);
         cmd->set_zone(ZoneNames::TABLE);
-        cmd->set_card_id(card->getId());
+        cmd->set_card_id(card ? card->getId() : -1);
         cmd->set_attribute(AttrTapped);
         cmd->set_attr_value(tapped ? "1" : "0");
+        return send(player, command);
+    }
+
+    Response::ResponseCode activateCmd(Server_Player *player, Server_Card *card, int index = 0)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_ActivateAbility::ext);
+        cmd->set_card_id(card->getId());
+        cmd->set_ability_index(index);
+        return send(player, command);
+    }
+
+    Response::ResponseCode undoCmd(Server_Player *player)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_UndoResolve::ext);
         return send(player, command);
     }
 
@@ -542,6 +595,154 @@ TEST_F(EventTriggersTest, AutomationOffOffersNothing)
     ASSERT_EQ(lifeCmd(players[0], 3), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty());
     EXPECT_TRUE(self->getTapped()) << "manual play still works";
+}
+
+TEST_F(EventTriggersTest, UntapsOffersForSingleAndUntapAllSkippingDoesntUntapAndMillsController)
+{
+    startGame();
+    place(players[0], "Test Untap Mill", ZoneNames::TABLE);
+    Server_Card *a = place(players[1], "Forest", ZoneNames::TABLE);
+    Server_Card *b = place(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *frozen = place(players[1], "Forest", ZoneNames::TABLE);
+    a->setTapped(true);
+    b->setTapped(true);
+    frozen->setTapped(true);
+    frozen->setDoesntUntap(true);
+
+    // Untapping a single tapped permanent triggers once and mills that permanent's controller.
+    ASSERT_EQ(tapCmd(players[1], a, false), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[0])[0]->getName(), "Test Untap Mill");
+    const int p1GraveBefore = zone(players[1], ZoneNames::GRAVE)->getCards().size();
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), p1GraveBefore + 1)
+        << "Defined$ TriggeredCardController mills the untapped permanent's controller";
+
+    // Untapping an already-untapped card does nothing.
+    ASSERT_EQ(tapCmd(players[1], a, false), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+
+    // Untap-all (card_id == -1) untaps b, skips frozen (doesntUntap), and skips already-untapped a -> 1 trigger.
+    ASSERT_EQ(tapCmd(players[1], nullptr, false), Response::RespOk);
+    EXPECT_FALSE(b->getTapped());
+    EXPECT_TRUE(frozen->getTapped());
+    ASSERT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(EventTriggersTest, LifeLostOffersOnManualAndResolvedLossMillsByAmountAndUndoes)
+{
+    startGame();
+    place(players[0], "Test Life Lost Mill", ZoneNames::TABLE);
+    place(players[0], "Test Life Lost Your Turn", ZoneNames::TABLE);
+    place(players[1], "Test Life Lost Your Turn", ZoneNames::TABLE);
+
+    // Gaining life does not trigger LifeLost.
+    ASSERT_EQ(lifeCmd(players[1], 3), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+
+    // Manual life loss by opponent: triggers both LifeLost watchers on player 0 (player 0 is turn player).
+    ASSERT_EQ(lifeCmd(players[1], -4), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 2);
+    Server_Card *millOffer = nullptr;
+    for (Server_Card *o : offers(players[0])) {
+        if (o->getName() == "Test Life Lost Mill") {
+            millOffer = o;
+        }
+    }
+    ASSERT_NE(millOffer, nullptr);
+    const int p1GraveBefore = zone(players[1], ZoneNames::GRAVE)->getCards().size();
+    ASSERT_EQ(resolveCmd(players[0], millOffer), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), p1GraveBefore + 4)
+        << "TriggerCount$LifeAmount mills equal to the life lost";
+
+    // Player 0 losing life on player 0's turn does NOT trigger player 1's PlayerTurn$ True watcher.
+    ASSERT_EQ(lifeCmd(players[0], -2), Response::RespOk);
+    EXPECT_TRUE(offers(players[1]).isEmpty());
+
+    // Automated LoseLife spell (3 life to each opponent) triggers LifeLost for each opponent and undo withdraws them.
+    const int offersBefore = offers(players[0]).size();
+    Server_Card *hurt = place(players[0], "Test Hurt", ZoneNames::STACK);
+    ASSERT_EQ(resolveCmd(players[0], hurt), Response::RespOk);
+    // 2 opponents (players[1], players[2]) x 2 watchers = 4 new offers on player 0.
+    EXPECT_EQ(offers(players[0]).size(), offersBefore + 4);
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), offersBefore) << "undo withdraws LifeLost offers created by the resolve";
+}
+
+TEST_F(EventTriggersTest, SpellCastOrCopyOffersOnMatchingCast)
+{
+    startGame();
+    place(players[0], "Test Magecraft", ZoneNames::TABLE);
+    Server_Card *instant = place(players[0], "Test Bolt", ZoneNames::HAND);
+    Server_Card *creature = place(players[0], "Test Bear", ZoneNames::HAND);
+
+    ASSERT_EQ(moveCmd(players[0], {creature}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "creature spell is not Instant,Sorcery";
+
+    ASSERT_EQ(moveCmd(players[0], {instant}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[0])[0]->getName(), "Test Magecraft");
+}
+
+TEST_F(EventTriggersTest, ZoneChangedOffersForMillLeaveGyLeaveTableAndEffectTriggeredOwner)
+{
+    startGame();
+    place(players[0], "Test Mill Watcher", ZoneNames::TABLE);
+    place(players[0], "Test Leave Gy", ZoneNames::TABLE);
+    Server_Card *leaveTable = place(players[0], "Test Leave Table", ZoneNames::TABLE);
+    Server_Card *guildmage = place(players[0], "Test Grave Effect", ZoneNames::TABLE);
+
+    // Activate AB$ Effect and resolve it so the command-zone ChangesZone trigger is active.
+    ASSERT_EQ(activateCmd(players[0], guildmage, 0), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+
+    // Opponent's non-token creature moved from hand to graveyard triggers both Mill Watcher and Grave Effect.
+    Server_Card *oppBear = place(players[1], "Test Bear", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[1], {oppBear}, ZoneNames::HAND, ZoneNames::GRAVE), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 2);
+    Server_Card *effectOffer = nullptr;
+    for (Server_Card *o : offers(players[0])) {
+        if (o->getName() == "Test Grave Effect") {
+            effectOffer = o;
+        }
+    }
+    ASSERT_NE(effectOffer, nullptr);
+    const int p1LifeBefore = players[1]->getLifeTotal();
+    ASSERT_EQ(resolveCmd(players[0], effectOffer), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), p1LifeBefore - 1)
+        << "Defined$ TriggeredCardOwner drains the milled/discarded card's owner";
+
+    // Opponent's creature TOKEN dying does NOT match !token+OppOwn.
+    const int offersBeforeToken = offers(players[0]).size();
+    Server_Card *token = nullptr;
+    {
+        GameEventStorage ges;
+        token = players[1]->createTokenCard(zone(players[1], ZoneNames::TABLE), {"Test Bear", ""}, 0, 0, "", true, ges);
+    }
+    ASSERT_NE(token, nullptr);
+    ASSERT_EQ(moveCmd(players[1], {token}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), offersBeforeToken) << "tokens do not match !token";
+
+    // Your creature leaving your graveyard triggers Test Leave Gy.
+    Server_Card *myBear = place(players[0], "Test Bear", ZoneNames::GRAVE);
+    const int offersBeforeGy = offers(players[0]).size();
+    ASSERT_EQ(moveCmd(players[0], {myBear}, ZoneNames::GRAVE, ZoneNames::EXILE), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), offersBeforeGy + 1);
+
+    // Permanent with Origin$ Battlefield (omitted Destination$) sees itself leave the battlefield.
+    const int offersBeforeLeave = offers(players[0]).size();
+    ASSERT_EQ(moveCmd(players[0], {leaveTable}, ZoneNames::TABLE, ZoneNames::HAND), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), offersBeforeLeave + 1);
+    EXPECT_EQ(offers(players[0]).last()->getName(), "Test Leave Table");
+
+    // Automated Mill spell mills 2 cards from each opponent and triggers Grave Effect on each milled card.
+    const int offersBeforeMill = offers(players[0]).size();
+    Server_Card *millSpell = place(players[0], "Test Mill Spell", ZoneNames::STACK);
+    ASSERT_EQ(resolveCmd(players[0], millSpell), Response::RespOk);
+    EXPECT_GE(offers(players[0]).size(), offersBeforeMill + 4)
+        << "2 cards milled per opponent (2 opponents) -> at least 4 Grave Effect offers";
 }
 
 } // namespace

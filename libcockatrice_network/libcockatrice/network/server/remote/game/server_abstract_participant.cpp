@@ -657,7 +657,7 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &command, Respo
         if (type != GameCommand::UNDO_RESOLVE) {
             offerSagaEntry(g, g->enteredCards(), ges, &sagaOffers); // a Saga a resolve put onto the battlefield
         }
-        g->offerZoneBatches(ges); // what the server moved offers "one or more cards" triggers; no enters or dies
+        g->offerZoneBatches(ges, &sagaOffers); // automated moves, life loss and untaps; no enters or dies
     } else {
         if (response == Response::RespOk && type != GameCommand::UNDO_RESOLVE) {
             // A resolve that put a Saga onto the battlefield: its controller still gets the entry offer.

@@ -432,11 +432,11 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
     EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self+kicked | "
                       "Execute$ TrigDraw"),
               QStringList{"trigger-valid:Card.Self+kicked"});
-    EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Graveyard | Destination$ Battlefield | ValidCard$ Card.Self | "
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Ante | Destination$ Battlefield | ValidCard$ Card.Self | "
                       "Execute$ TrigDraw"),
-              QStringList{"trigger-zone:Origin.Graveyard"});
-    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Graveyard | ValidCard$ Card.Self | Execute$ TrigDraw"),
-              QStringList{"trigger-zone:Origin.Any"});
+              QStringList{"trigger-zone:Origin.Ante"});
+    EXPECT_EQ(reasons("Mode$ ChangesZone | ValidCard$ Card.Self | Execute$ TrigDraw"),
+              QStringList{"trigger-zone:Destination.(none)"});
     // Leaving the battlefield for Exile or any zone is supported; a zone no leaver can be judged against is not.
     EXPECT_TRUE(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Exile | ValidCard$ Card.Self | "
                         "Execute$ TrigDraw").isEmpty());
@@ -444,7 +444,10 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
                         "Execute$ TrigDraw").isEmpty());
     EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Stack | ValidCard$ Card.Self | "
                       "Execute$ TrigDraw"),
-              (QStringList{"trigger-zone:Destination.Stack", "trigger-zone:Origin.Battlefield"}));
+              QStringList{"trigger-zone:Destination.Stack"});
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Ante | ValidCard$ Card.Self | "
+                      "Execute$ TrigDraw"),
+              QStringList{"trigger-zone:Destination.Ante"});
     EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | "
                       "ValidCard$ Creature.Green | Execute$ TrigDraw"),
               QStringList{"trigger-valid:Creature.Green"});
@@ -462,6 +465,56 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
     EXPECT_EQ(reasons(kSelfEtb, "DB$ Clash"), QStringList{"api:Clash"});
     EXPECT_EQ(reasons(kSelfEtb, "DB$ Destroy | ValidTgts$ Creature | SubAbility$ TrigDraw2"),
               QStringList{"svar-missing:TrigDraw2"});
+}
+
+TEST(ScriptSupport, TriggerScopeGatesTriggeredPlayersAndLifeAmount)
+{
+    CardFace untapMill;
+    untapMill.triggers.append(
+        ScriptAbility::parse("Mode$ Untaps | ValidCard$ Card | TriggerZones$ Battlefield | Execute$ TrigMill"));
+    untapMill.svars.insert("TrigMill", "DB$ Mill | Defined$ TriggeredCardController | NumCards$ 1");
+    EXPECT_TRUE(checkSupport(untapMill).abilities[0].supported);
+
+    CardFace lifeLostMill;
+    lifeLostMill.triggers.append(
+        ScriptAbility::parse("Mode$ LifeLost | ValidPlayer$ Opponent | TriggerZones$ Battlefield | Execute$ TrigMill"));
+    lifeLostMill.svars.insert("TrigMill", "DB$ Mill | Defined$ TriggeredPlayer | NumCards$ X");
+    lifeLostMill.svars.insert("X", "TriggerCount$LifeAmount");
+    EXPECT_TRUE(checkSupport(lifeLostMill).abilities[0].supported);
+
+    CardFace ownerLose;
+    ownerLose.triggers.append(ScriptAbility::parse(
+        "Mode$ ChangesZone | Origin$ Any | Destination$ Graveyard | ValidCard$ Card.!token+OppOwn | Execute$ TrigLose"));
+    ownerLose.svars.insert("TrigLose", "DB$ LoseLife | Defined$ TriggeredCardOwner | LifeAmount$ 1");
+    EXPECT_TRUE(checkSupport(ownerLose).abilities[0].supported);
+
+    // Outside matching triggers, triggered players and TriggerCount$LifeAmount stay unsupported.
+    CardFace spell;
+    spell.abilities.append(ScriptAbility::parse("SP$ Mill | Defined$ TriggeredPlayer | NumCards$ X"));
+    spell.svars.insert("X", "TriggerCount$LifeAmount");
+    const AbilitySupport spellSupport = checkSupport(spell).abilities[0];
+    EXPECT_FALSE(spellSupport.supported);
+    EXPECT_TRUE(spellSupport.reasons.contains("defined:Mill.TriggeredPlayer"));
+    EXPECT_TRUE(spellSupport.reasons.contains("expr:Mill.NumCards"));
+
+    CardFace untapWrong;
+    untapWrong.triggers.append(
+        ScriptAbility::parse("Mode$ Untaps | ValidCard$ Card | TriggerZones$ Battlefield | Execute$ TrigMill"));
+    untapWrong.svars.insert("TrigMill", "DB$ Mill | Defined$ TriggeredCardOwner | NumCards$ X");
+    untapWrong.svars.insert("X", "TriggerCount$LifeAmount");
+    const AbilitySupport wrongSupport = checkSupport(untapWrong).abilities[0];
+    EXPECT_FALSE(wrongSupport.supported);
+    EXPECT_TRUE(wrongSupport.reasons.contains("defined:Mill.TriggeredCardOwner"));
+    EXPECT_TRUE(wrongSupport.reasons.contains("expr:Mill.NumCards"));
+
+    // CountExpr evaluates TriggerCount$LifeAmount from BoardView::triggerLifeAmount.
+    const CountExpr expr = CountExpr::parseAmount("X", {{"X", "TriggerCount$LifeAmount"}});
+    ASSERT_TRUE(expr.isSupported());
+    EXPECT_TRUE(expr.usesTriggerLifeAmount());
+    BoardView board;
+    EXPECT_EQ(expr.evaluate(board), std::nullopt);
+    board.triggerLifeAmount = 4;
+    EXPECT_EQ(expr.evaluate(board), 4);
 }
 
 TEST(ScriptSupport, TriggerChainsMayHaveSeveralTargetedLinks)
