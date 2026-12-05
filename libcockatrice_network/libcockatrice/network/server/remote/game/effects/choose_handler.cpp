@@ -14,6 +14,7 @@
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -104,7 +105,8 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        const rules::ChooseSpec spec = rules::ChooseSpec::parse(link);
+        const QStringList creatureTypes = ctx.library ? ctx.library->creatureTypes() : QStringList();
+        const rules::ChooseSpec spec = rules::ChooseSpec::parse(link, &creatureTypes);
         if (!spec.reasons.isEmpty()) {
             return QStringLiteral("%1 can't be done by the server (%2); choose by hand")
                 .arg(link.api, spec.reasons.join(QStringLiteral(", ")));

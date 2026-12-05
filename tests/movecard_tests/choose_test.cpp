@@ -33,6 +33,9 @@
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
 #include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
@@ -377,7 +380,7 @@ TEST_F(ChooseTest, ChoosingATypeStoresItAndUndoClearsIt)
     ASSERT_EQ(run(cave, 0, ges), Response::RespOk);
     ASSERT_NE(pendingId(), 0u);
     EXPECT_TRUE(cave->getChosenType().isEmpty()); // nothing changes until answered
-    const int elf = rules::ChooseSpec::creatureTypes().indexOf(QStringLiteral("Elf"));
+    const int elf = server.library.creatureTypes().indexOf(QStringLiteral("Elf"));
     ASSERT_GE(elf, 0);
     GameEventStorage done;
     ASSERT_EQ(answer(unsigned(elf), done), Response::RespOk);
@@ -455,6 +458,35 @@ TEST_F(ChooseTest, AStaticReadsTheChosenType)
     recomputePtStatics(game, server.library, recompute);
     EXPECT_EQ(elf->getPT(), QStringLiteral("2/2"));
     EXPECT_EQ(bear->getPT(), QStringLiteral("2/2")); // a Bear is not an Elf: printed 2/2, no bonus
+}
+
+TEST_F(ChooseTest, CreatureTypesComeFromTheCardScripts)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QList<QPair<QString, QString>> files = {
+        {"a.txt", "Name:Alpha\nManaCost:1\nTypes:Legendary Artifact Creature Golem Wizard\nPT:1/1\n"},
+        {"b.txt", "Name:Beta\nManaCost:1\nTypes:Kindred Sorcery Goblin\n"},
+        {"c.txt", "Name:Gamma\nManaCost:1\nTypes:Enchantment Aura\n"},
+        {"d.txt", "Name:Delta\nManaCost:1\nTypes:Basic Land Forest\n"},
+    };
+    for (const auto &[name, text] : files) {
+        QFile f(dir.filePath(name));
+        ASSERT_TRUE(f.open(QIODevice::WriteOnly));
+        f.write(text.toUtf8());
+    }
+    rules::CardScriptLibrary library;
+    EXPECT_EQ(library.creatureTypes(), QStringList{});
+    EXPECT_EQ(library.index(dir.path()), 4);
+    EXPECT_EQ(library.creatureTypes(), (QStringList{"Goblin", "Golem", "Wizard"}));
+
+    // Without the list a creature-type choice is not offered; the other lists are fixed.
+    const rules::ScriptAbility link = rules::ScriptAbility::parse("DB$ ChooseType | Type$ Creature");
+    const QStringList none;
+    EXPECT_EQ(rules::ChooseSpec::parse(link, &none).reasons, QStringList{QStringLiteral("choose:creature-types-unavailable")});
+    const QStringList some = library.creatureTypes();
+    EXPECT_EQ(rules::ChooseSpec::parse(link, &some).options, some);
+    EXPECT_FALSE(rules::ChooseSpec::parse(rules::ScriptAbility::parse("DB$ ChooseType | Type$ Card"), &none).options.isEmpty());
 }
 
 } // namespace

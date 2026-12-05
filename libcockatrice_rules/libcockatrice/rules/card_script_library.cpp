@@ -42,6 +42,7 @@ void CardScriptLibrary::indexText(const QString &path, const QString &text)
 {
     // Only the names are needed here; the full parse waits for the first find().
     QStringList names;
+    QStringList subtypes;
     bool split = false;
     for (const QString &raw : text.split(QLatin1Char('\n'))) {
         const QString line = raw.trimmed();
@@ -49,11 +50,29 @@ void CardScriptLibrary::indexText(const QString &path, const QString &text)
             names.append(line.mid(5).trimmed());
         } else if (line == QLatin1String("AlternateMode:Split")) {
             split = true;
+        } else if (line.startsWith(QLatin1String("Types:"))) {
+            static const QSet<QString> notSubtypes = {"Artifact", "Battle",   "Creature",  "Enchantment", "Instant",
+                                                      "Kindred",  "Land",     "Planeswalker", "Sorcery",   "Tribal",
+                                                      "Legendary", "Basic",   "Snow",      "World",       "Ongoing",
+                                                      "Host",     "Dungeon",  "Plane",     "Phenomenon",  "Scheme",
+                                                      "Vanguard", "Conspiracy", "Attraction"};
+            const QStringList words = line.mid(6).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+            if (words.contains(QLatin1String("Creature")) || words.contains(QLatin1String("Kindred")) ||
+                words.contains(QLatin1String("Tribal"))) {
+                for (const QString &word : words) {
+                    if (!notSubtypes.contains(word)) {
+                        subtypes.append(word);
+                    }
+                }
+            }
         }
     }
 
     QMutexLocker locker(&mutex);
     allPaths.append(path);
+    for (const QString &subtype : subtypes) {
+        creatureTypeSet.insert(subtype);
+    }
     for (const QString &name : names) {
         byName.insert(name.toLower(), {path, name});
     }
@@ -157,6 +176,19 @@ QStringList CardScriptLibrary::paths() const
 {
     QMutexLocker locker(&mutex);
     return allPaths;
+}
+
+} // namespace rules
+
+namespace rules
+{
+
+QStringList CardScriptLibrary::creatureTypes() const
+{
+    QMutexLocker locker(&mutex);
+    QStringList types(creatureTypeSet.begin(), creatureTypeSet.end());
+    types.sort();
+    return types;
 }
 
 } // namespace rules
