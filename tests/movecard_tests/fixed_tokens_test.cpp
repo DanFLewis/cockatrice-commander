@@ -88,13 +88,20 @@ const char *kScripts[][2] = {
     {"investigate", "Name:Test Investigate\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Investigate\n"},
     {"investigate3", "Name:Test Investigate Three\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Investigate | Num$ 3\n"},
     {"investigatemany", "Name:Test Investigate Many\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Investigate | Num$ 101\n"},
+    // One resolve, three links: a Token link then two Investigate links. 60 + 20 + 20 = 100 is allowed; 60 + 21 + 20 is not.
+    {"chainunder", "Name:Test Chain Under\nManaCost:2 U\nTypes:Sorcery\n"
+                   "A:SP$ Token | TokenScript$ c_a_clue_draw | TokenAmount$ 60 | SubAbility$ DBOne\n"
+                   "SVar:DBOne:DB$ Investigate | Num$ 20 | SubAbility$ DBTwo\nSVar:DBTwo:DB$ Investigate | Num$ 20\n"},
+    {"chainover", "Name:Test Chain Over\nManaCost:2 U\nTypes:Sorcery\n"
+                  "A:SP$ Token | TokenScript$ c_a_clue_draw | TokenAmount$ 60 | SubAbility$ DBOne\n"
+                  "SVar:DBOne:DB$ Investigate | Num$ 21 | SubAbility$ DBTwo\nSVar:DBTwo:DB$ Investigate | Num$ 20\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Investigate", "Test Investigate Three", "Test Investigate Many"}) {
+    for (const char *name : {"Test Investigate", "Test Investigate Three", "Test Investigate Many", "Test Chain Under", "Test Chain Over"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -278,6 +285,25 @@ TEST_F(FixedTokensTest, MoreThanTheTokenCapRefuses)
     startGame();
     EXPECT_EQ(resolve(players[0], put(players[0], "Test Investigate Many", ZoneNames::STACK)), Response::RespContextError);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
+}
+
+TEST_F(FixedTokensTest, TheCapCountsEveryLinkOfOneResolveAndStaysOneUndoUnit)
+{
+    startGame();
+    Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Chain Under", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_EQ(tokenCount(players[0]), 100);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(table->getCards().size(), 0);
+}
+
+TEST_F(FixedTokensTest, ALinkThatPushesTheResolveOverTheCapRefusesTheWholeResolve)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Chain Over", ZoneNames::STACK);
+    EXPECT_EQ(resolve(players[0], spell), Response::RespContextError);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
+    EXPECT_EQ(spell->getZone()->getName(), QString(ZoneNames::STACK));
 }
 
 } // namespace
