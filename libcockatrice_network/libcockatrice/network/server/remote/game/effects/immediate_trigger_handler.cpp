@@ -1,0 +1,239 @@
+// ImmediateTrigger: the resolve side. The support side is libcockatrice/rules/effects/immediate_trigger.cpp.
+// Evaluates an optional condition against this resolve's remembered cards and, when it holds, puts a reflexive
+// trigger token (rules::kImmediateTriggerOffer) on the controller's stack that runs Execute$ on its own.
+
+#include "../effect_handler.h"
+#include "../effect_support.h"
+#include "../server_card.h"
+#include "../server_cardzone.h"
+#include "../server_game.h"
+#include "../server_player.h"
+#include "../server_rules_support.h"
+
+#include <QPointer>
+#include <QRegularExpression>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/flow_spec.h>
+#include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/utility/zone_names.h>
+#include <utility>
+
+using effecthandlers::findLivePlayer;
+using effecthandlers::nameOf;
+
+namespace
+{
+
+const QString kFamily = QStringLiteral("ImmediateTrigger");
+constexpr int kMaxAnnotationLength = 500;
+
+bool compareCount(const QString &cmp, int count, bool &out)
+{
+    static const QRegularExpression shape(QStringLiteral("^(EQ|NE|GE|GT|LE|LT)([0-9]+)$"));
+    const QRegularExpressionMatch match = shape.match(cmp.trimmed());
+    if (!match.hasMatch()) {
+        return false;
+    }
+    const QString op = match.captured(1);
+    const int n = match.captured(2).toInt();
+    if (op == QLatin1String("EQ")) {
+        out = count == n;
+    } else if (op == QLatin1String("NE")) {
+        out = count != n;
+    } else if (op == QLatin1String("GE")) {
+        out = count >= n;
+    } else if (op == QLatin1String("GT")) {
+        out = count > n;
+    } else if (op == QLatin1String("LE")) {
+        out = count <= n;
+    } else {
+        out = count < n;
+    }
+    return true;
+}
+
+class ImmediateTriggerEffect : public PlannedEffect
+{
+public:
+    ImmediateTriggerEffect(Server_Player *_caster,
+                           QString _name,
+                           QString _providerId,
+                           QString _activeFace,
+                           Server_Card *_sourcePermanent,
+                           QString _executeSvar,
+                           int _eventPlayer,
+                           int _eventCmc,
+                           QString _annotation)
+        : caster(_caster), name(std::move(_name)), providerId(std::move(_providerId)),
+          activeFace(std::move(_activeFace)), sourcePermanent(_sourcePermanent),
+          executeSvar(std::move(_executeSvar)), eventPlayer(_eventPlayer), eventCmc(_eventCmc),
+          annotation(std::move(_annotation))
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *stack = caster ? caster->getZones().value(ZoneNames::STACK) : nullptr;
+        if (!stack) {
+            return;
+        }
+        Server_Card *offer = caster->createTokenCard(stack, {name, providerId}, stack->getCards().size(), 0,
+                                                     annotation, true, ges);
+        if (!activeFace.isEmpty()) {
+            offer->setActiveFace(activeFace);
+        }
+        offer->setOfferedTrigger(rules::kImmediateTriggerOffer,
+                                 static_cast<Server_Card *>(sourcePermanent.data()));
+        offer->setOfferedTriggerSvar(executeSvar);
+        offer->setOfferedEventPlayer(eventPlayer);
+        offer->setOfferedEventCmc(eventCmc);
+
+        Event_GameLogNotice notice;
+        notice.set_notice_type(Event_GameLogNotice::TRIGGER_OFFERED);
+        notice.set_card_id(offer->getId());
+        notice.set_card_name(name.toStdString());
+        ges.enqueueGameEvent(notice, caster->getPlayerId());
+
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::Handler;
+        undoStep.handler = kFamily;
+        undoStep.playerId = caster->getPlayerId();
+        undoStep.cardId = offer->getId();
+        undoSteps.append(undoStep);
+    }
+
+private:
+    Server_Player *caster;
+    QString name;
+    QString providerId;
+    QString activeFace;
+    QPointer<Server_ArrowTarget> sourcePermanent;
+    QString executeSvar;
+    int eventPlayer;
+    int eventCmc;
+    QString annotation;
+};
+
+class ImmediateTriggerHandler : public EffectHandler
+{
+public:
+    QString family() const override
+    {
+        return kFamily;
+    }
+
+    QStringList apis() const override
+    {
+        return {QStringLiteral("ImmediateTrigger")};
+    }
+
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        const QString execute = link.param(QStringLiteral("Execute")).trimmed();
+        if (execute.isEmpty() || !ctx.svars || !ctx.svars->contains(execute)) {
+            return QStringLiteral("this reflexive trigger's effect (%1) is missing from the card").arg(execute);
+        }
+        if (link.has(QStringLiteral("ConditionDefined")) || link.has(QStringLiteral("ConditionPresent")) ||
+            link.has(QStringLiteral("ConditionCompare"))) {
+            if (!ctx.remembered || !ctx.remembered->produced) {
+                return QStringLiteral("this reflexive trigger reads a remembered card from another resolve; "
+                                      "resolve it by hand");
+            }
+            const QString present = link.param(QStringLiteral("ConditionPresent")).trimmed();
+            const rules::ValidSelector sel = rules::ValidSelector::parse(present);
+            if (!sel.isSupported()) {
+                return QStringLiteral("this reflexive trigger's condition (%1) is not automated; resolve it by hand")
+                    .arg(present);
+            }
+            int matched = 0;
+            for (const Server_Card *card : ctx.remembered->cards) {
+                if (!card) {
+                    continue;
+                }
+                Server_CardZone *zone = card->getZone();
+                auto *zoneOwner = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+                const bool mine = zoneOwner == ctx.caster;
+                rules::CardFacts facts =
+                    serverrules::factsOf(*ctx.library, card, mine, ctx.sourcePermanent && card == ctx.sourcePermanent);
+                if (!zone || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
+                    facts.ownerKnown = true;
+                    facts.youOwn = mine;
+                }
+                facts.rememberedKnown = true;
+                facts.isRemembered = true;
+                const rules::Match m = sel.matches(facts);
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 meets this trigger's condition; resolve it by hand")
+                        .arg(nameOf(card));
+                }
+                if (m == rules::Match::Yes) {
+                    ++matched;
+                }
+            }
+            const QString cmp = link.param(QStringLiteral("ConditionCompare"), QStringLiteral("GE1")).trimmed();
+            bool holds = false;
+            if (!compareCount(cmp, matched, holds)) {
+                return QStringLiteral("this reflexive trigger's comparison (%1) is not automated; resolve it by hand")
+                    .arg(cmp);
+            }
+            if (!holds) {
+                return {}; // condition not met: no reflexive trigger is put on the stack
+            }
+        }
+
+        int eventCmc = -1;
+        if (link.param(QStringLiteral("RememberObjects")).trimmed() == QLatin1String("TriggeredCardLKICopy")) {
+            eventCmc = ctx.spell ? ctx.spell->getOfferedEventCmc() : -1;
+            if (eventCmc < 0) {
+                return QStringLiteral("the triggering spell's mana value isn't known; resolve it by hand");
+            }
+        }
+
+        Server_CardZone *stack = ctx.caster ? ctx.caster->getZones().value(ZoneNames::STACK) : nullptr;
+        if (!stack || !ctx.spell) {
+            return QStringLiteral("the caster's stack is unavailable");
+        }
+
+        const rules::ScriptAbility execLink = rules::ScriptAbility::parse(ctx.svars->value(execute));
+        const QString desc = execLink.param(QStringLiteral("SpellDescription")).trimmed();
+        const QString sourceName = ctx.spell->getName();
+        const QString annotation =
+            (desc.isEmpty()
+                 ? QStringLiteral("Trigger: %1. Resolve it, or move it away to decline.").arg(sourceName)
+                 : QStringLiteral("Trigger: %1 — %2").arg(sourceName, desc))
+                .left(kMaxAnnotationLength);
+
+        out.effects.append(std::make_shared<ImmediateTriggerEffect>(
+            ctx.caster, sourceName, ctx.spell->getProviderId(), ctx.spell->getActiveFace(), ctx.sourcePermanent,
+            execute, ctx.spell->getOfferedEventPlayer(), eventCmc, annotation));
+        return {};
+    }
+
+    QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
+    {
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        if (!p || !p->getZones().value(ZoneNames::STACK)) {
+            return QStringLiteral("the player who received the trigger is no longer in the game");
+        }
+        return {};
+    }
+
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
+    {
+        effectsupport::withdrawOffers(game, {{step.playerId, step.cardId}}, ges);
+    }
+};
+
+} // namespace
+
+namespace effecthandlers
+{
+
+std::shared_ptr<const EffectHandler> makeImmediateTriggerHandler()
+{
+    return std::make_shared<ImmediateTriggerHandler>();
+}
+
+} // namespace effecthandlers

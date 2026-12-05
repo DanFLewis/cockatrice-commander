@@ -579,6 +579,7 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                 event.controllerId = getPlayerId();
                 event.turnPlayerId = game->getActivePlayer();
                 event.spell = serverrules::spellFactsOf(*library, card, true);
+                event.eventCmc = event.spell.card.cmcKnown ? event.spell.card.cmc : -1;
                 event.castHistory = game->recordSpellCast(getPlayerId(), event.spell);
                 game->noteTriggerEvent(event);
             }
