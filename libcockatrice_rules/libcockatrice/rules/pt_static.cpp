@@ -44,8 +44,11 @@ PtStatic PtStatic::parse(const ScriptAbility &ability)
     }
 
     result.kind = Unsupported;
-    // Without an Affected$ the static can't say which cards it changes, so assume all of them.
-    result.affected = ValidSelector::parse(ability.has(QStringLiteral("Affected"))
+    // A characteristic-defining static only ever defines its own card, whether or not the server can
+    // evaluate it. Without an Affected$ any other static can't say which cards it changes, so assume all.
+    const bool defining = ability.param(QStringLiteral("CharacteristicDefining")).trimmed() == QLatin1String("True");
+    result.affected = ValidSelector::parse(defining ? QStringLiteral("Card.Self")
+                                           : ability.has(QStringLiteral("Affected"))
                                                ? ability.param(QStringLiteral("Affected"))
                                                : QStringLiteral("Card"));
     static const QSet<QString> allowed = {"Affected", "AddPower", "AddToughness", "AffectedZone"};
