@@ -201,6 +201,13 @@ void offerTriggers(Server_Game *game,
         const int count = rule->watchesLeavers ? watchers.size() : tableWatchers;
         for (int w = 0; w < count; ++w) {
             const Watcher &watcher = watchers[w];
+            // A leaver of a ChangesZoneAll batch watches batches only, and a dies leaver watches the other events only,
+            // so a card leaving the battlefield is never counted twice.
+            if (watcher.leaverEvent >= 0 &&
+                (events[watcher.leaverEvent].kind == rules::TriggerSpec::Event::ChangesZoneAll) !=
+                    rule->subjectIsBatch) {
+                continue;
+            }
             const Prepared &prep = prepare(watcher.name, watcher.activeFace);
             if (!prep.face) {
                 continue;

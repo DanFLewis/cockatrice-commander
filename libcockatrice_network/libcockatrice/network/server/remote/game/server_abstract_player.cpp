@@ -446,7 +446,7 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
         onCardsMoved(ges, movedCards, startzone, targetzone);
     }
     if (zoneBatch.kind != rules::TriggerSpec::Event::None) {
-        game->noteTriggerEvent(zoneBatch);
+        game->noteZoneBatch(zoneBatch);
     }
 
     if (revealTopStart) {
