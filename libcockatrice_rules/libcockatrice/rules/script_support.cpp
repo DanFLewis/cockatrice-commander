@@ -2,6 +2,7 @@
 
 #include "alt_cast_spec.h"
 #include "attach_spec.h"
+#include "combat_restriction.h"
 #include "effect_registry.h"
 #include "etb_counter.h"
 #include "keyword_grant.h"
@@ -424,6 +425,11 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
 {
     if (!ability.isValid()) {
         reasons.append(QStringLiteral("unparsed"));
+        return;
+    }
+    // A combat restriction the server reports as advisory issues (CR-S2): supported ones don't veto the card.
+    // Conditional and Target$ ones are unsupported and fall through to the veto below.
+    if (CombatRestriction::parse(ability).isSupported()) {
         return;
     }
     if (ability.api != QLatin1String("Continuous")) {

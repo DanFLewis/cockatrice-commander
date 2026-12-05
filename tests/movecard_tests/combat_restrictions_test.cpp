@@ -110,6 +110,7 @@ const char *kScripts[][2] = {
     {"tax", "Name:Test Tax\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttackUnless | ValidCard$ Creature | Cost$ 2\n"},
     {"reach", "Name:Test Reach\nManaCost:1 G\nTypes:Enchantment\nS:Mode$ CanAttackDefender | ValidCard$ Creature.YouCtrl\n"},
     {"cond", "Name:Test Cond\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature | IsPresent$ Creature.YouCtrl\n"},
+    {"gift", "Name:Test Gift\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | IsPresent$ Creature.OppCtrl\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -120,7 +121,7 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
     }
     for (const char *name : {"Test Moat", "Test Fog Bank", "Test Veil", "Test Horde", "Test Rage", "Test Tax",
-                              "Test Reach", "Test Cond"}) {
+                              "Test Reach", "Test Cond", "Test Gift"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -354,12 +355,60 @@ TEST_F(RestrictionTest, IgnoreDefenderProducesNothing)
     EXPECT_TRUE(issues({attack(bear, 0, 1)}).isEmpty());
 }
 
-TEST_F(RestrictionTest, ConditionalStaticProducesNothing)
+TEST_F(RestrictionTest, ConditionalStaticIsShownAsManual)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
-    put(players[1], "Test Cond");
+    Server_Card *cond = put(players[1], "Test Cond");
+    const auto result = issues({attack(bear, 0, 1)});
+    ASSERT_EQ(result.size(), 1); // never applied as a CantAttack on the bear, only flagged for the table
+    EXPECT_EQ(result[0].cardId, cond->getId());
+    EXPECT_TRUE(result[0].reason.contains("apply it by hand"));
+}
+
+TEST_F(RestrictionTest, UnknownKeywordGrantShowsAnIssue)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    put(players[0], "Test Gift");
+    const auto result = issues({attack(bear, 0, 1)});
+    ASSERT_EQ(result.size(), 1);
+    EXPECT_EQ(result[0].cardId, bear->getId());
+    EXPECT_TRUE(result[0].reason.contains("check its combat abilities by hand"));
+}
+
+TEST_F(RestrictionTest, AutomationOffIsSilent)
+{
+    startGame(false);
+    Server_Card *bear = put(players[0], "Test Bear");
+    put(players[1], "Test Moat");
+    put(players[0], "Test Gift");
     EXPECT_TRUE(issues({attack(bear, 0, 1)}).isEmpty());
+}
+
+TEST_F(RestrictionTest, DeclaringShowsTheIssueAndForceStillWorks)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    put(players[1], "Test Moat");
+    game->setActivePhase(5);
+    for (const bool force : {false, true}) {
+        Command_DeclareAttacker cmd;
+        cmd.set_card_id(bear->getId());
+        cmd.set_defender_player_id(1);
+        cmd.set_force(force);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(players[0]->cmdDeclareAttacker(cmd, rc, ges), Response::RespOk);
+        ASSERT_EQ(game->getCombat().getAttacks().size(), 1);
+        ASSERT_EQ(game->getCombat().getIssues().size(), 1);
+        EXPECT_TRUE(game->getCombat().getIssues()[0].reason.contains("can't attack because of Test Moat"));
+    }
+    Command_ConfirmCombat confirm;
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    EXPECT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
+    EXPECT_TRUE(game->getCombat().getAttackersConfirmed());
 }
 
 TEST_F(RestrictionTest, FaceDownSourceProducesNothing)
