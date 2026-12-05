@@ -332,6 +332,11 @@ face is read).
   permanent refuses the link; face-down permanents never match. At most 200 permanents change per link (a notice
   says how many were left); one undo step lists every permanent changed, and undo is refused if one has left or
   changed state again.
+  `Proliferate` (`effects/proliferate.cpp`, `effects/proliferate_handler.cpp`, MASS-S3) asks the caster one PICK_CARDS
+  prompt (min 0) listing every permanent with a counter and every player with a poison, energy, experience or rad
+  counter (a player option has card id -1); each pick gets one more of each counter kind it already has. Life,
+  mana-pool and commander counters are never proliferated, `Amount$` (repeat) stays manual, and more than 150 options
+  refuses the link. One undo step; undo is refused if a raised counter has changed since.
   `ChangeZone` from the caster's own hand (`effects/zone.cpp`, `effects/zone_handler.cpp`, ZONE-S4) with no target puts
   one card to the battlefield (`Tapped$` honoured) or the top or bottom of the library. The card is picked by the caster
   among the hand cards matching `ChangeType$` through a `PICK_CARDS` prompt whose options go only to the caster; a

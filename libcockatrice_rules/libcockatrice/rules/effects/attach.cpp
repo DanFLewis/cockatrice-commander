@@ -1,6 +1,7 @@
 // Attach: the support side. The resolve side is game/effects/attach_handler.cpp in the network library.
-// Only the Aura spell (`SP$ Attach` with one battlefield target) is automated here; Curses, `AB$ Attach`,
-// Equip and moving an Aura stay manual (ATT-S3).
+// The Aura spell (`SP$ Attach` with one battlefield target) and the activated `AB$ Attach` (Equip included, read
+// as one by AttachSpec::equipAsAbility) are automated here; Curses, moving an Aura and `DB$ Attach` steps stay manual.
+// SorcerySpeed$ and ActivationLimit$ are advisory and never enforced.
 
 #include "../attach_spec.h"
 #include "../effect_registry.h"
@@ -14,10 +15,10 @@ namespace
 
 QStringList checkAttach(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"ValidTgts"};
+    static const QSet<QString> allowed = {"ValidTgts", "SorcerySpeed", "ActivationLimit"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
-    if (ability.kind != QLatin1String("SP")) {
-        // Equip and other activated attaches, and Attach steps hung off another ability
+    if (ability.kind != QLatin1String("SP") && ability.kind != QLatin1String("AB")) {
+        // Attach steps hung off another ability
         reasons.append(QStringLiteral("attach:not-a-spell"));
         return reasons;
     }

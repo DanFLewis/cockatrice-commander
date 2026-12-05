@@ -62,9 +62,15 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
                          const Server_Card *card,
                          bool youControl,
                          bool isSource,
-                         bool sourceAttachedTo)
+                         bool sourceAttachedTo,
+                         const Server_Card *source)
 {
     rules::CardFacts facts;
+    if (source) {
+        facts.sourceChosenKnown = true;
+        facts.sourceChosenType = source->getChosenType();
+        facts.sourceChosenColor = source->getChosenColor();
+    }
     facts.tapped = card->getTapped();
     facts.youControl = youControl;
     facts.isSource = isSource;

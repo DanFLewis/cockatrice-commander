@@ -3,6 +3,7 @@
 
 #include <QList>
 #include <QString>
+#include <QStringList>
 #include <libcockatrice/rules/card_script.h>
 
 class Server_Card;
@@ -25,12 +26,16 @@ struct EffectStatic
     int controllerId = -1;   ///< who the static's "You" is: the player who resolved the Effect
     int sourcePlayerId = -1; ///< whose card made it (the spell's owner, or the trigger source's controller)
     int sourceCardId = -1;   ///< that card, wherever it is now (the graveyard once a spell has resolved)
-    QString svar;            ///< the SVar of the source's script that holds the static line
+    QString svar;            ///< the SVar of the source's script that holds the static line; empty for triggers only
+    int id = -1;             ///< FX-S3: assigned by Server_Game::addEffectStatic; offered triggers name their effect by it
+    QStringList triggers;    ///< FX-S3: the SVars of the source's script that hold the effect's trigger lines
+    bool permanent = false;  ///< FX-S3: an emblem; kept past the end of the turn
 
     bool operator==(const EffectStatic &o) const
     {
         return controllerId == o.controllerId && sourcePlayerId == o.sourcePlayerId &&
-               sourceCardId == o.sourceCardId && svar == o.svar;
+               sourceCardId == o.sourceCardId && svar == o.svar && id == o.id && triggers == o.triggers &&
+               permanent == o.permanent;
     }
 };
 
@@ -46,6 +51,24 @@ struct EffectStaticSource
     rules::ScriptAbility ability;          ///< the static line, parsed
     QString description;                   ///< "Card name: what it does", for the game state
 };
+
+/// An active effect with triggers (FX-S3), its card and script resolved.
+struct EffectTriggerSource
+{
+    int effectId = -1;
+    Server_Player *controller = nullptr;
+    Server_Card *card = nullptr;           ///< the card whose script holds the trigger lines
+    const rules::CardFace *face = nullptr; ///< its face
+    QStringList triggers;                  ///< the trigger SVars, in `Triggers$` order
+    bool permanent = false;
+};
+
+/// The effects with triggers whose controller and source card are still there and whose script still has every
+/// trigger SVar. Offered by offerTriggers() while they last.
+QList<EffectTriggerSource> effectTriggerSources(Server_Game *game, const rules::CardScriptLibrary &library);
+
+/// The text shown for each active effect in the game state: statics and triggers alike.
+QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary &library);
 
 /// The card with @p cardId in any zone of the live player @p playerId, or nullptr.
 Server_Card *findCardInAnyZone(Server_Game *game, int playerId, int cardId);

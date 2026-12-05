@@ -609,6 +609,13 @@ QStringList checkAbilityLink(const ScriptAbility &ability, bool playerChosen, co
     return reasons;
 }
 
+QStringList checkTriggerLine(const CardFace &face, const ScriptAbility &trigger)
+{
+    QStringList reasons;
+    checkTrigger(face, trigger, reasons);
+    return reasons;
+}
+
 QStringList checkLinkParams(const ScriptAbility &ability, const QSet<QString> &allowed, bool playerChosen)
 {
     QStringList reasons;
