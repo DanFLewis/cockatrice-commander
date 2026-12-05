@@ -167,6 +167,9 @@ public:
         step.data.insert(QStringLiteral("wasTapped"), false);
         if (untap && card->getTapped()) {
             taker->setCardAttrHelper(ges, takerId, ZoneNames::TABLE, card->getId(), AttrTapped, QStringLiteral("0"));
+            if (!card->getTapped() && !card->getFaceDown() && !card->isOfferedTrigger()) {
+                game->noteCardEvent(rules::TriggerSpec::Event::Untaps, card);
+            }
             step.data.insert(QStringLiteral("wasTapped"), true);
         }
         if (untilEndOfTurn) {

@@ -23,6 +23,7 @@ struct TriggerSpec
         None,    ///< not an event the server can see
         Entered, ///< a card entered the battlefield
         Dies,    ///< a card went from the battlefield to a graveyard
+        ZoneChanged, ///< a card changed zones (other Origin$ / Destination$ combinations; triggers/changes_zone.cpp)
         Phase,   ///< a turn phase or step began
         Attacks, ///< a creature was declared as an attacker (Mode$ Attacks)
         AttackersDeclared, ///< the attackers were confirmed (once per declaration; triggers/attackers_declared.cpp)
@@ -33,7 +34,9 @@ struct TriggerSpec
         DamageDone, ///< a card dealt damage to a player or a permanent (triggers/damage_done.h)
         Drawn,     ///< a player drew a card (the card is never named; triggers/drawn.cpp)
         Taps,      ///< a permanent became tapped (triggers/taps.cpp)
+        Untaps,    ///< a permanent became untapped (triggers/untaps.cpp)
         LifeGained, ///< a player's life total went up (triggers/life_gained.cpp)
+        LifeLost,   ///< a player's life total went down (triggers/life_lost.cpp)
         BecomesTarget, ///< a permanent became the target of a spell or ability on a stack (triggers/becomes_target.cpp)
         ChapterResolved,  ///< a Saga's final chapter ability resolved (Mode$ AbilityResolves; triggers/final_chapter.cpp)
         ChapterTriggered, ///< a Saga's final chapter was offered (Mode$ AbilityTriggered; triggers/final_chapter.cpp)
@@ -80,7 +83,7 @@ struct TriggerSpec
     AttacksSpec attacks;
     /// DamageDone / DamageDoneOnce triggers: the parsed shape (triggers/damage_done.h); the server offers it from the combat damage deal and the Damage effect.
     DamageDoneSpec damageDone;
-    /// ChangesZoneAll triggers: `Origin$` and `Destination$` as zone names ("table", "grave", ...); empty means any.
+    /// ChangesZone (ZoneChanged) / ChangesZoneAll triggers: `Origin$` and `Destination$` as zone names ("table", "grave", ...); empty means any.
     QStringList originZones;
     QStringList destinationZones;
 

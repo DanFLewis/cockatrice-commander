@@ -60,12 +60,25 @@ struct FaceSupport
 
 FaceSupport checkSupport(const CardFace &face);
 
+/// Trigger-event values available inside a trigger's Execute$ chain (and never on SP$/AB$ lines).
+struct TriggerScope
+{
+    bool hasTriggeredPlayer = false;         ///< Defined$ TriggeredPlayer
+    bool hasTriggeredCardController = false; ///< Defined$ TriggeredCardController
+    bool hasTriggeredCardOwner = false;      ///< Defined$ TriggeredCardOwner
+    bool hasLifeAmount = false;              ///< TriggerCount$LifeAmount
+};
+
+/// Which triggered players and counts @p trigger supplies to its Execute$ chain.
+TriggerScope triggerScopeFor(const ScriptAbility &trigger);
+
 /// Checks one ability link in isolation (without following SubAbility$). Returns the unsupported
 /// reasons for this link, or an empty list when the link can be automated.
 /// @p svars (the face's SVars) lets amount parameters such as `NumDmg$ X` be judged as computed amounts; without
 /// them only plain integers pass.
 QStringList checkAbilityLink(const ScriptAbility &ability, bool playerChosen = false,
-                             const QMap<QString, QString> *svars = nullptr);
+                             const QMap<QString, QString> *svars = nullptr,
+                             const TriggerScope &triggerScope = {});
 
 /// True for a Continuous static that adds, removes or sets types (AddType$, RemoveType$, SetType$,
 /// RemoveCardTypes$, AddAllCreatureTypes$ and the like).

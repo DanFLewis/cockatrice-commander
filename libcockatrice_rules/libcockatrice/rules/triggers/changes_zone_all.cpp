@@ -7,48 +7,20 @@
 #include "../trigger_mode.h"
 #include "event_params.h"
 
-#include <QHash>
-
 namespace rules
 {
 
 namespace
 {
 
-/// Forge zone name to the server's zone name; empty for a zone the server has no batch for.
-QString serverZone(const QString &forge)
-{
-    static const QHash<QString, QString> zones = {
-        {"Battlefield", "table"}, {"Graveyard", "grave"}, {"Hand", "hand"},    {"Library", "deck"},
-        {"Exile", "rfg"},         {"Stack", "stack"},     {"Command", "command"}};
-    return zones.value(forge);
-}
-
-/// Fills @p out from a Forge zone list; an empty list or "Any" leaves it empty (every zone).
-void parseZones(const QString &text, const QString &key, QStringList &out, TriggerSpec &spec)
-{
-    for (const QString &raw : text.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        const QString forge = raw.trimmed();
-        if (forge == QLatin1String("Any")) {
-            out.clear();
-            return;
-        }
-        const QString zone = serverZone(forge);
-        if (zone.isEmpty()) {
-            spec.unsupported.append(QStringLiteral("trigger-zone:") + key + QLatin1Char('.') + forge);
-        } else if (!out.contains(zone)) {
-            out.append(zone);
-        }
-    }
-}
-
 void parseChangesZoneAll(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::ChangesZoneAll;
     eventparams::checkParams(trigger, spec, QStringLiteral("ChangesZoneAll"),
                              {"ValidCards", "Origin", "Destination", "Execute", "TriggerZones", "OptionalDecider"});
-    parseZones(trigger.param(QStringLiteral("Origin")), QStringLiteral("Origin"), spec.originZones, spec);
-    parseZones(trigger.param(QStringLiteral("Destination")), QStringLiteral("Destination"), spec.destinationZones, spec);
+    eventparams::parseZones(trigger.param(QStringLiteral("Origin")), QStringLiteral("Origin"), spec.originZones, spec);
+    eventparams::parseZones(trigger.param(QStringLiteral("Destination")), QStringLiteral("Destination"),
+                            spec.destinationZones, spec);
     spec.validCard = eventparams::cardSelector(trigger.param(QStringLiteral("ValidCards")), spec,
                                                QStringLiteral("ValidCards"));
 }
