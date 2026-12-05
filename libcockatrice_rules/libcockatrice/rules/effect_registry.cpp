@@ -14,6 +14,7 @@ EffectRegistry::EffectRegistry()
     registerSetStateChecks(*this);
     registerZoneChecks(*this);
     registerFixedTokensChecks(*this);
+    registerGainControlChecks(*this);
 }
 
 EffectRegistry &EffectRegistry::instance()
