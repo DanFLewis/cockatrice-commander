@@ -1,5 +1,6 @@
 #include "script_support.h"
 
+#include "pt_static.h"
 #include "target_spec.h"
 #include "valid_selector.h"
 
@@ -195,16 +196,28 @@ void checkStatic(const ScriptAbility &ability, QStringList &reasons)
     }
     // Additive P/T only: anything else in a continuous effect (keywords, types, setting base
     // P/T, conditions) is a different layer or needs state the server does not have yet.
-    static const QSet<QString> allowed = {"Affected", "AddPower", "AddToughness"};
+    static const QSet<QString> allowed = {"Affected", "AffectedZone", "AddPower", "AddToughness"};
     for (const auto &[key, value] : ability.params) {
         if (isIgnoredParam(key)) {
             continue;
         }
-        if (!allowed.contains(key)) {
+        if (key == QLatin1String("Affected")) {
+            for (const QString &part : ValidSelector::parse(value).unsupported) {
+                reasons.append(QStringLiteral("valid:") + part);
+            }
+        } else if (key == QLatin1String("AffectedZone")) {
+            if (value.trimmed() != QLatin1String("Battlefield")) {
+                reasons.append(QStringLiteral("zone:Continuous.AffectedZone.") + value.trimmed());
+            }
+        } else if (!allowed.contains(key)) {
             reasons.append(QStringLiteral("static-param:Continuous.") + key);
         } else if (numericParams().contains(key) && !isInteger(value)) {
             reasons.append(QStringLiteral("expr:Continuous.") + key);
         }
+    }
+    // A P/T static with no Affected$ can't say which cards it changes.
+    if (PtStatic::parse(ability).kind != PtStatic::None && !ability.has(QStringLiteral("Affected"))) {
+        reasons.append(QStringLiteral("static:Continuous.no-Affected"));
     }
 }
 

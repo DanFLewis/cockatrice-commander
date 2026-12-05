@@ -488,6 +488,20 @@ Response::ResponseCode Server_AbstractParticipant::cmdSetPlayerOrder(const Comma
 Response::ResponseCode
 Server_AbstractParticipant::processGameCommand(const GameCommand &command, ResponseContainer &rc, GameEventStorage &ges)
 {
+    const auto type = (GameCommand::GameCommandType)getPbExtension(command);
+    Server_Game *const g = game;
+    const Response::ResponseCode result = dispatchGameCommand(command, rc, ges);
+    // Leaving removes this participant and may close the game; removeParticipant recomputes for itself.
+    if (type != GameCommand::LEAVE_GAME && type != GameCommand::KICK_FROM_GAME) {
+        g->recomputeStatics(ges);
+    }
+    return result;
+}
+
+Response::ResponseCode Server_AbstractParticipant::dispatchGameCommand(const GameCommand &command,
+                                                                       ResponseContainer &rc,
+                                                                       GameEventStorage &ges)
+{
     switch ((GameCommand::GameCommandType)getPbExtension(command)) {
         case GameCommand::KICK_FROM_GAME:
             return cmdKickFromGame(command.GetExtension(Command_KickFromGame::ext), rc, ges);

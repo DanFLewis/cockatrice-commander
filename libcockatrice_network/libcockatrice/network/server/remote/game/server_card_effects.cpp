@@ -5,6 +5,7 @@
 #include "server_cardzone.h"
 #include "server_game.h"
 #include "server_player.h"
+#include "server_rules_support.h"
 
 #include <QMap>
 #include <QRegularExpression>
@@ -16,6 +17,10 @@
 #include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
+
+using serverrules::factsOf;
+using serverrules::faceOf;
+using serverrules::livePlayers;
 
 namespace
 {
@@ -45,49 +50,10 @@ struct Target
     Server_Player *controller = nullptr; ///< whose battlefield the card is on
 };
 
-QList<Server_Player *> livePlayers(Server_Game *game)
-{
-    QList<Server_Player *> players;
-    for (Server_AbstractPlayer *p : game->getPlayers()) {
-        auto *player = dynamic_cast<Server_Player *>(p);
-        if (player && !player->getConceded()) {
-            players.append(player);
-        }
-    }
-    return players;
-}
-
 /// A card's name for a notice everyone sees; a face-down card's name is hidden.
 QString nameOf(const Server_Card *card)
 {
     return card->getFaceDown() ? QStringLiteral("a face-down card") : card->getName();
-}
-
-/// The card's script face, or nullptr for cards without one (most tokens).
-const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Server_Card *card)
-{
-    const auto lookup = library.find(card->getName());
-    if (!lookup) {
-        return nullptr;
-    }
-    return &lookup.script->faces[qMax(0, lookup.face)];
-}
-
-rules::CardFacts factsOf(const rules::CardScriptLibrary &library, const Server_Card *card, bool youControl)
-{
-    rules::CardFacts facts;
-    facts.tapped = card->getTapped();
-    facts.youControl = youControl;
-    if (card->getFaceDown()) {
-        facts.typesKnown = true; // a face-down permanent is a 2/2 creature with no other types
-        facts.types = {QStringLiteral("Creature")};
-    } else if (const rules::CardFace *face = faceOf(library, card)) {
-        facts.typesKnown = true;
-        facts.types = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-    } else if (!card->getPT().isEmpty()) {
-        facts.types = {QStringLiteral("Creature")}; // a token with P/T; its other types are unknown
-    }
-    return facts;
 }
 
 /// The card's owner. A card that moved to another player's zone carries an "Owner: name" line in its

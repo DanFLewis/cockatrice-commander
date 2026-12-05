@@ -240,6 +240,10 @@ public:
     void removeParticipant(Server_AbstractParticipant *participant, Event_Leave::LeaveReason reason);
     void removeArrowsRelatedToPlayer(GameEventStorage &ges, Server_AbstractPlayer *player);
     void unattachCards(GameEventStorage &ges, Server_AbstractPlayer *player);
+    /// Recomputes everything the server derives from the board (today: P/T from additive statics) and
+    /// adds the changes to @p ges. Does nothing unless the game automates card effects, has started and
+    /// the server has a cardsfolder. Run after every command.
+    void recomputeStatics(GameEventStorage &ges);
     bool kickParticipant(int playerId);
     void startGameIfReady(bool forceStartGame);
     void stopGameIfFinished();
