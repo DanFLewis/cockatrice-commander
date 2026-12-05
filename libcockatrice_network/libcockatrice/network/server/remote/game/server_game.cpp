@@ -1031,8 +1031,21 @@ void Server_Game::runEndStepHooks()
     if (!monarch || monarch->getConceded()) {
         return;
     }
-    // The monarch draws a card at the beginning of their end step.
+    Server_CardZone *deck = monarch->getZones().value(ZoneNames::DECK);
+    if (!deck) {
+        return;
+    }
     GameEventStorage ges;
+    if (deck->getCards().isEmpty()) {
+        // Rule 704.5b / 724.2: attempting the monarch's end-step draw from an empty library loses the game.
+        // Announced rather than enforced, matching life/poison/commander-damage loss checks.
+        Event_GameLogNotice notice;
+        notice.set_notice_type(Event_GameLogNotice::EMPTY_LIBRARY_DRAW);
+        ges.enqueueGameEvent(notice, monarchId);
+        ges.sendToGame(this);
+        return;
+    }
+    // The monarch draws a card at the beginning of their end step.
     Event_GameLogNotice notice;
     notice.set_notice_type(Event_GameLogNotice::MONARCH_DRAW);
     ges.enqueueGameEvent(notice, monarchId);

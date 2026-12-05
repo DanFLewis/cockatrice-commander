@@ -120,23 +120,28 @@ public:
                                     bool undoingDraw = false,
                                     bool isReversed = false);
 
-    void processMoveCard(GameEventStorage &ges,
-                         Server_CardZone *startzone,
-                         Server_CardZone *targetzone,
-                         MoveCardStruct cardStruct,
-                         int xCoord,
-                         int yCoord,
-                         int &xIndex,
-                         bool &revealTopStart,
-                         bool &revealTopTarget,
-                         bool isReversed,
-                         bool undoingDraw);
+    Server_Card *processMoveCard(GameEventStorage &ges,
+                                 Server_CardZone *startzone,
+                                 Server_CardZone *targetzone,
+                                 MoveCardStruct cardStruct,
+                                 int xCoord,
+                                 int yCoord,
+                                 int &xIndex,
+                                 bool &revealTopStart,
+                                 bool &revealTopTarget,
+                                 bool isReversed,
+                                 bool undoingDraw);
 
     virtual void onCardBeingMoved(GameEventStorage &ges,
                                   const MoveCardStruct &cardStruct,
                                   Server_CardZone *startzone,
                                   Server_CardZone *targetzone,
                                   bool undoingDraw);
+
+    virtual void onCardsMoved(GameEventStorage &ges,
+                              const QList<Server_Card *> &movedCards,
+                              Server_CardZone *startzone,
+                              Server_CardZone *targetzone);
 
     void unattachCard(GameEventStorage &ges, Server_Card *card);
     Response::ResponseCode setCardAttrHelper(GameEventStorage &ges,
