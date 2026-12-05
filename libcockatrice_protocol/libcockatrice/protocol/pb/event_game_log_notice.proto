@@ -71,6 +71,9 @@ message Event_GameLogNotice {
         SBA_UNATTACHED_AURA = 38;
         // Automated card effects: until-end-of-turn buffs expired at the turn change; value is how many
         EOT_BUFFS_CLEARED = 39;
+        // Automated card effects: card_name's ability (card_id is the ability token on the stack) was activated;
+        // reason lists cost issues (empty when none), value is the A: index.
+        ABILITY_ACTIVATED = 40;
         // Automated card effects: a counterspell countered card_name (card_id is its id on the stack it left);
         // zone_name is the owner's zone it went to (graveyard, exile, hand or deck). A countered token or ability is just removed.
         SPELL_COUNTERED = 41;
@@ -108,6 +111,10 @@ message Event_GameLogNotice {
         // Automated card effects: card_name changed controllers (a GainControl, its return at end of turn, or the undo
         // of either); value is the new controller's player id and reason is "gained", "returned" or "undone"
         CONTROL_CHANGED = 56;
+        // Automated moves to a graveyard went to another zone because of a replacement effect on the battlefield:
+        // card_id and card_name are the permanent whose replacement did it, zone_name where the cards went instead,
+        // value how many cards, reason their names (one notice per batch sent to one place). Undo returns them from there.
+        GRAVEYARD_REDIRECTED = 54;
     }
 
     extend GameEvent {

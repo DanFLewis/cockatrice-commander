@@ -236,6 +236,11 @@ message GameCommand {
         /// Client: reflected via Event_CombatChanged and ordinary attribute events
         CONFIRM_COMBAT = 1312;
 
+        /// Automated card effects: activate a non-mana ability of a permanent as an ability token on the stack.
+        /// Server: Server_Player::cmdActivateAbility
+        /// Client: reflected via ordinary create-token and stack events and an ABILITY_ACTIVATED log notice
+        ACTIVATE_ABILITY = 1340;
+
         /// Automated card effects: tap a permanent for mana from its Forge mana ability.
         /// Server: Server_Player::cmdTapForMana
         /// Client: reflected via ordinary attribute, counter and log notice events; Response_TapForMana when a choice is needed

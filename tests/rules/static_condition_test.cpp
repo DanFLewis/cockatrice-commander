@@ -207,3 +207,56 @@ TEST(StaticCondition, RealScriptCensus)
     }
     EXPECT_GT(conditional, 0);
 }
+
+TEST(StaticCondition, MeasuresCountersAmongMatchingPermanents)
+{
+    // Tom Bombadil: four or more lore counters among Sagas you control.
+    const QMap<QString, QString> svars{{"X", "Count$Valid Saga.YouCtrl$CardCounters.LORE"}};
+    const StaticCondition condition = StaticCondition::parse(ScriptAbility::parse(
+        "Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Hexproof | CheckSVar$ X | SVarCompare$ GE4"));
+    ASSERT_TRUE(condition.isSupported());
+    EXPECT_TRUE(condition.unmeasurable(svars).isEmpty());
+
+    const auto saga = [](int lore, bool mine, int other = 0) {
+        CardFacts facts;
+        facts.typesKnown = true;
+        facts.types = {"Enchantment", "Saga"};
+        facts.youControl = mine;
+        facts.counters["LORE"] = lore;
+        if (other) {
+            facts.counters["TIME"] = other;
+        }
+        return facts;
+    };
+    BoardView board;
+    board.battlefield = {saga(2, true), saga(1, true, 9), saga(7, false)};
+    EXPECT_EQ(condition.evaluate(condition.measure(board, svars)), Match::No); // 3 lore counters
+    board.battlefield.append(saga(1, true));
+    EXPECT_EQ(condition.evaluate(condition.measure(board, svars)), Match::Yes); // 4
+    board.battlefield[0].typesMutable = true;
+    EXPECT_EQ(condition.evaluate(condition.measure(board, svars)), Match::Unknown);
+}
+
+TEST(StaticCondition, MeasuresPresenceInAZone)
+{
+    const StaticCondition condition = StaticCondition::parse(ScriptAbility::parse(
+        "Mode$ Continuous | AddPower$ 1 | IsPresent$ Creature.YouCtrl | PresentCompare$ GE2"));
+    ASSERT_TRUE(condition.isSupported());
+    CardFacts creature;
+    creature.typesKnown = true;
+    creature.types = {"Creature"};
+    creature.youControl = true;
+    BoardView board;
+    board.battlefield = {creature};
+    EXPECT_EQ(condition.evaluate(condition.measure(board, {})), Match::No);
+    board.battlefield.append(creature);
+    EXPECT_EQ(condition.evaluate(condition.measure(board, {})), Match::Yes);
+}
+
+TEST(StaticCondition, MissingSVarIsUnmeasurable)
+{
+    const StaticCondition condition = StaticCondition::parse(
+        ScriptAbility::parse("Mode$ Continuous | AddPower$ 1 | CheckSVar$ Nope | SVarCompare$ GE1"));
+    EXPECT_FALSE(condition.unmeasurable({}).isEmpty());
+    EXPECT_EQ(condition.evaluate(condition.measure(BoardView(), {})), Match::Unknown);
+}

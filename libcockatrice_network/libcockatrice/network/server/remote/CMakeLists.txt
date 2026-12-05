@@ -18,6 +18,7 @@ set(HEADERS
     game/server_game.h
     game/server_game_lifecycle_strategy.h
     game/server_match_result_strategy.h
+    game/server_abilities.h
     game/server_mana.h
     game/server_keyword_statics.h
     game/server_match_game_factory.h
@@ -45,12 +46,14 @@ add_library(
   game/effect_handler.cpp
   game/effect_support.cpp
   game/effects/attach_handler.cpp
+  game/effects/fight_handler.cpp
   game/effects/library_look_handler.cpp
   game/effects/fixed_tokens_handler.cpp
   game/effects/gain_control_handler.cpp
   game/effects/set_state_handler.cpp
   game/effects/tap_untap_handler.cpp
   game/effects/tap_untap_all_handler.cpp
+  game/server_abilities.cpp
   game/effects/zone_handler.cpp
   game/effects/zone_all_handler.cpp
   game/server_abstract_participant.cpp

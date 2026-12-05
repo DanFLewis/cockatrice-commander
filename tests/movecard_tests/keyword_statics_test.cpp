@@ -9,6 +9,7 @@
 #include "game/server_card.h"
 #include "game/server_combat.h"
 #include "game/server_keyword_statics.h"
+#include "game/server_pt_statics.h"
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
@@ -119,6 +120,45 @@ const char *kScripts[][2] = {
               "S:Mode$ Continuous | AffectedDefined$ Equipped | AddKeyword$ First Strike\n"},
     {"warding", "Name:Test Warding\nManaCost:2 W\nTypes:Enchantment\n"
                 "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Ward:2\n"},
+    {"saga",
+        "Name:Test Saga\n"
+        "ManaCost:2 W\n"
+        "Types:Enchantment Saga\n"},
+    {"bombadil",
+        "Name:Test Bombadil\n"
+        "ManaCost:W U B R G\n"
+        "Types:Legendary Creature God\n"
+        "PT:4/4\n"
+        "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Indestructible & Haste | CheckSVar$ X | SVarCompare$ GE4\n"
+        "SVar:X:Count$Valid Saga.YouCtrl$CardCounters.LORE\n"},
+    {"thrall",
+        "Name:Test Thrall\n"
+        "ManaCost:2 B\n"
+        "Types:Creature Zombie\n"
+        "PT:1/1\n"
+        "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying | IsPresent$ Bear.YouCtrl\n"},
+    {"banner",
+        "Name:Test Banner\n"
+        "ManaCost:2 W\n"
+        "Types:Enchantment\n"
+        "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 2 | AddToughness$ 1 | IsPresent$ Saga.YouCtrl | PresentCompare$ GE2\n"},
+    {"lorebanner",
+        "Name:Test Lorebanner\n"
+        "ManaCost:2 W\n"
+        "Types:Enchantment\n"
+        "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1 | CheckSVar$ X | SVarCompare$ GE3\n"
+        "SVar:X:Count$Valid Saga.YouCtrl$CardCounters.LORE\n"},
+    {"dimbanner",
+        "Name:Test Dimbanner\n"
+        "ManaCost:2 W\n"
+        "Types:Enchantment\n"
+        "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | CheckSVar$ Missing\n"},
+    {"mystery",
+        "Name:Test Mystery\n"
+        "ManaCost:2 B\n"
+        "Types:Creature Zombie\n"
+        "PT:1/1\n"
+        "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying | CheckSVar$ Missing | SVarCompare$ GE1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -126,7 +166,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Bear", "Test Anthem", "Test Selfish", "Test Aura", "Test Aura", "Test Sword",
-                             "Test Warding"}) {
+                             "Test Warding", "Test Saga", "Test Saga", "Test Bombadil", "Test Thrall", "Test Banner",
+                             "Test Mystery", "Test Lorebanner", "Test Dimbanner"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -425,4 +466,99 @@ TEST_F(KeywordStaticsTest, GrantsReachTheCardInfoAndFollowTheBoard)
     ServerInfo_Card after;
     bear->getInfo(&after);
     EXPECT_EQ(after.granted_keywords_size(), 0);
+}
+
+TEST_F(KeywordStaticsTest, CounterGateOpensAtFourLoreCountersAmongYourSagas)
+{
+    startGame();
+    Server_Card *god = put(players[0], "Test Bombadil", ZoneNames::TABLE);
+    Server_Card *sagaA = put(players[0], "Test Saga", ZoneNames::TABLE);
+    Server_Card *sagaB = put(players[0], "Test Saga", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Saga", ZoneNames::TABLE);
+    EXPECT_TRUE(sagaA->setCounterByType("lore", 2));
+    EXPECT_TRUE(sagaB->setCounterByType("lore", 1));
+    EXPECT_TRUE(theirs->setCounterByType("lore", 9)); // an opponent's Saga doesn't count
+    GrantedKeywords closed = kw(god);
+    EXPECT_TRUE(closed.keywords.isEmpty());
+    EXPECT_FALSE(closed.unknown);
+    EXPECT_TRUE(sagaB->setCounterByType("lore", 2));
+    GrantedKeywords open = kw(god);
+    EXPECT_EQ(open.keywords, (QStringList{"Indestructible", "Haste"}));
+    EXPECT_FALSE(open.unknown);
+    // The count is read again on every call.
+    EXPECT_TRUE(sagaA->setCounterByType("lore", 1));
+    EXPECT_TRUE(kw(god).keywords.isEmpty());
+}
+
+TEST_F(KeywordStaticsTest, PresenceGateFollowsTheBoard)
+{
+    startGame();
+    Server_Card *thrall = put(players[0], "Test Thrall", ZoneNames::TABLE);
+    EXPECT_TRUE(kw(thrall).keywords.isEmpty());
+    EXPECT_FALSE(kw(thrall).unknown);
+    put(players[1], "Test Bear", ZoneNames::TABLE); // not yours
+    EXPECT_TRUE(kw(thrall).keywords.isEmpty());
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    EXPECT_EQ(kw(thrall).keywords, (QStringList{"Flying"}));
+    move(players[0], bear, ZoneNames::GRAVE);
+    EXPECT_TRUE(kw(thrall).keywords.isEmpty());
+}
+
+TEST_F(KeywordStaticsTest, UnmeasurableGateStaysUnknown)
+{
+    startGame();
+    Server_Card *mystery = put(players[0], "Test Mystery", ZoneNames::TABLE);
+    const GrantedKeywords granted = kw(mystery);
+    EXPECT_TRUE(granted.keywords.isEmpty());
+    EXPECT_TRUE(granted.unknown);
+}
+
+TEST_F(KeywordStaticsTest, PtStaticGateCountsTheBoardAndCounters)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[0], "Test Banner", ZoneNames::TABLE);
+    put(players[0], "Test Saga", ZoneNames::TABLE);
+    const auto recompute = [&]() {
+        GameEventStorage ges;
+        QSet<const Server_Card *> uncertain;
+        recomputePtStatics(game, server.library, ges, &uncertain);
+        EXPECT_FALSE(uncertain.contains(bear));
+    };
+    recompute();
+    EXPECT_EQ(bear->getPT(), QString("2/2")); // one Saga: the banner is off
+    Server_Card *saga2 = put(players[0], "Test Saga", ZoneNames::TABLE);
+    recompute();
+    EXPECT_EQ(bear->getPT(), QString("4/3"));
+    move(players[0], saga2, ZoneNames::GRAVE);
+    recompute();
+    EXPECT_EQ(bear->getPT(), QString("2/2"));
+}
+
+TEST_F(KeywordStaticsTest, PtStaticGateCountsCountersOnPermanents)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[0], "Test Lorebanner", ZoneNames::TABLE);
+    Server_Card *saga = put(players[0], "Test Saga", ZoneNames::TABLE);
+    GameEventStorage ges;
+    recomputePtStatics(game, server.library, ges);
+    EXPECT_EQ(bear->getPT(), QString("2/2"));
+    EXPECT_TRUE(saga->setCounterByType("lore", 3));
+    recomputePtStatics(game, server.library, ges);
+    EXPECT_EQ(bear->getPT(), QString("3/3"));
+    EXPECT_TRUE(saga->setCounterByType("lore", 1));
+    recomputePtStatics(game, server.library, ges);
+    EXPECT_EQ(bear->getPT(), QString("2/2"));
+}
+
+TEST_F(KeywordStaticsTest, PtStaticWithAnUnmeasurableGateLeavesTheCardManual)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[0], "Test Dimbanner", ZoneNames::TABLE);
+    GameEventStorage ges;
+    QSet<const Server_Card *> uncertain;
+    recomputePtStatics(game, server.library, ges, &uncertain);
+    EXPECT_TRUE(uncertain.contains(bear));
 }

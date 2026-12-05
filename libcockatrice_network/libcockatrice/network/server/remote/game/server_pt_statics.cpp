@@ -44,70 +44,6 @@ struct Update
     QString value;
 };
 
-/// What counts can see from @p source's side of the table. Face-down permanents carry no types.
-rules::BoardView buildBoard(const QList<Server_Player *> &players,
-                            const rules::CardScriptLibrary &library,
-                            const Server_Player *controller,
-                            const Server_Card *source,
-                            bool typesMutable)
-{
-    rules::BoardView board;
-    for (const Server_Player *player : players) {
-        const bool mine = player == controller;
-        if (const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE)) {
-            for (const Server_Card *card : table->getCards()) {
-                rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == source);
-                if (card->getFaceDown()) {
-                    facts.typesKnown = false;
-                    facts.types.clear();
-                }
-                facts.typesMutable = typesMutable;
-                board.battlefield.append(facts);
-            }
-        }
-        if (const Server_CardZone *grave = player->getZones().value(ZoneNames::GRAVE)) {
-            for (const Server_Card *card : grave->getCards()) {
-                rules::CardFacts facts = serverrules::factsOf(library, card, mine);
-                facts.ownerKnown = true; // a graveyard belongs to its owner
-                facts.youOwn = mine;
-                (mine ? board.yourGraveyard : board.oppGraveyards).append(facts);
-            }
-        }
-        const Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
-        const int handSize = hand ? hand->getCards().size() : 0;
-        if (mine) {
-            board.yourHandSize = handSize;
-        } else {
-            board.oppHandSizes.append(handSize);
-        }
-    }
-    return board;
-}
-
-/// True when any face-up permanent has a static that adds, removes or sets types. Then no type test
-/// on a battlefield card can be trusted, and what relies on one is left manual.
-bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::CardScriptLibrary &library)
-{
-    for (const Server_Player *player : players) {
-        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-        if (!table) {
-            continue;
-        }
-        for (const Server_Card *card : table->getCards()) {
-            const rules::CardFace *face = card->getFaceDown() ? nullptr : serverrules::faceOf(library, card);
-            if (!face) {
-                continue;
-            }
-            for (const rules::ScriptAbility &ability : face->statics) {
-                if (rules::changesTypes(ability)) {
-                    return true;
-                }
-            }
-        }
-    }
-    return false;
-}
-
 bool usesCount(const rules::PtStatic &ptStatic)
 {
     return ptStatic.power.expr || ptStatic.toughness.expr;
@@ -131,7 +67,7 @@ void recomputePtStatics(Server_Game *game,
         uncertain->clear();
     }
     const QList<Server_Player *> players = serverrules::livePlayers(game);
-    const bool typesMutable = anyTypeChangingStatic(players, library);
+    const bool typesMutable = serverrules::anyTypeChangingStatic(players, library);
 
     QList<Source> sources;
     for (Server_Player *player : players) {
@@ -152,13 +88,29 @@ void recomputePtStatics(Server_Game *game,
                     resolved.ptStatic.kind == rules::PtStatic::Cda) { // those define their own card, below
                     continue;
                 }
-                if (resolved.ptStatic.kind == rules::PtStatic::Additive && usesCount(resolved.ptStatic)) {
+                const bool gated = resolved.ptStatic.kind == rules::PtStatic::Additive &&
+                                   resolved.ptStatic.condition.conditional;
+                if (gated || (resolved.ptStatic.kind == rules::PtStatic::Additive && usesCount(resolved.ptStatic))) {
                     if (!board) {
-                        board = buildBoard(players, library, player, card, typesMutable);
+                        board = serverrules::buildBoard(players, library, player, card, typesMutable);
                     }
+                }
+                if (gated) {
+                    // The gate is read from the board every call. No: the static does nothing. Unknown: the
+                    // cards it might touch stay manual.
+                    const rules::StaticCondition &condition = resolved.ptStatic.condition;
+                    const rules::Match gate = condition.evaluate(condition.measure(*board, face->svars));
+                    if (gate == rules::Match::No) {
+                        continue;
+                    }
+                    if (gate == rules::Match::Unknown) {
+                        resolved.known = false;
+                    }
+                }
+                if (resolved.ptStatic.kind == rules::PtStatic::Additive && usesCount(resolved.ptStatic)) {
                     const auto power = resolved.ptStatic.power.evaluate(*board);
                     const auto toughness = resolved.ptStatic.toughness.evaluate(*board);
-                    resolved.known = power && toughness;
+                    resolved.known = resolved.known && power && toughness;
                     resolved.power = power.value_or(0);
                     resolved.toughness = toughness.value_or(0);
                 } else {
@@ -210,7 +162,7 @@ void recomputePtStatics(Server_Game *game,
                     std::optional<rules::BoardView> board;
                     for (const rules::PtStatic &cda : cdas) {
                         if (!board && usesCount(cda)) {
-                            board = buildBoard(players, library, player, card, typesMutable);
+                            board = serverrules::buildBoard(players, library, player, card, typesMutable);
                         }
                         const rules::BoardView empty;
                         const rules::BoardView &view = board ? *board : empty;
