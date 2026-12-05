@@ -86,52 +86,21 @@ public:
     }
 };
 
-const char *kRaise = "Name:Test Raise
-ManaCost:1 B
-Types:Sorcery
-"
-                     "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ValidTgts$ Creature | TgtPrompt$ x
-";
-const char *kReanimate = "Name:Test Reanimate
-ManaCost:1 B
-Types:Sorcery
-"
-                         "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature
-";
-const char *kHate = "Name:Test Hate
-ManaCost:B
-Types:Instant
-"
-                    "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Card
-";
-const char *kBounce = "Name:Test Bounce
-ManaCost:U
-Types:Instant
-"
-                      "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Hand | ValidTgts$ Creature
-";
-const char *kBear = "Name:Test Bear
-ManaCost:1 G
-Types:Creature Bear
-PT:2/2
-";
-const char *kSlow = "Name:Test Slow
-ManaCost:1 G
-Types:Creature Slug
-PT:1/1
-"
+const char *kRaise = "Name:Test Raise\nManaCost:1 B\nTypes:Sorcery\n"
+                     "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ValidTgts$ Creature | TgtPrompt$ x\n";
+const char *kReanimate = "Name:Test Reanimate\nManaCost:1 B\nTypes:Sorcery\n"
+                         "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature\n";
+const char *kHate = "Name:Test Hate\nManaCost:B\nTypes:Instant\n"
+                    "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Card\n";
+const char *kBounce = "Name:Test Bounce\nManaCost:U\nTypes:Instant\n"
+                      "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Hand | ValidTgts$ Creature\n";
+const char *kBear = "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n";
+const char *kSlow = "Name:Test Slow\nManaCost:1 G\nTypes:Creature Slug\nPT:1/1\n"
                     "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ ETBTapped | "
-                    "ReplacementResult$ Updated | Description$ CARDNAME enters tapped.
-"
-                    "SVar:ETBTapped:DB$ Tap | Defined$ Self | ETB$ True
-";
-const char *kAuraCard = "Name:Test Aura
-ManaCost:1 W
-Types:Enchantment Aura
-K:Enchant:Creature
-"
-                        "A:SP$ Attach | Cost$ 1 W | ValidTgts$ Creature
-";
+                    "ReplacementResult$ Updated | Description$ CARDNAME enters tapped.\n"
+                    "SVar:ETBTapped:DB$ Tap | Defined$ Self | ETB$ True\n";
+const char *kAuraCard = "Name:Test Aura\nManaCost:1 W\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+                        "A:SP$ Attach | Cost$ 1 W | ValidTgts$ Creature\n";
 
 std::string makeDeck()
 {
@@ -308,6 +277,8 @@ static Response::ResponseCode queryTargets(Server_Player *player, const Server_C
     }
     return code;
 }
+
+} // namespace
 
 TEST_F(ZoneEffectTest, SupportCheck)
 {
