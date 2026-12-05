@@ -20,7 +20,7 @@ QList<int> chaptersReached(int oldLore, int newLore, int chapterCount)
 
 QString sagaOfferLink(const CardFace &face, int offeredIndex, ScriptAbility *out)
 {
-    if (offeredIndex == kLoreOffer) {
+    if (offeredIndex == kLoreOffer || offeredIndex == kReadAheadOffer) {
         *out = ScriptAbility::parse(QStringLiteral("DB$ PutCounter | Defined$ Self | CounterType$ LORE | CounterNum$ 1"));
         return {};
     }
@@ -35,6 +35,15 @@ QString sagaOfferLink(const CardFace &face, int offeredIndex, ScriptAbility *out
     }
     *out = ScriptAbility::parse(face.svars.value(svar));
     return {};
+}
+
+bool isFinalChapterOffer(const CardFace &face, int offeredIndex)
+{
+    if (offeredIndex < kChapterOfferBase) {
+        return false;
+    }
+    const SagaSpec spec = SagaSpec::parse(face);
+    return spec.isSupported() && offeredIndex - kChapterOfferBase == spec.chapterCount - 1;
 }
 
 QString chapterText(const CardFace &face, const SagaSpec &spec, int chapter, const QString &name)

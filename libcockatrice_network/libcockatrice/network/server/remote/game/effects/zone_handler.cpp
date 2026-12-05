@@ -451,8 +451,8 @@ private:
             return QStringLiteral("no card script for %1; put it onto the battlefield by hand").arg(nameOf(card));
         }
         // These need a choice (a host to enchant, a clone's copy) or enter with counters the server can't place.
-        for (const QString &type : {QStringLiteral("Aura"), QStringLiteral("Planeswalker"), QStringLiteral("Battle"),
-                                    QStringLiteral("Saga")}) {
+        // A Saga enters bare: its lore counter (or Read ahead choice) is offered after the resolve (SAGA-S3).
+        for (const QString &type : {QStringLiteral("Aura"), QStringLiteral("Planeswalker"), QStringLiteral("Battle")}) {
             if (hasTypeWord(face, type)) {
                 return QStringLiteral("%1 needs a choice or counters to enter; put it onto the battlefield by hand")
                     .arg(nameOf(card));

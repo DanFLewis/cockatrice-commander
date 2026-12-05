@@ -94,6 +94,7 @@ void registerDrawnTrigger(TriggerModeRegistry &registry);
 void registerTapsTrigger(TriggerModeRegistry &registry);
 void registerLifeGainedTrigger(TriggerModeRegistry &registry);
 void registerBecomesTargetTrigger(TriggerModeRegistry &registry);
+void registerFinalChapterTrigger(TriggerModeRegistry &registry);
 
 } // namespace rules
 

@@ -631,6 +631,7 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &command, Respo
     }
     Server_Game *const g = game;
     g->clearTriggerEvents(); // only events of this command may be offered triggers
+    g->clearSagaReadAhead();
     SagaLoreWatch sagaLore(g); // lore counters before the command, whoever changes them
     const Response::ResponseCode response = dispatchGameCommand(command, rc, ges);
     if (commandOffersTriggers(type) && response == Response::RespOk) {
@@ -638,6 +639,10 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &command, Respo
         offerSagaEntry(g, g->enteredCards(), ges);
         g->offerTriggers(ges);
     } else {
+        if (response == Response::RespOk && type != GameCommand::UNDO_RESOLVE) {
+            // A resolve that put a Saga onto the battlefield: its controller still gets the entry offer.
+            offerSagaEntry(g, g->enteredCards(), ges);
+        }
         g->clearTriggerEvents(); // resolves, undos and other commands that move cards never offer
     }
     if (response == Response::RespOk && type != GameCommand::UNDO_RESOLVE) {
