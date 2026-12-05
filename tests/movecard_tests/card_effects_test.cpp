@@ -25,6 +25,7 @@
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -32,6 +33,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -120,6 +122,18 @@ const char *kScripts[][2] = {
                "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player | Prevent$ True\n"},
     {"maybe", "Name:Test Maybe\nManaCost:B\nTypes:Instant\n"
               "A:SP$ Destroy | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1\n"},
+    {"shroudbear", "Name:Test Shroud Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Shroud\n"},
+    {"probear", "Name:Test Pro Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Protection from red\n"},
+    {"warded", "Name:Test Warded Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Ward:2\n"},
+    {"cheap", "Name:Test Cheap Smite\nManaCost:B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature.cmcLE3\n"},
+    {"modal", "Name:Test Modal\nManaCost:1 R\nTypes:Instant\n"
+              "A:SP$ Destroy | ValidTgts$ Creature\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 1\n"},
+    {"twice", "Name:Test Twice\nManaCost:1 R\nTypes:Instant\n"
+              "A:SP$ Destroy | ValidTgts$ Creature | SubAbility$ DBTwo\n"
+              "SVar:DBTwo:DB$ DealDamage | ValidTgts$ Player | NumDmg$ 1\n"},
+    {"emberfrost", "Name:Test Ember\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Player | NumDmg$ 1\n"
+                   "AlternateMode:Split\n\nALTERNATE\n\nName:Test Frost\nManaCost:U\nTypes:Instant\n"
+                   "A:SP$ Draw | NumCards$ 1\n"},
 };
 
 std::string makeDeck()
@@ -127,7 +141,9 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Insight", "Test Bargain", "Test Purge", "Test Bolt", "Test Bear", "Test Bear",
                              "Test Golem", "Test Sword", "Mystery Card", "Test Smite", "Test Banish", "Test Recall",
-                             "Test Bury", "Test Tuck", "Test Jab", "Test Ward Bear", "Test Mantle", "Test Maybe"}) {
+                             "Test Bury", "Test Tuck", "Test Jab", "Test Ward Bear", "Test Mantle", "Test Maybe", "Test Shroud Bear", "Test Pro Bear",
+                             "Test Warded Bear", "Test Cheap Smite", "Test Modal", "Test Twice",
+                             "Test Ember // Test Frost"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -319,6 +335,53 @@ protected:
         cmd.set_card_id(card ? card->getId() : 12345);
         ResponseContainer rc(0);
         return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    /// Asks for @p card's valid targets as @p player. @p out is filled when the command succeeds.
+    static Response::ResponseCode query(Server_Player *player,
+                                        const Server_Card *card,
+                                        Response_ValidTargets &out,
+                                        const char *zoneName = nullptr)
+    {
+        Command_QueryValidTargets cmd;
+        cmd.set_card_id(card ? card->getId() : 12345);
+        if (zoneName) {
+            cmd.set_zone(zoneName);
+        }
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const auto code = player->cmdQueryValidTargets(cmd, rc, ges);
+        if (code == Response::RespOk) {
+            const auto *re = dynamic_cast<const Response_ValidTargets *>(rc.getResponseExtension());
+            EXPECT_NE(re, nullptr);
+            if (re) {
+                out = *re;
+            }
+        }
+        EXPECT_TRUE(ges.getGameEventList().isEmpty()) << "a query must not queue game events";
+        return code;
+    }
+
+    static bool hasCard(const google::protobuf::RepeatedPtrField<Response_ValidTargets::CardRef> &refs,
+                        const Server_Player *owner,
+                        const Server_Card *card)
+    {
+        for (const auto &ref : refs) {
+            if (ref.player_id() == owner->getPlayerId() && ref.card_id() == card->getId()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static bool hasPlayer(const Response_ValidTargets &r, const Server_Player *player)
+    {
+        for (int id : r.legal_player_ids()) {
+            if (id == player->getPlayerId()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
@@ -1037,3 +1100,185 @@ TEST_F(CardEffectsTest, UndoTargetedDamageRestoresLife)
 }
 
 } // namespace
+
+TEST_F(CardEffectsTest, QueryListsOnlyOpposingCreaturesForAnOppCtrlSpell)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *land = put(players[1], "Forest", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Banish", ZoneNames::STACK);
+    Response_ValidTargets r;
+    ASSERT_EQ(query(players[0], spell, r), Response::RespOk);
+    EXPECT_EQ(r.status(), Response_ValidTargets::OK);
+    EXPECT_TRUE(hasCard(r.legal_cards(), players[1], theirs));
+    EXPECT_FALSE(hasCard(r.legal_cards(), players[0], mine));
+    EXPECT_FALSE(hasCard(r.legal_cards(), players[1], land));
+    EXPECT_EQ(r.legal_cards_size(), 1);
+    EXPECT_EQ(r.legal_player_ids_size(), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Banish"), 1);
+}
+
+TEST_F(CardEffectsTest, QueryForAnyListsLivePlayersAndCreatures)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Golem", ZoneNames::TABLE);
+    Server_Card *land = put(players[1], "Forest", ZoneNames::TABLE);
+    players[2]->setConceded(true);
+    Server_Card *spell = put(players[0], "Test Bolt", ZoneNames::STACK);
+    Response_ValidTargets r;
+    ASSERT_EQ(query(players[0], spell, r), Response::RespOk);
+    EXPECT_TRUE(hasPlayer(r, players[0]));
+    EXPECT_TRUE(hasPlayer(r, players[1]));
+    EXPECT_FALSE(hasPlayer(r, players[2]));
+    EXPECT_TRUE(hasCard(r.legal_cards(), players[0], mine));
+    EXPECT_TRUE(hasCard(r.legal_cards(), players[1], theirs));
+    EXPECT_FALSE(hasCard(r.legal_cards(), players[1], land)); // Any means creature, planeswalker or battle
+}
+
+TEST_F(CardEffectsTest, QueryForAnOpponentSpellOmitsTheCaster)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Jab", ZoneNames::STACK);
+    Response_ValidTargets r;
+    ASSERT_EQ(query(players[0], spell, r), Response::RespOk);
+    EXPECT_FALSE(hasPlayer(r, players[0]));
+    EXPECT_TRUE(hasPlayer(r, players[1]));
+    EXPECT_TRUE(hasPlayer(r, players[2]));
+    EXPECT_EQ(r.legal_cards_size(), 0);
+}
+
+TEST_F(CardEffectsTest, QueryAppliesShroudHexproofProtectionAndWard)
+{
+    startGame();
+    Server_Card *shroud = put(players[1], "Test Shroud Bear", ZoneNames::TABLE);
+    Server_Card *hexproof = put(players[1], "Test Ward Bear", ZoneNames::TABLE);
+    Server_Card *protection = put(players[1], "Test Pro Bear", ZoneNames::TABLE);
+    Server_Card *ward = put(players[1], "Test Warded Bear", ZoneNames::TABLE);
+    Server_Card *ownHexproof = put(players[0], "Test Ward Bear", ZoneNames::TABLE);
+    Server_Card *ownShroud = put(players[0], "Test Shroud Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Smite", ZoneNames::STACK);
+    Response_ValidTargets r;
+    ASSERT_EQ(query(players[0], spell, r), Response::RespOk);
+    for (const Server_Card *c : {shroud, hexproof}) {
+        EXPECT_FALSE(hasCard(r.legal_cards(), players[1], c));
+        EXPECT_FALSE(hasCard(r.unknown_cards(), players[1], c));
+    }
+    EXPECT_TRUE(hasCard(r.legal_cards(), players[0], ownHexproof));
+    EXPECT_FALSE(hasCard(r.legal_cards(), players[0], ownShroud));
+    EXPECT_FALSE(hasCard(r.unknown_cards(), players[0], ownShroud));
+    for (const Server_Card *c : {protection, ward}) {
+        EXPECT_FALSE(hasCard(r.legal_cards(), players[1], c));
+        EXPECT_TRUE(hasCard(r.unknown_cards(), players[1], c));
+    }
+}
+
+TEST_F(CardEffectsTest, QueryLeavesScriptlessTokensUnknown)
+{
+    startGame();
+    Command_CreateToken token;
+    token.set_zone(ZoneNames::TABLE);
+    token.set_card_name("Made Up Token");
+    ResponseContainer rc(0);
+    GameEventStorage tokenEvents;
+    ASSERT_EQ(players[1]->cmdCreateToken(token, rc, tokenEvents), Response::RespOk);
+    const Server_Card *tokenCard = zone(players[1], ZoneNames::TABLE)->getCards().last();
+    Server_Card *spell = put(players[0], "Test Smite", ZoneNames::STACK);
+    Response_ValidTargets r;
+    ASSERT_EQ(query(players[0], spell, r), Response::RespOk);
+    EXPECT_TRUE(hasCard(r.unknown_cards(), players[1], tokenCard));
+    EXPECT_FALSE(hasCard(r.legal_cards(), players[1], tokenCard));
+}
+
+TEST_F(CardEffectsTest, QueryTreatsAFaceDownHexproofCardLikeAnyFaceDownCard)
+{
+    startGame();
+    Server_Card *plain = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *hexproof = put(players[1], "Test Ward Bear", ZoneNames::TABLE);
+    for (Server_Card *card : {plain, hexproof}) {
+        CardToMove move;
+        move.set_card_id(card->getId());
+        move.set_face_down(true);
+        GameEventStorage ges;
+        ASSERT_EQ(players[1]->moveCard(ges, zone(players[1], ZoneNames::TABLE), {&move},
+                                       zone(players[1], ZoneNames::TABLE), 0, 0),
+                  Response::RespOk);
+    }
+    Server_Card *spell = put(players[0], "Test Smite", ZoneNames::STACK);
+    Response_ValidTargets r;
+    ASSERT_EQ(query(players[0], spell, r), Response::RespOk);
+    int faceDown = 0;
+    for (const Server_Card *card : zone(players[1], ZoneNames::TABLE)->getCards()) {
+        if (card->getFaceDown()) {
+            ++faceDown;
+            EXPECT_TRUE(hasCard(r.legal_cards(), players[1], card));
+        }
+    }
+    EXPECT_EQ(faceDown, 2);
+}
+
+TEST_F(CardEffectsTest, QueryAcceptsAHandSpellButOnlyYourOwn)
+{
+    startGame();
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *inHand = put(players[0], "Test Smite", ZoneNames::HAND);
+    Response_ValidTargets r;
+    EXPECT_EQ(query(players[0], inHand, r), Response::RespNameNotFound) << "the default zone is the stack";
+    ASSERT_EQ(query(players[0], inHand, r, ZoneNames::HAND), Response::RespOk);
+    EXPECT_TRUE(hasCard(r.legal_cards(), players[1], theirs));
+    EXPECT_EQ(query(players[0], inHand, r, ZoneNames::TABLE), Response::RespInvalidData);
+
+    Server_Card *theirSpell = put(players[1], "Test Smite", ZoneNames::STACK);
+    EXPECT_EQ(query(players[0], theirSpell, r), Response::RespNameNotFound);
+    Server_Card *theirHand = put(players[1], "Test Bolt", ZoneNames::HAND);
+    EXPECT_EQ(query(players[0], theirHand, r, ZoneNames::HAND), Response::RespNameNotFound);
+}
+
+TEST_F(CardEffectsTest, QueryNeedsAnAutomatedGameWithScripts)
+{
+    startGame(false);
+    Server_Card *spell = put(players[0], "Test Smite", ZoneNames::STACK);
+    Response_ValidTargets r;
+    EXPECT_EQ(query(players[0], spell, r), Response::RespFunctionNotAllowed);
+}
+
+TEST_F(CardEffectsTest, QueryReportsWhyThereAreNoTargets)
+{
+    startGame();
+    Response_ValidTargets r;
+    ASSERT_EQ(query(players[0], put(players[0], "Mystery Card", ZoneNames::STACK), r), Response::RespOk);
+    EXPECT_EQ(r.status(), Response_ValidTargets::NO_SCRIPT);
+    EXPECT_FALSE(r.reason().empty());
+    ASSERT_EQ(query(players[0], put(players[0], "Test Purge", ZoneNames::STACK), r), Response::RespOk);
+    EXPECT_EQ(r.status(), Response_ValidTargets::NO_TARGETS);
+    EXPECT_EQ(r.legal_cards_size(), 0);
+}
+
+TEST_F(CardEffectsTest, QueryReportsUnsupportedTargets)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    for (const char *name : {"Test Cheap Smite", "Test Modal", "Test Twice", "Test Ember // Test Frost"}) {
+        Server_Card *spell = put(players[0], name, ZoneNames::STACK);
+        ASSERT_NE(spell, nullptr) << name;
+        Response_ValidTargets r;
+        ASSERT_EQ(query(players[0], spell, r), Response::RespOk) << name;
+        EXPECT_EQ(r.status(), Response_ValidTargets::UNSUPPORTED) << name << ": " << r.reason();
+        EXPECT_FALSE(r.reason().empty());
+        EXPECT_EQ(r.legal_cards_size(), 0);
+    }
+}
+
+TEST_F(CardEffectsTest, QueryDoesNotChangeWhatResolveRefuses)
+{
+    startGame();
+    Server_Card *theirs = put(players[1], "Test Ward Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Smite", ZoneNames::STACK);
+    Response_ValidTargets r;
+    ASSERT_EQ(query(players[0], spell, r), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, theirs), Response::RespOk);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    EXPECT_TRUE(refusalOf(ges).contains("Hexproof")) << refusalOf(ges).toStdString();
+}

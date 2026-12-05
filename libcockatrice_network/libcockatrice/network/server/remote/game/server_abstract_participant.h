@@ -54,6 +54,7 @@ class Command_DeckSelect;
 class Command_SetSideboardLock;
 class Command_SetDesignation;
 class Command_ResolveCard;
+class Command_QueryValidTargets;
 class Command_UndoResolve;
 class Command_ChangeZoneProperties;
 class Command_SetPlaymat;
@@ -137,6 +138,8 @@ public:
     cmdSetDesignation(const Command_SetDesignation &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer &rc, GameEventStorage &ges);
+    virtual Response::ResponseCode
+    cmdQueryValidTargets(const Command_QueryValidTargets &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
