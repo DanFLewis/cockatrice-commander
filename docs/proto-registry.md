@@ -90,3 +90,4 @@ extendee, so the same number may appear under different extendees.
 3. Run `ctest -R proto_numbers_test`.
 
 - PROMPT-S5 (divided-damage): no global numbers. Reuses ServerInfo_Prompt.Kind DIVIDE = 5; message-local ServerInfo_Prompt.Option field 7 `suggested`.
+- CAP-CYCLE (cycle-capability): no global numbers. Message-local Response_CardSupport.Ability field 7 `is_cycling` (hand keyword ability; activate with zone hand, cycle, ability_index).

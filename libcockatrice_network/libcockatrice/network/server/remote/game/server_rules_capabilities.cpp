@@ -5,6 +5,7 @@
 #include <QSet>
 #include <QStringList>
 #include <libcockatrice/protocol/pb/response_card_support.pb.h>
+#include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
@@ -79,6 +80,8 @@ int rank(Response_CardSupport::SupportStatus s)
     }
 }
 
+void listCycling(const rules::CardFace &face, Response_CardSupport &out);
+
 void listAbilities(const rules::CardFace &face, Response_CardSupport &out)
 {
     for (int i = 0; i < rules::AttachSpec::activatedAbilityCount(face); ++i) {
@@ -106,6 +109,70 @@ void listAbilities(const rules::CardFace &face, Response_CardSupport &out)
         entry->set_automated(refusal.reason.isEmpty());
         if (!refusal.reason.isEmpty()) {
             entry->set_reason(refusal.reason.left(MAX_TEXT_LENGTH).toStdString());
+        }
+    }
+    listCycling(face, out);
+}
+
+/// "2 G" -> "{2}{G}"; tokens that are not plain mana (`PayLife<2>`) are kept as written.
+QString costLabel(const QString &cost)
+{
+    QStringList out;
+    for (const QString &token : cost.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+        out << (token.contains(QLatin1Char('<')) ? token : QStringLiteral("{%1}").arg(token));
+    }
+    return out.join(QString());
+}
+
+/// The label of a TypeCycling line: "Plainscycling", "Basic landcycling", "Typecycling" for a selector.
+QString typeCyclingName(const QString &cardType)
+{
+    if (cardType.compare(QLatin1String("Basic"), Qt::CaseInsensitive) == 0) {
+        return QStringLiteral("Basic landcycling");
+    }
+    if (cardType.isEmpty() || cardType.contains(QLatin1Char('.')) || cardType.contains(QLatin1Char(','))) {
+        return QStringLiteral("Typecycling");
+    }
+    return cardType.left(1).toUpper() + cardType.mid(1) + QStringLiteral("cycling");
+}
+
+/// Cycling and TypeCycling keywords, with the ability_index Command_ActivateAbility (zone hand, cycle) expects:
+/// 0 for plain Cycling (the first readable one; else the first TypeCycling), N for the N-th TypeCycling line.
+void listCycling(const rules::CardFace &face, Response_CardSupport &out)
+{
+    bool plainListed = false;
+    int typeIndex = 0;
+    for (const QString &line : face.keywords) {
+        const rules::AltCastSpec spec = rules::AltCastSpec::parse(line);
+        if (spec.kind != rules::AltCastSpec::Cycling && spec.kind != rules::AltCastSpec::TypeCycling) {
+            continue;
+        }
+        const QStringList fields = line.split(QLatin1Char(':'));
+        const bool plain = spec.kind == rules::AltCastSpec::Cycling;
+        const QString cost = fields.value(plain ? 1 : 2).trimmed();
+        QString reason;
+        if (plain) {
+            if (plainListed) {
+                continue; // the server cycles by the first Cycling line; one entry stands for it
+            }
+            plainListed = true;
+            if (!spec.isSupported()) {
+                reason = QStringLiteral("a cycling cost the server cannot read (%1)").arg(spec.reasons.join(QStringLiteral(", ")));
+            }
+        } else {
+            ++typeIndex;
+            reason = QStringLiteral("typecycling searches the library: do it by hand");
+        }
+        Response_CardSupport::Ability *entry = out.add_abilities();
+        entry->set_ability_index(plain ? 0u : static_cast<quint32>(typeIndex));
+        const QString name = plain ? QStringLiteral("Cycling") : typeCyclingName(spec.cardType);
+        entry->set_text(QStringLiteral("%1 %2").arg(name, costLabel(cost)).left(MAX_TEXT_LENGTH).toStdString());
+        entry->set_cost(cost.left(MAX_TEXT_LENGTH).toStdString());
+        entry->set_is_mana_ability(false);
+        entry->set_is_cycling(true);
+        entry->set_automated(reason.isEmpty());
+        if (!reason.isEmpty()) {
+            entry->set_reason(reason.left(MAX_TEXT_LENGTH).toStdString());
         }
     }
 }
