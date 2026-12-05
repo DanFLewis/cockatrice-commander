@@ -17,7 +17,8 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::Phase;
     bool ready = true;
-    static const QSet<QString> knownPhase = {"Phase", "ValidPlayer", "Execute", "TriggerZones", "OptionalDecider"};
+    static const QSet<QString> knownPhase = {"Phase", "ValidPlayer", "Execute", "TriggerZones", "OptionalDecider",
+                                           "CheckSVar", "SVarCompare"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary")) {
@@ -27,6 +28,22 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
         if (!knownPhase.contains(key) ||
             (key == QLatin1String("OptionalDecider") && param.second.trimmed() != QLatin1String("You"))) {
             spec.unsupported.append(QStringLiteral("trigger-param:Phase.") + key);
+            ready = false;
+        }
+    }
+    // The gate is read by the one comparison parser the statics use, from a copy holding only these two keys.
+    if (trigger.has(QStringLiteral("CheckSVar")) || trigger.has(QStringLiteral("SVarCompare"))) {
+        ScriptAbility gate;
+        gate.kind = QStringLiteral("Mode");
+        gate.api = QStringLiteral("Continuous");
+        for (const auto &param : trigger.params) {
+            if (param.first == QLatin1String("CheckSVar") || param.first == QLatin1String("SVarCompare")) {
+                gate.params.append(param);
+            }
+        }
+        spec.gate = StaticCondition::parse(gate);
+        if (!spec.gate.isSupported() || !spec.gate.hasSVarCheck) {
+            spec.unsupported.append(QStringLiteral("trigger-param:Phase.CheckSVar"));
             ready = false;
         }
     }

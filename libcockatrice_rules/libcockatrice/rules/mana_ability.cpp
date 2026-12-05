@@ -173,6 +173,38 @@ CostShape costShape(const ScriptAbility &ability)
     return shape;
 }
 
+/// True when `SubAbility$` is a plain self-damage link (`DB$ DealDamage | NumDmg$ N | Defined$ You`), as on
+/// painlands and Talismans. Anything else (Draw, PutCounter, Sacrifice, Effect, chained SubAbility$) returns false.
+bool parseSelfDamageSubAbility(const ScriptAbility &ability, const QMap<QString, QString> &svars, int &damageOut)
+{
+    const QString name = ability.param(QStringLiteral("SubAbility")).trimmed();
+    if (name.isEmpty() || !svars.contains(name)) {
+        return false;
+    }
+    const ScriptAbility sub = ScriptAbility::parse(svars.value(name));
+    if (!sub.isValid() || sub.kind != QLatin1String("DB") || sub.api != QLatin1String("DealDamage")) {
+        return false;
+    }
+    for (const auto &param : sub.params) {
+        if (isIgnoredParam(param.first)) {
+            continue;
+        }
+        if (param.first != QLatin1String("NumDmg") && param.first != QLatin1String("Defined")) {
+            return false;
+        }
+    }
+    if (sub.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
+        return false;
+    }
+    bool ok = false;
+    const int dmg = sub.param(QStringLiteral("NumDmg")).trimmed().toInt(&ok);
+    if (!ok || dmg < 1) {
+        return false;
+    }
+    damageOut = dmg;
+    return true;
+}
+
 void addLetters(const QString &text, QString &letters)
 {
     for (const QChar c : text) {
@@ -210,10 +242,8 @@ QStringList manaAbilityReasons(const CardFace &face, int abilityIndex)
 QList<ManaAbility> manaAbilities(const CardFace &face, const QStringList &extraTypes)
 {
     QList<ManaAbility> result;
-    static const QStringList vetoed = {QStringLiteral("SubAbility"),       QStringLiteral("ConditionPresent"),
-                                       QStringLiteral("ConditionCompare"), QStringLiteral("ConditionCheckSVar"),
-                                       QStringLiteral("IsPresent"),        QStringLiteral("ActivationLimit"),
-                                       QStringLiteral("Activation"),       QStringLiteral("ActivationZone")};
+    static const QStringList vetoed = {QStringLiteral("ActivationLimit"), QStringLiteral("Activation"),
+                                       QStringLiteral("ActivationZone")};
     for (int i = 0; i < face.abilities.size(); ++i) {
         const ScriptAbility &ability = face.abilities[i];
         if (ability.kind != QLatin1String("AB") ||
@@ -237,11 +267,23 @@ QList<ManaAbility> manaAbilities(const CardFace &face, const QStringList &extraT
                 mana.unsupported << QStringLiteral("param:%1").arg(key);
             }
         }
+        if (ability.api == QLatin1String("Mana") && ability.has(QStringLiteral("SubAbility"))) {
+            if (!parseSelfDamageSubAbility(ability, face.svars, mana.selfDamage)) {
+                mana.unsupported << QStringLiteral("param:SubAbility");
+            }
+        }
+        mana.condition = StaticCondition::parseParams(ability);
+        if (!mana.condition.isSupported()) {
+            mana.unsupported += mana.condition.reasons;
+        } else if (mana.condition.conditional) {
+            mana.unsupported += mana.condition.unmeasurable(face.svars);
+        }
         if (ability.api == QLatin1String("ManaReflected")) {
             parseReflected(ability, mana);
         } else {
             parseProduced(ability, face.svars, mana);
         }
+        mana.unsupported.removeDuplicates();
         result.append(mana);
     }
 

@@ -17,6 +17,7 @@
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -117,6 +118,23 @@ QString lettersOf(const rules::ManaAbility &ability, Server_Player *owner, const
     return ordered;
 }
 
+/// Whether a mana ability's activation condition (IsPresent$ / CheckSVar$) holds right now for @p player.
+rules::Match conditionHolds(const rules::ManaAbility &ability,
+                            const rules::CardFace &face,
+                            const Server_Card *card,
+                            Server_Player *player,
+                            Server_Game *game,
+                            const rules::CardScriptLibrary &library)
+{
+    if (!ability.condition.conditional) {
+        return rules::Match::Yes;
+    }
+    const QList<Server_Player *> players = serverrules::livePlayers(game);
+    const rules::BoardView board = serverrules::buildBoard(players, library, player, card,
+                                                           serverrules::anyTypeChangingStatic(players, library));
+    return ability.condition.evaluate(ability.condition.measure(board, face.svars));
+}
+
 /// ManaReflected: the letters the matching permanents could produce. @p known is false when one of them has a mana
 /// ability the server cannot read, or a selector cannot be answered, so the answer would be a guess.
 QString reflectedOptions(const rules::ManaAbility &ability,
@@ -151,12 +169,21 @@ QString reflectedOptions(const rules::ManaAbility &ability,
                 known = false;
                 continue;
             }
+            const rules::CardFace &theirsFace = chosen.script->faces[chosen.face];
             for (const rules::ManaAbility &theirs :
-                 rules::manaAbilities(chosen.script->faces[chosen.face], serverrules::grantedTypesOf(library, card))) {
+                 rules::manaAbilities(theirsFace, serverrules::grantedTypesOf(library, card))) {
                 if (theirs.reflected) {
                     continue; // a reflecting permanent adds what the others could, nothing of its own
                 }
                 if (!theirs.isSupported()) {
+                    known = false;
+                    continue;
+                }
+                const rules::Match cond = conditionHolds(theirs, theirsFace, card, other, game, library);
+                if (cond == rules::Match::No) {
+                    continue;
+                }
+                if (cond == rules::Match::Unknown) {
                     known = false;
                     continue;
                 }
@@ -404,6 +431,23 @@ ManaTapResult ManaTapper::check(Server_Card *card, int abilityIndex, const QStri
     if (ability.lifeCost > 0 && player->getLifeTotal() < ability.lifeCost) {
         return refused(QStringLiteral("you have %1 life and it costs %2 to tap").arg(player->getLifeTotal()).arg(ability.lifeCost));
     }
+    if (ability.selfDamage > 0) {
+        if (!player->hasLifeCounter()) {
+            return refused(QStringLiteral("this player has no life counter"));
+        }
+        if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                library, serverrules::livePlayers(game), rules::ReplacementSpec::DamageEvent)) {
+            return refused(QStringLiteral("%1 changes how damage is dealt; tap it by hand").arg(replacer->getName()),
+                           true);
+        }
+    }
+    const rules::Match cond = conditionHolds(ability, chosen.script->faces[chosen.face], card, player, game, library);
+    if (cond == rules::Match::No) {
+        return refused(QStringLiteral("this mana ability's condition is not met"));
+    }
+    if (cond == rules::Match::Unknown) {
+        return refused(QStringLiteral("can't tell whether this mana ability's condition is met; tap it by hand"), true);
+    }
 
     QString options;
     if (ability.reflected) {
@@ -467,7 +511,7 @@ ManaTapResult ManaTapper::check(Server_Card *card, int abilityIndex, const QStri
     ManaRecord record;
     record.cardId = card->getId();
     record.cardName = card->getName();
-    record.lifePaid = ability.lifeCost + manaPlan.payment.life;
+    record.lifePaid = ability.lifeCost + ability.selfDamage + manaPlan.payment.life;
     record.notTapped = !ability.taps;
     record.sacrificed = ability.sacrificesSelf;
     for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
@@ -517,13 +561,17 @@ QList<ManaSource> ManaTapper::sources() const
         if (!chosen) {
             continue;
         }
+        const rules::CardFace &face = chosen.script->faces[chosen.face];
         const QList<rules::ManaAbility> abilities =
-            rules::manaAbilities(chosen.script->faces[chosen.face], serverrules::grantedTypesOf(library, card));
+            rules::manaAbilities(face, serverrules::grantedTypesOf(library, card));
         for (int i = 0; i < abilities.size(); ++i) {
             const rules::ManaAbility &ability = abilities[i];
-            if (!ability.isSupported() || ability.lifeCost > 0 || ability.hasManaCost || ability.sacrificesSelf ||
-                !ability.taps) {
-                continue; // paying life, mana or a sacrifice is never done for the player by the auto-payer
+            if (!ability.isSupported() || ability.lifeCost > 0 || ability.selfDamage > 0 || ability.hasManaCost ||
+                ability.sacrificesSelf || !ability.taps) {
+                continue; // paying life, taking damage, mana or a sacrifice is never done for the player by the auto-payer
+            }
+            if (conditionHolds(ability, face, card, player, game, library) != rules::Match::Yes) {
+                continue;
             }
             ManaSource source;
             source.cardId = card->getId();

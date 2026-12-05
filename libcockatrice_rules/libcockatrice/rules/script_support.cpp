@@ -106,7 +106,7 @@ bool isInteger(const QString &value)
 bool takesSeveralTargets(const QString &api)
 {
     return api == QLatin1String("DealDamage") || api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone") ||
-           api == QLatin1String("Fight") || api == QLatin1String("Pump") || api == QLatin1String("Tap") ||
+           api == QLatin1String("Fight") || api == QLatin1String("TargetOnly") || api == QLatin1String("Pump") || api == QLatin1String("Tap") ||
            api == QLatin1String("Untap") || api == QLatin1String("PutCounter") ||
            api == QLatin1String("RemoveCounter");
 }
@@ -195,7 +195,7 @@ const QSet<QString> &computedAmountParams()
 
 /// True when the non-integer amount @p value of @p key is one the server computes at resolve time.
 bool amountIsComputable(const ScriptAbility &ability, const QString &key, const QString &value,
-                        const QMap<QString, QString> *svars, const TriggerScope &triggerScope)
+                        const QMap<QString, QString> *svars, const TriggerScope &triggerScope, bool hasTarget)
 {
     if (!svars || !computedAmountParams().contains(key)) {
         return false;
@@ -207,8 +207,8 @@ bool amountIsComputable(const ScriptAbility &ability, const QString &key, const 
     if (expr.usesTriggerLifeAmount() && !triggerScope.hasLifeAmount) {
         return false;
     }
-    // A count of the target needs an arrow to a card, which only a targeted link has.
-    return !expr.usesTarget() || ability.has(QStringLiteral("ValidTgts"));
+    // A count of the target needs an arrow to a card, either on this link or an earlier link in the chain.
+    return !expr.usesTarget() || hasTarget || ability.has(QStringLiteral("ValidTgts"));
 }
 
 /// A `TargetMax$` that is not an integer: an amount expression the server evaluates at resolve (`X`, `Count$...`).
@@ -222,17 +222,26 @@ bool targetMaxIsComputable(const ScriptAbility &ability, const QString &value, c
 }
 
 void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QStringList &reasons, bool playerChosen,
-                 const QMap<QString, QString> *svars = nullptr, const TriggerScope &triggerScope = {})
+                 const QMap<QString, QString> *svars = nullptr, const TriggerScope &triggerScope = {},
+                 bool hasTarget = false)
 {
     if (ability.api == QLatin1String("Token")) {
         const TokenEffect token = TokenEffect::parse(ability, svars);
         reasons.append(token.unsupported);
+        if (token.ownerIsTargetedController && !hasTarget) {
+            reasons.append(QStringLiteral("token-owner:TargetedController"));
+        }
         if (!token.amountExpr.isEmpty() && svars &&
             CountExpr::parseAmount(token.amountExpr, *svars).usesTriggerLifeAmount() && !triggerScope.hasLifeAmount) {
             reasons.append(QStringLiteral("expr:Token.TokenAmount"));
         }
         return;
     }
+    const bool targetAvailable = hasTarget || ability.has(QStringLiteral("ValidTgts"));
+    auto playerSupported = [&](const QString &who) {
+        return definedPlayerSupported(who, triggerScope) ||
+               (who == QLatin1String("TargetedController") && targetAvailable);
+    };
     for (const auto &[key, value] : ability.params) {
         if (isIgnoredParam(key)) {
             continue;
@@ -313,12 +322,12 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             continue;
         }
         if (key == QLatin1String("Defined") && allowed.contains(key) &&
-            !definedPlayerSupported(value.trimmed(), triggerScope)) {
+            !playerSupported(value.trimmed())) {
             reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
             continue;
         }
         if (key == QLatin1String("ValidPlayers") && allowed.contains(key)) {
-            if (!definedPlayerSupported(value.trimmed(), triggerScope)) {
+            if (!playerSupported(value.trimmed())) {
                 reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
             }
             continue;
@@ -361,7 +370,7 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         } else if (!allowed.contains(key) && !commonParams().contains(key)) {
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
         } else if (numericParams().contains(key) && !isInteger(value) &&
-                   !amountIsComputable(ability, key, value, svars, triggerScope)) {
+                   !amountIsComputable(ability, key, value, svars, triggerScope, hasTarget)) {
             reasons.append(QStringLiteral("expr:%1.%2").arg(ability.api, key));
         }
     }
@@ -494,7 +503,7 @@ void checkChain(const CardFace &face,
         reasons.append(QStringLiteral("unparsed"));
         return;
     }
-    reasons.append(checkAbilityLink(ability, playerChosen, &face.svars, triggerScope));
+    reasons.append(checkAbilityLink(ability, playerChosen, &face.svars, triggerScope, targeted > 0));
     if (ability.api == QLatin1String("ChoosePlayer")) {
         playerChosen = true;
     }
@@ -564,6 +573,11 @@ void checkChain(const CardFace &face,
         if (key.startsWith(QLatin1String("Remember")) && value.trimmed() != QLatin1String("False")) {
             flow.remembers = true;
         }
+    }
+    if (ability.api == QLatin1String("ChangeZone") &&
+        ability.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TargetedController") &&
+        targeted == 0) {
+        reasons.append(QStringLiteral("param:ChangeZone.DefinedPlayer"));
     }
     if (ability.has(QStringLiteral("ValidTgts"))) {
         ++targeted; // TGT-LINKS: each targeted link gets its own arrows (split by order or by a pick)
@@ -771,6 +785,12 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
 {
     const TriggerSpec spec = TriggerSpec::parse(trigger);
     reasons.append(spec.unsupported);
+    // A Phase gate (CheckSVar$) is judged from the board: its SVar and any compare operand must be expressions the
+    // evaluator reads. What it can't (a this-turn history count) keeps the trigger manual behind this reason.
+    if (spec.event == TriggerSpec::Event::Phase && spec.gate.hasSVarCheck && spec.gate.isSupported() &&
+        !spec.gate.unmeasurable(face.svars).isEmpty() && !reasons.contains(QStringLiteral("trigger-param:Phase.CheckSVar"))) {
+        reasons.append(QStringLiteral("trigger-param:Phase.CheckSVar"));
+    }
     // Modes the server can't run yet are left at their own `trigger:<Mode>` gate; the chain is judged only for the rest.
     const TriggerMode *mode = trigger.isValid() ? TriggerModeRegistry::instance().find(trigger.api) : nullptr;
     if (!mode || !mode->checksChain) {
@@ -797,7 +817,7 @@ TriggerScope triggerScopeFor(const ScriptAbility &trigger)
 }
 
 QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen, const QMap<QString, QString> *svars,
-                             const TriggerScope &triggerScope)
+                             const TriggerScope &triggerScope, bool hasTarget)
 {
     QStringList reasons;
     if (!withUnless.isValid()) {
@@ -826,7 +846,7 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen,
     if (api == supportedApis().constEnd()) {
         reasons.append(QStringLiteral("api:") + ability.api);
     } else {
-        checkParams(ability, api.value(), reasons, playerChosen, svars, triggerScope);
+        checkParams(ability, api.value(), reasons, playerChosen, svars, triggerScope, hasTarget);
         checkTargets(ability, reasons);
     }
     return reasons;

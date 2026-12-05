@@ -400,6 +400,8 @@ public:
         unsupported.removeAll(QStringLiteral("zone-param:Optional")); // read by planChosen
         unsupported.removeAll(QStringLiteral("zone-param:Reveal"));   // read by planLibrarySearch
         unsupported.removeAll(QStringLiteral("zone-param:Shuffle"));
+        unsupported.removeAll(QStringLiteral("zone-param:ShuffleNonMandatory"));
+        unsupported.removeAll(QStringLiteral("zone-param:DefinedPlayer"));
         // ZONE-S3: a pick from the caster's hand, graveyard or library reads ChangeNum$ as an X / Count$ amount itself.
         if (!ctx.targeted && spec.defined.isEmpty() && spec.origins.size() == 1 &&
             (spec.origins.first() == rules::ZoneMoveSpec::Zone::Hand ||

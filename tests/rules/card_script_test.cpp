@@ -1536,6 +1536,64 @@ TEST(ReplacementClassTest, SelfEnterStateLinesAreSupportedAndOthersAreNot)
     EXPECT_TRUE(checkSupport(others).vetoed);
 }
 
+TEST(ScriptSupport, TargetedControllerChainedAndStandaloneGating)
+{
+    // Exile target creature; its controller gains life equal to its power (Targeted$CardPower across a subability).
+    CardFace plow;
+    plow.abilities.append(ScriptAbility::parse(
+        "SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | SubAbility$ DBGain"));
+    plow.svars.insert("DBGain", "DB$ GainLife | Defined$ TargetedController | LifeAmount$ X");
+    plow.svars.insert("X", "Targeted$CardPower");
+    EXPECT_TRUE(checkSupport(plow).abilities[0].supported);
+
+    // Counter target noncreature spell; its controller creates 2 tokens.
+    CardFace offer;
+    offer.abilities.append(ScriptAbility::parse(
+        "SP$ Counter | TargetType$ Spell | ValidTgts$ Card.nonCreature | SubAbility$ DBToken"));
+    offer.svars.insert("DBToken", "DB$ Token | TokenAmount$ 2 | TokenScript$ c_a_rock_test | TokenOwner$ TargetedController");
+    EXPECT_TRUE(checkSupport(offer).abilities[0].supported);
+
+    // Exile target creature; its controller may search for a basic land onto the battlefield tapped.
+    CardFace path;
+    path.abilities.append(ScriptAbility::parse(
+        "SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature | SubAbility$ DBSearch"));
+    path.svars.insert("DBSearch",
+                      "DB$ ChangeZone | Optional$ True | Origin$ Library | Destination$ Battlefield | Tapped$ True | "
+                      "ChangeType$ Land.Basic | DefinedPlayer$ TargetedController | ShuffleNonMandatory$ True");
+    EXPECT_TRUE(checkSupport(path).abilities[0].supported);
+
+    // Standalone links with no prior target stay unsupported.
+    CardFace noTargetGain;
+    noTargetGain.abilities.append(ScriptAbility::parse("SP$ GainLife | Defined$ TargetedController | LifeAmount$ X"));
+    noTargetGain.svars.insert("X", "Targeted$CardPower");
+    const AbilitySupport gainSup = checkSupport(noTargetGain).abilities[0];
+    EXPECT_FALSE(gainSup.supported);
+    EXPECT_TRUE(gainSup.reasons.contains("defined:GainLife.TargetedController"));
+    EXPECT_TRUE(gainSup.reasons.contains("expr:GainLife.LifeAmount"));
+
+    CardFace noTargetToken;
+    noTargetToken.abilities.append(
+        ScriptAbility::parse("SP$ Token | TokenAmount$ 1 | TokenScript$ c_a_rock_test | TokenOwner$ TargetedController"));
+    EXPECT_TRUE(checkSupport(noTargetToken).abilities[0].reasons.contains("token-owner:TargetedController"));
+
+    CardFace noTargetSearch;
+    noTargetSearch.abilities.append(ScriptAbility::parse(
+        "SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land.Basic | "
+        "DefinedPlayer$ TargetedController | ShuffleNonMandatory$ True"));
+    EXPECT_TRUE(checkSupport(noTargetSearch).abilities[0].reasons.contains("param:ChangeZone.DefinedPlayer"));
+
+    // ChangeZoneAll GainControl$ True is supported for Graveyard -> Battlefield, not for non-Battlefield destinations.
+    CardFace rise;
+    rise.abilities.append(ScriptAbility::parse(
+        "SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Graveyard | Destination$ Battlefield | GainControl$ True"));
+    EXPECT_TRUE(checkSupport(rise).abilities[0].supported);
+
+    CardFace badRise;
+    badRise.abilities.append(ScriptAbility::parse(
+        "SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Graveyard | Destination$ Exile | GainControl$ True"));
+    EXPECT_TRUE(checkSupport(badRise).abilities[0].reasons.contains("param:ChangeZoneAll.GainControl"));
+}
+
 TEST(ScriptSupport, ContinuousLayersAddTypeConditionAddAbility)
 {
     const auto reasons = [](const char *line) {

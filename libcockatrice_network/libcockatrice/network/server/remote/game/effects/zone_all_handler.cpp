@@ -52,13 +52,15 @@ class ZoneAllEffect : public PlannedEffect
 public:
     ZoneAllEffect(QList<Move> _moves,
                   bool _fromBattlefield,
+                  bool _gainControl,
                   QString _destination,
                   int _omitted,
                   int _auras,
                   Server_Player *_caster,
                   QString _spellName)
-        : moves(std::move(_moves)), fromBattlefield(_fromBattlefield), destination(std::move(_destination)),
-          omitted(_omitted), auras(_auras), caster(_caster), spellName(std::move(_spellName))
+        : moves(std::move(_moves)), fromBattlefield(_fromBattlefield), gainControl(_gainControl),
+          destination(std::move(_destination)), omitted(_omitted), auras(_auras), caster(_caster),
+          spellName(std::move(_spellName))
     {
     }
 
@@ -148,14 +150,15 @@ private:
         }
     }
 
-    /// Cards leaving a graveyard keep their owner's zones. The undo step lists (owner id, id in the destination,
-    /// slot in the graveyard) triples in move order.
+    /// Cards leaving a graveyard go to their owner's zone (or to the caster's battlefield when GainControl$ True).
+    /// The undo step lists (owner id, id in the destination, slot in the graveyard) triples in move order.
     void leaveGraveyard(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps)
     {
         QVariantList moved;
         for (const Move &m : moves) {
             Server_CardZone *grave = m.owner->getZones().value(ZoneNames::GRAVE);
-            Server_CardZone *to = m.owner->getZones().value(destination);
+            Server_Player *destPlayer = gainControl ? caster : m.owner;
+            Server_CardZone *to = destPlayer ? destPlayer->getZones().value(destination) : nullptr;
             if (!grave || !to || grave->getCard(m.card->getId()) != m.card) {
                 continue;
             }
@@ -173,11 +176,13 @@ private:
         step.data.insert(QStringLiteral("mode"), QStringLiteral("grave"));
         step.data.insert(QStringLiteral("cards"), moved);
         step.data.insert(QStringLiteral("zone"), destination);
+        step.data.insert(QStringLiteral("gainControl"), gainControl);
         undoSteps.append(step);
     }
 
     QList<Move> moves;
     bool fromBattlefield;
+    bool gainControl;
     QString destination;
     int omitted;
     int auras;
@@ -222,6 +227,7 @@ public:
         }
         QString valid;
         bool fromBattlefield = true;
+        bool gainControl = false;
         QString destination = ZoneNames::GRAVE;
         if (link.api == QLatin1String("SacrificeAll")) {
             valid = link.param(QStringLiteral("ValidCards"));
@@ -235,6 +241,10 @@ public:
             if (!fromBattlefield && spec.origins.first() != rules::ZoneMoveSpec::Zone::Graveyard) {
                 return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
             }
+            if (spec.gainControl && (fromBattlefield || destination != ZoneNames::TABLE)) {
+                return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
+            }
+            gainControl = spec.gainControl;
             valid = spec.changeType;
         }
         const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
@@ -289,8 +299,9 @@ public:
                 moves.append({p, owner, card});
             }
         }
-        out.effects.append(std::make_shared<ZoneAllEffect>(moves, fromBattlefield, destination, omitted, auras,
-                                                           ctx.caster, ctx.spell ? ctx.spell->getName() : QString()));
+        out.effects.append(std::make_shared<ZoneAllEffect>(moves, fromBattlefield, gainControl, destination, omitted,
+                                                           auras, ctx.caster,
+                                                           ctx.spell ? ctx.spell->getName() : QString()));
         return {};
     }
 
@@ -301,15 +312,23 @@ public:
         }
         const QVariantList cards = step.data.value(QStringLiteral("cards")).toList();
         const QString zoneName = step.data.value(QStringLiteral("zone")).toString();
+        const bool gainControl = step.data.value(QStringLiteral("gainControl")).toBool();
+        Server_Player *holder = gainControl ? findLivePlayer(game, step.playerId) : nullptr;
+        if (gainControl && (!holder || !holder->getZones().value(zoneName))) {
+            return QStringLiteral("a player's zones are no longer available");
+        }
         for (int i = 0; i + 2 < cards.size(); i += 3) {
             Server_Player *owner = findLivePlayer(game, cards[i].toInt());
-            Server_CardZone *zone = owner ? owner->getZones().value(zoneName) : nullptr;
-            if (!zone || !owner->getZones().value(ZoneNames::GRAVE)) {
+            Server_Player *zonePlayer = gainControl ? holder : owner;
+            Server_CardZone *zone = zonePlayer ? zonePlayer->getZones().value(zoneName) : nullptr;
+            if (!owner || !zone || !owner->getZones().value(ZoneNames::GRAVE) ||
+                (gainControl && holder != owner && !owner->getZones().value(ZoneNames::TABLE))) {
                 return QStringLiteral("a player's zones are no longer available");
             }
             const Server_Card *card = zone->getCard(cards[i + 1].toInt());
             if (!card) {
-                return QStringLiteral("a card the spell moved is no longer in %1's %2").arg(owner->getPlayerName(), zoneName);
+                return QStringLiteral("a card the spell moved is no longer in %1's %2")
+                    .arg(zonePlayer->getPlayerName(), zoneName);
             }
         }
         return {};
@@ -323,14 +342,25 @@ public:
         }
         const QVariantList cards = step.data.value(QStringLiteral("cards")).toList();
         const QString zoneName = step.data.value(QStringLiteral("zone")).toString();
+        const bool gainControl = step.data.value(QStringLiteral("gainControl")).toBool();
+        Server_Player *holder = gainControl ? findLivePlayer(game, step.playerId) : nullptr;
         for (int i = static_cast<int>(cards.size()) - 3; i >= 0; i -= 3) {
             Server_Player *owner = findLivePlayer(game, cards[i].toInt());
-            Server_CardZone *zone = owner->getZones().value(zoneName);
+            Server_CardZone *fromZone = (gainControl ? holder : owner)->getZones().value(zoneName);
             Server_CardZone *grave = owner->getZones().value(ZoneNames::GRAVE);
+            Server_Card *card = fromZone->getCard(cards[i + 1].toInt());
+            if (!card) {
+                continue;
+            }
+            if (gainControl && holder != owner) {
+                Server_CardZone *ownerTable = owner->getZones().value(ZoneNames::TABLE);
+                effectsupport::moveCards(ges, holder, fromZone, {card}, ownerTable, 0);
+                fromZone = ownerTable;
+            }
             CardToMove back;
-            back.set_card_id(cards[i + 1].toInt());
-            owner->moveCard(ges, zone, {&back}, grave, qMin(cards[i + 2].toInt(), static_cast<int>(grave->getCards().size())),
-                            0, false);
+            back.set_card_id(card->getId());
+            owner->moveCard(ges, fromZone, {&back}, grave,
+                            qMin(cards[i + 2].toInt(), static_cast<int>(grave->getCards().size())), 0, false);
         }
     }
 };
