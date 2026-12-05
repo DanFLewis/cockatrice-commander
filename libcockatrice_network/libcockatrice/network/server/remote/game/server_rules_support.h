@@ -49,12 +49,14 @@ FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card
 const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Server_Card *card);
 
 /// What selectors need to know about @p card. @p isSource marks the card whose effect is being
-/// evaluated and @p sourceAttachedTo that the source is attached to @p card.
+/// evaluated and @p sourceAttachedTo that the source is attached to @p card. With @p source, the type and colour
+/// that card chose (ChooseType / ChooseColor) are in the facts for `ChosenType` selectors.
 rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
                          const Server_Card *card,
                          bool youControl,
                          bool isSource = false,
-                         bool sourceAttachedTo = false);
+                         bool sourceAttachedTo = false,
+                         const Server_Card *source = nullptr);
 
 /// What a `Mode$ SpellCast` trigger sees of @p card just cast: factsOf plus its colours (the script's `Colors:` line,
 /// else those of its mana cost; a `Colors:colorless` card has none). Colours are unknown for a card with no script.

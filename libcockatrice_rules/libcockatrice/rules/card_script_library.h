@@ -5,6 +5,8 @@
 
 #include <QHash>
 #include <QMutex>
+#include <QSet>
+#include <QStringList>
 #include <QString>
 #include <memory>
 
@@ -46,6 +48,9 @@ public:
 
     [[nodiscard]] Lookup find(const QString &cardName) const;
     [[nodiscard]] int size() const;
+    /// Every creature subtype on a `Types:` line of a Creature, Kindred or Tribal face indexed so far, sorted. Empty when
+    /// no such script was indexed (no cardsfolder).
+    [[nodiscard]] QStringList creatureTypes() const;
     /// Every indexed file, for the coverage tool.
     [[nodiscard]] QStringList paths() const;
     [[nodiscard]] std::shared_ptr<const CardScript> load(const QString &path) const;
@@ -63,6 +68,7 @@ private:
     QHash<QString, QString> tokenPaths; ///< Token scripts, keyed by lower-case file base name.
     QHash<QString, QString> inlineText; ///< Scripts added with addScript().
     QStringList allPaths;
+    QSet<QString> creatureTypeSet;
     mutable QHash<QString, std::shared_ptr<const CardScript>> cache;
 };
 

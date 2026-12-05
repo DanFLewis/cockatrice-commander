@@ -24,6 +24,7 @@
 
 #include <QList>
 #include <QMap>
+#include <QStringList>
 #include <QPointer>
 #include <QString>
 #include <QtGlobal>
@@ -63,6 +64,10 @@ private:
     // Name of the face showing when it is not the front face (a split half, an MDFC back, a transformed side).
     // Empty is the front face or a single-faced card. cardRef.name never changes. Cleared by resetState().
     QString activeFace;
+    // The type and colour chosen for this permanent by ChooseType / ChooseColor (server/rules: statics read them as
+    // `ChosenType` / `ChosenColor`). Cleared with the annotation, which also shows them as a "Chosen:" line.
+    QString chosenType;
+    QString chosenColor;
     // Commander format: set when the card is designated a commander. Survives zone changes
     // (unlike counters/PT/annotation, which resetState() clears) because the object persists.
     bool commander;
@@ -283,6 +288,33 @@ public:
     void setAnnotation(const QString &_annotation)
     {
         annotation = _annotation;
+    }
+    const QString &getChosenType() const
+    {
+        return chosenType;
+    }
+    const QString &getChosenColor() const
+    {
+        return chosenColor;
+    }
+    void setChosenType(const QString &value)
+    {
+        chosenType = value;
+    }
+    void setChosenColor(const QString &value)
+    {
+        chosenColor = value;
+    }
+    /// "Elf, Red": what ServerInfo_Card.chosen and the annotation's "Chosen:" line say; empty when nothing is chosen.
+    QString chosenSummary() const
+    {
+        QStringList parts;
+        for (const QString &part : {chosenType, chosenColor}) {
+            if (!part.isEmpty()) {
+                parts.append(part);
+            }
+        }
+        return parts.join(QStringLiteral(", "));
     }
     const QString &getTokenScript() const
     {
