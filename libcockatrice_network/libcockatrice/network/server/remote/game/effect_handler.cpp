@@ -36,6 +36,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeGainControlHandler());
     add(effecthandlers::makeFightHandler());
     add(effecthandlers::makeEffectStaticHandler());
+    add(effecthandlers::makeDelayedTriggerHandler());
     add(effecthandlers::makeRegenerateHandler());
     add(effecthandlers::makePreventDamageHandler());
     add(effecthandlers::makeAnimateHandler());

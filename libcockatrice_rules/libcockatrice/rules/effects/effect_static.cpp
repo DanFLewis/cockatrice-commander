@@ -10,7 +10,10 @@
 #include "../effect_registry.h"
 #include "../keyword_grant.h"
 #include "../pt_static.h"
+#include "../script_support.h"
 #include "../target_spec.h"
+
+#include <QSet>
 
 namespace rules
 {
@@ -27,15 +30,131 @@ bool endOfTurnDuration(const QString &value)
 
 } // namespace
 
+namespace
+{
+
+bool isDelayedLine(const ScriptAbility &line)
+{
+    return line.isValid() && line.kind != QLatin1String("Mode") && line.api == QLatin1String("DelayedTrigger");
+}
+
+/// Keys of a DelayedTrigger ability that are not part of the trigger it creates.
+bool delayedOnlyKey(const QString &key)
+{
+    static const QSet<QString> keys = {"Mode",          "ThisTurn",        "NextTurn",         "RememberObjects",
+                                       "ConditionDefined", "ConditionPresent", "ConditionCompare", "Cost",
+                                       "SubAbility",    "SpellDescription", "StackDescription", "AILogic",
+                                       "Planeswalker",  "Ultimate",        "TgtPrompt"};
+    return keys.contains(key);
+}
+
+} // namespace
+
+bool isDelayedTriggerLine(const QString &svarValue)
+{
+    return isDelayedLine(ScriptAbility::parse(svarValue));
+}
+
+bool effectTriggerRemembers(const QString &svarValue)
+{
+    const ScriptAbility line = ScriptAbility::parse(svarValue);
+    return isDelayedLine(line) && line.has(QStringLiteral("RememberObjects"));
+}
+
 ScriptAbility effectTriggerLine(const QString &svarValue)
 {
     ScriptAbility line = ScriptAbility::parse(svarValue);
+    if (isDelayedLine(line)) {
+        ScriptAbility trigger;
+        trigger.kind = QStringLiteral("Mode");
+        trigger.api = line.param(QStringLiteral("Mode")).trimmed();
+        for (const auto &pair : line.params) {
+            if (delayedOnlyKey(pair.first)) {
+                continue;
+            }
+            QString value = pair.second;
+            if (pair.first == QLatin1String("Phase") && value.trimmed() == QLatin1String("End Of Turn")) {
+                value = QStringLiteral("End of Turn");
+            }
+            trigger.params.append({pair.first, value});
+        }
+        return trigger;
+    }
     for (int i = line.params.size() - 1; i >= 0; --i) {
         if (line.params[i].first == QLatin1String("TriggerZones") && line.params[i].second.trimmed() == QLatin1String("Command")) {
             line.params.removeAt(i);
         }
     }
     return line;
+}
+
+DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &link, const QMap<QString, QString> &svars)
+{
+    DelayedTriggerSpec spec;
+    QStringList &r = spec.reasons;
+    if (link.kind != QLatin1String("DB")) {
+        r << QStringLiteral("delayed:ability-line"); // the trigger line is read from an SVar; an A: line has none
+    } else {
+        for (auto it = svars.constBegin(); it != svars.constEnd(); ++it) {
+            const ScriptAbility other = ScriptAbility::parse(it.value());
+            if (other.kind == link.kind && other.api == link.api && other.params == link.params) {
+                spec.svar = it.key();
+                break;
+            }
+        }
+        if (spec.svar.isEmpty()) {
+            r << QStringLiteral("delayed:ability-line");
+        }
+    }
+    static const QSet<QString> known = {"Mode", "Phase", "ValidPlayer", "Execute", "ThisTurn", "NextTurn", "RememberObjects",
+                                        "ConditionDefined", "ConditionPresent", "SubAbility", "TriggerDescription"};
+    for (const auto &pair : link.params) {
+        if (!isIgnoredParam(pair.first) && !known.contains(pair.first)) {
+            r << QStringLiteral("param:DelayedTrigger.") + pair.first;
+        }
+    }
+    const QString mode = link.param(QStringLiteral("Mode")).trimmed();
+    if (mode.isEmpty()) {
+        r << QStringLiteral("param:DelayedTrigger.Mode:missing");
+    } else if (mode != QLatin1String("Phase")) {
+        r << QStringLiteral("delayed:mode.") + mode;
+    }
+    auto isTrueParam = [&](const char *key) { return link.param(QString::fromLatin1(key)).trimmed() == QLatin1String("True"); };
+    spec.thisTurn = isTrueParam("ThisTurn");
+    spec.nextTurn = isTrueParam("NextTurn");
+    if (spec.thisTurn && spec.nextTurn) {
+        r << QStringLiteral("delayed:ThisTurn-with-NextTurn");
+    }
+    spec.rememberObjects = link.param(QStringLiteral("RememberObjects")).trimmed();
+    static const QSet<QString> forms = {"Targeted", "ParentTarget", "Remembered", "RememberedLKI", "Self"};
+    if (link.has(QStringLiteral("RememberObjects")) && !forms.contains(spec.rememberObjects)) {
+        r << QStringLiteral("delayed:RememberObjects.") + spec.rememberObjects;
+    }
+    if (link.has(QStringLiteral("ConditionDefined")) || link.has(QStringLiteral("ConditionPresent"))) {
+        const QString defined = link.param(QStringLiteral("ConditionDefined")).trimmed();
+        if (link.param(QStringLiteral("ConditionPresent")).trimmed() != QLatin1String("Card") || defined != spec.rememberObjects ||
+            spec.rememberObjects.isEmpty()) {
+            r << QStringLiteral("delayed:Condition");
+        }
+        spec.onlyIfRemembered = true;
+    }
+    if (mode == QLatin1String("Phase") && link.param(QStringLiteral("Execute")).trimmed().isEmpty()) {
+        r << QStringLiteral("param:DelayedTrigger.Execute:missing");
+    } else if (mode == QLatin1String("Phase")) {
+        CardFace scratch; // checkChain reads only the SVars of the face the trigger came from
+        scratch.svars = svars;
+        const ScriptAbility trigger = effectTriggerLine(QStringLiteral("DB$ DelayedTrigger | ") +
+                                                        [&] {
+                                                            QStringList parts;
+                                                            for (const auto &pair : link.params) {
+                                                                parts << pair.first + QStringLiteral("$ ") + pair.second;
+                                                            }
+                                                            return parts.join(QStringLiteral(" | "));
+                                                        }());
+        r.append(checkTriggerLine(scratch, trigger, link.has(QStringLiteral("RememberObjects"))));
+    }
+    r.removeDuplicates();
+    return spec;
 }
 
 EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<QString, QString> &svars)
@@ -188,6 +307,19 @@ QStringList checkEffect(const ScriptAbility &ability, bool, const QMap<QString, 
 }
 
 } // namespace
+
+void registerDelayedTriggerChecks(EffectRegistry &registry)
+{
+    EffectCheck check;
+    check.check = [](const ScriptAbility &, bool) { return QStringList{QStringLiteral("static:svars")}; };
+    check.checkWithSvars = [](const ScriptAbility &ability, bool, const QMap<QString, QString> *svars) {
+        if (!svars) {
+            return QStringList{QStringLiteral("static:svars")};
+        }
+        return DelayedTriggerSpec::parse(ability, *svars).reasons;
+    };
+    registry.add(QStringLiteral("DelayedTrigger"), check);
+}
 
 void registerEffectStaticChecks(EffectRegistry &registry)
 {

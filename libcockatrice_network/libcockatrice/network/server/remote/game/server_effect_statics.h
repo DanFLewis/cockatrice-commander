@@ -45,6 +45,13 @@ struct EffectStatic
     bool exileOnMoved = false;          ///< FX-S4: the effect ends when a remembered card leaves its zone
     bool forgetOnMoved = false;         ///< FX-S4: a remembered card that leaves its zone is dropped from the set
     bool remembers = false;             ///< the effect has a remembered set (it may have emptied)
+    // DELAY-S1: a delayed trigger. Its one trigger is offered once, at the named moment, and the entry then waits for
+    // that offer to leave the stack. It outlives its source card moving (found by object, never dereferenced unless found).
+    bool delayed = false;
+    bool thisTurn = false;  ///< lapses at the end of the turn it was made in
+    bool armed = true;      ///< false until the end of the turn it was made in (NextTurn$)
+    bool fired = false;     ///< its offer was made; it offers nothing more
+    const Server_Card *sourceCard = nullptr;
 
     bool operator==(const EffectStatic &o) const
     {
@@ -85,7 +92,11 @@ struct EffectTriggerSource
     const rules::CardFace *face = nullptr; ///< its face
     QStringList triggers;                  ///< the trigger SVars, in `Triggers$` order
     bool permanent = false;
+    bool delayed = false;
 };
+
+/// The card with identity @p card (an object, not an id) in any zone of a live player, or nullptr.
+Server_Card *findCardByObject(Server_Game *game, const Server_Card *card);
 
 /// The effects with triggers whose controller and source card are still there and whose script still has every
 /// trigger SVar. Offered by offerTriggers() while they last.

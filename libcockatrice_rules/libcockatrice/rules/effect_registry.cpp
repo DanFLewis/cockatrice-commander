@@ -20,6 +20,7 @@ EffectRegistry::EffectRegistry()
     registerGainControlChecks(*this);
     registerFightChecks(*this);
     registerEffectStaticChecks(*this);
+    registerDelayedTriggerChecks(*this);
     registerRegenerateChecks(*this);
     registerPreventDamageChecks(*this);
     registerAnimateChecks(*this);

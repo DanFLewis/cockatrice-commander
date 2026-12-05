@@ -612,7 +612,7 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
 
 /// A trigger the server can offer: an ETB or dies trigger on its own card or a watcher (see TriggerSpec) whose Execute$ chain the resolver
 /// supports. Anything else about the trigger is a reason it stays manual.
-void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringList &reasons)
+void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringList &reasons, bool remembers = false)
 {
     const TriggerSpec spec = TriggerSpec::parse(trigger);
     reasons.append(spec.unsupported);
@@ -629,6 +629,7 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
     int targeted = 0;
     bool playerChosen = false;
     ChainFlow flow;
+    flow.remembers = remembers; // a delayed trigger carries cards its chain reads as Remembered
     checkChain(face, ScriptAbility::parse(face.svars.value(execute)), reasons, targeted, playerChosen, flow);
 }
 
@@ -667,10 +668,10 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen,
     return reasons;
 }
 
-QStringList checkTriggerLine(const CardFace &face, const ScriptAbility &trigger)
+QStringList checkTriggerLine(const CardFace &face, const ScriptAbility &trigger, bool remembers)
 {
     QStringList reasons;
-    checkTrigger(face, trigger, reasons);
+    checkTrigger(face, trigger, reasons, remembers);
     return reasons;
 }
 
