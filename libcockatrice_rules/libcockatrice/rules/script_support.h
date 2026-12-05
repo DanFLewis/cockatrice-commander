@@ -50,6 +50,10 @@ QStringList checkAbilityLink(const ScriptAbility &ability, bool playerChosen = f
 /// RemoveCardTypes$, AddAllCreatureTypes$ and the like).
 bool changesTypes(const ScriptAbility &ability);
 
+/// The simple keywords of a Pump$/PumpAll$ `KW$` list (`Flying & Trample`), in order. Anything else
+/// (protection, `Hexproof:Card.Red`, unknown words) is appended to @p unsupported when given.
+QStringList pumpKeywords(const QString &kw, QStringList *unsupported = nullptr);
+
 /// Parameter keys that never change what a card does (AI hints, display text).
 bool isIgnoredParam(const QString &key);
 

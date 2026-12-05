@@ -131,6 +131,7 @@ private:
     /// Events of the command being processed that may trigger cards; offerTriggers() turns them into trigger
     /// offers once the command is finished.
     QList<TriggerEvent> pendingTriggerEvents;
+    QList<EndOfTurnBuff> eotBuffs;
     static constexpr int MAX_RESOLVE_HISTORY = 10;
     // Commander rules designations: the holder's player id, or -1. A designation whose holder left
     // while active goes to the next active player (rule 800.4a); pendingDesignations marks those.
@@ -373,6 +374,25 @@ public:
     /// adds the changes to @p ges. Does nothing unless the game automates card effects, has started and
     /// the server has a cardsfolder. Run after every command.
     void recomputeStatics(GameEventStorage &ges);
+    /// Until-end-of-turn buffs from automated Pump/PumpAll (see EndOfTurnBuff). Cleared when the turn changes,
+    /// and a card's buffs are dropped when it leaves the battlefield.
+    const QList<EndOfTurnBuff> &getEotBuffs() const
+    {
+        return eotBuffs;
+    }
+    void addEotBuffs(const QList<EndOfTurnBuff> &buffs)
+    {
+        eotBuffs.append(buffs);
+    }
+    /// Removes one buff per entry of @p buffs (the exact ones, as an undo needs).
+    void removeEotBuffs(const QList<EndOfTurnBuff> &buffs);
+    void pruneEotBuffsOf(int playerId, int cardId);
+    /// Total (power, toughness) the active buffs add to the card, and the keywords they grant it. The keyword list
+    /// is what combat math should merge into the card's own keywords.
+    void eotDeltaOf(int playerId, int cardId, int &power, int &toughness) const;
+    QStringList eotKeywordsOf(int playerId, int cardId) const;
+    /// "+3/+3, Trample" for the card, or an empty string when no buff applies (ServerInfo_Card.eot_buffs).
+    QString eotSummaryOf(int playerId, int cardId) const;
     bool kickParticipant(int playerId);
     void startGameIfReady(bool forceStartGame);
     void stopGameIfFinished();

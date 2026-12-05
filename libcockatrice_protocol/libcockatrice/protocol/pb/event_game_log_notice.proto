@@ -48,6 +48,8 @@ message Event_GameLogNotice {
         // Automated card effects: a command's trigger offers hit the flood cap; value is how many were left out.
         // Those triggers were not offered; resolve them by hand.
         TRIGGER_FLOOD_CAPPED = 35;
+        // Automated card effects: until-end-of-turn buffs expired at the turn change; value is how many
+        EOT_BUFFS_CLEARED = 39;
         // Automated card effects: a counterspell countered card_name (card_id is its id on the stack it left);
         // zone_name is the owner's zone it went to (graveyard, exile, hand or deck). A countered token or ability is just removed.
         SPELL_COUNTERED = 41;

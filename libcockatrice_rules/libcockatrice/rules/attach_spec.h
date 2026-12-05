@@ -1,0 +1,107 @@
+#ifndef COCKATRICE_RULES_ATTACH_SPEC_H
+#define COCKATRICE_RULES_ATTACH_SPEC_H
+
+#include "card_script.h"
+#include "cost.h"
+#include "valid_selector.h"
+
+#include <QList>
+#include <QString>
+#include <QStringList>
+
+namespace rules
+{
+
+/**
+ * What a card says about attaching (ATT-S1; plan-wave3.md section 7). Parsing only: nothing here
+ * attaches, pays or checks a target. It reads `K:Enchant:<valid>[:<description>]`,
+ * `K:Equip:<cost>[:<valid>:<description>[:<extras>]]` and the `Attach` ability API (`A:AB$ / SP$ Attach`,
+ * and `DB$ Attach` SVars through parseAbility).
+ */
+struct AttachSpec
+{
+    /// `K:Enchant:Creature.YouCtrl:creature you control`: what an Aura may be attached to.
+    struct Enchant
+    {
+        QString valid;       ///< the selector as written (`Creature,Vehicle`)
+        QString description; ///< `creature or Vehicle`, empty when absent
+        /// Aura enchants a player (`Player`, `Opponent`); the selector is then not used.
+        bool playerTarget = false;
+        bool opponentOnly = false; ///< `Opponent`
+        ValidSelector selector;    ///< for permanents; unsupported parts make isSupported() false
+
+        [[nodiscard]] bool isSupported() const
+        {
+            return playerTarget || selector.isSupported();
+        }
+    };
+
+    /// `K:Equip:2`, `K:Equip:Sac<1/Creature>`, `K:Equip:3:Creature.YouCtrl+Legendary:legendary creature`.
+    struct Equip
+    {
+        QString costText; ///< the cost as written
+        Cost cost;
+        QString valid;       ///< restriction on the creature (`Creature.YouCtrl+Legendary`); empty = `Creature.YouCtrl`
+        QString description; ///< `legendary creature`, empty when absent
+        ValidSelector selector; ///< of valid; unset (supported, no alternatives) when valid is empty
+        QString extras;         ///< 4th field verbatim (`ActivationLimit$ 1`, `ReduceCost$ Y:...`)
+        QStringList trailing;   ///< fields after the extras (reminder text, flavour name)
+        int activationLimit = 0; ///< from `ActivationLimit$ N` in extras, 0 = none
+        bool hasReduceCost = false; ///< extras carry `ReduceCost$` / `RaiseCost$`
+
+        [[nodiscard]] bool isSupported() const
+        {
+            return cost.isSupported() && selector.isSupported() && !hasReduceCost;
+        }
+    };
+
+    /// One `Attach` ability (`AB$`/`SP$`/`DB$`).
+    struct Ability
+    {
+        QString kind;   ///< `AB`, `SP` or `DB`
+        Cost cost;      ///< AB: its `Cost$`; SP: its `Cost$` or the face's mana cost (only when parsed with a face); DB: empty
+        QString validTgts; ///< `ValidTgts$`, empty when it does not target
+        ValidSelector tgts;
+        int targetMin = -1; ///< `TargetMin$`, -1 when absent
+        int targetMax = -1; ///< `TargetMax$`, -1 when absent
+        QString object;     ///< `Object$`: what is attached; empty = the source card
+        QString defined;    ///< `Defined$`: what it is attached to when not targeted
+        QString choices;    ///< `Choices$`: the new host is chosen, not targeted
+        bool move = false;       ///< `Move$ True`: moves an already attached Aura
+        bool optional = false;   ///< `Optional$ True`
+        bool sorcerySpeed = false; ///< `SorcerySpeed$ True`
+        int activationLimit = 0;   ///< `ActivationLimit$`
+        bool isCurse = false;      ///< `IsCurse$ True`
+
+        /// Attaches the source card to one target chosen by the controller, nothing else.
+        [[nodiscard]] bool isSimple() const
+        {
+            return !validTgts.isEmpty() && tgts.isSupported() && object.isEmpty() && choices.isEmpty() && !move &&
+                   !optional && targetMin < 0 && targetMax < 0;
+        }
+    };
+
+    QList<Enchant> enchants; ///< `K:Enchant` lines (an Aura normally has one)
+    QList<Equip> equips;     ///< `K:Equip` lines
+    QList<Ability> abilities; ///< `A:` Attach abilities
+
+    [[nodiscard]] bool isEmpty() const
+    {
+        return enchants.isEmpty() && equips.isEmpty() && abilities.isEmpty();
+    }
+    /// True when every part parsed into something the server could act on.
+    [[nodiscard]] bool isSupported() const;
+
+    static AttachSpec parse(const CardFace &face);
+
+    /// One `K:` line verbatim (`Enchant:Creature`). False when it is not an Enchant line.
+    static bool parseEnchant(const QString &keyword, Enchant &out);
+    /// One `K:` line verbatim (`Equip:2`). False when it is not an Equip line (`Equipped`, `Equip` alone).
+    static bool parseEquip(const QString &keyword, Equip &out);
+    /// An ability whose API is `Attach`; face may be null for a `DB$` SVar. False for other APIs.
+    static bool parseAbility(const CardFace *face, const ScriptAbility &line, Ability &out);
+};
+
+} // namespace rules
+
+#endif

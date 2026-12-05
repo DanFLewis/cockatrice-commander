@@ -24,6 +24,7 @@
 #include "libcockatrice/protocol/pb/serverinfo_cardcounter.pb.h"
 #include "libcockatrice/utility/card_ref.h"
 #include "server_cardzone.h"
+#include "server_game.h"
 
 #include <QHash>
 #include <QMapIterator>
@@ -36,6 +37,7 @@
 #include <libcockatrice/utility/clamped_arithmetic.h>
 #include <libcockatrice/utility/counter_limits.h>
 #include <libcockatrice/utility/string_limits.h>
+#include <libcockatrice/utility/zone_names.h>
 #include <string>
 
 Server_Card::Server_Card(const CardRef &cardRef, int _id, int _coord_x, int _coord_y, Server_CardZone *_zone)
@@ -360,6 +362,15 @@ void Server_Card::getInfo(ServerInfo_Card *info)
         counterInfo->set_value(cardCounterIterator.value());
         if (const QString type = getCounterType(cardCounterIterator.key()); !type.isEmpty()) {
             counterInfo->set_counter_type(type.toStdString());
+        }
+    }
+
+    if (zone && zone->getPlayer() && zone->getName() == ZoneNames::TABLE) {
+        if (Server_Game *game = zone->getPlayer()->getGame()) {
+            const QString eot = game->eotSummaryOf(zone->getPlayer()->getPlayerId(), id);
+            if (!eot.isEmpty()) {
+                info->set_eot_buffs(eot.toStdString());
+            }
         }
     }
 

@@ -56,6 +56,7 @@ struct Step
         CardCounter,
         NamedCounter,
         CreateTokens,
+        Pump,
         Counter,
     } kind;
     QList<Server_Player *> players = {};
@@ -78,6 +79,8 @@ struct Step
     /** CreateTokens: token script names and how many of each, and whether they enter tapped */
     QList<std::pair<QString, int>> tokens = {};
     bool tapped = false;
+    /// Pump: the until-end-of-turn buffs to add
+    QList<EndOfTurnBuff> buffs = {};
 };
 
 /// The one target an arrow from the spell points at.
@@ -1304,6 +1307,44 @@ QString CardEffectResolver::resolve(Server_Card *card,
             }
             steps.append(step);
             ++supportedEffects;
+        } else if ((api == QLatin1String("Pump") && targeted) || (api == QLatin1String("PumpAll") && !targeted)) {
+            EndOfTurnBuff proto;
+            proto.addPower = link.param(QStringLiteral("NumAtt"), QStringLiteral("0")).trimmed().toInt();
+            proto.addToughness = link.param(QStringLiteral("NumDef"), QStringLiteral("0")).trimmed().toInt();
+            proto.addKeywords = rules::pumpKeywords(link.param(QStringLiteral("KW")));
+            proto.sourceName = nameOf(card);
+            Step step{Step::Pump, {}, 0};
+            if (api == QLatin1String("Pump")) {
+                if (!target.card || !target.controller) {
+                    return QStringLiteral("this spell targets a player, not a card");
+                }
+                proto.targetPlayerId = target.controller->getPlayerId();
+                proto.targetCardId = target.card->getId();
+                step.buffs.append(proto);
+            } else {
+                const QString valid = link.param(QStringLiteral("ValidCards"));
+                const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
+                for (Server_Player *p : players) {
+                    Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+                    for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                        const rules::Match m = selector.matches(
+                            factsOf(library, permanent, p == caster, sourcePermanent && permanent == sourcePermanent));
+                        if (m == rules::Match::Unknown) {
+                            return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                                .arg(nameOf(permanent), valid);
+                        }
+                        if (m == rules::Match::Yes) {
+                            proto.targetPlayerId = p->getPlayerId();
+                            proto.targetCardId = permanent->getId();
+                            step.buffs.append(proto);
+                        }
+                    }
+                }
+            }
+            if (proto.addPower != 0 || proto.addToughness != 0 || !proto.addKeywords.isEmpty()) {
+                steps.append(step);
+                ++supportedEffects;
+            }
         } else if (targeted) {
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(api);
         } else if (api != QLatin1String("Cleanup")) {
@@ -1567,6 +1608,15 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 }
                 break;
             }
+            case Step::Pump:
+                if (!step.buffs.isEmpty()) {
+                    game->addEotBuffs(step.buffs);
+                    ResolveUndoStep undoStep;
+                    undoStep.kind = ResolveUndoStep::EotBuff;
+                    undoStep.addedBuffs = step.buffs;
+                    record.steps.append(undoStep);
+                }
+                break;
             case Step::Counter: {
                 Server_Player *holder = step.controller;
                 Server_CardZone *holderStack = holder->getZones().value(ZoneNames::STACK);
@@ -1844,6 +1894,8 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 }
                 break;
             }
+            case ResolveUndoStep::EotBuff:
+                break; // buffs that already expired or whose card left are simply not there to remove
             case ResolveUndoStep::Life: {
                 Server_Player *p = findLivePlayer(game, step.playerId);
                 if (!p) {
@@ -2136,6 +2188,9 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 }
                 break;
             }
+            case ResolveUndoStep::EotBuff:
+                game->removeEotBuffs(step.addedBuffs);
+                break;
             case ResolveUndoStep::Life: {
                 Server_Player *p = findLivePlayer(game, step.playerId);
                 p->changeLife(-step.lifeDelta, ges);
