@@ -5157,10 +5157,10 @@ TEST_F(CardEffectsTest, QueryAppliesShroudHexproofProtectionAndWard)
     EXPECT_TRUE(hasCard(r.legal_cards(), players[0], ownHexproof));
     EXPECT_FALSE(hasCard(r.legal_cards(), players[0], ownShroud));
     EXPECT_FALSE(hasCard(r.unknown_cards(), players[0], ownShroud));
-    for (const Server_Card *c : {protection, ward}) {
-        EXPECT_FALSE(hasCard(r.legal_cards(), players[1], c));
-        EXPECT_TRUE(hasCard(r.unknown_cards(), players[1], c));
-    }
+    EXPECT_FALSE(hasCard(r.legal_cards(), players[1], protection));
+    EXPECT_TRUE(hasCard(r.unknown_cards(), players[1], protection));
+    // Ward is a trigger, not a restriction: the target is legal and the Ward offer follows (target_keywords_test).
+    EXPECT_TRUE(hasCard(r.legal_cards(), players[1], ward));
 }
 
 TEST_F(CardEffectsTest, QueryLeavesScriptlessTokensUnknown)

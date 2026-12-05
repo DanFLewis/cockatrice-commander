@@ -4,6 +4,7 @@
 #include "../server_room.h"
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_combat.h"
 #include "server_effect_statics.h"
 #include "server_game.h"
 #include "server_player.h"
@@ -17,6 +18,7 @@
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/parsed_specs.h>
+#include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/trigger_mode.h>
 #include <libcockatrice/utility/string_limits.h>
@@ -55,6 +57,7 @@ struct Candidate
     int watcher;
     int trigger;
     int rank; ///< seat distance from the active player
+    int ward = -1; ///< a Ward trigger (TARGET-KW): the ordinal of the Ward keyword; trigger is unused
 };
 
 QString annotationFor(const rules::ScriptAbility &trigger, const QString &name, rules::TriggerSpec::Event kind)
@@ -346,6 +349,32 @@ void offerTriggers(Server_Game *game,
             }
         }
     }
+    // Ward (TARGET-KW): a permanent with a Ward keyword, printed or granted, that an opponent's spell now targets. It is
+    // a keyword, not a T: line, so it is read from the permanent's effective keywords.
+    for (int e = 0; e < events.size(); ++e) {
+        const TriggerEvent &event = events[e];
+        auto *subject = qobject_cast<Server_Card *>(event.subject.data());
+        auto *spell = qobject_cast<Server_Card *>(event.sourceCard.data());
+        if (event.kind != rules::TriggerSpec::Event::BecomesTarget || !subject || !spell || event.sourceControllerId < 0 ||
+            event.sourceControllerId == event.controllerId || subject->isOfferedTrigger() || subject->getFaceDown()) {
+            continue;
+        }
+        Server_CardZone *table = subject->getZone();
+        auto *owner = table ? qobject_cast<Server_Player *>(table->getPlayer()) : nullptr;
+        if (!owner || table->getName() != QLatin1String(ZoneNames::TABLE) || owner->getConceded() ||
+            !owner->getZones().value(ZoneNames::STACK)) {
+            continue;
+        }
+        int ordinal = 0;
+        for (const QString &keyword : combatKeywordsOf(*library, subject)) {
+            QString cost;
+            if (!rules::wardCostOf(keyword, cost) || ordinal >= rules::kWardOfferLimit - rules::kWardOfferBase) {
+                continue;
+            }
+            watchers.append({subject, -1, subject->getName(), subject->getProviderId(), subject->getActiveFace(), owner});
+            candidates.append({e, int(watchers.size()) - 1, -1, rankOf(owner->getPlayerId()), ordinal++});
+        }
+    }
     // Every offer, enters triggers included, goes through this APNAP ordering and the flood caps below. Intended.
     std::stable_sort(candidates.begin(), candidates.end(),
                      [](const Candidate &a, const Candidate &b) { return a.rank < b.rank; });
@@ -368,7 +397,29 @@ void offerTriggers(Server_Game *game,
             firstCapped = firstCapped ? firstCapped : controller;
             continue;
         }
-        const bool fromEffect = watcher.effectId >= 0;
+        const bool fromEffect = watcher.effectId >= 0 && c.ward < 0;
+        if (c.ward >= 0) {
+            const QString text =
+                QStringLiteral("Trigger: Ward. Resolve it, and the controller of the spell that targeted %1 pays or it is "
+                               "countered. Move it away to decline.")
+                    .arg(watcher.name)
+                    .left(MAX_TEXT_LENGTH);
+            Server_Card *offer = controller->createTokenCard(stack, {watcher.name, watcher.providerId},
+                                                             stack->getCards().size(), 0, text, true, ges);
+            offer->setOfferedTrigger(rules::kWardOfferBase + c.ward, watcher.card.data());
+            offer->setOfferedEventPlayer(event.sourceControllerId);
+            offer->setOfferedEventCard(qobject_cast<Server_Card *>(event.sourceCard.data()));
+            ++created;
+            if (createdOut) {
+                createdOut->append({controller->getPlayerId(), offer->getId()});
+            }
+            Event_GameLogNotice notice;
+            notice.set_notice_type(Event_GameLogNotice::TRIGGER_OFFERED);
+            notice.set_card_id(offer->getId());
+            notice.set_card_name(watcher.name.toStdString());
+            ges.enqueueGameEvent(notice, controller->getPlayerId());
+            continue;
+        }
         const rules::CardFace *face = fromEffect ? watcher.effectPrep.face : prepare(watcher.name, watcher.activeFace).face;
         const rules::ScriptAbility line =
             fromEffect ? rules::effectTriggerLine(face->svars.value(watcher.effectSvars.value(c.trigger)))

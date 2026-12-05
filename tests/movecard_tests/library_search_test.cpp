@@ -95,6 +95,7 @@ const char *kScripts[][2] = {
     {"quiet", "Name:Test Quiet Tutor\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature\n"},
     {"none", "Name:Test Nothing\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Planeswalker\n"},
     {"two", "Name:Test Two\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | ChangeNum$ 2\n"},
+    {"milltutor", "Name:Test Mill Tutor\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Hidden$ True | Origin$ Library | Destination$ Graveyard | ChangeType$ Creature\n"},
     {"forest", "Name:Test Forest\nManaCost:no cost\nTypes:Basic Land Forest\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -102,7 +103,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Ramp", "Test Tutor", "Test Quiet Tutor", "Test Nothing", "Test Two"}) {
+    for (const char *name : {"Test Ramp", "Test Tutor", "Test Quiet Tutor", "Test Nothing", "Test Two", "Test Mill Tutor"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -300,8 +301,13 @@ TEST_F(LibrarySearchTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | Reveal$ True")),
               QStringList{});
     // What stays manual, and why.
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeNum$ 2"))
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Hidden$ True | Origin$ Library | Destination$ Hand | ChangeType$ Creature | ChangeNum$ 2 | Mandatory$ False")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Hidden$ True | Origin$ Library | Destination$ Graveyard | ChangeType$ Creature")),
+              QStringList{});
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeNum$ 0"))
                     .contains(QStringLiteral("zone:ChangeZone.ChangeNum")));
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | DefinedPlayer$ Player.Opponent")).isEmpty());
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeNum$ X"))
                     .contains(QStringLiteral("expr:ChangeZone.ChangeNum")));
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Library | ChangeType$ Land"))
@@ -409,14 +415,43 @@ TEST_F(LibrarySearchTest, RevealedTutorNamesTheCardAndQuietOneDoesNot)
     EXPECT_EQ(notices[0].reason().find("Test Bear"), std::string::npos);
 }
 
-TEST_F(LibrarySearchTest, SeveralCardsStayManual)
+TEST_F(LibrarySearchTest, SeveralCardsAreChosenUpToTheNumber)
 {
     startGame();
     Server_Card *spell = cast(players[0], "Test Two");
     const QList<int> before = library(players[0]);
     GameEventStorage ges;
-    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
-    EXPECT_EQ(library(players[0]), before);
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest full = requestOf(ges);
+    EXPECT_EQ(full.prompt().min(), 0u);
+    EXPECT_EQ(full.prompt().max(), 2u);
+    EXPECT_EQ(requestOf(ges, true).prompt().options_size(), 0); // still private
+    const int handBefore = int(players[0]->getZones().value(ZoneNames::HAND)->getCards().size());
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], full.prompt().prompt_id(), {0, 1}, done), Response::RespOk);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), handBefore + 2);
+    EXPECT_EQ(library(players[0]).size(), before.size() - 2);
+    EXPECT_TRUE(hasShuffle(done));
+    const auto notices = noticesOf(done, Event_GameLogNotice::LIBRARY_SEARCHED);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices[0].value(), 2);
+    EXPECT_EQ(notices[0].card_id(), -1); // hidden cards are not named
+}
+
+TEST_F(LibrarySearchTest, SearchToTheGraveyardIsPublic)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Mill Tutor");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], requestOf(ges).prompt().prompt_id(), {0}, done), Response::RespOk);
+    Server_CardZone *grave = players[0]->getZones().value(ZoneNames::GRAVE);
+    ASSERT_GE(grave->getCards().size(), 1);
+    EXPECT_EQ(grave->getCards().last()->getName(), QStringLiteral("Test Bear"));
+    const auto notices = noticesOf(done, Event_GameLogNotice::LIBRARY_SEARCHED);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_NE(notices[0].card_id(), -1); // a graveyard is public
 }
 
 } // namespace

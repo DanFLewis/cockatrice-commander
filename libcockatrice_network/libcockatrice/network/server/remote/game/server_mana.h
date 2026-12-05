@@ -34,6 +34,7 @@ struct ManaRecord
     QList<int> tappedIds;
     QStringList tappedNames;
     int lifePaid = 0;
+    bool kickRecorded = false; ///< PayCost: the payment set the spell's kick count or Buyback; undoing it clears them
     bool xRecorded = false; ///< PayCost: the payment set the spell's xPaid; undoing it clears it
     /// TapForMana (MANA-S9): the ability's cost had no `T`, so nothing was tapped (and undo untaps nothing).
     bool notTapped = false;
@@ -138,6 +139,9 @@ struct CostPayRequest
     QList<Tap> taps;          ///< permanents to tap for mana before paying
     bool hasX = false;        ///< the payer chose X: each X in the cost is paid as @c x generic mana
     int x = 0;
+    bool hasKicks = false;    ///< the payer chose how many times to kick (ALT-S3)
+    int kicks = 0;
+    bool buyback = false;     ///< pay the Buyback cost too
     bool hasCost = false;     ///< pay @c cost instead of the card's own (a keyword cost such as Cycling)
     rules::Cost cost;
 };
@@ -162,6 +166,9 @@ struct CostPayResult
     QStringList issues;        ///< advisory, in words
     bool xCharged = false;     ///< the cost had X and the request's x is in the plan
     int xValue = 0;
+    bool kickCharged = false;   ///< the request's kicks (or Buyback) are in the plan
+    int kicksValue = 0;
+    bool buybackCharged = false;
     QList<ManaSource> sources; ///< untapped sources left to tap
     QString cardName;          ///< empty for a face-down spell
     ManaRecord record;

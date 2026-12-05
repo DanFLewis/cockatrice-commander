@@ -924,10 +924,11 @@ void Server_Game::noteEntered(QObject *card)
     noteCardEvent(rules::TriggerSpec::Event::Entered, card);
 }
 
-void Server_Game::noteCardEvent(rules::TriggerSpec::Event kind, QObject *card, int sourceControllerId)
+void Server_Game::noteCardEvent(rules::TriggerSpec::Event kind, QObject *card, int sourceControllerId, QObject *sourceCard)
 {
     TriggerEvent event;
     event.kind = kind;
+    event.sourceCard = sourceCard;
     event.sourceControllerId = sourceControllerId;
     event.subject = card;
     if (const auto *c = qobject_cast<const Server_Card *>(card)) {
@@ -1100,6 +1101,21 @@ void Server_Game::pruneEffectStatics()
         if (!controller || controller->getConceded() ||
             !serverrules::findCardInAnyZone(this, effectStatics[i].sourcePlayerId, effectStatics[i].sourceCardId)) {
             effectStatics.removeAt(i);
+            continue;
+        }
+        // FX-S4: a remembered card that has left its zone ends the effect (ExileOnMoved) or is dropped (ForgetOnMoved).
+        EffectStatic &entry = effectStatics[i];
+        for (int r = entry.remembered.size() - 1; r >= 0; --r) {
+            if (serverrules::rememberedObjectPresent(this, entry.remembered[r])) {
+                continue;
+            }
+            if (entry.exileOnMoved) {
+                effectStatics.removeAt(i);
+                break;
+            }
+            if (entry.forgetOnMoved) {
+                entry.remembered.removeAt(r);
+            }
         }
     }
 }
