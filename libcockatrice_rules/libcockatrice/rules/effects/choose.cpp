@@ -107,6 +107,52 @@ QStringList checkChoose(const ScriptAbility &ability, bool playerChosen)
 
 } // namespace
 
+QStringList checkChooseLink(const ScriptAbility &link)
+{
+    return checkChoose(link, false);
+}
+
+EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face)
+{
+    EtbChooseSpec out;
+    const QStringList parts = line.split(QLatin1Char(':'));
+    if (parts.value(0).trimmed() != QLatin1String("ETBReplacement") || parts.value(1).trimmed() != QLatin1String("Other")) {
+        return out;
+    }
+    const ScriptAbility link = ScriptAbility::parse(face.svars.value(parts.value(2).trimmed()));
+    if (!link.isValid() || link.kind != QLatin1String("DB") ||
+        (link.api != QLatin1String("ChooseType") && link.api != QLatin1String("ChooseColor"))) {
+        return out; // some other "as it enters" choice: not this spec
+    }
+    out.present = true;
+    out.svar = parts.value(2).trimmed();
+    out.link = link;
+    if (parts.size() != 3) {
+        out.unsupported.append(QStringLiteral("etbchoose:variant"));
+    }
+    for (const QString &reason : checkChooseLink(link)) {
+        out.unsupported.append(QStringLiteral("etbchoose:%1").arg(reason));
+    }
+    return out;
+}
+
+EtbChooseSpec EtbChooseSpec::parse(const CardFace &face)
+{
+    EtbChooseSpec out;
+    for (const QString &keyword : face.keywords) {
+        const EtbChooseSpec one = parseLine(keyword, face);
+        if (!one.present) {
+            continue;
+        }
+        if (out.present) {
+            out.unsupported.append(QStringLiteral("etbchoose:several"));
+            return out;
+        }
+        out = one;
+    }
+    return out;
+}
+
 void registerChooseChecks(EffectRegistry &registry)
 {
     EffectCheck check;

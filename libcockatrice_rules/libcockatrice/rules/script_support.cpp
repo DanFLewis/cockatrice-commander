@@ -2,6 +2,7 @@
 
 #include "alt_cast_spec.h"
 #include "attach_spec.h"
+#include "choose_spec.h"
 #include "count_expr.h"
 #include "combat_restriction.h"
 #include "effect_registry.h"
@@ -716,6 +717,9 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
         } else if (alt.kind != AltCastSpec::None) {
             entry.recognised = true;
             prefixed(alt.reasons);
+        } else if (const EtbChooseSpec choose = EtbChooseSpec::parseLine(line, face); choose.present) {
+            entry.recognised = true;
+            prefixed(choose.unsupported);
         } else if (entry.family == QLatin1String("etbCounter")) {
             entry.recognised = true;
             prefixed(etb.unsupported);
