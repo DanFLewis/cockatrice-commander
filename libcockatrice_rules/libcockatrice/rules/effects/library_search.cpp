@@ -9,6 +9,7 @@
 
 #include "../effect_registry.h"
 #include "../count_expr.h"
+#include "../link_condition.h"
 #include "../valid_selector.h"
 
 #include <QSet>
@@ -39,14 +40,52 @@ QStringList checkChangeNum(const ScriptAbility &ability, const QMap<QString, QSt
     return reasons;
 }
 
+namespace
+{
+
+/// RAMP-SEARCH: whether a later link of the chain shuffles the library, so a link that says `Shuffle$ False` is safe to
+/// automate. A hidden-origin library move without `Shuffle$ False` shuffles (as a search does), and so does `DB$ Shuffle`.
+bool laterLinkShuffles(const ScriptAbility &ability, const QMap<QString, QString> *svars)
+{
+    if (!svars) {
+        return false;
+    }
+    QString next = ability.param(QStringLiteral("SubAbility")).trimmed();
+    for (int depth = 0; depth < 12 && !next.isEmpty() && svars->contains(next); ++depth) {
+        const ScriptAbility link = ScriptAbility::parse(svars->value(next));
+        if (!link.isValid()) {
+            return false;
+        }
+        if (link.api == QLatin1String("Shuffle")) {
+            return true;
+        }
+        if (link.api == QLatin1String("ChangeZone") && !link.has(QStringLiteral("ValidTgts")) &&
+            !link.has(QStringLiteral("Defined")) && link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library") &&
+            link.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False")) {
+            return true;
+        }
+        next = link.param(QStringLiteral("SubAbility")).trimmed();
+    }
+    return false;
+}
+
+} // namespace
+
 QStringList checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen,
                                        const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"Origin",      "Destination", "ChangeType",         "ChangeNum",
                                           "Tapped",      "Reveal",      "Shuffle",            "ShuffleNonMandatory",
                                           "Hidden",      "Mandatory",   "SelectPrompt",       "ChangeTypeDesc",
-                                          "DefinedPlayer"};
+                                          "DefinedPlayer", "RememberChanged", "LibraryPosition", "NoLooking"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    const bool remember = ability.param(QStringLiteral("RememberChanged")).trimmed() == QLatin1String("True");
+    if (ability.has(QStringLiteral("RememberChanged")) && !remember) {
+        reasons.append(QStringLiteral("param:ChangeZone.RememberChanged"));
+    }
+    if (ability.has(QStringLiteral("NoLooking")) && ability.param(QStringLiteral("NoLooking")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:ChangeZone.NoLooking"));
+    }
     reasons.append(checkChangeNum(ability, svars));
     if (ability.has(QStringLiteral("DefinedPlayer"))) {
         const QString who = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
@@ -69,9 +108,19 @@ QStringList checkChangeZoneFromLibrary(const ScriptAbility &ability, bool player
         }
     }
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
+    // RAMP-SEARCH: "search, reveal, leave them in the library" remembers the picks for the next links; "put it on top"
+    // (LibraryPosition$ 0, or -1 for the bottom) is a search that ends by moving the pick within the library.
+    const bool staysInLibrary = destination == QLatin1String("Library") && !ability.has(QStringLiteral("Tapped"));
+    const bool libraryOk = staysInLibrary && (remember || ability.has(QStringLiteral("LibraryPosition")));
     if (destination != QLatin1String("Battlefield") && destination != QLatin1String("Hand") &&
-        destination != QLatin1String("Graveyard") && destination != QLatin1String("Exile")) {
+        destination != QLatin1String("Graveyard") && destination != QLatin1String("Exile") && !libraryOk) {
         reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
+    }
+    if (ability.has(QStringLiteral("LibraryPosition")) && destination != QLatin1String("Library")) {
+        reasons.append(QStringLiteral("param:ChangeZone.LibraryPosition"));
+    }
+    if (ability.has(QStringLiteral("LibraryPosition")) && remember) {
+        reasons.append(QStringLiteral("param:ChangeZone.LibraryPosition")); // one or the other
     }
     for (const QString &key : {QStringLiteral("Tapped"), QStringLiteral("Reveal"), QStringLiteral("Shuffle")}) {
         if (!ability.has(key)) {
@@ -81,13 +130,54 @@ QStringList checkChangeZoneFromLibrary(const ScriptAbility &ability, bool player
         if (value != QLatin1String("True") && value != QLatin1String("False")) {
             reasons.append(QStringLiteral("param:ChangeZone.") + key);
         } else if (key == QLatin1String("Shuffle") && value == QLatin1String("False")) {
-            reasons.append(QStringLiteral("zone:ChangeZone.Shuffle")); // the shuffle comes from a later link
+            if (!laterLinkShuffles(ability, svars)) {
+                reasons.append(QStringLiteral("zone:ChangeZone.Shuffle")); // the shuffle must come from a later link
+            }
         } else if (key == QLatin1String("Tapped") && value == QLatin1String("True") &&
                    destination != QLatin1String("Battlefield")) {
             reasons.append(QStringLiteral("param:ChangeZone.Tapped"));
         }
     }
     return reasons;
+}
+
+/// RAMP-SEARCH: the cards an earlier link remembered move out of the caster's library (`Defined$ Remembered`, as in
+/// Archdruid's Charm: "put it onto the battlefield tapped if it's a land card, otherwise into your hand"), to the
+/// battlefield (`Tapped$`) or the hand, gated by `ConditionDefined$ Remembered` / `ConditionPresent$`, and
+/// `ForgetChanged$ True` drops the moved cards from the remembered set. A move of a known card doesn't shuffle by itself.
+QStringList checkChangeZoneRememberedFromLibrary(const ScriptAbility &ability, bool playerChosen)
+{
+    static const QSet<QString> allowed = {"Origin",           "Destination",     "Defined",         "Tapped",
+                                          "ConditionDefined", "ConditionPresent", "ConditionCompare", "ForgetChanged"};
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    reasons.removeAll(QStringLiteral("defined:ChangeZone.Remembered")); // read here
+    reasons.append(LinkCondition::parse(ability).reasons);
+    if (ability.has(QStringLiteral("ForgetChanged")) &&
+        ability.param(QStringLiteral("ForgetChanged")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:ChangeZone.ForgetChanged"));
+    }
+    const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
+    if (destination != QLatin1String("Battlefield") && destination != QLatin1String("Hand")) {
+        reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
+    }
+    const QString tapped = ability.param(QStringLiteral("Tapped"), QStringLiteral("False")).trimmed();
+    if ((tapped != QLatin1String("True") && tapped != QLatin1String("False")) ||
+        (tapped == QLatin1String("True") && destination != QLatin1String("Battlefield"))) {
+        reasons.append(QStringLiteral("param:ChangeZone.Tapped"));
+    }
+    return reasons;
+}
+
+/// RAMP-SEARCH: `DB$ Shuffle | Defined$ You`, the explicit shuffle that ends a search split over several links.
+void registerShuffleChecks(EffectRegistry &registry)
+{
+    EffectCheck check;
+    check.check = [](const ScriptAbility &ability, bool playerChosen) {
+        static const QSet<QString> allowed = {"Defined"};
+        QStringList reasons = checkLinkParams(ability, allowed, playerChosen); // Defined$ must name the caster
+        return reasons;
+    };
+    registry.add(QStringLiteral("Shuffle"), check);
 }
 
 } // namespace rules

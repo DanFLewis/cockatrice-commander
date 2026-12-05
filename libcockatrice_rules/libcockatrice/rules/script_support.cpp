@@ -14,6 +14,7 @@
 #include "hand_size_static.h"
 #include "keyword_grant.h"
 #include "pt_static.h"
+#include "repeat_each.h"
 #include "replacement_spec.h"
 #include "target_spec.h"
 #include "token_effect.h"
@@ -72,7 +73,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"ChoosePlayer", {"Defined", "Choices", "ChoiceTitle"}},
         // Prompts, slice S2: the affected player picks the cards to discard from their hand (Mode$ TgtChoose
         // only) or the permanents to sacrifice. Sacrifice needs an explicit SacValid$ (Forge's default is Self).
-        {"Discard", {"Mode", "NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax", "DiscardValid"}},
+        {"Discard", {"Mode", "NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax", "DiscardValid", "RememberDiscarded"}},
         {"Sacrifice", {"SacValid", "Amount", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         // Parameters are judged by TokenEffect::parse; the allowed set here is unused.
         {"Token", {}},
@@ -115,7 +116,8 @@ bool takesSeveralTargets(const QString &api)
 /// The effects whose `Defined$` names cards (DefinedSpec) rather than players.
 bool takesDefinedCards(const QString &api)
 {
-    return api == QLatin1String("Pump") || api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone");
+    return api == QLatin1String("Pump") || api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone") ||
+           api == QLatin1String("Animate");
 }
 
 /// `Valid <selector>` forms of Defined$ for the effects that act on any number of permanents.
@@ -133,8 +135,8 @@ const QSet<QString> &supportedDefinedPlayers()
 
 bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
 {
-    if (supportedDefinedPlayers().contains(who)) {
-        return true;
+    if (supportedDefinedPlayers().contains(who) || isRememberedPlayer(who)) {
+        return true; // RepeatEachPlayer: the player a RepeatEach iteration is on (repeat_each.h)
     }
     return (who == QLatin1String("TriggeredPlayer") && scope.hasTriggeredPlayer) ||
            (who == QLatin1String("TriggeredCardController") && scope.hasTriggeredCardController) ||
@@ -151,6 +153,9 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             break;
         case TriggerSpec::Event::Drawn:
             scope.hasTriggeredPlayer = true;
+            break;
+        case TriggerSpec::Event::SpellCast:
+            scope.hasTriggeredActivator = true;
             break;
         case TriggerSpec::Event::LifeGained:
         case TriggerSpec::Event::LifeLost:
@@ -344,7 +349,8 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             continue;
         }
         if (key == QLatin1String("Mode") && ability.api == QLatin1String("Discard")) {
-            if (value.trimmed() != QLatin1String("TgtChoose")) {
+            // Hand: each affected player discards their whole hand, nothing to choose (wheels).
+            if (value.trimmed() != QLatin1String("TgtChoose") && value.trimmed() != QLatin1String("Hand")) {
                 reasons.append(QStringLiteral("param:Discard.Mode"));
             }
             continue;
@@ -690,6 +696,19 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         }
         return;
     }
+    // ALT-COST: an alternative cost the payer picks in Command_PayCost (alt_cost); one it can read is supported, one it
+    // can't stays manual with the part that is unreadable. The Activated.* forms (Unearth) are not this.
+    if (ability.api == QLatin1String("AlternativeCost") && ability.kind == QLatin1String("Mode") &&
+        ability.param(QStringLiteral("ValidSA")).trimmed().startsWith(QLatin1String("Spell"))) {
+        const AlternativeCostStatic alt = AlternativeCostStatic::parse(ability, face.svars);
+        if (alt.isSupported()) {
+            return;
+        }
+        for (const QString &reason : alt.reasons) {
+            reasons.append(QStringLiteral("static:AlternativeCost:") + reason);
+        }
+        return;
+    }
     if (ability.api != QLatin1String("Continuous")) {
         reasons.append(QStringLiteral("static:") + ability.api);
         return;
@@ -905,6 +924,10 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen,
     const UnlessSpec unless = UnlessSpec::parse(withUnless);
     if (unless.present && !unless.isSupported()) {
         reasons.append(unless.unsupported);
+        return reasons;
+    }
+    if (unless.present && unless.activator && !triggerScope.hasTriggeredActivator) {
+        reasons.append(QStringLiteral("unless:payer:TriggeredActivator"));
         return reasons;
     }
     // ALT-S3: `Condition$ Kicked` is a gate the server reads from the spell, not a parameter of the effect.

@@ -1,5 +1,8 @@
 #include "server_combat.h"
 
+#include "../server.h"
+#include "../server_room.h"
+
 #include "server_card.h"
 #include "effect_handler.h"
 #include "server_card_effects.h"
@@ -9,6 +12,8 @@
 #include "server_keyword_statics.h"
 #include "server_player.h"
 #include "server_response_containers.h"
+
+#include <algorithm>
 #include "server_rules_support.h"
 #include "effect_support.h"
 #include "server_trigger_offers.h"
@@ -188,6 +193,7 @@ bool CombatState::removePlayer(int playerId)
             changed = true;
         }
     }
+    blockConfirmedBy_.remove(playerId);
     for (const auto &entry : QSet<QPair<int, int>>(tappedByDeclare_)) {
         if (entry.first == playerId) {
             tappedByDeclare_.remove(entry);
@@ -207,6 +213,7 @@ bool CombatState::clear()
     attacks.clear();
     attackersConfirmed_ = false;
     blockersConfirmed_ = false;
+    blockConfirmedBy_.clear();
     damageStep_ = 0;
     dealtFirstStrike_.clear();
     tappedByDeclare_.clear();
@@ -214,6 +221,15 @@ bool CombatState::clear()
     attackOffers_.clear();
     blockOffers_.clear();
     return changed;
+}
+
+QSet<int> CombatState::defendingPlayers() const
+{
+    QSet<int> defenders;
+    for (const CombatAttack &attack : attacks) {
+        defenders.insert(attack.defenderPlayerId);
+    }
+    return defenders;
 }
 
 void CombatState::fillInfo(ServerInfo_Combat *info) const
@@ -239,6 +255,11 @@ void CombatState::fillInfo(ServerInfo_Combat *info) const
     }
     info->set_attackers_confirmed(attackersConfirmed_);
     info->set_blockers_confirmed(blockersConfirmed_);
+    QList<int> confirmedBy = blockConfirmedBy_.values();
+    std::sort(confirmedBy.begin(), confirmedBy.end());
+    for (int playerId : confirmedBy) {
+        info->add_blockers_confirmed_player_id(playerId);
+    }
     info->set_damage_step(damageStep_);
 }
 
@@ -330,6 +351,24 @@ static void clearDroppedAttackers(Server_Game *game,
     }
 }
 
+static void offerBlockTriggers(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges);
+
+/// Locks the blocks once every remaining defending player has confirmed theirs: the last unconfirmed defender
+/// can drop out of combat (they left, or the attacks on them ended) without confirming.
+static void lockBlocksIfAllConfirmed(Server_Game *game, GameEventStorage &ges)
+{
+    CombatState &state = game->getCombat();
+    if (!state.getAttackersConfirmed() || state.getBlockersConfirmed() || state.getBlockConfirmedBy().isEmpty() ||
+        !state.getBlockConfirmedBy().contains(state.defendingPlayers())) {
+        return;
+    }
+    state.setBlockersConfirmed(true);
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (library) {
+        offerBlockTriggers(game, *library, ges);
+    }
+}
+
 void cardLeft(Server_Game *game, GameEventStorage &ges, int playerId, int cardId, bool asAttackerOnly)
 {
     CombatState &state = game->getCombat();
@@ -339,6 +378,7 @@ void cardLeft(Server_Game *game, GameEventStorage &ges, int playerId, int cardId
         if (!asAttackerOnly) {
             clearDroppedAttackers(game, ges, before, playerId, cardId);
         }
+        lockBlocksIfAllConfirmed(game, ges);
         sendChanged(game, ges);
     }
 }
@@ -348,6 +388,7 @@ void playerLeft(Server_Game *game, GameEventStorage &ges, int playerId)
     const QList<CombatAttack> before = game->getCombat().getAttacks();
     if (game->getCombat().removePlayer(playerId)) {
         clearDroppedAttackers(game, ges, before, playerId, -1);
+        lockBlocksIfAllConfirmed(game, ges);
         sendChanged(game, ges);
     }
 }
@@ -535,19 +576,23 @@ static QString confirmBlockers(Server_Game *game,
         return QStringLiteral("only a player who is being attacked confirms the blockers");
     }
     if (cmd.unconfirm()) {
-        if (!state.getBlockersConfirmed()) {
-            return QStringLiteral("the blockers are not confirmed");
+        if (!state.getBlockConfirmedBy().contains(playerId)) {
+            return QStringLiteral("your blockers are not confirmed");
         }
         if (state.getDamageStep() != 0) {
             return QStringLiteral("damage was already dealt; the blockers can't be unconfirmed");
         }
-        withdrawBlockOffers(game, ges);
-        state.setBlockersConfirmed(false);
+        if (state.getBlockersConfirmed()) {
+            // Blocks are open again, so the block triggers offered when they locked are taken back.
+            withdrawBlockOffers(game, ges);
+            state.setBlockersConfirmed(false);
+        }
+        state.setBlockConfirmedBy(playerId, false);
         sendChanged(game, ges);
         return {};
     }
-    if (state.getBlockersConfirmed()) {
-        return QStringLiteral("the blockers are already confirmed");
+    if (state.getBlockConfirmedBy().contains(playerId)) {
+        return QStringLiteral("your blockers are already confirmed");
     }
     if (!state.getAttackersConfirmed()) {
         return QStringLiteral("confirm the attackers first");
@@ -556,7 +601,11 @@ static QString confirmBlockers(Server_Game *game,
         return QStringLiteral("blockers are confirmed in the declare blockers step");
     }
     if (!cmd.force()) {
+        // Each defender answers for the attacks on them; the others check their own when they confirm.
         for (const CombatAttack &attack : state.getAttacks()) {
+            if (attack.defenderPlayerId != playerId) {
+                continue;
+            }
             Server_Player *owner = findLivePlayer(game, attack.attackerPlayerId);
             Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
             const Server_Card *card = table ? table->getCard(attack.attackerCardId) : nullptr;
@@ -565,8 +614,12 @@ static QString confirmBlockers(Server_Game *game,
             }
         }
     }
-    state.setBlockersConfirmed(true);
-    offerBlockTriggers(game, library, ges);
+    state.setBlockConfirmedBy(playerId, true);
+    if (state.getBlockConfirmedBy().contains(state.defendingPlayers())) {
+        // The last defending player confirmed: blocks are locked for everyone.
+        state.setBlockersConfirmed(true);
+        offerBlockTriggers(game, library, ges);
+    }
     refreshIssues(game, library);
     sendChanged(game, ges);
     return {};
@@ -588,8 +641,8 @@ QString declareBlocker(Server_Game *game,
     }
     cardName = card->getFaceDown() ? QString() : card->getName();
     const QString name = nameOf(card);
-    if (state.getBlockersConfirmed()) {
-        return QStringLiteral("the blockers are confirmed; unconfirm them to change the declaration");
+    if (state.getBlockersConfirmed() || state.getBlockConfirmedBy().contains(playerId)) {
+        return QStringLiteral("your blockers are confirmed; unconfirm them to change the declaration");
     }
 
     if (cmd.remove()) {
@@ -795,7 +848,7 @@ QString confirmCombat(Server_Game *game,
         if (!state.getAttackersConfirmed()) {
             return QStringLiteral("the attackers are not confirmed");
         }
-        if (state.getBlockersConfirmed() || state.getDamageStep() != 0) {
+        if (state.getBlockersConfirmed() || !state.getBlockConfirmedBy().isEmpty() || state.getDamageStep() != 0) {
             return QStringLiteral("blocks or damage already followed; the attackers can't be unconfirmed");
         }
         for (const auto &entry : state.getTappedByDeclare()) {

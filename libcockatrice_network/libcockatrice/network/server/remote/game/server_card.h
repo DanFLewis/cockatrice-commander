@@ -60,6 +60,7 @@ private:
     bool destroyOnZoneChange;
     QString tokenScript; ///< Token script file name this card was made from (server-only); empty otherwise.
     bool doesntUntap;
+    bool summoningSick = false; ///< not continuously controlled since its controller's turn began (rule 302.6)
     int damage = 0;
     // Name of the face showing when it is not the front face (a split half, an MDFC back, a transformed side).
     // Empty is the front face or a single-faced card. cardRef.name never changes. Cleared by resetState().
@@ -197,6 +198,10 @@ public:
     int getDamage() const
     {
         return damage;
+    }
+    bool getSummoningSick() const
+    {
+        return summoningSick;
     }
     bool getDoesntUntap() const
     {
@@ -491,6 +496,10 @@ public:
     void setActiveFace(const QString &_activeFace)
     {
         activeFace = _activeFace;
+    }
+    void setSummoningSick(bool sick)
+    {
+        summoningSick = sick;
     }
     void setDoesntUntap(bool _doesntUntap)
     {

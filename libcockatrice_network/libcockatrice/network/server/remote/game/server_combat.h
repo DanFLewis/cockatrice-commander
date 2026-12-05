@@ -59,6 +59,7 @@ private:
     QList<CombatAttack> attacks;
     bool attackersConfirmed_ = false;
     bool blockersConfirmed_ = false;
+    QSet<int> blockConfirmedBy_;
     int damageStep_ = 0;
     QSet<QPair<int, int>> dealtFirstStrike_;
     QSet<QPair<int, int>> tappedByDeclare_;
@@ -134,6 +135,22 @@ public:
     {
         blockersConfirmed_ = confirmed;
     }
+    /// The defending players who locked their own blockers. getBlockersConfirmed() is set once every
+    /// defending player is in it.
+    const QSet<int> &getBlockConfirmedBy() const
+    {
+        return blockConfirmedBy_;
+    }
+    void setBlockConfirmedBy(int playerId, bool confirmed)
+    {
+        if (confirmed) {
+            blockConfirmedBy_.insert(playerId);
+        } else {
+            blockConfirmedBy_.remove(playerId);
+        }
+    }
+    /// The players being attacked (directly or through a planeswalker or battle they control).
+    QSet<int> defendingPlayers() const;
     const QList<CombatIssue> &getIssues() const
     {
         return issues_;
