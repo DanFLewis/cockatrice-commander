@@ -1,5 +1,6 @@
 #include "server_card_effects.h"
 
+#include "effect_handler.h"
 #include "server_arrow.h"
 #include "server_card.h"
 #include "server_cardzone.h"
@@ -22,6 +23,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
@@ -51,7 +53,6 @@ struct Step
         Life,
         LeaveBattlefield,
         Mill,
-        Tap,
         Designation,
         Damage,
         CardCounter,
@@ -60,10 +61,11 @@ struct Step
         Discard,
         Pump,
         Counter,
+        Handler,
     } kind;
     QList<Server_Player *> players = {};
     int amount = 0;
-    /// Damage, CardCounter, Tap: the permanent (Counter: the spell on the stack of `controller`), whose battlefield it is on, and (CardCounter) which counter
+    /// Damage, CardCounter: the permanent (Counter: the spell on the stack of `controller`), whose battlefield it is on, and (CardCounter) which counter
     Server_Card *card = nullptr;
     Server_Player *controller = nullptr;
     int counterId = 0;
@@ -76,8 +78,6 @@ struct Step
     /// LeaveBattlefield: the owner's zone the cards go to, and where in it (-1 is the bottom)
     QString destination = ZoneNames::GRAVE;
     int x = 0;
-    /// Tap: whether the permanent ends up tapped (amount unused)
-    bool tap = false;
     /// Designation: a Command_SetDesignation::Designation value
     int designation = 0;
     /** CreateTokens: token script names and how many of each, and whether they enter tapped */
@@ -85,6 +85,8 @@ struct Step
     bool tapped = false;
     /// Pump: the until-end-of-turn buffs to add
     QList<EndOfTurnBuff> buffs = {};
+    /// Handler: an effect planned by a registered EffectHandler
+    std::shared_ptr<PlannedEffect> effect = {};
 };
 
 /// The one target an arrow from the spell points at.
@@ -1029,8 +1031,20 @@ QString CardEffectResolver::resolve(Server_Card *card,
     // that hand or battlefield can't be asked (checkSupport reports it as prompt:after-<api>).
     QString handChangedBy;
     QString boardChangedBy;
+    EffectPlanContext handlerContext;
+    handlerContext.game = game;
+    handlerContext.caster = caster;
+    handlerContext.library = &library;
+    handlerContext.spell = card;
+    handlerContext.sourcePermanent = sourcePermanent;
+    handlerContext.players = players;
+    handlerContext.definedPlayers = definedPlayers;
+    handlerContext.targetPlayer = target.player;
+    handlerContext.targetCard = target.card;
+    handlerContext.targetController = target.controller;
     for (const rules::ScriptAbility &link : supportedLinks) {
         const QString api = link.api;
+        const rules::EffectCheck *registeredCheck = rules::EffectRegistry::instance().find(api);
         const QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
         const bool targeted = link.has(QStringLiteral("ValidTgts"));
         auto blocked = [&](int events) -> QString {
@@ -1043,15 +1057,34 @@ QString CardEffectResolver::resolve(Server_Card *card,
             return QStringLiteral("%1 depends on what %2 did first (prompt:after-%2); resolve it by hand")
                 .arg(api, api == QLatin1String("Discard") ? handChangedBy : boardChangedBy);
         }
-        if ((api == QLatin1String("Draw") || api == QLatin1String("ChangeZone") || api == QLatin1String("Discard")) &&
+        if ((api == QLatin1String("Draw") || api == QLatin1String("ChangeZone") || api == QLatin1String("Discard") ||
+             (registeredCheck && registeredCheck->changesHand)) &&
             handChangedBy.isEmpty()) {
             handChangedBy = api.toLower();
         }
         if ((api == QLatin1String("ChangeZone") || api == QLatin1String("Destroy") ||
              api == QLatin1String("DestroyAll") || api == QLatin1String("Token") || api == QLatin1String("DealDamage") ||
-             api == QLatin1String("DamageAll") || api == QLatin1String("Sacrifice")) &&
+             api == QLatin1String("DamageAll") || api == QLatin1String("Sacrifice") ||
+             (registeredCheck && registeredCheck->changesBoard)) &&
             boardChangedBy.isEmpty()) {
             boardChangedBy = api.toLower();
+        }
+        // Registered families (effect_handler.h) first; the built-in effects below are the fallback.
+        if (const EffectHandler *handler = EffectHandlerRegistry::instance().find(api)) {
+            handlerContext.targeted = targeted;
+            EffectPlan plan;
+            if (const QString reason = handler->plan(link, handlerContext, plan); !reason.isEmpty()) {
+                return reason;
+            }
+            for (const std::shared_ptr<PlannedEffect> &effect : plan.effects) {
+                Step step{Step::Handler, {}, 0};
+                step.effect = effect;
+                steps.append(step);
+            }
+            if (plan.counts) {
+                ++supportedEffects;
+            }
+            continue;
         }
         if (api == QLatin1String("Draw") && !targeted) {
             if (const QString reason = blocked(rules::ReplacementSpec::DrawEvent); !reason.isEmpty()) {
@@ -1081,16 +1114,6 @@ QString CardEffectResolver::resolve(Server_Card *card,
             Step step{Step::Designation, holders, 0};
             step.designation = api == QLatin1String("BecomeMonarch") ? int(Command_SetDesignation::MONARCH)
                                                                       : int(Command_SetDesignation::INITIATIVE);
-            steps.append(step);
-            ++supportedEffects;
-        } else if ((api == QLatin1String("Tap") || api == QLatin1String("Untap")) && targeted) {
-            if (!target.card) {
-                return QStringLiteral("this spell targets a card, not a player");
-            }
-            Step step{Step::Tap, {}, 0};
-            step.card = target.card;
-            step.controller = target.controller;
-            step.tap = api == QLatin1String("Tap");
             steps.append(step);
             ++supportedEffects;
         } else if (api == QLatin1String("GainLife") || api == QLatin1String("LoseLife")) {
@@ -1682,17 +1705,8 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 }
                 break;
             }
-            case Step::Tap:
-                if (step.card->getTapped() != step.tap) {
-                    ResolveUndoStep undoStep;
-                    undoStep.kind = ResolveUndoStep::Tap;
-                    undoStep.playerId = step.controller->getPlayerId();
-                    undoStep.cardId = step.card->getId();
-                    undoStep.tappedBefore = step.card->getTapped();
-                    step.controller->setCardAttrHelper(ges, undoStep.playerId, ZoneNames::TABLE, undoStep.cardId,
-                                                       AttrTapped, step.tap ? QStringLiteral("1") : QStringLiteral("0"));
-                    record.steps.append(undoStep);
-                }
+            case Step::Handler:
+                step.effect->execute(ges, record.steps);
                 break;
             case Step::Designation: {
                 Server_Player *holder = step.players.first();
@@ -2116,15 +2130,13 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 }
                 break;
             }
-            case ResolveUndoStep::Tap: {
-                Server_Player *p = findLivePlayer(game, step.playerId);
-                Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-                const Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr;
-                if (!permanent) {
-                    return QStringLiteral("a tapped or untapped permanent is no longer on the battlefield");
+            case ResolveUndoStep::Handler: {
+                const EffectHandler *handler = EffectHandlerRegistry::instance().findFamily(step.handler);
+                if (!handler) {
+                    return QStringLiteral("this resolve used an effect (%1) the server no longer has").arg(step.handler);
                 }
-                if (permanent->getTapped() == step.tappedBefore) {
-                    return QStringLiteral("%1 has been tapped or untapped since the resolve").arg(nameOf(permanent));
+                if (const QString reason = handler->checkUndo(game, step); !reason.isEmpty()) {
+                    return reason;
                 }
                 break;
             }
@@ -2388,12 +2400,9 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 }
                 break;
             }
-            case ResolveUndoStep::Tap: {
-                Server_Player *p = findLivePlayer(game, step.playerId);
-                p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrTapped,
-                                     step.tappedBefore ? QStringLiteral("1") : QStringLiteral("0"));
+            case ResolveUndoStep::Handler:
+                EffectHandlerRegistry::instance().findFamily(step.handler)->undo(game, step, ges);
                 break;
-            }
             case ResolveUndoStep::Counter:
                 undoCounterStep(game, step, ges);
                 break;
