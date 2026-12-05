@@ -32,6 +32,10 @@ message Event_GameLogNotice {
         RESOLVE_UNDONE = 11;
         // Automated card effects: undo resolve could not be performed; reason says why and nothing changed
         UNDO_RESOLVE_FAILED = 12;
+        // Automated card effects: card_name has marked damage at or above its toughness and was not moved; reason says why
+        LETHAL_DAMAGE = 30;
+        // Automated card effects: a planeswalker or battle (card_name) is at 0 loyalty or defense and was not moved
+        LOYALTY_ZERO = 31;
     }
 
     extend GameEvent {
