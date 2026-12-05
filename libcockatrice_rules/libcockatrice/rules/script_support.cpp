@@ -20,6 +20,7 @@
 #include "trigger_mode.h"
 #include "trigger_spec.h"
 #include "unless_spec.h"
+#include "repeat_each.h"
 #include "valid_selector.h"
 
 #include <QHash>
@@ -133,8 +134,8 @@ const QSet<QString> &supportedDefinedPlayers()
 
 bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
 {
-    if (supportedDefinedPlayers().contains(who)) {
-        return true;
+    if (supportedDefinedPlayers().contains(who) || isRememberedPlayer(who)) {
+        return true; // RememberedPlayer: the player a RepeatEach iteration is on (repeat_each.h)
     }
     return (who == QLatin1String("TriggeredPlayer") && scope.hasTriggeredPlayer) ||
            (who == QLatin1String("TriggeredCardController") && scope.hasTriggeredCardController) ||

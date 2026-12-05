@@ -34,6 +34,7 @@
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
+#include <libcockatrice/rules/repeat_each.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/defined_spec.h>
@@ -1051,6 +1052,13 @@ QString CardEffectResolver::resolve(Server_Card *card,
             }
             return result;
         }
+        if (rules::isRememberedPlayer(defined)) {
+            // REPEAT-EACH: the player this iteration of a RepeatEach is on.
+            if (Server_Player *p = findLivePlayer(game, rules::rememberedPlayerId(defined))) {
+                result.append(p);
+            }
+            return result;
+        }
         if (defined == QLatin1String("TargetedController")) {
             if (targetedController && !targetedController->getConceded()) {
                 result.append(targetedController);
@@ -1139,7 +1147,39 @@ QString CardEffectResolver::resolve(Server_Card *card,
         QStringList keys;
         const QStringList linkCheck =
             rules::checkAbilityLink(link, playerWasChosen, &face.svars, triggerScope, expandedHasTarget);
-        if (link.api == QLatin1String("Charm") && linkCheck.isEmpty()) {
+        if (link.api == QLatin1String("RepeatEach") && linkCheck.isEmpty()) {
+            // REPEAT-EACH: the sub-ability chain once for each player, the player standing in for Player.IsRemembered.
+            const rules::RepeatEachPlan plan = rules::RepeatEachPlan::parse(link, face.svars);
+            QList<Server_Player *> each;
+            for (Server_Player *p : players) {
+                if (plan.who == rules::RepeatEachPlan::Who::Players || p != caster) {
+                    each.append(p);
+                }
+            }
+            if (each.size() * plan.chain.size() > 64) {
+                halted = true;
+                prompts.refusal = QStringLiteral("this repeats too many effects to plan; resolve it by hand");
+                return;
+            }
+            for (Server_Player *p : each) {
+                const auto stat = [p](const QString &name) {
+                    if (name == QLatin1String("LifeTotal")) {
+                        return p->getLifeTotal();
+                    }
+                    const char *zoneName = name == QLatin1String("CardsInHand")      ? ZoneNames::HAND
+                                           : name == QLatin1String("CardsInLibrary") ? ZoneNames::DECK
+                                                                                      : ZoneNames::GRAVE;
+                    const Server_CardZone *zone = p->getZones().value(zoneName);
+                    return zone ? int(zone->getCards().size()) : 0;
+                };
+                for (const rules::ScriptAbility &each_link : plan.instantiate(p->getPlayerId(), stat)) {
+                    self(self, each_link, depth + 1);
+                    if (halted) {
+                        return;
+                    }
+                }
+            }
+        } else if (link.api == QLatin1String("Charm") && linkCheck.isEmpty()) {
             const QStringList modes = link.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts);
             const int most = link.param(QStringLiteral("CharmNum"), QStringLiteral("1")).toInt();
             const int least = link.param(QStringLiteral("MinCharmNum"), QString::number(most)).toInt();

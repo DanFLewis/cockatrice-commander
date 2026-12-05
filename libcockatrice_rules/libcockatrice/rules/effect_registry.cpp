@@ -30,6 +30,7 @@ EffectRegistry::EffectRegistry()
     registerCopyPermanentChecks(*this);
     registerImmediateTriggerChecks(*this);
     registerPlayChecks(*this);
+    registerRepeatEachChecks(*this);
 }
 
 EffectRegistry &EffectRegistry::instance()
