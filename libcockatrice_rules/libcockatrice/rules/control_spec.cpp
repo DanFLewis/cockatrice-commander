@@ -1,5 +1,7 @@
 #include "control_spec.h"
 
+#include "defined_spec.h"
+
 namespace rules
 {
 
@@ -172,7 +174,11 @@ ControlSpec parseGainControl(const ScriptAbility &line)
             addReason(s, QStringLiteral("newController:") + s.newController);
         }
     }
-    if (!s.defined.isEmpty() && !isCardRef(s.defined) && s.defined != QLatin1String("Remembered")) {
+    // `A & B` (DEFINED-MORE): every part must be a card form the shared resolver reads, and none a Valid selector.
+    const DefinedSpec named = DefinedSpec::parse(s.defined);
+    const bool combinedOk =
+        named.kind == DefinedSpec::Combined && named.reasons(QStringLiteral("GainControl"), false).isEmpty();
+    if (!s.defined.isEmpty() && !isCardRef(s.defined) && s.defined != QLatin1String("Remembered") && !combinedOk) {
         addReason(s, QStringLiteral("defined:") + s.defined);
     }
     if (s.targetsPlayer) {

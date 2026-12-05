@@ -89,8 +89,7 @@ public:
         // The fighters: the Defined$ cards (TARGETS-NONE-2), then the link's own targets.
         QList<EffectTarget> fighterTargets;
         if (link.has(QStringLiteral("Defined"))) {
-            if (ctx.targeted && rules::DefinedSpec::parse(link.param(QStringLiteral("Defined"))).kind ==
-                                    rules::DefinedSpec::Targeted) {
+            if (ctx.targeted && rules::DefinedSpec::parse(link.param(QStringLiteral("Defined"))).needsTarget()) {
                 return QStringLiteral("a fight can't name its own targets twice; resolve it by hand");
             }
             if (const QString reason = definedresolver::resolveCards(
