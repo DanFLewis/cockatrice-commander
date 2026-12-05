@@ -26,6 +26,7 @@ struct PromptSpec
         PickPlayer = 1,
         PickCards = 2,
         PickMode = 3,
+        OrderCards = 6, ///< answer lists every option once, in the order wanted
     } kind = Confirm;
     int responderId = -1; ///< who answers; -1 is the caster
     bool valid = false; ///< set by PromptCursor when the resolver stopped to ask this

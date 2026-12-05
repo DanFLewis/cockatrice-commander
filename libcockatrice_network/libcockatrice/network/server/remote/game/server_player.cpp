@@ -22,6 +22,7 @@
 #include "server_game.h"
 #include "server_move_card_struct.h"
 #include "server_response_containers.h"
+#include "server_rules_support.h"
 
 #include <QMapIterator>
 #include <QSet>
@@ -551,6 +552,25 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
             }
         }
         card->setCastInfo(startzone->getName(), taxOwed);
+        // Automated card effects: a card cast from its owner's hand or command zone may set off "whenever a spell is
+        // cast" triggers; they are offered once the command is done. A face-down cast, and anything a script does not
+        // describe, offers nothing that names it.
+        if (game->getAutomateCardEffects() && taxOwner == this && targetzone->getPlayer() == this &&
+            (startzone->getName() == ZoneNames::HAND || startzone->getName() == ZoneNames::COMMAND) &&
+            !card->getFaceDown() && !card->getDestroyOnZoneChange() && !card->isOfferedTrigger()) {
+            if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
+                TriggerEvent event;
+                event.kind = rules::TriggerSpec::Event::SpellCast;
+                event.subject = card;
+                event.name = card->getName();
+                event.activeFace = card->getActiveFace();
+                event.providerId = card->getProviderId();
+                event.controllerId = getPlayerId();
+                event.turnPlayerId = game->getActivePlayer();
+                event.spell = serverrules::spellFactsOf(*library, card, true);
+                game->noteTriggerEvent(event);
+            }
+        }
     } else if (targetzone->getName() != ZoneNames::STACK) {
         card->setCastInfo(QString(), 0);
     }

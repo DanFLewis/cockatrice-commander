@@ -25,11 +25,9 @@ SpellFacts spell(const QStringList &types, const QStringList &colors, bool youCo
     return facts;
 }
 
-const QString gate = QStringLiteral("trigger:SpellCast");
-
 } // namespace
 
-TEST(TriggerSpellCast, WatcherParsesButStaysGated)
+TEST(TriggerSpellCast, WatcherParsesAndIsSupported)
 {
     const TriggerSpec s = specOf("Mode$ SpellCast | ValidCard$ Instant,Sorcery | ValidActivatingPlayer$ You | "
                                  "TriggerZones$ Battlefield | Execute$ TrigGrow | TriggerDescription$ Whenever...");
@@ -37,8 +35,8 @@ TEST(TriggerSpellCast, WatcherParsesButStaysGated)
     EXPECT_EQ(s.activator, TriggerSpec::PlayerFilter::You);
     EXPECT_EQ(s.execute, QStringLiteral("TrigGrow"));
     EXPECT_FALSE(s.optional);
-    EXPECT_EQ(s.unsupported, QStringList{gate}) << "only the gate keeps it manual";
-    EXPECT_FALSE(s.supported());
+    EXPECT_TRUE(s.unsupported.isEmpty());
+    EXPECT_TRUE(s.supported());
     EXPECT_EQ(s.spellFilter.matches(spell({"Instant"}, {"Red"})), Match::Yes);
     EXPECT_EQ(s.spellFilter.matches(spell({"Sorcery"}, {})), Match::Yes);
     EXPECT_EQ(s.spellFilter.matches(spell({"Creature"}, {"Red"})), Match::No);
@@ -49,7 +47,7 @@ TEST(TriggerSpellCast, SelfTrigger)
     const TriggerSpec s = specOf("Mode$ SpellCast | ValidCard$ Card.Self | Execute$ TrigStorm");
     EXPECT_TRUE(s.selfOnly);
     EXPECT_EQ(s.activator, TriggerSpec::PlayerFilter::Any);
-    EXPECT_EQ(s.unsupported, QStringList{gate});
+    EXPECT_EQ(s.unsupported, QStringList{});
     EXPECT_EQ(s.spellFilter.matches(spell({"Instant"}, {"Blue"}, true, true)), Match::Yes);
     EXPECT_EQ(s.spellFilter.matches(spell({"Instant"}, {"Blue"}, true, false)), Match::No);
 }
@@ -57,7 +55,7 @@ TEST(TriggerSpellCast, SelfTrigger)
 TEST(TriggerSpellCast, ColourFilters)
 {
     const TriggerSpec red = specOf("Mode$ SpellCast | ValidCard$ Card.Red+YouCtrl | Execute$ X");
-    EXPECT_EQ(red.unsupported, QStringList{gate});
+    EXPECT_EQ(red.unsupported, QStringList{});
     EXPECT_EQ(red.spellFilter.matches(spell({"Creature"}, {"Red", "Green"})), Match::Yes);
     EXPECT_EQ(red.spellFilter.matches(spell({"Creature"}, {"Green"})), Match::No);
     EXPECT_EQ(red.spellFilter.matches(spell({"Creature"}, {"Red"}, false)), Match::No) << "YouCtrl still applies";
@@ -75,7 +73,7 @@ TEST(TriggerSpellCast, ColourFilters)
     EXPECT_EQ(multi.spellFilter.matches(spell({"Creature"}, {"Red"})), Match::No);
 
     const TriggerSpec nonBlack = specOf("Mode$ SpellCast | ValidCard$ Creature.nonBlack,Instant.Blue | Execute$ X");
-    EXPECT_EQ(nonBlack.unsupported, QStringList{gate});
+    EXPECT_EQ(nonBlack.unsupported, QStringList{});
     EXPECT_EQ(nonBlack.spellFilter.matches(spell({"Creature"}, {"Black"})), Match::No);
     EXPECT_EQ(nonBlack.spellFilter.matches(spell({"Creature"}, {"Green"})), Match::Yes);
     EXPECT_EQ(nonBlack.spellFilter.matches(spell({"Instant"}, {"Blue"})), Match::Yes);
@@ -87,13 +85,13 @@ TEST(TriggerSpellCast, ActivatingPlayerAndOptional)
                                    "OptionalDecider$ You | Execute$ X");
     EXPECT_EQ(opp.activator, TriggerSpec::PlayerFilter::Opponent);
     EXPECT_TRUE(opp.optional);
-    EXPECT_EQ(opp.unsupported, QStringList{gate});
+    EXPECT_EQ(opp.unsupported, QStringList{});
     EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ Player | Execute$ X").activator,
               TriggerSpec::PlayerFilter::Any);
     EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ Player.Other | Execute$ X").unsupported,
-              (QStringList{gate, "trigger-param:SpellCast.ValidActivatingPlayer"}));
+              (QStringList{"trigger-param:SpellCast.ValidActivatingPlayer"}));
     EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | OptionalDecider$ Opponent | Execute$ X").unsupported,
-              (QStringList{gate, "trigger-param:SpellCast.OptionalDecider"}));
+              (QStringList{"trigger-param:SpellCast.OptionalDecider"}));
 }
 
 TEST(TriggerSpellCast, TurnFilters)
@@ -101,25 +99,25 @@ TEST(TriggerSpellCast, TurnFilters)
     EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | Execute$ X").turn, TriggerSpec::TurnFilter::Any);
     const TriggerSpec mine = specOf("Mode$ SpellCast | ValidCard$ Card | PlayerTurn$ True | Execute$ X");
     EXPECT_EQ(mine.turn, TriggerSpec::TurnFilter::YourTurn);
-    EXPECT_EQ(mine.unsupported, QStringList{gate});
+    EXPECT_EQ(mine.unsupported, QStringList{});
     const TriggerSpec theirs = specOf("Mode$ SpellCast | ValidCard$ Card | OpponentTurn$ True | Execute$ X");
     EXPECT_EQ(theirs.turn, TriggerSpec::TurnFilter::OpponentTurn);
-    EXPECT_EQ(theirs.unsupported, QStringList{gate});
+    EXPECT_EQ(theirs.unsupported, QStringList{});
     EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | PlayerTurn$ False | Execute$ X").unsupported,
-              (QStringList{gate, "trigger-param:SpellCast.Turn"}));
+              (QStringList{"trigger-param:SpellCast.Turn"}));
 }
 
 TEST(TriggerSpellCast, UnsupportedShapesNameTheirReason)
 {
     EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card.wasCastFromExile | Execute$ X").unsupported,
-              (QStringList{gate, "trigger-valid:Card.wasCastFromExile"}));
-    EXPECT_EQ(specOf("Mode$ SpellCast | Execute$ X").unsupported, (QStringList{gate, "trigger-valid:(none)"}));
+              (QStringList{"trigger-valid:Card.wasCastFromExile"}));
+    EXPECT_EQ(specOf("Mode$ SpellCast | Execute$ X").unsupported, (QStringList{"trigger-valid:(none)"}));
     EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | TriggerZones$ Graveyard | Execute$ X").unsupported,
-              (QStringList{gate, "trigger-zone:TriggerZones.Graveyard"}));
+              (QStringList{"trigger-zone:TriggerZones.Graveyard"}));
     EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | ActivatorThisTurnCast$ EQ1 | Execute$ X").unsupported,
-              (QStringList{gate, "trigger-param:SpellCast.ActivatorThisTurnCast"}));
+              (QStringList{"trigger-param:SpellCast.ActivatorThisTurnCast"}));
     EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | TargetsValid$ Creature | Execute$ X").unsupported,
-              (QStringList{gate, "trigger-param:SpellCast.TargetsValid"}));
+              (QStringList{"trigger-param:SpellCast.TargetsValid"}));
 }
 
 TEST(TriggerSpellCast, ExecuteLookup)
@@ -128,12 +126,12 @@ TEST(TriggerSpellCast, ExecuteLookup)
     face.svars.insert(QStringLiteral("TrigDraw"), QStringLiteral("DB$ Draw | NumCards$ 1"));
     const ScriptAbility trigger = ScriptAbility::parse("Mode$ SpellCast | ValidCard$ Card.Self | Execute$ TrigDraw");
     const TriggerSpec found = parseSpellCastTrigger(face, trigger);
-    EXPECT_EQ(found.unsupported, QStringList{gate});
+    EXPECT_EQ(found.unsupported, QStringList{});
     EXPECT_EQ(found.executeAbility.api, QStringLiteral("Draw"));
     EXPECT_EQ(found.executeAbility.param(QStringLiteral("NumCards")), QStringLiteral("1"));
 
     const TriggerSpec missing =
         parseSpellCastTrigger(face, ScriptAbility::parse("Mode$ SpellCast | ValidCard$ Card.Self | Execute$ Nope"));
-    EXPECT_EQ(missing.unsupported, (QStringList{gate, "svar-missing:Nope"}));
+    EXPECT_EQ(missing.unsupported, (QStringList{"svar-missing:Nope"}));
     EXPECT_FALSE(missing.executeAbility.isValid());
 }

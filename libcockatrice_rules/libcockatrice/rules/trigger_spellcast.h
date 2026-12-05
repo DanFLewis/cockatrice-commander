@@ -47,8 +47,8 @@ private:
 };
 
 /// Fills the SpellCast half of @p spec from @p trigger (Mode$ SpellCast): ValidCard$, ValidActivatingPlayer$,
-/// TriggerZones$, OptionalDecider$ and the name in Execute$. Called by TriggerSpec::parse. The `trigger:SpellCast`
-/// gate stays in `unsupported` until the server slice that offers these triggers removes it.
+/// TriggerZones$, OptionalDecider$ and the name in Execute$. Called by TriggerSpec::parse. Anything the server cannot
+/// judge is a reason in `unsupported`; with none, the trigger is offered when a matching spell is cast.
 void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec);
 
 /// parseSpellCast plus the Execute$ lookup in @p face's SVars: sets executeAbility, or adds `svar-missing:<name>`.

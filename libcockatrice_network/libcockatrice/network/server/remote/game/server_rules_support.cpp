@@ -10,6 +10,8 @@
 #include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <QHash>
+#include <QSet>
 
 namespace serverrules
 {
@@ -114,6 +116,64 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
         facts.types = {QStringLiteral("Creature")}; // a token with P/T; its other types are unknown
     }
     return facts;
+}
+
+namespace
+{
+
+QString colorName(QChar letter)
+{
+    switch (letter.toLatin1()) {
+        case 'W': return QStringLiteral("White");
+        case 'U': return QStringLiteral("Blue");
+        case 'B': return QStringLiteral("Black");
+        case 'R': return QStringLiteral("Red");
+        case 'G': return QStringLiteral("Green");
+        default: return QString(); // C is colourless, not a colour
+    }
+}
+
+} // namespace
+
+rules::SpellFacts spellFactsOf(const rules::CardScriptLibrary &library, const Server_Card *card, bool youControl)
+{
+    rules::SpellFacts spell;
+    spell.card = factsOf(library, card, youControl);
+    const rules::CardFace *face = card->getFaceDown() ? nullptr : faceOf(library, card);
+    if (!face) {
+        return spell;
+    }
+    spell.colorsKnown = true;
+    static const QString order = QStringLiteral("WUBRG");
+    QSet<QString> found;
+    if (!face->colors.trimmed().isEmpty()) {
+        static const QHash<QString, QString> words = {{"white", "White"}, {"blue", "Blue"}, {"black", "Black"},
+                                                      {"red", "Red"},     {"green", "Green"}};
+        for (const QString &word : face->colors.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            if (const QString name = words.value(word.trimmed().toLower()); !name.isEmpty()) {
+                found.insert(name);
+            }
+        }
+    } else {
+        const rules::ManaCost cost = rules::ManaCost::parse(face->manaCost);
+        if (!cost.valid) {
+            spell.colorsKnown = false;
+            return spell;
+        }
+        for (const rules::ManaShard &shard : cost.shards) {
+            for (const QChar letter : shard.colors) {
+                if (shard.kind != rules::ManaShard::Colorless && !colorName(letter).isEmpty()) {
+                    found.insert(colorName(letter));
+                }
+            }
+        }
+    }
+    for (const QChar letter : order) {
+        if (found.contains(colorName(letter))) {
+            spell.colors.append(colorName(letter));
+        }
+    }
+    return spell;
 }
 
 bool basePtOf(const rules::CardScriptLibrary &library, const Server_Card *card, int &power, int &toughness)

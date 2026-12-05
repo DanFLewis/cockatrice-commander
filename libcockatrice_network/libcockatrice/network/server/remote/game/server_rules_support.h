@@ -5,6 +5,7 @@
 #include <QString>
 #include <memory>
 #include <libcockatrice/rules/count_expr.h>
+#include <libcockatrice/rules/trigger_spellcast.h>
 #include <libcockatrice/rules/valid_selector.h>
 
 class Server_Card;
@@ -54,6 +55,10 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
                          bool youControl,
                          bool isSource = false,
                          bool sourceAttachedTo = false);
+
+/// What a `Mode$ SpellCast` trigger sees of @p card just cast: factsOf plus its colours (the script's `Colors:` line,
+/// else those of its mana cost; a `Colors:colorless` card has none). Colours are unknown for a card with no script.
+rules::SpellFacts spellFactsOf(const rules::CardScriptLibrary &library, const Server_Card *card, bool youControl);
 
 /// The card's printed P/T as integers: the script's for a card with one, otherwise the P/T the client
 /// supplied when the card entered. False for a script P/T like `*` or a card with no integer base.
