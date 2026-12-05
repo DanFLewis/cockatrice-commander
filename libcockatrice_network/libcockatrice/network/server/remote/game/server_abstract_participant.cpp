@@ -607,7 +607,9 @@ namespace
 /// Commands whose events may offer triggers. Everything else (resolves, undos, judge commands) clears the queue.
 bool commandOffersTriggers(GameCommand::GameCommandType type)
 {
-    return type == GameCommand::MOVE_CARD;
+    // Manual play only: a hand-made draw, tap, life change or targeting arrow offers what a script waits for.
+    return type == GameCommand::MOVE_CARD || type == GameCommand::DRAW_CARDS || type == GameCommand::SET_CARD_ATTR ||
+           type == GameCommand::INC_COUNTER || type == GameCommand::SET_COUNTER || type == GameCommand::CREATE_ARROW;
 }
 } // namespace
 

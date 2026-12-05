@@ -906,8 +906,14 @@ void Server_Game::addPlayer(Server_AbstractUserInterface *userInterface,
 
 void Server_Game::noteEntered(QObject *card)
 {
+    noteCardEvent(rules::TriggerSpec::Event::Entered, card);
+}
+
+void Server_Game::noteCardEvent(rules::TriggerSpec::Event kind, QObject *card, int sourceControllerId)
+{
     TriggerEvent event;
-    event.kind = rules::TriggerSpec::Event::Entered;
+    event.kind = kind;
+    event.sourceControllerId = sourceControllerId;
     event.subject = card;
     if (const auto *c = qobject_cast<const Server_Card *>(card)) {
         event.name = c->getName();
@@ -919,6 +925,18 @@ void Server_Game::noteEntered(QObject *card)
             event.controllerId = zone->getPlayer() ? zone->getPlayer()->getPlayerId() : -1;
         }
     }
+    noteTriggerEvent(event);
+}
+
+void Server_Game::notePlayerEvent(rules::TriggerSpec::Event kind, int playerId)
+{
+    if (!automateCardEffects) {
+        return;
+    }
+    TriggerEvent event;
+    event.kind = kind;
+    event.controllerId = playerId;
+    event.turnPlayerId = activePlayer;
     noteTriggerEvent(event);
 }
 

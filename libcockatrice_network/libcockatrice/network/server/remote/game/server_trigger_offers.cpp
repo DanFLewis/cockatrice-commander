@@ -191,6 +191,10 @@ void offerTriggers(Server_Game *game, const QList<TriggerEvent> &events, GameEve
                 context.casterIsController = event.controllerId == watcher.controller->getPlayerId();
                 context.spell.card.youControl = context.casterIsController;
                 context.controllerIsTurnPlayer = watcher.controller->getPlayerId() == event.turnPlayerId;
+            } else if (rule->subjectIsPlayer) {
+                // A player drew or gained life: no card is named, only whose it happened to.
+                context.subjectIsController = event.controllerId == watcher.controller->getPlayerId();
+                context.controllerIsTurnPlayer = watcher.controller->getPlayerId() == event.turnPlayerId;
             } else if (rule->subjectless) {
                 // No card moved: there is no subject to judge, only whose turn it is.
                 context.controllerIsTurnPlayer = watcher.controller->getPlayerId() == event.turnPlayerId;
@@ -199,6 +203,8 @@ void offerTriggers(Server_Game *game, const QList<TriggerEvent> &events, GameEve
                 context.facts = subjectFacts;
                 context.facts.youControl = subjectController == watcher.controller->getPlayerId();
                 context.facts.isSource = isSource;
+                context.sourceKnown = event.sourceControllerId >= 0;
+                context.sourceIsController = event.sourceControllerId == watcher.controller->getPlayerId();
             }
             for (int i = 0; i < prep.specs.size(); ++i) {
                 const rules::TriggerSpec &spec = prep.specs[i];

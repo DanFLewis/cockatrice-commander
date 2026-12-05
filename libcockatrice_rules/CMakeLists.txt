@@ -32,6 +32,8 @@ add_library(
                              libcockatrice/rules/trigger_mode.cpp libcockatrice/rules/trigger_spec.cpp libcockatrice/rules/trigger_spellcast.cpp
                              libcockatrice/rules/triggers/attacks.cpp libcockatrice/rules/triggers/changes_zone.cpp libcockatrice/rules/triggers/damage_done.cpp
                              libcockatrice/rules/triggers/phase.cpp libcockatrice/rules/triggers/spell_cast.cpp
+                             libcockatrice/rules/triggers/drawn.cpp libcockatrice/rules/triggers/taps.cpp
+                             libcockatrice/rules/triggers/life_gained.cpp libcockatrice/rules/triggers/becomes_target.cpp
                              libcockatrice/rules/valid_selector.cpp libcockatrice/rules/zone_move_spec.cpp
 )
 

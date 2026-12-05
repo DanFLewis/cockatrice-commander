@@ -25,6 +25,10 @@ struct TriggerSpec
         Phase,   ///< a turn phase or step began
         Attacks, ///< a creature was declared as an attacker; parsed only, stays manual (see attacks)
         SpellCast, ///< a card was cast from a hand or command zone (trigger_spellcast.h)
+        Drawn,     ///< a player drew a card (the card is never named; triggers/drawn.cpp)
+        Taps,      ///< a permanent became tapped (triggers/taps.cpp)
+        LifeGained, ///< a player's life total went up (triggers/life_gained.cpp)
+        BecomesTarget, ///< a permanent became the target of a spell or ability on a stack (triggers/becomes_target.cpp)
     };
     enum class PlayerFilter
     {

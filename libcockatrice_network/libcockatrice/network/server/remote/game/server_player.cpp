@@ -803,7 +803,14 @@ Server_Player::cmdDrawCards(const Command_DrawCards &cmd, ResponseContainer & /*
         return Response::RespContextError;
     }
 
-    return drawCards(ges, cmd.number());
+    const int before = zones.value(ZoneNames::HAND)->getCards().size();
+    const Response::ResponseCode response = drawCards(ges, cmd.number());
+    // Automated card effects: each card drawn by hand may set off "whenever you draw a card". The card is not named.
+    const int drawn = zones.value(ZoneNames::HAND)->getCards().size() - before;
+    for (int i = 0; i < drawn && i < 25; ++i) {
+        game->notePlayerEvent(rules::TriggerSpec::Event::Drawn, playerId);
+    }
+    return response;
 }
 
 Response::ResponseCode
@@ -851,6 +858,9 @@ Server_Player::cmdIncCounter(const Command_IncCounter &cmd, ResponseContainer & 
 
     const int oldValue = c->getCount();
     bool didChange = c->incrementCount(cmd.delta());
+    if (didChange && c->getId() == LIFE_COUNTER_ID && c->getCount() > oldValue) {
+        game->notePlayerEvent(rules::TriggerSpec::Event::LifeGained, playerId); // one gain, however large
+    }
     if (didChange) {
         Event_SetCounter event;
         event.set_counter_id(c->getId());
@@ -906,6 +916,9 @@ Server_Player::cmdSetCounter(const Command_SetCounter &cmd, ResponseContainer & 
 
     const int oldValue = c->getCount();
     bool didChange = c->setCount(cmd.value());
+    if (didChange && c->getId() == LIFE_COUNTER_ID && c->getCount() > oldValue) {
+        game->notePlayerEvent(rules::TriggerSpec::Event::LifeGained, playerId); // one gain, however large
+    }
     if (didChange) {
         Event_SetCounter event;
         event.set_counter_id(c->getId());
