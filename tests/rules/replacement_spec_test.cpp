@@ -117,13 +117,29 @@ TEST(ReplacementRedirect, OpponentOnlyVariant)
     mine.youOwn = false;
     EXPECT_EQ(s.redirect.validCard.matches(mine), Match::Yes);
 
-    // Leyline of the Void's `!token` is not a selector part the server evaluates: described, not supported.
+    // Leyline of the Void's `!token` is now evaluated by ValidSelector (TRIG-MILL).
     const CardFace leyline = face("Event$ Moved | Destination$ Graveyard | ValidCard$ Card.!token+OppOwn | ReplaceWith$ Redir",
                                   "DB$ ChangeZone | Destination$ Exile | Defined$ ReplacedCard");
     const ReplacementSpec l = parse(leyline);
     expectStillManual(l);
     EXPECT_TRUE(l.redirect.ownerFilterOpponent);
-    EXPECT_FALSE(l.redirect.supported());
+    EXPECT_TRUE(l.redirect.supported());
+    CardFacts oppCard;
+    oppCard.ownerKnown = true;
+    oppCard.youOwn = false;
+    oppCard.tokenKnown = true;
+    oppCard.isToken = false;
+    EXPECT_EQ(l.redirect.validCard.matches(oppCard), Match::Yes);
+    oppCard.isToken = true;
+    EXPECT_EQ(l.redirect.validCard.matches(oppCard), Match::No);
+
+    // An unsupported selector property (colour) keeps the opponent-only redirect manual.
+    const CardFace colored = face("Event$ Moved | Destination$ Graveyard | ValidCard$ Card.Green+OppOwn | ReplaceWith$ Redir",
+                                  "DB$ ChangeZone | Destination$ Exile | Defined$ ReplacedCard");
+    const ReplacementSpec c = parse(colored);
+    expectStillManual(c);
+    EXPECT_TRUE(c.redirect.ownerFilterOpponent);
+    EXPECT_FALSE(c.redirect.supported());
 }
 
 TEST(ReplacementRedirect, ExtrasGoIntoReasons)
