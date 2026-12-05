@@ -65,6 +65,7 @@ line there when you reserve one.
 | | 56 | `CONTROL_CHANGED` |
 | | 57 | `EFFECT_STATICS_ENDED` |
 | | 58 | `REGENERATED` |
+| | 59 | `CYCLED` |
 | `CardAttribute` | 1-8 | `AttrTapped` through `AttrDamage` |
 | | 10 | `AttrActiveFace` |
 | `CardToMove` field | 5 | `active_face` |
