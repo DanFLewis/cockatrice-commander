@@ -127,6 +127,11 @@ int main(int argc, char *argv[])
                                       "path");
     QCommandLineOption seedOption("seed", "Seed for the game RNG; random when omitted.", "seed");
     QCommandLineOption dumpStateOption("dump-state", "Print the server state after startup and keep serving.");
+    QCommandLineOption forgeOption(
+        "forge-cardsfolder",
+        "Forge cardsfolder to load card scripts from (also SERVATRICE_FORGE_CARDSFOLDER); card effects stay manual when omitted.",
+        "path");
+    parser.addOption(forgeOption);
     parser.addOption(portOption);
     parser.addOption(portFileOption);
     parser.addOption(seedOption);
@@ -168,6 +173,13 @@ int main(int argc, char *argv[])
     settingsCache->setValue("authentication/method", "none");
     settingsCache->setValue("rooms/method", "sql");
     settingsCache->setValue("server/writelog", false);
+    QString forgeCardsFolder = parser.value(forgeOption);
+    if (forgeCardsFolder.isEmpty()) {
+        forgeCardsFolder = qEnvironmentVariable("SERVATRICE_FORGE_CARDSFOLDER");
+    }
+    if (!forgeCardsFolder.isEmpty()) {
+        settingsCache->setValue("game/forge_cardsfolder", forgeCardsFolder);
+    }
     settingsCache->sync();
 
     loggerThread = new QThread;
