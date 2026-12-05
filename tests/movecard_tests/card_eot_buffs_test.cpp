@@ -540,7 +540,7 @@ TEST_F(EotBuffsTest, SimpleCasesAreSupportedAndVariableOnesAreNot)
     EXPECT_TRUE(reasons("A:SP$ Pump | ValidTgts$ Creature | KW$ Protection from red\n")
                     .contains("pump-param:KW.Protection from red"));
     EXPECT_TRUE(reasons("A:SP$ Pump | Defined$ TriggeredCard | NumAtt$ 1\n").contains("defined:Pump.TriggeredCard"));
-    EXPECT_TRUE(reasons("A:SP$ Pump | NumAtt$ 1\n").contains("targets:none"));
+    EXPECT_TRUE(reasons("A:SP$ Pump | NumAtt$ 1\n").isEmpty()) << "no Defined$ and no arrow: Forge defaults to Self";
 }
 
 TEST_F(EotBuffsTest, SpellsWithUnsupportedPumpAreRefused)

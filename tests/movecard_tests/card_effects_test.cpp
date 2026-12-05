@@ -379,6 +379,8 @@ const char *kScripts[][2] = {
                 "SVar:X:Count$Valid Creature.YouCtrl\n"},
     {"lash", "Name:Test Lash\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ X\n"
               "SVar:X:Count$Devotion.Red\n"},
+    {"siphon", "Name:Test Siphon\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ X\n"
+                "SVar:X:PlayerCountOpponents$Amount\n"},
     {"zap", "Name:Test Zap\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 1\n"},
     {"muster", "Name:Test Muster\nManaCost:2 W\nTypes:Sorcery\nA:SP$ Token | TokenScript$ w_1_1_test | TokenAmount$ 3\n"},
     {"pair", "Name:Test Pair\nManaCost:3\nTypes:Sorcery\n"
@@ -434,7 +436,7 @@ std::string makeDeck()
                              "Test Revealland", "Island", "Island", "Island",
                              "Test Mind Rot", "Test Rummage", "Test Loot", "Test Sneer", "Test Cull", "Test Churner",
                              "Test Edict", "Test Mandate", "Test Counterspell", "Test Negate", "Test Denial",
-                             "Test Lapse", "Test Decay", "Test Sequester", "Test Volley", "Test Lash"}) {
+                             "Test Lapse", "Test Decay", "Test Sequester", "Test Volley", "Test Lash", "Test Siphon"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -1128,6 +1130,16 @@ TEST_F(CardEffectsTest, DamageAmountCountsYourCreaturesWhenItResolves)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(life(players[1]), 38);
     EXPECT_EQ(life(players[0]), 40);
+}
+
+TEST_F(CardEffectsTest, DamageAmountCountsOpponentsWhenItResolves)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Siphon", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 38); // two opponents
 }
 
 TEST_F(CardEffectsTest, DamageAmountFromACostXStaysManual)
@@ -4020,6 +4032,23 @@ protected:
                                  "ValidCard$ Card.Self | Execute$ TrigDraw | TriggerDescription$ When this dies, "
                                  "draw a card.\nSVar:TrigDraw:DB$ Draw | NumCards$ 1\n");
         server.library.addScript("swarmling", QString::fromStdString(swarmling));
+        // Leaves-the-battlefield triggers (Destination$ Any, or a list of zones).
+        server.library.addScript("leaver",
+                                 "Name:Test Leaver\nManaCost:1 B\nTypes:Creature Zombie\nPT:1/1\n"
+                                 "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | "
+                                 "ValidCard$ Card.Self | Execute$ TrigDraw | TriggerDescription$ When this leaves "
+                                 "the battlefield, draw a card.\nSVar:TrigDraw:DB$ Draw | NumCards$ 1\n");
+        server.library.addScript("exiler",
+                                 "Name:Test Exiler\nManaCost:1 B\nTypes:Creature Zombie\nPT:1/1\n"
+                                 "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Exile,Hand | "
+                                 "ValidCard$ Card.Self | Execute$ TrigDraw | TriggerDescription$ When this is "
+                                 "exiled or returned, draw a card.\nSVar:TrigDraw:DB$ Draw | NumCards$ 1\n");
+        server.library.addScript("sentry",
+                                 "Name:Test Sentry\nManaCost:B\nTypes:Creature Vampire\nPT:0/1\n"
+                                 "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | "
+                                 "ValidCard$ Creature.Other+YouCtrl | TriggerZones$ Battlefield | Execute$ TrigDraw | "
+                                 "TriggerDescription$ Whenever another creature you control leaves, draw.\n"
+                                 "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n");
         // Watchers (trigger-types slice 2).
         server.library.addScript("artist",
                                  "Name:Test Artist\nManaCost:B\nTypes:Creature Vampire\nPT:0/1\n"
@@ -4063,7 +4092,8 @@ protected:
         DeckList deck;
         deck.loadFromString_Native(QString::fromStdString(makeDeck()));
         for (const char *name : {"Test Dirge", "Test Dirge", "Test Swarmling", "Test Swarmling", "Test Artist",
-                                 "Test Artist", "Test Herald"}) {
+                                 "Test Artist", "Test Herald", "Test Leaver", "Test Leaver", "Test Leaver", "Test Leaver", "Test Exiler",
+                                 "Test Exiler", "Test Sentry"}) {
             deck.addCard(name, "main");
         }
         const std::string deckText = deck.writeToString_Native().toStdString();
@@ -4110,6 +4140,68 @@ TEST_F(DiesTriggersTest, ManualMoveToTheGraveyardOffersOnTheControllersStack)
     GameEventStorage resolveGes;
     ASSERT_EQ(resolve(players[0], tokens[0], resolveGes), Response::RespOk) << refusalOf(resolveGes).toStdString();
     EXPECT_EQ(handSize(players[0]), handBefore + 1);
+    EXPECT_EQ(offerCount(players[0]), 0);
+}
+
+TEST_F(DiesTriggersTest, LeavingToAnyZoneOffersAnAnyDestinationTrigger)
+{
+    startGame();
+    for (const char *to : {ZoneNames::GRAVE, ZoneNames::EXILE, ZoneNames::HAND}) {
+        Server_Card *card = put(players[0], "Test Leaver", ZoneNames::TABLE);
+        ASSERT_NE(card, nullptr);
+        const int before = offerCount(players[0]);
+        GameEventStorage ges;
+        ASSERT_EQ(moveOne(players[0], card, ZoneNames::TABLE, to, ges), Response::RespOk) << to;
+        EXPECT_EQ(offerCount(players[0]) - before, 1) << to;
+    }
+    // Table to table (a control change) is not leaving by this move.
+    Server_Card *card = put(players[0], "Test Leaver", ZoneNames::TABLE);
+    const int before = offerCount(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(moveOne(players[0], card, ZoneNames::TABLE, ZoneNames::TABLE, ges), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]), before);
+}
+
+TEST_F(DiesTriggersTest, ADestinationListOffersOnlyForTheNamedZones)
+{
+    startGame();
+    for (const auto &[to, expected] : {std::pair<const char *, int>{ZoneNames::EXILE, 1},
+                                       {ZoneNames::HAND, 1},
+                                       {ZoneNames::GRAVE, 0}}) {
+        Server_Card *card = put(players[0], "Test Exiler", ZoneNames::TABLE);
+        ASSERT_NE(card, nullptr);
+        const int before = offerCount(players[0]);
+        GameEventStorage ges;
+        ASSERT_EQ(moveOne(players[0], card, ZoneNames::TABLE, to, ges), Response::RespOk) << to;
+        EXPECT_EQ(offerCount(players[0]) - before, expected) << to;
+    }
+}
+
+TEST_F(DiesTriggersTest, ALeavingTriggerSeesTheCardAsItWasAndWatchersSeeOthersLeave)
+{
+    startGame();
+    Server_Card *sentry = put(players[0], "Test Sentry", ZoneNames::TABLE);
+    ASSERT_NE(sentry, nullptr);
+    Server_Card *dirge = dirgeOnTable(players[0]); // a creature you control, no leave trigger of its own
+    GameEventStorage ges;
+    ASSERT_EQ(moveOne(players[0], dirge, ZoneNames::TABLE, ZoneNames::EXILE, ges), Response::RespOk);
+    const QList<Server_Card *> tokens = offers(players[0]);
+    ASSERT_EQ(tokens.size(), 1);
+    EXPECT_EQ(tokens[0]->getName(), "Test Sentry");
+    EXPECT_EQ(tokens[0]->getOfferedTriggerSource(), sentry);
+    // An opponent's creature leaving is not "you control".
+    Server_Card *theirs = dirgeOnTable(players[1]);
+    GameEventStorage ges2;
+    ASSERT_EQ(moveOne(players[1], theirs, ZoneNames::TABLE, ZoneNames::HAND, ges2), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]), 1);
+}
+
+TEST_F(DiesTriggersTest, AnAnyDestinationTriggerNeedsAutomationOn)
+{
+    startGame(false);
+    Server_Card *card = put(players[0], "Test Leaver", ZoneNames::TABLE);
+    GameEventStorage ges;
+    ASSERT_EQ(moveOne(players[0], card, ZoneNames::TABLE, ZoneNames::EXILE, ges), Response::RespOk);
     EXPECT_EQ(offerCount(players[0]), 0);
 }
 
