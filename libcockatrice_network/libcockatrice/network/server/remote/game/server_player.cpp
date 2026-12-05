@@ -575,6 +575,7 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                 event.controllerId = getPlayerId();
                 event.turnPlayerId = game->getActivePlayer();
                 event.spell = serverrules::spellFactsOf(*library, card, true);
+                event.castHistory = game->recordSpellCast(getPlayerId(), event.spell);
                 game->noteTriggerEvent(event);
             }
         }
@@ -1300,6 +1301,9 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
 
     if (pending.enterCopy) {
         return answerEnterCopy(game, pending, keys, ges); // a card entering as a copy, not a spell on the stack
+    }
+    if (pending.enterTapUnlessLife > 0) {
+        return game->answerEnterTapUnlessLife(pending, keys, ges);
     }
     auto *caster = qobject_cast<Server_Player *>(game->getPlayers().value(pending.casterId, nullptr));
     Server_CardZone *stack = caster ? caster->getZones().value(ZoneNames::STACK) : nullptr;

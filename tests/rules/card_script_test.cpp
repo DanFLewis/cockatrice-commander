@@ -459,13 +459,13 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
               QStringList{"svar-missing:TrigDraw2"});
 }
 
-TEST(ScriptSupport, TriggerChainsAllowOnlyOneTarget)
+TEST(ScriptSupport, TriggerChainsMayHaveSeveralTargetedLinks)
 {
     CardFace face;
     face.triggers.append(ScriptAbility::parse(kSelfEtb));
     face.svars.insert("TrigDraw", "DB$ Destroy | ValidTgts$ Creature | SubAbility$ DBTwo");
     face.svars.insert("DBTwo", "DB$ Destroy | ValidTgts$ Artifact");
-    EXPECT_EQ(checkSupport(face).abilities[0].reasons, QStringList{"targets:links"});
+    EXPECT_EQ(checkSupport(face).abilities[0].reasons, QStringList{}) << "each targeted link gets its own arrows (TGT-LINKS)";
 }
 
 TEST(ScriptSupport, VetoingStaticMakesTheTriggerUnsupported)
@@ -557,7 +557,7 @@ TEST(ScriptSupport, SingleTargetEffectsAreChecked)
     face.svars.insert("DBBounce", "DB$ ChangeZone | Origin$ Battlefield | Destination$ Hand | ValidTgts$ Creature");
     const FaceSupport s = checkSupport(face);
     EXPECT_EQ(s.abilities[0].reasons, QStringList{"targets:none"});
-    EXPECT_EQ(s.abilities[1].reasons, QStringList{"targets:links"}) << "arrows give one target per spell";
+    EXPECT_EQ(s.abilities[1].reasons, QStringList{}) << "two targeted links split the arrows (TGT-LINKS)";
     EXPECT_EQ(s.abilities[2].reasons,
               (QStringList{"zone:ChangeZone.Origin.Hand", "zone:ChangeZone.Destination.Battlefield"}));
     EXPECT_EQ(s.abilities[3].reasons, QStringList{"valid:Green"});
@@ -595,7 +595,7 @@ TEST(ScriptSupport, DamageToCreaturesDamageAllAndDefinedDamage)
     EXPECT_FALSE(s.abilities[4].supported);
     EXPECT_TRUE(s.abilities[5].supported) << s.abilities[5].reasons.join(", ").toStdString();
     EXPECT_FALSE(s.abilities[6].supported);
-    EXPECT_EQ(s.abilities[7].reasons, QStringList{"targets:links"});
+    EXPECT_TRUE(s.abilities[7].supported) << s.abilities[7].reasons.join(", ").toStdString();
 }
 
 TEST(ScriptSupport, CheckAbilityLinkEvaluatesSingleLink)
@@ -1430,10 +1430,17 @@ TEST(ReplacementClassTest, SelfEnterStateLinesAreSupportedAndOthersAreNot)
     CardFace sub = face(moved, "DB$ Tap | Defined$ Self | ETB$ True | SubAbility$ X");
     EXPECT_EQ(ReplacementSpec::parse(sub, sub.replacements[0]).kind, ReplacementSpec::Unsupported);
     CardFace cond = face(moved, "DB$ Tap | Defined$ Self | ETB$ True | ConditionPresent$ Land.YouCtrl");
-    EXPECT_TRUE(checkSupport(cond).vetoed);
-    CardFace unless = face(moved, "DB$ Tap | Defined$ Self | ETB$ True | UnlessCost$ PayLife<2>");
-    EXPECT_EQ(ReplacementSpec::parse(unless, unless.replacements[0]).kind, ReplacementSpec::Unsupported);
-    EXPECT_TRUE(checkSupport(unless).vetoed);
+    EXPECT_EQ(ReplacementSpec::parse(cond, cond.replacements[0]).kind, ReplacementSpec::SelfEntersTapped);
+    EXPECT_FALSE(checkSupport(cond).vetoed);
+    CardFace badCond = face(moved, "DB$ Tap | Defined$ Self | ETB$ True | ConditionPresent$ Creature.Red");
+    EXPECT_EQ(ReplacementSpec::parse(badCond, badCond.replacements[0]).kind, ReplacementSpec::Unsupported);
+    EXPECT_TRUE(checkSupport(badCond).vetoed);
+    CardFace unless = face(moved, "DB$ Tap | Defined$ Self | ETB$ True | UnlessCost$ PayLife<2> | UnlessPayer$ You");
+    EXPECT_EQ(ReplacementSpec::parse(unless, unless.replacements[0]).kind, ReplacementSpec::SelfEntersTapped);
+    EXPECT_FALSE(checkSupport(unless).vetoed);
+    CardFace reveal = face(moved, "DB$ Tap | Defined$ Self | ETB$ True | UnlessCost$ Reveal<1/Island> | UnlessPayer$ You");
+    EXPECT_EQ(ReplacementSpec::parse(reveal, reveal.replacements[0]).kind, ReplacementSpec::Unsupported);
+    EXPECT_TRUE(checkSupport(reveal).vetoed);
     EXPECT_TRUE(ReplacementSpec::parse(tapped, tapped.replacements[0]).isApplied());
     CardFace global = face("Event$ Moved | ValidCard$ Creature.OppCtrl | Destination$ Battlefield | ReplaceWith$ ETBTapped",
                            "DB$ Tap | Defined$ ReplacedCard | ETB$ True");
