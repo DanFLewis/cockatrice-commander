@@ -61,10 +61,14 @@ bool matches(Context &ctx,
              const Server_Card *card,
              const Server_Card *source,
              int cardPlayerId,
-             int sourcePlayerId)
+             int sourcePlayerId,
+             const serverrules::EffectStaticSource *effect = nullptr)
 {
-    const rules::CardFacts facts = serverrules::factsOf(ctx.library, card, cardPlayerId == sourcePlayerId,
-                                                        card == source, source->getParentCard() == card, source);
+    rules::CardFacts facts = serverrules::factsOf(ctx.library, card, cardPlayerId == sourcePlayerId,
+                                                  card == source, source->getParentCard() == card, source);
+    if (effect) {
+        serverrules::markRemembered(facts, *effect, card);
+    }
     return selector.matches(facts) == rules::Match::Yes;
 }
 
@@ -117,6 +121,7 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
         const Server_Card *source;
         QList<rules::ScriptAbility> statics;
         bool fromEffect;
+        const serverrules::EffectStaticSource *effect = nullptr; ///< FX-S4: what `IsRemembered` reads
     };
     QList<Holder> holders;
     for (Server_Player *controller : serverrules::livePlayers(game)) {
@@ -131,8 +136,9 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
             }
         }
     }
-    for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, library)) {
-        holders.append({effect.controller, effect.card, {effect.ability}, true});
+    const QList<serverrules::EffectStaticSource> effectSources = serverrules::effectStaticSources(game, library);
+    for (const serverrules::EffectStaticSource &effect : effectSources) {
+        holders.append({effect.controller, effect.card, {effect.ability}, true, &effect});
     }
     {
         for (const Holder &holder : holders) {
@@ -161,7 +167,7 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                     const Server_Card *attacker = cardOf(game, attack.attackerPlayerId, attack.attackerCardId);
                     const bool attackerMatches =
                         attacker && restriction.kind != R::CantBlock && restriction.kind != R::MustAttack &&
-                        matches(ctx, restriction.attacker, attacker, source, attack.attackerPlayerId, controllerId);
+                        matches(ctx, restriction.attacker, attacker, source, attack.attackerPlayerId, controllerId, holder.effect);
                     switch (restriction.kind) {
                         case R::CantAttack:
                             if (attackerMatches) {
@@ -182,7 +188,7 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                                 for (const auto &[blockerPlayerId, blockerCardId] : attack.blockers) {
                                     const Server_Card *blocker = cardOf(game, blockerPlayerId, blockerCardId);
                                     if (blocker && matches(ctx, restriction.blocker, blocker, source,
-                                                           blockerPlayerId, controllerId)) {
+                                                           blockerPlayerId, controllerId, holder.effect)) {
                                         ctx.add(blockerPlayerId, blockerCardId,
                                                 QStringLiteral("%1 can't block %2 because of %3")
                                                     .arg(nameOf(blocker), nameOf(attacker), nameOf(source)));
@@ -194,7 +200,7 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                             for (const auto &[blockerPlayerId, blockerCardId] : attack.blockers) {
                                 const Server_Card *blocker = cardOf(game, blockerPlayerId, blockerCardId);
                                 if (blocker && matches(ctx, restriction.blocker, blocker, source, blockerPlayerId,
-                                                       controllerId)) {
+                                                       controllerId, holder.effect)) {
                                     ctx.add(blockerPlayerId, blockerCardId,
                                             QStringLiteral("%1 can't block because of %2")
                                                 .arg(nameOf(blocker), nameOf(source)));
@@ -242,7 +248,7 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                         for (const Server_Card *candidate : candidateTable->getCards()) {
                             if (candidate->getTapped() || candidate->getFaceDown() ||
                                 declared.contains({activePlayer, candidate->getId()}) ||
-                                !matches(ctx, restriction.attacker, candidate, source, activePlayer, controllerId)) {
+                                !matches(ctx, restriction.attacker, candidate, source, activePlayer, controllerId, holder.effect)) {
                                 continue;
                             }
                             ctx.add(activePlayer, candidate->getId(),
