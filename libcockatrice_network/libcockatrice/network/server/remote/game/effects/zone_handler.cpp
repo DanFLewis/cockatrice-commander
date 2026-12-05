@@ -780,13 +780,10 @@ private:
                     return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
                         .arg(nameOf(card), spec.changeType);
                 }
-                if (m == rules::Match::Yes) {
+                if (m == rules::Match::Yes && !(ctx.isLeaving && ctx.isLeaving(card))) {
                     candidates.append(card);
                 }
             }
-        }
-        if (ctx.remembered) {
-            ctx.remembered->produced = true;
         }
         if (candidates.isEmpty() || wanted == 0) {
             return {}; // nothing to move

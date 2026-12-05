@@ -377,8 +377,6 @@ static Response::ResponseCode queryTargets(Server_Player *player, const Server_C
     return code;
 }
 
-} // namespace
-
 TEST_F(ZoneEffectTest, SupportCheck)
 {
     using rules::checkAbilityLink;
@@ -860,3 +858,5 @@ TEST_F(ZoneEffectTest, BattlefieldPickMandatoryForcedAsksNothing)
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 0);
     ASSERT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 1);
 }
+
+} // namespace
