@@ -6,6 +6,7 @@
 #include <QStringList>
 #include <memory>
 #include <libcockatrice/rules/count_expr.h>
+#include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/rules/trigger_spellcast.h>
 #include <libcockatrice/rules/valid_selector.h>
 
@@ -79,6 +80,15 @@ rules::BoardView buildBoard(const QList<Server_Player *> &players,
                             const Server_Player *controller,
                             const Server_Card *source,
                             bool typesMutable);
+
+/// A Phase trigger's `CheckSVar$` gate (spec.gate) measured from @p controller's side of the table now. Yes when
+/// the trigger has no gate. Unknown when something it reads can't be known; the caller then still offers or resolves.
+rules::Match phaseGateHolds(Server_Game *game,
+                            const rules::CardScriptLibrary &library,
+                            const rules::TriggerSpec &spec,
+                            const rules::CardFace &face,
+                            const Server_Player *controller,
+                            const Server_Card *source);
 
 /// True when any face-up permanent has a static that adds, removes or sets types. Then no type test
 /// on a battlefield card can be trusted.
