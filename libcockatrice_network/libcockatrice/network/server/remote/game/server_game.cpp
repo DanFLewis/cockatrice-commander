@@ -35,6 +35,7 @@
 #include "game/server_game_lifecycle_strategy.h"
 #include "game/server_match_result_strategy.h"
 #include "game/server_pt_statics.h"
+#include "game/server_rules_support.h"
 #include "game/server_trigger_offers.h"
 #include "libcockatrice/protocol/pb/card_attributes.pb.h"
 #include "libcockatrice/protocol/pb/command_move_card.pb.h"
@@ -932,18 +933,17 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
             card->getFaceDown() || card->isOfferedTrigger()) {
             continue;
         }
-        const auto lookup = library->find(card->getName());
-        if (!lookup || lookup.face < 0) {
+        const rules::CardFace *face = serverrules::faceOf(*library, card);
+        if (!face) {
             continue;
         }
-        const rules::CardFace &face = lookup.script->faces[lookup.face];
-        if (rules::checkSupport(face).vetoed) {
+        if (rules::checkSupport(*face).vetoed) {
             continue; // an unsupported static or replacement keeps the face manual
         }
         bool tap = false;
         bool noUntap = false;
-        for (const rules::ScriptAbility &r : face.replacements) {
-            const rules::ReplacementSpec::Kind kind = rules::ReplacementSpec::parse(face, r).kind;
+        for (const rules::ScriptAbility &r : face->replacements) {
+            const rules::ReplacementSpec::Kind kind = rules::ReplacementSpec::parse(*face, r).kind;
             tap = tap || kind == rules::ReplacementSpec::SelfEntersTapped;
             noUntap = noUntap || kind == rules::ReplacementSpec::SelfDoesntUntap;
         }

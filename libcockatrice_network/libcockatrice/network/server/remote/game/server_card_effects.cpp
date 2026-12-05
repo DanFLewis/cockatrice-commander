@@ -1193,11 +1193,13 @@ QString CardEffectResolver::resolve(Server_Card *card,
         }
     }
 
-    // The spell itself goes from the stack to the graveyard.
-    if (const Server_Card *replacer =
-            blockingReplacer(library, players, rules::ReplacementSpec::MoveEvent, card, QStringLiteral("Stack"),
-                             QStringLiteral("Graveyard"))) {
-        return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
+    // The spell itself goes from the stack to the graveyard (offered triggers are ability tokens, not spells).
+    if (!card->isOfferedTrigger()) {
+        if (const Server_Card *replacer =
+                blockingReplacer(library, players, rules::ReplacementSpec::MoveEvent, card, QStringLiteral("Stack"),
+                                 QStringLiteral("Graveyard"))) {
+            return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
+        }
     }
 
     ResolveRecord record;
