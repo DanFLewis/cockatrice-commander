@@ -119,12 +119,7 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1\nTypes:Creature Bear\nPT:2/2\n"},
     {"relic", "Name:Test Relic\nManaCost:1\nTypes:Artifact\n"},
     {"gain", "Name:Test Gain\nManaCost:1\nTypes:Instant\nA:SP$ GainLife | Cost$ 1 | LifeAmount$ 3\n"},
-    {"haster", "Name:Test Haster
-ManaCost:1
-Types:Creature Elemental
-PT:1/1
-K:Haste
-"},
+    {"haster", "Name:Test Haster\nManaCost:1\nTypes:Creature Elemental\nPT:1/1\nK:Haste\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -258,8 +253,6 @@ protected:
     }
 };
 
-namespace
-{
 ServerInfo_Card infoOf(Server_Card *card)
 {
     ServerInfo_Card info;
