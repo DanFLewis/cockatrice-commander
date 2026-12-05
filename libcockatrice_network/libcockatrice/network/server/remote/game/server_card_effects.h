@@ -75,11 +75,18 @@ struct EndOfTurnBuff
     QStringList addKeywords;
     QString sourceName;
     bool regenShield = false; ///< a regeneration shield: the next destruction this turn is replaced (MASS-S5)
+    /// ANIM-S1b: Animate. The permanent becomes a creature (or has these types added) with this base power and
+    /// toughness (layer 7b, before statics and counters). Later buffs win over earlier ones.
+    bool setsPT = false;
+    int setPower = 0;
+    int setToughness = 0;
+    QStringList addTypes; ///< card types and subtypes the animation adds ("Creature", "Elemental")
     bool operator==(const EndOfTurnBuff &o) const
     {
         return targetPlayerId == o.targetPlayerId && targetCardId == o.targetCardId && addPower == o.addPower &&
                addToughness == o.addToughness && addKeywords == o.addKeywords && sourceName == o.sourceName &&
-               regenShield == o.regenShield;
+               regenShield == o.regenShield && setsPT == o.setsPT && setPower == o.setPower &&
+               setToughness == o.setToughness && addTypes == o.addTypes;
     }
 };
 

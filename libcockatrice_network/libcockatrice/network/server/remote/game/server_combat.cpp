@@ -211,6 +211,7 @@ bool CombatState::clear()
     tappedByDeclare_.clear();
     issues_.clear();
     attackOffers_.clear();
+    blockOffers_.clear();
     return changed;
 }
 
@@ -514,6 +515,9 @@ static void refreshIssues(Server_Game *game, const rules::CardScriptLibrary &lib
     state.setIssues(issues);
 }
 
+static void offerBlockTriggers(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges);
+static void withdrawBlockOffers(Server_Game *game, GameEventStorage &ges);
+
 static QString confirmBlockers(Server_Game *game,
                                Server_Player *player,
                                const rules::CardScriptLibrary &library,
@@ -536,6 +540,7 @@ static QString confirmBlockers(Server_Game *game,
         if (state.getDamageStep() != 0) {
             return QStringLiteral("damage was already dealt; the blockers can't be unconfirmed");
         }
+        withdrawBlockOffers(game, ges);
         state.setBlockersConfirmed(false);
         sendChanged(game, ges);
         return {};
@@ -560,6 +565,7 @@ static QString confirmBlockers(Server_Game *game,
         }
     }
     state.setBlockersConfirmed(true);
+    offerBlockTriggers(game, library, ges);
     refreshIssues(game, library);
     sendChanged(game, ges);
     return {};
@@ -634,10 +640,9 @@ QString declareBlocker(Server_Game *game,
 }
 
 /// Removes the trigger tokens the confirmed attackers offered that are still on a stack.
-static void withdrawAttackOffers(Server_Game *game, GameEventStorage &ges)
+static void withdrawTokens(Server_Game *game, const QList<QPair<int, int>> &offers, GameEventStorage &ges)
 {
-    CombatState &state = game->getCombat();
-    for (const auto &offer : state.getAttackOffers()) {
+    for (const auto &offer : offers) {
         Server_Player *owner = findLivePlayer(game, offer.first);
         Server_CardZone *stack = owner ? owner->getZones().value(ZoneNames::STACK) : nullptr;
         Server_Card *card = stack ? stack->getCard(offer.second) : nullptr;
@@ -648,7 +653,20 @@ static void withdrawAttackOffers(Server_Game *game, GameEventStorage &ges)
         move.set_card_id(card->getId());
         owner->moveCard(ges, stack, {&move}, owner->getZones().value(ZoneNames::GRAVE), 0, 0);
     }
+}
+
+static void withdrawAttackOffers(Server_Game *game, GameEventStorage &ges)
+{
+    CombatState &state = game->getCombat();
+    withdrawTokens(game, state.getAttackOffers(), ges);
     state.setAttackOffers({});
+}
+
+static void withdrawBlockOffers(Server_Game *game, GameEventStorage &ges)
+{
+    CombatState &state = game->getCombat();
+    withdrawTokens(game, state.getBlockOffers(), ges);
+    state.setBlockOffers({});
 }
 
 /// Mode$ Attacks triggers: one event per declared attacker, offered once the attackers are confirmed. Offers only;
@@ -685,10 +703,60 @@ static void offerAttackTriggers(Server_Game *game, const rules::CardScriptLibrar
             }
         }
         events.append(event);
+        event.kind = rules::TriggerSpec::Event::AttackersDeclared; // the batch trigger offers once per watcher
+        events.append(event);
     }
     QList<QPair<int, int>> created;
     offerTriggers(game, events, ges, &created);
     state.setAttackOffers(created);
+}
+
+/// Mode$ AttackerBlocked / AttackerBlockedByCreature / AttackerUnblocked triggers, offered once the blockers are
+/// confirmed: one event per (attacker, blocker) pair for the first two, one per unblocked attacker for the last.
+static void offerBlockTriggers(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges)
+{
+    CombatState &state = game->getCombat();
+    QList<TriggerEvent> events;
+    for (const CombatAttack &attack : state.getAttacks()) {
+        Server_Player *attacker = findLivePlayer(game, attack.attackerPlayerId);
+        Server_CardZone *table = attacker ? attacker->getZones().value(ZoneNames::TABLE) : nullptr;
+        Server_Card *card = table ? table->getCard(attack.attackerCardId) : nullptr;
+        if (!card || card->getFaceDown()) {
+            continue;
+        }
+        TriggerEvent event;
+        event.subject = card;
+        event.name = card->getName();
+        event.activeFace = card->getActiveFace();
+        event.providerId = card->getProviderId();
+        event.controllerId = attack.attackerPlayerId;
+        event.defenderPlayerId = attack.defenderPlayerId;
+        if (!attack.blocked && attack.blockers.isEmpty()) {
+            event.kind = rules::TriggerSpec::Event::AttackerUnblocked;
+            events.append(event);
+            continue;
+        }
+        for (const auto &entry : attack.blockers) {
+            Server_Player *owner = findLivePlayer(game, entry.first);
+            Server_CardZone *ownerTable = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+            Server_Card *blocker = ownerTable ? ownerTable->getCard(entry.second) : nullptr;
+            if (!blocker) {
+                continue;
+            }
+            event.blockerCard = blocker;
+            event.blockerControllerId = entry.first;
+            event.blockerFacts = serverrules::factsOf(library, blocker, true);
+            event.blockerFacts.blockingKnown = true;
+            event.blockerFacts.blocking = true;
+            event.kind = rules::TriggerSpec::Event::AttackerBlocked;
+            events.append(event);
+            event.kind = rules::TriggerSpec::Event::AttackerBlockedByCreature;
+            events.append(event);
+        }
+    }
+    QList<QPair<int, int>> created;
+    offerTriggers(game, events, ges, &created);
+    state.setBlockOffers(created);
 }
 
 QString confirmCombat(Server_Game *game,

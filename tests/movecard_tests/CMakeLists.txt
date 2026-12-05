@@ -351,6 +351,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  combat_triggers_test
+  SOURCES
+  combat_triggers_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   attacks_triggers_test
   SOURCES
   attacks_triggers_test.cpp
@@ -406,6 +419,19 @@ cockatrice_add_test(
   library_look_test
   SOURCES
   library_look_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  library_search_test
+  SOURCES
+  library_search_test.cpp
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng
@@ -497,6 +523,19 @@ cockatrice_add_test(
   regenerate_test
   SOURCES
   regenerate_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  animate_test
+  SOURCES
+  animate_test.cpp
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng

@@ -446,7 +446,8 @@ TEST_F(ZoneEffectTest, HandOriginSupportCheck)
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | Defined$ Remembered")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature.cmcLEX")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand,Graveyard | Destination$ Battlefield | ChangeType$ Land | Hidden$ True")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land")).isEmpty());
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land")).isEmpty()); // a search (SEARCH-S3)
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land | ChangeNum$ 2")).isEmpty());
 }
 
 TEST_F(ZoneEffectTest, CheatPutsThePickedCreatureOntoTheBattlefieldPrivatelyAndUndoes)

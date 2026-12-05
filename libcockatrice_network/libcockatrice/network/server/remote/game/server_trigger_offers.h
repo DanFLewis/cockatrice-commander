@@ -12,6 +12,20 @@ class GameEventStorage;
 class QObject;
 class Server_Game;
 
+/// One card of a ChangesZoneAll batch, as it was before the move. Control and ownership are ids, so each watcher
+/// judges them for itself.
+struct ZoneBatchCard
+{
+    QPointer<QObject> card; ///< a Server_Card; null once a token is destroyed
+    QString name;
+    QString activeFace;
+    QString providerId;
+    bool leftBattlefield = false; ///< face-up and moved off a battlefield: a watcher of its own, like a dies leaver
+    rules::CardFacts facts;       ///< blank when the move hid the card (see Server_AbstractPlayer::noteZoneBatch)
+    int controllerId = -1;        ///< the battlefield it was on or went to; else its owner; -1 unknown
+    int ownerId = -1;             ///< whose zone it went to or came from when that is not a battlefield; -1 unknown
+};
+
 /// Something that happened during one gated command and may trigger cards. The subject is held weakly (a token
 /// is destroyed on the way to the graveyard); everything a trigger needs about it is captured at event time.
 struct TriggerEvent
@@ -27,6 +41,9 @@ struct TriggerEvent
     rules::CardFacts facts;  ///< last-known facts (for watchers, later slices)
     rules::SpellFacts spell; ///< SpellCast events: the spell as cast; controllerId is the caster
     int phase = -1;          ///< Phase events: the Cockatrice phase number that began
+    QList<ZoneBatchCard> batch; ///< ChangesZoneAll events: every card moved together
+    QString originZone;         ///< ChangesZoneAll events: the zone name the batch left
+    QString destinationZone;    ///< ChangesZoneAll events: the zone name it arrived in
     int sourceControllerId = -1; ///< BecomesTarget events: who controls the spell or ability that targets; -1 unknown
     int turnPlayerId = -1;   ///< Phase and SpellCast events: whose turn it is ("your upkeep")
     // Attacks events: the subject is the attacker; controllerId is its controller.
@@ -34,6 +51,10 @@ struct TriggerEvent
     bool defenderIsPlaneswalker = false; ///< a planeswalker was attacked (a player is the default)
     bool defenderIsBattle = false;       ///< something else was attacked (a battle, or a permanent of unknown type)
     bool attackAlone = false;            ///< the only creature declared as an attacker
+    // AttackerBlocked / AttackerBlockedByCreature events: the subject is the attacker; this is one of its blockers.
+    QPointer<QObject> blockerCard;   ///< the blocking Server_Card
+    int blockerControllerId = -1;
+    rules::CardFacts blockerFacts;   ///< the blocker's facts (blocking set)
     // DamageDone events: the subject is the source of the damage, `facts` its facts when it dealt it and
     // controllerId its controller. One event per source and damaged thing.
     bool damageToPlayer = false;     ///< a player was damaged (damagedPlayerId); otherwise a card (damagedCard)

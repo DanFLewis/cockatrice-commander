@@ -26,6 +26,7 @@
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
@@ -637,7 +638,28 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 .arg(support.vetoReasons.join(QStringLiteral(", ")));
         }
         const int index = card->getOfferedTrigger();
-        if (rules::isSagaOffer(index)) {
+        if (rules::isEffectTriggerOffer(index)) {
+            // A trigger of a resolved Effect (FX-S3): the game's effect list says which SVar, the face holds the chain.
+            const EffectStatic *entry = nullptr;
+            for (const EffectStatic &candidate : game->getEffectStatics()) {
+                if (candidate.id == rules::effectIdOfOffer(index)) {
+                    entry = &candidate;
+                }
+            }
+            const QString triggerSvar = entry ? entry->triggers.value(rules::effectOrdinalOfOffer(index)) : QString();
+            if (triggerSvar.isEmpty() || !face.svars.contains(triggerSvar)) {
+                return QStringLiteral("the effect this trigger came from has ended; move it away");
+            }
+            const rules::ScriptAbility triggerLine = rules::effectTriggerLine(face.svars.value(triggerSvar));
+            if (const QStringList why = rules::checkTriggerLine(face, triggerLine); !why.isEmpty()) {
+                return QStringLiteral("not automated yet (%1)").arg(why.join(QStringLiteral(", ")));
+            }
+            const QString execute = triggerLine.param(QStringLiteral("Execute")).trimmed();
+            if (execute.isEmpty() || !face.svars.contains(execute)) {
+                return QStringLiteral("this trigger's effect (%1) is missing from the card").arg(execute);
+            }
+            firstLink = rules::ScriptAbility::parse(face.svars.value(execute));
+        } else if (rules::isSagaOffer(index)) {
             // A Saga's lore counter or chapter: its link comes from the K:Chapter line, not from a T: line.
             if (const QString why = rules::sagaOfferLink(face, index, &firstLink); !why.isEmpty()) {
                 return why;

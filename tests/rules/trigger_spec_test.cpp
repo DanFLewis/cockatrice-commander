@@ -201,6 +201,24 @@ TEST(TriggerSpecPhase, CheckSupportChecksTheExecuteChain)
     EXPECT_FALSE(triggered[0].supported) << "the player whose upkeep it is can't be named yet";
 }
 
+TEST(TriggerSpecBlocks, BlockModesParseTheirEventsAndFilters)
+{
+    const TriggerSpec blocked = specOf("Mode$ AttackerBlocked | ValidCard$ Card.Self | ValidBlocker$ Creature | Execute$ X");
+    EXPECT_TRUE(blocked.supported());
+    EXPECT_EQ(blocked.event, TriggerSpec::Event::AttackerBlocked);
+    EXPECT_TRUE(blocked.selfOnly);
+    const TriggerSpec pair = specOf("Mode$ AttackerBlockedByCreature | ValidCard$ Creature | ValidBlocker$ Card.Self | Execute$ X");
+    EXPECT_TRUE(pair.supported());
+    EXPECT_EQ(pair.event, TriggerSpec::Event::AttackerBlockedByCreature);
+    const TriggerSpec unblocked = specOf("Mode$ AttackerUnblocked | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ X");
+    EXPECT_TRUE(unblocked.supported());
+    EXPECT_EQ(unblocked.event, TriggerSpec::Event::AttackerUnblocked);
+    EXPECT_TRUE(specOf("Mode$ AttackerUnblocked | ValidCard$ Card.Self | ValidDefender$ Player | Execute$ X")
+                    .unsupported.contains("trigger-param:AttackerUnblocked.ValidDefender"));
+    EXPECT_TRUE(specOf("Mode$ AttackerBlocked | ValidCard$ Card.Self | ValidBlockerAmount$ GE2 | Execute$ X")
+                    .unsupported.contains("trigger-param:AttackerBlocked.ValidBlockerAmount"));
+}
+
 TEST(TriggerModeTable, ListsEachModeAndEventOnce)
 {
     QSet<QString> names, apis;
@@ -219,18 +237,43 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
             events.insert(int(rule.event));
         }
     }
-    EXPECT_EQ(names, (QSet<QString>{"ChangesZone", "Phase", "Attacks", "SpellCast", "DamageDone", "Drawn", "Taps",
-                                     "LifeGained", "BecomesTarget"}));
-    EXPECT_EQ(apis, (QSet<QString>{"ChangesZone", "Phase", "Attacks", "AttackersDeclared", "SpellCast", "DamageDone",
-                                    "DamageDoneOnce", "Drawn", "Taps", "LifeGained", "BecomesTarget"}));
+    EXPECT_EQ(names, (QSet<QString>{"ChangesZone", "Phase", "Attacks", "AttackersDeclared", "AttackerBlocked",
+                                     "AttackerBlockedByCreature", "AttackerUnblocked", "SpellCast", "DamageDone", "Drawn",
+                                     "Taps", "LifeGained", "BecomesTarget", "ChangesZoneAll"}));
+    EXPECT_EQ(apis, (QSet<QString>{"ChangesZone", "Phase", "Attacks", "AttackersDeclared", "AttackerBlocked",
+                                    "AttackerBlockedByCreature", "AttackerUnblocked", "SpellCast", "DamageDone",
+                                    "DamageDoneOnce", "Drawn", "Taps", "LifeGained", "BecomesTarget", "ChangesZoneAll"}));
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Entered), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Dies), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Phase), nullptr);
+    EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::AttackersDeclared), nullptr);
+    EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::AttackerBlocked), nullptr);
+    EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::AttackerBlockedByCreature), nullptr);
+    EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::AttackerUnblocked), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Drawn), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Taps), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::LifeGained), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::BecomesTarget), nullptr);
+    EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::ChangesZoneAll), nullptr);
     EXPECT_EQ(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::None), nullptr);
+}
+
+TEST(TriggerModeTable, ChangesZoneAllReadsZonesAndKeepsLimitsManual)
+{
+    const TriggerSpec ok = specOf("Mode$ ChangesZoneAll | ValidCards$ Creature.YouCtrl | Origin$ Battlefield | "
+                                  "Destination$ Graveyard,Exile | TriggerZones$ Battlefield | Execute$ X");
+    EXPECT_EQ(ok.event, TriggerSpec::Event::ChangesZoneAll);
+    EXPECT_EQ(ok.originZones, QStringList{"table"});
+    EXPECT_EQ(ok.destinationZones, (QStringList{"grave", "rfg"}));
+    const TriggerSpec any = specOf("Mode$ ChangesZoneAll | ValidCards$ Card.YouOwn | Origin$ Graveyard | "
+                                   "Destination$ Any | Execute$ X");
+    EXPECT_TRUE(any.destinationZones.isEmpty());
+    const TriggerSpec limited = specOf("Mode$ ChangesZoneAll | ValidCards$ Card.YouOwn | Destination$ Battlefield | "
+                                       "ActivationLimit$ 1 | Execute$ X");
+    EXPECT_FALSE(limited.supported());
+    EXPECT_TRUE(limited.unsupported.contains("trigger-param:ChangesZoneAll.ActivationLimit"));
+    const TriggerSpec ante = specOf("Mode$ ChangesZoneAll | ValidCards$ Card | Destination$ Ante | Execute$ X");
+    EXPECT_TRUE(ante.unsupported.contains("trigger-zone:Destination.Ante"));
 }
 
 TEST(TriggerModeTable, UnknownModeStaysUnsupportedWithTheSameReason)

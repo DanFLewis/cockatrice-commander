@@ -812,6 +812,21 @@ Server_Player::cmdDrawCards(const Command_DrawCards &cmd, ResponseContainer & /*
     for (int i = 0; i < drawn && i < 25; ++i) {
         game->notePlayerEvent(rules::TriggerSpec::Event::Drawn, playerId);
     }
+    // The cards drawn are one batch from the library to the hand; hidden, so only who drew is known.
+    if (drawn > 0 && game->getAutomateCardEffects()) {
+        TriggerEvent batch;
+        batch.kind = rules::TriggerSpec::Event::ChangesZoneAll;
+        batch.originZone = ZoneNames::DECK;
+        batch.destinationZone = ZoneNames::HAND;
+        batch.turnPlayerId = game->getActivePlayer();
+        ZoneBatchCard hidden;
+        hidden.ownerId = playerId;
+        hidden.controllerId = playerId;
+        for (int i = 0; i < drawn; ++i) {
+            batch.batch.append(hidden);
+        }
+        game->noteZoneBatch(batch);
+    }
     return response;
 }
 
