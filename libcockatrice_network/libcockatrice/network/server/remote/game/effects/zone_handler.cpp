@@ -245,6 +245,7 @@ public:
         }
         const int slot = int(from->getCards().indexOf(card));
         const QString name = card->getName();
+        const int fromId = card->getId(); // the id it had in the zone it leaves; an earlier step of this resolve recorded that one
         moveCards(ges, owner, from, {card}, to, x);
         if (destination == QLatin1String(ZoneNames::TABLE)) {
             game->applyEnterReplacements(ges);
@@ -259,6 +260,7 @@ public:
         undoStep.playerId = owner->getPlayerId();
         undoStep.cardId = card->getId();
         undoStep.data.insert(QStringLiteral("origin"), origin);
+        undoStep.data.insert(QStringLiteral("fromId"), fromId);
         undoStep.data.insert(QStringLiteral("zone"), destination);
         undoStep.data.insert(QStringLiteral("slot"), slot);
         undoStep.data.insert(QStringLiteral("name"), name);

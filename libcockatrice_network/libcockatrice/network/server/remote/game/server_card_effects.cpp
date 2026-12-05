@@ -12,6 +12,7 @@
 #include "server_response_containers.h"
 #include "server_rules_support.h"
 
+#include <QHash>
 #include <QMap>
 #include <QPair>
 #include <QRegularExpression>
@@ -2358,6 +2359,100 @@ void CardEffectResolver::undoCounterStep(Server_Game *game, const ResolveUndoSte
     }
 }
 
+namespace
+{
+/// A card moved twice in one resolve (a remembered card: milled then exiled, exiled then returned) gets a new id at
+/// each move. The later move records the id the card had before it ("fromId", in its "origin" zone); undoing it in
+/// reverse order puts the card back under a new id, so the earlier step is checked as restored and then pointed at
+/// the id the card has by then.
+using CardIdKey = QString; ///< "player|zone|id": whose zone it is, zone name, card id
+
+CardIdKey cardKey(int playerId, const QString &zone, int id)
+{
+    return QStringLiteral("%1|%2|%3").arg(playerId).arg(zone).arg(id);
+}
+
+bool movesRememberedCard(const ResolveUndoStep &step)
+{
+    return step.kind == ResolveUndoStep::Handler && step.data.contains(QStringLiteral("fromId"));
+}
+
+CardIdKey restoredKeyOf(const ResolveUndoStep &step)
+{
+    return cardKey(step.playerId, step.data.value(QStringLiteral("origin")).toString(),
+                   step.data.value(QStringLiteral("fromId")).toInt());
+}
+
+QString snapZone(const ResolveSnapshotCard &snap)
+{
+    return snap.destinationZone.isEmpty() ? QString::fromLatin1(ZoneNames::GRAVE) : snap.destinationZone;
+}
+
+/// The step without the cards a later step puts back first; false when nothing is left to check.
+bool withoutRestored(ResolveUndoStep &step, const QSet<CardIdKey> &restored)
+{
+    if (restored.isEmpty()) {
+        return true;
+    }
+    switch (step.kind) {
+        case ResolveUndoStep::Mill: {
+            QList<int> kept;
+            for (int id : step.milledCardIds) {
+                if (!restored.contains(cardKey(step.playerId, QString::fromLatin1(ZoneNames::GRAVE), id))) {
+                    kept.append(id);
+                }
+            }
+            const bool any = kept.size() != step.milledCardIds.size();
+            step.milledCardIds = kept;
+            return !any || !kept.isEmpty();
+        }
+        case ResolveUndoStep::LeaveBattlefield: {
+            QList<ResolveSnapshotCard> kept;
+            for (const ResolveSnapshotCard &snap : step.leftBattlefield) {
+                if (snap.wasToken || !restored.contains(cardKey(snap.ownerId, snapZone(snap), snap.movedCardId))) {
+                    kept.append(snap);
+                }
+            }
+            const bool any = kept.size() != step.leftBattlefield.size();
+            step.leftBattlefield = kept;
+            return !any || !kept.isEmpty();
+        }
+        case ResolveUndoStep::Handler:
+            return !restored.contains(cardKey(step.playerId, step.data.value(QStringLiteral("zone")).toString(), step.cardId));
+        default:
+            return true;
+    }
+}
+
+/// The step with the ids of cards an undone move put back under a new id replaced by the new ones.
+void remapRestoredIds(ResolveUndoStep &step, const QHash<CardIdKey, int> &remap)
+{
+    if (remap.isEmpty()) {
+        return;
+    }
+    switch (step.kind) {
+        case ResolveUndoStep::Mill:
+            for (int &id : step.milledCardIds) {
+                id = remap.value(cardKey(step.playerId, QString::fromLatin1(ZoneNames::GRAVE), id), id);
+            }
+            break;
+        case ResolveUndoStep::LeaveBattlefield:
+            for (ResolveSnapshotCard &snap : step.leftBattlefield) {
+                if (!snap.wasToken) {
+                    snap.movedCardId = remap.value(cardKey(snap.ownerId, snapZone(snap), snap.movedCardId), snap.movedCardId);
+                }
+            }
+            break;
+        case ResolveUndoStep::Handler:
+            step.cardId =
+                remap.value(cardKey(step.playerId, step.data.value(QStringLiteral("zone")).toString(), step.cardId), step.cardId);
+            break;
+        default:
+            break;
+    }
+}
+} // namespace
+
 QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record, GameEventStorage &ges)
 {
     // Phase 1: check every precondition before mutating anything.
@@ -2381,7 +2476,19 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                      : record.spellZone);
     }
 
-    for (const ResolveUndoStep &step : record.steps) {
+    QSet<CardIdKey> restoredByLater; // cards a later step of this resolve puts back (in reverse order) before this one
+    QList<QSet<CardIdKey>> restoredAfter(record.steps.size());
+    for (int i = int(record.steps.size()) - 1; i >= 0; --i) {
+        restoredAfter[i] = restoredByLater;
+        if (movesRememberedCard(record.steps.at(i))) {
+            restoredByLater.insert(restoredKeyOf(record.steps.at(i)));
+        }
+    }
+    for (int stepIndex = 0; stepIndex < record.steps.size(); ++stepIndex) {
+        ResolveUndoStep step = record.steps.at(stepIndex);
+        if (!withoutRestored(step, restoredAfter.at(stepIndex))) {
+            continue; // every card of it is put back by a later step's undo; that step is checked on its own
+        }
         switch (step.kind) {
             case ResolveUndoStep::Draw: {
                 Server_Player *p = findLivePlayer(game, step.playerId);
@@ -2553,8 +2660,10 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         game->setStackSlot(caster->getPlayerId(), record.spellCardId, record.globalStackIndex);
     }
 
+    QHash<CardIdKey, int> restoredIds; // old id -> id the card has after the later move that took it was undone
     for (int i = record.steps.size() - 1; i >= 0; --i) {
-        const ResolveUndoStep &step = record.steps.at(i);
+        ResolveUndoStep step = record.steps.at(i);
+        remapRestoredIds(step, restoredIds);
         switch (step.kind) {
             case ResolveUndoStep::LeaveBattlefield:
                 creaturedamage::undoLeaveStep(game, step, ges);
@@ -2636,9 +2745,23 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 }
                 break;
             }
-            case ResolveUndoStep::Handler:
+            case ResolveUndoStep::Handler: {
+                const bool chained = movesRememberedCard(step);
+                Server_Player *mover = chained ? findLivePlayer(game, step.playerId) : nullptr;
+                Server_CardZone *originZone = mover ? mover->getZones().value(step.data.value(QStringLiteral("origin")).toString()) : nullptr;
+                QSet<int> beforeIds;
+                for (const Server_Card *c : originZone ? originZone->getCards() : QList<Server_Card *>()) {
+                    beforeIds.insert(c->getId());
+                }
                 EffectHandlerRegistry::instance().findFamily(step.handler)->undo(game, step, ges);
+                for (const Server_Card *c : originZone ? originZone->getCards() : QList<Server_Card *>()) {
+                    if (!beforeIds.contains(c->getId())) {
+                        restoredIds.insert(restoredKeyOf(step), c->getId());
+                        break;
+                    }
+                }
                 break;
+            }
             case ResolveUndoStep::Counter:
                 undoCounterStep(game, step, ges);
                 break;
