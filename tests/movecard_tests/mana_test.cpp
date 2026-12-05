@@ -124,7 +124,7 @@ const char *kScripts[][2] = {
               "SVar:TrigMana:DB$ Mana | Produced$ B | Amount$ 1\n"},
     {"marsh", "Name:Test Marsh\nTypes:Land Swamp\n"},
     {"brand", "Name:Test Brand\nTypes:Land\nA:AB$ Mana | Cost$ T PayLife<2> | Produced$ Any\n"},
-    {"urn", "Name:Test Urn\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ C | Amount$ X\nSVar:X:Count$xPaid\n"},
+    {"urn", "Name:Test Urn\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ C | Amount$ X\nSVar:X:Count$Devotion.Red\n"},
 };
 
 std::string makeDeck()

@@ -27,4 +27,6 @@ message Command_ActivateAbility {
     // return it to the battlefield with haste; it is exiled at the beginning of the end step or if it would leave.
     // `ability_index` is ignored. Flashback and Escape are cast by moving the card from the graveyard to the stack.
     optional bool unearth = 6 [default = false];
+    // The X to pay when `pay_cost` is set and the ability's cost has X (see Command_PayCost.x).
+    optional sint32 x = 7;
 }
