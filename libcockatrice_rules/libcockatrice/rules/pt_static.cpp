@@ -85,8 +85,10 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
                                            : ability.has(QStringLiteral("Affected"))
                                                ? ability.param(QStringLiteral("Affected"))
                                                : QStringLiteral("Card"));
-    static const QSet<QString> additiveKeys = {"Affected", "AffectedDefined", "AddPower", "AddToughness",
-                                               "AffectedZone"};
+    static const QSet<QString> additiveKeys = {"Affected",    "AffectedDefined", "AddPower",
+                                               "AddToughness", "AffectedZone",   "CheckSVar",
+                                               "SVarCompare",  "IsPresent",       "PresentCompare",
+                                               "PresentZone"};
     static const QSet<QString> definingKeys = {"CharacteristicDefining", "EffectZone", "Affected", "SetPower",
                                                "SetToughness"};
     const QSet<QString> &allowed = result.defining ? definingKeys : additiveKeys;
@@ -113,6 +115,18 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
     }
     if ((hasDefined && !selfDefined) || (!hasDefined && !ability.has(QStringLiteral("Affected")))) {
         return result;
+    }
+    result.condition = StaticCondition::parse(ability);
+    if (result.condition.conditional) {
+        result.reasons.append(result.condition.reasons);
+        if (!result.condition.isSupported()) {
+            return result;
+        }
+        const QStringList unmeasurable = result.condition.unmeasurable(svars);
+        if (!unmeasurable.isEmpty()) {
+            result.reasons.append(unmeasurable);
+            return result;
+        }
     }
     if (!result.affected.isSupported() ||
         !parseAmount(ability, QStringLiteral("AddPower"), svars, result.power, result.reasons) ||

@@ -4,6 +4,7 @@
 #include <QList>
 #include <QString>
 #include <memory>
+#include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/valid_selector.h>
 
 class Server_Card;
@@ -57,6 +58,18 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
 /// The card's printed P/T as integers: the script's for a card with one, otherwise the P/T the client
 /// supplied when the card entered. False for a script P/T like `*` or a card with no integer base.
 bool basePtOf(const rules::CardScriptLibrary &library, const Server_Card *card, int &power, int &toughness);
+
+/// What counts and conditions can see from @p source's side of the table: the battlefield, graveyards and
+/// hand sizes. Face-down permanents carry no types.
+rules::BoardView buildBoard(const QList<Server_Player *> &players,
+                            const rules::CardScriptLibrary &library,
+                            const Server_Player *controller,
+                            const Server_Card *source,
+                            bool typesMutable);
+
+/// True when any face-up permanent has a static that adds, removes or sets types. Then no type test
+/// on a battlefield card can be trusted.
+bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::CardScriptLibrary &library);
 
 } // namespace serverrules
 
