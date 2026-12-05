@@ -22,7 +22,10 @@ line there when you reserve one.
 | | 1310 | `Command_DeclareAttacker` |
 | | 1311 | `Command_DeclareBlocker` |
 | | 1312 | `Command_ConfirmCombat` |
+| | 1350 | `Command_TapForMana` |
+| | 1351 | `Command_UndoMana` |
 | `extend Response` | 1300 | `Response_ValidTargets` |
+| | 1310 | `Response_TapForMana` (`TAP_FOR_MANA`) |
 | `extend GameEvent` | 2020 | `Event_ChangeZoneProperties` |
 | | 2021 | `Event_ReverseTurn` |
 | | 2022 | `Event_GameLogNotice` |
@@ -38,6 +41,7 @@ line there when you reserve one.
 | | 39 | `EOT_BUFFS_CLEARED` |
 | | 41 | `SPELL_COUNTERED` |
 | | 43 | `ENTERED_TAPPED` |
+| | 44-47 | `MANA_ADDED`, `MANA_REFUSED`, `MANA_UNDONE`, `UNDO_MANA_FAILED` |
 | `CardAttribute` | 1-8 | `AttrTapped` through `AttrDamage` |
 | | 10 | `AttrActiveFace` |
 | `CardToMove` field | 5 | `active_face` |

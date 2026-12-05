@@ -49,6 +49,8 @@
 #include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -206,6 +208,20 @@ Response::ResponseCode Server_AbstractParticipant::cmdDeclareBlocker(const Comma
 Response::ResponseCode Server_AbstractParticipant::cmdConfirmCombat(const Command_ConfirmCombat & /*cmd*/,
                                                                     ResponseContainer & /*rc*/,
                                                                     GameEventStorage & /*ges*/)
+{
+    return Response::RespFunctionNotAllowed;
+}
+
+Response::ResponseCode Server_AbstractParticipant::cmdTapForMana(const Command_TapForMana & /*cmd*/,
+                                                                 ResponseContainer & /*rc*/,
+                                                                 GameEventStorage & /*ges*/)
+{
+    return Response::RespFunctionNotAllowed;
+}
+
+Response::ResponseCode Server_AbstractParticipant::cmdUndoMana(const Command_UndoMana & /*cmd*/,
+                                                               ResponseContainer & /*rc*/,
+                                                               GameEventStorage & /*ges*/)
 {
     return Response::RespFunctionNotAllowed;
 }
@@ -684,6 +700,12 @@ Response::ResponseCode Server_AbstractParticipant::dispatchGameCommand(const Gam
             return cmdDeclareBlocker(command.GetExtension(Command_DeclareBlocker::ext), rc, ges);
         case GameCommand::CONFIRM_COMBAT:
             return cmdConfirmCombat(command.GetExtension(Command_ConfirmCombat::ext), rc, ges);
+            break;
+        case GameCommand::TAP_FOR_MANA:
+            return cmdTapForMana(command.GetExtension(Command_TapForMana::ext), rc, ges);
+            break;
+        case GameCommand::UNDO_MANA:
+            return cmdUndoMana(command.GetExtension(Command_UndoMana::ext), rc, ges);
             break;
         case GameCommand::CHANGE_ZONE_PROPERTIES:
             return cmdChangeZoneProperties(command.GetExtension(Command_ChangeZoneProperties::ext), rc, ges);

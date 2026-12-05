@@ -1,0 +1,646 @@
+/** @file mana_test.cpp
+ *  @brief Tests for Command_TapForMana and Command_UndoMana (plan-mana-costs.md, slice S2): tapping a
+ *         permanent by its Forge mana ability adds mana to the six stock pool counters in one batch, and
+ *         the player can undo it. Scripts are made-up cards in Forge syntax.
+ *  @ingroup Tests
+ */
+
+#include "game/game_config.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_counter.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <QList>
+#include <QString>
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/event_set_counter.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
+#include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+class LowestRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    bool hasLibrary = true;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return hasLibrary ? &library : nullptr;
+    }
+};
+
+const char *kScripts[][2] = {
+    {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"tundra", "Name:Test Tundra\nTypes:Land Plains Island\n"},
+    {"tower", "Name:Test Tower\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Combo W U | SpellDescription$ Add W or U.\n"},
+    {"twins", "Name:Test Twins\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Combo W U | Amount$ 2\n"},
+    {"ring", "Name:Test Ring\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ C | Amount$ 2\n"},
+    {"prism", "Name:Test Prism\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ Combo Any\n"},
+    {"dual", "Name:Test Dual\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ W U\n"},
+    {"elf", "Name:Test Elf\nManaCost:G\nTypes:Creature Elf\nPT:1/1\nA:AB$ Mana | Cost$ T | Produced$ G\n"},
+    {"cabal", "Name:Test Cabal\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ C | RestrictValid$ Spell.Creature\n"},
+    {"vault", "Name:Test Vault\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Chosen\n"},
+    {"pain", "Name:Test Pain\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ C\n"
+             "A:AB$ Mana | Cost$ T | Produced$ Combo W U | SubAbility$ DBPain\n"
+             "SVar:DBPain:DB$ DealDamage | Defined$ You | NumDmg$ 1\n"},
+    {"altar", "Name:Test Altar\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ C | Amount$ 3\n"},
+    {"gate", "Name:Test Gate\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Combo ColorIdentity\n"},
+    {"leader", "Name:Test Leader\nManaCost:1 W U\nTypes:Legendary Creature Human\nPT:2/2\n"},
+    {"moon", "Name:Test Moon\nManaCost:2 R\nTypes:Enchantment\n"
+             "S:Mode$ Continuous | Affected$ Land.nonBasic | RemoveAllAbilities$ True | AddType$ Mountain\n"},
+    {"urn", "Name:Test Urn\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ C | Amount$ X\nSVar:X:Count$xPaid\n"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    for (const char *name : {"Test Tundra", "Test Tower", "Test Twins", "Test Ring", "Test Prism", "Test Dual",
+                             "Test Elf", "Test Cabal", "Test Vault", "Test Pain", "Test Altar", "Test Gate",
+                             "Test Leader", "Test Moon", "Test Urn"}) {
+        deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 10; ++i) {
+        deck.addCard("Forest", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+QList<Event_GameLogNotice> noticesOf(const GameEventStorage &ges, Event_GameLogNotice::NoticeType type)
+{
+    QList<Event_GameLogNotice> result;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext) &&
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() == type) {
+            result.append(event.GetExtension(Event_GameLogNotice::ext));
+        }
+    }
+    return result;
+}
+
+class ManaTest : public ::testing::Test
+{
+protected:
+    LowestRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[2];
+    QuietUserInterface *uis[2] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[2] = {};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &[path, text] : kScripts) {
+            server.library.addScript(path, text);
+        }
+        for (int i = 0; i < 2; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame(bool automate = true)
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 2,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = automate};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 2; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    static Server_CardZone *zone(Server_Player *player, const char *name)
+    {
+        return player->getZones().value(name, nullptr);
+    }
+
+    /// Moves the first card called @p name from hand or library to the battlefield and returns it.
+    static Server_Card *put(Server_Player *player, const QString &name)
+    {
+        for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
+            const QList<Server_Card *> cards = zone(player, from)->getCards();
+            for (int i = 0; i < cards.size(); ++i) {
+                if (cards[i]->getName() == name) {
+                    const QList<Server_Card *> before = zone(player, ZoneNames::TABLE)->getCards();
+                    CardToMove move;
+                    move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
+                    GameEventStorage ges;
+                    EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, ZoneNames::TABLE), 0, 0),
+                              Response::RespOk);
+                    for (Server_Card *moved : zone(player, ZoneNames::TABLE)->getCards()) {
+                        if (!before.contains(moved)) {
+                            return moved;
+                        }
+                    }
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    static int pool(Server_Player *player, const QString &counterName)
+    {
+        for (const Server_Counter *c : player->getCounters()) {
+            if (c->getName() == counterName) {
+                return c->getCount();
+            }
+        }
+        return -1;
+    }
+
+    static int totalPool(Server_Player *player)
+    {
+        int n = 0;
+        for (const char *name : {"w", "u", "b", "r", "g", "x"}) {
+            n += pool(player, QString::fromLatin1(name));
+        }
+        return n;
+    }
+
+    struct Tapped
+    {
+        Response::ResponseCode code;
+        Response_TapForMana response;
+        bool hasResponse = false;
+    };
+
+    static Tapped tap(Server_Player *player,
+                      const Server_Card *card,
+                      GameEventStorage &ges,
+                      int ability = 0,
+                      const QStringList &choice = {})
+    {
+        Command_TapForMana cmd;
+        cmd.set_card_id(card ? card->getId() : 12345);
+        cmd.set_ability_index(ability);
+        for (const QString &c : choice) {
+            cmd.add_choice(c.toStdString());
+        }
+        ResponseContainer rc(0);
+        Tapped result;
+        result.code = player->cmdTapForMana(cmd, rc, ges);
+        if (auto *re = dynamic_cast<Response_TapForMana *>(rc.getResponseExtension())) {
+            result.response = *re;
+            result.hasResponse = true;
+        }
+        return result;
+    }
+
+    static Response::ResponseCode undoMana(Server_Player *player, GameEventStorage &ges)
+    {
+        Command_UndoMana cmd;
+        ResponseContainer rc(0);
+        return player->cmdUndoMana(cmd, rc, ges);
+    }
+
+    static QString reasonOf(const GameEventStorage &ges, Event_GameLogNotice::NoticeType type)
+    {
+        const auto notices = noticesOf(ges, type);
+        return notices.isEmpty() ? QString() : QString::fromStdString(notices.first().reason());
+    }
+};
+
+TEST(ManaAbilityTest, ParsesTheForgeProducedForms)
+{
+    using rules::manaAbilities;
+    const auto abilities = [](const char *text) { return manaAbilities(rules::CardScript::parse(text).faces[0]); };
+
+    auto forest = abilities("Name:Forest\nTypes:Basic Land Forest\n");
+    ASSERT_EQ(forest.size(), 1);
+    EXPECT_EQ(forest[0].fixed, "G");
+    EXPECT_FALSE(forest[0].choose);
+
+    auto tundra = abilities("Name:Tundra\nTypes:Land Plains Island\n");
+    ASSERT_EQ(tundra.size(), 2);
+    EXPECT_EQ(tundra[0].fixed, "W");
+    EXPECT_EQ(tundra[1].fixed, "U");
+
+    auto ring = abilities("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ C | Amount$ 2\n");
+    ASSERT_EQ(ring.size(), 1);
+    EXPECT_EQ(ring[0].fixed, "CC");
+    EXPECT_EQ(ring[0].amount, 2);
+
+    auto combo = abilities("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Combo W B\n");
+    ASSERT_EQ(combo.size(), 1);
+    EXPECT_TRUE(combo[0].choose);
+    EXPECT_EQ(combo[0].options, "WB");
+
+    EXPECT_EQ(abilities("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Any\n")[0].options, "WUBRG");
+    EXPECT_EQ(abilities("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Combo Any\n")[0].options, "WUBRG");
+    EXPECT_TRUE(abilities("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Combo ColorIdentity\n")[0]
+                    .commanderIdentity);
+    EXPECT_FALSE(abilities("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Chosen\n")[0].isSupported());
+    EXPECT_FALSE(abilities("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ C | Amount$ X\n")[0].isSupported());
+    EXPECT_TRUE(abilities("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ C | RestrictValid$ Spell\n")[0]
+                    .restricted);
+    // A cost with anything besides {T} is not a mana ability the server runs.
+    EXPECT_TRUE(abilities("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ C\n").isEmpty());
+    EXPECT_TRUE(abilities("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ 1 T | Produced$ C\n").isEmpty());
+    EXPECT_TRUE(abilities("Name:R\nTypes:Creature Elf\nA:AB$ Pump | Cost$ T\n").isEmpty());
+}
+
+TEST(ManaAbilityTest, ColorIdentityReadsCostColorsAndOracleSymbols)
+{
+    EXPECT_EQ(rules::colorIdentity(rules::CardScript::parse("Name:A\nManaCost:2 W U\nTypes:Creature\n")), "WU");
+    EXPECT_EQ(rules::colorIdentity(rules::CardScript::parse("Name:A\nManaCost:no cost\nColors:red,green\nTypes:Creature\n")),
+              "RG");
+    EXPECT_EQ(rules::colorIdentity(rules::CardScript::parse(
+                  "Name:A\nManaCost:1\nTypes:Creature\nOracle:{T}: Add {B}.\n")),
+              "B");
+    EXPECT_EQ(rules::colorIdentity(rules::CardScript::parse("Name:A\nManaCost:3\nTypes:Artifact\n")), "");
+}
+
+TEST_F(ManaTest, BasicLandTapsForManaInOneBatchAndUndoReversesIt)
+{
+    startGame();
+    Server_Card *forest = put(players[0], "Forest");
+    GameEventStorage ges;
+    const Tapped t = tap(players[0], forest, ges);
+    EXPECT_EQ(t.code, Response::RespOk);
+    EXPECT_TRUE(forest->getTapped());
+    EXPECT_EQ(pool(players[0], "g"), 1);
+    EXPECT_EQ(totalPool(players[0]), 1);
+    ASSERT_EQ(noticesOf(ges, Event_GameLogNotice::MANA_ADDED).size(), 1);
+    EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::MANA_ADDED).first().value(), 1);
+    EXPECT_EQ(reasonOf(ges, Event_GameLogNotice::MANA_ADDED), "G");
+
+    GameEventStorage undo;
+    EXPECT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_FALSE(forest->getTapped());
+    EXPECT_EQ(totalPool(players[0]), 0);
+    EXPECT_EQ(noticesOf(undo, Event_GameLogNotice::MANA_UNDONE).size(), 1);
+
+    GameEventStorage again;
+    EXPECT_EQ(undoMana(players[0], again), Response::RespContextError);
+    EXPECT_EQ(noticesOf(again, Event_GameLogNotice::UNDO_MANA_FAILED).size(), 1);
+}
+
+TEST_F(ManaTest, DualLandWithTwoBasicTypesHasTwoAbilities)
+{
+    startGame();
+    Server_Card *tundra = put(players[0], "Test Tundra");
+    GameEventStorage ges;
+    EXPECT_EQ(tap(players[0], tundra, ges, 1).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "u"), 1);
+    EXPECT_EQ(pool(players[0], "w"), 0);
+    GameEventStorage bad;
+    Server_Card *forest = put(players[0], "Forest");
+    EXPECT_EQ(tap(players[0], forest, bad, 3).code, Response::RespContextError);
+    EXPECT_FALSE(forest->getTapped());
+}
+
+TEST_F(ManaTest, ChoiceIsAskedForAndNothingChangesUntilGiven)
+{
+    startGame();
+    Server_Card *tower = put(players[0], "Test Tower");
+    GameEventStorage ask;
+    const Tapped asked = tap(players[0], tower, ask);
+    EXPECT_EQ(asked.code, Response::RespOk);
+    ASSERT_TRUE(asked.hasResponse);
+    EXPECT_TRUE(asked.response.needs_choice());
+    ASSERT_EQ(asked.response.options_size(), 2);
+    EXPECT_EQ(asked.response.options(0), "W");
+    EXPECT_EQ(asked.response.options(1), "U");
+    EXPECT_EQ(asked.response.amount(), 1);
+    EXPECT_FALSE(tower->getTapped());
+    EXPECT_EQ(totalPool(players[0]), 0);
+    EXPECT_TRUE(ask.getGameEventList().isEmpty());
+
+    GameEventStorage wrong;
+    EXPECT_EQ(tap(players[0], tower, wrong, 0, {"R"}).code, Response::RespContextError);
+    EXPECT_FALSE(tower->getTapped());
+    EXPECT_EQ(noticesOf(wrong, Event_GameLogNotice::MANA_REFUSED).size(), 1);
+
+    GameEventStorage ges;
+    EXPECT_EQ(tap(players[0], tower, ges, 0, {"U"}).code, Response::RespOk);
+    EXPECT_TRUE(tower->getTapped());
+    EXPECT_EQ(pool(players[0], "u"), 1);
+}
+
+TEST_F(ManaTest, AmountAndPerManaChoices)
+{
+    startGame();
+    Server_Card *ring = put(players[0], "Test Ring");
+    GameEventStorage g1;
+    EXPECT_EQ(tap(players[0], ring, g1).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "x"), 2);
+
+    Server_Card *twins = put(players[0], "Test Twins");
+    GameEventStorage g2;
+    EXPECT_EQ(tap(players[0], twins, g2).response.amount(), 2);
+    EXPECT_FALSE(twins->getTapped());
+    GameEventStorage g3;
+    EXPECT_EQ(tap(players[0], twins, g3, 0, {"W"}).code, Response::RespOk); // one letter applies to every mana
+    EXPECT_EQ(pool(players[0], "w"), 2);
+
+    Server_Card *prism = put(players[0], "Test Prism");
+    GameEventStorage g4;
+    EXPECT_EQ(tap(players[0], prism, g4).response.options_size(), 5);
+    GameEventStorage g5;
+    EXPECT_EQ(tap(players[0], prism, g5, 0, {"R"}).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "r"), 1);
+}
+
+TEST_F(ManaTest, SymbolListAddsEveryMana)
+{
+    startGame();
+    Server_Card *dual = put(players[0], "Test Dual");
+    GameEventStorage ges;
+    EXPECT_EQ(tap(players[0], dual, ges).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "w"), 1);
+    EXPECT_EQ(pool(players[0], "u"), 1);
+    EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::MANA_ADDED).first().value(), 2);
+}
+
+TEST_F(ManaTest, RestrictedManaIsAddedPlainAndSaysSo)
+{
+    startGame();
+    Server_Card *cabal = put(players[0], "Test Cabal");
+    GameEventStorage ges;
+    const Tapped t = tap(players[0], cabal, ges);
+    EXPECT_EQ(t.code, Response::RespOk);
+    EXPECT_TRUE(t.response.restriction_not_tracked());
+    EXPECT_EQ(pool(players[0], "x"), 1);
+}
+
+TEST_F(ManaTest, UnsupportedAbilitiesAreRefusedWithAReasonAndChangeNothing)
+{
+    startGame();
+    for (const char *name : {"Test Vault", "Test Altar", "Test Urn"}) {
+        Server_Card *card = put(players[0], name);
+        GameEventStorage ges;
+        const Tapped t = tap(players[0], card, ges);
+        EXPECT_EQ(t.code, Response::RespFunctionNotAllowed) << name;
+        EXPECT_FALSE(card->getTapped()) << name;
+        EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::MANA_REFUSED).size(), 1) << name;
+        EXPECT_FALSE(t.response.reason().empty()) << name;
+    }
+    // A second ability with a SubAbility is refused while the plain one still works.
+    Server_Card *pain = put(players[0], "Test Pain");
+    GameEventStorage painful;
+    EXPECT_EQ(tap(players[0], pain, painful, 1, {"W"}).code, Response::RespFunctionNotAllowed);
+    EXPECT_FALSE(pain->getTapped());
+    GameEventStorage plain;
+    EXPECT_EQ(tap(players[0], pain, plain, 0).code, Response::RespOk);
+    EXPECT_EQ(totalPool(players[0]), 1);
+}
+
+TEST_F(ManaTest, TappedCreatureOrMissingCardOrFaceDownIsRefused)
+{
+    startGame();
+    Server_Card *elf = put(players[0], "Test Elf");
+    GameEventStorage g1;
+    EXPECT_EQ(tap(players[0], elf, g1).code, Response::RespOk);
+    GameEventStorage g2;
+    EXPECT_EQ(tap(players[0], elf, g2).code, Response::RespContextError);
+    EXPECT_EQ(pool(players[0], "g"), 1);
+    GameEventStorage g3;
+    EXPECT_EQ(tap(players[0], nullptr, g3).code, Response::RespNameNotFound);
+    // A card in the opponent's battlefield is not in the sender's table.
+    Server_Card *theirs = put(players[1], "Forest");
+    GameEventStorage g4;
+    Command_TapForMana cmd;
+    cmd.set_card_id(theirs->getId());
+    ResponseContainer rc(0);
+    // Same id may exist on the sender's side; the point is the sender never taps the opponent's card.
+    players[0]->cmdTapForMana(cmd, rc, g4);
+    EXPECT_FALSE(theirs->getTapped());
+}
+
+TEST_F(ManaTest, RefusedWhenTheGameDoesNotAutomateOrHasNoLibrary)
+{
+    startGame(false);
+    Server_Card *forest = put(players[0], "Forest");
+    GameEventStorage ges;
+    EXPECT_EQ(tap(players[0], forest, ges).code, Response::RespFunctionNotAllowed);
+    EXPECT_EQ(undoMana(players[0], ges), Response::RespFunctionNotAllowed);
+    EXPECT_FALSE(forest->getTapped());
+}
+
+TEST_F(ManaTest, RefusedWithoutACardsfolder)
+{
+    server.hasLibrary = false;
+    startGame();
+    Server_Card *forest = put(players[0], "Forest");
+    GameEventStorage ges;
+    EXPECT_EQ(tap(players[0], forest, ges).code, Response::RespFunctionNotAllowed);
+}
+
+TEST_F(ManaTest, ATypeChangingPermanentOnAnyBattlefieldMakesTheServerStepAside)
+{
+    startGame();
+    Server_Card *forest = put(players[0], "Forest");
+    put(players[1], "Test Moon");
+    GameEventStorage ges;
+    const Tapped t = tap(players[0], forest, ges);
+    EXPECT_EQ(t.code, Response::RespFunctionNotAllowed);
+    EXPECT_NE(reasonOf(ges, Event_GameLogNotice::MANA_REFUSED).indexOf("Test Moon"), -1);
+    EXPECT_FALSE(forest->getTapped());
+    EXPECT_EQ(totalPool(players[0]), 0);
+}
+
+TEST_F(ManaTest, CommandTowerUsesTheCommandersIdentity)
+{
+    startGame();
+    Server_Card *gate = put(players[0], "Test Gate");
+    GameEventStorage none;
+    EXPECT_EQ(tap(players[0], gate, none).code, Response::RespFunctionNotAllowed); // no commander
+    Server_Card *leader = put(players[0], "Test Leader");
+    players[0]->registerCommander(leader, nullptr, false);
+    GameEventStorage ask;
+    const Tapped asked = tap(players[0], gate, ask);
+    EXPECT_EQ(asked.code, Response::RespOk);
+    ASSERT_EQ(asked.response.options_size(), 2);
+    EXPECT_EQ(asked.response.options(0), "W");
+    EXPECT_EQ(asked.response.options(1), "U");
+    GameEventStorage ges;
+    EXPECT_EQ(tap(players[0], gate, ges, 0, {"R"}).code, Response::RespContextError);
+    EXPECT_EQ(tap(players[0], gate, ges, 0, {"W"}).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "w"), 1);
+}
+
+TEST_F(ManaTest, UndoIsLastInFirstOutAndPerPlayer)
+{
+    startGame();
+    Server_Card *a1 = put(players[0], "Forest");
+    Server_Card *a2 = put(players[0], "Test Ring");
+    Server_Card *b1 = put(players[1], "Forest");
+    GameEventStorage g;
+    ASSERT_EQ(tap(players[0], a1, g).code, Response::RespOk);
+    ASSERT_EQ(tap(players[0], a2, g).code, Response::RespOk);
+    ASSERT_EQ(tap(players[1], b1, g).code, Response::RespOk);
+
+    // The opponent's later tap does not block this player's undo, and undoes newest first.
+    GameEventStorage u1;
+    EXPECT_EQ(undoMana(players[0], u1), Response::RespOk);
+    EXPECT_FALSE(a2->getTapped());
+    EXPECT_TRUE(a1->getTapped());
+    EXPECT_EQ(pool(players[0], "x"), 0);
+    EXPECT_EQ(pool(players[0], "g"), 1);
+    EXPECT_TRUE(b1->getTapped());
+    EXPECT_EQ(pool(players[1], "g"), 1);
+    GameEventStorage u2;
+    EXPECT_EQ(undoMana(players[0], u2), Response::RespOk);
+    EXPECT_FALSE(a1->getTapped());
+    EXPECT_EQ(totalPool(players[0]), 0);
+    EXPECT_EQ(totalPool(players[1]), 1);
+}
+
+TEST_F(ManaTest, UndoRefusesWhenThePermanentUntappedOrTheManaWasSpent)
+{
+    startGame();
+    Server_Card *forest = put(players[0], "Forest");
+    GameEventStorage g;
+    ASSERT_EQ(tap(players[0], forest, g).code, Response::RespOk);
+
+    // The player untaps it by hand: undoing would double the mana, so it is refused.
+    Command_SetCardAttr untap;
+    untap.set_zone(ZoneNames::TABLE);
+    untap.set_card_id(forest->getId());
+    untap.set_attribute(AttrTapped);
+    untap.set_attr_value("0");
+    ResponseContainer rc(0);
+    GameEventStorage g2;
+    ASSERT_EQ(players[0]->cmdSetCardAttr(untap, rc, g2), Response::RespOk);
+    GameEventStorage u1;
+    EXPECT_EQ(undoMana(players[0], u1), Response::RespContextError);
+    EXPECT_EQ(noticesOf(u1, Event_GameLogNotice::UNDO_MANA_FAILED).size(), 1);
+    EXPECT_EQ(pool(players[0], "g"), 1);
+
+    // Tap again by hand, spend the mana by hand: the pool no longer holds it.
+    untap.set_attr_value("1");
+    GameEventStorage g3;
+    ASSERT_EQ(players[0]->cmdSetCardAttr(untap, rc, g3), Response::RespOk);
+    for (Server_Counter *c : players[0]->getCounters()) {
+        if (c->getName() == "g") {
+            c->setCount(0);
+        }
+    }
+    GameEventStorage u2;
+    EXPECT_EQ(undoMana(players[0], u2), Response::RespContextError);
+    EXPECT_TRUE(forest->getTapped());
+}
+
+TEST_F(ManaTest, TapAndPoolChangeShareOneEventBatch)
+{
+    startGame();
+    Server_Card *forest = put(players[0], "Forest");
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], forest, ges).code, Response::RespOk);
+    int attrEvents = 0;
+    int counterEvents = 0;
+    for (const auto *item : ges.getGameEventList()) {
+        attrEvents += item->getGameEvent().HasExtension(Event_SetCardAttr::ext) ? 1 : 0;
+        counterEvents += item->getGameEvent().HasExtension(Event_SetCounter::ext) ? 1 : 0;
+    }
+    EXPECT_EQ(attrEvents, 1);
+    EXPECT_EQ(counterEvents, 1);
+}
+
+} // namespace

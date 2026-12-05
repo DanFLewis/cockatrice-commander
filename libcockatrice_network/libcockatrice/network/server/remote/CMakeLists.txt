@@ -14,6 +14,7 @@ set(HEADERS
     game/server_game.h
     game/server_game_lifecycle_strategy.h
     game/server_match_result_strategy.h
+    game/server_mana.h
     game/server_match_game_factory.h
     game/server_player.h
     game/server_pt_statics.h
@@ -44,6 +45,7 @@ add_library(
   game/server_cardzone.cpp
   game/server_counter.cpp
   game/server_game.cpp
+  game/server_mana.cpp
   game/server_player.cpp
   game/server_pt_statics.cpp
   game/server_rules_support.cpp

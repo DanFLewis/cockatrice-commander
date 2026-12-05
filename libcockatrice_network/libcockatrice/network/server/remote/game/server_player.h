@@ -3,6 +3,7 @@
 
 #include "libcockatrice/protocol/pb/response.pb.h"
 #include "server_abstract_player.h"
+#include "server_mana.h"
 
 #include <QList>
 #include <QMap>
@@ -23,6 +24,9 @@ class Server_Player : public Server_AbstractPlayer
 private:
     QMap<int, Server_Counter *> counters;
     QList<int> lastDrawList;
+    /// Mana actions this player can undo, oldest first. Per player, not per game (plan-mana-costs.md decision 10).
+    QList<ManaRecord> manaHistory;
+    static constexpr int MAX_MANA_HISTORY = 20;
 
     // Commander rules bookkeeping. Server_Card objects persist across zone changes, so card pointers
     // stay valid until their owner's clearZones() (concede, game end) deletes the cards. Before that,
@@ -157,6 +161,10 @@ public:
     cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     Response::ResponseCode
     cmdPromptResponse(const Command_PromptResponse &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
+    Response::ResponseCode
+    cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
+    Response::ResponseCode
+    cmdUndoMana(const Command_UndoMana &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     Response::ResponseCode
     cmdDeclareAttacker(const Command_DeclareAttacker &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     Response::ResponseCode
