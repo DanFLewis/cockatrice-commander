@@ -762,7 +762,7 @@ TEST_F(CommanderRulesTest, DrawingTuckedCommanderEmitsZoneChangeNotice)
     EXPECT_FALSE(notices[1].has_value());
 }
 
-TEST_F(CommanderRulesTest, MonarchWithEmptyLibraryDoesNotEmitDrawNotice)
+TEST_F(CommanderRulesTest, MonarchWithEmptyLibraryEmitsEmptyLibraryDrawNotice)
 {
     startGame(true, 3);
     Server_Player *monarch = activePlayer();
@@ -776,6 +776,13 @@ TEST_F(CommanderRulesTest, MonarchWithEmptyLibraryDoesNotEmitDrawNotice)
     uiA->notices.clear();
     game->setActivePhase(10);
     EXPECT_EQ(uiA->notices.count(Event_GameLogNotice::MONARCH_DRAW), 0);
+    EXPECT_EQ(uiA->notices.count(Event_GameLogNotice::EMPTY_LIBRARY_DRAW), 1);
+
+    // Re-entering the end step or ending the turn does not emit a duplicate notice.
+    game->setActivePhase(9);
+    game->setActivePhase(10);
+    game->nextTurn();
+    EXPECT_EQ(uiA->notices.count(Event_GameLogNotice::EMPTY_LIBRARY_DRAW), 1);
 }
 
 TEST_F(CommanderRulesTest, ActiveMonarchConcedingClearsBeforeAssigningNextPlayer)
