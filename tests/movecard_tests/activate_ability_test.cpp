@@ -1,4 +1,4 @@
-/** @file mana_test.cpp
+/** @file activate_ability_test.cpp
  *  @brief Tests for Command_ActivateAbility (plan-stack-effects-and-abilities.md B, ACT-S2): an activated
  *         ability goes on the stack as an ability token that resolves through the ordinary resolver. Costs
  *         are advisory. Scripts are made-up cards in Forge syntax.
@@ -495,4 +495,3 @@ TEST_F(ActivateTest, ManualTappingStaysUnchanged)
 }
 
 } // namespace
-
