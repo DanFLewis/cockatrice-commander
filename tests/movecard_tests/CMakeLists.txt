@@ -104,6 +104,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  keyword_statics_test
+  SOURCES
+  keyword_statics_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   active_face_test
   SOURCES
   active_face_test.cpp
