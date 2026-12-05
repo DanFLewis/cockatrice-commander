@@ -249,6 +249,19 @@ const CostPart *Cost::part(const QString &kind) const
     return nullptr;
 }
 
+Cost Cost::withX(int x) const
+{
+    Cost out = *this;
+    for (ManaShard &s : out.mana.shards) {
+        if (s.kind == ManaShard::X) {
+            s.kind = ManaShard::Generic;
+            s.generic = qMax(0, x);
+            s.text = QString::number(s.generic);
+        }
+    }
+    return out;
+}
+
 QStringList Cost::unsupportedReasons() const
 {
     QStringList reasons;

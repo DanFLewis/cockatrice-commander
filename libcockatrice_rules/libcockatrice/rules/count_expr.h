@@ -31,6 +31,9 @@ struct BoardView
     std::optional<int> sourceToughness;
     /// The caster's life total (`Count$YourLifeTotal`); unset when the server doesn't know it.
     std::optional<int> yourLife;
+    /// The X paid for the spell or ability being resolved (`Count$xPaid`); unset when the server didn't charge it
+    /// (a manual cast), so the amount stays manual.
+    std::optional<int> xPaid;
     int yourHandSize = 0;
     QList<int> oppHandSizes; ///< one entry per opponent; hand contents are hidden, only sizes are known
 };
@@ -38,7 +41,7 @@ struct BoardView
 /**
  * A Forge count expression, the subset the server evaluates: `Count$Valid Creature.YouCtrl`,
  * `Count$ValidGraveyard Card.YouOwn`, `Count$ValidBattlefield,Graveyard <sel>`, `Count$ValidHand` (sizes
- * only), `Count$CardPower`, `Count$CardToughness`, `Count$YourLifeTotal`, `Count$Compare <SVar> GE1.5.3` (if the
+ * only), `Count$CardPower`, `Count$CardToughness`, `Count$YourLifeTotal`, `Count$xPaid`, `Count$Compare <SVar> GE1.5.3` (if the
  * SVar compares true to the first number, the first result, else the second; EQ NE GE GT LE LT), `Count$NumInAllHands`, `Count$Domain`, `Targeted$CardPower`, `Number$3` and `SVar$Name`, each followed by any of the
  * suffixes `/Plus.N`, `/Minus.N`, `/Times.N`, `/NMinus.N`, `/LimitMax.N`, `/LimitMin.N`, `/Twice`,
  * `/Thrice`, `/HalfUp`, `/HalfDown` (N an integer or the name of another SVar).

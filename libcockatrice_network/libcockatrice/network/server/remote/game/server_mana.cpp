@@ -479,7 +479,7 @@ QString ManaTapper::undo(Server_Game * /*game*/, Server_Player *player, const Ma
     } else {
         // A payment is undone only while its spell is still on the stack it was paid on.
         Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
-        const Server_Card *spell = stack ? stack->getCard(record.cardId) : nullptr;
+        Server_Card *spell = stack ? stack->getCard(record.cardId) : nullptr;
         if (!spell || (!record.cardName.isEmpty() && spell->getName() != record.cardName)) {
             return QStringLiteral("the spell is no longer on the stack");
         }
@@ -510,6 +510,13 @@ QString ManaTapper::undo(Server_Game * /*game*/, Server_Player *player, const Ma
     }
     if (record.lifePaid != 0) {
         player->changeLife(record.lifePaid, ges);
+    }
+    if (record.xRecorded && record.kind == ManaRecord::PayCost) {
+        if (Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr)) {
+            if (Server_Card *spell = stack->getCard(record.cardId)) {
+                spell->setXPaid(-1);
+            }
+        }
     }
     return {};
 }
@@ -763,6 +770,14 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
         }
     }
+    if (request.hasX && request.x >= 0 && costProblems.isEmpty() && cost.mana.xCount() > 0) {
+        // X-PAID: the payer chose X, so each X in the cost is generic mana of that amount.
+        cost = cost.withX(request.x);
+        result.xCharged = true;
+        result.xValue = request.x;
+    } else if (costProblems.isEmpty() && cost.mana.xCount() > 0 && !request.hasPayment) {
+        result.issues << QStringLiteral("the cost has X: send x to choose it, or pay by hand");
+    }
     if (spell->getCastFromZone() == QLatin1String(ZoneNames::COMMAND)) {
         result.commanderTax = spell->getCastTaxOwed();
     }
@@ -908,6 +923,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     }
     for (auto it = record.counterDeltas.begin(); it != record.counterDeltas.end();) {
         it = it.value() == 0 ? record.counterDeltas.erase(it) : std::next(it);
+    }
+    if (result.xCharged) {
+        spell->setXPaid(result.xValue);
+        record.xRecorded = true;
     }
     result.record = record;
     result.outcome = CostPayResult::Paid;

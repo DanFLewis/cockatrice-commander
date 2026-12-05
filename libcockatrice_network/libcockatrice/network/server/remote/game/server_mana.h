@@ -33,6 +33,7 @@ struct ManaRecord
     QList<int> tappedIds;
     QStringList tappedNames;
     int lifePaid = 0;
+    bool xRecorded = false; ///< PayCost: the payment set the spell's xPaid; undoing it clears it
 };
 
 /// What a tap for mana did or why it did not.
@@ -123,6 +124,8 @@ struct CostPayRequest
     bool hasLife = false;     ///< `life` overrides the cost's own PayLife amount
     int life = 0;
     QList<Tap> taps;          ///< permanents to tap for mana before paying
+    bool hasX = false;        ///< the payer chose X: each X in the cost is paid as @c x generic mana
+    int x = 0;
     bool hasCost = false;     ///< pay @c cost instead of the card's own (a keyword cost such as Cycling)
     rules::Cost cost;
 };
@@ -145,6 +148,8 @@ struct CostPayResult
     rules::ManaPool pool;      ///< the pool after the requested taps
     rules::PaymentChoice spend; ///< what is (or was, or would be) spent
     QStringList issues;        ///< advisory, in words
+    bool xCharged = false;     ///< the cost had X and the request's x is in the plan
+    int xValue = 0;
     QList<ManaSource> sources; ///< untapped sources left to tap
     QString cardName;          ///< empty for a face-down spell
     ManaRecord record;
