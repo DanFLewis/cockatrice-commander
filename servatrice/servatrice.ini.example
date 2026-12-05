@@ -638,3 +638,35 @@ tombstone_days=30
 ; purging. A value of 0 disables purging entirely.
 ; Default: 60
 purge_interval=60
+
+
+[issues]
+
+; Lets logged-in players file a bug report from the client; the server posts it
+; to GitHub as an issue so the client never needs a token or a browser tab.
+; With this off, or with no token, clients are told "not configured" and fall
+; back to their own new-issue link.
+; Default: false
+enabled=false
+
+; Repository the issues are filed on, as owner/name.
+repo=
+
+; GitHub token. Use a fine-grained personal access token limited to this one
+; repository with the "Issues: Read and write" permission. The server never
+; logs it or sends it to clients; keep it out of version control and make this
+; file readable only by the server's user. Leave empty here.
+token=
+
+; Comma separated labels added to every issue. When this is not empty the
+; "filed-from-client" label is added as well. Leave empty to add no labels.
+labels=
+
+; How many reports one user may file per hour. A value of 0 disables the limit.
+; Default: 5
+max_per_hour=5
+
+; Longest accepted title and report body, in characters. Longer ones are refused.
+; Defaults: 200 and 20000
+max_title_length=200
+max_body_length=20000

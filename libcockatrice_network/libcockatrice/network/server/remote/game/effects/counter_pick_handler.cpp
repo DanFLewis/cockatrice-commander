@@ -134,9 +134,13 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         const bool move = link.api == QLatin1String("MoveCounter");
+        const bool anyNum = move && link.param(QStringLiteral("CounterNum")).trimmed() == QLatin1String("Any");
+        const bool nonZero = move && link.param(QStringLiteral("NonZero")).trimmed() == QLatin1String("True");
+        const bool rememberPut = move && link.param(QStringLiteral("RememberPut")).trimmed() == QLatin1String("True");
         int count = 0;
-        if (!effectsupport::amountOf(link, QStringLiteral("CounterNum"), ctx, &count, QStringLiteral("1")) ||
-            count <= 0) {
+        if (!anyNum &&
+            (!effectsupport::amountOf(link, QStringLiteral("CounterNum"), ctx, &count, QStringLiteral("1")) ||
+             count <= 0)) {
             return QStringLiteral("this effect has no counter amount the server can read");
         }
         // The effect's own permanent, and the target.
@@ -180,7 +184,71 @@ public:
         QMap<QString, int> available = namedCounters(from.card);
         const QString wanted = link.param(QStringLiteral("CounterType")).trimmed();
         QMap<QString, int> kinds; // what to take, kind to count
-        if (wanted == QLatin1String("Any")) {
+        if (anyNum) {
+            QMap<QString, int> candidates;
+            if (wanted == QLatin1String("Any")) {
+                candidates = available;
+            } else {
+                const QString type = Server_Card::normalizeCounterType(wanted);
+                if (const int avail = available.value(type); avail > 0) {
+                    candidates.insert(type, avail);
+                }
+            }
+            int totalAvailable = 0;
+            for (int n : candidates) {
+                totalAvailable += n;
+            }
+            const int minTotal = nonZero ? 1 : 0;
+            if (totalAvailable == 0 || totalAvailable < minTotal) {
+                // No counters can be moved: resolve cleanly with 0 moved (follow-up "If you do" skips).
+                if (rememberPut && ctx.remembered) {
+                    ctx.remembered->amount = 0;
+                    ctx.remembered->produced = true;
+                }
+                return {};
+            }
+            if (candidates.size() == 1 && minTotal == totalAvailable) {
+                // Only one legal choice (e.g. NonZero with a single counter total): move it without prompting.
+                kinds[candidates.firstKey()] = totalAvailable;
+            } else {
+                PromptSpec spec;
+                spec.kind = PromptSpec::PickAmounts;
+                spec.min = minTotal;
+                spec.max = totalAvailable;
+                spec.text = nonZero
+                                ? QStringLiteral("Choose one or more counters to move from %1 onto %2")
+                                      .arg(nameOf(from.card), nameOf(to.card))
+                                : QStringLiteral("Choose how many counters to move from %1 onto %2")
+                                      .arg(nameOf(from.card), nameOf(to.card));
+                bool first = true;
+                for (auto it = candidates.cbegin(); it != candidates.cend(); ++it) {
+                    PromptOption option;
+                    option.key = it.key();
+                    option.label = it.key();
+                    option.max = it.value();
+                    option.suggested = (nonZero && first) ? 1 : 0;
+                    first = false;
+                    spec.options.append(option);
+                }
+                QStringList amounts;
+                if (!ctx.ask || !ctx.ask(spec, amounts)) {
+                    return {}; // asked: the resolver reports the question
+                }
+                for (int i = 0; i < spec.options.size() && i < amounts.size(); ++i) {
+                    const int picked = amounts[i].toInt();
+                    if (picked > 0) {
+                        kinds[spec.options[i].key] = picked;
+                    }
+                }
+            }
+        } else if (move && wanted == QLatin1String("EachNotOn")) {
+            const QMap<QString, int> destExisting = namedCounters(to.card);
+            for (auto it = available.cbegin(); it != available.cend(); ++it) {
+                if (!destExisting.contains(it.key())) {
+                    kinds[it.key()] = qMin(it.value(), count);
+                }
+            }
+        } else if (wanted == QLatin1String("Any")) {
             int total = 0;
             for (int n : available) {
                 total += n;
@@ -244,15 +312,26 @@ public:
             }
             kinds[type] = count;
         }
-        if (to.card) {
-            for (auto it = kinds.cbegin(); it != kinds.cend(); ++it) {
-                if (to.card->counterIdForType(it.key()) < 0) {
-                    return QStringLiteral("%1 can't hold another kind of counter (%2); do it by hand")
-                        .arg(nameOf(to.card), it.key());
+        int totalMoved = 0;
+        for (int n : kinds) {
+            totalMoved += n;
+        }
+        if (rememberPut && ctx.remembered) {
+            ctx.remembered->amount = totalMoved;
+            ctx.remembered->produced = true;
+        }
+        if (!kinds.isEmpty()) {
+            if (to.card) {
+                for (auto it = kinds.cbegin(); it != kinds.cend(); ++it) {
+                    if (to.card->counterIdForType(it.key()) < 0) {
+                        return QStringLiteral("%1 can't hold another kind of counter (%2); do it by hand")
+                            .arg(nameOf(to.card), it.key());
+                    }
                 }
             }
+            out.effects.append(
+                std::make_shared<CounterPickEffect>(from.controller, from.card, to.controller, to.card, kinds));
         }
-        out.effects.append(std::make_shared<CounterPickEffect>(from.controller, from.card, to.controller, to.card, kinds));
         return {};
     }
 

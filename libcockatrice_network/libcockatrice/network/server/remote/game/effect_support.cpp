@@ -137,6 +137,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
         const bool mine = player == ctx.caster;
         if (const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE)) {
             for (const Server_Card *card : table->getCards()) {
+                if (card == ctx.excludeFromBoard) {
+                    continue;
+                }
                 rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == source);
                 if (card->getFaceDown()) {
                     facts.typesKnown = false;
@@ -198,6 +201,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
             board.targetPlayerHand = static_cast<int>(hand->getCards().size());
         }
     }
+    if (ctx.remembered && ctx.remembered->highestDiscarded >= 0) {
+        board.highestDiscarded = ctx.remembered->highestDiscarded;
+    }
     if (ctx.remembered && ctx.remembered->produced) {
         QList<rules::CardFacts> list;
         for (const Server_Card *card : ctx.remembered->cards) {
@@ -211,6 +217,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
             list.append(facts);
         }
         board.remembered = list;
+        board.rememberedAmount = ctx.remembered->amount;
     }
     if (ctx.targetCard) {
         rules::CardFacts target = serverrules::factsOf(library, ctx.targetCard, ctx.targetController == ctx.caster);

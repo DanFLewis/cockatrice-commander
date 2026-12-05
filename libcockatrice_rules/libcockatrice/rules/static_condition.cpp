@@ -136,6 +136,11 @@ std::optional<bool> measureNamed(const QString &name, const BoardView &board)
 
 } // namespace
 
+bool ConditionCompare::parse(const QString &text, ConditionCompare &out)
+{
+    return parseCompare(text, out);
+}
+
 bool ConditionCompare::test(int left, int right) const
 {
     switch (op) {

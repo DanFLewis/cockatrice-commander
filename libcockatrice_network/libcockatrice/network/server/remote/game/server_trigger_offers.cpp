@@ -49,6 +49,12 @@ struct Watcher
     int effectId = -1;
     QStringList effectSvars; ///< the trigger SVars of the source face, parallel to effectPrep.specs
     Prepared effectPrep;
+    // ANIM-TRIG: a watcher for a trigger an Animate granted to this permanent (effectPrep holds the granter's trigger
+    // lines). Judged like a printed trigger of the permanent: "Self" is the permanent.
+    bool granted = false;
+    QStringList grantSvars;  ///< the trigger SVars of the granting face, parallel to effectPrep.specs
+    QString grantName;       ///< the granting card, whose face holds the SVars
+    QString grantProviderId;
 };
 
 struct Candidate
@@ -154,6 +160,37 @@ void offerTriggers(Server_Game *game,
             }
         }
     }
+    // Triggers an Animate granted to a permanent for as long as its buff lasts (ANIM-TRIG). One watcher per buff.
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.addTriggers.isEmpty()) {
+            continue;
+        }
+        auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(buff.targetPlayerId, nullptr));
+        Server_CardZone *table = player && !player->getConceded() ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+        Server_Card *card = table ? table->getCard(buff.targetCardId) : nullptr;
+        if (!card || card->getFaceDown() || card->isOfferedTrigger()) {
+            continue;
+        }
+        const Prepared &granter = prepare(buff.sourceName, QString());
+        if (!granter.face) {
+            continue;
+        }
+        Watcher watcher{card, -1, card->getName(), card->getProviderId(), card->getActiveFace(), player};
+        watcher.granted = true;
+        watcher.grantSvars = buff.addTriggers;
+        watcher.grantName = buff.sourceName;
+        watcher.grantProviderId = buff.grantProviderId;
+        watcher.effectPrep.face = granter.face;
+        for (const QString &name : buff.addTriggers) {
+            const rules::ScriptAbility line = rules::effectTriggerLine(granter.face->svars.value(name));
+            rules::TriggerSpec spec = rules::TriggerSpec::parse(line);
+            if (!rules::checkTriggerLine(*granter.face, line).isEmpty()) {
+                spec.unsupported.append(QStringLiteral("chain")); // never matches
+            }
+            watcher.effectPrep.specs.append(spec);
+        }
+        watchers.append(watcher);
+    }
     // The Effects with triggers still running (FX-S3): each is a watcher whose triggers come from SVars.
     for (const serverrules::EffectTriggerSource &source : serverrules::effectTriggerSources(game, *library)) {
         if (source.controller->getConceded()) {
@@ -212,6 +249,7 @@ void offerTriggers(Server_Game *game,
         }
         rules::TriggerContext context;
         context.phase = event.phase;
+        context.produced = event.produced;
         auto *subject = qobject_cast<Server_Card *>(event.subject.data());
         int subjectController = event.controllerId;
         rules::CardFacts subjectFacts = event.facts;
@@ -230,6 +268,10 @@ void offerTriggers(Server_Game *game,
             subjectFacts = serverrules::factsOf(*library, subject, true);
             if (rule->subjectIsAttacker) {
                 subjectFacts.attacking = true; // declared and confirmed: combat state is not visible to factsOf
+            }
+            if (rule->subjectIsBlocker) {
+                subjectFacts.blockingKnown = true;
+                subjectFacts.blocking = true;
             }
         }
         if (rule->subjectIsDamage) {
@@ -256,8 +298,13 @@ void offerTriggers(Server_Game *game,
                     (event.kind == rules::TriggerSpec::Event::ZoneChanged)) {
                     continue;
                 }
+                // A sacrificed permanent's own watcher judges the sacrifices only, and its dies triggers stay with its dies event.
+                if ((leaverKind == rules::TriggerSpec::Event::Sacrificed) !=
+                    (event.kind == rules::TriggerSpec::Event::Sacrificed)) {
+                    continue;
+                }
             }
-            const Prepared &prep = watcher.effectId >= 0 ? watcher.effectPrep : prepare(watcher.name, watcher.activeFace);
+            const Prepared &prep = watcher.effectId >= 0 || watcher.granted ? watcher.effectPrep : prepare(watcher.name, watcher.activeFace);
             if (!prep.face) {
                 continue;
             }
@@ -449,21 +496,31 @@ void offerTriggers(Server_Game *game,
             ges.enqueueGameEvent(notice, controller->getPlayerId());
             continue;
         }
-        const rules::CardFace *face = fromEffect ? watcher.effectPrep.face : prepare(watcher.name, watcher.activeFace).face;
+        const bool granted = watcher.granted;
+        const rules::CardFace *face = fromEffect || granted ? watcher.effectPrep.face
+                                                            : prepare(watcher.name, watcher.activeFace).face;
+        const QString grantSvar = granted ? watcher.grantSvars.value(c.trigger) : QString();
         const rules::ScriptAbility line =
             fromEffect ? rules::effectTriggerLine(face->svars.value(watcher.effectSvars.value(c.trigger)))
+            : granted  ? rules::effectTriggerLine(face->svars.value(grantSvar))
                        : face->triggers[c.trigger];
-        Server_Card *offer = controller->createTokenCard(stack, {watcher.name, watcher.providerId},
+        Server_Card *offer = controller->createTokenCard(stack,
+                                                         granted ? CardRef{watcher.grantName, watcher.grantProviderId}
+                                                                 : CardRef{watcher.name, watcher.providerId},
                                                          stack->getCards().size(), 0,
                                                          annotationFor(line, watcher.name, event.kind), true, ges,
                                                          false, QString(), QString(),
                                                          AbilityTokenMark{fromEffect ? nullptr : watcher.card.data(), -1,
                                                                           fromEffect ? rules::effectTriggerOfferIndex(
                                                                                            watcher.effectId, c.trigger)
+                                                                          : granted  ? rules::kGrantedTriggerOffer
                                                                                      : c.trigger});
         // A card that left is no longer a permanent to act on; the resolver finds its face by the token's name.
         // An effect's offer names the effect (the resolver finds its trigger line through the game's effect list) and
         // has no source permanent.
+        if (granted) {
+            offer->setOfferedTriggerSvar(grantSvar);
+        }
         offer->setOfferedEventPlayer(event.controllerId);
         offer->setOfferedEventCmc(event.eventCmc);
         offer->setOfferedEventOwner(event.ownerId);

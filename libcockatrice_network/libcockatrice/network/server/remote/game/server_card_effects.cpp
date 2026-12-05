@@ -31,6 +31,7 @@
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
@@ -45,6 +46,7 @@
 #include <libcockatrice/rules/repeat_each.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/triggers/chapter.h>
 #include <libcockatrice/rules/token_effect.h>
@@ -108,6 +110,8 @@ struct Step
     /// LeaveBattlefield: the owner's zone the cards go to, and where in it (-1 is the bottom)
     QString destination = ZoneNames::GRAVE;
     int x = 0;
+    /// LeaveBattlefield: the cards are sacrificed (Mode$ Sacrificed triggers are noted before the move)
+    bool sacrificed = false;
     /// LeaveBattlefield: the permanent whose graveyard redirect sent these cards to `destination` (one notice per step)
     const Server_Card *redirector = nullptr;
     /// Designation: a Command_SetDesignation::Designation value
@@ -947,6 +951,23 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 return QStringLiteral("this trigger's effect (%1) is missing from the card").arg(execute);
             }
             firstLink = rules::ScriptAbility::parse(face.svars.value(execute));
+        } else if (index == rules::kGrantedTriggerOffer) {
+            // ANIM-TRIG: a trigger an Animate granted to a permanent; the token is the granting card, and its SVar
+            // holds the trigger line and (through Execute$) the chain. It resolves even if the grant has ended.
+            const QString triggerSvar = card->getOfferedTriggerSvar().trimmed();
+            if (triggerSvar.isEmpty() || !face.svars.contains(triggerSvar)) {
+                return QStringLiteral("the trigger this came from is no longer on the card; move it away");
+            }
+            const rules::ScriptAbility triggerLine = rules::effectTriggerLine(face.svars.value(triggerSvar));
+            if (const QStringList why = rules::checkTriggerLine(face, triggerLine); !why.isEmpty()) {
+                return QStringLiteral("not automated yet (%1)").arg(why.join(QStringLiteral(", ")));
+            }
+            const QString execute = triggerLine.param(QStringLiteral("Execute")).trimmed();
+            if (execute.isEmpty() || !face.svars.contains(execute)) {
+                return QStringLiteral("this trigger's effect (%1) is missing from the card").arg(execute);
+            }
+            firstLink = rules::ScriptAbility::parse(face.svars.value(execute));
+            triggerScope = rules::triggerScopeFor(triggerLine);
         } else if (rules::isEffectTriggerOffer(index)) {
             // A trigger of a resolved Effect (FX-S3): the game's effect list says which SVar, the face holds the chain.
             const EffectStatic *entry = nullptr;
@@ -1886,6 +1907,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     // PROMPT-AFTER: the cards earlier Draw links of this plan will put into each hand, in draw order, so a later
     // Discard can ask about them before anything has moved (the library's top cards are known to the server).
     QHash<const Server_Player *, QList<Server_Card *>> plannedDrawn;
+    bool spellSelfExile = false;     // an `Origin$ Stack | Destination$ Exile` link: the spell is exiled, not binned
     bool handChangedByOther = false; // a link other than Draw changed a hand: later hand picks can't be asked
     for (const auto &payment : unlessPayments) {
         Step step{Step::Handler, {}, 0};
@@ -1921,8 +1943,36 @@ QString CardEffectResolver::resolve(Server_Card *card,
         if (api == QLatin1String("Cleanup")) {
             if (link.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True")) {
                 remembered.cards.clear();
+                remembered.amount.reset();
                 remembered.produced = false;
+                remembered.highestDiscarded = -1;
             }
+            continue;
+        }
+        if (link.has(QStringLiteral("ConditionCheckSVar"))) {
+            rules::ConditionCompare cmp; // Forge default: GE 1
+            if (link.has(QStringLiteral("ConditionSVarCompare")) &&
+                !rules::ConditionCompare::parse(link.param(QStringLiteral("ConditionSVarCompare")), cmp)) {
+                return QStringLiteral("this effect has a condition the server can't read; resolve it by hand");
+            }
+            int left = 0;
+            if (!effectsupport::amountOf(link, QStringLiteral("ConditionCheckSVar"), handlerContext, &left)) {
+                return QStringLiteral("this effect's condition can't be counted; resolve it by hand");
+            }
+            int right = cmp.value;
+            if (!cmp.operandSVar.isEmpty() && !effectsupport::evalAmount(cmp.operandSVar, handlerContext, &right)) {
+                return QStringLiteral("this effect's condition can't be counted; resolve it by hand");
+            }
+            if (!cmp.test(left, right)) {
+                ++supportedEffects;
+                continue;
+            }
+        }
+        if (link.isSpellSelfExile()) {
+            if (card->isOfferedTrigger()) {
+                return QStringLiteral("exiling an ability's source is not resolved by the server yet; resolve it by hand");
+            }
+            spellSelfExile = true; // applied where the spell leaves the stack
             continue;
         }
         auto blocked = [&](int events) -> QString {
@@ -2559,12 +2609,15 @@ QString CardEffectResolver::resolve(Server_Card *card,
             const bool discard = api == QLatin1String("Discard");
             const QString validKey = discard ? QStringLiteral("DiscardValid") : QStringLiteral("SacValid");
             const QString valid = link.param(validKey).trimmed();
+            // Mode$ Hand: the whole hand goes, nobody chooses; NumCards$ is not read.
+            const bool wholeHand = discard && link.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Hand");
             const rules::ValidSelector selector =
                 rules::ValidSelector::parse(valid.isEmpty() ? QStringLiteral("Card") : valid);
             int amount = 0;
-            if (!effectsupport::amountOf(link, discard ? QStringLiteral("NumCards") : QStringLiteral("Amount"),
-                                         handlerContext, &amount, QStringLiteral("1")) ||
-                amount < 0) {
+            if (!wholeHand &&
+                (!effectsupport::amountOf(link, discard ? QStringLiteral("NumCards") : QStringLiteral("Amount"),
+                                          handlerContext, &amount, QStringLiteral("1")) ||
+                 amount < 0)) {
                 return QStringLiteral("this spell has no amount the server can read");
             }
             const QList<Server_Player *> affected =
@@ -2591,7 +2644,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     }
                 }
                 QList<Server_Card *> chosen = candidates;
-                if (amount == 0) {
+                if (wholeHand) {
+                    chosen = candidates;
+                } else if (amount == 0) {
                     chosen.clear();
                 } else if (candidates.size() > amount) {
                     PromptSpec spec;
@@ -2633,6 +2688,10 @@ QString CardEffectResolver::resolve(Server_Card *card,
                         }
                     }
                 }
+                if (discard && link.param(QStringLiteral("RememberDiscarded")).trimmed() == QLatin1String("True")) {
+                    // Windfall: the count of the largest discard this link makes, for a later Draw's amount.
+                    remembered.highestDiscarded = qMax(remembered.highestDiscarded, int(chosen.size()));
+                }
                 if (discard) {
                     if (!chosen.isEmpty()) {
                         Step step{Step::Discard, {p}, 0};
@@ -2641,6 +2700,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     }
                 } else {
                     Step step{Step::LeaveBattlefield, {}, 0};
+                    step.sacrificed = true;
                     for (Server_Card *c : chosen) {
                         const QString reason = leave(c, p, step);
                         if (!reason.isEmpty()) {
@@ -2810,6 +2870,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     // The spell itself goes from the stack to the graveyard (offered triggers are ability tokens, not spells).
     effectsupport::MoveVerdict spellVerdict;
     bool flashbackExile = false;
+    bool adventureExile = false; // FACES-S: an adventure half that resolved is exiled "on an adventure"
     if (!card->isOfferedTrigger()) {
         spellVerdict = moveVerdict(library, players, card, caster, caster, QStringLiteral("Stack"),
                                    spellPlaced ? QStringLiteral("Battlefield") : QStringLiteral("Graveyard"));
@@ -2828,12 +2889,18 @@ QString CardEffectResolver::resolve(Server_Card *card,
             spellVerdict.zone = ZoneNames::EXILE;
             flashbackExile = true;
         }
+        if (!spellPlaced && !fizzled && !flashbackExile && !card->getDestroyOnZoneChange() && !card->getFaceDown() &&
+            choice.script->alternateMode == QLatin1String("Adventure") && choice.face == 1 && !spellVerdict.redirector) {
+            spellVerdict.zone = ZoneNames::EXILE;
+            adventureExile = true;
+        }
     }
 
     // ALT-S3: a spell whose Buyback cost was paid returns to its owner's hand instead of the graveyard. Flashback's exile
     // wins; a spell that is a copy has nothing to return; a replacement that already moves it is left to the player.
     bool buybackToHand = false;
-    if (!card->isOfferedTrigger() && !spellPlaced && !flashbackExile && !fizzled && card->isBuybackPaid() &&
+    if (!card->isOfferedTrigger() && !spellPlaced && !flashbackExile && !adventureExile && !fizzled &&
+        card->isBuybackPaid() &&
         !card->getDestroyOnZoneChange()) {
         if (spellVerdict.redirector) {
             return QStringLiteral("%1 changes where the spell goes and it has Buyback; resolve it by hand")
@@ -2841,6 +2908,25 @@ QString CardEffectResolver::resolve(Server_Card *card,
         }
         buybackToHand = true;
         spellVerdict.zone = ZoneNames::HAND;
+    }
+
+    // TGT-NONE: "Exile CARDNAME" as the last link: the resolved spell goes to exile instead of the graveyard. Flashback
+    // already exiles it; Buyback's hand return wins over nothing (the script exiles it, so the two are manual together).
+    bool spellToExile = false;
+    if (spellSelfExile && !card->isOfferedTrigger() && !spellPlaced && !flashbackExile && !adventureExile && !fizzled &&
+        !card->getDestroyOnZoneChange()) {
+        if (buybackToHand) {
+            return QStringLiteral("%1 exiles itself and it has Buyback; resolve it by hand").arg(nameOf(card));
+        }
+        spellVerdict = moveVerdict(library, players, card, caster, caster, QStringLiteral("Stack"),
+                                   QStringLiteral("Exile"));
+        if (spellVerdict.blocker || spellVerdict.redirector) {
+            const Server_Card *replacer = spellVerdict.blocker ? spellVerdict.blocker : spellVerdict.redirector;
+            return QStringLiteral("%1 changes where the spell goes and it exiles itself; resolve it by hand")
+                .arg(nameOf(replacer));
+        }
+        spellToExile = true;
+        spellVerdict.zone = ZoneNames::EXILE;
     }
 
     ResolveRecord record;
@@ -2852,7 +2938,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     record.originalStackIndex = qMax(0, stack->getCards().indexOf(card));
     record.globalStackIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
     record.spellSnapshot = snapshotCard(card, caster->getPlayerId(), caster->getPlayerId(), ZoneNames::GRAVE, 0);
-    if (spellVerdict.redirector || flashbackExile || buybackToHand) {
+    if (spellVerdict.redirector || flashbackExile || adventureExile || buybackToHand || spellToExile) {
         record.spellZone = spellVerdict.zone;
     }
 
@@ -3155,6 +3241,13 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 }
                 ResolveUndoStep undoStep;
                 undoStep.kind = ResolveUndoStep::LeaveBattlefield;
+                if (step.sacrificed) {
+                    for (auto it = step.cards.cbegin(); it != step.cards.cend(); ++it) {
+                        for (Server_Card *permanent : it.value()) {
+                            game->noteSacrificed(permanent, it.key().first->getPlayerId());
+                        }
+                    }
+                }
                 for (auto it = step.cards.cbegin(); it != step.cards.cend(); ++it) {
                     Server_Player *battlefield = it.key().first;
                     Server_Player *owner = it.key().second;
@@ -3244,8 +3337,42 @@ QString CardEffectResolver::resolve(Server_Card *card,
             exiled.set_zone_name(ZoneNames::EXILE);
             exiled.set_reason("flashback");
             ges.enqueueGameEvent(exiled, caster->getPlayerId());
+        } else if (adventureExile) {
+            const QString name = nameOf(card);
+            Server_CardZone *exile = caster->getZones().value(ZoneNames::EXILE);
+            const QList<Server_Card *> exiledBefore = exile->getCards();
+            moveCards(ges, caster, stack, {card}, exile, 0);
+            // The move makes a new card in exile; `card` is gone.
+            Server_Card *exiled = nullptr;
+            for (Server_Card *candidate : exile->getCards()) {
+                if (!exiledBefore.contains(candidate)) {
+                    exiled = candidate;
+                }
+            }
+            const int spellId = exiled ? exiled->getId() : -1;
+            record.spellMovedCardId = spellId;
+            if (exiled) {
+                // Exile has no coordinates, so the attribute helper refuses it: set it and tell the clients.
+                exiled->setAnnotation(QStringLiteral("On an adventure"));
+                Event_SetCardAttr annotated;
+                annotated.set_zone_name(ZoneNames::EXILE);
+                annotated.set_card_id(spellId);
+                annotated.set_attribute(AttrAnnotation);
+                annotated.set_attr_value("On an adventure");
+                ges.enqueueGameEvent(annotated, caster->getPlayerId());
+            }
+            Event_GameLogNotice exiledNotice;
+            exiledNotice.set_notice_type(Event_GameLogNotice::ALT_CAST_EXILED);
+            exiledNotice.set_card_id(spellId);
+            exiledNotice.set_card_name(name.toStdString());
+            exiledNotice.set_zone_name(ZoneNames::EXILE);
+            exiledNotice.set_reason("adventure");
+            ges.enqueueGameEvent(exiledNotice, caster->getPlayerId());
         } else if (buybackToHand) {
             moveCards(ges, caster, stack, {card}, caster->getZones().value(ZoneNames::HAND), 0);
+            record.spellMovedCardId = card->getId();
+        } else if (spellToExile) {
+            moveCards(ges, caster, stack, {card}, caster->getZones().value(ZoneNames::EXILE), 0);
             record.spellMovedCardId = card->getId();
         } else if (spellVerdict.redirector) {
             // A replacement sends the resolved spell to another zone; undo takes it back from there.
@@ -3357,8 +3484,8 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
         refuse(Response_ValidTargets::UNSUPPORTED, QStringLiteral("face-down spells are resolved by hand"));
         return;
     }
-    const auto lookup = library.find(spell->getName());
-    if (!lookup) {
+    const FaceChoice lookup = chooseFace(library, spell);
+    if (!lookup.script) {
         refuse(Response_ValidTargets::NO_SCRIPT, QStringLiteral("no card script for this card"));
         return;
     }
