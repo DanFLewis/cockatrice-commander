@@ -125,30 +125,6 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
-QList<Event_GameLogNotice> noticesOf(const GameEventStorage &ges, Event_GameLogNotice::NoticeType type)
-{
-    QList<Event_GameLogNotice> result;
-    for (const auto *item : ges.getGameEventList()) {
-        const GameEvent &event = item->getGameEvent();
-        if (event.HasExtension(Event_GameLogNotice::ext) &&
-            event.GetExtension(Event_GameLogNotice::ext).notice_type() == type) {
-            result.append(event.GetExtension(Event_GameLogNotice::ext));
-        }
-    }
-    return result;
-}
-
-QList<Event_CombatChanged> combatEventsOf(const GameEventStorage &ges)
-{
-    QList<Event_CombatChanged> result;
-    for (const auto *item : ges.getGameEventList()) {
-        if (item->getGameEvent().HasExtension(Event_CombatChanged::ext)) {
-            result.append(item->getGameEvent().GetExtension(Event_CombatChanged::ext));
-        }
-    }
-    return result;
-}
-
 constexpr int kDeclareAttackers = 5;
 constexpr int kDeclareBlockers = 6;
 constexpr int kMain1 = 3;
