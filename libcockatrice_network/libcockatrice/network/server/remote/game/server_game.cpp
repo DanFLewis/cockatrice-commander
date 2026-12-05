@@ -69,6 +69,7 @@
 #include <libcockatrice/protocol/pb/event_game_host_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_game_joined.pb.h>
 #include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
+#include <libcockatrice/protocol/pb/event_stack_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_join.pb.h>
 #include <libcockatrice/protocol/pb/event_kicked.pb.h>
 #include <libcockatrice/protocol/pb/event_leave.pb.h>
@@ -340,6 +341,11 @@ Event_GameStateChanged Server_Game::createGameStateChangedEvent(Server_AbstractP
         event.set_game_started(false);
     }
     event.set_turn_order_reversed(turnOrderReversed);
+    for (const StackRef &ref : stackOrder) {
+        StackEntry *entry = event.add_stack_order();
+        entry->set_player_id(ref.playerId);
+        entry->set_card_id(ref.cardId);
+    }
     if (hasResolveHistory()) {
         const ResolveRecord &last = lastResolveRecord();
         event.set_last_resolve_card_name(last.spellName.toStdString());
@@ -817,6 +823,7 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
     bool playerActive = activePlayer == participant->getPlayerId();
     bool playerHost = hostId == participant->getPlayerId();
     participant->prepareDestroy();
+    flushRulesState();
 
     if (playerHost) {
         // Pass host to the next player in seat order so the game always keeps
@@ -1162,6 +1169,87 @@ void Server_Game::nextTurn()
     setActivePlayer(keys[listPos]);
 }
 
+void Server_Game::stackCardAdded(int playerId, int cardId)
+{
+    const StackRef ref{playerId, cardId};
+    stackOrder.removeAll(ref);
+    if (hasLastRemovedStack && lastRemovedStack == ref) {
+        // Same card re-entering a stack in this command (an owner reordering): keep its slot.
+        stackOrder.insert(qBound(0, lastRemovedStackIndex, int(stackOrder.size())), ref);
+    } else {
+        stackOrder.append(ref);
+    }
+    hasLastRemovedStack = false;
+    stackDirty = true;
+}
+
+void Server_Game::stackCardRemoved(int playerId, int cardId)
+{
+    const StackRef ref{playerId, cardId};
+    const int index = int(stackOrder.indexOf(ref));
+    if (index < 0) {
+        return;
+    }
+    stackOrder.removeAt(index);
+    hasLastRemovedStack = true;
+    lastRemovedStack = ref;
+    lastRemovedStackIndex = index;
+    stackDirty = true;
+}
+
+void Server_Game::stackPurgePlayer(int playerId)
+{
+    const qsizetype before = stackOrder.size();
+    stackOrder.removeIf([playerId](const StackRef &ref) { return ref.playerId == playerId; });
+    hasLastRemovedStack = false;
+    if (stackOrder.size() != before) {
+        stackDirty = true;
+    }
+}
+
+void Server_Game::setStackSlot(int playerId, int cardId, int index)
+{
+    const StackRef ref{playerId, cardId};
+    if (index < 0 || !stackOrder.contains(ref)) {
+        return;
+    }
+    stackOrder.removeAll(ref);
+    stackOrder.insert(qBound(0, index, int(stackOrder.size())), ref);
+    stackDirty = true;
+}
+
+int Server_Game::globalStackIndexOf(int playerId, int cardId) const
+{
+    return int(stackOrder.indexOf(StackRef{playerId, cardId}));
+}
+
+void Server_Game::flushRulesState(GameEventStorage &ges)
+{
+    hasLastRemovedStack = false;
+    if (!stackDirty) {
+        return;
+    }
+    stackDirty = false;
+    Event_StackChanged event;
+    for (const StackRef &ref : stackOrder) {
+        StackEntry *entry = event.add_stack_order();
+        entry->set_player_id(ref.playerId);
+        entry->set_card_id(ref.cardId);
+    }
+    ges.enqueueGameEvent(event, -1);
+}
+
+void Server_Game::flushRulesState()
+{
+    if (!stackDirty) {
+        hasLastRemovedStack = false;
+        return;
+    }
+    GameEventStorage ges;
+    flushRulesState(ges);
+    ges.sendToGame(this);
+}
+
 void Server_Game::createGameJoinedEvent(Server_AbstractParticipant *joiningParticipant,
                                         ResponseContainer &rc,
                                         bool resuming)
@@ -1189,6 +1277,11 @@ void Server_Game::createGameJoinedEvent(Server_AbstractParticipant *joiningParti
     event2.set_active_player_id(activePlayer);
     event2.set_active_phase(activePhase);
     event2.set_turn_order_reversed(turnOrderReversed);
+    for (const StackRef &ref : stackOrder) {
+        StackEntry *entry = event2.add_stack_order();
+        entry->set_player_id(ref.playerId);
+        entry->set_card_id(ref.cardId);
+    }
     if (hasResolveHistory()) {
         const ResolveRecord &last = lastResolveRecord();
         event2.set_last_resolve_card_name(last.spellName.toStdString());

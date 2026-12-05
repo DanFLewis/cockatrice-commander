@@ -496,6 +496,17 @@ Response::ResponseCode Server_AbstractParticipant::cmdSetPlayerOrder(const Comma
 Response::ResponseCode
 Server_AbstractParticipant::processGameCommand(const GameCommand &command, ResponseContainer &rc, GameEventStorage &ges)
 {
+    const Response::ResponseCode code = dispatchGameCommand(command, rc, ges);
+    if (game != nullptr) {
+        game->flushRulesState(ges);
+    }
+    return code;
+}
+
+Response::ResponseCode Server_AbstractParticipant::dispatchGameCommand(const GameCommand &command,
+                                                                       ResponseContainer &rc,
+                                                                       GameEventStorage &ges)
+{
     switch ((GameCommand::GameCommandType)getPbExtension(command)) {
         case GameCommand::KICK_FROM_GAME:
             return cmdKickFromGame(command.GetExtension(Command_KickFromGame::ext), rc, ges);
