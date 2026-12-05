@@ -106,7 +106,7 @@ bool isInteger(const QString &value)
 bool takesSeveralTargets(const QString &api)
 {
     return api == QLatin1String("DealDamage") || api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone") ||
-           api == QLatin1String("Fight") || api == QLatin1String("Pump") || api == QLatin1String("Tap") ||
+           api == QLatin1String("Fight") || api == QLatin1String("TargetOnly") || api == QLatin1String("Pump") || api == QLatin1String("Tap") ||
            api == QLatin1String("Untap") || api == QLatin1String("PutCounter") ||
            api == QLatin1String("RemoveCounter");
 }

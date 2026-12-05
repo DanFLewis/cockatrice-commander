@@ -24,7 +24,7 @@ add_library(
                              libcockatrice/rules/cost_payment.cpp
                              libcockatrice/rules/effect_registry.cpp libcockatrice/rules/effects/animate.cpp libcockatrice/rules/effects/attach.cpp libcockatrice/rules/effects/counter_pick.cpp libcockatrice/rules/effects/choose.cpp libcockatrice/rules/effects/copy_permanent.cpp libcockatrice/rules/effects/effect_static.cpp libcockatrice/rules/effects/fight.cpp libcockatrice/rules/effects/fixed_tokens.cpp libcockatrice/rules/effects/gain_control.cpp
                              libcockatrice/rules/effects/dig_until.cpp libcockatrice/rules/effects/library_look.cpp libcockatrice/rules/effects/library_search.cpp libcockatrice/rules/effects/prevent_damage.cpp libcockatrice/rules/effects/regenerate.cpp libcockatrice/rules/effects/set_state.cpp
-                             libcockatrice/rules/effects/tap_untap.cpp libcockatrice/rules/effects/tap_untap_all.cpp libcockatrice/rules/effects/proliferate.cpp
+                             libcockatrice/rules/effects/target_only.cpp libcockatrice/rules/effects/tap_untap.cpp libcockatrice/rules/effects/tap_untap_all.cpp libcockatrice/rules/effects/proliferate.cpp
                              libcockatrice/rules/effects/mana.cpp libcockatrice/rules/effects/zone.cpp libcockatrice/rules/effects/zone_all.cpp
                              libcockatrice/rules/etb_counter.cpp libcockatrice/rules/flow_spec.cpp libcockatrice/rules/keyword_grant.cpp
                              libcockatrice/rules/mana_ability.cpp libcockatrice/rules/pt_static.cpp
