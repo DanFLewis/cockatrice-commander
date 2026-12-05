@@ -145,6 +145,10 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
 {
     TriggerScope scope;
     switch (event) {
+        case TriggerSpec::Event::Entered:
+            scope.hasTriggeredCard = true;
+            scope.hasTriggeredCardController = true;
+            break;
         case TriggerSpec::Event::Drawn:
             scope.hasTriggeredPlayer = true;
             break;
@@ -158,7 +162,6 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredPlayer = true;
             scope.hasTriggeredCardOwner = true;
             break;
-        case TriggerSpec::Event::Entered:
         case TriggerSpec::Event::Attacks:
         case TriggerSpec::Event::AttackerBlocked:
         case TriggerSpec::Event::AttackerBlockedByCreature:
@@ -317,7 +320,10 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         }
         if (key == QLatin1String("Defined") && allowed.contains(key) && isCounterApi(ability.api)) {
             // Counters go on cards, so only the effect's own permanent can be named without a target.
-            if (value.trimmed() != QLatin1String("Self")) {
+            const QString who = value.trimmed();
+            const bool triggeredCard = (who == QLatin1String("TriggeredCard") || who == QLatin1String("TriggeredCardLKICopy")) &&
+                                       triggerScope.hasTriggeredCard && ability.api == QLatin1String("PutCounter");
+            if (who != QLatin1String("Self") && !triggeredCard) {
                 reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
             }
             continue;
