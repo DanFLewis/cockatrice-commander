@@ -18,8 +18,8 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <optional>
 
-using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
 
 namespace
@@ -72,7 +72,8 @@ public:
         const rules::AnimateSpec spec = rules::AnimateSpec::parse(link, svars ? *svars : none);
         if (!spec.isSupported() || spec.all || spec.defineTargeted || spec.duration != rules::AnimateSpec::EndOfTurn ||
             !spec.colors.isEmpty() || spec.overwriteColors || spec.removeCardTypes || spec.removeSubTypes ||
-            spec.hasPower != spec.hasToughness) {
+            (spec.powerIsExpr && spec.powerExpr.usesTarget()) ||
+            (spec.toughnessIsExpr && spec.toughnessExpr.usesTarget()) || spec.hasPower != spec.hasToughness) {
             return QStringLiteral("this Animate is applied by hand");
         }
         Server_Card *card = nullptr;

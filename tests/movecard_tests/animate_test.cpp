@@ -278,7 +278,6 @@ TEST_F(AnimateTest, AnimatesALandUntilTheTurnEndsAndUndoTakesItBack)
     startGame();
     Server_Card *land = put(players[0], "Test Meadow", ZoneNames::TABLE);
     Server_Card *spell = put(players[0], "Test Awaken", ZoneNames::STACK);
-    GameEventStorage arrows;
     ASSERT_EQ(arrow(players[0], spell, land), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
