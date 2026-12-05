@@ -347,6 +347,13 @@ face is read).
   (until ATT-S3). At most 100 cards move per link (`ZONE_ALL_CAPPED` says how many were left). Battlefield
   origins undo like `DestroyAll`; graveyard origins record each card's slot, and undo is refused if a moved card has
   left its destination.
+- `GainControl` (CTRL-S1b): one targeted permanent moves to the caster's battlefield (a normal move, so it gets a
+  new card id and leaves combat); `Untap$ True` untaps it, and `AddKWs$` with `LoseControl$ EOT` grants the
+  keywords as until-end-of-turn buffs. An until-end-of-turn gain is registered on the game's return list (ids
+  only) and the turn-ended hook gives the card back; an entry whose card has left or moved again no longer
+  matches and is dropped. `CONTROL_CHANGED` announces each change. Undo moves the card back and is refused once
+  it has left. Player targets, `Defined$` cards, `NewController$`, durations other than `EOT`, `ExchangeControl`,
+  `ControlPlayer` and control statics stay manual.
 - Hidden information: peeks and library searches are unsupported until reviewed.
 - Undo: `Command_UndoResolve` undoes the most recent resolved spell or trigger as a single atomic unit
   (restoring the spell to the stack, reversing draws in library order, reversing life and player
