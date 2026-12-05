@@ -1,0 +1,460 @@
+/** @file choose_test.cpp
+ *  @brief Tests for ChooseType / ChooseColor (PROMPT-S4): the support check, the pick prompt, the chosen value on the
+ *         card (ServerInfo_Card.chosen, annotation), a static reading `ChosenType`, and undo. Made-up cards.
+ *  @ingroup Tests
+ */
+
+#include "game/effect_handler.h"
+#include "game/game_config.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_counter.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "game/server_pt_statics.h"
+#include "game/server_rules_capabilities.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <QList>
+#include <QString>
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
+#include <libcockatrice/rules/choose_spec.h>
+#include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/event_set_counter.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
+#include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/response_card_support.pb.h>
+#include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/response_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+class LowestRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    bool hasLibrary = true;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return hasLibrary ? &library : nullptr;
+    }
+};
+
+const char *kScripts[][2] = {
+    {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"cave", "Name:Test Cave\nManaCost:2\nTypes:Artifact\n"
+             "A:AB$ ChooseType | Cost$ T | Type$ Creature | Defined$ You\n"
+             "A:AB$ ChooseColor | Cost$ T | Defined$ You | Exclude$ black\n"
+             "A:AB$ ChooseType | Cost$ T | Type$ Creature | ValidTypes$ Elf | Defined$ You\n"
+             "S:Mode$ Continuous | Affected$ Creature.YouCtrl+ChosenType | AddPower$ 1 | AddToughness$ 1\n"},
+    {"elf", "Name:Test Elf\nManaCost:G\nTypes:Creature Elf\nPT:1/1\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    for (const char *name : {"Test Cave", "Test Elf", "Test Bear"}) {
+        deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 20; ++i) {
+        deck.addCard("Forest", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+QList<Event_GameLogNotice> noticesOf(const GameEventStorage &ges, Event_GameLogNotice::NoticeType type)
+{
+    QList<Event_GameLogNotice> result;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext) &&
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() == type) {
+            result.append(event.GetExtension(Event_GameLogNotice::ext));
+        }
+    }
+    return result;
+}
+
+class ActivateAbilityTest : public ::testing::Test
+{
+protected:
+    LowestRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[2];
+    QuietUserInterface *uis[2] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[2] = {};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &[path, text] : kScripts) {
+            server.library.addScript(path, text);
+        }
+        for (int i = 0; i < 2; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame(bool automate = true)
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 2,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = automate};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 2; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    static Server_CardZone *zone(Server_Player *player, const char *name)
+    {
+        return player->getZones().value(name, nullptr);
+    }
+
+    /// Moves the first card called @p name from hand or library to the battlefield and returns it.
+    static Server_Card *put(Server_Player *player, const QString &name)
+    {
+        for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
+            const QList<Server_Card *> cards = zone(player, from)->getCards();
+            for (int i = 0; i < cards.size(); ++i) {
+                if (cards[i]->getName() == name) {
+                    const QList<Server_Card *> before = zone(player, ZoneNames::TABLE)->getCards();
+                    CardToMove move;
+                    move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
+                    GameEventStorage ges;
+                    EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, ZoneNames::TABLE), 0, 0),
+                              Response::RespOk);
+                    for (Server_Card *moved : zone(player, ZoneNames::TABLE)->getCards()) {
+                        if (!before.contains(moved)) {
+                            return moved;
+                        }
+                    }
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    static int pool(Server_Player *player, const QString &counterName)
+    {
+        for (const Server_Counter *c : player->getCounters()) {
+            if (c->getName() == counterName) {
+                return c->getCount();
+            }
+        }
+        return -1;
+    }
+
+    static int totalPool(Server_Player *player)
+    {
+        int n = 0;
+        for (const char *name : {"w", "u", "b", "r", "g", "x"}) {
+            n += pool(player, QString::fromLatin1(name));
+        }
+        return n;
+    }
+
+    struct Tapped
+    {
+        Response::ResponseCode code;
+        Response_TapForMana response;
+        bool hasResponse = false;
+    };
+
+    static Tapped tap(Server_Player *player,
+                      const Server_Card *card,
+                      GameEventStorage &ges,
+                      int ability = 0,
+                      const QStringList &choice = {})
+    {
+        Command_TapForMana cmd;
+        cmd.set_card_id(card ? card->getId() : 12345);
+        cmd.set_ability_index(ability);
+        for (const QString &c : choice) {
+            cmd.add_choice(c.toStdString());
+        }
+        ResponseContainer rc(0);
+        Tapped result;
+        result.code = player->cmdTapForMana(cmd, rc, ges);
+        if (auto *re = dynamic_cast<Response_TapForMana *>(rc.getResponseExtension())) {
+            result.response = *re;
+            result.hasResponse = true;
+        }
+        return result;
+    }
+
+    static Response::ResponseCode undoMana(Server_Player *player, GameEventStorage &ges)
+    {
+        Command_UndoMana cmd;
+        ResponseContainer rc(0);
+        return player->cmdUndoMana(cmd, rc, ges);
+    }
+
+    static QString reasonOf(const GameEventStorage &ges, Event_GameLogNotice::NoticeType type)
+    {
+        const auto notices = noticesOf(ges, type);
+        return notices.isEmpty() ? QString() : QString::fromStdString(notices.first().reason());
+    }
+};
+
+
+
+
+class ChooseTest : public ActivateAbilityTest
+{
+protected:
+    /// Activates ability @p index of @p card and resolves its token; returns the resolve's events.
+    Response::ResponseCode run(Server_Card *card, int index, GameEventStorage &ges)
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_ability_index(index);
+        ResponseContainer rc(0);
+        GameEventStorage activated;
+        EXPECT_EQ(players[0]->cmdActivateAbility(cmd, rc, activated), Response::RespOk);
+        Server_Card *token = zone(players[0], ZoneNames::STACK)->getCards().last();
+        Command_ResolveCard resolveCmd;
+        resolveCmd.set_card_id(token->getId());
+        return players[0]->cmdResolveCard(resolveCmd, rc, ges);
+    }
+
+    unsigned pendingId() const
+    {
+        return game->getPendingResolve() ? game->getPendingResolve()->promptId : 0;
+    }
+
+    Response::ResponseCode answer(unsigned option, GameEventStorage &ges)
+    {
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(pendingId());
+        cmd.add_option(option);
+        ResponseContainer rc(0);
+        return players[0]->cmdPromptResponse(cmd, rc, ges);
+    }
+
+    Response::ResponseCode undoResolve()
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return players[0]->cmdUndoResolve(cmd, rc, ges);
+    }
+};
+
+TEST_F(ChooseTest, SupportCheck)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChooseType | Defined$ You | Type$ Creature | AILogic$ Foo")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChooseType | Type$ Card | InvalidTypes$ Creature")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChooseType | Type$ Basic Land")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChooseColor | Defined$ You | Exclude$ black")), QStringList{});
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChooseType | Type$ Creature | AtRandom$ True")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChooseType | Type$ Letter")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChooseColor | Defined$ Player | Random$ True")).isEmpty());
+    EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("ChooseType")), nullptr);
+    EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("ChooseColor")), nullptr);
+}
+
+TEST_F(ChooseTest, ChoosingATypeStoresItAndUndoClearsIt)
+{
+    startGame();
+    Server_Card *cave = put(players[0], QStringLiteral("Test Cave"));
+    ASSERT_NE(cave, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(run(cave, 0, ges), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    EXPECT_TRUE(cave->getChosenType().isEmpty()); // nothing changes until answered
+    const int elf = rules::ChooseSpec::creatureTypes().indexOf(QStringLiteral("Elf"));
+    ASSERT_GE(elf, 0);
+    GameEventStorage done;
+    ASSERT_EQ(answer(unsigned(elf), done), Response::RespOk);
+    EXPECT_EQ(cave->getChosenType(), QStringLiteral("Elf"));
+    EXPECT_TRUE(cave->getAnnotation().contains(QStringLiteral("Chosen: Elf")));
+    ServerInfo_Card info;
+    cave->getInfo(&info);
+    EXPECT_EQ(info.chosen(), "Elf");
+
+    ASSERT_EQ(undoResolve(), Response::RespOk);
+    EXPECT_TRUE(cave->getChosenType().isEmpty());
+    EXPECT_FALSE(cave->getAnnotation().contains(QStringLiteral("Chosen:")));
+}
+
+TEST_F(ChooseTest, ColorAndTypeAreKeptSeparately)
+{
+    startGame();
+    Server_Card *cave = put(players[0], QStringLiteral("Test Cave"));
+    GameEventStorage ges;
+    ASSERT_EQ(run(cave, 1, ges), Response::RespOk);
+    GameEventStorage done;
+    ASSERT_EQ(answer(3, done), Response::RespOk); // White, Blue, Red, Green: black is excluded
+    EXPECT_EQ(cave->getChosenColor(), QStringLiteral("Green"));
+    EXPECT_TRUE(cave->getChosenType().isEmpty());
+    GameEventStorage ges2;
+    ASSERT_EQ(run(cave, 2, ges2), Response::RespOk); // one option: no question
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_EQ(cave->chosenSummary(), QStringLiteral("Elf, Green"));
+}
+
+TEST_F(ChooseTest, TheChoiceClearsWhenTheCardLeavesTheBattlefield)
+{
+    startGame();
+    Server_Card *cave = put(players[0], QStringLiteral("Test Cave"));
+    GameEventStorage ges;
+    ASSERT_EQ(run(cave, 2, ges), Response::RespOk);
+    ASSERT_EQ(cave->getChosenType(), QStringLiteral("Elf"));
+    CardToMove move;
+    move.set_card_id(cave->getId());
+    GameEventStorage moveGes;
+    ASSERT_EQ(players[0]->moveCard(moveGes, zone(players[0], ZoneNames::TABLE), {&move},
+                                   zone(players[0], ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    EXPECT_TRUE(cave->getChosenType().isEmpty());
+}
+
+TEST_F(ChooseTest, ChosenTypeSelectorReadsTheSourcesChoice)
+{
+    rules::CardFacts facts;
+    facts.typesKnown = true;
+    facts.types = {QStringLiteral("Creature"), QStringLiteral("Elf")};
+    const rules::ValidSelector selector = rules::ValidSelector::parse(QStringLiteral("Creature.ChosenType"));
+    EXPECT_TRUE(selector.isSupported());
+    EXPECT_EQ(selector.matches(facts), rules::Match::Unknown); // built without a source
+    facts.sourceChosenKnown = true;
+    EXPECT_EQ(selector.matches(facts), rules::Match::No); // nothing chosen
+    facts.sourceChosenType = QStringLiteral("Elf");
+    EXPECT_EQ(selector.matches(facts), rules::Match::Yes);
+    facts.sourceChosenType = QStringLiteral("Bear");
+    EXPECT_EQ(selector.matches(facts), rules::Match::No);
+    EXPECT_FALSE(rules::ValidSelector::parse(QStringLiteral("Creature.ChosenColor")).isSupported());
+}
+
+TEST_F(ChooseTest, AStaticReadsTheChosenType)
+{
+    startGame();
+    Server_Card *elf = put(players[0], QStringLiteral("Test Elf"));
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"));
+    Server_Card *cave = put(players[0], QStringLiteral("Test Cave"));
+    ASSERT_TRUE(elf && bear && cave);
+    GameEventStorage ges;
+    ASSERT_EQ(run(cave, 2, ges), Response::RespOk);
+    ASSERT_EQ(cave->getChosenType(), QStringLiteral("Elf"));
+    GameEventStorage recompute;
+    recomputePtStatics(game, server.library, recompute);
+    EXPECT_EQ(elf->getPT(), QStringLiteral("2/2"));
+    EXPECT_EQ(bear->getPT(), QStringLiteral("2/2")); // a Bear is not an Elf: printed 2/2, no bonus
+}
+
+} // namespace
