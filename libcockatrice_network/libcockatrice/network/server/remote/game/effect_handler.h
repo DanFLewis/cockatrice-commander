@@ -168,6 +168,7 @@ QString nameOf(const Server_Card *card);
 std::shared_ptr<const EffectHandler> makeTapUntapHandler();
 std::shared_ptr<const EffectHandler> makeTapUntapAllHandler();
 std::shared_ptr<const EffectHandler> makeAttachHandler();
+std::shared_ptr<const EffectHandler> makeFixedTokensHandler();
 } // namespace effecthandlers
 
 #endif
