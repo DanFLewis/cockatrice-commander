@@ -1212,6 +1212,7 @@ void Server_Game::setActivePlayer(int _activePlayer)
 
     activePlayer = _activePlayer;
     endStepHandled = false;
+    offeredPhasesThisTurn = 0;
 
     // Damage wears off at the end of every turn; with card effects automated the server clears it here.
     if (automateCardEffects) {
@@ -1268,6 +1269,7 @@ void Server_Game::setActivePhase(int newPhase)
         combat::reset(this, ges);
         ges.sendToGame(this);
     }
+    const int previousPhase = activePhase;
     activePhase = newPhase;
 
     Event_SetActivePhase event;
@@ -1277,6 +1279,38 @@ void Server_Game::setActivePhase(int newPhase)
     if (commanderRules && gameStarted && activePhase == END_PHASE && !endStepHandled) {
         runEndStepHooks();
     }
+    offerPhaseTriggers(previousPhase, newPhase, activePlayer);
+}
+
+void Server_Game::offerPhaseTriggers(int fromPhase, int toPhase, int turnPlayerId)
+{
+    if (!automateCardEffects || !gameStarted || turnPlayerId == -1) {
+        return;
+    }
+    // The phases a Forge Phase$ can name (Untap and Cleanup stay manual). A judge can send any number, so the
+    // list is walked rather than shifting by it.
+    static constexpr int phases[] = {1, 2, 3, 4, 8, 9, END_PHASE};
+    QList<TriggerEvent> events;
+    for (const int phase : phases) {
+        // Skipping ahead still passes through the phases in between (0 to 3 is upkeep, draw and main).
+        const bool reached = fromPhase < toPhase ? (phase > fromPhase && phase <= toPhase) : phase == toPhase;
+        if (!reached || (offeredPhasesThisTurn & (1 << phase))) {
+            continue;
+        }
+        offeredPhasesThisTurn |= 1 << phase;
+        TriggerEvent event;
+        event.kind = rules::TriggerSpec::Event::Phase;
+        event.phase = phase;
+        event.turnPlayerId = turnPlayerId;
+        event.controllerId = turnPlayerId;
+        events.append(event);
+    }
+    if (events.isEmpty()) {
+        return;
+    }
+    GameEventStorage ges;
+    ::offerTriggers(this, events, ges);
+    ges.sendToGame(this);
 }
 
 int Server_Game::getDesignationHolder(int designation) const
@@ -1421,6 +1455,15 @@ void Server_Game::nextTurn()
     }
 
     auto players = getPlayers();
+
+    // A turn passed before its end step still had one: offer the phases it skipped, for the outgoing player.
+    // Game start (no active player), leaving and conceding don't get here with a live outgoing player.
+    if (gameStarted && activePlayer != -1) {
+        Server_AbstractPlayer *outgoing = players.value(activePlayer);
+        if (outgoing && !outgoing->getConceded()) {
+            offerPhaseTriggers(activePhase, END_PHASE, activePlayer);
+        }
+    }
 
     // Commander rules: finish the outgoing turn (end step if it was skipped, then cleanup) before the next
     // one starts, so the log reads in order. A conceding player's zones are already gone, so skip them.
