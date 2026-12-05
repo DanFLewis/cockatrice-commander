@@ -779,8 +779,6 @@ TEST_F(ManaTest, TapAndPoolChangeShareOneEventBatch)
     EXPECT_EQ(counterEvents, 1);
 }
 
-} // namespace
-
 TEST(ManaAbilityTest, ReasonsNameTheCostOrTheForm)
 {
     const auto reasons = [](const char *text) {
@@ -814,3 +812,5 @@ TEST_F(ManaTest, PayingLifeIsPartOfTheTapAndUndoGivesItBack)
     EXPECT_EQ(players[0]->getLifeTotal(), before);
     EXPECT_EQ(totalPool(players[0]), 0);
 }
+
+} // namespace
