@@ -1357,8 +1357,11 @@ TEST(PtStaticParse, AffectedDefinedSelfIsASelfPump)
     EXPECT_EQ(self.affected.matches(known({"Creature"})), Match::No);
     EXPECT_FALSE(checkSupport(cdaFace("1/1", {"Mode$ Continuous | AffectedDefined$ Self | AddPower$ X"}, svars)).vetoed);
 
-    for (const char *line : {"Mode$ Continuous | AffectedDefined$ Self | Affected$ Creature | AddPower$ 1",
-                             "Mode$ Continuous | AffectedDefined$ Remembered | AddPower$ 1"}) {
+    // Self narrowed by Affected$ reads as that filter on the source itself (CONT-S1).
+    EXPECT_EQ(PtStatic::parse(ScriptAbility::parse("Mode$ Continuous | AffectedDefined$ Self | Affected$ Creature | AddPower$ 1"),
+                              svars).kind,
+              PtStatic::Additive);
+    for (const char *line : {"Mode$ Continuous | AffectedDefined$ Remembered | AddPower$ 1"}) {
         EXPECT_EQ(PtStatic::parse(ScriptAbility::parse(line), svars).kind, PtStatic::Unsupported) << line;
         EXPECT_TRUE(checkSupport(cdaFace("1/1", {line}, svars)).vetoed) << line;
     }
