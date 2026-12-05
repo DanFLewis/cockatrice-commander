@@ -32,6 +32,9 @@ message Event_GameLogNotice {
         RESOLVE_UNDONE = 11;
         // Automated card effects: undo resolve could not be performed; reason says why and nothing changed
         UNDO_RESOLVE_FAILED = 12;
+        // Automated card effects: a combat command was refused; reason says why, card_name names the creature,
+        // and nothing changed. (20 and 22 are reserved for combat damage dealt and undone.)
+        COMBAT_REFUSED = 21;
     }
 
     extend GameEvent {

@@ -1,0 +1,24 @@
+syntax = "proto2";
+import "game_commands.proto";
+
+// Automated card effects: declare one creature as an attacker, or take it out of combat.
+// Declaring a creature that already attacks changes its target. The server checks the declaration
+// (active player, declare attackers step, untapped creature without defender, legal defender) and
+// refuses with a COMBAT_REFUSED notice, changing nothing, unless force is set. Setting the attacking
+// attribute by hand is always possible and never needs this command.
+message Command_DeclareAttacker {
+    extend GameCommand {
+        optional Command_DeclareAttacker ext = 1310;
+    }
+
+    // The attacking creature, on the sender's battlefield
+    optional sint32 card_id = 1 [default = -1];
+    // The attacked player
+    optional sint32 defender_player_id = 2 [default = -1];
+    // A planeswalker or battle the attacked player controls, or -1 to attack the player
+    optional sint32 defender_card_id = 3 [default = -1];
+    // Take the creature out of combat instead of declaring it
+    optional bool remove = 4;
+    // Declare even though a check failed ("Declare anyway")
+    optional bool force = 5;
+}

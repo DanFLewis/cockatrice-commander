@@ -23,6 +23,7 @@
 #include "../server_response_containers.h"
 #include "libcockatrice/protocol/pb/game_event_context.pb.h"
 #include "server_card_effects.h"
+#include "server_combat.h"
 
 // IWYU pragma: keep
 // ServerInfo_Game is passed by value to the gameInfoChanged() signal, so the
@@ -100,6 +101,7 @@ private:
     bool commanderRules;
     bool automateCardEffects;
     QList<ResolveRecord> resolveHistory;
+    CombatState combatState;
     static constexpr int MAX_RESOLVE_HISTORY = 10;
     // Commander rules designations: the holder's player id, or -1. A designation whose holder left
     // while active goes to the next active player (rule 800.4a); pendingDesignations marks those.
@@ -234,6 +236,14 @@ public:
         while (resolveHistory.size() > MAX_RESOLVE_HISTORY) {
             resolveHistory.removeFirst();
         }
+    }
+    CombatState &getCombat()
+    {
+        return combatState;
+    }
+    const CombatState &getCombat() const
+    {
+        return combatState;
     }
     bool hasResolveHistory() const
     {

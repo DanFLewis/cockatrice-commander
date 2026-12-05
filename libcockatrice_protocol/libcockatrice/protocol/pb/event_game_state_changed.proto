@@ -1,5 +1,6 @@
 syntax = "proto2";
 import "game_event.proto";
+import "serverinfo_combat.proto";
 import "serverinfo_player.proto";
 
 // Signals that the game state has changed.
@@ -36,4 +37,7 @@ message Event_GameStateChanged {
     // Automated card effects: name and caster of the most recent undoable resolve, if any
     optional string last_resolve_card_name = 8;
     optional sint32 last_resolve_player_id = 9 [default = -1];
+
+    // Automated card effects: the combat in progress; empty when there is none. Overwrites the client's combat.
+    optional ServerInfo_Combat combat = 20;
 }
