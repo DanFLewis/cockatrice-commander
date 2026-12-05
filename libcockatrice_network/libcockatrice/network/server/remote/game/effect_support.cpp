@@ -509,6 +509,12 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             verdict.redirector = nullptr;
         }
     }
+    // ALT-S2: an unearthed permanent that would go to the graveyard is exiled instead (the card's own replacement).
+    if (!verdict.blocker && affected && affected->isUnearthed() && origin == QLatin1String("Battlefield")) {
+        verdict.redirector = affected;
+        verdict.zone = QString::fromLatin1(ZoneNames::EXILE);
+        verdict.libraryPosition = 0;
+    }
     return verdict;
 }
 

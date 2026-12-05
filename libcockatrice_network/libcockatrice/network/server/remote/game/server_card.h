@@ -90,6 +90,9 @@ private:
     // any move off it. CostPayer reads it; nothing else is derived from it.
     QString castFromZone;
     int castTaxOwed = 0;
+    // ALT-S2, server-only: the permanent came back with Unearth and is exiled at the end step or if it would leave.
+    // Cleared on any move off the battlefield.
+    bool unearthed = false;
 
 public:
     Server_Card(const CardRef &cardRef, int _id, int _coord_x, int _coord_y, Server_CardZone *_zone = nullptr);
@@ -184,6 +187,14 @@ public:
     {
         castFromZone = fromZone;
         castTaxOwed = taxOwed;
+    }
+    bool isUnearthed() const
+    {
+        return unearthed;
+    }
+    void setUnearthed(bool value)
+    {
+        unearthed = value;
     }
     const QString &getCastFromZone() const
     {

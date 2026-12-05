@@ -11,6 +11,7 @@
 #include <QSet>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
+#include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/mana_ability.h>
@@ -566,6 +567,20 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     }
                 }
                 cost = rules::Cost::forSpell(*spellFace, spellLine);
+                // ALT-S2: a card cast from its owner's graveyard is offered its Flashback (or Escape) cost; a payment
+                // sent explicitly is only checked against it, so casting it another way still works.
+                if (spell->getCastFromZone() == QLatin1String(ZoneNames::GRAVE)) {
+                    rules::AltCastSpec alt = rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Flashback);
+                    if (alt.kind == rules::AltCastSpec::None) {
+                        alt = rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Escape);
+                    }
+                    if (alt.kind != rules::AltCastSpec::None) {
+                        cost = alt.cost;
+                        result.issues << (alt.kind == rules::AltCastSpec::Escape
+                                              ? QStringLiteral("priced with its Escape cost; exile the other cards by hand")
+                                              : QStringLiteral("priced with its Flashback cost"));
+                    }
+                }
                 changes = costChanges(game, *library, spell, player, *spellFace);
                 if (!changes.vetoer.isEmpty()) {
                     result.costMayChange = true;
