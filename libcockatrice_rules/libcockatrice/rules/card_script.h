@@ -42,6 +42,17 @@ struct ScriptAbility
     }
 };
 
+/// Parses a `PT:` value such as `2/3` or `-1/3`. False when it is not two plain integers (`*/2`, empty,
+/// a single number).
+bool parsePT(const QString &pt, int &power, int &toughness);
+
+/// Splits a `PT:` value at its slash into the two sides as written (`*`, `1+*`, `3`). False without
+/// exactly one slash.
+bool splitPT(const QString &pt, QString &power, QString &toughness);
+
+/// A side of `PT:` that is a plain integer (`3`, `-1`). False for `*`, `1+*` and empty.
+bool parsePTSide(const QString &side, int &value);
+
 struct CardFace
 {
     QString name;

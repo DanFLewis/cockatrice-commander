@@ -140,34 +140,6 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
-int arrowsDeleted(const GameEventStorage &ges)
-{
-    int n = 0;
-    for (const auto *item : ges.getGameEventList()) {
-        n += item->getGameEvent().HasExtension(Event_DeleteArrow::ext) ? 1 : 0;
-    }
-    return n;
-}
-
-QList<Event_GameLogNotice> noticesOf(const GameEventStorage &ges, Event_GameLogNotice::NoticeType type)
-{
-    QList<Event_GameLogNotice> result;
-    for (const auto *item : ges.getGameEventList()) {
-        const GameEvent &event = item->getGameEvent();
-        if (event.HasExtension(Event_GameLogNotice::ext) &&
-            event.GetExtension(Event_GameLogNotice::ext).notice_type() == type) {
-            result.append(event.GetExtension(Event_GameLogNotice::ext));
-        }
-    }
-    return result;
-}
-
-QString refusalOf(const GameEventStorage &ges)
-{
-    const QList<Event_GameLogNotice> refused = noticesOf(ges, Event_GameLogNotice::RESOLVE_REFUSED);
-    return refused.isEmpty() ? QString() : QString::fromStdString(refused.first().reason());
-}
-
 class StackOrderTest : public ::testing::Test
 {
 protected:

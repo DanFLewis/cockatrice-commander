@@ -26,6 +26,11 @@ struct ResolveSnapshotCard
     QString destinationZone;
     int destinationX = 0;   ///< library position (0 = top, -1 = bottom) when destinationZone is deck
     bool wasToken = false;
+    /// An offered trigger token (see Server_Card::isOfferedTrigger): its index in the source face's triggers, the
+    /// source's id and the player whose battlefield it was on, so undo can restore the marker.
+    int offeredTrigger = -1;
+    int offeredTriggerSourceId = -1;
+    int offeredTriggerSourcePlayerId = -1;
     QString name;
     QString providerId;
     int x = 0;
@@ -36,6 +41,8 @@ struct ResolveSnapshotCard
     bool doesntUntap = false;
     QString color;
     QString pt;
+    QString basePT;         ///< the base automated P/T computes from (Server_Card::getBasePT)
+    bool ptOverride = false; ///< the player set P/T by hand, so the server leaves it alone
     QString annotation;
     QMap<int, int> counters;
     int attachPlayerId = -1;
@@ -83,7 +90,8 @@ struct ResolveRecord
 
 /**
  * Runs a spell's Forge script on the server (docs/forge-rules.md, build order steps 3 and 5), and
- * can undo a recorded resolve as a single atomic unit.
+ * can undo a recorded resolve as a single atomic unit. An offered trigger (build order step 7) is resolved
+ * the same way, from the Execute$ chain of the trigger it stands for.
  *
  * Supported today: spells with exactly one spell ability whose chain uses only Draw, GainLife,
  * LoseLife, DestroyAll, Destroy, ChangeZone (battlefield to graveyard, exile, hand or library),
@@ -99,11 +107,14 @@ public:
 
     /// Resolves @p card, which is on the caster's stack. Returns an empty string on success, or
     /// the reason nothing happened. When @p recordOut is provided and resolve succeeds, it is
-    /// populated with everything needed to undo the resolve.
+    /// populated with everything needed to undo the resolve. When only part of the spell's effect
+    /// chain is automated, supported links still resolve and @p warningOut receives a human-readable
+    /// summary of the unautomated parts to finish by hand.
     QString resolve(Server_Card *card,
                     Server_CardZone *stack,
                     GameEventStorage &ges,
-                    ResolveRecord *recordOut = nullptr);
+                    ResolveRecord *recordOut = nullptr,
+                    QString *warningOut = nullptr);
 
     /// Undoes @p record as a single unit. Checks all preconditions before mutating anything;
     /// returns an empty string on success, or the reason nothing happened.

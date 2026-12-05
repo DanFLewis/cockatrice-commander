@@ -1,0 +1,36 @@
+# Protocol number registry
+
+Numbers in use on `commander-rules`, plus a pointer for numbers reserved by branches still in flight.
+`tests/protocol/check_proto_numbers.cmake` (CTest `proto_numbers_test`) scans every `.proto` file under
+`libcockatrice_protocol` and fails on a repeated `extend` number within one extendee, or a repeated value
+inside one enum. Keep this file in step when you add a number.
+
+Reservations for unmerged work live in the shared file `cockatrice-plans/proto-numbers.md`
+(`C:\Users\Dan\projects\cockatrice-plans\proto-numbers.md`). Check it before choosing a number, and add your
+line there when you reserve one.
+
+## In use
+
+| Extendee / enum | Numbers | Messages |
+|---|---|---|
+| `extend GameCommand` | 1206 | `Command_SetPlayerOrder` |
+| | 1300 | `Command_SetDesignation` |
+| | 1301 | `Command_ResolveCard` |
+| | 1302 | `Command_UndoResolve` |
+| `extend GameEvent` | 2020 | `Event_ChangeZoneProperties` |
+| | 2021 | `Event_ReverseTurn` |
+| | 2022 | `Event_GameLogNotice` |
+| | 2023 | `Event_PlayerOrderChanged` |
+| | 2040 | `Event_StackChanged` |
+| `Event_GameLogNotice.NoticeType` | 1-14 | `UNDO_DRAW_FAILED` through `TRIGGER_OFFERED` |
+| `CardAttribute` | 1-7 | `AttrTapped` through `AttrDoesntUntap` |
+
+The older core ranges (1000-1036 for game commands and so on) are not repeated here; the test covers them.
+The `extend` blocks for `Response`, `SessionCommand`, `ModeratorCommand` and the rest are likewise checked per
+extendee, so the same number may appear under different extendees.
+
+## Adding a number
+
+1. Read `cockatrice-plans/proto-numbers.md` and pick a number nobody has reserved.
+2. Reserve it there, then add it to the table above in the same change that introduces the `.proto` line.
+3. Run `ctest -R proto_numbers_test`.

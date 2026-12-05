@@ -233,8 +233,11 @@ enableinternalsmtpclient=true
 ; Connectin type: currently supported method are "tcp" and "ssl"; tls is autodetected if available
 connection=tcp
 
-; Accept all certificates: in ssl mode, enable this if your server is using an invalid/self signed certificate
-acceptallcerts=false;
+; Accept all certificates: in ssl or STARTTLS mode, enable this if your server is using an invalid/self signed certificate
+acceptallcerts=false
+
+; Optional EHLO/HELO domain sent to the SMTP server (defaults to the machine hostname or bracketed IP literal)
+; ehlo_domain=mail.example.com
 
 ; Hostname or IP addres of the smtp server
 host=localhost
