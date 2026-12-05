@@ -36,6 +36,7 @@ struct Source
     const Server_Card *card;
     const Server_Player *controller;
     QList<Resolved> statics;
+    const serverrules::EffectStaticSource *effect = nullptr; ///< FX-S4: set for an Effect's static
 };
 
 struct Update
@@ -77,6 +78,7 @@ void recomputePtStatics(Server_Game *game,
         const Server_Card *card;
         const rules::CardFace *face;
         QList<rules::ScriptAbility> statics;
+        const serverrules::EffectStaticSource *effect = nullptr; ///< FX-S4: what `IsRemembered` reads
     };
     QList<Holder> holders;
     for (Server_Player *player : players) {
@@ -91,8 +93,9 @@ void recomputePtStatics(Server_Game *game,
             }
         }
     }
-    for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, library)) {
-        holders.append({effect.controller, effect.card, effect.face, {effect.ability}});
+    const QList<serverrules::EffectStaticSource> effectSources = serverrules::effectStaticSources(game, library);
+    for (const serverrules::EffectStaticSource &effect : effectSources) {
+        holders.append({effect.controller, effect.card, effect.face, {effect.ability}, &effect});
     }
 
     QList<Source> sources;
@@ -101,7 +104,7 @@ void recomputePtStatics(Server_Game *game,
             Server_Player *player = holder.player;
             const Server_Card *card = holder.card;
             const rules::CardFace *face = holder.face;
-            Source source{card, player, {}};
+            Source source{card, player, {}, holder.effect};
             std::optional<rules::BoardView> board;
             for (const rules::ScriptAbility &ability : holder.statics) {
                 Resolved resolved{rules::PtStatic::parse(ability, face->svars)};
@@ -244,6 +247,9 @@ void recomputePtStatics(Server_Game *game,
             for (const Source &source : sources) {
                 rules::CardFacts facts = serverrules::factsOf(
                     library, card, source.controller == player, source.card == card, source.card->getParentCard() == card, source.card);
+                if (source.effect) {
+                    serverrules::markRemembered(facts, *source.effect, card);
+                }
                 facts.typesMutable = typesMutable;
                 for (const Resolved &resolved : source.statics) {
                     const rules::Match match = resolved.ptStatic.affected.matches(facts);

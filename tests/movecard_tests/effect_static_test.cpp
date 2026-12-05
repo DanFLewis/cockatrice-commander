@@ -104,13 +104,18 @@ const char *kScripts[][2] = {
              "TriggerDescription$ At the beginning of your upkeep, you gain 2 life.\nSVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
     {"odd", "Name:Test Odd\nManaCost:1 W\nTypes:Sorcery\nA:SP$ Effect | Triggers$ Odd | Duration$ EOT\n"
             "SVar:Odd:Mode$ Exploited | ValidCard$ Creature.YouCtrl | TriggerZones$ Command | Execute$ Heal\nSVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
+    // FX-S4: an effect that remembers what it targets, and ends or forgets when that card moves.
+    {"boon", "Name:Test Boon\nManaCost:1 G\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | RememberObjects$ Targeted | ExileOnMoved$ Battlefield | StaticAbilities$ Big\n"
+             "SVar:Big:Mode$ Continuous | Affected$ Card.IsRemembered | AddPower$ 2 | AddToughness$ 2\n"},
+    {"gift", "Name:Test Gift\nManaCost:1 G\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | RememberObjects$ Targeted | ForgetOnMoved$ Battlefield | StaticAbilities$ Big\n"
+             "SVar:Big:Mode$ Continuous | Affected$ Card.IsRemembered | AddPower$ 2 | AddToughness$ 2\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Rally", "Test Rally", "Test Rally", "Test Vow", "Test Seal", "Test Odd", "Test Smoke", "Test Junk", "Test Gust"}) {
+    for (const char *name : {"Test Rally", "Test Rally", "Test Rally", "Test Vow", "Test Seal", "Test Odd", "Test Smoke", "Test Junk", "Test Gust", "Test Boon", "Test Gift"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -285,6 +290,75 @@ TEST_F(EffectStaticTest, SupportCheck)
     EXPECT_FALSE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump | RememberObjects$ Targeted"), svars).supported());
     EXPECT_FALSE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Hand"), svars).supported());
     EXPECT_FALSE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Missing"), svars).supported());
+}
+
+TEST_F(EffectStaticTest, RememberObjectsSupportCheck)
+{
+    using rules::ScriptAbility;
+    using rules::EffectStaticSpec;
+    const QMap<QString, QString> svars = {
+        {"Big", "Mode$ Continuous | Affected$ Card.IsRemembered | AddPower$ 2 | AddToughness$ 2"},
+        {"Plain", "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1"},
+    };
+    auto parse = [&](const char *text) { return EffectStaticSpec::parse(ScriptAbility::parse(text), svars); };
+    const EffectStaticSpec boon = parse("SP$ Effect | ValidTgts$ Creature | RememberObjects$ Targeted | ExileOnMoved$ Battlefield | StaticAbilities$ Big");
+    EXPECT_TRUE(boon.supported()) << boon.reasons.join(",").toStdString();
+    EXPECT_EQ(boon.exileOnMoved, QString("Battlefield"));
+    EXPECT_TRUE(parse("AB$ Effect | RememberObjects$ Self | ExileOnMoved$ Battlefield | StaticAbilities$ Big").supported());
+    EXPECT_TRUE(parse("SP$ Effect | RememberObjects$ RememberedCard | ForgetOnMoved$ Exile | StaticAbilities$ Big").supported());
+    // Forms the server can't read name themselves.
+    EXPECT_TRUE(parse("SP$ Effect | RememberObjects$ TriggeredCard | StaticAbilities$ Big").reasons.contains("param:Effect.RememberObjects.TriggeredCard"));
+    EXPECT_TRUE(parse("AB$ Effect | RememberObjects$ Self | ExileOnMoved$ Stack | StaticAbilities$ Big").reasons.contains("param:Effect.ExileOnMoved.Stack"));
+    EXPECT_TRUE(parse("SP$ Effect | RememberObjects$ Targeted | StaticAbilities$ Big").reasons.contains("targets:none"));
+    EXPECT_TRUE(parse("SP$ Effect | StaticAbilities$ Big").reasons.contains("static:remembered"));
+    EXPECT_TRUE(parse("SP$ Effect | ExileOnMoved$ Battlefield | StaticAbilities$ Plain").reasons.contains("param:Effect.ExileOnMoved.nothing-remembered"));
+}
+
+TEST_F(EffectStaticTest, ARememberedCardIsBuffedAndMovingItEndsTheEffect)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *other = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Boon", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, mine), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    GameEventStorage ges2;
+    game->recomputeStatics(ges2);
+    EXPECT_EQ(mine->getPT(), QString("4/4"));
+    EXPECT_NE(other->getPT(), QString("4/4"));
+    // The remembered card leaves: the effect ends.
+    Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
+    CardToMove move;
+    move.set_card_id(mine->getId());
+    GameEventStorage ges3;
+    ASSERT_EQ(players[0]->moveCard(ges3, table, {&move}, players[0]->getZones().value(ZoneNames::GRAVE), 0, 0), Response::RespOk);
+    game->recomputeStatics(ges3);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(EffectStaticTest, ForgettingAMovedCardKeepsTheEffectAndUndoTakesItBack)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Gift", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, mine), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    GameEventStorage ges2;
+    game->recomputeStatics(ges2);
+    EXPECT_EQ(mine->getPT(), QString("4/4"));
+    Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
+    CardToMove move;
+    move.set_card_id(mine->getId());
+    GameEventStorage ges3;
+    ASSERT_EQ(players[0]->moveCard(ges3, table, {&move}, players[0]->getZones().value(ZoneNames::GRAVE), 0, 0), Response::RespOk);
+    game->recomputeStatics(ges3);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_TRUE(game->getEffectStatics()[0].remembered.isEmpty());
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 
 TEST_F(EffectStaticTest, TriggersSupportCheck)
