@@ -9,4 +9,5 @@ message Event_SetCardCounter {
     optional sint32 card_id = 2;
     optional sint32 counter_id = 3;
     optional sint32 counter_value = 4;
+    optional string counter_type = 5;
 }

@@ -159,6 +159,7 @@ ResolveSnapshotCard snapshotCard(const Server_Card *card,
     snap.ptOverride = card->getPtOverride();
     snap.annotation = card->getAnnotation();
     snap.counters = card->getCounters();
+    snap.counterTypes = card->getCounterTypes();
     if (Server_Card *parent = card->getParentCard()) {
         if (parent->getZone() && parent->getZone()->getPlayer()) {
             snap.attachPlayerId = parent->getZone()->getPlayer()->getPlayerId();
@@ -211,7 +212,11 @@ void restoreCardState(Server_Player *owner,
         Command_SetCardCounter cmd;
         cmd.set_zone(zoneName.toStdString());
         cmd.set_card_id(cardId);
-        cmd.set_counter_id(it.key());
+        if (const QString type = snap.counterTypes.value(it.key()); !type.isEmpty()) {
+            cmd.set_counter_type(type.toStdString());
+        } else {
+            cmd.set_counter_id(it.key());
+        }
         cmd.set_counter_value(it.value());
         owner->cmdSetCardCounter(cmd, rc, ges);
     }
