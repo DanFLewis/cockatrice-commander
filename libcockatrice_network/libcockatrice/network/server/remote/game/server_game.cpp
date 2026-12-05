@@ -1865,6 +1865,74 @@ void Server_Game::setActivePhase(int newPhase)
     turnHooks.runPhaseBegan(*this, previousPhase, newPhase);
 }
 
+void Server_Game::autoPassSteps(bool handDraw, bool combatConfirmed)
+{
+    QMutexLocker locker(&gameMutex);
+
+    if (!automateCardEffects || !gameStarted || activePlayer == -1) {
+        return;
+    }
+    const auto hasStop = [this](int phase) {
+        for (auto it = phaseStops.constBegin(); it != phaseStops.constEnd(); ++it) {
+            if ((it.value() & (1u << phase)) && participants.contains(it.key())) {
+                return true;
+            }
+        }
+        return false;
+    };
+    constexpr int drawPhase = 2;
+    constexpr int main1Phase = 3;
+    constexpr int combatDamagePhase = combat::DECLARE_BLOCKERS_PHASE + 1;
+    constexpr int endOfCombatPhase = combat::LAST_PHASE;
+    constexpr int main2Phase = 9;
+    const CombatState &state = combatState;
+
+    // Unconfirming reopens the earlier step, so what the command was waiting for works again.
+    if (combatConfirmed) {
+        if (activePhase == combat::DECLARE_BLOCKERS_PHASE && !state.getAttackersConfirmed()) {
+            setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
+            return;
+        }
+        if (activePhase == combatDamagePhase && state.getAttackersConfirmed() && !state.getBlockersConfirmed() &&
+            state.getDamageStep() == 0) {
+            setActivePhase(combat::DECLARE_BLOCKERS_PHASE);
+            return;
+        }
+    }
+
+    if (stepsWaitOnPlayer()) {
+        return;
+    }
+    // Each hop is re-checked after the phase hooks ran: a phase trigger offered by the step just entered holds the
+    // next hop back.
+    if (handDraw && activePhase == drawPhase) {
+        setActivePhase(main1Phase);
+        return;
+    }
+    if (!state.isActive()) {
+        return;
+    }
+    if (activePhase == combat::DECLARE_ATTACKERS_PHASE && state.getAttackersConfirmed() &&
+        !state.getAttacks().isEmpty() && !state.getBlockersConfirmed() && state.getBlockConfirmedBy().isEmpty() &&
+        state.getDamageStep() == 0) {
+        setActivePhase(combat::DECLARE_BLOCKERS_PHASE);
+        return;
+    }
+    if (activePhase == combat::DECLARE_BLOCKERS_PHASE && state.getAttackersConfirmed() &&
+        state.getBlockersConfirmed() && state.getDamageStep() == 0) {
+        setActivePhase(combatDamagePhase);
+        return;
+    }
+    if (activePhase == combatDamagePhase && state.getDamageStep() >= 2) {
+        setActivePhase(endOfCombatPhase);
+    }
+    // End of combat passes to the second main phase once it offered nothing, unless someone stops there.
+    if (activePhase == endOfCombatPhase && state.isActive() && state.getDamageStep() >= 2 &&
+        !hasStop(endOfCombatPhase) && !stepsWaitOnPlayer()) {
+        setActivePhase(main2Phase);
+    }
+}
+
 void Server_Game::setPhaseStops(int playerId, quint32 mask)
 {
     QMutexLocker locker(&gameMutex);
