@@ -7,6 +7,7 @@
 #include "server_game.h"
 #include "server_player.h"
 #include "server_rules_support.h"
+#include "server_trigger_offers.h"
 
 #include <QHash>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -52,11 +53,12 @@ struct Batch
         return false;
     }
 
-    void offer(Server_Player *controller, Server_Card *saga, int index, const QString &annotation)
+    /// Puts the offer on @p controller's stack. True when a token was made (not capped, not already waiting).
+    bool offer(Server_Player *controller, Server_Card *saga, int index, const QString &annotation)
     {
         Server_CardZone *stack = controller->getZones().value(ZoneNames::STACK);
-        if (!stack || (index == rules::kLoreOffer && pending(stack, saga, index))) {
-            return;
+        if (!stack || ((index == rules::kLoreOffer || index == rules::kReadAheadOffer) && pending(stack, saga, index))) {
+            return false;
         }
         Server_Room *room = game->getRoom();
         int pendingOffers = 0;
@@ -67,7 +69,7 @@ struct Batch
             pendingOffers >= room->getServer()->getTriggerOfferCapPerPlayer()) {
             ++omitted;
             firstCapped = firstCapped ? firstCapped : controller;
-            return;
+            return false;
         }
         Server_Card *token = controller->createTokenCard(stack, {saga->getName(), saga->getProviderId()},
                                                          stack->getCards().size(), 0, annotation.left(MAX_TEXT_LENGTH),
@@ -79,6 +81,7 @@ struct Batch
         notice.set_card_id(token->getId());
         notice.set_card_name(saga->getName().toStdString());
         ges->enqueueGameEvent(notice, controller->getPlayerId());
+        return true;
     }
 
     void finish()
@@ -107,9 +110,26 @@ bool isSaga(const rules::CardScriptLibrary &library, const Server_Card *card, ru
     return spec->isSupported();
 }
 
+QString readAheadAnnotation(const QString &name)
+{
+    return QStringLiteral("Read ahead: Resolve to choose the chapter %1 starts on, or move it away to decline.")
+        .arg(name);
+}
+
 QString loreAnnotation(const QString &name)
 {
     return QStringLiteral("Lore counter: Resolve to add a lore counter to %1, or move it away to decline.").arg(name);
+}
+
+/// Offers what a Saga's controller does as it enters: pick a chapter (Read ahead) or add a lore counter.
+void offerEntry(Batch &batch, Server_Player *controller, Server_Card *saga, const rules::SagaSpec &spec,
+                const QString &name)
+{
+    if (spec.readAhead) {
+        batch.offer(controller, saga, rules::kReadAheadOffer, readAheadAnnotation(name));
+    } else {
+        batch.offer(controller, saga, rules::kLoreOffer, loreAnnotation(name));
+    }
 }
 
 } // namespace
@@ -145,6 +165,7 @@ void SagaLoreWatch::offerChapters(GameEventStorage &ges)
         }
     }
     Batch batch{game, &ges};
+    QList<QPair<Server_Card *, int>> finalChapters; // Sagas whose last chapter was just offered, and their controllers
     for (Server_Player *player : serverrules::livePlayers(game)) {
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
         for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
@@ -158,14 +179,37 @@ void SagaLoreWatch::offerChapters(GameEventStorage &ges)
                 continue;
             }
             const rules::CardFace *face = serverrules::faceOf(*library, card);
+            // Read ahead: the chapters before the one chosen are skipped, not offered.
+            const int skipBelow = game->sagaReadAheadOf(card);
             for (const int chapter : rules::chaptersReached(was, lore, spec.chapterCount)) {
-                batch.offer(player, card, rules::kChapterOfferBase + chapter,
-                            QStringLiteral("%1 Resolve to run it, or move it away to decline.")
-                                .arg(rules::chapterText(*face, spec, chapter, card->getName())));
+                if (chapter < skipBelow) {
+                    continue;
+                }
+                const bool made = batch.offer(player, card, rules::kChapterOfferBase + chapter,
+                                              QStringLiteral("%1 Resolve to run it, or move it away to decline.")
+                                                  .arg(rules::chapterText(*face, spec, chapter, card->getName())));
+                if (made && chapter == spec.chapterCount - 1) {
+                    finalChapters.append({card, player->getPlayerId()});
+                }
             }
         }
     }
     batch.finish();
+    // "Whenever the final chapter of a Saga you control triggers": the Saga is the subject of the event.
+    QList<TriggerEvent> events;
+    for (const auto &entry : finalChapters) {
+        TriggerEvent event;
+        event.kind = rules::TriggerSpec::Event::ChapterTriggered;
+        event.subject = entry.first;
+        event.name = entry.first->getName();
+        event.activeFace = entry.first->getActiveFace();
+        event.providerId = entry.first->getProviderId();
+        event.controllerId = entry.second;
+        events.append(event);
+    }
+    if (!events.isEmpty()) {
+        ::offerTriggers(game, events, ges);
+    }
 }
 
 void offerSagaEntry(Server_Game *game, const QList<QPointer<QObject>> &entered, GameEventStorage &ges)
@@ -181,10 +225,10 @@ void offerSagaEntry(Server_Game *game, const QList<QPointer<QObject>> &entered, 
         auto *controller = table ? qobject_cast<Server_Player *>(table->getPlayer()) : nullptr;
         rules::SagaSpec spec;
         if (!controller || controller->getConceded() || table->getName() != QLatin1String(ZoneNames::TABLE) ||
-            !isSaga(*library, card, &spec) || spec.readAhead || card->getCounter(loreCounterId()) >= spec.chapterCount) {
+            !isSaga(*library, card, &spec) || card->getCounter(loreCounterId()) >= spec.chapterCount) {
             continue;
         }
-        batch.offer(controller, card, rules::kLoreOffer, loreAnnotation(card->getName()));
+        offerEntry(batch, controller, card, spec, card->getName());
     }
     batch.finish();
 }

@@ -101,6 +101,52 @@ bool AttachSpec::parseAbility(const CardFace *face, const ScriptAbility &line, A
     return true;
 }
 
+ScriptAbility AttachSpec::equipAsAbility(const Equip &equip)
+{
+    QString line = QStringLiteral("AB$ Attach | Cost$ %1 | ValidTgts$ %2 | SorcerySpeed$ True")
+                       .arg(equip.costText, equip.valid.isEmpty() ? QStringLiteral("Creature.YouCtrl") : equip.valid);
+    if (equip.activationLimit > 0) {
+        line += QStringLiteral(" | ActivationLimit$ %1").arg(equip.activationLimit);
+    }
+    return ScriptAbility::parse(line);
+}
+
+bool AttachSpec::activatedAbility(const CardFace &face, int index, ScriptAbility &out, Equip *equip)
+{
+    if (index < 0) {
+        return false;
+    }
+    if (index < face.abilities.size()) {
+        out = face.abilities[index];
+        return true;
+    }
+    int n = index - int(face.abilities.size());
+    for (const QString &keyword : face.keywords) {
+        Equip e;
+        if (!parseEquip(keyword, e)) {
+            continue;
+        }
+        if (n-- == 0) {
+            out = equipAsAbility(e);
+            if (equip) {
+                *equip = e;
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+int AttachSpec::activatedAbilityCount(const CardFace &face)
+{
+    int count = int(face.abilities.size());
+    for (const QString &keyword : face.keywords) {
+        Equip e;
+        count += parseEquip(keyword, e) ? 1 : 0;
+    }
+    return count;
+}
+
 AttachSpec AttachSpec::parse(const CardFace &face)
 {
     AttachSpec spec;

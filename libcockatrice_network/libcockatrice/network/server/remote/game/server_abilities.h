@@ -36,6 +36,8 @@ struct AbilityActivation
     QString reason;
     /// The refusal is "the server does not automate this" rather than "there is nothing to activate".
     bool unsupported = false;
+    /// A rule the activation may break (sorcery speed); never a refusal.
+    QString advisory;
     /// The source card's name, empty for a face-down card.
     QString cardName;
 };

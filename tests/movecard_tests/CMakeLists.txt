@@ -221,6 +221,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  equip_effect_test
+  SOURCES
+  equip_effect_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   effect_handler_test
   SOURCES
   effect_handler_test.cpp
@@ -341,6 +354,19 @@ cockatrice_add_test(
   saga_chapters_test
   SOURCES
   saga_chapters_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  combat_triggers_test
+  SOURCES
+  combat_triggers_test.cpp
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng
@@ -523,6 +549,32 @@ cockatrice_add_test(
   animate_test
   SOURCES
   animate_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  choose_test
+  SOURCES
+  choose_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  proliferate_test
+  SOURCES
+  proliferate_test.cpp
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng
