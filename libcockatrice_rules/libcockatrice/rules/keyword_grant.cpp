@@ -7,7 +7,7 @@
 namespace rules
 {
 
-KeywordGrant KeywordGrant::parse(const ScriptAbility &ability)
+KeywordGrant KeywordGrant::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
 {
     KeywordGrant result;
     if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
@@ -22,10 +22,18 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability)
     result.present = true;
 
     static const QSet<QString> allowed = {"Affected", "AffectedDefined", "AddKeyword", "AddPower", "AddToughness",
-                                          "AffectedZone", "EffectZone"};
+                                          "AffectedZone", "EffectZone", "CheckSVar", "SVarCompare",
+                                          "IsPresent",    "PresentCompare", "PresentZone"};
     for (const auto &param : ability.params) {
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
             result.unsupported.append(QStringLiteral("param:") + param.first);
+        }
+    }
+    result.condition = StaticCondition::parse(ability);
+    if (result.condition.conditional) {
+        result.unsupported.append(result.condition.reasons);
+        if (result.condition.isSupported()) {
+            result.unsupported.append(result.condition.unmeasurable(svars));
         }
     }
     if (ability.has(QStringLiteral("EffectZone")) &&
@@ -74,6 +82,7 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability)
         }
         result.keywords.append(keyword);
     }
+    result.unsupported.removeDuplicates();
     return result;
 }
 

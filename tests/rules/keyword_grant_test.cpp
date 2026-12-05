@@ -91,15 +91,42 @@ TEST(KeywordGrant, SeveralKeywords)
     EXPECT_TRUE(g.unsupported.contains("keyword:Protection from black"));
 }
 
-TEST(KeywordGrant, ConditionKeepsItManual)
+TEST(KeywordGrant, PresenceGateIsSupportedAndKept)
 {
     // Bladewing's Thrall
     const KeywordGrant g = grant("Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying | "
                                  "IsPresent$ Dragon.YouCtrl | Description$ CARDNAME has flying as long as you "
                                  "control a Dragon.");
     EXPECT_TRUE(g.present);
+    EXPECT_TRUE(g.supported());
+    EXPECT_TRUE(g.condition.conditional);
+    EXPECT_TRUE(g.condition.hasPresence);
+}
+
+TEST(KeywordGrant, SVarGateNeedsAMeasurableSVar)
+{
+    // Tom Bombadil
+    const char *line = "Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Hexproof & Indestructible | "
+                       "CheckSVar$ X | SVarCompare$ GE4 | Description$ x";
+    const QMap<QString, QString> svars{{"X", "Count$Valid Saga.YouCtrl$CardCounters.LORE"}};
+    const KeywordGrant known = KeywordGrant::parse(ScriptAbility::parse(QString::fromLatin1(line)), svars);
+    EXPECT_TRUE(known.supported());
+    EXPECT_TRUE(known.condition.hasSVarCheck);
+    const KeywordGrant missing = KeywordGrant::parse(ScriptAbility::parse(QString::fromLatin1(line)));
+    EXPECT_FALSE(missing.supported());
+    EXPECT_TRUE(missing.unsupported.contains("svar-missing:X"));
+}
+
+TEST(KeywordGrant, OtherConditionsKeepItManual)
+{
+    const KeywordGrant g = grant("Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying | "
+                                 "Condition$ Threshold | Description$ x");
+    EXPECT_TRUE(g.present);
     EXPECT_FALSE(g.supported());
-    EXPECT_TRUE(g.unsupported.contains("param:IsPresent"));
+    EXPECT_TRUE(g.unsupported.contains("param:Condition"));
+    const KeywordGrant compare = grant("Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying | "
+                                       "IsPresent$ Dragon.YouCtrl | PresentCompare$ XX1");
+    EXPECT_FALSE(compare.supported());
 }
 
 TEST(KeywordGrant, UnsupportedSelectorOrAffected)

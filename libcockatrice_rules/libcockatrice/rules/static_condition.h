@@ -2,8 +2,10 @@
 #define COCKATRICE_RULES_STATIC_CONDITION_H
 
 #include "card_script.h"
+#include "count_expr.h"
 #include "valid_selector.h"
 
+#include <QMap>
 #include <QString>
 #include <QStringList>
 #include <optional>
@@ -70,6 +72,14 @@ struct StaticCondition
     /// Parses the condition of a Continuous static. A static without condition parameters (or any other
     /// line) gives conditional == false, which evaluates to Yes.
     static StaticCondition parse(const ScriptAbility &ability);
+
+    /// Why the counts can't be measured from @p svars (`svar-missing:X`, `count:...`); empty when they can.
+    [[nodiscard]] QStringList unmeasurable(const QMap<QString, QString> &svars) const;
+
+    /// Measures what evaluate() needs from @p board: the CheckSVar$ expression and the IsPresent$ count in
+    /// PresentZone$ (counters included, through the SVar's `$CardCounters.TYPE`). A part that can't be known
+    /// is left empty.
+    [[nodiscard]] StaticConditionCounts measure(const BoardView &board, const QMap<QString, QString> &svars) const;
 
     /// Yes or No from the supplied counts; Unknown when unsupported or a needed count is missing.
     [[nodiscard]] Match evaluate(const StaticConditionCounts &counts) const;
