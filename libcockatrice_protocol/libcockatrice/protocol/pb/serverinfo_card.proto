@@ -64,4 +64,8 @@ message ServerInfo_Card {
 
     // keywords granted to this card by continuous statics on the battlefield, e.g. "Flying"; omitted when none
     repeated string granted_keywords = 23;
+
+    // the type and/or colour chosen for this permanent by a ChooseType / ChooseColor effect, e.g. "Elf, Red";
+    // omitted when none. The same text is the "Chosen:" line of the annotation.
+    optional string chosen = 24;
 }

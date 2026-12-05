@@ -39,6 +39,12 @@ struct CardFacts
     bool isToken = false;
     bool commanderKnown = false; ///< isCommander is meaningful (the server knows the card's commander flag)
     bool isCommander = false;
+    /// The source's chosen type and colour (ChooseType / ChooseColor), for `ChosenType`; sourceChosenKnown is false when
+    /// the facts were built without a source, which makes the property unanswerable. ChosenColor needs the card's
+    /// colours, which the facts don't carry, so it stays unsupported.
+    bool sourceChosenKnown = false;
+    QString sourceChosenType;
+    QString sourceChosenColor;
     /// Counters on the card by Forge name (`P1P1`, `LORE`, upper case); only counters registered by name appear.
     QMap<QString, int> counters;
 };
