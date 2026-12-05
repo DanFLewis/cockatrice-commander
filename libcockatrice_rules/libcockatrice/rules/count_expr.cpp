@@ -538,7 +538,6 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (head == QLatin1String("TargetedPlayer$CardsInHand")) {
         node->kind = Node::TargetHand;
->>>>>>> commander/commander-rules
         return node;
     }
     if (head.startsWith(QLatin1String("SVar$"))) {
