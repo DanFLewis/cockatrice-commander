@@ -6,6 +6,7 @@
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/cost.h>
 
 namespace serverrules
 {
@@ -63,11 +64,30 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     facts.youControl = youControl;
     facts.isSource = isSource;
     facts.sourceAttachedTo = sourceAttachedTo;
+    facts.attacking = card->getAttacking();
+    if (int p = 0, t = 0; rules::parsePT(card->getPT(), p, t)) {
+        facts.powerKnown = true;
+        facts.power = p;
+        facts.toughness = t;
+    }
+    if (!card->getTokenScript().isEmpty()) {
+        facts.tokenKnown = true;
+        facts.isToken = true;
+        facts.cmcKnown = true; // a token has no mana cost
+    }
     if (card->getFaceDown()) {
         facts.typesKnown = true; // a face-down permanent is a 2/2 creature with no other types
         facts.types = {QStringLiteral("Creature")};
+        facts.cmcKnown = true; // a face-down permanent has mana value 0
     } else if (const rules::CardFace *face = faceOf(library, card)) {
         facts.typesKnown = true;
+        facts.cmcKnown = true;
+        facts.cmc = rules::ManaCost::parse(face->manaCost).manaValue();
+        facts.keywordsKnown = true;
+        facts.keywords = face->keywords;
+        if (card->getTokenScript().isEmpty()) {
+            facts.tokenKnown = true; // a scripted card that isn't from a token script is a real card
+        }
         facts.types = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
         const bool creature = facts.types.contains(QStringLiteral("Creature")) ||
                               facts.types.contains(QStringLiteral("Kindred")) ||
