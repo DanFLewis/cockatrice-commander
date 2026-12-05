@@ -1484,6 +1484,9 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
         if (spec.kind == rules::AltCastSpec::None) {
             refusal = QStringLiteral("this card has no unearth the server can run");
             unsupported = false;
+            for (const QString &line : choice.script->faces[choice.face].keywords) {
+                unsupported |= rules::AltCastSpec::parse(line).kind == rules::AltCastSpec::Unearth;
+            }
         }
     }
     if (!refusal.isEmpty()) {

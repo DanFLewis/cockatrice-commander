@@ -112,7 +112,7 @@ const char *kScripts[][2] = {
     {"plainspell", "Name:Test Plain Spell\nManaCost:R\nTypes:Instant\nA:SP$ GainLife | Cost$ R | Defined$ You | LifeAmount$ 2\n"},
     {"escaper", "Name:Test Escaper\nManaCost:R\nTypes:Instant\nK:Escape:R ExileFromGrave<2/Card.Other>\nA:SP$ GainLife | Cost$ R | Defined$ You | LifeAmount$ 2\n"},
     {"phoenix", "Name:Test Phoenix\nManaCost:2 R\nTypes:Creature Bird\nPT:2/2\nK:Unearth:R\n"},
-    {"odd", "Name:Test Odd Unearth\nManaCost:2\nTypes:Creature Bird\nPT:1/1\nK:Unearth:PayLife<2>\n"},
+    {"odd", "Name:Test Odd Unearth\nManaCost:2\nTypes:Creature Bird\nPT:1/1\nK:Unearth:Frobnicate<2>\n"},
 };
 
 std::string makeDeck()
@@ -540,13 +540,13 @@ TEST_F(AltCastTest, ShortPoolChangesNothing)
     EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().isEmpty());
 }
 
-TEST_F(AltCastTest, UnearthCostTheServerCannotReadIsRefused)
+TEST_F(AltCastTest, UnearthCostThePayerCannotReadChangesNothing)
 {
     startGame();
     Server_Card *card = toGrave(QStringLiteral("Test Odd Unearth"));
     ASSERT_NE(card, nullptr);
     GameEventStorage ges;
-    EXPECT_EQ(unearth(card, ges, true), Response::RespFunctionNotAllowed);
+    EXPECT_EQ(unearth(card, ges, true), Response::RespContextError); // the payer refuses a cost it cannot read
     EXPECT_NE(zone(players[0], ZoneNames::GRAVE)->getCard(card->getId()), nullptr);
 }
 
