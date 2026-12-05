@@ -10,6 +10,7 @@
 #include <iostream>
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 
 using namespace rules;
@@ -57,6 +58,12 @@ TEST(ForgeCoverage, Report)
         QHash<QString, int> reasons;
     };
     QHash<QString, ApiTally> apiTally; // chains using each API, and what blocks them
+    struct ReplacementTally
+    {
+        int lines = 0, applied = 0, inert = 0, unsupported = 0;
+    };
+    QHash<QString, ReplacementTally> replacementTally; // by Event$
+    int vetoedOnlyByReplacement = 0, replacementFaces = 0, replacementFacesAutomated = 0;
 
     for (const QString &path : library.paths()) {
         const auto script = library.load(path);
@@ -70,6 +77,17 @@ TEST(ForgeCoverage, Report)
             }
             const FaceSupport support = checkSupport(face);
             vetoed += support.vetoed ? 1 : 0;
+            vetoedOnlyByReplacement += support.vetoedByReplacement && !support.vetoedByStatic ? 1 : 0;
+            if (!face.replacements.isEmpty()) {
+                ++replacementFaces;
+                replacementFacesAutomated += support.anythingAutomated(face) ? 1 : 0;
+            }
+            for (const ScriptAbility &r : face.replacements) {
+                const ReplacementSpec spec = ReplacementSpec::parse(face, r);
+                ReplacementTally &t = replacementTally[spec.event];
+                ++t.lines;
+                (spec.isInert() ? t.inert : t.unsupported)++;
+            }
             automated += support.anythingAutomated(face) ? 1 : 0;
 
             bool all = !support.vetoed;
@@ -143,6 +161,24 @@ TEST(ForgeCoverage, Report)
         }
         s << "\n";
     }
+    s << "\nReplacement (R:) lines by Event$ (total / applied / inert / unsupported):\n";
+    QHash<QString, int> byLines;
+    ReplacementTally all;
+    for (auto it = replacementTally.cbegin(); it != replacementTally.cend(); ++it) {
+        byLines[it.key()] = it.value().lines;
+        all.lines += it.value().lines;
+        all.applied += it.value().applied;
+        all.inert += it.value().inert;
+        all.unsupported += it.value().unsupported;
+    }
+    s << "  all: " << all.lines << " / " << all.applied << " / " << all.inert << " / " << all.unsupported << "\n";
+    for (const auto &[event, lines] : ranked(byLines)) {
+        const ReplacementTally &t = replacementTally[event];
+        s << "  " << event << ": " << lines << " / " << t.applied << " / " << t.inert << " / " << t.unsupported << "\n";
+    }
+    s << "Faces vetoed only by R: lines: " << vetoedOnlyByReplacement << "\n";
+    s << "Faces with R: lines that are not vetoed and have something automated: " << replacementFacesAutomated << " / "
+      << replacementFaces << "\n";
     s << "\nBlocking reasons, by number of faces they appear on:\n";
     const auto list = ranked(reasons);
     for (int i = 0; i < std::min<qsizetype>(list.size(), 80); ++i) {

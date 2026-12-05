@@ -1,5 +1,6 @@
 #include "script_support.h"
 
+#include "replacement_spec.h"
 #include "target_spec.h"
 #include "valid_selector.h"
 
@@ -225,8 +226,13 @@ FaceSupport checkSupport(const CardFace &face)
     for (const ScriptAbility &s : face.statics) {
         checkStatic(s, result.vetoReasons);
     }
+    result.vetoedByStatic = !result.vetoReasons.isEmpty();
     for (const ScriptAbility &r : face.replacements) {
-        result.vetoReasons.append(QStringLiteral("replacement:") + (r.isValid() ? r.api : QStringLiteral("?")));
+        const ReplacementSpec spec = ReplacementSpec::parse(face, r);
+        if (!spec.isInert()) {
+            result.vetoReasons.append(spec.reason());
+            result.vetoedByReplacement = true;
+        }
     }
     result.vetoed = !result.vetoReasons.isEmpty();
 

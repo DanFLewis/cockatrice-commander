@@ -118,6 +118,13 @@ const char *kScripts[][2] = {
     {"wardbear", "Name:Test Ward Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Hexproof\n"},
     {"mantle", "Name:Test Mantle\nManaCost:2 W\nTypes:Enchantment\n"
                "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player | Prevent$ True\n"},
+    {"limbo", "Name:Test Limbo\nManaCost:3 W\nTypes:Enchantment\n"
+              "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card | Destination$ Graveyard | "
+              "ReplaceWith$ Elsewhere\n"},
+    {"hush", "Name:Test Hush\nManaCost:2 U\nTypes:Enchantment\n"
+             "R:Event$ Counter | ActiveZones$ Battlefield | ValidSA$ Spell | ReplaceWith$ Nothing\n"},
+    {"shade", "Name:Test Shade\nManaCost:B\nTypes:Enchantment\n"
+              "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Graveyard | ReplaceWith$ Elsewhere\n"},
     {"maybe", "Name:Test Maybe\nManaCost:B\nTypes:Instant\n"
               "A:SP$ Destroy | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1\n"},
 };
@@ -127,7 +134,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Insight", "Test Bargain", "Test Purge", "Test Bolt", "Test Bear", "Test Bear",
                              "Test Golem", "Test Sword", "Mystery Card", "Test Smite", "Test Banish", "Test Recall",
-                             "Test Bury", "Test Tuck", "Test Jab", "Test Ward Bear", "Test Mantle", "Test Maybe"}) {
+                             "Test Bury", "Test Tuck", "Test Jab", "Test Ward Bear", "Test Mantle", "Test Limbo", "Test Hush", "Test Shade", "Test Maybe"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -758,6 +765,32 @@ TEST_F(CardEffectsTest, DamageReplacementOnTheBattlefieldRefusesDamage)
     EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
     EXPECT_TRUE(refusalOf(ges).contains("Test Mantle")) << refusalOf(ges).toStdString();
     EXPECT_EQ(life(players[1]), 40);
+}
+
+TEST_F(CardEffectsTest, UnsupportedMoveReplacementRefusesWipesAndTheSpellsOwnMove)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[2], "Test Limbo", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Purge", ZoneNames::STACK);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    EXPECT_TRUE(refusalOf(ges).contains("Test Limbo")) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Purge"), 1);
+}
+
+TEST_F(CardEffectsTest, InertReplacementAndOtherCardsSelfReplacementDoNotBlock)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[2], "Test Hush", ZoneNames::TABLE);
+    put(players[2], "Test Shade", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Purge", ZoneNames::STACK);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[2], ZoneNames::TABLE, "Test Shade"), 1);
 }
 
 TEST_F(CardEffectsTest, OptionalTargetWithoutAnArrowIsRefused)

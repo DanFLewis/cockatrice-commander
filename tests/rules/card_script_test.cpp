@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -190,6 +191,47 @@ TEST(ScriptSupport, ReplacementOrNonAdditiveStaticVetoesTheWholeFace)
     EXPECT_TRUE(s.vetoReasons.contains("replacement:Moved"));
     EXPECT_FALSE(s.abilities[0].supported) << "a vetoed face runs nothing";
     EXPECT_FALSE(s.anythingAutomated(face));
+}
+
+TEST(ReplacementSpec, InertEventsDoNotVetoAndOthersDo)
+{
+    CardFace face;
+    face.replacements.append(ScriptAbility::parse("Event$ Counter | ValidSA$ Spell | ReplaceWith$ Nothing"));
+    face.replacements.append(ScriptAbility::parse("Event$ ProduceMana | ValidCard$ Card.Self | ReplaceWith$ Other"));
+    FaceSupport s = checkSupport(face);
+    EXPECT_FALSE(s.vetoed);
+    EXPECT_FALSE(s.vetoedByReplacement);
+    EXPECT_TRUE(ReplacementSpec::parse(face, face.replacements[0]).isInert());
+
+    face.replacements.append(ScriptAbility::parse("Event$ Moved | ValidCard$ Card.Self | ReplaceWith$ Elsewhere"));
+    s = checkSupport(face);
+    EXPECT_TRUE(s.vetoed);
+    EXPECT_TRUE(s.vetoedByReplacement);
+    EXPECT_FALSE(s.vetoedByStatic);
+    EXPECT_EQ(s.vetoReasons, QStringList{"replacement:Moved.Elsewhere"});
+}
+
+TEST(ReplacementSpec, ClassifiesEventKindsAndSelfOnly)
+{
+    const CardFace face;
+    const ReplacementSpec moved =
+        ReplacementSpec::parse(face, ScriptAbility::parse("Event$ Moved | ValidCard$ Card.Self | Destination$ Graveyard"));
+    EXPECT_EQ(moved.kind, ReplacementSpec::Unsupported);
+    EXPECT_EQ(moved.events, int(ReplacementSpec::MoveEvent));
+    EXPECT_TRUE(moved.selfOnly);
+
+    const ReplacementSpec damage =
+        ReplacementSpec::parse(face, ScriptAbility::parse("Event$ DamageDone | ValidTarget$ Player | Prevent$ True"));
+    EXPECT_EQ(damage.events, int(ReplacementSpec::DamageEvent));
+    EXPECT_FALSE(damage.selfOnly);
+    EXPECT_EQ(damage.reason(), QStringLiteral("replacement:DamageDone.Prevent"));
+
+    EXPECT_EQ(ReplacementSpec::parse(face, ScriptAbility::parse("Event$ GainLife")).events,
+              int(ReplacementSpec::LifeGainEvent));
+    EXPECT_EQ(ReplacementSpec::parse(face, ScriptAbility::parse("Event$ DrawCards")).events,
+              int(ReplacementSpec::DrawEvent));
+    EXPECT_EQ(ReplacementSpec::parse(face, ScriptAbility::parse("Event$ Transform")).events, 0);
+    EXPECT_EQ(ReplacementSpec::parse(face, ScriptAbility()).reason(), QStringLiteral("replacement:?"));
 }
 
 TEST(ScriptSupport, TriggersAreNotRunYet)
