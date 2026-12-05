@@ -9,22 +9,20 @@ namespace rules
 namespace
 {
 
-/// `Animate` on the ability's own permanent or on one targeted permanent, until end of turn, giving a power and
-/// toughness, added types and keywords. AnimateAll, other durations, colours, removed types, abilities and
+/// `Animate` on the ability's own permanent or on one targeted permanent, or `AnimateAll` on every matching
+/// permanent, until end of turn or permanently, giving a power and toughness, added types and keywords.
+/// UntilHostLeavesPlay, colours, removed types, abilities and
 /// triggers (everything AnimateSpec lists in `unsupported`) stay manual.
 QStringList checkAnimate(const ScriptAbility &ability, bool, const QMap<QString, QString> *svars)
 {
     const QMap<QString, QString> none;
     const AnimateSpec spec = AnimateSpec::parse(ability, svars ? *svars : none);
     QStringList reasons = spec.unsupported;
-    if (spec.all) {
-        reasons.append(QStringLiteral("animate:all"));
-    }
     if (spec.defineTargeted) {
         reasons.append(QStringLiteral("defined:Targeted"));
     }
-    if (spec.duration != AnimateSpec::EndOfTurn) {
-        reasons.append(QStringLiteral("duration:permanent"));
+    if (spec.duration == AnimateSpec::UntilHostLeavesPlay) {
+        reasons.append(QStringLiteral("duration:host-leaves-play"));
     }
     if (!spec.colors.isEmpty() || spec.overwriteColors) {
         reasons.append(QStringLiteral("animate:colors"));
@@ -53,6 +51,7 @@ void registerAnimateChecks(EffectRegistry &registry)
     check.checkWithSvars = checkAnimate;
     check.changesBoard = true;
     registry.add(QStringLiteral("Animate"), check);
+    registry.add(QStringLiteral("AnimateAll"), check);
 }
 
 } // namespace rules
