@@ -172,6 +172,15 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
         facts.cmc = rules::ManaCost::parse(face->manaCost).manaValue();
         facts.keywordsKnown = true;
         facts.keywords = face->keywords;
+        if (!facts.powerKnown && card->getPT().isEmpty()) {
+            int p = 0;
+            int t = 0;
+            if (face->basePowerToughness(p, t)) {
+                facts.powerKnown = true;
+                facts.power = p;
+                facts.toughness = t;
+            }
+        }
         if (card->getTokenScript().isEmpty() && !facts.tokenKnown) {
             facts.tokenKnown = true; // a scripted card that isn't from a token script is a real card
         }
@@ -336,10 +345,23 @@ rules::Match phaseGateHolds(Server_Game *game,
     if (!spec.gate.hasSVarCheck) {
         return rules::Match::Yes;
     }
+    if (!controller) {
+        return rules::Match::Unknown;
+    }
     const QList<Server_Player *> players = livePlayers(game);
     rules::BoardView board = buildBoard(players, library, controller, source, anyTypeChangingStatic(players, library));
     if (const Server_Counter *life = controller->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
         board.yourLife = life->getCount();
+    }
+    if (source && !source->getFaceDown()) {
+        const rules::CardFacts own = factsOf(library, source, true, true);
+        if (own.powerKnown) {
+            board.sourcePower = own.power;
+            board.sourceToughness = own.toughness;
+        }
+        if (own.countersKnown) {
+            board.sourceCounters = own.counters;
+        }
     }
     board.playerCount = static_cast<int>(players.size());
     board.opponentCount = static_cast<int>(players.size()) - (players.contains(const_cast<Server_Player *>(controller)) ? 1 : 0);

@@ -951,11 +951,18 @@ QString CardEffectResolver::resolve(Server_Card *card,
     // reported as a partial-resolve warning as long as at least one non-Cleanup link can run.
     const QList<Server_Player *> players = livePlayers(game);
     Server_Player *chosenPlayer = nullptr;
+    Server_Player *targetedController = nullptr;
     auto definedPlayers = [&](const QString &defined) {
         QList<Server_Player *> result;
         if (defined == QLatin1String("ChosenPlayer")) {
             if (chosenPlayer) {
                 result.append(chosenPlayer);
+            }
+            return result;
+        }
+        if (defined == QLatin1String("TargetedController")) {
+            if (targetedController && !targetedController->getConceded()) {
+                result.append(targetedController);
             }
             return result;
         }
@@ -994,6 +1001,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     QList<rules::ScriptAbility> chain;
     bool halted = false;
     bool playerWasChosen = false;
+    bool expandedHasTarget = false;
     bool choiceResolvedToNoOp = false;
     QList<std::pair<Server_Player *, rules::ManaPool>> unlessPayments; // UnlessCost$ payments, in plan order
     QMap<int, rules::ManaPool> unlessPoolLeft; // payer id -> pool after the payments planned so far
@@ -1038,7 +1046,8 @@ QString CardEffectResolver::resolve(Server_Card *card,
             }
         }
         QStringList keys;
-        const QStringList linkCheck = rules::checkAbilityLink(link, playerWasChosen, &face.svars, triggerScope);
+        const QStringList linkCheck =
+            rules::checkAbilityLink(link, playerWasChosen, &face.svars, triggerScope, expandedHasTarget);
         if (link.api == QLatin1String("Charm") && linkCheck.isEmpty()) {
             const QStringList modes = link.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts);
             const int most = link.param(QStringLiteral("CharmNum"), QStringLiteral("1")).toInt();
@@ -1099,15 +1108,68 @@ QString CardEffectResolver::resolve(Server_Card *card,
             if (linkCheck.isEmpty() && link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True")) {
                 PromptSpec spec;
                 spec.kind = PromptSpec::Confirm;
-                spec.text = QStringLiteral("Do you want to %1?")
-                                .arg(link.param(QStringLiteral("SpellDescription"), link.api));
-                spec.options = {{QStringLiteral("yes"), QStringLiteral("Yes")}, {QStringLiteral("no"), QStringLiteral("No")}};
-                if (!ask(spec, keys)) {
-                    return;
+                const bool forTargetCtrl =
+                    link.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TargetedController") ||
+                    link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TargetedController");
+                if (forTargetCtrl) {
+                    Server_Player *responder = nullptr;
+                    for (const rules::ScriptAbility &prev : chain) {
+                        if (!prev.has(QStringLiteral("ValidTgts"))) {
+                            continue;
+                        }
+                        QStringList otherZones;
+                        if (const EffectHandler *targetHandler = EffectHandlerRegistry::instance().find(prev.api)) {
+                            otherZones = targetHandler->targetZones();
+                        }
+                        int earlyMin = 1;
+                        int earlyMax = 1;
+                        targetRange(prev, earlyMin, earlyMax);
+                        const QList<Server_Arrow *> earlyArrows = arrowsFrom(caster, card);
+                        QString why = arrowCountReason(prev, earlyMin, earlyMax, earlyArrows.size());
+                        QList<Target> earlyTargets;
+                        if (why.isEmpty()) {
+                            QStringList earlyDropped;
+                            why = readLinkTargets(library, caster, card, sourcePermanent, prev, earlyArrows,
+                                                  earlyTargets, earlyDropped, otherZones, false);
+                        }
+                        if (!why.isEmpty()) {
+                            halted = true;
+                            prompts.refusal = why;
+                            return;
+                        }
+                        if (earlyTargets.size() == 1) {
+                            responder = earlyTargets.first().controller;
+                        }
+                        break;
+                    }
+                    if (!responder) {
+                        halted = true;
+                        prompts.refusal = QStringLiteral("this effect needs a targeted permanent or spell's controller");
+                        return;
+                    }
+                    if (responder->getConceded()) {
+                        run = false;
+                        choiceResolvedToNoOp = true;
+                    } else {
+                        spec.responderId = responder->getPlayerId();
+                    }
                 }
-                run = keys.first() == QLatin1String("yes");
-                if (!run) {
-                    choiceResolvedToNoOp = true;
+                if (run) {
+                    QString desc = link.param(QStringLiteral("SpellDescription")).trimmed();
+                    if (desc.isEmpty() && link.api == QLatin1String("ChangeZone") &&
+                        link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library")) {
+                        const QString what = link.param(QStringLiteral("ChangeTypeDesc"), QStringLiteral("a card")).trimmed();
+                        desc = QStringLiteral("search your library for %1").arg(what);
+                    }
+                    spec.text = QStringLiteral("Do you want to %1?").arg(desc.isEmpty() ? link.api : desc);
+                    spec.options = {{QStringLiteral("yes"), QStringLiteral("Yes")}, {QStringLiteral("no"), QStringLiteral("No")}};
+                    if (!ask(spec, keys)) {
+                        return;
+                    }
+                    run = keys.first() == QLatin1String("yes");
+                    if (!run) {
+                        choiceResolvedToNoOp = true;
+                    }
                 }
             }
             rules::ScriptAbility toRun = link;
@@ -1157,6 +1219,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
             }
             if (run) {
                 chain.append(toRun);
+                if (toRun.has(QStringLiteral("ValidTgts"))) {
+                    expandedHasTarget = true;
+                }
             }
         }
         const QString sub = link.param(QStringLiteral("SubAbility"));
@@ -1236,7 +1301,8 @@ QString CardEffectResolver::resolve(Server_Card *card,
     QList<rules::ScriptAbility> supportedLinks;
     QList<int> targetedIdx; // indexes into supportedLinks of the links with ValidTgts$
     for (const rules::ScriptAbility &link : chain) {
-        const QStringList linkReasons = rules::checkAbilityLink(link, playerWasChosen, &face.svars, triggerScope);
+        const QStringList linkReasons =
+            rules::checkAbilityLink(link, playerWasChosen, &face.svars, triggerScope, !targetedIdx.isEmpty());
         if (!linkReasons.isEmpty()) {
             skippedWarnings.append(describeSkippedLink(link, linkReasons));
             continue;
@@ -1267,6 +1333,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
             }
             allTargets.append(warded);
             target = warded;
+            targetedController = warded.controller;
             linkTargets[targetedIdx.first()] = allTargets;
         } else {
             struct LinkRange
@@ -1609,6 +1676,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
             // TGT-LINKS: this link acts on its own targets; one with none left does nothing.
             allTargets = linkTargets.value(linkIndex);
             target = allTargets.isEmpty() ? Target() : allTargets.first();
+            targetedController = allTargets.size() == 1 ? target.controller : nullptr;
             handlerContext.targetPlayer = target.player;
             handlerContext.targetCard = target.card;
             handlerContext.targetController = target.controller;
@@ -1760,6 +1828,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
                                          QStringLiteral("1"))) {
                 return QStringLiteral("this spell has no life amount the server can work out; resolve it by hand");
             }
+            amount = qMax(0, amount);
             for (const Server_Player *p : affected) {
                 if (!p->hasLifeCounter()) {
                     return QStringLiteral("%1 has no life counter").arg(QString::fromStdString(p->getUserInfo()->name()));
@@ -2121,7 +2190,15 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 return reason;
             }
             tokensPlanned = tokenPlan.total;
+            Server_Player *tokenOwner = caster;
+            if (tokenPlan.ownerIsTargetedController) {
+                if (!targetedController) {
+                    return QStringLiteral("this effect needs a targeted permanent or spell's controller");
+                }
+                tokenOwner = targetedController;
+            }
             Step step{Step::CreateTokens, {}, 0};
+            step.controller = tokenOwner;
             step.tapped = tokenPlan.tapped;
             step.tokens = tokenPlan.tokens;
             steps.append(step);
@@ -2604,22 +2681,23 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 break;
             }
             case Step::CreateTokens: {
-                Server_CardZone *table = caster->getZones().value(ZoneNames::TABLE);
+                Server_Player *owner = step.controller ? step.controller : caster;
+                Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE);
                 ResolveUndoStep undoStep;
                 undoStep.kind = ResolveUndoStep::CreateTokens;
-                undoStep.playerId = caster->getPlayerId();
+                undoStep.playerId = owner->getPlayerId();
                 for (const auto &[name, amount] : step.tokens) {
                     const rules::TokenAppearance look = rules::tokenAppearance(library.findToken(name)->faces[0]);
                     for (int i = 0; i < amount; ++i) {
                         int x = table->getFreeGridColumn(-1, look.row, look.name, false);
                         x = qMax(0, x);
-                        Server_Card *token = caster->createTokenCard(table, {look.name, QString()}, x, look.row,
-                                                                     look.annotation, true, ges, false, look.color,
-                                                                     look.pt);
+                        Server_Card *token = owner->createTokenCard(table, {look.name, QString()}, x, look.row,
+                                                                    look.annotation, true, ges, false, look.color,
+                                                                    look.pt);
                         token->setTokenScript(name);
                         if (step.tapped) {
-                            caster->setCardAttrHelper(ges, caster->getPlayerId(), ZoneNames::TABLE, token->getId(),
-                                                      AttrTapped, QStringLiteral("1"));
+                            owner->setCardAttrHelper(ges, owner->getPlayerId(), ZoneNames::TABLE, token->getId(),
+                                                     AttrTapped, QStringLiteral("1"));
                         }
                         undoStep.createdTokenIds.append(token->getId());
                     }

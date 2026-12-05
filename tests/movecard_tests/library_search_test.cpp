@@ -18,6 +18,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
@@ -96,6 +97,10 @@ const char *kScripts[][2] = {
     {"none", "Name:Test Nothing\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Planeswalker\n"},
     {"two", "Name:Test Two\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | ChangeNum$ 2\n"},
     {"milltutor", "Name:Test Mill Tutor\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Hidden$ True | Origin$ Library | Destination$ Graveyard | ChangeType$ Creature\n"},
+    {"path", "Name:Test Path\nManaCost:W\nTypes:Instant\n"
+             "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature | SubAbility$ DBSearch\n"
+             "SVar:DBSearch:DB$ ChangeZone | Optional$ True | Origin$ Library | Destination$ Battlefield | Tapped$ True | "
+             "ChangeType$ Land.Basic | ChangeTypeDesc$ basic land | DefinedPlayer$ TargetedController | ShuffleNonMandatory$ True\n"},
     {"forest", "Name:Test Forest\nManaCost:no cost\nTypes:Basic Land Forest\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -103,7 +108,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Ramp", "Test Tutor", "Test Quiet Tutor", "Test Nothing", "Test Two", "Test Mill Tutor"}) {
+    for (const char *name : {"Test Ramp", "Test Tutor", "Test Quiet Tutor", "Test Nothing", "Test Two", "Test Mill Tutor",
+                             "Test Path", "Test Path"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -242,6 +248,38 @@ protected:
     static QList<int> library(Server_Player *player)
     {
         return ids(player->getZones().value(ZoneNames::DECK));
+    }
+
+    static Server_Card *putOnTable(Server_Player *player, const QString &name)
+    {
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() == name) {
+                CardToMove move;
+                move.set_card_id(i);
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, deck, {&move}, table, 0, 0), Response::RespOk);
+                return table->getCards().last();
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    static void pointAt(Server_Player *from, Server_Card *spell, Server_Player *to, Server_Card *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(from->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(to->getPlayerId());
+        cmd.set_target_zone(ZoneNames::TABLE);
+        cmd.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(from->cmdCreateArrow(cmd, rc, ges), Response::RespOk);
     }
 
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
@@ -452,6 +490,60 @@ TEST_F(LibrarySearchTest, SearchToTheGraveyardIsPublic)
     const auto notices = noticesOf(done, Event_GameLogNotice::LIBRARY_SEARCHED);
     ASSERT_EQ(notices.size(), 1);
     EXPECT_NE(notices[0].card_id(), -1); // a graveyard is public
+}
+
+TEST_F(LibrarySearchTest, DefinedPlayerTargetedControllerPromptsOpponentPrivatelyAndSupportsDecline)
+{
+    startGame();
+    Server_Card *oppBear1 = putOnTable(players[1], "Test Bear");
+    Server_Card *oppBear2 = putOnTable(players[1], "Test Bear");
+
+    // Without an arrow, resolve refuses immediately without prompting opponent.
+    Server_Card *path1 = cast(players[0], "Test Path");
+    GameEventStorage bad;
+    EXPECT_EQ(resolve(players[0], path1, bad), Response::RespContextError);
+    EXPECT_EQ(pendingId(), 0u);
+
+    // Point at opponent's bear and resolve: opponent receives the Optional Confirm prompt.
+    pointAt(players[0], path1, players[1], oppBear1);
+    GameEventStorage optReq;
+    ASSERT_EQ(resolve(players[0], path1, optReq), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+
+    // Opponent declines (option 1 = "no"): creature is exiled, no search or shuffle occurs.
+    GameEventStorage declined;
+    ASSERT_EQ(answer(players[1], pendingId(), {1}, declined), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::EXILE)->getCards().size(), 1);
+    EXPECT_FALSE(hasShuffle(declined));
+    EXPECT_TRUE(noticesOf(declined, Event_GameLogNotice::LIBRARY_SEARCHED).isEmpty());
+
+    // Cast a second Test Path at oppBear2; opponent accepts (option 0 = "yes") and privately searches their library.
+    Server_Card *path2 = cast(players[0], "Test Path");
+    pointAt(players[0], path2, players[1], oppBear2);
+    GameEventStorage optReq2;
+    ASSERT_EQ(resolve(players[0], path2, optReq2), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+
+    GameEventStorage searchReq;
+    ASSERT_EQ(answer(players[1], pendingId(), {0}, searchReq), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    const Event_PromptRequest full = requestOf(searchReq, false);
+    const Event_PromptRequest redacted = requestOf(searchReq, true);
+    EXPECT_EQ(full.prompt().options_size(), 10) << "opponent sees their 10 basic lands";
+    EXPECT_EQ(redacted.prompt().options_size(), 0) << "caster does not see opponent's library";
+
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[1], full.prompt().prompt_id(), {0}, done), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::EXILE)->getCards().size(), 2);
+    Server_CardZone *p1Table = players[1]->getZones().value(ZoneNames::TABLE);
+    ASSERT_EQ(p1Table->getCards().size(), 1);
+    EXPECT_EQ(p1Table->getCards().first()->getName(), QStringLiteral("Test Forest"));
+    EXPECT_TRUE(p1Table->getCards().first()->getTapped());
+    EXPECT_TRUE(hasShuffle(done));
 }
 
 } // namespace

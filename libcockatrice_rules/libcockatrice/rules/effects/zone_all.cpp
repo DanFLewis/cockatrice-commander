@@ -16,13 +16,21 @@ namespace
 /// GainControl$, Defined$ and ChangeNum$ keep the link manual.
 QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"ChangeType", "Origin", "Destination"};
+    static const QSet<QString> allowed = {"ChangeType", "Origin", "Destination", "GainControl"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     const ZoneMoveSpec spec = ZoneMoveSpec::parse(ability);
     for (const QString &reason : spec.unsupported) {
         // Parameters outside `allowed` were already reported as param:<api>.<key>.
         if (!reason.startsWith(QLatin1String("zone-param:"))) {
             reasons.append(reason);
+        }
+    }
+    if (ability.has(QStringLiteral("GainControl"))) {
+        const QString val = ability.param(QStringLiteral("GainControl")).trimmed();
+        if ((val != QLatin1String("True") && val != QLatin1String("False")) ||
+            (val == QLatin1String("True") &&
+             (!spec.hasDestination || spec.destination != ZoneMoveSpec::Zone::Battlefield))) {
+            reasons.append(QStringLiteral("param:ChangeZoneAll.GainControl"));
         }
     }
     if (!ability.has(QStringLiteral("ChangeType"))) {
