@@ -1899,6 +1899,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     // PROMPT-AFTER: the cards earlier Draw links of this plan will put into each hand, in draw order, so a later
     // Discard can ask about them before anything has moved (the library's top cards are known to the server).
     QHash<const Server_Player *, QList<Server_Card *>> plannedDrawn;
+    bool spellSelfExile = false;     // an `Origin$ Stack | Destination$ Exile` link: the spell is exiled, not binned
     bool handChangedByOther = false; // a link other than Draw changed a hand: later hand picks can't be asked
     for (const auto &payment : unlessPayments) {
         Step step{Step::Handler, {}, 0};
@@ -1937,6 +1938,13 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 remembered.produced = false;
                 remembered.highestDiscarded = -1;
             }
+            continue;
+        }
+        if (link.isSpellSelfExile()) {
+            if (card->isOfferedTrigger()) {
+                return QStringLiteral("exiling an ability's source is not resolved by the server yet; resolve it by hand");
+            }
+            spellSelfExile = true; // applied where the spell leaves the stack
             continue;
         }
         auto blocked = [&](int events) -> QString {
@@ -2778,6 +2786,25 @@ QString CardEffectResolver::resolve(Server_Card *card,
         spellVerdict.zone = ZoneNames::HAND;
     }
 
+    // TGT-NONE: "Exile CARDNAME" as the last link: the resolved spell goes to exile instead of the graveyard. Flashback
+    // already exiles it; Buyback's hand return wins over nothing (the script exiles it, so the two are manual together).
+    bool spellToExile = false;
+    if (spellSelfExile && !card->isOfferedTrigger() && !spellPlaced && !flashbackExile && !fizzled &&
+        !card->getDestroyOnZoneChange()) {
+        if (buybackToHand) {
+            return QStringLiteral("%1 exiles itself and it has Buyback; resolve it by hand").arg(nameOf(card));
+        }
+        spellVerdict = moveVerdict(library, players, card, caster, caster, QStringLiteral("Stack"),
+                                   QStringLiteral("Exile"));
+        if (spellVerdict.blocker || spellVerdict.redirector) {
+            const Server_Card *replacer = spellVerdict.blocker ? spellVerdict.blocker : spellVerdict.redirector;
+            return QStringLiteral("%1 changes where the spell goes and it exiles itself; resolve it by hand")
+                .arg(nameOf(replacer));
+        }
+        spellToExile = true;
+        spellVerdict.zone = ZoneNames::EXILE;
+    }
+
     ResolveRecord record;
     record.casterPlayerId = caster->getPlayerId();
     record.spellCardId = card->getId();
@@ -2787,7 +2814,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     record.originalStackIndex = qMax(0, stack->getCards().indexOf(card));
     record.globalStackIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
     record.spellSnapshot = snapshotCard(card, caster->getPlayerId(), caster->getPlayerId(), ZoneNames::GRAVE, 0);
-    if (spellVerdict.redirector || flashbackExile || buybackToHand) {
+    if (spellVerdict.redirector || flashbackExile || buybackToHand || spellToExile) {
         record.spellZone = spellVerdict.zone;
     }
 
@@ -3169,6 +3196,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
             ges.enqueueGameEvent(exiled, caster->getPlayerId());
         } else if (buybackToHand) {
             moveCards(ges, caster, stack, {card}, caster->getZones().value(ZoneNames::HAND), 0);
+            record.spellMovedCardId = card->getId();
+        } else if (spellToExile) {
+            moveCards(ges, caster, stack, {card}, caster->getZones().value(ZoneNames::EXILE), 0);
             record.spellMovedCardId = card->getId();
         } else if (spellVerdict.redirector) {
             // A replacement sends the resolved spell to another zone; undo takes it back from there.
