@@ -943,6 +943,29 @@ void Server_Game::noteCardEvent(rules::TriggerSpec::Event kind, QObject *card, i
     noteTriggerEvent(event);
 }
 
+void Server_Game::noteDiscard(QObject *card, int playerId)
+{
+    const auto *c = qobject_cast<const Server_Card *>(card);
+    const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
+    if (!automateCardEffects || !c || c->isOfferedTrigger()) {
+        return;
+    }
+    TriggerEvent event;
+    event.kind = rules::TriggerSpec::Event::Discarded;
+    event.subject = card;
+    event.name = c->getName();
+    event.activeFace = c->getActiveFace();
+    event.providerId = c->getProviderId();
+    event.faceDown = c->getFaceDown();
+    event.token = c->getDestroyOnZoneChange();
+    event.controllerId = playerId; // the discarder, who owns the card
+    event.turnPlayerId = activePlayer;
+    if (library) {
+        event.facts = serverrules::factsOf(*library, c, false, false);
+    }
+    noteTriggerEvent(event);
+}
+
 void Server_Game::notePlayerEvent(rules::TriggerSpec::Event kind, int playerId)
 {
     if (!automateCardEffects) {
@@ -1036,7 +1059,8 @@ void Server_Game::offerZoneBatches(GameEventStorage &ges)
     QList<TriggerEvent> events;
     for (const TriggerEvent &event : pendingTriggerEvents) {
         // A cycled card is the other thing an automated command (Command_ActivateAbility with cycle) offers.
-        if (event.kind == rules::TriggerSpec::Event::ChangesZoneAll || event.kind == rules::TriggerSpec::Event::Cycled) {
+        if (event.kind == rules::TriggerSpec::Event::ChangesZoneAll || event.kind == rules::TriggerSpec::Event::Cycled ||
+            event.kind == rules::TriggerSpec::Event::Discarded) {
             events.append(event);
         }
     }

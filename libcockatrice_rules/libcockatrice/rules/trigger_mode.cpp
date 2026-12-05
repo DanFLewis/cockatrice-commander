@@ -23,6 +23,7 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerFinalChapterTrigger(*this);
     registerBecomesTargetTrigger(*this);
     registerChangesZoneAllTrigger(*this);
+    registerDiscardedTrigger(*this);
     registerCycledTrigger(*this);
 }
 
