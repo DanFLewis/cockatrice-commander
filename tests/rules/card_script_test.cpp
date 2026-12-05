@@ -178,6 +178,48 @@ TEST(ScriptSupport, UnknownParamOrExpressionBlocksTheAbility)
     EXPECT_TRUE(s.abilities[0].reasons.contains("param:DealDamage.DividedAsYouChoose"));
 }
 
+namespace
+{
+QStringList spellReasons(const QString &spell, const QString &svar = QString())
+{
+    CardFace face;
+    face.abilities.append(ScriptAbility::parse(spell));
+    if (!svar.isEmpty()) {
+        face.svars.insert("DB", svar);
+    }
+    return checkSupport(face).abilities[0].reasons;
+}
+} // namespace
+
+TEST(ScriptSupport, DiscardAndSacrificeNeedAPlayerPickedChoice)
+{
+    EXPECT_TRUE(spellReasons("SP$ Discard | ValidTgts$ Player | NumCards$ 2 | Mode$ TgtChoose").isEmpty());
+    EXPECT_TRUE(spellReasons("SP$ Discard | Defined$ You | Mode$ TgtChoose | DiscardValid$ Card.nonLand").isEmpty());
+    EXPECT_TRUE(spellReasons("SP$ Sacrifice | Defined$ Player.Opponent | SacValid$ Creature | Amount$ 1").isEmpty());
+    EXPECT_TRUE(spellReasons("SP$ Sacrifice | ValidTgts$ Player | SacValid$ Artifact").isEmpty());
+    EXPECT_EQ(spellReasons("SP$ Discard | Defined$ You | Mode$ Random"), QStringList{"param:Discard.Mode"});
+    EXPECT_EQ(spellReasons("SP$ Discard | Defined$ You | NumCards$ X | Mode$ TgtChoose"),
+              QStringList{"expr:Discard.NumCards"});
+    EXPECT_EQ(spellReasons("SP$ Discard | Defined$ Targeted | Mode$ TgtChoose"),
+              QStringList{"defined:Discard.Targeted"});
+    EXPECT_EQ(spellReasons("SP$ Sacrifice | Defined$ You"), QStringList{"param:Sacrifice.SacValid-missing"});
+    EXPECT_EQ(spellReasons("SP$ Sacrifice | SacValid$ Creature | Amount$ X"), QStringList{"expr:Sacrifice.Amount"});
+}
+
+TEST(ScriptSupport, PicksThatFollowAChangeStayManual)
+{
+    EXPECT_EQ(spellReasons("SP$ Draw | NumCards$ 2 | SubAbility$ DB", "DB$ Discard | Defined$ You | Mode$ TgtChoose"),
+              QStringList{"prompt:after-draw"});
+    EXPECT_TRUE(spellReasons("SP$ Discard | Defined$ You | Mode$ TgtChoose | SubAbility$ DB", "DB$ Draw | NumCards$ 1")
+                    .isEmpty());
+    EXPECT_EQ(spellReasons("SP$ Token | TokenScript$ w_1_1 | SubAbility$ DB", "DB$ Sacrifice | SacValid$ Creature")
+                  .last(),
+              QStringLiteral("prompt:after-token"));
+    EXPECT_EQ(spellReasons("SP$ Discard | Defined$ You | Mode$ TgtChoose | SubAbility$ DB",
+                           "DB$ Discard | Defined$ Player.Opponent | Mode$ TgtChoose"),
+              QStringList{"prompt:after-discard"});
+}
+
 TEST(ScriptSupport, MissingSubAbilitySvarIsReported)
 {
     CardFace face;

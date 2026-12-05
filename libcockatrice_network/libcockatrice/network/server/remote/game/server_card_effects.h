@@ -98,6 +98,7 @@ struct ResolveUndoStep
         Damage,      ///< damage marked on a creature that stayed (cardId, delta)
         CardCounter, ///< a counter put on, removed from or lost by a permanent (cardId, counterId, counterType, delta)
         CreateTokens,
+        Discard, ///< cards moved from playerId's hand to their graveyard (discardedCardIds)
         EotBuff,
         CounterSpell, ///< a spell countered off the stack (countered, counteredStackIndex, counteredGlobalIndex)
     } kind = Draw;
@@ -115,6 +116,7 @@ struct ResolveUndoStep
     QList<ResolveSnapshotCard> leftBattlefield;
     QList<ResolveDetachedAttachment> detachedAttachments;
     QList<int> createdTokenIds; ///< CreateTokens: ids on the caster's battlefield
+    QList<int> discardedCardIds; ///< Discard: ids in the graveyard, in the order they were discarded
     QList<EndOfTurnBuff> addedBuffs; ///< EotBuff: the exact buffs this resolve added
     /// CounterSpell: the countered card as it was on playerId's stack (destinationZone says where it went), its
     /// slot in that stack and in the game-wide stack order, so undo can put it back where it was.

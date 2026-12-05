@@ -1058,7 +1058,7 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
         pending.cardId = card->getId();
         pending.cardName = cardName;
         pending.faceName = faceName;
-        pending.responderId = playerId;
+        pending.responderId = cursor.needed.responderId >= 0 ? cursor.needed.responderId : playerId;
         pending.answers = answers;
         pending.spec = cursor.needed;
         pending.deadline = game->promptDeadline();
@@ -1121,7 +1121,10 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
         return Response::RespContextError;
     }
     if (current->responderId != playerId) {
-        return Response::RespFunctionNotAllowed;
+        // The caster or a judge may still cancel a question someone else has to answer.
+        if (!cmd.cancel() || (current->casterId != playerId && !isJudge())) {
+            return Response::RespFunctionNotAllowed;
+        }
     }
     const PendingResolve pending = *current;
     if (cmd.cancel()) {
