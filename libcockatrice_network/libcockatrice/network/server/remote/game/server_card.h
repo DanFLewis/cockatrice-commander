@@ -24,6 +24,7 @@
 
 #include <QList>
 #include <QMap>
+#include <QPointer>
 #include <QString>
 #include <QtGlobal>
 #include <libcockatrice/utility/card_ref.h>
@@ -63,6 +64,10 @@ private:
     Server_Card *parentCard;
     QList<Server_Card *> attachedCards;
     Server_Card *stashedCard;
+    // Automated card effects, server-only (not in ServerInfo_Card): a token on a stack that stands for one of
+    // its source card's triggers. offeredTrigger indexes the source face's triggers, or is -1 for any other card.
+    int offeredTrigger = -1;
+    QPointer<Server_ArrowTarget> offeredTriggerSource; // a Server_Card; QPointer needs the complete base type
 
 public:
     Server_Card(const CardRef &cardRef, int _id, int _coord_x, int _coord_y, Server_CardZone *_zone = nullptr);
@@ -232,6 +237,23 @@ public:
     void setDestroyOnZoneChange(bool _destroy)
     {
         destroyOnZoneChange = _destroy;
+    }
+    bool isOfferedTrigger() const
+    {
+        return offeredTrigger >= 0;
+    }
+    int getOfferedTrigger() const
+    {
+        return offeredTrigger;
+    }
+    Server_Card *getOfferedTriggerSource() const
+    {
+        return static_cast<Server_Card *>(offeredTriggerSource.data());
+    }
+    void setOfferedTrigger(int index, Server_Card *source)
+    {
+        offeredTrigger = index;
+        offeredTriggerSource = source;
     }
     void setDoesntUntap(bool _doesntUntap)
     {

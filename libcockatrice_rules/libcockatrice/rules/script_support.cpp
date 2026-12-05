@@ -256,7 +256,60 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
     }
 }
 
+/// A trigger the server can offer: a self ETB, `ChangesZone` to the battlefield from anywhere, whose
+/// Execute$ chain the resolver supports. Anything else about the trigger is a reason it stays manual.
+void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringList &reasons)
+{
+    if (!trigger.isValid()) {
+        reasons.append(QStringLiteral("unparsed"));
+        return;
+    }
+    if (trigger.api != QLatin1String("ChangesZone")) {
+        reasons.append(QStringLiteral("trigger:") + trigger.api);
+        return;
+    }
+    static const QSet<QString> known = {"Destination", "ValidCard", "Origin", "Execute", "OptionalDecider"};
+    for (const auto &[key, value] : trigger.params) {
+        if (isIgnoredParam(key) || key == QLatin1String("Secondary")) {
+            continue;
+        }
+        if (!known.contains(key)) {
+            reasons.append(QStringLiteral("trigger-param:ChangesZone.") + key);
+        }
+    }
+    if (trigger.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield")) {
+        reasons.append(QStringLiteral("trigger-zone:Destination.") + trigger.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed());
+    }
+    const QString origin = trigger.param(QStringLiteral("Origin"), QStringLiteral("Any")).trimmed();
+    if (origin != QLatin1String("Any")) {
+        reasons.append(QStringLiteral("trigger-zone:Origin.") + origin);
+    }
+    const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
+    if (valid != QLatin1String("Card.Self")) {
+        reasons.append(QStringLiteral("trigger-valid:") + (valid.isEmpty() ? QStringLiteral("(none)") : valid));
+    }
+    if (trigger.has(QStringLiteral("OptionalDecider")) &&
+        trigger.param(QStringLiteral("OptionalDecider")).trimmed() != QLatin1String("You")) {
+        reasons.append(QStringLiteral("trigger-param:ChangesZone.OptionalDecider"));
+    }
+    const QString execute = trigger.param(QStringLiteral("Execute")).trimmed();
+    if (execute.isEmpty() || !face.svars.contains(execute)) {
+        reasons.append(QStringLiteral("svar-missing:") + execute);
+        return;
+    }
+    int targeted = 0;
+    checkChain(face, ScriptAbility::parse(face.svars.value(execute)), reasons, targeted);
+}
+
 } // namespace
+
+bool isSelfEntersTrigger(const ScriptAbility &trigger)
+{
+    return trigger.isValid() && trigger.api == QLatin1String("ChangesZone") &&
+           trigger.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield") &&
+           trigger.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self") &&
+           trigger.param(QStringLiteral("Origin"), QStringLiteral("Any")).trimmed() == QLatin1String("Any");
+}
 
 bool changesTypes(const ScriptAbility &ability)
 {
@@ -312,12 +365,13 @@ FaceSupport checkSupport(const CardFace &face)
         entry.supported = entry.reasons.isEmpty() && !result.vetoed;
         result.abilities.append(entry);
     }
-    // Triggers are offered, never auto-run, and offering is not built yet (build order step 7).
+    // Triggers are offered to their controller as stack tokens and run only when resolved.
     for (int i = 0; i < face.triggers.size(); ++i) {
         AbilitySupport entry;
         entry.source = QStringLiteral("T:%1").arg(i);
         entry.api = face.triggers[i].api;
-        entry.reasons.append(QStringLiteral("trigger:") + entry.api);
+        checkTrigger(face, face.triggers[i], entry.reasons);
+        entry.supported = entry.reasons.isEmpty() && !result.vetoed;
         result.abilities.append(entry);
     }
     return result;

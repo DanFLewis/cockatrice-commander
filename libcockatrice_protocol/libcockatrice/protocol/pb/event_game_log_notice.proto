@@ -32,6 +32,9 @@ message Event_GameLogNotice {
         RESOLVE_UNDONE = 11;
         // Automated card effects: undo resolve could not be performed; reason says why and nothing changed
         UNDO_RESOLVE_FAILED = 12;
+        // Automated card effects: card_name has a trigger waiting; card_id is the token on the controller's stack.
+        // Resolve the token to run it, or move it away to decline.
+        TRIGGER_OFFERED = 14;
     }
 
     extend GameEvent {

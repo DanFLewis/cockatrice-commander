@@ -5,6 +5,7 @@
  */
 
 #include "game/game_config.h"
+#include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
@@ -35,6 +36,7 @@
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -123,6 +125,29 @@ const char *kScripts[][2] = {
     {"wardbear", "Name:Test Ward Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Hexproof\n"},
     {"mantle", "Name:Test Mantle\nManaCost:2 W\nTypes:Enchantment\n"
                "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player | Prevent$ True\n"},
+    {"chime", "Name:Test Chime\nManaCost:2\nTypes:Artifact Creature Construct\nPT:1/1\n"
+              "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+              "Execute$ TrigDraw | TriggerDescription$ When this enters, draw a card.\n"
+              "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
+    {"twin", "Name:Test Twin\nManaCost:3\nTypes:Artifact Creature Construct\nPT:1/1\n"
+             "T:Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw\n"
+             "T:Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigLife\n"
+             "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"
+             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 2\n"},
+    {"reaper", "Name:Test Reaper\nManaCost:3 B\nTypes:Creature Zombie\nPT:3/2\n"
+               "T:Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigKill\n"
+               "SVar:TrigKill:DB$ Destroy | ValidTgts$ Creature.Other\n"},
+    {"cobbler", "Name:Test Cobbler\nManaCost:2\nTypes:Creature Elf\nPT:1/1\n"
+                "T:Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigToken\n"
+                "SVar:TrigToken:DB$ Token | TokenScript$ w_1_1_soldier\n"},
+    {"shrouded", "Name:Test Shrouded\nManaCost:2\nTypes:Creature Elf\nPT:1/1\n"
+                 "T:Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw\n"
+                 "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"
+                 "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player | Prevent$ True\n"},
+    {"flamegale", "Name:Test Flame\nManaCost:R\nTypes:Instant\n"
+                  "T:Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw\n"
+                  "SVar:TrigDraw:DB$ Draw | NumCards$ 1\nAlternateMode:Split\n\nALTERNATE\n\n"
+                  "Name:Test Gale\nManaCost:U\nTypes:Instant\n"},
     {"banner", "Name:Test Banner\nManaCost:2 W\nTypes:Enchantment\n"
                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
     {"captain", "Name:Test Captain\nManaCost:1 W\nTypes:Creature Human\nPT:2/2\n"
@@ -179,10 +204,12 @@ std::string makeDeck()
     for (const char *name : {"Test Insight", "Test Bargain", "Test Purge", "Test Bolt", "Test Bear", "Test Bear",
                              "Test Golem", "Test Sword", "Mystery Card", "Test Smite", "Test Banish", "Test Recall",
                              "Test Bury", "Test Tuck", "Test Jab", "Test Ward Bear", "Test Mantle", "Test Maybe",
-                             "Test Banner", "Test Captain", "Test Captain", "Test Blight", "Test Mask", "Test Rally",
-                             "Test Shifter", "Test Blade", "Test Elf Lord", "Test Warden", "Test Mood", "Test Swarm",
-                             "Test Grower", "Test Scholar", "Test Tyrant", "Test Drain", "Test Oddity", "Test Sprawl",
-                             "Test Mire", "Test Morpher", "Test Reshaper", "Test Pumper"}) {
+                             "Test Chime", "Test Chime", "Test Twin", "Test Reaper", "Test Cobbler", "Test Shrouded",
+                             "Test Flame // Test Gale", "Test Banner", "Test Captain", "Test Captain", "Test Blight",
+                             "Test Mask", "Test Rally", "Test Shifter", "Test Blade", "Test Elf Lord", "Test Warden",
+                             "Test Mood", "Test Swarm", "Test Grower", "Test Scholar", "Test Tyrant", "Test Drain",
+                             "Test Oddity", "Test Sprawl", "Test Mire", "Test Morpher", "Test Reshaper",
+                             "Test Pumper"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -1089,6 +1116,425 @@ TEST_F(CardEffectsTest, UndoTargetedDamageRestoresLife)
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     EXPECT_EQ(life(players[1]), 40);
     EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Bolt"), 1);
+}
+
+/// Offered triggers (docs/forge-rules.md, build order step 7): a card entering by a hand move leaves a token
+/// on its controller's stack. Moves go through processGameCommand, as they do from a client, because that is
+/// where the offers are made.
+class OfferedTriggersTest : public CardEffectsTest
+{
+protected:
+    static Response::ResponseCode run(Server_Player *player, const GameCommand &command, GameEventStorage &ges)
+    {
+        ResponseContainer rc(0);
+        return player->processGameCommand(command, rc, ges);
+    }
+
+    /// Moves @p cards (all in @p from's @p fromZone) to @p to's @p toZone as a client's Command_MoveCard would.
+    static Response::ResponseCode move(Server_Player *mover,
+                                       Server_Player *from,
+                                       const char *fromZone,
+                                       const QList<Server_Card *> &cards,
+                                       Server_Player *to,
+                                       const char *toZone,
+                                       GameEventStorage &ges,
+                                       int faceDown = -1)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(from->getPlayerId());
+        cmd->set_start_zone(fromZone);
+        for (const Server_Card *card : cards) {
+            CardToMove *item = cmd->mutable_cards_to_move()->add_card();
+            item->set_card_id(card->getId());
+            if (faceDown >= 0) {
+                item->set_face_down(faceDown != 0);
+            }
+        }
+        cmd->set_target_player_id(to->getPlayerId());
+        cmd->set_target_zone(toZone);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        return run(mover, command, ges);
+    }
+
+    static Response::ResponseCode moveOne(Server_Player *mover,
+                                          Server_Card *card,
+                                          const char *fromZone,
+                                          const char *toZone,
+                                          GameEventStorage &ges,
+                                          int faceDown = -1)
+    {
+        return move(mover, mover, fromZone, {card}, mover, toZone, ges, faceDown);
+    }
+
+    /// The cards called @p name in @p player's hand, drawn from the library first until there are @p n.
+    static QList<Server_Card *> handCards(Server_Player *player, const QString &name, int n = 1)
+    {
+        auto inHand = [&] {
+            QList<Server_Card *> found;
+            for (Server_Card *card : zone(player, ZoneNames::HAND)->getCards()) {
+                if (card->getName() == name) {
+                    found.append(card);
+                }
+            }
+            return found;
+        };
+        while (inHand().size() < n) {
+            const QList<Server_Card *> deck = zone(player, ZoneNames::DECK)->getCards();
+            int index = -1;
+            for (int i = 0; i < deck.size() && index < 0; ++i) {
+                index = deck[i]->getName() == name ? i : -1;
+            }
+            if (index < 0) {
+                ADD_FAILURE() << "no " << name.toStdString() << " to draw";
+                break;
+            }
+            CardToMove pull;
+            pull.set_card_id(index); // a hidden zone addresses cards by position
+            GameEventStorage ges;
+            EXPECT_EQ(player->moveCard(ges, zone(player, ZoneNames::DECK), {&pull}, zone(player, ZoneNames::HAND), 0, 0),
+                      Response::RespOk);
+        }
+        return inHand();
+    }
+
+    static Server_Card *inHand(Server_Player *player, const QString &name)
+    {
+        const QList<Server_Card *> found = handCards(player, name);
+        return found.isEmpty() ? nullptr : found.first();
+    }
+
+    /// The offers on @p player's stack.
+    static QList<Server_Card *> offers(Server_Player *player)
+    {
+        QList<Server_Card *> result;
+        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                result.append(card);
+            }
+        }
+        return result;
+    }
+
+    static int offerCount(Server_Player *player)
+    {
+        return offers(player).size();
+    }
+
+    static int handSize(Server_Player *player)
+    {
+        return zone(player, ZoneNames::HAND)->getCards().size();
+    }
+
+    /// Enters a hand card onto the battlefield by a move and returns the offers on the stack afterward.
+    QList<Server_Card *> enter(const QString &name, GameEventStorage &ges, int faceDown = -1)
+    {
+        Server_Card *card = inHand(players[0], name);
+        EXPECT_NE(card, nullptr);
+        if (!card) {
+            return {};
+        }
+        EXPECT_EQ(moveOne(players[0], card, ZoneNames::HAND, ZoneNames::TABLE, ges, faceDown), Response::RespOk);
+        return offers(players[0]);
+    }
+};
+
+TEST_F(OfferedTriggersTest, HandToBattlefieldOffersOneTokenAndRunsNothing)
+{
+    startGame();
+    handCards(players[0], "Test Chime");
+    const int handBefore = handSize(players[0]);
+    GameEventStorage ges;
+    const QList<Server_Card *> tokens = enter("Test Chime", ges);
+    ASSERT_EQ(tokens.size(), 1);
+    EXPECT_EQ(tokens[0]->getName(), "Test Chime");
+    EXPECT_TRUE(tokens[0]->getDestroyOnZoneChange());
+    EXPECT_EQ(tokens[0]->getOfferedTrigger(), 0);
+    ASSERT_NE(tokens[0]->getOfferedTriggerSource(), nullptr);
+    EXPECT_EQ(tokens[0]->getOfferedTriggerSource()->getZone(), zone(players[0], ZoneNames::TABLE));
+    EXPECT_EQ(handSize(players[0]), handBefore - 1) << "the offer did not draw";
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Chime"), 1);
+
+    const auto notices = noticesOf(ges, Event_GameLogNotice::TRIGGER_OFFERED);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices[0].card_id(), tokens[0]->getId());
+    EXPECT_EQ(notices[0].card_name(), "Test Chime");
+}
+
+TEST_F(OfferedTriggersTest, StackAndGraveyardEntriesOfferToo)
+{
+    startGame();
+    Server_Card *fromStack = put(players[0], "Test Chime", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(moveOne(players[0], fromStack, ZoneNames::STACK, ZoneNames::TABLE, ges), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]), 1);
+
+    Server_Card *fromGrave = put(players[0], "Test Chime", ZoneNames::GRAVE);
+    GameEventStorage ges2;
+    ASSERT_EQ(moveOne(players[0], fromGrave, ZoneNames::GRAVE, ZoneNames::TABLE, ges2), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]), 2);
+}
+
+TEST_F(OfferedTriggersTest, ResolvingDrawsDestroysTheTokenAndSaysResolved)
+{
+    startGame();
+    GameEventStorage ges;
+    const QList<Server_Card *> tokens = enter("Test Chime", ges);
+    ASSERT_EQ(tokens.size(), 1);
+    const int handBefore = handSize(players[0]);
+
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(players[0], tokens[0], resolveGes), Response::RespOk) << refusalOf(resolveGes).toStdString();
+    EXPECT_EQ(handSize(players[0]), handBefore + 1);
+    EXPECT_EQ(offerCount(players[0]), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Chime"), 0) << "the token does not reach the graveyard";
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Chime"), 1);
+    EXPECT_EQ(noticesOf(resolveGes, Event_GameLogNotice::CARD_RESOLVED).size(), 1);
+}
+
+TEST_F(OfferedTriggersTest, TargetedTriggerNeedsAnArrowFromTheToken)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    GameEventStorage ges;
+    const QList<Server_Card *> tokens = enter("Test Reaper", ges);
+    ASSERT_EQ(tokens.size(), 1);
+
+    GameEventStorage noArrow;
+    EXPECT_EQ(resolve(players[0], tokens[0], noArrow), Response::RespContextError);
+    EXPECT_TRUE(refusalOf(noArrow).contains("arrow")) << refusalOf(noArrow).toStdString();
+    EXPECT_EQ(offerCount(players[0]), 1) << "a refusal keeps the token";
+
+    // The source itself is not a legal target of Creature.Other.
+    Server_Card *source = tokens[0]->getOfferedTriggerSource();
+    ASSERT_EQ(arrow(players[0], tokens[0], source), Response::RespOk);
+    GameEventStorage atSource;
+    EXPECT_EQ(resolve(players[0], tokens[0], atSource), Response::RespContextError);
+    EXPECT_TRUE(refusalOf(atSource).contains("not a legal target")) << refusalOf(atSource).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Reaper"), 1);
+
+    // Drawing a new arrow replaces nothing, so clear the old one first.
+    for (Server_Arrow *a : players[0]->getArrows().values()) {
+        players[0]->deleteArrow(a->getId());
+    }
+    ASSERT_EQ(arrow(players[0], tokens[0], bear), Response::RespOk);
+    GameEventStorage ok;
+    ASSERT_EQ(resolve(players[0], tokens[0], ok), Response::RespOk) << refusalOf(ok).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Reaper"), 1);
+    EXPECT_EQ(offerCount(players[0]), 0);
+}
+
+TEST_F(OfferedTriggersTest, MovingTheTokenAnywhereDestroysItAndRunsNothing)
+{
+    startGame();
+    for (const char *to : {ZoneNames::TABLE, ZoneNames::GRAVE, ZoneNames::HAND}) {
+        GameEventStorage ges;
+        const QList<Server_Card *> tokens = enter("Test Chime", ges);
+        ASSERT_EQ(tokens.size(), 1) << to;
+        const int handBefore = handSize(players[0]);
+        const int tableBefore = count(players[0], ZoneNames::TABLE);
+        GameEventStorage moveGes;
+        ASSERT_EQ(moveOne(players[0], tokens[0], ZoneNames::STACK, to, moveGes), Response::RespOk) << to;
+        EXPECT_EQ(offerCount(players[0]), 0) << to;
+        EXPECT_EQ(count(players[0], ZoneNames::STACK), 0) << to;
+        EXPECT_EQ(count(players[0], ZoneNames::TABLE), tableBefore) << "no permanent appeared: " << to;
+        EXPECT_EQ(handSize(players[0]), handBefore) << "nothing ran: " << to;
+        EXPECT_TRUE(noticesOf(moveGes, Event_GameLogNotice::TRIGGER_OFFERED).isEmpty()) << to;
+        // Take the chime off the battlefield so the next round enters it again.
+        Server_Card *chime = zone(players[0], ZoneNames::TABLE)->getCards().last();
+        CardToMove away;
+        away.set_card_id(chime->getId());
+        GameEventStorage awayGes;
+        players[0]->moveCard(awayGes, zone(players[0], ZoneNames::TABLE), {&away}, zone(players[0], ZoneNames::HAND), 0,
+                             0);
+    }
+}
+
+TEST_F(OfferedTriggersTest, NoOfferWithoutTheFlag)
+{
+    startGame(false);
+    GameEventStorage ges;
+    EXPECT_TRUE(enter("Test Chime", ges).isEmpty());
+    EXPECT_TRUE(noticesOf(ges, Event_GameLogNotice::TRIGGER_OFFERED).isEmpty());
+}
+
+TEST_F(OfferedTriggersTest, NoOfferWithoutACardsfolder)
+{
+    startGame();
+    server.hasLibrary = false;
+    GameEventStorage ges;
+    EXPECT_TRUE(enter("Test Chime", ges).isEmpty());
+}
+
+TEST_F(OfferedTriggersTest, NoOfferForFaceDownEntriesOrALaterFlip)
+{
+    startGame();
+    GameEventStorage ges;
+    EXPECT_TRUE(enter("Test Chime", ges, 1).isEmpty());
+
+    Server_Card *down = zone(players[0], ZoneNames::TABLE)->getCards().last();
+    ASSERT_TRUE(down->getFaceDown());
+    GameCommand command;
+    auto *flip = command.MutableExtension(Command_FlipCard::ext);
+    flip->set_zone(ZoneNames::TABLE);
+    flip->set_card_id(down->getId());
+    flip->set_face_down(false);
+    GameEventStorage flipGes;
+    ASSERT_EQ(run(players[0], command, flipGes), Response::RespOk);
+    EXPECT_FALSE(down->getFaceDown());
+    EXPECT_EQ(offerCount(players[0]), 0);
+}
+
+TEST_F(OfferedTriggersTest, NoOfferForTokensOrTableToTableMoves)
+{
+    startGame();
+    // A token that moves from the stack to the battlefield.
+    Command_CreateToken create;
+    create.set_zone(ZoneNames::STACK);
+    create.set_card_name("Test Chime");
+    create.set_destroy_on_zone_change(true);
+    ResponseContainer rc(0);
+    GameEventStorage createGes;
+    ASSERT_EQ(players[0]->cmdCreateToken(create, rc, createGes), Response::RespOk);
+    Server_Card *token = zone(players[0], ZoneNames::STACK)->getCards().last();
+    GameEventStorage ges;
+    ASSERT_EQ(moveOne(players[0], token, ZoneNames::STACK, ZoneNames::TABLE, ges), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Chime"), 1);
+    EXPECT_EQ(offerCount(players[0]), 0);
+
+    // A permanent already on the battlefield, moved from your battlefield to another player's and back.
+    Server_Card *chime = put(players[0], "Test Chime", ZoneNames::TABLE);
+    ASSERT_NE(chime, nullptr);
+    GameEventStorage ges2;
+    ASSERT_EQ(moveOne(players[0], chime, ZoneNames::TABLE, ZoneNames::TABLE, ges2), Response::RespOk);
+    GameEventStorage ges3;
+    ASSERT_EQ(move(players[0], players[0], ZoneNames::TABLE, {chime}, players[1], ZoneNames::TABLE, ges3),
+              Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]), 0);
+    EXPECT_EQ(offerCount(players[1]), 0);
+}
+
+TEST_F(OfferedTriggersTest, NoOfferWhenACardIsPutOnAnotherPlayersBattlefield)
+{
+    startGame();
+    Server_Card *chime = inHand(players[0], "Test Chime");
+    GameEventStorage ges;
+    ASSERT_EQ(move(players[0], players[0], ZoneNames::HAND, {chime}, players[1], ZoneNames::TABLE, ges),
+              Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Chime"), 1);
+    EXPECT_EQ(offerCount(players[0]), 0);
+    EXPECT_EQ(offerCount(players[1]), 0);
+}
+
+TEST_F(OfferedTriggersTest, NoOfferForUnscriptedUnsupportedVetoedOrSplitCards)
+{
+    startGame();
+    for (const char *name : {"Mystery Card", "Test Cobbler", "Test Shrouded", "Test Flame // Test Gale", "Test Bear"}) {
+        GameEventStorage ges;
+        EXPECT_TRUE(enter(name, ges).isEmpty()) << name;
+        EXPECT_TRUE(noticesOf(ges, Event_GameLogNotice::TRIGGER_OFFERED).isEmpty()) << name;
+    }
+}
+
+TEST_F(OfferedTriggersTest, TwoTriggersOnOneCardAndTwoCardsInOneMoveGetAnOfferEach)
+{
+    startGame();
+    GameEventStorage ges;
+    const QList<Server_Card *> twin = enter("Test Twin", ges);
+    ASSERT_EQ(twin.size(), 2);
+    EXPECT_EQ(twin[0]->getOfferedTrigger(), 0);
+    EXPECT_EQ(twin[1]->getOfferedTrigger(), 1);
+    EXPECT_EQ(twin[0]->getOfferedTriggerSource(), twin[1]->getOfferedTriggerSource());
+    EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::TRIGGER_OFFERED).size(), 2);
+
+    // The second one is a GainLife, resolved on its own.
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(players[0], twin[1], resolveGes), Response::RespOk) << refusalOf(resolveGes).toStdString();
+    EXPECT_EQ(life(players[0]), 42);
+    EXPECT_EQ(offerCount(players[0]), 1);
+
+    // Two chimes in one move.
+    const QList<Server_Card *> chimes = handCards(players[0], "Test Chime", 2);
+    ASSERT_EQ(chimes.size(), 2);
+    GameEventStorage ges2;
+    ASSERT_EQ(move(players[0], players[0], ZoneNames::HAND, chimes, players[0], ZoneNames::TABLE, ges2),
+              Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]), 3) << "one left from the twin, one per chime";
+    EXPECT_EQ(noticesOf(ges2, Event_GameLogNotice::TRIGGER_OFFERED).size(), 2);
+}
+
+TEST_F(OfferedTriggersTest, ResolvesAndUndosThatMoveCardsNeverOffer)
+{
+    startGame();
+    Server_Card *chime = put(players[0], "Test Chime", ZoneNames::TABLE);
+    ASSERT_NE(chime, nullptr);
+    Server_Card *purge = put(players[0], "Test Purge", ZoneNames::STACK);
+
+    GameCommand resolveCmd;
+    resolveCmd.MutableExtension(Command_ResolveCard::ext)->set_card_id(purge->getId());
+    GameEventStorage resolveGes;
+    ASSERT_EQ(run(players[0], resolveCmd, resolveGes), Response::RespOk) << refusalOf(resolveGes).toStdString();
+    ASSERT_EQ(count(players[0], ZoneNames::TABLE, "Test Chime"), 0);
+
+    GameCommand undoCmd;
+    undoCmd.MutableExtension(Command_UndoResolve::ext);
+    GameEventStorage undoGes;
+    ASSERT_EQ(run(players[0], undoCmd, undoGes), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Chime"), 1);
+    EXPECT_EQ(offerCount(players[0]), 0);
+    EXPECT_TRUE(noticesOf(undoGes, Event_GameLogNotice::TRIGGER_OFFERED).isEmpty());
+}
+
+TEST_F(OfferedTriggersTest, UndoingAResolvedTriggerBringsTheTokenBack)
+{
+    startGame();
+    GameEventStorage ges;
+    const QList<Server_Card *> tokens = enter("Test Chime", ges);
+    ASSERT_EQ(tokens.size(), 1);
+    const int handBefore = handSize(players[0]);
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(players[0], tokens[0], resolveGes), Response::RespOk);
+    ASSERT_EQ(handSize(players[0]), handBefore + 1);
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(handSize(players[0]), handBefore);
+    const QList<Server_Card *> back = offers(players[0]);
+    ASSERT_EQ(back.size(), 1);
+    EXPECT_EQ(back[0]->getOfferedTrigger(), 0);
+    ASSERT_NE(back[0]->getOfferedTriggerSource(), nullptr);
+    EXPECT_EQ(back[0]->getOfferedTriggerSource()->getName(), "Test Chime");
+
+    GameEventStorage again;
+    ASSERT_EQ(resolve(players[0], back[0], again), Response::RespOk) << refusalOf(again).toStdString();
+    EXPECT_EQ(handSize(players[0]), handBefore + 1);
+}
+
+TEST_F(OfferedTriggersTest, TokenIsNotCountedByAWipeAndSurvivesTheSourceLeaving)
+{
+    startGame();
+    GameEventStorage ges;
+    const QList<Server_Card *> tokens = enter("Test Chime", ges);
+    ASSERT_EQ(tokens.size(), 1);
+
+    // A wipe destroys the source but never sees the token on the stack.
+    Server_Card *purge = put(players[1], "Test Purge", ZoneNames::STACK);
+    GameEventStorage purgeGes;
+    ASSERT_EQ(resolve(players[1], purge, purgeGes), Response::RespOk) << refusalOf(purgeGes).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Chime"), 0);
+    EXPECT_EQ(offerCount(players[0]), 1);
+    ASSERT_NE(tokens[0]->getOfferedTriggerSource(), nullptr);
+    EXPECT_EQ(tokens[0]->getOfferedTriggerSource()->getZone(), zone(players[0], ZoneNames::GRAVE));
+    EXPECT_EQ(offerCount(players[1]), 0);
+
+    const int handBefore = handSize(players[0]);
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(players[0], tokens[0], resolveGes), Response::RespOk) << refusalOf(resolveGes).toStdString();
+    EXPECT_EQ(handSize(players[0]), handBefore + 1) << "the trigger resolves without its source";
 }
 
 /// Automated P/T (docs/forge-rules.md, build order step 6). Commands go through processGameCommand, as
