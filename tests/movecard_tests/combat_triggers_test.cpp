@@ -136,33 +136,15 @@ const char *kScripts[][2] = {
     {"defender", "Name:Test Defender Rusher\nManaCost:R\nTypes:Creature Goblin\nPT:2/1\n"
                  "T:Mode$ AttackerUnblocked | ValidCard$ Card.Self | ValidDefender$ Player | Execute$ TrigLife\n"
                  "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
-    {"wall", "Name:Test Wall
-ManaCost:1 W
-Types:Creature Wall
-PT:0/4
-"
-             "T:Mode$ Blocks | ValidCard$ Card.Self | ValidBlocked$ Creature | Execute$ TrigLife
-"
-             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1
-"},
-    {"bellman", "Name:Test Bellman
-ManaCost:1 W
-Types:Creature Human
-PT:1/1
-"
-                "T:Mode$ Blocks | ValidCard$ Creature.OppCtrl | TriggerZones$ Battlefield | Execute$ TrigLife
-"
-                "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1
-"},
-    {"hider", "Name:Test Hider
-ManaCost:1 W
-Types:Creature Human
-PT:1/1
-"
-              "T:Mode$ Blocks | ValidCard$ Card.Self | IsPresent$ Dinosaur.YouCtrl | Execute$ TrigLife
-"
-              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1
-"},
+    {"wall", "Name:Test Wall\nManaCost:1 W\nTypes:Creature Wall\nPT:0/4\n"
+             "T:Mode$ Blocks | ValidCard$ Card.Self | ValidBlocked$ Creature | Execute$ TrigLife\n"
+             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"bellman", "Name:Test Bellman\nManaCost:1 W\nTypes:Creature Human\nPT:1/1\n"
+                "T:Mode$ Blocks | ValidCard$ Creature.OppCtrl | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"hider", "Name:Test Hider\nManaCost:1 W\nTypes:Creature Human\nPT:1/1\n"
+              "T:Mode$ Blocks | ValidCard$ Card.Self | IsPresent$ Dinosaur.YouCtrl | Execute$ TrigLife\n"
+              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -555,7 +537,8 @@ TEST_F(CombatTriggersTest, BlocksAutomationOffOffersNothing)
     startGame(false);
     Server_Card *wall = place(players[1], "Test Wall", ZoneNames::TABLE);
     game->setActivePhase(kDeclareAttackers);
-    Server_Card *bear = attacker("Test Bear");
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    declare(players[0], bear, 1); // may be refused with automation off
     confirm(players[0]);
     game->setActivePhase(kDeclareBlockers);
     block(players[1], wall, bear);
