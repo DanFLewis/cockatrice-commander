@@ -10,6 +10,8 @@
 #include "server_trigger_offers.h"
 
 #include <QHash>
+#include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
+#include <optional>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/saga_spec.h>
@@ -120,19 +122,28 @@ QString readAheadAnnotation(const QString &name)
         .arg(name);
 }
 
-QString loreAnnotation(const QString &name)
+/// Puts one lore counter on @p saga and sends the counter event. Lore counters are added, never offered: as a Saga
+/// enters (714.3a) and as its controller's precombat main phase begins (714.3b) neither uses the stack. The chapter
+/// abilities the new count reaches are what trigger.
+void addLoreCounter(Server_Player *controller, Server_Card *saga, GameEventStorage &ges)
 {
-    return QStringLiteral("Lore counter: Resolve to add a lore counter to %1, or move it away to decline.").arg(name);
+    Event_SetCardCounter event;
+    event.set_zone_name(ZoneNames::TABLE);
+    event.set_card_id(saga->getId());
+    if (saga->setCounterWithType(loreCounterId(), QStringLiteral("lore"), saga->getCounter(loreCounterId()) + 1,
+                                 &event)) {
+        ges.enqueueGameEvent(event, controller->getPlayerId());
+    }
 }
 
-/// Offers what a Saga's controller does as it enters: pick a chapter (Read ahead) or add a lore counter.
-void offerEntry(Batch &batch, Server_Player *controller, Server_Card *saga, const rules::SagaSpec &spec,
-                const QString &name)
+/// What a Saga's controller does as it enters: pick a chapter (Read ahead, an offer) or put a lore counter on it.
+void enterSaga(Batch &batch, Server_Player *controller, Server_Card *saga, const rules::SagaSpec &spec,
+               const QString &name)
 {
     if (spec.readAhead) {
         batch.offer(controller, saga, rules::kReadAheadOffer, readAheadAnnotation(name));
     } else {
-        batch.offer(controller, saga, rules::kLoreOffer, loreAnnotation(name));
+        addLoreCounter(controller, saga, *batch.ges);
     }
 }
 
@@ -145,6 +156,7 @@ SagaLoreWatch::SagaLoreWatch(Server_Game *_game) : game(_game)
         return;
     }
     active = true;
+    game->setSagaLoreWatchOpen(true);
     for (Server_Player *player : serverrules::livePlayers(game)) {
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
         for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
@@ -156,12 +168,20 @@ SagaLoreWatch::SagaLoreWatch(Server_Game *_game) : game(_game)
     }
 }
 
+SagaLoreWatch::~SagaLoreWatch()
+{
+    if (active) {
+        game->setSagaLoreWatchOpen(false);
+    }
+}
+
 void SagaLoreWatch::offerChapters(GameEventStorage &ges, QList<QPair<int, int>> *made)
 {
     const rules::CardScriptLibrary *library = libraryOf(game);
     if (!active || !library) {
         return;
     }
+    game->setSagaLoreWatchOpen(false); // from here on, lore added (an auto-advance into main 1) offers its own chapters
     QHash<const Server_Card *, int> oldLore;
     for (const auto &entry : before) {
         if (entry.first) {
@@ -235,7 +255,7 @@ void offerSagaEntry(Server_Game *game, const QList<QPointer<QObject>> &entered, 
             !isSaga(*library, card, &spec) || card->getCounter(loreCounterId()) >= spec.chapterCount) {
             continue;
         }
-        offerEntry(batch, controller, card, spec, card->getName());
+        enterSaga(batch, controller, card, spec, card->getName());
     }
     batch.finish();
 }
@@ -248,14 +268,21 @@ void offerSagaDrawLore(Server_Game *game, int turnPlayerId, GameEventStorage &ge
     if (!table || controller->getConceded()) {
         return;
     }
-    Batch batch{game, &ges};
+    // Inside a command the command's watch offers the chapters this reaches; otherwise (a step auto-advance after
+    // that watch ran, or a phase change outside a command) a watch of our own does.
+    std::optional<SagaLoreWatch> own;
+    if (!game->getSagaLoreWatchOpen()) {
+        own.emplace(game);
+    }
     for (Server_Card *card : table->getCards()) {
         rules::SagaSpec spec;
         if (isSaga(*library, card, &spec) && card->getCounter(loreCounterId()) < spec.chapterCount) {
-            batch.offer(controller, card, rules::kLoreOffer, loreAnnotation(card->getName()));
+            addLoreCounter(controller, card, ges);
         }
     }
-    batch.finish();
+    if (own) {
+        own->offerChapters(ges);
+    }
 }
 
 int sagaChaptersAwaitingSacrifice(const Server_Card *card, const rules::CardFace &face, Server_Player *controller)

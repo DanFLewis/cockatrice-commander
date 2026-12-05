@@ -148,6 +148,7 @@ private:
     void recordTurnHistory(const TriggerEvent &event);
     static constexpr int MAX_TURN_CAST_HISTORY = 200;
     QHash<const QObject *, int> sagaReadAhead; ///< see noteSagaReadAhead
+    bool sagaLoreWatchOpen = false;           ///< see setSagaLoreWatchOpen
     QList<EndOfTurnBuff> eotBuffs;
     int nextEffectId = 0;
     QList<EffectStatic> effectStatics; ///< FX-S1: Effect statics until end of turn (server_effect_statics.h)
@@ -451,6 +452,16 @@ public:
     void clearSagaReadAhead()
     {
         sagaReadAhead.clear();
+    }
+    /// A SagaLoreWatch has taken its snapshot and not yet offered: lore counters added now get their chapters
+    /// offered by it, so whoever adds them must not offer those chapters a second time.
+    void setSagaLoreWatchOpen(bool open)
+    {
+        sagaLoreWatchOpen = open;
+    }
+    bool getSagaLoreWatchOpen() const
+    {
+        return sagaLoreWatchOpen;
     }
     /// Remembers @p card, which just entered its mover's battlefield from another zone.
     void noteEntered(QObject *card);

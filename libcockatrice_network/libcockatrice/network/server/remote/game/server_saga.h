@@ -40,6 +40,9 @@ class SagaLoreWatch
 {
 public:
     explicit SagaLoreWatch(Server_Game *game);
+    ~SagaLoreWatch();
+    SagaLoreWatch(const SagaLoreWatch &) = delete;
+    SagaLoreWatch &operator=(const SagaLoreWatch &) = delete;
     /// Offers every chapter a lore counter reached since the snapshot. Does nothing if nothing went up. @p made
     /// collects the offers' (player id, stack card id), as for offerSagaEntry.
     void offerChapters(GameEventStorage &ges, QList<QPair<int, int>> *made = nullptr);
@@ -50,12 +53,16 @@ private:
     QList<QPair<QPointer<Server_Card>, int>> before;
 };
 
-/// Offers a lore counter for each of @p entered (cards that just entered a battlefield) that is a Saga. When @p made
-/// is set, each offer's (player id, stack card id) is appended so a resolve's undo can withdraw it.
+/// Each of @p entered (cards that just entered a battlefield) that is a Saga gets its lore counter as it enters
+/// (rule 714.3a: no stack); the command's SagaLoreWatch then offers the chapter it reaches. A Read ahead Saga is
+/// offered its chapter choice instead. When @p made is set, each offer's (player id, stack card id) is appended so a
+/// resolve's undo can withdraw it.
 void offerSagaEntry(Server_Game *game, const QList<QPointer<QObject>> &entered, GameEventStorage &ges,
                     QList<QPair<int, int>> *made = nullptr);
 
-/// Offers a lore counter for each Saga @p turnPlayerId controls: their precombat main phase has begun.
+/// Puts a lore counter on each Saga @p turnPlayerId controls, as their precombat main phase begins (rule 714.3b: a
+/// turn-based action, no stack), and offers the chapters that reaches (through the open command's SagaLoreWatch
+/// when there is one, else here).
 void offerSagaDrawLore(Server_Game *game, int turnPlayerId, GameEventStorage &ges);
 
 /// How many chapters @p card has when it is a Saga whose last chapter is reached and none of its chapters is waiting
