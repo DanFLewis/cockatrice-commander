@@ -208,6 +208,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  multi_targets_test
+  SOURCES
+  multi_targets_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   tap_untap_all_test
   SOURCES
   tap_untap_all_test.cpp
