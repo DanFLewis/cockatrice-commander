@@ -138,6 +138,74 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
 }
 } // namespace
 
+/// `Event$ DamageDone | Prevent$ True` with filters the selector code reads.
+static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r)
+{
+    ReplacementSpec::Prevention out;
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("DamageDone") ||
+        r.param(QStringLiteral("Prevent")).trimmed() != QLatin1String("True") || r.has(QStringLiteral("ReplaceWith"))) {
+        return out;
+    }
+    out.present = true;
+    static const QSet<QString> keys = {"Event", "Prevent", "IsCombat", "ActiveZones", "ValidSource", "ValidTarget",
+                                       "Description", "Secondary"};
+    for (const auto &[key, value] : r.params) {
+        if (!keys.contains(key)) {
+            out.reasons.append(QStringLiteral("prevent:") + key);
+        }
+    }
+    const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
+    if (!zones.isEmpty() && zones != QLatin1String("Command")) {
+        out.reasons.append(QStringLiteral("prevent:ActiveZones"));
+    }
+    const QString isCombat = r.param(QStringLiteral("IsCombat")).trimmed();
+    if (isCombat == QLatin1String("True")) {
+        out.combatOnly = true;
+    } else if (!isCombat.isEmpty()) {
+        out.reasons.append(QStringLiteral("prevent:IsCombat"));
+    }
+    const QString source = r.param(QStringLiteral("ValidSource")).trimmed();
+    if (!source.isEmpty()) {
+        out.anySource = false;
+        out.source = ValidSelector::parse(source);
+        if (!out.source.isSupported() || source.contains(QLatin1String("Remembered")) || source.contains(QLatin1String("Chosen")) ||
+            source.contains(QLatin1String("Self")) || source.contains(QLatin1String("EffectSource")) ||
+            source.contains(QLatin1String("Player")) || source.contains(QLatin1String("You"))) {
+            out.reasons.append(QStringLiteral("prevent:ValidSource"));
+        }
+    }
+    const QString target = r.param(QStringLiteral("ValidTarget")).trimmed();
+    if (!target.isEmpty()) {
+        out.anyTarget = false;
+        QStringList cards;
+        for (const QString &raw : target.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            const QString alt = raw.trimmed();
+            if (alt == QLatin1String("You")) {
+                out.targetYou = true;
+            } else if (alt == QLatin1String("Player")) {
+                out.targetPlayer = true;
+            } else if (alt == QLatin1String("Opponent")) {
+                out.targetOpponent = true;
+            } else if (alt.startsWith(QLatin1String("Player.")) || alt.startsWith(QLatin1String("Opponent.")) ||
+                       alt.contains(QLatin1String("Remembered")) || alt.contains(QLatin1String("Chosen")) ||
+                       alt.contains(QLatin1String("Self")) || alt.contains(QLatin1String("EffectSource"))) {
+                out.reasons.append(QStringLiteral("prevent:ValidTarget"));
+            } else {
+                cards.append(alt);
+            }
+        }
+        if (!cards.isEmpty()) {
+            out.hasTargetCard = true;
+            out.targetCard = ValidSelector::parse(cards.join(QLatin1Char(',')));
+            if (!out.targetCard.isSupported()) {
+                out.reasons.append(QStringLiteral("prevent:ValidTarget"));
+            }
+        }
+    }
+    out.reasons.removeDuplicates();
+    return out;
+}
+
 ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility &line)
 {
     ReplacementSpec spec;
@@ -184,6 +252,8 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
     if (spec.isApplied()) {
         return spec;
     }
+
+    spec.prevention = parsePrevention(line);
 
     // A supported redirect is applied by the server's replacement layer; the others stay Unsupported.
     spec.redirect = parseRedirect(face, line);

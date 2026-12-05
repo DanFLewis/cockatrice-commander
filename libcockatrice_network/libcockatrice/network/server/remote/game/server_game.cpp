@@ -18,6 +18,7 @@
  *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
  ***************************************************************************/
 #include "server_game.h"
+#include <libcockatrice/rules/effects/effect_static.h>
 
 #include <algorithm>
 
@@ -1094,13 +1095,34 @@ void Server_Game::pruneEotBuffsOf(int playerId, int cardId)
     }
 }
 
+bool Server_Game::delayedOfferPending(int effectId) const
+{
+    for (Server_AbstractPlayer *abstractPlayer : getPlayers()) {
+        auto *player = qobject_cast<Server_Player *>(abstractPlayer);
+        Server_CardZone *stack = player ? player->getZones().value(ZoneNames::STACK) : nullptr;
+        for (const Server_Card *card : stack ? stack->getCards() : QList<Server_Card *>()) {
+            if (card->isOfferedTrigger() && rules::isEffectTriggerOffer(card->getOfferedTrigger()) &&
+                rules::effectIdOfOffer(card->getOfferedTrigger()) == effectId) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 void Server_Game::pruneEffectStatics()
 {
     for (int i = effectStatics.size() - 1; i >= 0; --i) {
         auto *controller = qobject_cast<Server_Player *>(getPlayers().value(effectStatics[i].controllerId, nullptr));
+        const bool delayed = effectStatics[i].delayed;
         if (!controller || controller->getConceded() ||
-            !serverrules::findCardInAnyZone(this, effectStatics[i].sourcePlayerId, effectStatics[i].sourceCardId)) {
+            !(delayed ? serverrules::findCardByObject(this, effectStatics[i].sourceCard) != nullptr
+                      : serverrules::findCardInAnyZone(this, effectStatics[i].sourcePlayerId, effectStatics[i].sourceCardId) != nullptr)) {
             effectStatics.removeAt(i);
+            continue;
+        }
+        if (delayed && effectStatics[i].fired && !delayedOfferPending(effectStatics[i].id)) {
+            effectStatics.removeAt(i); // fired, and its offer has resolved or been moved away
             continue;
         }
         // FX-S4: a remembered card that has left its zone ends the effect (ExileOnMoved) or is dropped (ForgetOnMoved).
@@ -1499,6 +1521,16 @@ void Server_Game::clearEffectStaticsAtTurnEnd()
     }
     int expired = 0;
     for (int i = effectStatics.size() - 1; i >= 0; --i) {
+        if (effectStatics[i].delayed) {
+            // DELAY-S1: a delayed trigger outlives the turn unless it was for this turn only or has fired and been dealt with.
+            EffectStatic &entry = effectStatics[i];
+            if ((entry.fired && !delayedOfferPending(entry.id)) || (entry.thisTurn && entry.armed)) {
+                effectStatics.removeAt(i);
+            } else {
+                entry.armed = true;
+            }
+            continue;
+        }
         if (!effectStatics[i].permanent) { // emblems stay for the rest of the game
             effectStatics.removeAt(i);
             ++expired;
