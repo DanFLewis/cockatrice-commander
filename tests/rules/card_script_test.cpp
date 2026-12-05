@@ -322,9 +322,9 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
         return supportForTrigger(line, svar).abilities[0].reasons;
     };
     EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | Execute$ TrigDraw"), QStringList{"trigger:Attacks"});
-    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.Other+YouCtrl | "
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.cmcLE3 | "
                       "Execute$ TrigDraw"),
-              QStringList{"trigger-valid:Creature.Other+YouCtrl"});
+              QStringList{"trigger-valid:Creature.cmcLE3"});
     EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self+kicked | "
                       "Execute$ TrigDraw"),
               QStringList{"trigger-valid:Card.Self+kicked"});
@@ -337,8 +337,8 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
                       "Execute$ TrigDraw"),
               (QStringList{"trigger-zone:Destination.Exile", "trigger-zone:Origin.Battlefield"}));
     EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | "
-                      "ValidCard$ Creature.Other+YouCtrl | Execute$ TrigDraw"),
-              QStringList{"trigger-valid:Creature.Other+YouCtrl"});
+                      "ValidCard$ Creature.cmcLE3 | Execute$ TrigDraw"),
+              QStringList{"trigger-valid:Creature.cmcLE3"});
     EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw | "
                       "Static$ True"),
               QStringList{"trigger-param:ChangesZone.Static"});
