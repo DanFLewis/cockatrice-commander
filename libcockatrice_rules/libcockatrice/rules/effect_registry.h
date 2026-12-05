@@ -64,6 +64,7 @@ void registerZoneChecks(EffectRegistry &registry);
 void registerZoneAllChecks(EffectRegistry &registry);
 void registerFixedTokensChecks(EffectRegistry &registry);
 void registerFightChecks(EffectRegistry &registry);
+void registerRegenerateChecks(EffectRegistry &registry);
 
 } // namespace rules
 

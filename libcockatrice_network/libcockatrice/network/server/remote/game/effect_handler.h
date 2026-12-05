@@ -180,6 +180,7 @@ std::shared_ptr<const EffectHandler> makeZoneHandler();
 std::shared_ptr<const EffectHandler> makeZoneAllHandler();
 std::shared_ptr<const EffectHandler> makeFixedTokensHandler();
 std::shared_ptr<const EffectHandler> makeFightHandler();
+std::shared_ptr<const EffectHandler> makeRegenerateHandler();
 } // namespace effecthandlers
 
 #endif

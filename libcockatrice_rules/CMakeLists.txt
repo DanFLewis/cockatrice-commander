@@ -21,7 +21,7 @@ add_library(
                              libcockatrice/rules/control_spec.cpp libcockatrice/rules/copy_spec.cpp
                              libcockatrice/rules/cost_payment.cpp
                              libcockatrice/rules/effect_registry.cpp libcockatrice/rules/effects/attach.cpp libcockatrice/rules/effects/fight.cpp libcockatrice/rules/effects/fixed_tokens.cpp
-                             libcockatrice/rules/effects/library_look.cpp libcockatrice/rules/effects/set_state.cpp
+                             libcockatrice/rules/effects/library_look.cpp libcockatrice/rules/effects/regenerate.cpp libcockatrice/rules/effects/set_state.cpp
                              libcockatrice/rules/effects/tap_untap.cpp libcockatrice/rules/effects/tap_untap_all.cpp
                              libcockatrice/rules/effects/zone.cpp libcockatrice/rules/effects/zone_all.cpp
                              libcockatrice/rules/etb_counter.cpp libcockatrice/rules/flow_spec.cpp libcockatrice/rules/keyword_grant.cpp

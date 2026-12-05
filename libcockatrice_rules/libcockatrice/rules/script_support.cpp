@@ -34,7 +34,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"Draw", {"NumCards", "Defined"}},
         {"GainLife", {"LifeAmount", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         {"LoseLife", {"LifeAmount", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
-        // Regeneration is not modelled, so "can't be regenerated" changes nothing.
+        // NoRegen ("can't be regenerated") is honoured by the resolver: such a creature is destroyed through a shield.
         {"DestroyAll", {"ValidCards", "NoRegen"}},
         {"Destroy", {"ValidTgts", "NoRegen", "TargetMin", "TargetMax"}},
         {"ChangeZone", {"ValidTgts", "Origin", "Destination", "LibraryPosition", "TargetMin", "TargetMax"}},

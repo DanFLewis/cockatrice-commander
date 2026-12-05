@@ -112,6 +112,9 @@ message Event_GameLogNotice {
         // card_id and card_name are the permanent whose replacement did it, zone_name where the cards went instead,
         // value how many cards, reason their names (one notice per batch sent to one place). Undo returns them from there.
         GRAVEYARD_REDIRECTED = 54;
+        // A regeneration shield was used up: card_id and card_name are the permanent that would have been destroyed
+        // and was tapped and healed instead; value is the damage removed. Undo restores the shield.
+        REGENERATED = 58;
     }
 
     extend GameEvent {

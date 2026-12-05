@@ -1043,7 +1043,21 @@ QString Server_Game::eotSummaryOf(int playerId, int cardId) const
                          .arg(toughness));
     }
     parts.append(eotKeywordsOf(playerId, cardId));
+    if (regenShieldsOf(playerId, cardId) > 0) {
+        parts.append(QStringLiteral("regeneration shield"));
+    }
     return parts.join(QStringLiteral(", "));
+}
+
+int Server_Game::regenShieldsOf(int playerId, int cardId) const
+{
+    int count = 0;
+    for (const EndOfTurnBuff &buff : eotBuffs) {
+        if (buff.regenShield && buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
+            ++count;
+        }
+    }
+    return count;
 }
 
 void Server_Game::recomputeStatics(GameEventStorage &ges)
