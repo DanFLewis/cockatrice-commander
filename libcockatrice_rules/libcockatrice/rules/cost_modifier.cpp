@@ -1,0 +1,268 @@
+#include "cost_modifier.h"
+
+#include <QSet>
+
+namespace rules
+{
+
+namespace
+{
+
+QString key(const char *name)
+{
+    return QString::fromLatin1(name);
+}
+
+/// Removes up to @p n generic mana from the Generic shards. Returns how many were removed.
+int removeGeneric(ManaCost &mana, int n)
+{
+    int removed = 0;
+    for (int i = 0; i < mana.shards.size() && removed < n; ++i) {
+        ManaShard &shard = mana.shards[i];
+        if (shard.kind != ManaShard::Generic) {
+            continue;
+        }
+        const int take = qMin(shard.generic, n - removed);
+        shard.generic -= take;
+        removed += take;
+        shard.text = QString::number(shard.generic);
+    }
+    for (int i = mana.shards.size() - 1; i >= 0; --i) {
+        if (mana.shards[i].kind == ManaShard::Generic && mana.shards[i].generic == 0) {
+            mana.shards.removeAt(i);
+        }
+    }
+    return removed;
+}
+
+void addGeneric(ManaCost &mana, int n)
+{
+    if (n <= 0) {
+        return;
+    }
+    for (ManaShard &shard : mana.shards) {
+        if (shard.kind == ManaShard::Generic) {
+            shard.generic += n;
+            shard.text = QString::number(shard.generic);
+            return;
+        }
+    }
+    ManaShard shard;
+    if (ManaShard::parse(QString::number(n), shard)) {
+        mana.shards.prepend(shard);
+    }
+}
+
+/// Removes one coloured shard of exactly colour @p color. False when there is none.
+bool removeColored(ManaCost &mana, const QString &color)
+{
+    for (int i = 0; i < mana.shards.size(); ++i) {
+        if (mana.shards[i].kind == ManaShard::Colored && mana.shards[i].colors == color) {
+            mana.shards.removeAt(i);
+            return true;
+        }
+    }
+    return false;
+}
+
+void addShards(ManaCost &mana, const ManaCost &add)
+{
+    for (const ManaShard &shard : add.shards) {
+        if (shard.kind == ManaShard::Generic) {
+            addGeneric(mana, shard.generic);
+        } else {
+            mana.shards.append(shard);
+        }
+    }
+}
+
+void reduce(ManaCost &mana, const CostModifier &mod)
+{
+    if (mod.colors.isEmpty()) {
+        removeGeneric(mana, mod.amount);
+        return;
+    }
+    for (int times = 0; times < mod.amount; ++times) {
+        for (const ManaShard &shard : mod.colors.shards) {
+            if (shard.kind == ManaShard::Generic) {
+                removeGeneric(mana, shard.generic);
+            } else if (shard.kind == ManaShard::Colored || shard.kind == ManaShard::Colorless) {
+                if (shard.kind == ManaShard::Colored && removeColored(mana, shard.colors)) {
+                    continue;
+                }
+                if (!mod.ignoreGeneric) {
+                    removeGeneric(mana, 1); // "This can reduce generic costs."
+                }
+            }
+        }
+    }
+}
+
+} // namespace
+
+bool CostModifier::isCostModifier(const ScriptAbility &ability)
+{
+    return ability.isValid() && ability.kind == QLatin1String("Mode") &&
+           (ability.api == QLatin1String("ReduceCost") || ability.api == QLatin1String("RaiseCost"));
+}
+
+CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
+{
+    CostModifier mod;
+    if (!isCostModifier(ability)) {
+        mod.reasons.append(QStringLiteral("not-cost-modifier"));
+        return mod;
+    }
+    const bool raise = ability.api == QLatin1String("RaiseCost");
+    mod.kind = raise ? Kind::Raise : Kind::Reduce;
+
+    const QString type = ability.param(key("Type")).trimmed();
+    if (type == QLatin1String("Spell")) {
+        mod.applies = Applies::Spell;
+    } else if (type == QLatin1String("Ability")) {
+        mod.applies = Applies::Ability;
+    } else if (!type.isEmpty()) {
+        mod.reasons.append(QStringLiteral("type:") + type);
+    }
+    mod.validSpell = ability.param(key("ValidSpell")).trimmed();
+    if (!mod.validSpell.isEmpty() && mod.applies == Applies::Any && mod.validSpell.startsWith(QLatin1String("Activated"))) {
+        mod.applies = Applies::Ability;
+    }
+
+    mod.activatorText = ability.param(key("Activator")).trimmed();
+    if (mod.activatorText.isEmpty()) {
+        mod.activator = Activator::Any;
+    } else if (mod.activatorText == QLatin1String("You")) {
+        mod.activator = Activator::You;
+    } else if (mod.activatorText == QLatin1String("Opponent") || mod.activatorText == QLatin1String("Player.Opponent")) {
+        mod.activator = Activator::Opponent;
+    } else {
+        mod.activator = Activator::Other;
+    }
+
+    mod.validCardText = ability.has(key("ValidCard")) ? ability.param(key("ValidCard")).trimmed() : QStringLiteral("Card");
+    mod.validCard = ValidSelector::parse(mod.validCardText);
+    for (const QString &part : mod.validCard.unsupported) {
+        mod.reasons.append(QStringLiteral("valid:") + part);
+    }
+    mod.affectedZone = ability.param(key("AffectedZone")).trimmed();
+    mod.ignoreGeneric = ability.param(key("IgnoreGeneric")).trimmed() == QLatin1String("True");
+
+    bool ok = false;
+    if (ability.has(key("MinMana"))) {
+        mod.minMana = ability.param(key("MinMana")).trimmed().toInt(&ok);
+        if (!ok) {
+            mod.minMana = 0;
+            mod.reasons.append(QStringLiteral("minmana:") + ability.param(key("MinMana")));
+        }
+    }
+
+    // Amount$: an integer, or an SVar holding one. Anything counted at cast time is unsupported.
+    if (ability.has(key("Amount"))) {
+        QString text = ability.param(key("Amount")).trimmed();
+        int value = text.toInt(&ok);
+        if (!ok && svars.contains(text)) {
+            value = svars.value(text).trimmed().toInt(&ok);
+        }
+        if (ok) {
+            mod.amount = value;
+        } else {
+            mod.reasons.append(QStringLiteral("amount:") + text);
+        }
+    } else {
+        mod.amount = 1; // `Color$` without Amount$ means once; Cost$-only raises don't use it
+    }
+
+    const QString colorText = ability.param(key("Color")).trimmed();
+    if (!colorText.isEmpty()) {
+        mod.colors = ManaCost::parse(colorText);
+        if (!mod.colors.valid) {
+            mod.reasons.append(QStringLiteral("color:") + colorText);
+        }
+    }
+    if (raise && ability.has(key("Cost"))) {
+        const Cost extra = Cost::parse(ability.param(key("Cost")));
+        mod.addMana = extra.mana;
+        mod.extraParts = extra.parts;
+        for (const QString &token : extra.unknownTokens) {
+            mod.reasons.append(QStringLiteral("cost:") + token);
+        }
+        if (!ability.has(key("Amount"))) {
+            mod.amount = 0;
+        }
+    }
+    if (mod.amount == 0 && mod.colors.isEmpty() && mod.addMana.isEmpty() && mod.extraParts.isEmpty() &&
+        mod.reasons.isEmpty()) {
+        mod.reasons.append(QStringLiteral("no-amount"));
+    }
+
+    static const QSet<QString> conditionKeys = {"Condition", "IsPresent", "IsPresent2", "CheckSVar", "Relative",
+                                                "ValidTarget", "PresentCompare", "PresentZone", "AffectedDefined",
+                                                "SVarCompare", "CheckSecondSVar", "ConditionDescription",
+                                                "ManaColor", "CostFor", "ValidActivator", "OnlyFirst", "FirstOnly",
+                                                "IsOnly"};
+    for (const auto &[k, v] : ability.params) {
+        if (conditionKeys.contains(k)) {
+            mod.reasons.append(QStringLiteral("cond:") + k);
+        }
+    }
+    mod.reasons.removeDuplicates();
+    return mod;
+}
+
+QList<CostModifier> CostModifier::fromFace(const CardFace &face)
+{
+    QList<CostModifier> result;
+    for (const ScriptAbility &ability : face.statics) {
+        if (isCostModifier(ability)) {
+            result.append(parse(ability, face.svars));
+        }
+    }
+    return result;
+}
+
+Cost applyCostModifiers(const Cost &cost, const QList<CostModifier> &modifiers)
+{
+    if (cost.mana.noCost) {
+        return cost;
+    }
+    Cost result = cost;
+    const int startValue = result.mana.manaValue();
+    int minMana = 0;
+    bool changed = false;
+    for (const CostModifier &mod : modifiers) {
+        if (mod.kind != CostModifier::Kind::Raise) {
+            continue;
+        }
+        changed = true;
+        if (mod.colors.isEmpty()) {
+            addGeneric(result.mana, mod.amount);
+        }
+        for (int times = 0; times < mod.amount && !mod.colors.isEmpty(); ++times) {
+            addShards(result.mana, mod.colors);
+        }
+        addShards(result.mana, mod.addMana);
+        for (const CostPart &part : mod.extraParts) {
+            result.parts.append(part);
+        }
+    }
+    for (const CostModifier &mod : modifiers) {
+        if (mod.kind != CostModifier::Kind::Reduce) {
+            continue;
+        }
+        changed = true;
+        reduce(result.mana, mod);
+        minMana = qMax(minMana, mod.minMana);
+    }
+    // MinMana$: a reduction may not take the total below this (never above what the cost started at).
+    const int floor = qMin(minMana, startValue);
+    if (result.mana.manaValue() < floor) {
+        addGeneric(result.mana, floor - result.mana.manaValue());
+    }
+    if (changed && !result.mana.isEmpty()) {
+        result.empty = false;
+    }
+    return result;
+}
+
+} // namespace rules
