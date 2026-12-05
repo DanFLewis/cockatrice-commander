@@ -42,7 +42,7 @@ TEST(ReplacementRedirect, SelfDiesToExile)
     EXPECT_TRUE(s.redirect.supported()) << s.redirect.reasons.join(",").toStdString();
     EXPECT_EQ(s.label, "Moved.Redir");
     EXPECT_EQ(s.reason(), "replacement:Moved.Redir");
-    EXPECT_EQ(s.events, ReplacementSpec::MoveEvent);
+    EXPECT_EQ(s.events, int(ReplacementSpec::MoveEvent));
     EXPECT_TRUE(s.selfOnly);
 }
 
@@ -191,7 +191,7 @@ TEST(ReplacementRedirect, ExistingFieldsUnchanged)
     expectStillManual(s);
     EXPECT_EQ(s.event, "Moved");
     EXPECT_EQ(s.label, "Moved.Redir");
-    EXPECT_EQ(s.events, ReplacementSpec::MoveEvent);
+    EXPECT_EQ(s.events, int(ReplacementSpec::MoveEvent));
     EXPECT_EQ(s.origins, QStringList{"Battlefield"});
     EXPECT_EQ(s.destinations, QStringList{"Graveyard"});
     EXPECT_TRUE(s.redirect.supported());
