@@ -419,7 +419,7 @@ public:
         if (!ctx.targeted && spec.defined == QLatin1String("Remembered")) {
             return planRemembered(spec, ctx, origin, destination, libraryX(spec), out);
         }
-        if (!ctx.targeted && spec.defined.isEmpty() &&
+        if (!ctx.targeted && spec.defined.isEmpty() && spec.changeType.isEmpty() &&
             origin == QLatin1String(ZoneNames::TABLE) && destination == QLatin1String(ZoneNames::EXILE)) {
             return planSelfExile(spec, ctx, out);
         }

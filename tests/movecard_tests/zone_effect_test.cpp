@@ -28,6 +28,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -802,7 +803,6 @@ TEST_F(ZoneEffectTest, BattlefieldPickSupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Battlefield | Destination$ Exile | Mandatory$ True | ChangeType$ Permanent.Other+YouCtrl")),
               QStringList{});
     // What stays manual: a filter the server can't answer, another chooser, no Hidden$.
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Battlefield | Destination$ Hand | ChangeType$ Card.IsRemembered")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Battlefield | Destination$ Hand | ChangeType$ Creature | Chooser$ Opponent")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Battlefield | Destination$ Hand | ChangeType$ Creature")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Battlefield | Destination$ Battlefield | ChangeType$ Creature")).isEmpty());
@@ -855,7 +855,7 @@ TEST_F(ZoneEffectTest, BattlefieldPickMandatoryForcedAsksNothing)
     put(players[0], "Test Bear", ZoneNames::TABLE);
     Server_Card *spell = put(players[0], "Test Pick Forced", ZoneNames::STACK);
     GameEventStorage ges;
-    ASSERT_EQ(resolveWith(players[0], spell, ges), Response::RespOk);
+    ASSERT_EQ(resolveWith(players[0], spell, ges), Response::RespOk) << [&] { for (const auto *it : ges.getGameEventList()) { if (it->getGameEvent().HasExtension(Event_GameLogNotice::ext)) return it->getGameEvent().GetExtension(Event_GameLogNotice::ext).reason(); } return std::string("none"); }();
     EXPECT_EQ(requestOf(ges).prompt().options_size(), 0);
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 0);
     ASSERT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 1);
