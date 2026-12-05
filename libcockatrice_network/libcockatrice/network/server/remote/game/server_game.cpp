@@ -36,6 +36,7 @@
 #include "game/server_match_result_strategy.h"
 #include "game/server_pt_statics.h"
 #include "game/server_rules_support.h"
+#include "game/server_rules_capabilities.h"
 #include "game/server_trigger_offers.h"
 #include "libcockatrice/protocol/pb/card_attributes.pb.h"
 #include "libcockatrice/protocol/pb/command_move_card.pb.h"
@@ -92,6 +93,7 @@
 #include <libcockatrice/protocol/pb/game_replay.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
@@ -952,7 +954,7 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
         bool tap = false;
         bool noUntap = false;
         for (const rules::ScriptAbility &r : face->replacements) {
-            const rules::ReplacementSpec::Kind kind = rules::ReplacementSpec::parse(*face, r).kind;
+            const rules::ReplacementSpec::Kind kind = rules::cachedReplacementSpec(*face, r).kind;
             tap = tap || kind == rules::ReplacementSpec::SelfEntersTapped;
             noUntap = noUntap || kind == rules::ReplacementSpec::SelfDoesntUntap;
         }
@@ -1726,6 +1728,8 @@ void Server_Game::getInfo(ServerInfo_Game &result) const
         result.set_shuffle_players(shufflePlayers);
         result.set_commander_rules(commanderRules);
         result.set_automate_card_effects(automateCardEffects);
+        result.set_rules_capabilities(
+            serverrules::rulesCapabilities(room->getServer()->getCardScriptLibrary(), automateCardEffects));
         result.set_spectators_count(getSpectatorCount());
         result.set_start_time(startTime.toSecsSinceEpoch());
     }
