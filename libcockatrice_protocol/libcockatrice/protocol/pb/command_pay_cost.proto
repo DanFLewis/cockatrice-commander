@@ -31,4 +31,10 @@ message Command_PayCost {
     // ability token) remembers it for `Count$xPaid` when it resolves. Absent with an X cost: the server can't price
     // it (reason `cost:X`) and amounts that read X stay manual.
     optional sint32 x = 6;
+    // KICKER (ALT-S3): how many times the spell is kicked (Kicker: 0 or 1; Multikicker: any number). The kicker cost is
+    // added that many times and the spell remembers the count for `Count$Kicked` / `Count$TimesKicked`. Absent: kicked
+    // is unknown and amounts or conditions that read it stay manual.
+    optional sint32 kicks = 7;
+    // Pay the spell's Buyback cost too; when it resolves it returns to its owner's hand instead of the graveyard.
+    optional bool buyback = 8;
 }

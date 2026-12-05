@@ -674,7 +674,9 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen,
         reasons.append(unless.unsupported);
         return reasons;
     }
-    const ScriptAbility ability = unless.present ? UnlessSpec::stripped(withUnless) : withUnless;
+    // ALT-S3: `Condition$ Kicked` is a gate the server reads from the spell, not a parameter of the effect.
+    const ScriptAbility gated = unless.present ? UnlessSpec::stripped(withUnless) : withUnless;
+    const ScriptAbility ability = hasKickedCondition(gated) ? withoutKickedCondition(gated) : gated;
     const EffectCheck *registered = EffectRegistry::instance().find(ability.api);
     if (registered && registered->applies && !registered->applies(ability)) {
         registered = nullptr; // the family covers only part of this API; the built-in table has the rest
