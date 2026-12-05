@@ -111,6 +111,10 @@ cardsfolder.
     `checkUndo()`/`undo()` for the `ResolveUndoStep::Handler` steps it recorded, with `handler` set to its
     family and extra state in `data`). Declare `make<Family>Handler()` in `effect_handler.h` and add it in
     the `EffectHandlerRegistry` constructor. Add both `.cpp` files to their library's CMakeLists.
+  - `TargetOnly` (`effects/target_only.cpp`, `effects/target_only_handler.cpp`) is the targets-only family: the link
+    plans nothing and counts as no supported effect, but its `ValidTgts$` arrows are read and rechecked like any targeted
+    link's, and stay in the plan context for the links after it (`Defined$ Targeted`/`ParentTarget`), so the chain is
+    one resolve and one undo. `TgtZone$`/`Origin$` (a target outside the battlefield) stay manual.
   - `checkAbilityLink()` and `CardEffectResolver::resolve()`/`undo()` consult the registries first and fall
     back to the built-in code. Tap/Untap (`effects/tap_untap.cpp`, `effects/tap_untap_handler.cpp`) is the
     worked example; `tests/movecard_tests/effect_handler_test.cpp` registers a fake family. What a handler sees
