@@ -179,6 +179,7 @@ std::shared_ptr<const EffectHandler> makeSetStateHandler();
 std::shared_ptr<const EffectHandler> makeZoneHandler();
 std::shared_ptr<const EffectHandler> makeZoneAllHandler();
 std::shared_ptr<const EffectHandler> makeFixedTokensHandler();
+std::shared_ptr<const EffectHandler> makeFightHandler();
 } // namespace effecthandlers
 
 #endif

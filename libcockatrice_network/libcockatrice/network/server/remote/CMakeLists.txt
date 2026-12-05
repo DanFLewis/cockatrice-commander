@@ -45,6 +45,7 @@ add_library(
   game/effect_handler.cpp
   game/effect_support.cpp
   game/effects/attach_handler.cpp
+  game/effects/fight_handler.cpp
   game/effects/library_look_handler.cpp
   game/effects/fixed_tokens_handler.cpp
   game/effects/set_state_handler.cpp
