@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -112,7 +113,7 @@ void offerTriggers(Server_Game *game, const QList<TriggerEvent> &events, GameEve
                     for (const rules::AbilitySupport &a : support.abilities) {
                         supported = supported || (a.source == source && a.supported);
                     }
-                    rules::TriggerSpec spec = rules::TriggerSpec::parse(face.triggers[i]);
+                    rules::TriggerSpec spec = rules::cachedTriggerSpec(face, face.triggers[i]);
                     if (!supported) {
                         spec.unsupported.append(QStringLiteral("chain")); // never matches
                     }
