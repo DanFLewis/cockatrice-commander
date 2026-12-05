@@ -551,6 +551,12 @@ TEST(CountExpr, DomainCountsDistinctBasicLandTypesYouControl)
     mystery.youControl = true;
     board.battlefield.append(mystery);
     EXPECT_FALSE(count("Count$Domain", board).has_value());
+
+    BoardView mutableBoard;
+    CardFacts forest = known({"Land", "Forest"});
+    forest.typesMutable = true;
+    mutableBoard.battlefield.append(forest);
+    EXPECT_FALSE(count("Count$Domain", mutableBoard).has_value());
 }
 
 TEST(CountExpr, ReportsWhatItCannotCount)
