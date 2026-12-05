@@ -1,6 +1,7 @@
 #include "server_card_effects.h"
 
 #include "effect_handler.h"
+#include "effect_support.h"
 #include "server_arrow.h"
 #include "server_card.h"
 #include "server_cardzone.h"
@@ -33,6 +34,15 @@
 #include <libcockatrice/utility/zone_names.h>
 #include <utility>
 
+using effecthandlers::findLivePlayer;
+using effecthandlers::nameOf;
+using effectsupport::blockingReplacer;
+using effectsupport::findOwner;
+using effectsupport::forgeZone;
+using effectsupport::moveCards;
+using effectsupport::recreateToken;
+using effectsupport::restoreCardState;
+using effectsupport::snapshotCard;
 using serverrules::factsOf;
 using serverrules::chooseFace;
 using serverrules::FaceChoice;
@@ -41,9 +51,6 @@ using serverrules::livePlayers;
 
 namespace
 {
-
-/** Most tokens one resolve may create; a typo'd amount must not flood the table. */
-constexpr int MAX_TOKENS_PER_RESOLVE = 100;
 
 struct Step
 {
@@ -94,77 +101,9 @@ struct Target
 {
     Server_Player *player = nullptr;
     Server_Card *card = nullptr;
-    Server_Player *controller = nullptr; ///< whose battlefield the card is on
+    Server_Player *controller = nullptr; ///< whose battlefield (or other zone, see zone) the card is in
+    QString zone;                        ///< the card's zone; the battlefield unless the link's handler allows more
 };
-
-Server_Player *findLivePlayer(Server_Game *game, int playerId)
-{
-    auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(playerId, nullptr));
-    return (player && !player->getConceded()) ? player : nullptr;
-}
-
-/// A card's name for a notice everyone sees; a face-down card's name is hidden.
-QString nameOf(const Server_Card *card)
-{
-    return card->getFaceDown() ? QStringLiteral("a face-down card") : card->getName();
-}
-
-/// The card's owner. A card that moved to another player's zone carries an "Owner: name" line in its
-/// annotation (see Server_AbstractPlayer::onCardBeingMoved); otherwise the battlefield's player owns it.
-/// Returns nullptr when the annotation names nobody in the game.
-Server_Player *ownerOf(Server_Game *game, const Server_Card *card, Server_Player *battlefield)
-{
-    static const QRegularExpression ownerRegex{QStringLiteral("Owner: ?([^\n]+)")};
-    const QRegularExpressionMatch match = ownerRegex.match(card->getAnnotation());
-    if (!match.hasMatch()) {
-        return battlefield;
-    }
-    const QString name = match.captured(1).trimmed();
-    for (Server_AbstractPlayer *p : game->getPlayers()) {
-        auto *player = qobject_cast<Server_Player *>(p);
-        if (player && player->getUserInfo() &&
-            QString::compare(QString::fromStdString(player->getUserInfo()->name()), name, Qt::CaseInsensitive) == 0) {
-            return player;
-        }
-    }
-    return nullptr;
-}
-
-/// Finds the owner of @p permanent on @p battlefield and checks that it can go to one of the owner's
-/// zones. Returns the reason it can't, or an empty string.
-QString findOwner(Server_Game *game, const Server_Card *permanent, Server_Player *battlefield, Server_Player *&owner)
-{
-    owner = ownerOf(game, permanent, battlefield);
-    if (!owner) {
-        return QStringLiteral("can't find the owner of %1 named in its annotation").arg(nameOf(permanent));
-    }
-    if (owner->getConceded()) {
-        return QStringLiteral("the owner of %1 has left the game; remove it by hand").arg(nameOf(permanent));
-    }
-    // The way back to the owner's battlefield refuses cards that are attached or have attachments, which
-    // would leave the card behind and stop the rest of the move.
-    if (owner != battlefield && (permanent->getParentCard() || !permanent->getAttachedCards().isEmpty())) {
-        return QStringLiteral("%1 is attached or has attachments; resolve it by hand").arg(nameOf(permanent));
-    }
-    return {};
-}
-
-void moveCards(GameEventStorage &ges,
-               Server_Player *mover,
-               Server_CardZone *from,
-               const QList<Server_Card *> &cards,
-               Server_CardZone *to,
-               int x)
-{
-    QList<CardToMove *> moves;
-    for (const Server_Card *card : cards) {
-        auto *move = new CardToMove;
-        move->set_card_id(card->getId());
-        moves.append(move);
-    }
-    mover->moveCard(ges, from, QList<const CardToMove *>(moves.cbegin(), moves.cend()), to, x, 0);
-    qDeleteAll(moves);
-}
 
 bool isIndestructible(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
@@ -234,167 +173,6 @@ bool loyaltyCounterOf(const rules::CardScriptLibrary &library, const Server_Card
     return true;
 }
 
-ResolveSnapshotCard snapshotCard(const Server_Card *card,
-                                 int controllerId,
-                                 int ownerId,
-                                 const QString &destinationZone = {},
-                                 int destinationX = 0)
-{
-    ResolveSnapshotCard snap;
-    snap.playerId = controllerId;
-    snap.ownerId = ownerId;
-    snap.cardId = card->getId();
-    snap.movedCardId = card->getId();
-    snap.destinationZone = destinationZone;
-    snap.destinationX = destinationX;
-    snap.wasToken = card->getDestroyOnZoneChange();
-    if (card->isOfferedTrigger()) {
-        snap.offeredTrigger = card->getOfferedTrigger();
-        if (const Server_Card *source = card->getOfferedTriggerSource()) {
-            snap.offeredTriggerSourceId = source->getId();
-            if (source->getZone() && source->getZone()->getPlayer()) {
-                snap.offeredTriggerSourcePlayerId = source->getZone()->getPlayer()->getPlayerId();
-            }
-        }
-    }
-    snap.name = card->getName();
-    snap.activeFace = card->getActiveFace();
-    snap.providerId = card->getProviderId();
-    snap.x = card->getX();
-    snap.y = card->getY();
-    snap.faceDown = card->getFaceDown();
-    snap.tapped = card->getTapped();
-    snap.attacking = card->getAttacking();
-    snap.doesntUntap = card->getDoesntUntap();
-    snap.damage = card->getDamage();
-    snap.color = card->getColor();
-    snap.pt = card->getPT();
-    snap.basePT = card->getBasePT();
-    snap.ptOverride = card->getPtOverride();
-    snap.annotation = card->getAnnotation();
-    snap.counters = card->getCounters();
-    snap.counterTypes = card->getCounterTypes();
-    snap.tokenScript = card->getTokenScript();
-    if (Server_Card *parent = card->getParentCard()) {
-        if (parent->getZone() && parent->getZone()->getPlayer()) {
-            snap.attachPlayerId = parent->getZone()->getPlayer()->getPlayerId();
-            snap.attachZone = parent->getZone()->getName();
-            snap.attachCardId = parent->getId();
-        }
-    }
-    return snap;
-}
-
-void restoreCardState(Server_Player *owner,
-                      const QString &zoneName,
-                      Server_Card *card,
-                      const ResolveSnapshotCard &snap,
-                      GameEventStorage &ges)
-{
-    if (!card) {
-        return;
-    }
-    const int ownerId = owner->getPlayerId();
-    const int cardId = card->getId();
-    if (zoneName == ZoneNames::TABLE) {
-        // Entering the battlefield made the P/T the card was sent with its base; put the real base back.
-        card->setBasePT(snap.basePT);
-        card->setPtOverride(snap.ptOverride);
-    }
-    if (!snap.activeFace.isEmpty() && card->getActiveFace() != snap.activeFace) {
-        owner->setCardAttrHelper(ges, ownerId, zoneName, cardId, AttrActiveFace, snap.activeFace);
-    }
-    if (snap.tapped && !card->getTapped()) {
-        owner->setCardAttrHelper(ges, ownerId, zoneName, cardId, AttrTapped, QStringLiteral("1"));
-    }
-    if (snap.attacking && !card->getAttacking()) {
-        owner->setCardAttrHelper(ges, ownerId, zoneName, cardId, AttrAttacking, QStringLiteral("1"));
-    }
-    if (snap.doesntUntap && !card->getDoesntUntap()) {
-        owner->setCardAttrHelper(ges, ownerId, zoneName, cardId, AttrDoesntUntap, QStringLiteral("1"));
-    }
-    if (snap.damage > 0 && card->getDamage() != snap.damage) {
-        owner->setCardAttrHelper(ges, ownerId, zoneName, cardId, AttrDamage, QString::number(snap.damage));
-    }
-    if (!snap.annotation.isEmpty() && card->getAnnotation() != snap.annotation) {
-        owner->setCardAttrHelper(ges, ownerId, zoneName, cardId, AttrAnnotation, snap.annotation);
-    }
-    if (!snap.pt.isEmpty() && card->getPT() != snap.pt) {
-        owner->setCardAttrHelper(ges, ownerId, zoneName, cardId, AttrPT, snap.pt);
-    }
-    if (!snap.color.isEmpty() && card->getColor() != snap.color) {
-        owner->setCardAttrHelper(ges, ownerId, zoneName, cardId, AttrColor, snap.color);
-    }
-    ResponseContainer rc(0);
-    for (auto it = snap.counters.cbegin(); it != snap.counters.cend(); ++it) {
-        if (it.value() == 0) {
-            continue;
-        }
-        if (const QString type = snap.counterTypes.value(it.key()); !type.isEmpty()) {
-            // Restore under the original id as well as the type, so ids stay stable across undo.
-            Event_SetCardCounter event;
-            event.set_zone_name(zoneName.toStdString());
-            event.set_card_id(cardId);
-            if (card->setCounterWithType(it.key(), type, it.value(), &event)) {
-                ges.enqueueGameEvent(event, ownerId);
-            }
-            continue;
-        }
-        Command_SetCardCounter cmd;
-        cmd.set_zone(zoneName.toStdString());
-        cmd.set_card_id(cardId);
-        cmd.set_counter_id(it.key());
-        cmd.set_counter_value(it.value());
-        owner->cmdSetCardCounter(cmd, rc, ges);
-    }
-}
-
-Server_Card *recreateToken(Server_Player *owner,
-                           const QString &zoneName,
-                           const ResolveSnapshotCard &snap,
-                           GameEventStorage &ges)
-{
-    Server_CardZone *zone = owner->getZones().value(zoneName);
-    if (!zone) {
-        return nullptr;
-    }
-    QSet<int> beforeIds;
-    for (const Server_Card *c : zone->getCards()) {
-        beforeIds.insert(c->getId());
-    }
-    Command_CreateToken cmd;
-    cmd.set_zone(zoneName.toStdString());
-    cmd.set_card_name(snap.name.toStdString());
-    cmd.set_card_provider_id(snap.providerId.toStdString());
-    cmd.set_color(snap.color.toStdString());
-    cmd.set_pt((snap.basePT.isEmpty() ? snap.pt : snap.basePT).toStdString());
-    cmd.set_annotation(snap.annotation.toStdString());
-    cmd.set_destroy_on_zone_change(true);
-    cmd.set_face_down(snap.faceDown);
-    cmd.set_x(snap.x);
-    cmd.set_y(snap.y);
-    ResponseContainer rc(0);
-    if (owner->cmdCreateToken(cmd, rc, ges) != Response::RespOk) {
-        return nullptr;
-    }
-    for (Server_Card *c : zone->getCards()) {
-        if (!beforeIds.contains(c->getId())) {
-            c->setTokenScript(snap.tokenScript);
-            if (snap.offeredTrigger >= 0) {
-                Server_Card *source = nullptr;
-                if (Server_Player *sourceController = findLivePlayer(owner->getGame(), snap.offeredTriggerSourcePlayerId)) {
-                    if (Server_CardZone *table = sourceController->getZones().value(ZoneNames::TABLE)) {
-                        source = table->getCard(snap.offeredTriggerSourceId);
-                    }
-                }
-                c->setOfferedTrigger(snap.offeredTrigger, source);
-            }
-            return c;
-        }
-    }
-    return nullptr;
-}
-
 /// The zone a ChangeZone Destination$ names, or an empty string for zones not resolved yet.
 QString zoneFor(const QString &destination)
 {
@@ -444,7 +222,9 @@ Legality playerTargetLegality(const rules::TargetSpec &spec,
 
 /// Whether @p card can be targeted by a spell with @p spec (written as @p valid): it must be on a live
 /// player's battlefield, match the selector and not have Shroud or (for opponents) Hexproof. Fills
-/// @p reason when not. @p controller receives whose battlefield it is on, when known.
+/// @p reason when not. @p controller receives whose battlefield it is on, when known. A handler that accepts
+/// cards in other zones (EffectHandler::targetZones) passes them in @p otherZones; those cards go through the same
+/// selector but not the battlefield-only keyword checks.
 Legality cardTargetLegality(const rules::CardScriptLibrary &library,
                             const Server_Player *caster,
                             const rules::TargetSpec &spec,
@@ -452,10 +232,12 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
                             const Server_Card *card,
                             Server_Player *&controller,
                             QString &reason,
-                            const Server_Card *source = nullptr)
+                            const Server_Card *source = nullptr,
+                            const QStringList &otherZones = {})
 {
     Server_CardZone *zone = card->getZone();
-    if (!zone || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
+    const bool onBattlefield = zone && zone->getName() == QLatin1String(ZoneNames::TABLE);
+    if (!zone || (!onBattlefield && !otherZones.contains(zone->getName()))) {
         reason = QStringLiteral("%1 is not on the battlefield").arg(nameOf(card));
         return Legality::Illegal;
     }
@@ -474,7 +256,7 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
         return Legality::Unknown;
     }
     // Keywords that stop targeting are only read from the card's own script; granted ones are not seen.
-    const rules::CardFace *face = card->getFaceDown() ? nullptr : faceOf(library, card);
+    const rules::CardFace *face = card->getFaceDown() || !onBattlefield ? nullptr : faceOf(library, card);
     for (const QString &keyword : face ? face->keywords : QStringList()) {
         const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
         if (name == QLatin1String("Shroud") || (name.startsWith(QLatin1String("Hexproof")) && controller != caster)) {
@@ -556,24 +338,33 @@ Legality stackTargetLegality(const rules::CardScriptLibrary &library,
     return Legality::Legal;
 }
 
-/// Reads the target of @p link from the caster's arrows that start at @p spell. Arrows give one
-/// target with no slots or amounts, so exactly one arrow is needed. Returns the reason there is no
-/// legal target, or an empty string.
-QString findTarget(const rules::CardScriptLibrary &library,
-                   Server_Player *caster,
-                   const Server_Card *spell,
-                   const Server_Card *source,
-                   const rules::ScriptAbility &link,
-                   Target &target)
+/// The arrows the caster drew from @p spell.
+QList<Server_Arrow *> arrowsFrom(Server_Player *caster, const Server_Card *spell)
 {
-    const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
-    const rules::TargetSpec spec = rules::TargetSpec::parse(valid);
     QList<Server_Arrow *> arrows;
     for (Server_Arrow *arrow : caster->getArrows()) {
         if (arrow->getStartCard() == spell) {
             arrows.append(arrow);
         }
     }
+    return arrows;
+}
+
+/// Reads the target of @p link from the caster's arrows that start at @p spell. Arrows give one
+/// target with no slots or amounts, so exactly one arrow is needed. Returns the reason there is no
+/// legal target, or an empty string. @p otherZones are the zones besides the battlefield that the link's
+/// handler accepts cards from.
+QString findTarget(const rules::CardScriptLibrary &library,
+                   Server_Player *caster,
+                   const Server_Card *spell,
+                   const Server_Card *source,
+                   const rules::ScriptAbility &link,
+                   Target &target,
+                   const QStringList &otherZones = {})
+{
+    const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
+    const rules::TargetSpec spec = rules::TargetSpec::parse(valid);
+    const QList<Server_Arrow *> arrows = arrowsFrom(caster, spell);
     if (arrows.isEmpty()) {
         QString reason = QStringLiteral("draw an arrow from this spell on the stack to its target, then resolve");
         if (link.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0")) {
@@ -605,64 +396,15 @@ QString findTarget(const rules::CardScriptLibrary &library,
     QString reason;
     const Legality legality = link.api == QLatin1String("Counter")
                                   ? stackTargetLegality(library, caster, spec, valid, card, spell, controller, reason)
-                                  : cardTargetLegality(library, caster, spec, valid, card, controller, reason, source);
+                                  : cardTargetLegality(library, caster, spec, valid, card, controller, reason, source,
+                                                       otherZones);
     if (legality != Legality::Legal) {
         return reason;
     }
     target.card = card;
     target.controller = controller;
+    target.zone = card->getZone()->getName();
     return {};
-}
-
-/// Forge's name for one of our zones, for matching `Origin$` / `Destination$`.
-QString forgeZone(const QString &zone)
-{
-    if (zone == QLatin1String(ZoneNames::GRAVE)) {
-        return QStringLiteral("Graveyard");
-    }
-    if (zone == QLatin1String(ZoneNames::EXILE)) {
-        return QStringLiteral("Exile");
-    }
-    if (zone == QLatin1String(ZoneNames::HAND)) {
-        return QStringLiteral("Hand");
-    }
-    if (zone == QLatin1String(ZoneNames::DECK)) {
-        return QStringLiteral("Library");
-    }
-    if (zone == QLatin1String(ZoneNames::STACK)) {
-        return QStringLiteral("Stack");
-    }
-    if (zone == QLatin1String(ZoneNames::TABLE)) {
-        return QStringLiteral("Battlefield");
-    }
-    return {};
-}
-
-/// A face-up permanent with a replacement effect the server can't apply, for any of the event kinds
-/// in @p events (rules::ReplacementSpec::EventKind bits). Lines that only concern their own card
-/// (`Card.Self`) count only when that card is @p affected. Moved lines count only when @p origin and
-/// @p destination (Forge zone names, empty = any) match their Origin$ / Destination$. Inert lines never block.
-const Server_Card *blockingReplacer(const rules::CardScriptLibrary &library,
-                                    const QList<Server_Player *> &players,
-                                    int events,
-                                    const Server_Card *affected = nullptr,
-                                    const QString &origin = {},
-                                    const QString &destination = {})
-{
-    for (Server_Player *p : players) {
-        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-            const rules::CardFace *face = permanent->getFaceDown() ? nullptr : faceOf(library, permanent);
-            for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
-                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
-                if (spec.kind == rules::ReplacementSpec::Unsupported && (spec.events & events) &&
-                    (!spec.selfOnly || permanent == affected) && spec.matchesMove(origin, destination)) {
-                    return permanent;
-                }
-            }
-        }
-    }
-    return nullptr;
 }
 
 QString describeSkippedLink(const rules::ScriptAbility &link, const QStringList &reasons)
@@ -936,7 +678,12 @@ QString CardEffectResolver::resolve(Server_Card *card,
     Target target;
     for (const rules::ScriptAbility &link : supportedLinks) {
         if (link.has(QStringLiteral("ValidTgts"))) {
-            const QString reason = findTarget(library, caster, card, sourcePermanent, link, target);
+            // A handler can accept cards from zones other than the battlefield.
+            QStringList otherZones;
+            if (const EffectHandler *targetHandler = EffectHandlerRegistry::instance().find(link.api)) {
+                otherZones = targetHandler->targetZones();
+            }
+            const QString reason = findTarget(library, caster, card, sourcePermanent, link, target, otherZones);
             if (!reason.isEmpty()) {
                 return reason;
             }
@@ -1026,6 +773,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     };
     int tokensPlanned = 0;
     int supportedEffects = 0;
+    bool spellPlaced = false; // a handler moves the spell itself (EffectPlan::placesSpell)
     QString firstUnmodelledReason;
     // Picks are asked against the board as it is before any link runs, so a pick that follows a link that changed
     // that hand or battlefield can't be asked (checkSupport reports it as prompt:after-<api>).
@@ -1042,6 +790,18 @@ QString CardEffectResolver::resolve(Server_Card *card,
     handlerContext.targetPlayer = target.player;
     handlerContext.targetCard = target.card;
     handlerContext.targetController = target.controller;
+    handlerContext.targetZone = target.zone;
+    handlerContext.arrows = arrowsFrom(caster, card);
+    if (target.player || target.card) {
+        handlerContext.targets.append({target.player, target.card, target.controller});
+    }
+    handlerContext.isLeaving = [&leaving](const Server_Card *c) { return leaving.contains(c); };
+    handlerContext.markLeaving = [&leaving](const Server_Card *c) { leaving.insert(c); };
+    handlerContext.isDamaged = [&plannedDamage](const Server_Card *c) {
+        return plannedDamage.contains(const_cast<Server_Card *>(c));
+    };
+    handlerContext.markDamaged = [&plannedDamage](Server_Card *c, int amount) { plannedDamage[c] += amount; };
+    handlerContext.ask = [&](const PromptSpec &spec, QStringList &keys) { return ask(spec, keys); };
     for (const rules::ScriptAbility &link : supportedLinks) {
         const QString api = link.api;
         const rules::EffectCheck *registeredCheck = rules::EffectRegistry::instance().find(api);
@@ -1076,6 +836,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
             if (const QString reason = handler->plan(link, handlerContext, plan); !reason.isEmpty()) {
                 return reason;
             }
+            if (halted) {
+                return prompts.refusal; // the handler asked a question; empty when cursor->needed holds it
+            }
             for (const std::shared_ptr<PlannedEffect> &effect : plan.effects) {
                 Step step{Step::Handler, {}, 0};
                 step.effect = effect;
@@ -1084,21 +847,25 @@ QString CardEffectResolver::resolve(Server_Card *card,
             if (plan.counts) {
                 ++supportedEffects;
             }
+            if (plan.placesSpell) {
+                spellPlaced = true;
+            }
             continue;
         }
         if (api == QLatin1String("Draw") && !targeted) {
             if (const QString reason = blocked(rules::ReplacementSpec::DrawEvent); !reason.isEmpty()) {
                 return reason;
             }
-            steps.append({Step::Draw, definedPlayers(defined), link.param(QStringLiteral("NumCards"), "1").toInt()});
+            int drawn = 0;
+            effectsupport::amountOf(link, QStringLiteral("NumCards"), handlerContext, &drawn, QStringLiteral("1"));
+            steps.append({Step::Draw, definedPlayers(defined), drawn});
             ++supportedEffects;
         } else if (api == QLatin1String("Mill")) {
             if (targeted && !target.player) {
                 return QStringLiteral("this spell targets a player, not a card");
             }
-            bool ok = false;
-            const int amount = link.param(QStringLiteral("NumCards")).toInt(&ok);
-            if (!ok || amount < 0) {
+            int amount = 0;
+            if (!effectsupport::amountOf(link, QStringLiteral("NumCards"), handlerContext, &amount) || amount < 0) {
                 return QStringLiteral("this spell has no mill amount the server can read");
             }
             steps.append({Step::Mill, targeted ? QList<Server_Player *>{target.player} : definedPlayers(defined), amount});
@@ -1127,7 +894,8 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 !reason.isEmpty()) {
                 return reason;
             }
-            const int amount = link.param(QStringLiteral("LifeAmount"), "1").toInt();
+            int amount = 0;
+            effectsupport::amountOf(link, QStringLiteral("LifeAmount"), handlerContext, &amount, QStringLiteral("1"));
             for (const Server_Player *p : affected) {
                 if (!p->hasLifeCounter()) {
                     return QStringLiteral("%1 has no life counter").arg(QString::fromStdString(p->getUserInfo()->name()));
@@ -1214,9 +982,8 @@ QString CardEffectResolver::resolve(Server_Card *card,
             if (!refusal.isEmpty()) {
                 return refusal;
             }
-            bool ok = false;
-            const int amount = link.param(QStringLiteral("NumDmg")).toInt(&ok);
-            if (!ok) {
+            int amount = 0;
+            if (!effectsupport::amountOf(link, QStringLiteral("NumDmg"), handlerContext, &amount)) {
                 return QStringLiteral("this spell has no damage amount the server can read");
             }
             auto damagePlayers = [&](const QList<Server_Player *> &affected) {
@@ -1271,9 +1038,10 @@ QString CardEffectResolver::resolve(Server_Card *card,
         } else if (api == QLatin1String("PutCounter") || api == QLatin1String("RemoveCounter") ||
                    api == QLatin1String("PutCounterAll")) {
             const QString type = link.param(QStringLiteral("CounterType")).trimmed();
-            bool ok = false;
-            const int count = link.param(QStringLiteral("CounterNum"), QStringLiteral("1")).toInt(&ok);
-            if (!ok || count <= 0) {
+            int count = 0;
+            if (!effectsupport::amountOf(link, QStringLiteral("CounterNum"), handlerContext, &count,
+                                         QStringLiteral("1")) ||
+                count <= 0) {
                 return QStringLiteral("this effect has no counter amount the server can read");
             }
             const int signedCount = api == QLatin1String("RemoveCounter") ? -count : count;
@@ -1333,24 +1101,15 @@ QString CardEffectResolver::resolve(Server_Card *card,
             }
             ++supportedEffects;
         } else if (api == QLatin1String("Token") && !targeted) {
-            const rules::TokenEffect effect = rules::TokenEffect::parse(link);
-            if (!effect.unsupported.isEmpty()) {
-                return QStringLiteral("Token is not resolved by the server yet (%1)")
-                    .arg(effect.unsupported.join(QStringLiteral(", ")));
+            effectsupport::TokenPlan tokenPlan;
+            tokenPlan.total = tokensPlanned;
+            if (const QString reason = effectsupport::planTokens(library, link, tokenPlan); !reason.isEmpty()) {
+                return reason;
             }
+            tokensPlanned = tokenPlan.total;
             Step step{Step::CreateTokens, {}, 0};
-            step.tapped = effect.tapped;
-            for (const QString &name : effect.scripts) {
-                if (!library.findToken(name)) {
-                    return QStringLiteral("no token script '%1' on this server; create the tokens by hand").arg(name);
-                }
-                step.tokens.append({name, effect.amount});
-                tokensPlanned += effect.amount;
-                if (tokensPlanned > MAX_TOKENS_PER_RESOLVE) {
-                    return QStringLiteral("this spell would create more than %1 tokens; create them by hand")
-                        .arg(MAX_TOKENS_PER_RESOLVE);
-                }
-            }
+            step.tapped = tokenPlan.tapped;
+            step.tokens = tokenPlan.tokens;
             steps.append(step);
             ++supportedEffects;
         } else if ((api == QLatin1String("Discard") || api == QLatin1String("Sacrifice")) &&
@@ -1362,7 +1121,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
             const QString valid = link.param(validKey).trimmed();
             const rules::ValidSelector selector =
                 rules::ValidSelector::parse(valid.isEmpty() ? QStringLiteral("Card") : valid);
-            const int amount = link.param(discard ? QStringLiteral("NumCards") : QStringLiteral("Amount"), "1").toInt();
+            int amount = 0;
+            effectsupport::amountOf(link, discard ? QStringLiteral("NumCards") : QStringLiteral("Amount"),
+                                    handlerContext, &amount, QStringLiteral("1"));
             if (amount < 0) {
                 return QStringLiteral("this spell has no amount the server can read");
             }
@@ -1436,8 +1197,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
             ++supportedEffects;
         } else if ((api == QLatin1String("Pump") && targeted) || (api == QLatin1String("PumpAll") && !targeted)) {
             EndOfTurnBuff proto;
-            proto.addPower = link.param(QStringLiteral("NumAtt"), QStringLiteral("0")).trimmed().toInt();
-            proto.addToughness = link.param(QStringLiteral("NumDef"), QStringLiteral("0")).trimmed().toInt();
+            effectsupport::amountOf(link, QStringLiteral("NumAtt"), handlerContext, &proto.addPower, QStringLiteral("0"));
+            effectsupport::amountOf(link, QStringLiteral("NumDef"), handlerContext, &proto.addToughness,
+                                    QStringLiteral("0"));
             proto.addKeywords = rules::pumpKeywords(link.param(QStringLiteral("KW")));
             proto.sourceName = nameOf(card);
             Step step{Step::Pump, {}, 0};
@@ -1531,7 +1293,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     if (!card->isOfferedTrigger()) {
         if (const Server_Card *replacer =
                 blockingReplacer(library, players, rules::ReplacementSpec::MoveEvent, card, QStringLiteral("Stack"),
-                                 QStringLiteral("Graveyard"))) {
+                                 spellPlaced ? QStringLiteral("Battlefield") : QStringLiteral("Graveyard"))) {
             return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
         }
     }
@@ -1541,6 +1303,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     record.spellCardId = card->getId();
     record.spellName = card->getFaceDown() ? QString() : card->getName();
     record.spellWasToken = card->getDestroyOnZoneChange();
+    record.spellPlaced = spellPlaced;
     record.originalStackIndex = qMax(0, stack->getCards().indexOf(card));
     record.globalStackIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
     record.spellSnapshot = snapshotCard(card, caster->getPlayerId(), caster->getPlayerId(), ZoneNames::GRAVE, 0);
@@ -1854,9 +1617,11 @@ QString CardEffectResolver::resolve(Server_Card *card,
         ges.enqueueGameEvent(notice, caster->getPlayerId());
     }
 
-    CardToMove spellMove;
-    spellMove.set_card_id(card->getId());
-    caster->moveCard(ges, stack, {&spellMove}, caster->getZones().value(ZoneNames::GRAVE), 0, 0);
+    if (!spellPlaced) {
+        CardToMove spellMove;
+        spellMove.set_card_id(card->getId());
+        caster->moveCard(ges, stack, {&spellMove}, caster->getZones().value(ZoneNames::GRAVE), 0, 0);
+    }
 
     if (recordOut) {
         *recordOut = std::move(record);
@@ -1940,6 +1705,20 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
         refuse(status, reason);
         return;
     }
+    // A registered family can answer the query itself, or widen it to other zones.
+    QStringList otherZones;
+    if (const EffectHandler *handler = EffectHandlerRegistry::instance().find(link.api)) {
+        EffectPlanContext queryContext;
+        queryContext.game = game;
+        queryContext.caster = caster;
+        queryContext.library = &library;
+        queryContext.players = livePlayers(game);
+        queryContext.targeted = true;
+        if (handler->legalTargets(link, queryContext, spell, out)) {
+            return;
+        }
+        otherZones = handler->targetZones();
+    }
     const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
     const rules::TargetSpec spec = rules::TargetSpec::parse(valid);
     if (!spec.isSupported()) {
@@ -1995,6 +1774,24 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
             ref->set_player_id(player->getPlayerId());
             ref->set_card_id(card->getId());
         }
+        for (const QString &zoneName : otherZones) {
+            Server_CardZone *other = zoneName == QLatin1String(ZoneNames::TABLE) || !spec.hasCards
+                                         ? nullptr
+                                         : player->getZones().value(zoneName);
+            for (const Server_Card *card : other ? other->getCards() : QList<Server_Card *>()) {
+                Server_Player *controller = nullptr;
+                const Legality legality =
+                    cardTargetLegality(library, caster, spec, valid, card, controller, ignored, nullptr, otherZones);
+                if (legality == Legality::Illegal) {
+                    continue;
+                }
+                Response_ValidTargets::CardRef *ref =
+                    legality == Legality::Legal ? out.add_legal_cards() : out.add_unknown_cards();
+                ref->set_player_id(player->getPlayerId());
+                ref->set_card_id(card->getId());
+                ref->set_zone(zoneName.toStdString());
+            }
+        }
     }
 }
 
@@ -2029,7 +1826,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     if (!casterStack || !casterGrave) {
         return QStringLiteral("caster zones are unavailable");
     }
-    if (!record.spellWasToken && !casterGrave->getCard(record.spellCardId)) {
+    if (!record.spellPlaced && !record.spellWasToken && !casterGrave->getCard(record.spellCardId)) {
         return QStringLiteral("%1 is no longer in the graveyard")
             .arg(record.spellName.isEmpty() ? QStringLiteral("the resolved spell") : record.spellName);
     }
@@ -2185,7 +1982,9 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     }
 
     // Phase 2: apply exact inverse operations in reverse order.
-    if (record.spellWasToken) {
+    if (record.spellPlaced) {
+        // The handler that placed the spell brings it back to the stack when its own step is undone.
+    } else if (record.spellWasToken) {
         Server_Card *restoredSpell = recreateToken(caster, ZoneNames::STACK, record.spellSnapshot, ges);
         restoreCardState(caster, ZoneNames::STACK, restoredSpell, record.spellSnapshot, ges);
         if (restoredSpell != nullptr) {
