@@ -155,6 +155,8 @@ ResolveSnapshotCard snapshotCard(const Server_Card *card,
     snap.doesntUntap = card->getDoesntUntap();
     snap.color = card->getColor();
     snap.pt = card->getPT();
+    snap.basePT = card->getBasePT();
+    snap.ptOverride = card->getPtOverride();
     snap.annotation = card->getAnnotation();
     snap.counters = card->getCounters();
     if (Server_Card *parent = card->getParentCard()) {
@@ -178,6 +180,11 @@ void restoreCardState(Server_Player *owner,
     }
     const int ownerId = owner->getPlayerId();
     const int cardId = card->getId();
+    if (zoneName == ZoneNames::TABLE) {
+        // Entering the battlefield made the P/T the card was sent with its base; put the real base back.
+        card->setBasePT(snap.basePT);
+        card->setPtOverride(snap.ptOverride);
+    }
     if (snap.tapped && !card->getTapped()) {
         owner->setCardAttrHelper(ges, ownerId, zoneName, cardId, AttrTapped, QStringLiteral("1"));
     }
@@ -228,7 +235,7 @@ Server_Card *recreateToken(Server_Player *owner,
     cmd.set_card_name(snap.name.toStdString());
     cmd.set_card_provider_id(snap.providerId.toStdString());
     cmd.set_color(snap.color.toStdString());
-    cmd.set_pt(snap.pt.toStdString());
+    cmd.set_pt((snap.basePT.isEmpty() ? snap.pt : snap.basePT).toStdString());
     cmd.set_annotation(snap.annotation.toStdString());
     cmd.set_destroy_on_zone_change(true);
     cmd.set_face_down(snap.faceDown);
@@ -791,7 +798,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                         ret.set_face_down(snap.faceDown);
                         ret.set_tapped(snap.tapped);
                         if (!snap.pt.isEmpty()) {
-                            ret.set_pt(snap.pt.toStdString());
+                            ret.set_pt((snap.basePT.isEmpty() ? snap.pt : snap.basePT).toStdString());
                         }
                         owner->moveCard(ges, destZone, {&ret}, controllerTable, snap.x, snap.y, false);
                         for (Server_Card *c : controllerTable->getCards()) {
