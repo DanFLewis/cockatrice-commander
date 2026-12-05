@@ -169,9 +169,48 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  effect_handler_test
+  SOURCES
+  effect_handler_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  sba_test
+  SOURCES
+  sba_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   rules_integration_test
   SOURCES
   rules_integration_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  phase_triggers_test
+  SOURCES
+  phase_triggers_test.cpp
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng

@@ -2,6 +2,7 @@
 #define COCKATRICE_RULES_TRIGGER_SPEC_H
 
 #include "card_script.h"
+#include "trigger_spellcast.h"
 #include "valid_selector.h"
 
 #include <QStringList>
@@ -19,7 +20,8 @@ struct TriggerSpec
         None,    ///< not an event the server can see
         Entered, ///< a card entered the battlefield
         Dies,    ///< a card went from the battlefield to a graveyard
-        Phase,   ///< a turn phase began; parsed only, the trigger stays manual (see phaseReady)
+        Phase,   ///< a turn phase or step began
+        SpellCast, ///< a spell was cast; parsed only (trigger_spellcast.h), the trigger stays manual behind `trigger:SpellCast`
     };
     enum class PlayerFilter
     {
@@ -31,11 +33,23 @@ struct TriggerSpec
     Event event = Event::None;
     int phase = -1; ///< Phase triggers: Cockatrice phase number (Upkeep 1, Draw 2, Main1 3, BeginCombat 4, EndCombat 8, Main2 9, End 10)
     PlayerFilter player = PlayerFilter::Any; ///< Phase triggers: `ValidPlayer$`, whose phase it is
-    /// Phase triggers: the only thing keeping it manual is the `trigger:Phase` gate itself. Never makes
-    /// supported() or matches() true.
+    /// Phase triggers: every parameter is one the server can judge (the Execute$ chain is checked separately).
     bool phaseReady = false;
     bool selfOnly = false; ///< `ValidCard$ Card.Self` exactly: only the card itself can set it off
     ValidSelector validCard; ///< `ValidCard$`, judged against the card that entered or died
+    SpellFilter spellFilter; ///< SpellCast triggers: `ValidCard$`, judged against the spell (colours included)
+    PlayerFilter activator = PlayerFilter::Any; ///< SpellCast triggers: `ValidActivatingPlayer$`, who cast it
+    /// SpellCast triggers: `PlayerTurn$ True` (only on your turn) or `OpponentTurn$ True`; the server compares with activePlayer.
+    enum class TurnFilter
+    {
+        Any,
+        YourTurn,
+        OpponentTurn
+    };
+    TurnFilter turn = TurnFilter::Any;
+    bool optional = false; ///< SpellCast triggers: `OptionalDecider$ You`
+    QString execute;       ///< SpellCast triggers: the `Execute$` SVar name
+    ScriptAbility executeAbility; ///< SpellCast triggers: that SVar parsed, set by parseSpellCastTrigger
     QString mode;          ///< the Mode$ value, or "(unparsed)"
     QStringList unsupported;
 

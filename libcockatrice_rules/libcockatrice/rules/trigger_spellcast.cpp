@@ -1,0 +1,158 @@
+#include "trigger_spellcast.h"
+
+#include "script_support.h"
+#include "trigger_spec.h"
+
+#include <QRegularExpression>
+#include <QSet>
+
+namespace rules
+{
+
+namespace
+{
+
+bool isColorWord(const QString &word)
+{
+    static const QSet<QString> words = {"White", "Blue", "Black", "Red", "Green"};
+    return words.contains(word);
+}
+
+bool isColorProp(const QString &prop)
+{
+    return isColorWord(prop) || (prop.startsWith(QLatin1String("non")) && isColorWord(prop.mid(3))) ||
+           prop == QLatin1String("Colorless") || prop == QLatin1String("MultiColor");
+}
+
+Match colorMatch(const SpellFacts &spell, const QString &prop)
+{
+    if (!spell.colorsKnown) {
+        return Match::Unknown;
+    }
+    if (prop == QLatin1String("Colorless")) {
+        return spell.colors.isEmpty() ? Match::Yes : Match::No;
+    }
+    if (prop == QLatin1String("MultiColor")) {
+        return spell.colors.size() > 1 ? Match::Yes : Match::No;
+    }
+    if (prop.startsWith(QLatin1String("non"))) {
+        return spell.colors.contains(prop.mid(3)) ? Match::No : Match::Yes;
+    }
+    return spell.colors.contains(prop) ? Match::Yes : Match::No;
+}
+
+} // namespace
+
+SpellFilter SpellFilter::parse(const QString &text)
+{
+    SpellFilter filter;
+    for (const QString &alternative : text.trimmed().split(QLatin1Char(','))) {
+        const QString part = alternative.trimmed();
+        Alternative alt;
+        const int dot = part.indexOf(QLatin1Char('.'));
+        QStringList rest;
+        if (dot >= 0) {
+            for (const QString &prop : part.mid(dot + 1).split(QLatin1Char('+'))) {
+                (isColorProp(prop) ? alt.colorProps : rest).append(prop);
+            }
+        }
+        const QString base = dot < 0 ? part : part.left(dot);
+        alt.selector = ValidSelector::parse(rest.isEmpty() ? base : base + QLatin1Char('.') + rest.join(QLatin1Char('+')));
+        filter.unsupported.append(alt.selector.unsupported);
+        filter.alternatives.append(alt);
+    }
+    return filter;
+}
+
+Match SpellFilter::matches(const SpellFacts &spell) const
+{
+    Match result = Match::No;
+    for (const Alternative &alt : alternatives) {
+        Match m = alt.selector.matches(spell.card);
+        for (const QString &prop : alt.colorProps) {
+            const Match c = colorMatch(spell, prop);
+            if (m == Match::No || c == Match::No) {
+                m = Match::No;
+            } else if (m == Match::Unknown || c == Match::Unknown) {
+                m = Match::Unknown;
+            }
+        }
+        if (m == Match::Yes) {
+            return Match::Yes;
+        }
+        if (m == Match::Unknown) {
+            result = Match::Unknown;
+        }
+    }
+    return result;
+}
+
+void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::SpellCast;
+    spec.unsupported.append(QStringLiteral("trigger:SpellCast"));
+    static const QSet<QString> known = {"ValidCard", "ValidActivatingPlayer", "TriggerZones", "OptionalDecider",
+                                        "Execute", "PlayerTurn", "OpponentTurn"};
+    for (const auto &param : trigger.params) {
+        const QString &key = param.first;
+        if (isIgnoredParam(key) || key == QLatin1String("Secondary") || known.contains(key)) {
+            continue;
+        }
+        spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.") + key);
+    }
+    const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
+    spec.selfOnly = valid == QLatin1String("Card.Self");
+    spec.spellFilter = SpellFilter::parse(valid);
+    // The spell is not a permanent: attachment props mean nothing, and cast-from zones are not tracked.
+    static const QRegularExpression attachment(QStringLiteral("EquippedBy|EnchantedBy|AttachedBy"));
+    if (valid.isEmpty() || !spec.spellFilter.isSupported() || attachment.match(valid).hasMatch()) {
+        spec.unsupported.append(QStringLiteral("trigger-valid:") + (valid.isEmpty() ? QStringLiteral("(none)") : valid));
+    }
+    const QString who = trigger.param(QStringLiteral("ValidActivatingPlayer")).trimmed();
+    if (who.isEmpty() || who == QLatin1String("Player")) {
+        spec.activator = TriggerSpec::PlayerFilter::Any;
+    } else if (who == QLatin1String("You")) {
+        spec.activator = TriggerSpec::PlayerFilter::You;
+    } else if (who == QLatin1String("Opponent")) {
+        spec.activator = TriggerSpec::PlayerFilter::Opponent;
+    } else {
+        spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.ValidActivatingPlayer"));
+    }
+    // Watchers sit on the battlefield; a card's own trigger names no zone, or the zone the spell is cast from.
+    const QString zones = trigger.param(QStringLiteral("TriggerZones")).trimmed();
+    if (!zones.isEmpty() && zones != QLatin1String("Battlefield")) {
+        spec.unsupported.append(QStringLiteral("trigger-zone:TriggerZones.") + zones);
+    }
+    if (trigger.has(QStringLiteral("OptionalDecider")) &&
+        trigger.param(QStringLiteral("OptionalDecider")).trimmed() != QLatin1String("You")) {
+        spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.OptionalDecider"));
+    }
+    const bool yourTurn = trigger.param(QStringLiteral("PlayerTurn")).trimmed() == QLatin1String("True");
+    const bool theirTurn = trigger.param(QStringLiteral("OpponentTurn")).trimmed() == QLatin1String("True");
+    if ((trigger.has(QStringLiteral("PlayerTurn")) && !yourTurn) || (trigger.has(QStringLiteral("OpponentTurn")) && !theirTurn) ||
+        (yourTurn && theirTurn)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.Turn"));
+    } else if (yourTurn) {
+        spec.turn = TriggerSpec::TurnFilter::YourTurn;
+    } else if (theirTurn) {
+        spec.turn = TriggerSpec::TurnFilter::OpponentTurn;
+    }
+    spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");
+    spec.execute = trigger.param(QStringLiteral("Execute")).trimmed();
+}
+
+TriggerSpec parseSpellCastTrigger(const CardFace &face, const ScriptAbility &trigger)
+{
+    TriggerSpec spec = TriggerSpec::parse(trigger);
+    if (spec.event != TriggerSpec::Event::SpellCast) {
+        return spec;
+    }
+    if (spec.execute.isEmpty() || !face.svars.contains(spec.execute)) {
+        spec.unsupported.append(QStringLiteral("svar-missing:") + spec.execute);
+    } else {
+        spec.executeAbility = ScriptAbility::parse(face.svars.value(spec.execute));
+    }
+    return spec;
+}
+
+} // namespace rules

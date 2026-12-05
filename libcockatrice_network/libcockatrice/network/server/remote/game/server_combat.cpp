@@ -86,6 +86,7 @@ bool CombatState::setBlocker(int attackerPlayerId, int attackerCardId, int block
     for (CombatAttack &attack : attacks) {
         if (attack.attackerPlayerId == attackerPlayerId && attack.attackerCardId == attackerCardId) {
             attack.blockers.append({blockerPlayerId, blockerCardId});
+            attack.blocked = true;
         }
     }
     return true;
@@ -95,7 +96,11 @@ bool CombatState::removeBlocker(int blockerPlayerId, int blockerCardId)
 {
     bool changed = false;
     for (CombatAttack &attack : attacks) {
-        changed |= attack.blockers.removeAll({blockerPlayerId, blockerCardId}) > 0;
+        if (attack.blockers.removeAll({blockerPlayerId, blockerCardId}) > 0) {
+            changed = true;
+            // A block taken back by its declaration leaves the attacker unblocked; one that left combat doesn't.
+            attack.blocked = !attack.blockers.isEmpty();
+        }
     }
     return changed;
 }
@@ -200,6 +205,7 @@ void CombatState::fillInfo(ServerInfo_Combat *info) const
             b->set_player_id(blocker.first);
             b->set_card_id(blocker.second);
         }
+        out->set_blocked(attack.blocked);
     }
     for (const CombatIssue &issue : issues_) {
         ServerInfo_Combat::Issue *out = info->add_issue();
@@ -752,7 +758,7 @@ StepInfo stepOf(Server_Game *game, const rules::CardScriptLibrary &library)
     return info;
 }
 
-void fillTotals(Server_Game *game, Plan &plan)
+void fillTotals(Plan &plan)
 {
     struct Total
     {
@@ -762,6 +768,12 @@ void fillTotals(Server_Game *game, Plan &plan)
     };
     QMap<int, Total> totals;
     for (const CombatAssignment &a : plan.assignment()) {
+        if (a.lifelink()) {
+            totals[a.source_player_id()].life += a.amount();
+        }
+        if (a.target_card_id() != -1) {
+            continue; // damage to a creature: no player total changes
+        }
         Total &victim = totals[a.target_player_id()];
         if (a.poison()) {
             victim.poison += a.amount();
@@ -775,11 +787,7 @@ void fillTotals(Server_Game *game, Plan &plan)
             damage.set_amount(a.amount());
             victim.commander.append(damage);
         }
-        if (a.lifelink()) {
-            totals[a.source_player_id()].life += a.amount();
-        }
     }
-    Q_UNUSED(game);
     for (auto it = totals.cbegin(); it != totals.cend(); ++it) {
         Plan::PlayerTotal *out = plan.add_total();
         out->set_player_id(it.key());
@@ -799,14 +807,36 @@ QString describe(Server_Game *game, const Plan &plan)
             continue;
         }
         const Server_Card *source = tableCard(game, a.source_player_id(), a.source_card_id());
-        auto *victim = qobject_cast<Server_Player *>(game->getPlayers().value(a.target_player_id(), nullptr));
+        QString target;
+        if (a.target_card_id() != -1) {
+            const Server_Card *card = tableCard(game, a.target_player_id(), a.target_card_id());
+            target = card ? nameOf(card) : QStringLiteral("a creature");
+        } else {
+            auto *victim = qobject_cast<Server_Player *>(game->getPlayers().value(a.target_player_id(), nullptr));
+            target = victim ? victim->getPlayerName() : QStringLiteral("a player");
+        }
         parts.append(QStringLiteral("%1 deals %2%3 to %4")
                          .arg(source ? nameOf(source) : QStringLiteral("a creature"))
                          .arg(a.amount())
-                         .arg(a.poison() ? QStringLiteral(" poison") : QString(),
-                              victim ? victim->getPlayerName() : QStringLiteral("a player")));
+                         .arg(a.poison() ? QStringLiteral(" poison") : QString(), target));
     }
-    return parts.isEmpty() ? QStringLiteral("no damage to players") : parts.join(QStringLiteral("; "));
+    return parts.isEmpty() ? QStringLiteral("no damage") : parts.join(QStringLiteral("; "));
+}
+
+bool hasProtection(const QStringList &keywords)
+{
+    for (const QString &keyword : keywords) {
+        if (keyword.startsWith(QLatin1String("Protection"))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// Whether the card is an attacker or a blocker in the combat.
+bool inCombat(const CombatState &state, int playerId, int cardId)
+{
+    return state.findAttack(playerId, cardId) != nullptr || state.findBlockedAttack(playerId, cardId) != nullptr;
 }
 
 } // namespace
@@ -823,7 +853,7 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
             refused |= issue.severity() == Plan::Issue::REFUSED;
         }
         out.set_can_deal(!refused);
-        fillTotals(game, out);
+        fillTotals(out);
     };
 
     if (state.getDamageStep() >= 2) {
@@ -851,27 +881,30 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
     const int damageStepBefore = state.getDamageStep();
     const bool commanderRules = game->getCommanderRules();
 
-    // A replacement or prevention effect the server can't apply may change any of this damage.
+    // A replacement or prevention effect the server can't apply may change any of this damage. One that only
+    // concerns its own card matters when that card is in the combat.
     if (cmd.assignments_size() == 0) {
         for (Server_AbstractPlayer *each : game->getPlayers()) {
             auto *owner = qobject_cast<Server_Player *>(each);
             Server_CardZone *table = (owner && !owner->getConceded()) ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
             for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
                 const rules::CardFace *face = permanent->getFaceDown() ? nullptr : faceOf(library, permanent);
+                const bool participant = inCombat(state, owner->getPlayerId(), permanent->getId());
                 for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
                     const rules::ReplacementSpec spec = rules::ReplacementSpec::parse(*face, r);
                     if (spec.kind == rules::ReplacementSpec::Unsupported &&
-                        (spec.events & rules::ReplacementSpec::DamageEvent) && !spec.selfOnly) {
+                        (spec.events & rules::ReplacementSpec::DamageEvent) && (!spec.selfOnly || participant)) {
                         refuse(QStringLiteral("%1 has a damage replacement effect; send the damage by hand")
                                    .arg(nameOf(permanent)),
                                owner->getPlayerId(), permanent->getId());
+                        break;
                     }
                 }
             }
         }
     }
 
-    // Describes how one attacker's damage to a player is applied.
+    // Describes how one creature's damage to a player is applied.
     auto describeDamage = [&](const Server_Card *card, Server_Player *victim, int amount, bool infect,
                               bool lifelink) {
         CombatAssignment *a = out.add_assignment();
@@ -885,30 +918,82 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                          victim->getCommanderDamageCounterId(card) != -1);
         return a;
     };
+    // Describes one creature's damage to another creature, marking it lethal when it is.
+    auto describeCreatureDamage = [&](int sourcePid, const Server_Card *source, int targetPid, const Server_Card *target,
+                                      int amount, bool deathtouch, bool lifelink) {
+        CombatAssignment *a = out.add_assignment();
+        a->set_source_player_id(sourcePid);
+        a->set_source_card_id(source->getId());
+        a->set_target_player_id(targetPid);
+        a->set_target_card_id(target->getId());
+        a->set_amount(amount);
+        a->set_deathtouch(deathtouch);
+        a->set_lifelink(lifelink);
+        int toughness = 0;
+        a->set_lethal((deathtouch && amount > 0) ||
+                      (creaturedamage::toughnessOf(library, target, toughness) && amount > 0 &&
+                       target->getDamage() + amount >= toughness));
+        return a;
+    };
+    // Whether the server can apply @p source's damage to the creature @p target; refuses and names the card if not.
+    auto creatureDamageOk = [&](int sourcePid, const Server_Card *source, const QStringList &sourceKeywords,
+                                int targetPid, const Server_Card *target) {
+        for (const QString &banned : {QStringLiteral("Infect"), QStringLiteral("Wither")}) {
+            if (sourceKeywords.contains(banned)) {
+                refuse(QStringLiteral("%1 has %2, which puts -1/-1 counters on creatures; send its damage by hand")
+                           .arg(nameOf(source), banned.toLower()),
+                       sourcePid, source->getId());
+                return false;
+            }
+        }
+        if (hasProtection(combatKeywordsOf(library, target))) {
+            refuse(QStringLiteral("%1 has protection, which isn't checked; send the damage to it by hand")
+                       .arg(nameOf(target)),
+                   targetPid, target->getId());
+            return false;
+        }
+        return true;
+    };
 
     if (cmd.assignments_size() > 0) {
         for (const CombatAssignment &given : cmd.assignments()) {
             const int pid = given.source_player_id();
             const int cid = given.source_card_id();
             const Server_Card *card = tableCard(game, pid, cid);
-            bool inCombat = state.findAttack(pid, cid) != nullptr || state.findBlockedAttack(pid, cid) != nullptr;
-            if (!card || !inCombat) {
+            if (!card || !inCombat(state, pid, cid)) {
                 refuse(QStringLiteral("a source of damage is not in this combat"), pid, cid);
                 continue;
             }
+            if (given.amount() < 0) {
+                refuse(QStringLiteral("%1 can't deal negative damage").arg(nameOf(card)), pid, cid);
+                continue;
+            }
             if (given.target_card_id() != -1) {
-                refuse(QStringLiteral("%1: damage to creatures, planeswalkers and battles is applied by hand")
-                           .arg(nameOf(card)),
-                       pid, cid);
+                const int tpid = given.target_player_id();
+                const int tcid = given.target_card_id();
+                const Server_Card *target = tableCard(game, tpid, tcid);
+                if (!target || !inCombat(state, tpid, tcid)) {
+                    refuse(QStringLiteral("%1: damage to planeswalkers, battles and creatures outside the combat is "
+                                          "applied by hand")
+                               .arg(nameOf(card)),
+                           pid, cid);
+                    continue;
+                }
+                if (given.poison()) {
+                    refuse(QStringLiteral("%1: poison counters go on players, not creatures").arg(nameOf(card)), pid,
+                           cid);
+                    continue;
+                }
+                const bool deathtouch =
+                    given.deathtouch() || combatKeywordsOf(library, card).contains(QStringLiteral("Deathtouch"));
+                CombatAssignment *a =
+                    describeCreatureDamage(pid, card, tpid, target, given.amount(), deathtouch, given.lifelink());
+                a->set_trample_over(false);
                 continue;
             }
             Server_Player *victim = findLivePlayer(game, given.target_player_id());
             if (!victim) {
                 refuse(QStringLiteral("%1 deals damage to a player who is not in the game").arg(nameOf(card)), pid, cid);
-                continue;
-            }
-            if (given.amount() < 0) {
-                refuse(QStringLiteral("%1 can't deal negative damage").arg(nameOf(card)), pid, cid);
                 continue;
             }
             if (given.poison() && victim->getPoisonCounterId() == -1) {
@@ -917,83 +1002,182 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
             }
             CombatAssignment *a = describeDamage(card, victim, given.amount(), given.poison(), given.lifelink());
             a->set_source_player_id(pid);
+            a->set_trample_over(given.trample_over());
         }
-    } else {
-        for (const CombatAttack &attack : state.getAttacks()) {
-            const int pid = attack.attackerPlayerId;
-            const int cid = attack.attackerCardId;
-            const Server_Card *card = tableCard(game, pid, cid);
-            if (!card) {
+        finish();
+        return;
+    }
+
+    for (const CombatAttack &attack : state.getAttacks()) {
+        const int pid = attack.attackerPlayerId;
+        const int cid = attack.attackerCardId;
+        const Server_Card *card = tableCard(game, pid, cid);
+        if (!card) {
+            continue;
+        }
+        const QStringList keywords = combatKeywordsOf(library, card);
+
+        // Each blocker that deals damage in this step deals all of it to the attacker it blocks.
+        QList<QPair<int, const Server_Card *>> blockers; // (player id, card) still on the battlefield
+        for (const auto &blocker : attack.blockers) {
+            const Server_Card *blockerCard = tableCard(game, blocker.first, blocker.second);
+            if (!blockerCard) {
                 continue;
             }
-            const QStringList keywords = combatKeywordsOf(library, card);
-            const bool attackerDeals = dealsInStep(keywords, info.step, damageStepBefore, state.getDealtFirstStrike(), {pid, cid});
-            if (attackerDeals && !attack.blockers.isEmpty()) {
-                addIssue(out, Plan::Issue::MANUAL, pid, cid,
-                         QStringLiteral("%1 is blocked by %2 creature(s); its damage is left to you")
-                             .arg(nameOf(card))
-                             .arg(attack.blockers.size()));
+            blockers.append({blocker.first, blockerCard});
+            const QStringList blockerKeywords = combatKeywordsOf(library, blockerCard);
+            if (!dealsInStep(blockerKeywords, info.step, damageStepBefore, state.getDealtFirstStrike(), blocker)) {
+                continue;
             }
-            for (const auto &blocker : attack.blockers) {
-                const Server_Card *blockerCard = tableCard(game, blocker.first, blocker.second);
-                if (blockerCard &&
-                    dealsInStep(combatKeywordsOf(library, blockerCard), info.step, damageStepBefore,
-                                state.getDealtFirstStrike(), blocker)) {
-                    addIssue(out, Plan::Issue::MANUAL, blocker.first, blocker.second,
-                             QStringLiteral("%1 blocks %2; its damage is left to you").arg(nameOf(blockerCard), nameOf(card)));
+            int blockerPower = 0;
+            if (!powerOf(blockerCard, blockerPower)) {
+                refuse(QStringLiteral("%1 has no usable power (P/T \"%2\"); send the damage by hand")
+                           .arg(nameOf(blockerCard), blockerCard->getPT()),
+                       blocker.first, blocker.second);
+                continue;
+            }
+            if (blockerPower <= 0 || !creatureDamageOk(blocker.first, blockerCard, blockerKeywords, pid, card)) {
+                continue;
+            }
+            describeCreatureDamage(blocker.first, blockerCard, pid, card, blockerPower,
+                                   blockerKeywords.contains(QStringLiteral("Deathtouch")),
+                                   blockerKeywords.contains(QStringLiteral("Lifelink")));
+        }
+
+        if (!dealsInStep(keywords, info.step, damageStepBefore, state.getDealtFirstStrike(), {pid, cid})) {
+            continue;
+        }
+        int power = 0;
+        if (!powerOf(card, power)) {
+            refuse(QStringLiteral("%1 has no usable power (P/T \"%2\"); send the damage by hand")
+                       .arg(nameOf(card), card->getPT()),
+                   pid, cid);
+            continue;
+        }
+        const bool trample = keywords.contains(QStringLiteral("Trample"));
+        const bool deathtouch = keywords.contains(QStringLiteral("Deathtouch"));
+        const bool lifelink = keywords.contains(QStringLiteral("Lifelink"));
+
+        // A blocked attacker divides its damage among its blockers (rule 510.1c): by default lethal damage to
+        // each in the order they blocked and the rest to the last one, or with trample to the player.
+        int toDefender = qMax(0, power);
+        if (attack.blocked) {
+            toDefender = 0;
+            if (blockers.isEmpty()) {
+                if (!trample) {
+                    if (power > 0) {
+                        addIssue(out, Plan::Issue::INFO, pid, cid,
+                                 QStringLiteral("%1 was blocked and its blockers are gone; it deals no damage")
+                                     .arg(nameOf(card)));
+                    }
+                    continue;
+                }
+                toDefender = qMax(0, power);
+            } else if (power > 0) {
+                bool ok = true;
+                for (const auto &blocker : blockers) {
+                    ok &= creatureDamageOk(pid, card, keywords, blocker.first, blocker.second);
+                }
+                if (!ok) {
+                    continue;
+                }
+                QList<int> amounts;
+                if (blockers.size() == 1 && !trample) {
+                    amounts.append(power);
+                } else {
+                    QList<int> lethal;
+                    for (const auto &blocker : blockers) {
+                        int toughness = 0;
+                        if (!creaturedamage::toughnessOf(library, blocker.second, toughness)) {
+                            refuse(QStringLiteral("%1's toughness is not known; divide %2's damage by hand")
+                                       .arg(nameOf(blocker.second), nameOf(card)),
+                                   pid, cid);
+                            ok = false;
+                            break;
+                        }
+                        int need = qMax(0, toughness - blocker.second->getDamage());
+                        if (deathtouch) {
+                            need = qMin(need, 1);
+                        }
+                        lethal.append(need);
+                    }
+                    if (!ok) {
+                        continue;
+                    }
+                    int remaining = power;
+                    for (int need : lethal) {
+                        const int amount = qMin(remaining, need);
+                        amounts.append(amount);
+                        remaining -= amount;
+                    }
+                    if (remaining > 0) {
+                        if (trample) {
+                            toDefender = remaining;
+                        } else {
+                            amounts.last() += remaining;
+                        }
+                    }
+                    if (blockers.size() > 1) {
+                        addIssue(out, Plan::Issue::INFO, pid, cid,
+                                 QStringLiteral("%1's damage is divided by default: lethal damage to each blocker in "
+                                                "the order they blocked, the rest to %2; send assignments to divide "
+                                                "it differently")
+                                     .arg(nameOf(card), trample ? QStringLiteral("the defender")
+                                                                : nameOf(blockers.last().second)));
+                    }
+                }
+                for (int i = 0; i < blockers.size(); ++i) {
+                    if (amounts.at(i) > 0) {
+                        describeCreatureDamage(pid, card, blockers.at(i).first, blockers.at(i).second, amounts.at(i),
+                                               deathtouch, lifelink);
+                    }
                 }
             }
-            if (!attackerDeals || !attack.blockers.isEmpty()) {
+            if (toDefender <= 0) {
                 continue;
             }
-            int power = 0;
-            if (!powerOf(card, power)) {
-                refuse(QStringLiteral("%1 has no usable power (P/T \"%2\"); send the damage by hand")
-                           .arg(nameOf(card), card->getPT()),
-                       pid, cid);
-                continue;
-            }
-            if (attack.defenderCardId != -1) {
-                const Server_Card *target = tableCard(game, attack.defenderPlayerId, attack.defenderCardId);
-                addIssue(out, Plan::Issue::MANUAL, attack.defenderPlayerId, attack.defenderCardId,
-                         QStringLiteral("%1 to %2, adjust by hand")
-                             .arg(qMax(0, power))
-                             .arg(target ? nameOf(target) : QStringLiteral("an attacked permanent")));
-                continue;
-            }
-            Server_Player *victim = findLivePlayer(game, attack.defenderPlayerId);
-            if (!victim) {
-                continue;
-            }
-            bool toxic = false;
-            for (const QString &keyword : keywords) {
-                toxic |= keyword == QLatin1String("Toxic") || keyword.startsWith(QLatin1String("Toxic:")) ||
-                         keyword.startsWith(QLatin1String("Toxic "));
-            }
-            const bool infect = keywords.contains(QStringLiteral("Infect"));
-            if (toxic) {
-                refuse(QStringLiteral("%1 has toxic, which isn't applied; send the damage by hand").arg(nameOf(card)), pid, cid);
-                continue;
-            }
-            if (infect && commanderRules && card->isCommander()) {
-                refuse(QStringLiteral("%1 is a commander with infect; send the damage by hand").arg(nameOf(card)), pid, cid);
-                continue;
-            }
-            if (infect && victim->getPoisonCounterId() == -1) {
-                refuse(QStringLiteral("%1 has no poison counter").arg(victim->getPlayerName()), pid, cid);
-                continue;
-            }
-            if (power <= 0) {
-                continue;
-            }
-            CombatAssignment *a =
-                describeDamage(card, victim, power, infect, keywords.contains(QStringLiteral("Lifelink")));
-            a->set_source_player_id(pid);
-            if (commanderRules && card->isCommander() && !infect && !a->commander()) {
-                addIssue(out, Plan::Issue::INFO, pid, cid,
-                         QStringLiteral("%1 has no commander damage counter against %2; the damage is plain life loss")
-                             .arg(nameOf(card), victim->getPlayerName()));
-            }
+        }
+
+        if (attack.defenderCardId != -1) {
+            const Server_Card *target = tableCard(game, attack.defenderPlayerId, attack.defenderCardId);
+            addIssue(out, Plan::Issue::MANUAL, attack.defenderPlayerId, attack.defenderCardId,
+                     QStringLiteral("%1 to %2, adjust by hand")
+                         .arg(toDefender)
+                         .arg(target ? nameOf(target) : QStringLiteral("an attacked permanent")));
+            continue;
+        }
+        Server_Player *victim = findLivePlayer(game, attack.defenderPlayerId);
+        if (!victim) {
+            continue;
+        }
+        bool toxic = false;
+        for (const QString &keyword : keywords) {
+            toxic |= keyword == QLatin1String("Toxic") || keyword.startsWith(QLatin1String("Toxic:")) ||
+                     keyword.startsWith(QLatin1String("Toxic "));
+        }
+        const bool infect = keywords.contains(QStringLiteral("Infect"));
+        if (toxic) {
+            refuse(QStringLiteral("%1 has toxic, which isn't applied; send the damage by hand").arg(nameOf(card)), pid, cid);
+            continue;
+        }
+        if (infect && commanderRules && card->isCommander()) {
+            refuse(QStringLiteral("%1 is a commander with infect; send the damage by hand").arg(nameOf(card)), pid, cid);
+            continue;
+        }
+        if (infect && victim->getPoisonCounterId() == -1) {
+            refuse(QStringLiteral("%1 has no poison counter").arg(victim->getPlayerName()), pid, cid);
+            continue;
+        }
+        if (toDefender <= 0) {
+            continue;
+        }
+        CombatAssignment *a = describeDamage(card, victim, toDefender, infect, lifelink);
+        a->set_source_player_id(pid);
+        a->set_trample_over(attack.blocked);
+        if (commanderRules && card->isCommander() && !infect && !a->commander()) {
+            addIssue(out, Plan::Issue::INFO, pid, cid,
+                     QStringLiteral("%1 has no commander damage counter against %2; the damage is plain life loss")
+                         .arg(nameOf(card), victim->getPlayerName()));
         }
     }
     finish();
@@ -1018,6 +1202,8 @@ QString CombatResolver::deal(Server_Player *dealer,
 
     CombatState &state = game->getCombat();
     const StepInfo info = stepOf(game, library);
+    // Said before anything moves, so creatures that die are still named.
+    summary = describe(game, plan);
     ResolveRecord record;
     record.kind = ResolveRecord::CombatDamage;
     record.casterPlayerId = game->getActivePlayer();
@@ -1025,7 +1211,11 @@ QString CombatResolver::deal(Server_Player *dealer,
     record.combatStepBefore = state.getDamageStep();
     record.combatStepAfter = info.step;
     record.dealtFirstStrikeBefore = state.getDealtFirstStrike();
+    record.combatBefore = std::make_shared<const CombatState>(state);
 
+    // All damage of the step is dealt at once (rule 510.2); deaths are checked after it (state-based actions).
+    QList<creaturedamage::Damaged> damaged;
+    QMap<QPair<int, int>, QString> damagedNames;
     for (const CombatAssignment &a : plan.assignment()) {
         if (a.amount() <= 0) {
             continue;
@@ -1036,22 +1226,35 @@ QString CombatResolver::deal(Server_Player *dealer,
         if (!victim || !controller || !source) {
             continue;
         }
-        ResolveUndoStep undoStep;
-        undoStep.playerId = victim->getPlayerId();
-        if (a.poison() || a.commander()) {
-            // Commander damage goes through the counter only: the counter mirrors it onto life.
-            undoStep.kind = ResolveUndoStep::Counter;
-            undoStep.counterId = a.poison() ? victim->getPoisonCounterId() : victim->getCommanderDamageCounterId(source);
-            undoStep.delta = a.amount();
-            if (!victim->changeCounter(undoStep.counterId, a.amount(), ges)) {
+        if (a.target_card_id() != -1) {
+            Server_Card *target = tableCard(game, a.target_player_id(), a.target_card_id());
+            if (!target) {
                 continue;
             }
+            const int before = target->getDamage();
+            victim->setCardAttrHelper(ges, victim->getPlayerId(), ZoneNames::TABLE, target->getId(), AttrDamage,
+                                      QString::number(before + a.amount()));
+            damaged.append({target, victim, target->getDamage() - before, a.deathtouch()});
+            damagedNames.insert({victim->getPlayerId(), target->getId()}, nameOf(target));
         } else {
-            undoStep.kind = ResolveUndoStep::Life;
-            undoStep.lifeDelta = -a.amount();
-            victim->changeLife(-a.amount(), ges);
+            ResolveUndoStep undoStep;
+            undoStep.playerId = victim->getPlayerId();
+            if (a.poison() || a.commander()) {
+                // Commander damage goes through the counter only: the counter mirrors it onto life.
+                undoStep.kind = ResolveUndoStep::Counter;
+                undoStep.counterId =
+                    a.poison() ? victim->getPoisonCounterId() : victim->getCommanderDamageCounterId(source);
+                undoStep.delta = a.amount();
+                if (!victim->changeCounter(undoStep.counterId, a.amount(), ges)) {
+                    continue;
+                }
+            } else {
+                undoStep.kind = ResolveUndoStep::Life;
+                undoStep.lifeDelta = -a.amount();
+                victim->changeLife(-a.amount(), ges);
+            }
+            record.steps.append(undoStep);
         }
-        record.steps.append(undoStep);
         if (a.lifelink()) {
             ResolveUndoStep gain;
             gain.kind = ResolveUndoStep::Life;
@@ -1061,21 +1264,88 @@ QString CombatResolver::deal(Server_Player *dealer,
             record.steps.append(gain);
         }
     }
+    // Creatures with lethal damage die inside this unit; leaving the battlefield takes them out of the combat.
+    const QList<QPair<int, int>> died =
+        creaturedamage::applyLethal(game, library, damaged, record, ges, game->getActivePlayer());
+    QStringList deaths;
+    for (const auto &key : died) {
+        deaths.append(damagedNames.value(key));
+    }
+    if (!deaths.isEmpty()) {
+        summary += QStringLiteral("; %1 died").arg(deaths.join(QStringLiteral(", ")));
+    }
 
     QSet<QPair<int, int>> dealt = state.getDealtFirstStrike();
     if (info.step == 1) {
-        dealt.unite(info.firstStrikers);
+        for (const auto &key : info.firstStrikers) {
+            if (!died.contains(key)) {
+                dealt.insert(key);
+            }
+        }
     }
     state.setDealtFirstStrike(dealt);
     state.setDamageStep(info.step);
     combat::sendChanged(game, ges);
     game->pushResolveRecord(record);
-    summary = describe(game, plan);
     if (game->getActivePhase() == combat::DECLARE_BLOCKERS_PHASE) {
         game->setActivePhase(combat::DECLARE_BLOCKERS_PHASE + 1);
     }
     return {};
 }
+
+namespace
+{
+
+/// Puts the attackers and blockers an undone deal brings back into the combat as it stands, in the order they
+/// had. @p restored maps (controller id, card id before the deal) to the id the card has now.
+QList<CombatAttack> mergeRestored(Server_Game *game,
+                                  const CombatState &before,
+                                  const CombatState &now,
+                                  const QMap<QPair<int, int>, int> &restored)
+{
+    auto remap = [&](QPair<int, int> key) {
+        return QPair<int, int>(key.first, restored.value(key, key.second));
+    };
+    auto onTable = [&](QPair<int, int> key) { return tableCard(game, key.first, key.second) != nullptr; };
+    QList<CombatAttack> merged;
+    QSet<QPair<int, int>> seen;
+    for (const CombatAttack &old : before.getAttacks()) {
+        const QPair<int, int> attacker = remap({old.attackerPlayerId, old.attackerCardId});
+        const CombatAttack *current = now.findAttack(attacker.first, attacker.second);
+        const bool cameBack = restored.contains({old.attackerPlayerId, old.attackerCardId});
+        if (!current && !(cameBack && onTable(attacker))) {
+            continue; // taken out of combat since, and not by this deal
+        }
+        CombatAttack attack = current ? *current : old;
+        attack.attackerCardId = attacker.second;
+        attack.blocked = old.blocked || attack.blocked;
+        QList<QPair<int, int>> blockers;
+        for (const auto &oldBlocker : old.blockers) {
+            const QPair<int, int> blocker = remap(oldBlocker);
+            const bool stillThere = current && current->blockers.contains(blocker);
+            const bool backNow = restored.contains(oldBlocker) && onTable(blocker);
+            if ((stillThere || backNow || (!current && onTable(blocker))) && !blockers.contains(blocker)) {
+                blockers.append(blocker);
+            }
+        }
+        for (const auto &blocker : current ? current->blockers : QList<QPair<int, int>>()) {
+            if (!blockers.contains(blocker)) {
+                blockers.append(blocker);
+            }
+        }
+        attack.blockers = blockers;
+        seen.insert(attacker);
+        merged.append(attack);
+    }
+    for (const CombatAttack &attack : now.getAttacks()) {
+        if (!seen.contains({attack.attackerPlayerId, attack.attackerCardId})) {
+            merged.append(attack);
+        }
+    }
+    return merged;
+}
+
+} // namespace
 
 QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, GameEventStorage &ges)
 {
@@ -1083,12 +1353,17 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
     if (state.getDamageStep() != record.combatStepAfter || !state.isActive()) {
         return QStringLiteral("the combat has moved on since the damage was dealt");
     }
+    // Phase 1: check everything before changing anything.
     for (const ResolveUndoStep &step : record.steps) {
         if (step.kind == ResolveUndoStep::Counter) {
             if (const QString problem = CardEffectResolver::checkCounterStep(game, step); !problem.isEmpty()) {
                 return problem;
             }
-        } else {
+        } else if (step.kind == ResolveUndoStep::LeaveBattlefield) {
+            if (const QString problem = creaturedamage::checkLeaveStep(game, step); !problem.isEmpty()) {
+                return problem;
+            }
+        } else if (step.kind == ResolveUndoStep::Life) {
             Server_Player *p = findLivePlayer(game, step.playerId);
             if (!p) {
                 return QStringLiteral("an affected player is no longer in the game");
@@ -1097,17 +1372,50 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
                 return QStringLiteral("%1 has no life counter").arg(p->getPlayerName());
             }
         }
+        // Damage: damage that is gone already (turn change, card moved by hand) is skipped, not a refusal.
     }
+    // Phase 2: the inverse of each step, last first.
+    QMap<QPair<int, int>, int> restored;
     for (int i = record.steps.size() - 1; i >= 0; --i) {
         const ResolveUndoStep &step = record.steps.at(i);
-        if (step.kind == ResolveUndoStep::Counter) {
-            CardEffectResolver::undoCounterStep(game, step, ges);
-        } else if (Server_Player *p = findLivePlayer(game, step.playerId)) {
-            p->changeLife(-step.lifeDelta, ges);
+        switch (step.kind) {
+            case ResolveUndoStep::Counter:
+                CardEffectResolver::undoCounterStep(game, step, ges);
+                break;
+            case ResolveUndoStep::LeaveBattlefield: {
+                const QMap<QPair<int, int>, int> ids = creaturedamage::undoLeaveStep(game, step, ges);
+                for (auto it = ids.cbegin(); it != ids.cend(); ++it) {
+                    restored.insert(it.key(), it.value());
+                }
+                break;
+            }
+            case ResolveUndoStep::Damage:
+                creaturedamage::undoDamageStep(game, step, ges);
+                break;
+            case ResolveUndoStep::Life:
+                if (Server_Player *p = findLivePlayer(game, step.playerId)) {
+                    p->changeLife(-step.lifeDelta, ges);
+                }
+                break;
+            default:
+                break;
+        }
+    }
+    // Creatures that died come back into the combat where they were.
+    QSet<QPair<int, int>> dealtFirstStrike;
+    for (const auto &key : record.dealtFirstStrikeBefore) {
+        dealtFirstStrike.insert({key.first, restored.value(key, key.second)});
+    }
+    if (record.combatBefore && !restored.isEmpty()) {
+        state.setAttacks(mergeRestored(game, *record.combatBefore, state, restored));
+        for (const auto &key : record.combatBefore->getTappedByDeclare()) {
+            if (restored.contains(key)) {
+                state.addTappedByDeclare(key.first, restored.value(key));
+            }
         }
     }
     state.setDamageStep(record.combatStepBefore);
-    state.setDealtFirstStrike(record.dealtFirstStrikeBefore);
+    state.setDealtFirstStrike(dealtFirstStrike);
     combat::sendChanged(game, ges);
     return {};
 }
