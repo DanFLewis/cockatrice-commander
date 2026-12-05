@@ -27,4 +27,8 @@ message Command_PayCost {
     // Life to pay with a chosen payment; absent means the cost's own PayLife amount.
     optional sint32 life = 4;
     repeated Source sources = 5;
+    // The X to pay when the cost has X: each X in the cost is charged as this much generic mana, and the spell (or
+    // ability token) remembers it for `Count$xPaid` when it resolves. Absent with an X cost: the server can't price
+    // it (reason `cost:X`) and amounts that read X stay manual.
+    optional sint32 x = 6;
 }
