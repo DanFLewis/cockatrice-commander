@@ -479,6 +479,14 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
 
     Server_Card *card = cardStruct.card;
 
+    // Automated card effects: remember cards that enter this player's own battlefield by their own move, so
+    // the command handler can offer their enters-the-battlefield triggers once the whole move is done.
+    if (game->getAutomateCardEffects() && targetzone->getName() == ZoneNames::TABLE &&
+        startzone->getName() != ZoneNames::TABLE && targetzone->getPlayer() == this && !card->getFaceDown() &&
+        !card->getDestroyOnZoneChange() && !card->isOfferedTrigger()) {
+        game->noteEntered(card);
+    }
+
     if (game->getCommanderRules()) {
         // Casting a commander from the command zone increases its tax. Only displayed, not enforced.
         if (card->isCommander() && startzone->getName() == ZoneNames::COMMAND &&
@@ -990,7 +998,9 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
 
     const QString cardName = card->getFaceDown() ? QString() : card->getName();
     ResolveRecord record;
-    const QString reason = CardEffectResolver(game, this, *library).resolve(card, stack, ges, &record);
+    QString partialWarning;
+    const QString reason =
+        CardEffectResolver(game, this, *library).resolve(card, stack, ges, &record, &partialWarning);
     Event_GameLogNotice event;
     event.set_card_name(cardName.toStdString());
     if (!reason.isEmpty()) {
@@ -1000,7 +1010,12 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
         return Response::RespContextError;
     }
     game->pushResolveRecord(record);
-    event.set_notice_type(Event_GameLogNotice::CARD_RESOLVED);
+    if (!partialWarning.isEmpty()) {
+        event.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+        event.set_reason(partialWarning.toStdString());
+    } else {
+        event.set_notice_type(Event_GameLogNotice::CARD_RESOLVED);
+    }
     ges.enqueueGameEvent(event, playerId);
     return Response::RespOk;
 }
