@@ -126,7 +126,7 @@ const char *kScripts[][2] = {
                       "T:Mode$ Discarded | ValidCard$ Card | ValidCause$ Spell | TriggerZones$ Battlefield | "
                       "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"churner", "Name:Test Churner\nManaCost:B\nTypes:Sorcery\n"
-                "A:SP$ Discard | Defined$ You | NumCards$ 1 | Mode$ Random\n"},
+                "A:SP$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose | DiscardValid$ Card.Creature\n"},
     {"cycler", "Name:Test Cycler\nManaCost:3 G\nTypes:Creature Beast\nPT:3/3\nK:Cycling:2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -259,7 +259,10 @@ protected:
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_ResolveCard::ext);
         cmd->set_card_id(card->getId());
-        return send(player, command);
+        GameEventStorage ges;
+        const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return response;
     }
 
     Response::ResponseCode cycleCmd(Server_Player *player, Server_Card *card)
