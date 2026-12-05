@@ -2,4 +2,6 @@ syntax = "proto2";
 message ServerInfo_CardCounter {
     optional sint32 id = 1;
     optional sint32 value = 2;
+    // Named counter ("+1/+1", "loyalty", ...). Empty for the unnamed color counters 0..5.
+    optional string counter_type = 3;
 }

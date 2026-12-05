@@ -70,7 +70,9 @@ set(PROTO_FILES
     command_set_card_counter.proto
     command_set_counter.proto
     command_set_designation.proto
+    command_prompt_response.proto
     command_resolve_card.proto
+    command_query_valid_targets.proto
     command_undo_resolve.proto
     command_declare_attacker.proto
     command_confirm_combat.proto
@@ -121,6 +123,8 @@ set(PROTO_FILES
     event_move_card.proto
     event_notify_user.proto
     event_player_order_changed.proto
+    event_prompt_closed.proto
+    event_prompt_request.proto
     event_stack_changed.proto
     event_player_properties_changed.proto
     event_remove_from_list.proto
@@ -167,6 +171,7 @@ set(PROTO_FILES
     response_deck_sync_status.proto
     response_deck_upload.proto
     response_dump_zone.proto
+    response_valid_targets.proto
     response_forgotpasswordrequest.proto
     response_get_admin_notes.proto
     response_get_games_of_user.proto
@@ -214,6 +219,7 @@ set(PROTO_FILES
     serverinfo_gametype.proto
     serverinfo_moderator_login.proto
     serverinfo_player.proto
+    serverinfo_prompt.proto
     serverinfo_playerping.proto
     serverinfo_playerproperties.proto
     serverinfo_private_chat_message.proto

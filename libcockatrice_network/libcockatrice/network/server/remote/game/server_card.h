@@ -45,6 +45,7 @@ private:
     int coord_x, coord_y;
     CardRef cardRef;
     QMap<int, int> counters;
+    QMap<int, QString> counterTypes; ///< names of the counters set by name, by id (unnamed ones are absent)
     bool tapped;
     bool attacking;
     bool facedown;
@@ -201,6 +202,25 @@ public:
      * @return true if the value changed, false otherwise.
      */
     [[nodiscard]] bool setCounter(int _id, int value, Event_SetCardCounter *event = nullptr);
+    /// Counter ids at or above this are allocated per card for custom named counters.
+    static constexpr int FIRST_DYNAMIC_COUNTER_ID = 200;
+    /// Lowercases and trims @p type and maps Forge names (P1P1, M1M1, LOYALTY...) to the canonical ones.
+    static QString normalizeCounterType(const QString &type);
+    /// The canonical id of a well-known counter type, or -1.
+    static int canonicalCounterId(const QString &normalizedType);
+    /// The name of a canonical id (100..110), or an empty string.
+    static QString canonicalCounterType(int id);
+    /// The name counter @p id was registered under, or an empty string for unnamed counters (including a plain id 100).
+    QString getCounterType(int id) const;
+    /// The id counters named @p type use on this card: canonical, one already in use, or a free dynamic id.
+    /// Returns -1 for an empty or unusable name.
+    int counterIdForType(const QString &type) const;
+    /// Counter types by id, for every counter on the card that has a name.
+    QMap<int, QString> getCounterTypes() const;
+    /// Like setCounter, but for the counter named @p type. Fills id and type on @p event.
+    [[nodiscard]] bool setCounterByType(const QString &type, int value, Event_SetCardCounter *event = nullptr);
+    /// Sets counter @p id, remembering @p type as its name (used when copying or restoring counters).
+    [[nodiscard]] bool setCounterWithType(int id, const QString &type, int value, Event_SetCardCounter *event = nullptr);
     /**
      * @brief Increments a card counter with overflow-safe arithmetic.
      * @param counterId The counter ID to modify.

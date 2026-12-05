@@ -42,7 +42,10 @@
 #include <libcockatrice/protocol/pb/command_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_set_playmat.pb.h>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -60,6 +63,7 @@
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_shuffle.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/response_deck_download.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_player.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -998,18 +1002,63 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
         return Response::RespNameNotFound;
     }
 
+    if (const PendingResolve *pending = game->getPendingResolve()) {
+        if (pending->casterId != playerId) {
+            Event_GameLogNotice event;
+            event.set_card_name(card->getFaceDown() ? std::string() : card->getName().toStdString());
+            event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+            event.set_reason("another spell is waiting for an answer");
+            ges.enqueueGameEvent(event, playerId);
+            return Response::RespContextError;
+        }
+        game->closePrompt(Event_PromptClosed::SUPERSEDED, QStringLiteral("replaced by a new resolve"), ges);
+    }
+    return advanceResolve(card, stack, {}, ges, nameFromStdString(cmd.face_name()));
+}
+
+Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
+                                                     Server_CardZone *stack,
+                                                     const QList<QStringList> &answers,
+                                                     GameEventStorage &ges,
+                                                     const QString &faceName)
+{
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return Response::RespFunctionNotAllowed;
+    }
     const QString cardName = card->getFaceDown() ? QString() : card->getName();
     ResolveRecord record;
+    PromptCursor cursor(answers);
     QString partialWarning;
-    const QString reason = CardEffectResolver(game, this, *library)
-                               .resolve(card, stack, ges, &record, &partialWarning, nameFromStdString(cmd.face_name()));
+    const QString reason =
+        CardEffectResolver(game, this, *library).resolve(card, stack, ges, &record, &partialWarning, &cursor, faceName);
     Event_GameLogNotice event;
     event.set_card_name(cardName.toStdString());
     if (!reason.isEmpty()) {
+        if (game->getPendingResolve()) {
+            // an earlier answer no longer fits the board
+            game->closePrompt(Event_PromptClosed::STALE, reason, ges);
+            return Response::RespContextError;
+        }
         event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
         event.set_reason(reason.toStdString());
         ges.enqueueGameEvent(event, playerId);
         return Response::RespContextError;
+    }
+    game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+    if (cursor.needed.valid) {
+        PendingResolve pending;
+        pending.promptId = game->newPromptId();
+        pending.casterId = playerId;
+        pending.cardId = card->getId();
+        pending.cardName = cardName;
+        pending.faceName = faceName;
+        pending.responderId = playerId;
+        pending.answers = answers;
+        pending.spec = cursor.needed;
+        pending.deadline = game->promptDeadline();
+        game->openPrompt(pending, ges);
+        return Response::RespOk;
     }
     game->pushResolveRecord(record);
     if (!partialWarning.isEmpty()) {
@@ -1020,6 +1069,83 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
     }
     ges.enqueueGameEvent(event, playerId);
     return Response::RespOk;
+}
+
+Response::ResponseCode Server_Player::cmdQueryValidTargets(const Command_QueryValidTargets &cmd,
+                                                           ResponseContainer &rc,
+                                                           GameEventStorage & /*ges*/)
+{
+    if (!game->getAutomateCardEffects()) {
+        return Response::RespFunctionNotAllowed;
+    }
+    if (!game->getGameStarted()) {
+        return Response::RespGameNotStarted;
+    }
+    if (conceded) {
+        return Response::RespContextError;
+    }
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return Response::RespFunctionNotAllowed;
+    }
+    const QString zoneName = cmd.has_zone() && !cmd.zone().empty() ? QString::fromStdString(cmd.zone())
+                                                                    : QString(ZoneNames::STACK);
+    if (zoneName != QLatin1String(ZoneNames::STACK) && zoneName != QLatin1String(ZoneNames::HAND)) {
+        return Response::RespInvalidData;
+    }
+    Server_CardZone *zone = zones.value(zoneName);
+    const Server_Card *card = zone ? zone->getCard(cmd.card_id()) : nullptr;
+    if (!card) {
+        return Response::RespNameNotFound;
+    }
+
+    auto *re = new Response_ValidTargets;
+    CardEffectResolver(game, this, *library).validTargets(card, *re);
+    rc.setResponseExtension(re);
+    return Response::RespOk;
+}
+
+Response::ResponseCode
+Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseContainer & /*rc*/, GameEventStorage &ges)
+{
+    if (!game->getAutomateCardEffects()) {
+        return Response::RespFunctionNotAllowed;
+    }
+    const PendingResolve *current = game->getPendingResolve();
+    if (conceded || !current || static_cast<quint32>(current->promptId) != cmd.prompt_id()) {
+        return Response::RespContextError;
+    }
+    if (current->responderId != playerId) {
+        return Response::RespFunctionNotAllowed;
+    }
+    const PendingResolve pending = *current;
+    if (cmd.cancel()) {
+        game->closePrompt(Event_PromptClosed::CANCELLED, QStringLiteral("cancelled"), ges);
+        return Response::RespOk;
+    }
+
+    // Answers are indexes into the options the server listed; anything else changes nothing.
+    QStringList keys;
+    for (const quint32 index : cmd.option()) {
+        if (index >= quint32(pending.spec.options.size()) || keys.contains(pending.spec.options[index].key)) {
+            return Response::RespContextError;
+        }
+        keys.append(pending.spec.options[index].key);
+    }
+    if (keys.size() < pending.spec.min || keys.size() > pending.spec.max) {
+        return Response::RespContextError;
+    }
+
+    auto *caster = qobject_cast<Server_Player *>(game->getPlayers().value(pending.casterId, nullptr));
+    Server_CardZone *stack = caster ? caster->getZones().value(ZoneNames::STACK) : nullptr;
+    Server_Card *card = stack ? stack->getCard(pending.cardId) : nullptr;
+    if (!card || caster->getConceded()) {
+        game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the spell is no longer on the stack"), ges);
+        return Response::RespContextError;
+    }
+    QList<QStringList> answers = pending.answers;
+    answers.append(keys);
+    return caster->advanceResolve(card, stack, answers, ges, pending.faceName);
 }
 
 Response::ResponseCode
