@@ -415,6 +415,11 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
         if (violatesAttachmentRules(card, targetzone, xCoord, yCoord)) {
             continue;
         }
+        // An ability on the stack is never a permanent: it stays put (resolve it, or move it away to decline). A
+        // single ability played onto the battlefield is resolved instead (processGameCommand).
+        if (game->getAutomateCardEffects() && card->isOfferedTrigger() && targetzone->getName() == ZoneNames::TABLE) {
+            continue;
+        }
 
         cardsToMove.insert(MoveCardStruct{card, position, cardToMove});
     }
