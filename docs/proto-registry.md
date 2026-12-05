@@ -50,12 +50,14 @@ line there when you reserve one.
 | | 44-47 | `MANA_ADDED`, `MANA_REFUSED`, `MANA_UNDONE`, `UNDO_MANA_FAILED` |
 | | 48 | `COMMANDER_PAIRING` |
 | | 49 | `COST_PAID` |
+| | 50 | `AURA_ATTACHED` |
 | `CardAttribute` | 1-8 | `AttrTapped` through `AttrDamage` |
 | | 10 | `AttrActiveFace` |
 | `CardToMove` field | 5 | `active_face` |
 | `ServerInfo_Card` fields | 18 | `damage` |
 | | 21 | `active_face` |
 | | 22 | `eot_buffs` |
+| | 23 | `granted_keywords` |
 | `Command_ResolveCard` field | 2 | `face_name` |
 | `ServerInfo_Game` field | 25 | `rules_capabilities` |
 
