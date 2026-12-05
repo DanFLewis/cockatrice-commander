@@ -384,7 +384,7 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
     }
 }
 
-/// A trigger the server can offer: a self ETB or self dies (see TriggerSpec) whose Execute$ chain the resolver
+/// A trigger the server can offer: an ETB or dies trigger on its own card or a watcher (see TriggerSpec) whose Execute$ chain the resolver
 /// supports. Anything else about the trigger is a reason it stays manual.
 void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringList &reasons)
 {
