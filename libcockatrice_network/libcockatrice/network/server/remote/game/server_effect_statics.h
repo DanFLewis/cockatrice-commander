@@ -37,7 +37,8 @@ struct EffectStatic
     int controllerId = -1;   ///< who the static's "You" is: the player who resolved the Effect
     int sourcePlayerId = -1; ///< whose card made it (the spell's owner, or the trigger source's controller)
     int sourceCardId = -1;   ///< that card, wherever it is now (the graveyard once a spell has resolved)
-    QString svar;            ///< the SVar of the source's script that holds the static line; empty for triggers only
+    QStringList statics;     ///< the SVars of the source's script that hold the static lines; empty for triggers only
+    QStringList replacements; ///< FX-REPL: the SVars of the source's script that hold the effect's replacement lines
     int id = -1;             ///< FX-S3: assigned by Server_Game::addEffectStatic; offered triggers name their effect by it
     QStringList triggers;    ///< FX-S3: the SVars of the source's script that hold the effect's trigger lines
     bool permanent = false;  ///< FX-S3: an emblem; kept past the end of the turn
@@ -49,7 +50,7 @@ struct EffectStatic
     bool operator==(const EffectStatic &o) const
     {
         return controllerId == o.controllerId && sourcePlayerId == o.sourcePlayerId &&
-               sourceCardId == o.sourceCardId && svar == o.svar && id == o.id && triggers == o.triggers &&
+               sourceCardId == o.sourceCardId && statics == o.statics && replacements == o.replacements && id == o.id && triggers == o.triggers &&
                permanent == o.permanent;
     }
 };
@@ -63,7 +64,7 @@ struct EffectStaticSource
     Server_Player *controller = nullptr;
     const Server_Card *card = nullptr;     ///< the card whose script holds the static (not on the battlefield)
     const rules::CardFace *face = nullptr; ///< its face
-    rules::ScriptAbility ability;          ///< the static line, parsed
+    rules::ScriptAbility ability;          ///< the static line, parsed (an effect naming several has one source each)
     QString description;                   ///< "Card name: what it does", for the game state
     bool remembers = false;                     ///< FX-S4: the static reads `IsRemembered` from @ref remembered
     QList<const Server_Card *> remembered = {}; ///< the remembered cards still in their zones
@@ -90,6 +91,19 @@ struct EffectTriggerSource
 /// The effects with triggers whose controller and source card are still there and whose script still has every
 /// trigger SVar. Offered by offerTriggers() while they last.
 QList<EffectTriggerSource> effectTriggerSources(Server_Game *game, const rules::CardScriptLibrary &library);
+
+/// An active effect with replacement lines (FX-REPL), its card and script resolved.
+struct EffectReplacementSource
+{
+    Server_Player *controller = nullptr;
+    const Server_Card *card = nullptr;     ///< the card whose script holds the lines (not on the battlefield)
+    const rules::CardFace *face = nullptr; ///< its face
+    QList<rules::ScriptAbility> lines;     ///< the replacement lines, parsed
+};
+
+/// The effects with replacement lines whose controller and source card are still there and whose script still has
+/// every SVar. Read by the move verdict beside the permanents' own replacement lines.
+QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const rules::CardScriptLibrary &library);
 
 /// The text shown for each active effect in the game state: statics and triggers alike.
 QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary &library);

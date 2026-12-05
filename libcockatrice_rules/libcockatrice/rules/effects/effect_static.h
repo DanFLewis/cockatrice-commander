@@ -42,10 +42,11 @@ constexpr int kEffectTriggerStride = 32; ///< also the cap on triggers one Effec
 /// of turn or (with triggers, `Duration$ Permanent`: an emblem) for the rest of the game.
 struct EffectStaticSpec
 {
-    QString svar;          ///< the SVar `StaticAbilities$` names, empty for an effect that only has triggers
-    ScriptAbility ability; ///< that SVar's static line, parsed
+    QStringList statics;   ///< the SVars `StaticAbilities$` names (one or several), empty for an effect with only triggers
+    QList<ScriptAbility> abilities; ///< those SVars' static lines, parsed, in the same order
+    QStringList replacements; ///< the SVars `ReplacementEffects$` names, each a replacement line the server applies
     QStringList triggers;  ///< the SVars `Triggers$` names, each a `Mode$` trigger line the server can offer
-    bool permanent = false; ///< `Duration$ Permanent`: lasts for the rest of the game (only with triggers)
+    bool permanent = false; ///< `Duration$ Permanent`: lasts for the rest of the game (only with triggers or replacements)
     /// FX-S4: `RememberObjects$` (Targeted, Self, Remembered or RememberedCard), the cards the effect's statics read as
     /// `IsRemembered`. Empty when the link remembers nothing.
     QString rememberObjects;
@@ -57,9 +58,13 @@ struct EffectStaticSpec
 
     [[nodiscard]] bool supported() const
     {
-        return reasons.isEmpty() && (!svar.isEmpty() || !triggers.isEmpty());
+        return reasons.isEmpty() && (!statics.isEmpty() || !triggers.isEmpty() || !replacements.isEmpty());
     }
 
+    /// FX-REPL: `ReplacementEffects$` names are supported when each line is a replacement the server applies for an
+    /// effect (a global "would go to the graveyard, goes elsewhere instead" redirect); any other event or shape
+    /// keeps the link manual with `replacement:<label>`. `StaticAbilities$` may name several statics when each one
+    /// is evaluable; cost-change modes are not (the cost path is not read from effects).
     /// Reads @p link (`DB$ Effect | StaticAbilities$ Name | Triggers$ A,B`) against the face's @p svars. Supported:
     /// no `Duration$` or an end-of-turn one (`Permanent` too when there are triggers), at most one named static that a
     /// P/T, keyword or combat-restriction compute can evaluate, triggers whose mode and Execute chain the server

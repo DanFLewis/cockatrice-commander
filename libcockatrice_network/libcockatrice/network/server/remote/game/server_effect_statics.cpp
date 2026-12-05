@@ -63,25 +63,54 @@ QList<EffectStaticSource> effectStaticSources(Server_Game *game, const rules::Ca
             continue;
         }
         const rules::CardFace *face = faceOf(library, card);
-        if (!face || !face->svars.contains(entry.svar)) {
+        for (const QString &name : entry.statics) {
+            if (!face || !face->svars.contains(name)) {
+                continue;
+            }
+            const rules::ScriptAbility ability = rules::ScriptAbility::parse(face->svars.value(name));
+            if (!ability.isValid() || ability.kind != QLatin1String("Mode")) {
+                continue;
+            }
+            QString what = ability.param(QStringLiteral("Description")).trimmed();
+            if (what.isEmpty()) {
+                what = ability.api;
+            }
+            EffectStaticSource source{controller, card, face, ability, QStringLiteral("%1: %2").arg(card->getName(), what),
+                                      entry.remembers, {}};
+            for (const RememberedObject &object : entry.remembered) {
+                if (rememberedObjectPresent(game, object)) {
+                    source.remembered.append(object.card);
+                }
+            }
+            sources.append(source);
+        }
+    }
+    return sources;
+}
+
+QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const rules::CardScriptLibrary &library)
+{
+    QList<EffectReplacementSource> sources;
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        if (entry.replacements.isEmpty()) {
             continue;
         }
-        const rules::ScriptAbility ability = rules::ScriptAbility::parse(face->svars.value(entry.svar));
-        if (!ability.isValid() || ability.kind != QLatin1String("Mode")) {
+        auto *controller = qobject_cast<Server_Player *>(game->getPlayers().value(entry.controllerId, nullptr));
+        const Server_Card *card = findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId);
+        if (!controller || controller->getConceded() || !card) {
             continue;
         }
-        QString what = ability.param(QStringLiteral("Description")).trimmed();
-        if (what.isEmpty()) {
-            what = ability.api;
-        }
-        EffectStaticSource source{controller, card, face, ability, QStringLiteral("%1: %2").arg(card->getName(), what),
-                                  entry.remembers, {}};
-        for (const RememberedObject &object : entry.remembered) {
-            if (rememberedObjectPresent(game, object)) {
-                source.remembered.append(object.card);
+        const rules::CardFace *face = faceOf(library, card);
+        EffectReplacementSource source{controller, card, face, {}};
+        for (const QString &name : entry.replacements) {
+            const rules::ScriptAbility line = face ? rules::ScriptAbility::parse(face->svars.value(name)) : rules::ScriptAbility();
+            if (line.isValid()) {
+                source.lines.append(line);
             }
         }
-        sources.append(source);
+        if (face && source.lines.size() == entry.replacements.size()) {
+            sources.append(source);
+        }
     }
     return sources;
 }
@@ -115,6 +144,13 @@ QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary
     QStringList lines;
     for (const EffectStaticSource &source : effectStaticSources(game, library)) {
         lines.append(source.description);
+    }
+    for (const EffectReplacementSource &source : effectReplacementSources(game, library)) {
+        for (const rules::ScriptAbility &line : source.lines) {
+            QString what = line.param(QStringLiteral("Description")).trimmed();
+            what.replace(QLatin1String("CARDNAME"), source.card->getName());
+            lines.append(QStringLiteral("%1: %2").arg(source.card->getName(), what.isEmpty() ? QStringLiteral("replacement effect") : what));
+        }
     }
     for (const EffectTriggerSource &source : effectTriggerSources(game, library)) {
         QString what = rules::ScriptAbility::parse(source.face->svars.value(source.triggers.value(0)))
