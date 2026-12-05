@@ -5,6 +5,7 @@
 #include "dump_zone_range.h"
 #include "game/server_abstract_participant.h"
 #include "game/server_arrowtarget.h"
+#include "game/server_combat.h"
 #include "libcockatrice/protocol/pb/card_attributes.pb.h"
 #include "libcockatrice/protocol/pb/color.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_arrow.pb.h"
@@ -456,6 +457,10 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
                 player->deleteArrow(j);
             }
         }
+        // A creature that leaves the battlefield (or changes controller) leaves combat.
+        if (game->getCombat().isActive() && startzone->getName() == ZoneNames::TABLE) {
+            combat::cardLeft(game, ges, startzone->getPlayer()->getPlayerId(), card->getId());
+        }
     }
 
     if (shouldDestroyOnMove(card, startzone, targetzone)) {
@@ -719,6 +724,20 @@ Response::ResponseCode Server_AbstractPlayer::setCardAttrHelper(GameEventStorage
     event.set_attribute(attribute);
     event.set_attr_value(result.toStdString());
     ges.enqueueGameEvent(event, targetPlayerId);
+
+    // Taking a declared attacker off attacking by hand takes it out of combat.
+    if (attribute == AttrAttacking && attrValue != "1" && game->getCombat().isActive()) {
+        if (cardId == -1) {
+            if (zone->getName() != ZoneNames::TABLE) {
+                return Response::RespOk;
+            }
+            for (const Server_Card *each : zone->getCards()) {
+                combat::cardLeft(game, ges, playerId, each->getId(), true);
+            }
+        } else {
+            combat::cardLeft(game, ges, playerId, cardId, true);
+        }
+    }
 
     return Response::RespOk;
 }

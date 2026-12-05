@@ -72,6 +72,8 @@ set(PROTO_FILES
     command_set_designation.proto
     command_resolve_card.proto
     command_undo_resolve.proto
+    command_declare_attacker.proto
+    command_confirm_combat.proto
     command_set_player_order.proto
     command_set_playmat.proto
     command_set_sideboard_lock.proto
@@ -108,6 +110,7 @@ set(PROTO_FILES
     event_game_log_notice.proto
     event_game_say.proto
     event_game_state_changed.proto
+    event_combat_changed.proto
     event_join.proto
     event_join_room.proto
     event_kicked.proto
@@ -200,6 +203,7 @@ set(PROTO_FILES
     serverinfo_arrow.proto
     serverinfo_ban.proto
     serverinfo_card.proto
+    serverinfo_combat.proto
     serverinfo_cardcounter.proto
     serverinfo_chat_message.proto
     serverinfo_counter.proto
