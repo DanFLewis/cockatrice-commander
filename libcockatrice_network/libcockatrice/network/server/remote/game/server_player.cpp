@@ -232,8 +232,7 @@ namespace
 // Servatrice's deck upload drops the per-card attribute but keeps the comments, so this is the durable copy.
 QStringList commanderNamesFromComments(const QString &comments)
 {
-    QStringList lines = comments.trimmed().split('
-');
+    QStringList lines = comments.trimmed().split('\n');
     if (lines.isEmpty()) {
         return {};
     }

@@ -418,9 +418,7 @@ TEST_F(CommanderRulesTest, CommanderNamesInCommentsTrailerSeedWhenNoCardIsFlagge
     for (int i = 0; i < 10; ++i) {
         deck.addCard("Forest", "main");
     }
-    deck.setComments(QString("Notes
-
-[webatrice] {\"v\":1,\"commanders\":[\"%1\",\"%2\"]}").arg(COMMANDER_A, COMMANDER_C));
+    deck.setComments(QString("Notes\n\n[webatrice] {\"v\":1,\"commanders\":[\"%1\",\"%2\"]}").arg(COMMANDER_A, COMMANDER_C));
     playerADeck = deck.writeToString_Native().toStdString();
     startGame(true);
 
