@@ -4,6 +4,7 @@
 #include "effect_support.h"
 #include "server_arrow.h"
 #include "server_card.h"
+#include "server_combat.h"
 #include "server_cardzone.h"
 #include "server_game.h"
 #include "server_player.h"
@@ -193,6 +194,17 @@ void regenerateCard(Server_Game *game,
     undoStep.delta = card->getDamage();
     undoStep.addedBuffs = {shield};
     undoStep.data.insert(QStringLiteral("mode"), QStringLiteral("consume"));
+    // Rule 701.19a: a regenerated creature is removed from combat. The whole combat is kept for the undo.
+    if (game->getCombat().isActive()) {
+        undoStep.combatBefore = std::make_shared<CombatState>(game->getCombat());
+        undoStep.data.insert(QStringLiteral("combat"), true);
+        undoStep.data.insert(QStringLiteral("wasAttacking"), card->getAttacking());
+        combat::cardLeft(game, ges, playerId, card->getId());
+        if (card->getAttacking()) {
+            controller->setCardAttrHelper(ges, playerId, ZoneNames::TABLE, card->getId(), AttrAttacking,
+                                          QStringLiteral("0"));
+        }
+    }
     if (!card->getTapped()) {
         controller->setCardAttrHelper(ges, playerId, ZoneNames::TABLE, card->getId(), AttrTapped, QStringLiteral("1"));
     }

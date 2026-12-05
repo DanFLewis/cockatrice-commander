@@ -8,6 +8,7 @@
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
+#include "game/server_combat.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
@@ -19,7 +20,9 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -380,6 +383,47 @@ TEST_F(RegenerateTest, ShieldExpiresAtEndOfTurn)
     ASSERT_EQ(resolve(players[0], shield, ges), Response::RespOk);
     game->setActivePlayer(1);
     EXPECT_EQ(game->regenShieldsOf(1, bear->getId()), 0);
+}
+
+TEST_F(RegenerateTest, RegeneratedAttackerLeavesCombatAndUndoPutsItBack)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    game->setActivePhase(5); // declare attackers
+    {
+        Command_DeclareAttacker cmd;
+        cmd.set_card_id(bear->getId());
+        cmd.set_defender_player_id(1);
+        cmd.set_defender_card_id(-1);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdDeclareAttacker(cmd, rc, ges), Response::RespOk);
+        Command_ConfirmCombat confirm;
+        confirm.set_step(Command_ConfirmCombat::ATTACKERS);
+        GameEventStorage ges2;
+        ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges2), Response::RespOk);
+    }
+    game->setActivePhase(6); // declare blockers
+    ASSERT_NE(game->getCombat().findAttack(0, bear->getId()), nullptr);
+    ASSERT_TRUE(bear->getAttacking());
+
+    Server_Card *shield = put(players[0], "Test Shield", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], shield, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], shield, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    Server_Card *doom = put(players[0], "Test Doom", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], doom, bear), Response::RespOk);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], doom, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    EXPECT_EQ(game->getCombat().findAttack(0, bear->getId()), nullptr);
+    EXPECT_FALSE(bear->getAttacking());
+    EXPECT_TRUE(bear->getTapped());
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_NE(game->getCombat().findAttack(0, bear->getId()), nullptr);
+    EXPECT_TRUE(bear->getAttacking());
+    EXPECT_TRUE(bear->getTapped()); // attacking tapped it before the shield was used
+    EXPECT_EQ(game->regenShieldsOf(0, bear->getId()), 1);
 }
 
 } // namespace

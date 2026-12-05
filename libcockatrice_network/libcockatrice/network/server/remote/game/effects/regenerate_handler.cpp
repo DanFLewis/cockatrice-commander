@@ -7,6 +7,7 @@
 
 #include "../effect_handler.h"
 #include "../server_card.h"
+#include "../server_combat.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
 #include "../server_player.h"
@@ -133,6 +134,14 @@ public:
         if (step.delta > 0) {
             p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrDamage,
                                  QString::number(permanent->getDamage() + step.delta));
+        }
+        if (step.combatBefore) {
+            game->getCombat() = *step.combatBefore;
+            if (step.data.value(QStringLiteral("wasAttacking")).toBool() && !permanent->getAttacking()) {
+                p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrAttacking,
+                                     QStringLiteral("1"));
+            }
+            combat::sendChanged(game, ges);
         }
         game->addEotBuffs(step.addedBuffs);
     }

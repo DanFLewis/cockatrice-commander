@@ -136,6 +136,7 @@ struct ResolveUndoStep
     /// fields above.
     QString handler;
     QVariantMap data;
+    std::shared_ptr<CombatState> combatBefore; ///< Handler "Regenerate": the combat as it was before the creature left it
 };
 
 /// Complete record of a single resolved spell so Command_UndoResolve can reverse it as a unit.
