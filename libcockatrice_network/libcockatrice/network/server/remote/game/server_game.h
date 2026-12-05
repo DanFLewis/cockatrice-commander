@@ -588,6 +588,11 @@ public:
     {
         return activePlayer;
     }
+    /// Bumped when each turn begins (PW-LOYALTY reads it for "once per turn").
+    int getTurnEpoch() const
+    {
+        return turnHistoryEpoch;
+    }
     int getActivePhase() const
     {
         return activePhase;

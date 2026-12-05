@@ -974,7 +974,10 @@ bool changesTypes(const ScriptAbility &ability)
 
 bool isIgnoredParam(const QString &key)
 {
-    static const QSet<QString> ignored = {"TgtPrompt", "PrecostDesc", "CostDesc", "IsCurse", "DeckHints"};
+    static const QSet<QString> ignored = {"TgtPrompt", "PrecostDesc", "CostDesc", "IsCurse", "DeckHints",
+                                                  // PW-LOYALTY: marks a loyalty ability; the loyalty cost and the once-per-turn
+                                                  // limit are enforced where the ability is activated and paid
+                                                  "Planeswalker", "Ultimate"};
     return key.startsWith(QLatin1String("AI")) || key.endsWith(QLatin1String("Description")) ||
            key.endsWith(QLatin1String("Desc")) ||
            ignored.contains(key);
