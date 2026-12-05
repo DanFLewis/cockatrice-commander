@@ -1,5 +1,7 @@
 #include "script_support.h"
 
+#include "mana_ability.h"
+
 #include "alt_cast_spec.h"
 #include "attach_spec.h"
 #include "count_expr.h"
@@ -763,7 +765,12 @@ FaceSupport checkSupport(const CardFace &face)
         int targeted = 0;
         bool playerChosen = false;
         ChainFlow flow;
-        checkChain(face, a, entry.reasons, targeted, playerChosen, flow);
+        if (a.kind == QLatin1String("AB") &&
+            (a.api == QLatin1String("Mana") || a.api == QLatin1String("ManaReflected"))) {
+            entry.reasons = manaAbilityReasons(face, i); // the mana path (MANA-S8), not the effect resolver
+        } else {
+            checkChain(face, a, entry.reasons, targeted, playerChosen, flow);
+        }
         entry.supported = entry.reasons.isEmpty() && !result.vetoed;
         result.abilities.append(entry);
     }

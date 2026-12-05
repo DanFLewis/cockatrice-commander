@@ -118,6 +118,23 @@ void parseReflected(const ScriptAbility &ability, ManaAbility &out)
     }
 }
 
+/// A mana ability the server runs costs `T`, plus `PayLife<N>` for a fixed N. Sets @p life to N.
+bool runnableCost(const ScriptAbility &ability, int &life)
+{
+    const Cost cost = Cost::parse(ability.param(QStringLiteral("Cost")));
+    if (!cost.tap || !cost.mana.isEmpty() || cost.untap || !cost.unknownTokens.isEmpty()) {
+        return false;
+    }
+    life = 0;
+    for (const CostPart &part : cost.parts) {
+        if (part.kind != QLatin1String("PayLife") || part.amountIsX || part.amount < 1 || !part.selector.isEmpty()) {
+            return false;
+        }
+        life += part.amount;
+    }
+    return true;
+}
+
 void addLetters(const QString &text, QString &letters)
 {
     for (const QChar c : text) {
@@ -127,6 +144,30 @@ void addLetters(const QString &text, QString &letters)
     }
 }
 } // namespace
+
+QStringList manaAbilityReasons(const CardFace &face, int abilityIndex)
+{
+    if (abilityIndex < 0 || abilityIndex >= face.abilities.size()) {
+        return {};
+    }
+    const ScriptAbility &ability = face.abilities[abilityIndex];
+    if (ability.kind != QLatin1String("AB") ||
+        (ability.api != QLatin1String("Mana") && ability.api != QLatin1String("ManaReflected"))) {
+        return {};
+    }
+    int life = 0;
+    if (!runnableCost(ability, life)) {
+        // The cost has a part the mana path does not pay (tap another permanent, sacrifice, mana, discard, ...).
+        return {QStringLiteral("mana-cost:") + ability.param(QStringLiteral("Cost")).trimmed()};
+    }
+    const QString source = QStringLiteral("A:%1").arg(abilityIndex);
+    for (const ManaAbility &mana : manaAbilities(face)) {
+        if (mana.source == source) {
+            return mana.unsupported;
+        }
+    }
+    return {};
+}
 
 QList<ManaAbility> manaAbilities(const CardFace &face, const QStringList &extraTypes)
 {
@@ -141,12 +182,13 @@ QList<ManaAbility> manaAbilities(const CardFace &face, const QStringList &extraT
             (ability.api != QLatin1String("Mana") && ability.api != QLatin1String("ManaReflected"))) {
             continue;
         }
-        const Cost cost = Cost::parse(ability.param(QStringLiteral("Cost")));
-        if (!cost.tap || !cost.parts.isEmpty() || !cost.mana.isEmpty() || cost.untap || !cost.unknownTokens.isEmpty()) {
-            continue; // only a bare `Cost$ T` is a mana ability the server runs
+        int lifeCost = 0;
+        if (!runnableCost(ability, lifeCost)) {
+            continue; // only `Cost$ T`, optionally with PayLife<N>, is a mana ability the server runs
         }
         ManaAbility mana;
         mana.source = QStringLiteral("A:%1").arg(i);
+        mana.lifeCost = lifeCost;
         mana.restricted = ability.has(QStringLiteral("RestrictValid"));
         for (const QString &key : vetoed) {
             if (ability.has(key)) {
