@@ -10,6 +10,7 @@
 #include <iostream>
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/script_support.h>
 
 using namespace rules;
@@ -51,6 +52,9 @@ TEST(ForgeCoverage, Report)
     int abilities = 0, abilitiesSupported = 0, spells = 0, spellsSupported = 0;
     QHash<QString, int> reasons;      // each reason counted once per face
     QHash<QString, int> unknownKeys;
+    // Cost parsing (plan-mana-costs.md S1): face ManaCost and every A: Cost$.
+    int manaCosts = 0, manaCostsParsed = 0, abilityCosts = 0, abilityCostsParsed = 0, costsV1 = 0;
+    QHash<QString, int> costReasons;
     struct ApiTally
     {
         int chains = 0, supported = 0;
@@ -67,6 +71,23 @@ TEST(ForgeCoverage, Report)
             }
             for (const QString &key : face.unknownKeys) {
                 unknownKeys[key]++;
+            }
+            if (!face.name.isEmpty() && !face.manaCost.isEmpty()) {
+                ++manaCosts;
+                const ManaCost c = ManaCost::parse(face.manaCost);
+                manaCostsParsed += c.valid ? 1 : 0;
+            }
+            for (const ScriptAbility &ab : face.abilities) {
+                if (!ab.has(QStringLiteral("Cost"))) {
+                    continue;
+                }
+                ++abilityCosts;
+                const Cost c = Cost::parse(ab.param(QStringLiteral("Cost")));
+                abilityCostsParsed += (c.unknownTokens.isEmpty() && c.mana.valid) ? 1 : 0;
+                costsV1 += c.isSupported() ? 1 : 0;
+                for (const QString &r : c.unsupportedReasons()) {
+                    costReasons[r]++;
+                }
             }
             const FaceSupport support = checkSupport(face);
             vetoed += support.vetoed ? 1 : 0;
@@ -142,6 +163,13 @@ TEST(ForgeCoverage, Report)
             s << (i == 0 ? "  -- " : ", ") << top[i].first << " " << top[i].second;
         }
         s << "\n";
+    }
+    s << "\nCost parsing: " << manaCostsParsed << " / " << manaCosts << " face ManaCost: lines parse ("
+      << percent(manaCostsParsed, manaCosts) << "), " << abilityCostsParsed << " / " << abilityCosts
+      << " A: Cost$ values parse (" << percent(abilityCostsParsed, abilityCosts) << "); " << costsV1
+      << " ability costs payable by v1\n";
+    for (const auto &[reason, count] : ranked(costReasons)) {
+        s << "  " << count << "\t" << reason << "\n";
     }
     s << "\nBlocking reasons, by number of faces they appear on:\n";
     const auto list = ranked(reasons);
