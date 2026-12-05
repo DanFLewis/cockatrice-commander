@@ -59,8 +59,8 @@ line there when you reserve one.
 | | 51 | `PHASE_STOP` |
 | | 52 | `ZONE_ALL_CAPPED` |
 | | 53 | `GRAVEYARD_CARD_MOVED` |
-| | 56 | `CONTROL_CHANGED` |
 | | 54 | `GRAVEYARD_REDIRECTED` |
+| | 56 | `CONTROL_CHANGED` |
 | `CardAttribute` | 1-8 | `AttrTapped` through `AttrDamage` |
 | | 10 | `AttrActiveFace` |
 | `CardToMove` field | 5 | `active_face` |

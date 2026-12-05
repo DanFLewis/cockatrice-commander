@@ -270,11 +270,6 @@ protected:
 };
 
 
-Server_Card *onTable(Server_Player *player, int id)
-{
-    return player->getZones().value(ZoneNames::TABLE)->getCard(id);
-}
-
 TEST_F(GainControlTest, SupportCheck)
 {
     using rules::checkAbilityLink;
