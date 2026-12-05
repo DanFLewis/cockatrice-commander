@@ -26,6 +26,7 @@
 #include "server_combat.h"
 #include "server_prompt.h"
 #include "server_sba.h"
+#include "server_turn_hooks.h"
 #include "server_trigger_offers.h"
 
 // IWYU pragma: keep
@@ -135,6 +136,9 @@ private:
     QList<TriggerEvent> pendingTriggerEvents;
     QList<EndOfTurnBuff> eotBuffs;
     SbaState sbaState; ///< what the advisory state-based actions remember between commands (server_sba.h)
+    Server_TurnHooks turnHooks;
+    void registerTurnHooks();
+    void clearEotBuffsAtTurnEnd();
     static constexpr int MAX_RESOLVE_HISTORY = 10;
     // Commander rules designations: the holder's player id, or -1. A designation whose holder left
     // while active goes to the next active player (rule 800.4a); pendingDesignations marks those.

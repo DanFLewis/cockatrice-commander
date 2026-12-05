@@ -116,6 +116,7 @@ Server_Game::Server_Game(const GameConfig &config, Server_Room *_room)
       lifecycleStrategy(new Server_DefaultLifecycleStrategy), matchResultStrategy(new Server_NullMatchResultStrategy),
       gameMutex()
 {
+    registerTurnHooks();
     currentReplay = new GameReplay;
     currentReplay->set_replay_id(room->getServer()->getDatabaseInterface()->getNextReplayId());
 
@@ -1217,6 +1218,35 @@ bool Server_Game::kickParticipant(int playerId)
     return true;
 }
 
+void Server_Game::registerTurnHooks()
+{
+    // Order matters: phase triggers are offered before phase stops are announced, as before the hook list existed.
+    turnHooks.addTurnEnded([](Server_Game &game) { game.clearEotBuffsAtTurnEnd(); });
+    turnHooks.addPhaseBegan([](Server_Game &game, int fromPhase, int toPhase) {
+        game.offerPhaseTriggers(fromPhase, toPhase, game.activePlayer);
+    });
+    turnHooks.addPhaseBegan(
+        [](Server_Game &game, int fromPhase, int toPhase) { game.notifyPhaseStops(fromPhase, toPhase); });
+}
+
+void Server_Game::clearEotBuffsAtTurnEnd()
+{
+    if (automateCardEffects && !eotBuffs.isEmpty()) {
+        const int expired = eotBuffs.size();
+        eotBuffs.clear();
+        GameEventStorage ges;
+        Event_GameLogNotice notice;
+        notice.set_notice_type(Event_GameLogNotice::EOT_BUFFS_CLEARED);
+        notice.set_value(expired);
+        ges.enqueueGameEvent(notice, -1);
+        recomputeStatics(ges);
+        applyAdvisorySbas(ges);
+        ges.sendToGame(this);
+    } else {
+        eotBuffs.clear();
+    }
+}
+
 void Server_Game::setActivePlayer(int _activePlayer)
 {
     QMutexLocker locker(&gameMutex);
@@ -1243,20 +1273,7 @@ void Server_Game::setActivePlayer(int _activePlayer)
         damageGes.sendToGame(this);
     }
 
-    if (automateCardEffects && !eotBuffs.isEmpty()) {
-        const int expired = eotBuffs.size();
-        eotBuffs.clear();
-        GameEventStorage ges;
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::EOT_BUFFS_CLEARED);
-        notice.set_value(expired);
-        ges.enqueueGameEvent(notice, -1);
-        recomputeStatics(ges);
-        applyAdvisorySbas(ges);
-        ges.sendToGame(this);
-    } else {
-        eotBuffs.clear();
-    }
+    turnHooks.runTurnEnded(*this);
 
     Event_SetActivePlayer event;
     event.set_active_player_id(activePlayer);
@@ -1294,8 +1311,7 @@ void Server_Game::setActivePhase(int newPhase)
     if (commanderRules && gameStarted && activePhase == END_PHASE && !endStepHandled) {
         runEndStepHooks();
     }
-    offerPhaseTriggers(previousPhase, newPhase, activePlayer);
-    notifyPhaseStops(previousPhase, newPhase);
+    turnHooks.runPhaseBegan(*this, previousPhase, newPhase);
 }
 
 void Server_Game::setPhaseStops(int playerId, quint32 mask)
