@@ -1,6 +1,7 @@
 #include "script_support.h"
 
 #include "pt_static.h"
+#include "replacement_spec.h"
 #include "target_spec.h"
 #include "token_effect.h"
 #include "trigger_spec.h"
@@ -422,8 +423,13 @@ FaceSupport checkSupport(const CardFace &face)
             cdaToughness = cdaToughness || pt.setsToughness;
         }
     }
+    result.vetoedByStatic = !result.vetoReasons.isEmpty();
     for (const ScriptAbility &r : face.replacements) {
-        result.vetoReasons.append(QStringLiteral("replacement:") + (r.isValid() ? r.api : QStringLiteral("?")));
+        const ReplacementSpec spec = ReplacementSpec::parse(face, r);
+        if (spec.kind == ReplacementSpec::Unsupported) { // applied kinds: Server_Game::applyEnterReplacements
+            result.vetoReasons.append(spec.reason());
+            result.vetoedByReplacement = true;
+        }
     }
     result.vetoed = !result.vetoReasons.isEmpty();
 

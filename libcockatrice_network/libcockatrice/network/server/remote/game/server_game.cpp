@@ -91,6 +91,7 @@
 #include <libcockatrice/protocol/pb/game_replay.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -913,6 +914,53 @@ QList<QPointer<QObject>> Server_Game::enteredCards() const
         }
     }
     return cards;
+}
+
+void Server_Game::applyEnterReplacements(GameEventStorage &ges)
+{
+    const rules::CardScriptLibrary *library = automateCardEffects ? room->getServer()->getCardScriptLibrary() : nullptr;
+    if (!library) {
+        return;
+    }
+    const QList<QPointer<QObject>> entered = enteredCards();
+    for (const QPointer<QObject> &enteredCard : entered) {
+        auto *card = qobject_cast<Server_Card *>(enteredCard.data());
+        Server_CardZone *table = card ? card->getZone() : nullptr;
+        auto *controller = table ? qobject_cast<Server_Player *>(table->getPlayer()) : nullptr;
+        if (!controller || controller->getConceded() || table->getName() != QLatin1String(ZoneNames::TABLE) ||
+            card->getFaceDown() || card->isOfferedTrigger()) {
+            continue;
+        }
+        const auto lookup = library->find(card->getName());
+        if (!lookup || lookup.face < 0) {
+            continue;
+        }
+        const rules::CardFace &face = lookup.script->faces[lookup.face];
+        if (rules::checkSupport(face).vetoed) {
+            continue; // an unsupported static or replacement keeps the face manual
+        }
+        bool tap = false;
+        bool noUntap = false;
+        for (const rules::ScriptAbility &r : face.replacements) {
+            const rules::ReplacementSpec::Kind kind = rules::ReplacementSpec::parse(face, r).kind;
+            tap = tap || kind == rules::ReplacementSpec::SelfEntersTapped;
+            noUntap = noUntap || kind == rules::ReplacementSpec::SelfDoesntUntap;
+        }
+        const int playerId = controller->getPlayerId();
+        if (tap && !card->getTapped()) {
+            controller->setCardAttrHelper(ges, playerId, table->getName(), card->getId(), AttrTapped, QStringLiteral("1"));
+            Event_GameLogNotice notice;
+            notice.set_notice_type(Event_GameLogNotice::ENTERED_TAPPED);
+            notice.set_card_id(card->getId());
+            notice.set_card_name(card->getName().toStdString());
+            notice.set_zone_name(ZoneNames::TABLE);
+            ges.enqueueGameEvent(notice, playerId);
+        }
+        if (noUntap && !card->getDoesntUntap()) {
+            controller->setCardAttrHelper(ges, playerId, table->getName(), card->getId(), AttrDoesntUntap,
+                                          QStringLiteral("1"));
+        }
+    }
 }
 
 void Server_Game::offerTriggers(GameEventStorage &ges)

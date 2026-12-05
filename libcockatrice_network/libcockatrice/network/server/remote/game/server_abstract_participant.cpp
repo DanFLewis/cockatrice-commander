@@ -545,6 +545,7 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &command, Respo
     g->clearTriggerEvents(); // only events of this command may be offered triggers
     const Response::ResponseCode response = dispatchGameCommand(command, rc, ges);
     if (commandOffersTriggers(type) && response == Response::RespOk) {
+        g->applyEnterReplacements(ges); // the card is tapped before any trigger is offered
         g->offerTriggers(ges);
     } else {
         g->clearTriggerEvents(); // resolves, undos and other commands that move cards never offer
