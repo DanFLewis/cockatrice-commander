@@ -213,7 +213,7 @@ const char *kScripts[][2] = {
                "SVar:TrigKill:DB$ Destroy | ValidTgts$ Creature.Other\n"},
     {"cobbler", "Name:Test Cobbler\nManaCost:2\nTypes:Creature Elf\nPT:1/1\n"
                 "T:Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDig\n"
-                "SVar:TrigDig:DB$ Dig | DigNum$ 3\n"},
+                "SVar:TrigDig:DB$ Dig | DigNum$ X\n"},
     {"shrouded", "Name:Test Shrouded\nManaCost:2\nTypes:Creature Elf\nPT:1/1\n"
                  "T:Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw\n"
                  "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"
