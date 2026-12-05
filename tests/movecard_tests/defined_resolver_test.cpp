@@ -142,18 +142,6 @@ QList<Event_GameLogNotice> noticesOf(const GameEventStorage &ges, Event_GameLogN
     return result;
 }
 
-Event_PromptRequest requestOf(const GameEventStorage &ges, bool toOthers = false)
-{
-    for (const auto *item : ges.getGameEventList()) {
-        const GameEvent &event = item->getGameEvent();
-        if (event.HasExtension(Event_PromptRequest::ext) &&
-            item->getRecipients().testFlag(GameEventStorageItem::SendToOthers) == toOthers) {
-            return event.GetExtension(Event_PromptRequest::ext);
-        }
-    }
-    return {};
-}
-
 class DefinedResolverTest : public ::testing::Test
 {
 protected:
