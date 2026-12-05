@@ -1,0 +1,15 @@
+syntax = "proto2";
+import "game_commands.proto";
+
+// Automated card effects: ask which battlefield cards and players the spell on your stack (or in your
+// hand) could legally target, from its Forge script. Answered with Response_ValidTargets; no game
+// events are queued, so nothing reaches other players, spectators or the replay. Advisory only:
+// Command_ResolveCard still checks the target when the spell resolves.
+message Command_QueryValidTargets {
+    extend GameCommand {
+        optional Command_QueryValidTargets ext = 1304;
+    }
+    optional sint32 card_id = 1 [default = -1];
+    // The requester's own zone holding the spell: "stack" (default when empty) or "hand".
+    optional string zone = 2;
+}

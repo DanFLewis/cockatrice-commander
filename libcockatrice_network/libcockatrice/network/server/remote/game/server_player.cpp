@@ -43,6 +43,7 @@
 #include <libcockatrice/protocol/pb/command_set_playmat.pb.h>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
@@ -62,6 +63,7 @@
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_shuffle.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/response_deck_download.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_player.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -1064,6 +1066,40 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
         event.set_notice_type(Event_GameLogNotice::CARD_RESOLVED);
     }
     ges.enqueueGameEvent(event, playerId);
+    return Response::RespOk;
+}
+
+Response::ResponseCode Server_Player::cmdQueryValidTargets(const Command_QueryValidTargets &cmd,
+                                                           ResponseContainer &rc,
+                                                           GameEventStorage & /*ges*/)
+{
+    if (!game->getAutomateCardEffects()) {
+        return Response::RespFunctionNotAllowed;
+    }
+    if (!game->getGameStarted()) {
+        return Response::RespGameNotStarted;
+    }
+    if (conceded) {
+        return Response::RespContextError;
+    }
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return Response::RespFunctionNotAllowed;
+    }
+    const QString zoneName = cmd.has_zone() && !cmd.zone().empty() ? QString::fromStdString(cmd.zone())
+                                                                    : QString(ZoneNames::STACK);
+    if (zoneName != QLatin1String(ZoneNames::STACK) && zoneName != QLatin1String(ZoneNames::HAND)) {
+        return Response::RespInvalidData;
+    }
+    Server_CardZone *zone = zones.value(zoneName);
+    const Server_Card *card = zone ? zone->getCard(cmd.card_id()) : nullptr;
+    if (!card) {
+        return Response::RespNameNotFound;
+    }
+
+    auto *re = new Response_ValidTargets;
+    CardEffectResolver(game, this, *library).validTargets(card, *re);
+    rc.setResponseExtension(re);
     return Response::RespOk;
 }
 
