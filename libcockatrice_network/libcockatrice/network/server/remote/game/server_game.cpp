@@ -21,11 +21,15 @@
 #include <libcockatrice/rules/effects/effect_static.h>
 
 #include <algorithm>
+#include <optional>
 
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/hand_size_static.h>
 
 #include "../server.h"
 #include "../server_database_interface.h"
@@ -977,6 +981,71 @@ void Server_Game::noteDiscard(QObject *card, int playerId)
     noteTriggerEvent(event);
 }
 
+rules::TurnHistory &Server_Game::editTurnHistory()
+{
+    if (turnHistory.use_count() > 1) {
+        turnHistory = std::make_shared<rules::TurnHistory>(*turnHistory); // someone holds a snapshot
+    }
+    return *turnHistory;
+}
+
+void Server_Game::noteLifeGained(int playerId, int amount)
+{
+    if (automateCardEffects && amount > 0) {
+        editTurnHistory().lifeGained[playerId] += amount;
+    }
+}
+
+void Server_Game::noteCardsDrawn(int playerId, int count, bool undo)
+{
+    if (!automateCardEffects || count <= 0) {
+        return;
+    }
+    int &drawn = editTurnHistory().drawn[playerId];
+    drawn = undo ? qMax(0, drawn - count) : drawn + count;
+}
+
+void Server_Game::recordTurnHistory(const TriggerEvent &event)
+{
+    if (!automateCardEffects) {
+        return;
+    }
+    switch (event.kind) {
+        case rules::TriggerSpec::Event::LifeGained:
+            if (event.eventAmount > 0) {
+                editTurnHistory().lifeGained[event.controllerId] += event.eventAmount;
+            }
+            break;
+        case rules::TriggerSpec::Event::LifeLost:
+            if (event.eventAmount > 0) {
+                editTurnHistory().lifeLost[event.controllerId] += event.eventAmount;
+            }
+            break;
+        case rules::TriggerSpec::Event::Attacks:
+            ++editTurnHistory().attackersDeclared[event.controllerId];
+            break;
+        case rules::TriggerSpec::Event::SpellCast: {
+            rules::TurnCast cast;
+            cast.casterId = event.controllerId;
+            cast.spell = event.spell;
+            editTurnHistory().addCast(cast);
+            break;
+        }
+        case rules::TriggerSpec::Event::ZoneChanged: {
+            rules::TurnMove move;
+            move.from = event.originZone;
+            move.to = event.destinationZone;
+            move.controllerId = event.controllerId;
+            move.ownerId = event.ownerId;
+            move.facts = event.facts; // typesKnown is false for a hidden or face-down card
+            editTurnHistory().addMove(move);
+            break;
+        }
+        default:
+            break;
+    }
+}
+
 void Server_Game::notePlayerEvent(rules::TriggerSpec::Event kind, int playerId, int amount)
 {
     if (!automateCardEffects) {
@@ -1244,6 +1313,7 @@ void Server_Game::offerZoneBatches(GameEventStorage &ges, QList<QPair<int, int>>
             event.kind == rules::TriggerSpec::Event::Cycled ||
             event.kind == rules::TriggerSpec::Event::Discarded ||
             event.kind == rules::TriggerSpec::Event::LifeLost ||
+            event.kind == rules::TriggerSpec::Event::Taps ||
             event.kind == rules::TriggerSpec::Event::Untaps) {
             events.append(event);
         }
@@ -1735,6 +1805,9 @@ void Server_Game::setActivePlayer(int _activePlayer)
     offeredPhasesThisTurn = 0;
     stopsNotifiedThisTurn = 0;
     spellsCastThisTurn.clear();
+    turnHistory = std::make_shared<rules::TurnHistory>();
+    historyAtCommandStart = turnHistory;
+    ++turnHistoryEpoch;
 
     // Damage wears off at the end of every turn; with card effects automated the server clears it here.
     if (automateCardEffects) {
@@ -1975,9 +2048,58 @@ void Server_Game::runCleanupHooks(GameEventStorage &ges)
     if (!player || player->getConceded()) {
         return;
     }
+    int maxHandSize = MAXIMUM_HAND_SIZE;
+    bool unlimitedHandSize = false;
+    if (automateCardEffects) {
+        if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
+            std::optional<int> fixed;
+            int delta = 0;
+            for (Server_Player *controller : serverrules::livePlayers(this)) {
+                const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+                if (!table) {
+                    continue;
+                }
+                const bool isSelf = controller == player;
+                for (const Server_Card *card : table->getCards()) {
+                    if (card->getFaceDown() || card->isOfferedTrigger()) {
+                        continue;
+                    }
+                    const rules::CardFace *face = serverrules::faceOf(*library, card);
+                    if (!face) {
+                        continue;
+                    }
+                    for (const rules::ScriptAbility &ability : face->statics) {
+                        const rules::HandSizeStatic hs = rules::HandSizeStatic::parse(ability);
+                        if (!hs.isSupported()) {
+                            continue;
+                        }
+                        const bool affects = (hs.target == rules::HandSizeStatic::Player) ||
+                                             (hs.target == rules::HandSizeStatic::You && isSelf) ||
+                                             (hs.target == rules::HandSizeStatic::Opponent && !isSelf);
+                        if (!affects) {
+                            continue;
+                        }
+                        if (hs.kind == rules::HandSizeStatic::SetUnlimited) {
+                            unlimitedHandSize = true;
+                        } else if (hs.kind == rules::HandSizeStatic::SetFixed) {
+                            fixed = hs.value;
+                        } else if (hs.kind == rules::HandSizeStatic::Raise) {
+                            delta += hs.value;
+                        }
+                    }
+                }
+            }
+            if (!unlimitedHandSize) {
+                maxHandSize = qMax(0, fixed.value_or(MAXIMUM_HAND_SIZE) + delta);
+            }
+        }
+    }
+    if (unlimitedHandSize) {
+        return;
+    }
     Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
     const int handSize = hand ? hand->getCards().size() : 0;
-    if (handSize > MAXIMUM_HAND_SIZE) {
+    if (handSize > maxHandSize) {
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::HAND_SIZE_EXCEEDED);
         notice.set_value(handSize);

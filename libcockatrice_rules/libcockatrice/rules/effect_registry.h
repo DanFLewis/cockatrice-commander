@@ -60,7 +60,8 @@ private:
 /// The parameter checks every built-in API gets: unknown parameters (`param:<api>.<key>`), non-numeric
 /// amounts (`expr:`), unsupported Defined$/ValidTgts$/ValidCards$ values and target counts. @p allowed
 /// lists the API's own parameters; Cost$, SubAbility$, Optional$ and OptionalDecider$ are always allowed.
-QStringList checkLinkParams(const ScriptAbility &ability, const QSet<QString> &allowed, bool playerChosen);
+QStringList checkLinkParams(const ScriptAbility &ability, const QSet<QString> &allowed, bool playerChosen,
+                            const QMap<QString, QString> *svars = nullptr);
 
 /// Why a trigger line (the value of an SVar a `Triggers$` list names, or a `T:` line) can't be offered and run on
 /// @p face, whose `svars` hold its Execute$ chain. Empty when it can. Used by the Effect-with-triggers check (FX-S3).
@@ -88,6 +89,7 @@ void registerZoneAllChecks(EffectRegistry &registry);
 void registerFixedTokensChecks(EffectRegistry &registry);
 void registerGainControlChecks(EffectRegistry &registry);
 void registerFightChecks(EffectRegistry &registry);
+void registerTargetOnlyChecks(EffectRegistry &registry);
 void registerEffectStaticChecks(EffectRegistry &registry);
 void registerRegenerateChecks(EffectRegistry &registry);
 void registerPreventDamageChecks(EffectRegistry &registry);
@@ -96,6 +98,8 @@ void registerCounterPickChecks(EffectRegistry &registry);
 void registerCopyPermanentChecks(EffectRegistry &registry);
 void registerDelayedTriggerChecks(EffectRegistry &registry);
 void registerManaChecks(EffectRegistry &registry);
+void registerImmediateTriggerChecks(EffectRegistry &registry);
+void registerPlayChecks(EffectRegistry &registry);
 
 } // namespace rules
 

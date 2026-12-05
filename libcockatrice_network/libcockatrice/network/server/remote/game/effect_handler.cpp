@@ -37,6 +37,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeFixedTokensHandler());
     add(effecthandlers::makeGainControlHandler());
     add(effecthandlers::makeFightHandler());
+    add(effecthandlers::makeTargetOnlyHandler());
     add(effecthandlers::makeEffectStaticHandler());
     add(effecthandlers::makeDelayedTriggerHandler());
     add(effecthandlers::makeRegenerateHandler());
@@ -44,6 +45,8 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeAnimateHandler());
     add(effecthandlers::makeCounterPickHandler());
     add(effecthandlers::makeCopyHandler());
+    add(effecthandlers::makeImmediateTriggerHandler());
+    add(effecthandlers::makePlayHandler());
 }
 
 EffectHandlerRegistry &EffectHandlerRegistry::instance()

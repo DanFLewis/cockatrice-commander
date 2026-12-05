@@ -4,7 +4,9 @@
 #include "../serverinfo_user_container.h"
 #include "server_arrowtarget.h"
 
+#include <QList>
 #include <QMutex>
+#include <QPair>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <qtmetamacros.h>
@@ -173,6 +175,13 @@ public:
     cmdSetPhaseStops(const Command_SetPhaseStops &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdUndoMana(const Command_UndoMana &cmd, ResponseContainer &rc, GameEventStorage &ges);
+    virtual int getManaActionsRecorded() const
+    {
+        return 0;
+    }
+    virtual void addOffersToLastMana(const QList<QPair<int, int>> & /*offers*/)
+    {
+    }
     virtual Response::ResponseCode
     cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode

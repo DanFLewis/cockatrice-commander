@@ -7,6 +7,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/etb_counter.h>
+#include <libcockatrice/rules/hand_size_static.h>
 #include <libcockatrice/rules/pt_static.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
@@ -1539,6 +1540,125 @@ TEST(ReplacementClassTest, SelfEnterStateLinesAreSupportedAndOthersAreNot)
     CardFace others = face("Event$ Untap | ActiveZones$ Battlefield | ValidCard$ Creature.EnchantedBy | "
                            "ValidStepTurnToController$ You | Layer$ CantHappen", {});
     EXPECT_TRUE(checkSupport(others).vetoed);
+}
+
+TEST(HandSizeStaticTest, ParsesSupportedAndRejectsUnsupported)
+{
+    const HandSizeStatic unlimited = HandSizeStatic::parse(
+        ScriptAbility::parse("Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited | Description$ x"));
+    EXPECT_TRUE(unlimited.isSupported());
+    EXPECT_EQ(unlimited.kind, HandSizeStatic::SetUnlimited);
+    EXPECT_EQ(unlimited.target, HandSizeStatic::You);
+
+    const HandSizeStatic global = HandSizeStatic::parse(
+        ScriptAbility::parse("Mode$ Continuous | EffectZone$ Battlefield | Affected$ Player | SetMaxHandSize$ Unlimited"));
+    EXPECT_TRUE(global.isSupported());
+    EXPECT_EQ(global.target, HandSizeStatic::Player);
+
+    const HandSizeStatic fixed = HandSizeStatic::parse(
+        ScriptAbility::parse("Mode$ Continuous | Affected$ You | SetMaxHandSize$ 10"));
+    EXPECT_TRUE(fixed.isSupported());
+    EXPECT_EQ(fixed.kind, HandSizeStatic::SetFixed);
+    EXPECT_EQ(fixed.value, 10);
+
+    const HandSizeStatic raise = HandSizeStatic::parse(
+        ScriptAbility::parse("Mode$ Continuous | Affected$ Opponent | RaiseMaxHandSize$ -3"));
+    EXPECT_TRUE(raise.isSupported());
+    EXPECT_EQ(raise.kind, HandSizeStatic::Raise);
+    EXPECT_EQ(raise.target, HandSizeStatic::Opponent);
+    EXPECT_EQ(raise.value, -3);
+
+    // Unsupported forms remain rejected.
+    EXPECT_FALSE(HandSizeStatic::parse(
+                     ScriptAbility::parse("Mode$ Continuous | Condition$ Delirium | Affected$ Opponent | SetMaxHandSize$ 4"))
+                     .isSupported());
+    EXPECT_FALSE(HandSizeStatic::parse(
+                     ScriptAbility::parse("Mode$ Continuous | Affected$ You | SetMaxHandSize$ X"))
+                     .isSupported());
+    EXPECT_FALSE(HandSizeStatic::parse(
+                     ScriptAbility::parse("Mode$ Continuous | Affected$ Player.Chosen | SetMaxHandSize$ 4"))
+                     .isSupported());
+
+    // Synthetic cards with SetMaxHandSize$ Unlimited or CantAttackUnless Target$ You are not vetoed.
+    const CardScript tower = CardScript::parse(
+        "Name:Test Tower\nManaCost:no cost\nTypes:Land\n"
+        "S:Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited | Description$ x\n"
+        "A:AB$ Mana | Cost$ T | Produced$ C\n");
+    ASSERT_EQ(tower.faces.size(), 1);
+    EXPECT_FALSE(checkSupport(tower.faces[0]).vetoed);
+
+    const CardScript prison = CardScript::parse(
+        "Name:Test Prison\nManaCost:2 W\nTypes:Enchantment\n"
+        "S:Mode$ CantAttackUnless | ValidCard$ Creature | Target$ You | Cost$ 2 | Description$ x\n");
+    ASSERT_EQ(prison.faces.size(), 1);
+    EXPECT_FALSE(checkSupport(prison.faces[0]).vetoed);
+}
+
+TEST(ImmediateTriggerAndPlaySupport, ReflexiveSpellCastChainIsSupported)
+{
+    const CardScript script = CardScript::parse(
+        "Name:Test Mill Sage\n"
+        "ManaCost:2 W U B\n"
+        "Types:Creature Wizard\n"
+        "PT:4/5\n"
+        "T:Mode$ SpellCast | ValidCard$ Card.YouCtrl | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigMill\n"
+        "SVar:TrigMill:DB$ Mill | Defined$ Opponent | NumCards$ 2 | RememberMilled$ True | SubAbility$ DBImm\n"
+        "SVar:DBImm:DB$ ImmediateTrigger | ConditionDefined$ Remembered | ConditionPresent$ Card | "
+        "RememberObjects$ TriggeredCardLKICopy | Execute$ TrigExile | SubAbility$ DBCleanup\n"
+        "SVar:TrigExile:DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | "
+        "ValidTgts$ Enchantment.OppOwn+cmcLEX,Instant.OppOwn+cmcLEX,Sorcery.OppOwn+cmcLEX | RememberChanged$ True | SubAbility$ DBPlay\n"
+        "SVar:DBPlay:DB$ Play | Valid$ Card.IsRemembered | ValidZone$ Exile | Controller$ You | CopyCard$ True | "
+        "WithoutManaCost$ True | ValidSA$ Spell | Optional$ True | Amount$ All | SubAbility$ DBCleanup\n"
+        "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+        "SVar:X:TriggerRemembered$CardManaCost\n");
+    ASSERT_EQ(script.faces.size(), 1);
+    const FaceSupport support = checkSupport(script.faces[0]);
+    EXPECT_FALSE(support.vetoed);
+    ASSERT_EQ(support.abilities.size(), 1);
+    EXPECT_TRUE(support.abilities[0].supported) << support.abilities[0].reasons.join(", ").toStdString();
+}
+
+TEST(ImmediateTriggerAndPlaySupport, RejectsMissingRememberedOrInvalidContext)
+{
+    // ConditionDefined$ Remembered without a prior RememberMilled$/RememberChanged$ is rejected.
+    const CardScript noRem = CardScript::parse(
+        "Name:Test No Rem\nManaCost:U\nTypes:Sorcery\n"
+        "A:SP$ Mill | Defined$ Opponent | NumCards$ 2 | SubAbility$ DBImm\n"
+        "SVar:DBImm:DB$ ImmediateTrigger | ConditionDefined$ Remembered | ConditionPresent$ Card | Execute$ DBGain\n"
+        "SVar:DBGain:DB$ GainLife | LifeAmount$ 1\n");
+    ASSERT_EQ(noRem.faces.size(), 1);
+    EXPECT_FALSE(checkSupport(noRem.faces[0]).abilities[0].supported);
+
+    // RememberObjects$ TriggeredCardLKICopy outside a SpellCast trigger is rejected.
+    const CardScript notSpellCast = CardScript::parse(
+        "Name:Test Not SpellCast\nManaCost:U\nTypes:Creature\nPT:1/1\n"
+        "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ DBImm\n"
+        "SVar:DBImm:DB$ ImmediateTrigger | RememberObjects$ TriggeredCardLKICopy | Execute$ DBGain\n"
+        "SVar:DBGain:DB$ GainLife | LifeAmount$ 1\n");
+    ASSERT_EQ(notSpellCast.faces.size(), 1);
+    EXPECT_FALSE(checkSupport(notSpellCast.faces[0]).abilities[0].supported);
+
+    // TriggerRemembered$CardManaCost in a plain spell (without ImmediateTrigger carrying TriggeredCardLKICopy) is rejected.
+    const CardScript bareCmcX = CardScript::parse(
+        "Name:Test Bare CmcX\nManaCost:U\nTypes:Sorcery\n"
+        "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Instant.OppOwn+cmcLEX\n"
+        "SVar:X:TriggerRemembered$CardManaCost\n");
+    ASSERT_EQ(bareCmcX.faces.size(), 1);
+    EXPECT_FALSE(checkSupport(bareCmcX.faces[0]).abilities[0].supported);
+
+    // Play without WithoutManaCost$ True or without prior remembered card is rejected.
+    const CardScript playNoFree = CardScript::parse(
+        "Name:Test Play Paid\nManaCost:U\nTypes:Sorcery\n"
+        "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Instant.YouOwn | RememberChanged$ True | SubAbility$ DBPlay\n"
+        "SVar:DBPlay:DB$ Play | Defined$ Remembered | ValidZone$ Exile\n");
+    ASSERT_EQ(playNoFree.faces.size(), 1);
+    EXPECT_FALSE(checkSupport(playNoFree.faces[0]).abilities[0].supported);
+
+    const CardScript playNoRem = CardScript::parse(
+        "Name:Test Play NoRem\nManaCost:U\nTypes:Sorcery\n"
+        "A:SP$ Play | Defined$ Remembered | WithoutManaCost$ True\n");
+    ASSERT_EQ(playNoRem.faces.size(), 1);
+    EXPECT_FALSE(checkSupport(playNoRem.faces[0]).abilities[0].supported);
 }
 
 TEST(ScriptSupport, TargetedControllerChainedAndStandaloneGating)

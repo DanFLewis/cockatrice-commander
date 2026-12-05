@@ -20,6 +20,7 @@ EffectRegistry::EffectRegistry()
     registerFixedTokensChecks(*this);
     registerGainControlChecks(*this);
     registerFightChecks(*this);
+    registerTargetOnlyChecks(*this);
     registerEffectStaticChecks(*this);
     registerDelayedTriggerChecks(*this);
     registerRegenerateChecks(*this);
@@ -27,6 +28,8 @@ EffectRegistry::EffectRegistry()
     registerAnimateChecks(*this);
     registerCounterPickChecks(*this);
     registerCopyPermanentChecks(*this);
+    registerImmediateTriggerChecks(*this);
+    registerPlayChecks(*this);
 }
 
 EffectRegistry &EffectRegistry::instance()

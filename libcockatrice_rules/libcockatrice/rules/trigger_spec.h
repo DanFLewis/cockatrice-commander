@@ -56,6 +56,10 @@ struct TriggerSpec
     PlayerFilter player = PlayerFilter::Any; ///< Phase triggers: `ValidPlayer$`, whose phase it is
     /// Phase triggers: every parameter is one the server can judge (the Execute$ chain is checked separately).
     bool phaseReady = false;
+    /// Phase triggers: `CheckSVar$` / `SVarCompare$`, the gate Forge tests when the phase begins and again on
+    /// resolution. `gate.hasSVarCheck` is false for an ungated trigger. Whether the face's SVars can be read is
+    /// judged where they are known (checkSupport: `trigger-param:Phase.CheckSVar`).
+    StaticCondition gate;
     bool selfOnly = false; ///< `ValidCard$ Card.Self` exactly: only the card itself can set it off
     ValidSelector validCard; ///< `ValidCard$`, judged against the card that entered or died
     ValidSelector validBlocker; ///< AttackerBlocked / AttackerBlockedByCreature: `ValidBlocker$`, judged against the blocker
