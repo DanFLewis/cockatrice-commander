@@ -63,6 +63,7 @@ void registerSetStateChecks(EffectRegistry &registry);
 void registerZoneChecks(EffectRegistry &registry);
 void registerZoneAllChecks(EffectRegistry &registry);
 void registerFixedTokensChecks(EffectRegistry &registry);
+void registerGainControlChecks(EffectRegistry &registry);
 void registerFightChecks(EffectRegistry &registry);
 void registerRegenerateChecks(EffectRegistry &registry);
 

@@ -1,0 +1,228 @@
+#include "server_saga.h"
+
+#include "../server.h"
+#include "../server_room.h"
+#include "server_card.h"
+#include "server_cardzone.h"
+#include "server_game.h"
+#include "server_player.h"
+#include "server_rules_support.h"
+
+#include <QHash>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/saga_spec.h>
+#include <libcockatrice/rules/triggers/chapter.h>
+#include <libcockatrice/utility/string_limits.h>
+#include <libcockatrice/utility/zone_names.h>
+
+namespace
+{
+
+int loreCounterId()
+{
+    static const int id = Server_Card::canonicalCounterId(Server_Card::normalizeCounterType(QStringLiteral("lore")));
+    return id;
+}
+
+const rules::CardScriptLibrary *libraryOf(Server_Game *game)
+{
+    Server_Room *room = game ? game->getRoom() : nullptr;
+    return game && game->getAutomateCardEffects() && room ? room->getServer()->getCardScriptLibrary() : nullptr;
+}
+
+/// The offers one batch has made, for the flood caps shared with the trigger offers.
+struct Batch
+{
+    Server_Game *game = nullptr;
+    GameEventStorage *ges = nullptr;
+    int created = 0;
+    int omitted = 0;
+    Server_Player *firstCapped = nullptr;
+
+    /// True when @p stack already holds an offer of @p index from @p source.
+    static bool pending(const Server_CardZone *stack, const Server_Card *source, int index)
+    {
+        for (const Server_Card *card : stack->getCards()) {
+            if (card->isOfferedTrigger() && card->getOfferedTrigger() == index &&
+                card->getOfferedTriggerSource() == source) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void offer(Server_Player *controller, Server_Card *saga, int index, const QString &annotation)
+    {
+        Server_CardZone *stack = controller->getZones().value(ZoneNames::STACK);
+        if (!stack || (index == rules::kLoreOffer && pending(stack, saga, index))) {
+            return;
+        }
+        Server_Room *room = game->getRoom();
+        int pendingOffers = 0;
+        for (const Server_Card *card : stack->getCards()) {
+            pendingOffers += card->isOfferedTrigger() ? 1 : 0;
+        }
+        if (created >= room->getServer()->getTriggerOfferCapPerCommand() ||
+            pendingOffers >= room->getServer()->getTriggerOfferCapPerPlayer()) {
+            ++omitted;
+            firstCapped = firstCapped ? firstCapped : controller;
+            return;
+        }
+        Server_Card *token = controller->createTokenCard(stack, {saga->getName(), saga->getProviderId()},
+                                                         stack->getCards().size(), 0, annotation.left(MAX_TEXT_LENGTH),
+                                                         true, *ges);
+        token->setOfferedTrigger(index, saga);
+        ++created;
+        Event_GameLogNotice notice;
+        notice.set_notice_type(Event_GameLogNotice::TRIGGER_OFFERED);
+        notice.set_card_id(token->getId());
+        notice.set_card_name(saga->getName().toStdString());
+        ges->enqueueGameEvent(notice, controller->getPlayerId());
+    }
+
+    void finish()
+    {
+        if (omitted > 0) {
+            Event_GameLogNotice notice;
+            notice.set_notice_type(Event_GameLogNotice::TRIGGER_FLOOD_CAPPED);
+            notice.set_value(omitted);
+            notice.set_reason(QStringLiteral("%1 additional triggers omitted; resolve manually").arg(omitted).toStdString());
+            ges->enqueueGameEvent(notice, firstCapped->getPlayerId());
+        }
+    }
+};
+
+/// A face-up permanent of @p controller whose face is a Saga with a supported chapter list.
+bool isSaga(const rules::CardScriptLibrary &library, const Server_Card *card, rules::SagaSpec *spec)
+{
+    if (card->getFaceDown() || card->isOfferedTrigger()) {
+        return false;
+    }
+    const rules::CardFace *face = serverrules::faceOf(library, card);
+    if (!face) {
+        return false;
+    }
+    *spec = rules::SagaSpec::parse(*face);
+    return spec->isSupported();
+}
+
+QString loreAnnotation(const QString &name)
+{
+    return QStringLiteral("Lore counter: Resolve to add a lore counter to %1, or move it away to decline.").arg(name);
+}
+
+} // namespace
+
+SagaLoreWatch::SagaLoreWatch(Server_Game *_game) : game(_game)
+{
+    const rules::CardScriptLibrary *library = libraryOf(game);
+    if (!library || !game->getGameStarted()) {
+        return;
+    }
+    active = true;
+    for (Server_Player *player : serverrules::livePlayers(game)) {
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            const int lore = card->getCounter(loreCounterId());
+            if (lore > 0) {
+                before.append({card, lore});
+            }
+        }
+    }
+}
+
+void SagaLoreWatch::offerChapters(GameEventStorage &ges)
+{
+    const rules::CardScriptLibrary *library = libraryOf(game);
+    if (!active || !library) {
+        return;
+    }
+    QHash<const Server_Card *, int> oldLore;
+    for (const auto &entry : before) {
+        if (entry.first) {
+            oldLore.insert(entry.first.data(), entry.second);
+        }
+    }
+    Batch batch{game, &ges};
+    for (Server_Player *player : serverrules::livePlayers(game)) {
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            const int lore = card->getCounter(loreCounterId());
+            const int was = oldLore.value(card, 0);
+            if (lore <= was) {
+                continue;
+            }
+            rules::SagaSpec spec;
+            if (!isSaga(*library, card, &spec)) {
+                continue;
+            }
+            const rules::CardFace *face = serverrules::faceOf(*library, card);
+            for (const int chapter : rules::chaptersReached(was, lore, spec.chapterCount)) {
+                batch.offer(player, card, rules::kChapterOfferBase + chapter,
+                            QStringLiteral("%1 Resolve to run it, or move it away to decline.")
+                                .arg(rules::chapterText(*face, spec, chapter, card->getName())));
+            }
+        }
+    }
+    batch.finish();
+}
+
+void offerSagaEntry(Server_Game *game, const QList<QPointer<QObject>> &entered, GameEventStorage &ges)
+{
+    const rules::CardScriptLibrary *library = libraryOf(game);
+    if (!library || entered.isEmpty()) {
+        return;
+    }
+    Batch batch{game, &ges};
+    for (const QPointer<QObject> &object : entered) {
+        auto *card = qobject_cast<Server_Card *>(object.data());
+        Server_CardZone *table = card ? card->getZone() : nullptr;
+        auto *controller = table ? qobject_cast<Server_Player *>(table->getPlayer()) : nullptr;
+        rules::SagaSpec spec;
+        if (!controller || controller->getConceded() || table->getName() != QLatin1String(ZoneNames::TABLE) ||
+            !isSaga(*library, card, &spec) || spec.readAhead || card->getCounter(loreCounterId()) >= spec.chapterCount) {
+            continue;
+        }
+        batch.offer(controller, card, rules::kLoreOffer, loreAnnotation(card->getName()));
+    }
+    batch.finish();
+}
+
+void offerSagaDrawLore(Server_Game *game, int turnPlayerId, GameEventStorage &ges)
+{
+    const rules::CardScriptLibrary *library = libraryOf(game);
+    auto *controller = library ? qobject_cast<Server_Player *>(game->getPlayers().value(turnPlayerId, nullptr)) : nullptr;
+    Server_CardZone *table = controller ? controller->getZones().value(ZoneNames::TABLE) : nullptr;
+    if (!table || controller->getConceded()) {
+        return;
+    }
+    Batch batch{game, &ges};
+    for (Server_Card *card : table->getCards()) {
+        rules::SagaSpec spec;
+        if (isSaga(*library, card, &spec) && card->getCounter(loreCounterId()) < spec.chapterCount) {
+            batch.offer(controller, card, rules::kLoreOffer, loreAnnotation(card->getName()));
+        }
+    }
+    batch.finish();
+}
+
+int sagaChaptersAwaitingSacrifice(const Server_Card *card, const rules::CardFace &face, Server_Player *controller)
+{
+    if (card->getFaceDown() || card->isOfferedTrigger() || card->getCounter(loreCounterId()) <= 0) {
+        return 0;
+    }
+    const rules::SagaSpec spec = rules::SagaSpec::parse(face);
+    if (!spec.isSupported() || card->getCounter(loreCounterId()) < spec.chapterCount) {
+        return 0;
+    }
+    // A chapter ability of this Saga still on the stack keeps it on the battlefield.
+    const Server_CardZone *stack = controller ? controller->getZones().value(ZoneNames::STACK) : nullptr;
+    for (const Server_Card *token : stack ? stack->getCards() : QList<Server_Card *>()) {
+        if (token->isOfferedTrigger() && token->getOfferedTrigger() >= rules::kChapterOfferBase &&
+            token->getOfferedTriggerSource() == card) {
+            return 0;
+        }
+    }
+    return spec.chapterCount;
+}

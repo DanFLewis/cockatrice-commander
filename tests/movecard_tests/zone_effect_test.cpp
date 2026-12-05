@@ -22,7 +22,10 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -94,6 +97,16 @@ const char *kHate = "Name:Test Hate\nManaCost:B\nTypes:Instant\n"
                     "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Card\n";
 const char *kBounce = "Name:Test Bounce\nManaCost:U\nTypes:Instant\n"
                       "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Hand | ValidTgts$ Creature\n";
+const char *kCheat = "Name:Test Cheat\nManaCost:3 R\nTypes:Sorcery\n"
+                     "A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | ChangeNum$ 1 | "
+                     "Optional$ You\n";
+const char *kTop = "Name:Test Top\nManaCost:U\nTypes:Sorcery\n"
+                   "A:SP$ ChangeZone | Origin$ Hand | Destination$ Library | ChangeType$ Card | Mandatory$ True\n";
+const char *kBottom = "Name:Test Bottom\nManaCost:U\nTypes:Sorcery\n"
+                      "A:SP$ ChangeZone | Origin$ Hand | Destination$ Library | LibraryPosition$ -1 | Mandatory$ True\n";
+const char *kDrop = "Name:Test Drop\nManaCost:G\nTypes:Sorcery\n"
+                    "A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Land | Tapped$ True | "
+                    "Mandatory$ True\n";
 const char *kBear = "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n";
 const char *kSlow = "Name:Test Slow\nManaCost:1 G\nTypes:Creature Slug\nPT:1/1\n"
                     "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ ETBTapped | "
@@ -105,7 +118,7 @@ const char *kAuraCard = "Name:Test Aura\nManaCost:1 W\nTypes:Enchantment Aura\nK
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Raise", "Test Reanimate", "Test Hate", "Test Bounce", "Test Aura", "Test Slow", "Test Bear", "Test Bear"}) {
+    for (const char *name : {"Test Raise", "Test Reanimate", "Test Hate", "Test Bounce", "Test Aura", "Test Slow", "Test Cheat", "Test Top", "Test Bottom", "Test Drop", "Test Bear", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -132,6 +145,10 @@ protected:
         server.library.addScript("reanimate", kReanimate);
         server.library.addScript("hate", kHate);
         server.library.addScript("bounce", kBounce);
+        server.library.addScript("cheat", kCheat);
+        server.library.addScript("top", kTop);
+        server.library.addScript("bottom", kBottom);
+        server.library.addScript("drop", kDrop);
         server.library.addScript("bear", kBear);
         server.library.addScript("slow", kSlow);
         server.library.addScript("aura", kAuraCard);
@@ -212,6 +229,53 @@ protected:
         }
         ADD_FAILURE() << "no " << name.toStdString();
         return nullptr;
+    }
+
+    /// Sends everything in the player's hand to exile, so a test controls what the hand holds.
+    static void emptyHand(Server_Player *player)
+    {
+        Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
+        while (!hand->getCards().isEmpty()) {
+            CardToMove move;
+            move.set_card_id(hand->getCards().first()->getId());
+            GameEventStorage ges;
+            ASSERT_EQ(player->moveCard(ges, hand, {&move}, player->getZones().value(ZoneNames::EXILE), 0, 0),
+                      Response::RespOk);
+        }
+    }
+
+    static Response::ResponseCode resolveWith(Server_Player *player, Server_Card *card, GameEventStorage &ges)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(card->getId());
+        ResponseContainer rc(0);
+        return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode answer(Server_Player *player,
+                                         unsigned promptId,
+                                         std::initializer_list<unsigned> options,
+                                         GameEventStorage &ges)
+    {
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(promptId);
+        for (unsigned o : options) {
+            cmd.add_option(o);
+        }
+        ResponseContainer rc(0);
+        return player->cmdPromptResponse(cmd, rc, ges);
+    }
+
+    static Event_PromptRequest requestOf(const GameEventStorage &ges, bool toOthers = false)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_PromptRequest::ext) &&
+                item->getRecipients().testFlag(GameEventStorageItem::SendToOthers) == toOthers) {
+                return event.GetExtension(Event_PromptRequest::ext);
+            }
+        }
+        return {};
     }
 
     static Response::ResponseCode arrow(Server_Player *player, const Server_Card *spell, Server_ArrowTarget *target)
@@ -364,4 +428,176 @@ TEST_F(ZoneEffectTest, BattlefieldOriginStillBouncesAndGraveyardIsNotListedForIt
     ASSERT_EQ(arrow(players[0], bounce, onTable), Response::RespOk);
     ASSERT_EQ(resolve(players[0], bounce), Response::RespOk);
     EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), 1);
+}
+
+TEST_F(ZoneEffectTest, HandOriginSupportCheck)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | ChangeNum$ 1 | Optional$ You")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | Tapped$ True | ChangeType$ Land.YouOwn")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Library | LibraryPosition$ -1 | Mandatory$ True")),
+              QStringList{});
+    // What stays manual.
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Library | ChangeNum$ 2 | Mandatory$ True | Reorder$ True")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Graveyard | ChangeType$ Card")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | Defined$ Remembered")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature.cmcLEX")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand,Graveyard | Destination$ Battlefield | ChangeType$ Land | Hidden$ True")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land")).isEmpty());
+}
+
+TEST_F(ZoneEffectTest, CheatPutsThePickedCreatureOntoTheBattlefieldPrivatelyAndUndoes)
+{
+    startGame();
+    emptyHand(players[0]);
+    Server_Card *forest = put(players[0], "Forest", ZoneNames::HAND);
+    Server_Card *bear1 = put(players[0], "Test Bear", ZoneNames::HAND);
+    Server_Card *bear2 = put(players[0], "Test Bear", ZoneNames::HAND);
+    Server_Card *spell = put(players[0], "Test Cheat", ZoneNames::STACK);
+    ASSERT_TRUE(forest && bear1 && bear2 && spell);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveWith(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest full = requestOf(ges);
+    EXPECT_EQ(full.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    EXPECT_EQ(full.prompt().responder_player_id(), players[0]->getPlayerId());
+    EXPECT_EQ(full.prompt().min(), 0u); // "may"
+    EXPECT_EQ(full.prompt().max(), 1u);
+    ASSERT_EQ(full.prompt().options_size(), 2); // the forest is not a creature
+    EXPECT_EQ(full.prompt().options(0).card().id(), bear2->getId()); // put() adds at the front of the hand
+    EXPECT_EQ(full.prompt().options(1).card().id(), bear1->getId());
+    EXPECT_EQ(requestOf(ges, true).prompt().options_size(), 0); // opponents see no hand card
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 0);
+
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], full.prompt().prompt_id(), {1}, done), Response::RespOk);
+    Server_CardZone *table = zone(players[0], ZoneNames::TABLE);
+    ASSERT_EQ(table->getCards().size(), 1);
+    EXPECT_EQ(table->getCards().first()->getName(), QStringLiteral("Test Bear"));
+    EXPECT_FALSE(table->getCards().first()->getTapped());
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), 2);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().at(0), bear2);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().at(1), forest);
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(table->getCards().size(), 0);
+    ASSERT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), 3);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().at(1)->getName(), QStringLiteral("Test Bear")); // its slot
+}
+
+TEST_F(ZoneEffectTest, DecliningThePickMovesNothing)
+{
+    startGame();
+    emptyHand(players[0]);
+    put(players[0], "Test Bear", ZoneNames::HAND);
+    Server_Card *spell = put(players[0], "Test Cheat", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveWith(players[0], spell, ges), Response::RespOk);
+    const unsigned id = requestOf(ges).prompt().prompt_id();
+    ASSERT_NE(id, 0u);
+    GameEventStorage done;
+    answer(players[0], id, {}, done);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), 1);
+}
+
+TEST_F(ZoneEffectTest, NothingMatchingInTheHandAsksNothing)
+{
+    startGame();
+    emptyHand(players[0]);
+    put(players[0], "Forest", ZoneNames::HAND);
+    Server_Card *spell = put(players[0], "Test Cheat", ZoneNames::STACK);
+    GameEventStorage ges;
+    resolveWith(players[0], spell, ges);
+    EXPECT_EQ(requestOf(ges).prompt().prompt_id(), 0u);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), 1);
+}
+
+TEST_F(ZoneEffectTest, MandatoryPutOnTopOfLibraryAsksAndUndoes)
+{
+    startGame();
+    emptyHand(players[0]);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::HAND);
+    Server_Card *forest = put(players[0], "Forest", ZoneNames::HAND);
+    Server_Card *spell = put(players[0], "Test Top", ZoneNames::STACK);
+    const int bearId = bear->getId();
+    GameEventStorage ges;
+    ASSERT_EQ(resolveWith(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest full = requestOf(ges);
+    EXPECT_EQ(full.prompt().min(), 1u);
+    ASSERT_EQ(full.prompt().options_size(), 2);
+    Server_CardZone *deck = zone(players[0], ZoneNames::DECK);
+    const int before = int(deck->getCards().size());
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], full.prompt().prompt_id(), {1}, done), Response::RespOk);
+    EXPECT_EQ(deck->getCards().size(), before + 1);
+    EXPECT_EQ(deck->getCards().first()->getName(), QStringLiteral("Test Bear"));
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(deck->getCards().size(), before);
+    ASSERT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), 2);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().at(1)->getName(), QStringLiteral("Test Bear"));
+    (void)bearId;
+    (void)forest;
+}
+
+TEST_F(ZoneEffectTest, PutOnTheBottomOfTheLibrary)
+{
+    startGame();
+    emptyHand(players[0]);
+    put(players[0], "Test Bear", ZoneNames::HAND);
+    put(players[0], "Forest", ZoneNames::HAND);
+    Server_Card *spell = put(players[0], "Test Bottom", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveWith(players[0], spell, ges), Response::RespOk);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], requestOf(ges).prompt().prompt_id(), {1}, done), Response::RespOk);
+    Server_CardZone *deck = zone(players[0], ZoneNames::DECK);
+    EXPECT_EQ(deck->getCards().last()->getName(), QStringLiteral("Test Bear"));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_NE(deck->getCards().last()->getName(), QStringLiteral("Test Bear"));
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), 2);
+}
+
+TEST_F(ZoneEffectTest, AForcedChoiceSkipsThePromptAndEntersTapped)
+{
+    startGame();
+    emptyHand(players[0]);
+    put(players[0], "Test Bear", ZoneNames::HAND);
+    put(players[0], "Forest", ZoneNames::HAND);
+    Server_Card *spell = put(players[0], "Test Drop", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveWith(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(requestOf(ges).prompt().prompt_id(), 0u); // one land, and it is not optional
+    Server_CardZone *table = zone(players[0], ZoneNames::TABLE);
+    ASSERT_EQ(table->getCards().size(), 1);
+    EXPECT_EQ(table->getCards().first()->getName(), QStringLiteral("Forest"));
+    EXPECT_TRUE(table->getCards().first()->getTapped());
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(table->getCards().size(), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), 2);
+}
+
+TEST_F(ZoneEffectTest, AnAnswerAfterTheHandChangedIsRefusedAndMovesNothing)
+{
+    startGame();
+    emptyHand(players[0]);
+    put(players[0], "Test Bear", ZoneNames::HAND);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::HAND); // option 0
+    Server_Card *spell = put(players[0], "Test Cheat", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveWith(players[0], spell, ges), Response::RespOk);
+    const unsigned id = requestOf(ges).prompt().prompt_id();
+    Server_CardZone *hand = zone(players[0], ZoneNames::HAND);
+    CardToMove move;
+    move.set_card_id(bear->getId());
+    GameEventStorage manual;
+    ASSERT_EQ(players[0]->moveCard(manual, hand, {&move}, zone(players[0], ZoneNames::EXILE), 0, 0), Response::RespOk);
+    GameEventStorage done;
+    EXPECT_NE(answer(players[0], id, {0}, done), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 0);
+    EXPECT_EQ(hand->getCards().size(), 1);
 }

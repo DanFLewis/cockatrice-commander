@@ -332,6 +332,13 @@ face is read).
   permanent refuses the link; face-down permanents never match. At most 200 permanents change per link (a notice
   says how many were left); one undo step lists every permanent changed, and undo is refused if one has left or
   changed state again.
+  `ChangeZone` from the caster's own hand (`effects/zone.cpp`, `effects/zone_handler.cpp`, ZONE-S4) with no target puts
+  one card to the battlefield (`Tapped$` honoured) or the top or bottom of the library. The card is picked by the caster
+  among the hand cards matching `ChangeType$` through a `PICK_CARDS` prompt whose options go only to the caster; a
+  forced choice (one candidate, `Mandatory$ True`, no `Optional$`) asks nothing, and anything else lets the caster
+  decline. The pick is stored as a card id and an answer that no longer fits the hand refuses the resolve. Auras,
+  planeswalkers, Sagas, Battles and cards with counters or a host stay manual, as do `ChangeNum$` above 1, `Defined$`,
+  library origins (SEARCH-S3) and other destinations. Undo returns the card to its slot in the hand.
   `ChangeZoneAll`/`SacrificeAll` (`effects/zone_all.cpp`, `effects/zone_all_handler.cpp`) move every card matching
   `ChangeType$`/`ValidCards$` from the battlefield or the graveyards (`Origin$` is one of them) to the battlefield,
   a graveyard, exile or a hand, chosen from the live zones at resolve and sent to their owners' zones. Hand and
@@ -340,6 +347,13 @@ face is read).
   (until ATT-S3). At most 100 cards move per link (`ZONE_ALL_CAPPED` says how many were left). Battlefield
   origins undo like `DestroyAll`; graveyard origins record each card's slot, and undo is refused if a moved card has
   left its destination.
+- `GainControl` (CTRL-S1b): one targeted permanent moves to the caster's battlefield (a normal move, so it gets a
+  new card id and leaves combat); `Untap$ True` untaps it, and `AddKWs$` with `LoseControl$ EOT` grants the
+  keywords as until-end-of-turn buffs. An until-end-of-turn gain is registered on the game's return list (ids
+  only) and the turn-ended hook gives the card back; an entry whose card has left or moved again no longer
+  matches and is dropped. `CONTROL_CHANGED` announces each change. Undo moves the card back and is refused once
+  it has left. Player targets, `Defined$` cards, `NewController$`, durations other than `EOT`, `ExchangeControl`,
+  `ControlPlayer` and control statics stay manual.
 - Hidden information: peeks and library searches are unsupported until reviewed.
 - Undo: `Command_UndoResolve` undoes the most recent resolved spell or trigger as a single atomic unit
   (restoring the spell to the stack, reversing draws in library order, reversing life and player

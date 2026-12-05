@@ -29,6 +29,7 @@
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/target_spec.h>
+#include <libcockatrice/rules/triggers/chapter.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -617,20 +618,27 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 .arg(support.vetoReasons.join(QStringLiteral(", ")));
         }
         const int index = card->getOfferedTrigger();
-        if (index >= face.triggers.size()) {
-            return QStringLiteral("this trigger is no longer on the card; move it away");
-        }
-        const QString source = QStringLiteral("T:%1").arg(index);
-        for (const rules::AbilitySupport &a : support.abilities) {
-            if (a.source == source && !a.supported) {
-                return QStringLiteral("not automated yet (%1)").arg(a.reasons.join(QStringLiteral(", ")));
+        if (rules::isSagaOffer(index)) {
+            // A Saga's lore counter or chapter: its link comes from the K:Chapter line, not from a T: line.
+            if (const QString why = rules::sagaOfferLink(face, index, &firstLink); !why.isEmpty()) {
+                return why;
             }
+        } else {
+            if (index >= face.triggers.size()) {
+                return QStringLiteral("this trigger is no longer on the card; move it away");
+            }
+            const QString source = QStringLiteral("T:%1").arg(index);
+            for (const rules::AbilitySupport &a : support.abilities) {
+                if (a.source == source && !a.supported) {
+                    return QStringLiteral("not automated yet (%1)").arg(a.reasons.join(QStringLiteral(", ")));
+                }
+            }
+            const QString execute = face.triggers[index].param(QStringLiteral("Execute")).trimmed();
+            if (execute.isEmpty() || !face.svars.contains(execute)) {
+                return QStringLiteral("this trigger's effect (%1) is missing from the card").arg(execute);
+            }
+            firstLink = rules::ScriptAbility::parse(face.svars.value(execute));
         }
-        const QString execute = face.triggers[index].param(QStringLiteral("Execute")).trimmed();
-        if (execute.isEmpty() || !face.svars.contains(execute)) {
-            return QStringLiteral("this trigger's effect (%1) is missing from the card").arg(execute);
-        }
-        firstLink = rules::ScriptAbility::parse(face.svars.value(execute));
         sourcePermanent = card->getOfferedTriggerSource();
     } else {
         int spell = -1;

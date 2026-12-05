@@ -8,6 +8,7 @@
 #include "server_response_containers.h"
 #include "server_rules_capabilities.h"
 #include "server_rules_support.h"
+#include "server_saga.h"
 
 #include <QMap>
 #include <algorithm>
@@ -223,6 +224,14 @@ QList<SbaFinding> computeAdvisorySbas(Server_Game *game, const rules::CardScript
                 }
             }
 
+            // A Saga that has reached its last chapter is sacrificed once nothing of it is on the stack.
+            if (const rules::CardFace *sagaFace = serverrules::faceOf(library, card)) {
+                if (const int chapters = sagaChaptersAwaitingSacrifice(card, *sagaFace, const_cast<Server_Player *>(player))) {
+                    add({SbaFinding::SagaFinished, playerId, {card->getId()}, chapters,
+                         QStringLiteral("%1 has reached its last chapter; sacrifice it").arg(cardLabel(card))});
+                }
+            }
+
             // +1/+1 and -1/-1 counters cancel in pairs. Only counters registered by name count.
             int plus = 0;
             int minus = 0;
@@ -421,6 +430,11 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                 break;
             case SbaFinding::UnattachedAura:
                 pending.notice.set_notice_type(Event_GameLogNotice::SBA_UNATTACHED_AURA);
+                break;
+            case SbaFinding::SagaFinished:
+                pending.notice.set_notice_type(Event_GameLogNotice::SBA_SAGA_SACRIFICE);
+                pending.notice.set_value(finding.amount);
+                reason += QStringLiteral("; move it to the graveyard by hand");
                 break;
             default: {
                 pending.notice.set_notice_type(Event_GameLogNotice::SBA_ZERO_TOUGHNESS);

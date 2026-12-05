@@ -26,6 +26,7 @@ struct SbaFinding
         ZeroToughness,  ///< a creature's computed toughness is 0 or less
         UnattachedAura, ///< an Aura on the battlefield is attached to nothing
         CounterCancel,  ///< a card has both +1/+1 and -1/-1 counters; amount of each would cancel
+        SagaFinished,   ///< a Saga has all its chapters reached and none waiting on the stack; amount is the chapter count
         More,           ///< the findings past the cap: amount of them were left out
     };
     Kind kind = LegendRule;
@@ -57,6 +58,7 @@ constexpr int SBA_FINDING_CAP = 25;
  * - Unattached Aura: a face-up Aura on the battlefield with no parent card. Auras that enchant a player
  *   (Curses) are skipped, since the table can't attach a card to a player.
  * - Counter cancellation: a face-up card with both named +1/+1 and -1/-1 counters. Reported only.
+ * - Saga finished: a face-up Saga with as many lore counters as chapters and none of its chapters on the stack.
  *
  * Face-down cards are ignored. The legend and Aura checks skip cards without a script, and every check
  * that needs card types is skipped while a face-up static changes types, since the types the server

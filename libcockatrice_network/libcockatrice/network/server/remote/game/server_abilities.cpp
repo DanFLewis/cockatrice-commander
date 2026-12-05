@@ -32,6 +32,38 @@ AbilityActivation refused(AbilityActivation result, const QString &reason, bool 
 }
 } // namespace
 
+AbilityRefusal checkAbility(const rules::CardFace &face, int abilityIndex)
+{
+    AbilityRefusal r;
+    if (abilityIndex < 0 || abilityIndex >= face.abilities.size() ||
+        face.abilities[abilityIndex].kind != QLatin1String("AB")) {
+        r.reason = QStringLiteral("this card has no activated ability %1").arg(abilityIndex);
+        return r;
+    }
+    if (face.abilities[abilityIndex].api == QLatin1String("Mana")) {
+        r.mana = true;
+        r.unsupported = true;
+        r.reason = QStringLiteral("a mana ability: tap it for mana instead");
+        return r;
+    }
+    const rules::FaceSupport support = rules::checkSupport(face);
+    if (support.vetoed) {
+        r.unsupported = true;
+        r.reason = QStringLiteral("this card has effects the server does not automate (%1)")
+                       .arg(support.vetoReasons.join(QStringLiteral(", ")));
+        return r;
+    }
+    const QString tag = QStringLiteral("A:%1").arg(abilityIndex);
+    for (const rules::AbilitySupport &a : support.abilities) {
+        if (a.source == tag && !a.supported) {
+            r.unsupported = true;
+            r.reason = QStringLiteral("not automated yet (%1)").arg(a.reasons.join(QStringLiteral(", ")));
+            return r;
+        }
+    }
+    return r;
+}
+
 AbilityActivation activateAbility(Server_Player *player,
                                   const rules::CardScriptLibrary &library,
                                   Server_Card *source,
@@ -51,28 +83,11 @@ AbilityActivation activateAbility(Server_Player *player,
         return refused(result, QStringLiteral("split card: activate the half you mean by hand"), true);
     }
     const rules::CardFace &face = choice.script->faces[choice.face];
-    if (abilityIndex < 0 || abilityIndex >= face.abilities.size() ||
-        face.abilities[abilityIndex].kind != QLatin1String("AB")) {
-        return refused(result, QStringLiteral("this card has no activated ability %1").arg(abilityIndex), false);
+    const AbilityRefusal refusal = checkAbility(face, abilityIndex);
+    if (!refusal.reason.isEmpty()) {
+        return refused(result, refusal.reason, refusal.unsupported);
     }
     const rules::ScriptAbility &ability = face.abilities[abilityIndex];
-    if (ability.api == QLatin1String("Mana")) {
-        return refused(result, QStringLiteral("a mana ability: tap it for mana instead"), true);
-    }
-    const rules::FaceSupport support = rules::checkSupport(face);
-    if (support.vetoed) {
-        return refused(result,
-                       QStringLiteral("this card has effects the server does not automate (%1)")
-                           .arg(support.vetoReasons.join(QStringLiteral(", "))),
-                       true);
-    }
-    const QString tag = QStringLiteral("A:%1").arg(abilityIndex);
-    for (const rules::AbilitySupport &a : support.abilities) {
-        if (a.source == tag && !a.supported) {
-            return refused(result, QStringLiteral("not automated yet (%1)").arg(a.reasons.join(QStringLiteral(", "))),
-                           true);
-        }
-    }
     Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
     if (!stack) {
         return refused(result, QStringLiteral("there is no stack to put the ability on"), true);

@@ -22,4 +22,23 @@ message Response_CardSupport {
     optional string summary = 3;
     // Names of the faces the verdict covers; more than one only for a multi-face card queried without a face.
     repeated string face_names = 4;
+
+    // One activated ability (`A:` line of kind AB) of a face.
+    message Ability {
+        // Exactly what Command_ActivateAbility.ability_index expects: the position among the face's `A:` lines.
+        optional uint32 ability_index = 1;
+        // For display: the script's SpellDescription$ / StackDescription$, else the cost and the API name.
+        optional string text = 2;
+        // The script's Cost$ as written (`1 T`), empty when it has none.
+        optional string cost = 3;
+        // A mana ability: it stays on Command_TapForMana and Command_ActivateAbility refuses it.
+        optional bool is_mana_ability = 4;
+        // The server can run the whole chain. Otherwise `reason` says why not.
+        optional bool automated = 5;
+        optional string reason = 6;
+    }
+    // The activated abilities of the face asked for, or of the single face the name resolves to; empty for a
+    // multi-face card queried without a face. Answered whether or not the game automates card effects (the
+    // client decides whether to show entries).
+    repeated Ability abilities = 5;
 }
