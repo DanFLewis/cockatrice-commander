@@ -169,7 +169,8 @@ public:
     Response::ResponseCode advanceResolve(Server_Card *card,
                                           Server_CardZone *stack,
                                           const QList<QStringList> &answers,
-                                          GameEventStorage &ges);
+                                          GameEventStorage &ges,
+                                          const QString &faceName = {});
     Response::ResponseCode cmdChangeZoneProperties(const Command_ChangeZoneProperties &cmd,
                                                    ResponseContainer &rc,
                                                    GameEventStorage &ges) override;

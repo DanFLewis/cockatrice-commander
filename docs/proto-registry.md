@@ -36,6 +36,10 @@ line there when you reserve one.
 | | 30-31 | `LETHAL_DAMAGE`, `LOYALTY_ZERO` |
 | | 35 | `TRIGGER_FLOOD_CAPPED` |
 | `CardAttribute` | 1-8 | `AttrTapped` through `AttrDamage` |
+| | 10 | `AttrActiveFace` |
+| `CardToMove` field | 5 | `active_face` |
+| `ServerInfo_Card` field | 21 | `active_face` |
+| `Command_ResolveCard` field | 2 | `face_name` |
 
 The older core ranges (1000-1036 for game commands and so on) are not repeated here; the test covers them.
 The `extend` blocks for `Response`, `SessionCommand`, `ModeratorCommand` and the rest are likewise checked per

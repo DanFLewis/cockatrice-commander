@@ -9,4 +9,6 @@ enum CardAttribute {
     AttrDoesntUntap = 7;
     // Damage marked on a creature (integer as text); cleared at turn change and on any zone change
     AttrDamage = 8;
+    // attr_value is the name of the face showing (a split half, an MDFC or transformed back); empty is the front
+    AttrActiveFace = 10;
 }

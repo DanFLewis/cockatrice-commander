@@ -894,6 +894,7 @@ void Server_Game::noteEntered(QObject *card)
     event.subject = card;
     if (const auto *c = qobject_cast<const Server_Card *>(card)) {
         event.name = c->getName();
+        event.activeFace = c->getActiveFace();
         event.providerId = c->getProviderId();
         event.faceDown = c->getFaceDown();
         event.token = c->getDestroyOnZoneChange();
