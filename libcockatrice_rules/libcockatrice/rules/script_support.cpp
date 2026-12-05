@@ -5,6 +5,7 @@
 #include "valid_selector.h"
 
 #include <QHash>
+#include <QRegularExpression>
 #include <QSet>
 
 namespace rules
@@ -212,6 +213,11 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
             for (const QString &part : ValidSelector::parse(value).unsupported) {
                 reasons.append(QStringLiteral("valid:") + part);
             }
+        } else if (key == QLatin1String("AffectedDefined")) {
+            // Only `Self`, alone, on a static that adds to its own P/T.
+            if (pt.defining || value.trimmed() != QLatin1String("Self") || ability.has(QStringLiteral("Affected"))) {
+                reasons.append(QStringLiteral("static-param:Continuous.AffectedDefined"));
+            }
         } else if (key == QLatin1String("AffectedZone")) {
             if (value.trimmed() != QLatin1String("Battlefield")) {
                 reasons.append(QStringLiteral("zone:Continuous.AffectedZone.") + value.trimmed());
@@ -220,6 +226,8 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
             if (value.trimmed() != QLatin1String("All") && value.trimmed() != QLatin1String("Battlefield")) {
                 reasons.append(QStringLiteral("zone:Continuous.EffectZone.") + value.trimmed());
             }
+        } else if (pt.defining && (key == QLatin1String("AddPower") || key == QLatin1String("AddToughness"))) {
+            reasons.append(QStringLiteral("cda:param.") + key); // a defining static can't also add
         } else if (pt.defining && cdaKeys.contains(key)) {
             continue; // judged below, by whether the amounts parse
         } else if (!allowed.contains(key)) {
@@ -229,7 +237,8 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
     }
     reasons.append(pt.reasons);
     // A P/T static with no Affected$ can't say which cards it changes, unless it defines its own card.
-    if (pt.kind != PtStatic::None && !pt.defining && !ability.has(QStringLiteral("Affected"))) {
+    if (pt.kind != PtStatic::None && !pt.defining && !ability.has(QStringLiteral("Affected")) &&
+        !ability.has(QStringLiteral("AffectedDefined"))) {
         reasons.append(QStringLiteral("static:Continuous.no-Affected"));
     }
     if (cda) {
@@ -249,6 +258,20 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
 
 } // namespace
 
+bool changesTypes(const ScriptAbility &ability)
+{
+    if (!ability.isValid() || ability.api != QLatin1String("Continuous")) {
+        return false;
+    }
+    static const QRegularExpression typeKey(QStringLiteral("^(Add|Remove|Set)[A-Za-z]*Types?$"));
+    for (const auto &[key, value] : ability.params) {
+        if (typeKey.match(key).hasMatch()) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool isIgnoredParam(const QString &key)
 {
     static const QSet<QString> ignored = {"TgtPrompt", "PrecostDesc", "CostDesc", "IsCurse", "DeckHints"};
@@ -261,8 +284,18 @@ FaceSupport checkSupport(const CardFace &face)
 {
     FaceSupport result;
 
+    bool cdaPower = false;
+    bool cdaToughness = false;
     for (const ScriptAbility &s : face.statics) {
         checkStatic(face, s, result.vetoReasons);
+        const PtStatic pt = PtStatic::parse(s, face.svars);
+        if (pt.kind == PtStatic::Cda) {
+            if ((pt.setsPower && cdaPower) || (pt.setsToughness && cdaToughness)) {
+                result.vetoReasons.append(QStringLiteral("cda:duplicate"));
+            }
+            cdaPower = cdaPower || pt.setsPower;
+            cdaToughness = cdaToughness || pt.setsToughness;
+        }
     }
     for (const ScriptAbility &r : face.replacements) {
         result.vetoReasons.append(QStringLiteral("replacement:") + (r.isValid() ? r.api : QStringLiteral("?")));

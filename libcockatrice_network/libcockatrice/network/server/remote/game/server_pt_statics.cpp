@@ -14,6 +14,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/pt_static.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace
@@ -47,7 +48,8 @@ struct Update
 rules::BoardView buildBoard(const QList<Server_Player *> &players,
                             const rules::CardScriptLibrary &library,
                             const Server_Player *controller,
-                            const Server_Card *source)
+                            const Server_Card *source,
+                            bool typesMutable)
 {
     rules::BoardView board;
     for (const Server_Player *player : players) {
@@ -59,6 +61,7 @@ rules::BoardView buildBoard(const QList<Server_Player *> &players,
                     facts.typesKnown = false;
                     facts.types.clear();
                 }
+                facts.typesMutable = typesMutable;
                 board.battlefield.append(facts);
             }
         }
@@ -81,6 +84,30 @@ rules::BoardView buildBoard(const QList<Server_Player *> &players,
     return board;
 }
 
+/// True when any face-up permanent has a static that adds, removes or sets types. Then no type test
+/// on a battlefield card can be trusted, and what relies on one is left manual.
+bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::CardScriptLibrary &library)
+{
+    for (const Server_Player *player : players) {
+        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        if (!table) {
+            continue;
+        }
+        for (const Server_Card *card : table->getCards()) {
+            const rules::CardFace *face = card->getFaceDown() ? nullptr : serverrules::faceOf(library, card);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &ability : face->statics) {
+                if (rules::changesTypes(ability)) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
 bool usesCount(const rules::PtStatic &ptStatic)
 {
     return ptStatic.power.expr || ptStatic.toughness.expr;
@@ -98,6 +125,7 @@ QString printedPtToRestore(const Server_Card *card, const rules::CardFace &face)
 void recomputePtStatics(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges)
 {
     const QList<Server_Player *> players = serverrules::livePlayers(game);
+    const bool typesMutable = anyTypeChangingStatic(players, library);
 
     QList<Source> sources;
     for (Server_Player *player : players) {
@@ -120,7 +148,7 @@ void recomputePtStatics(Server_Game *game, const rules::CardScriptLibrary &libra
                 }
                 if (resolved.ptStatic.kind == rules::PtStatic::Additive && usesCount(resolved.ptStatic)) {
                     if (!board) {
-                        board = buildBoard(players, library, player, card);
+                        board = buildBoard(players, library, player, card, typesMutable);
                     }
                     const auto power = resolved.ptStatic.power.evaluate(*board);
                     const auto toughness = resolved.ptStatic.toughness.evaluate(*board);
@@ -176,7 +204,7 @@ void recomputePtStatics(Server_Game *game, const rules::CardScriptLibrary &libra
                     std::optional<rules::BoardView> board;
                     for (const rules::PtStatic &cda : cdas) {
                         if (!board && usesCount(cda)) {
-                            board = buildBoard(players, library, player, card);
+                            board = buildBoard(players, library, player, card, typesMutable);
                         }
                         const rules::BoardView empty;
                         const rules::BoardView &view = board ? *board : empty;
@@ -221,8 +249,9 @@ void recomputePtStatics(Server_Game *game, const rules::CardScriptLibrary &libra
             const QString base = QStringLiteral("%1/%2").arg(power).arg(toughness);
             bool manual = false;
             for (const Source &source : sources) {
-                const rules::CardFacts facts = serverrules::factsOf(
+                rules::CardFacts facts = serverrules::factsOf(
                     library, card, source.controller == player, source.card == card, source.card->getParentCard() == card);
+                facts.typesMutable = typesMutable;
                 for (const Resolved &resolved : source.statics) {
                     const rules::Match match = resolved.ptStatic.affected.matches(facts);
                     if (match == rules::Match::No) {
@@ -238,6 +267,14 @@ void recomputePtStatics(Server_Game *game, const rules::CardScriptLibrary &libra
                 }
             }
             if (manual) {
+                if (hasCda) {
+                    // Don't leave a stale number on a card the server can no longer work out.
+                    const QString printed = printedPtToRestore(card, *face);
+                    if (!printed.isEmpty()) {
+                        updates.append({player, card, printed});
+                    }
+                    continue;
+                }
                 // Never computed: show the base rather than a blank. Otherwise keep the last number.
                 if (card->getPT().isEmpty()) {
                     updates.append({player, card, base});

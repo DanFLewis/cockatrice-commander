@@ -354,6 +354,10 @@ NodePtr parseNode(const QString &text, const QMap<QString, QString> &svars, int 
         return nullptr;
     }
     const QStringList parts = text.trimmed().split(QLatin1Char('/'));
+    if (parts.size() > 2) {
+        reasons.append(QStringLiteral("count-math:chained")); // the order of chained operations isn't modelled
+        return nullptr;
+    }
     NodePtr node = parseHead(parts[0].trimmed(), svars, depth, reasons);
     if (!node) {
         return nullptr;

@@ -480,7 +480,6 @@ TEST(CountExpr, CountsBattlefieldCardsAndAppliesSuffixes)
     EXPECT_EQ(count("Count$Valid Creature.YouCtrl/LimitMin.5", board), 5);
     EXPECT_EQ(count("Count$Valid Creature/HalfUp", board), 2);
     EXPECT_EQ(count("Count$Valid Creature/HalfDown", board), 1);
-    EXPECT_EQ(count("Count$Valid Creature.YouCtrl/Plus.1/Twice", board), 6);
     EXPECT_EQ(count("Number$4/Minus.1", board), 3);
 }
 
@@ -772,4 +771,91 @@ TEST(CardScriptParse, ParsePtReadsOnlyTwoIntegers)
     EXPECT_FALSE(parsePT("*/2", p, t));
     EXPECT_FALSE(parsePT("", p, t));
     EXPECT_FALSE(parsePT("3", p, t));
+}
+
+TEST(ValidSelector, NegatedWordsMustBeTypesNotColoursOrTokens)
+{
+    EXPECT_TRUE(ValidSelector::parse("Creature.nonLand").isSupported());
+    EXPECT_EQ(ValidSelector::parse("Creature.nonGreen").unsupported, QStringList{"nonGreen"});
+    EXPECT_EQ(ValidSelector::parse("Permanent.nonBlack").unsupported, QStringList{"nonBlack"});
+    EXPECT_EQ(ValidSelector::parse("Permanent.nonColorless").unsupported, QStringList{"nonColorless"});
+    EXPECT_EQ(ValidSelector::parse("Card.nonToken").unsupported, QStringList{"nonToken"});
+}
+
+TEST(ValidSelector, ChangelingMatchesCreatureSubtypesOnly)
+{
+    CardFacts morpher = known({"Creature", "Shapeshifter"});
+    morpher.changeling = true;
+    EXPECT_EQ(ValidSelector::parse("Elf").matches(morpher), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Goblin.YouCtrl").matches(morpher), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Creature.nonLand").matches(morpher), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Land.nonCreature").matches(morpher), Match::No);
+    EXPECT_EQ(ValidSelector::parse("Land").matches(morpher), Match::No);
+    EXPECT_EQ(ValidSelector::parse("Creature.Snow").matches(morpher), Match::No);
+    EXPECT_EQ(ValidSelector::parse("Equipment").matches(morpher), Match::No);
+    EXPECT_EQ(ValidSelector::parse("Token").matches(morpher), Match::Unknown);
+    // an ordinary creature is still only what its type line says
+    EXPECT_EQ(ValidSelector::parse("Elf").matches(known({"Creature", "Bear"})), Match::No);
+}
+
+TEST(ValidSelector, TypeTestsAreUnknownWhenStaticsMayChangeTypes)
+{
+    CardFacts bear = known({"Creature", "Bear"});
+    bear.typesMutable = true;
+    EXPECT_EQ(ValidSelector::parse("Creature").matches(bear), Match::Unknown);
+    EXPECT_EQ(ValidSelector::parse("Card.nonLand").matches(bear), Match::Unknown);
+    EXPECT_EQ(ValidSelector::parse("Card.YouCtrl").matches(bear), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Permanent").matches(bear), Match::Yes);
+}
+
+TEST(ScriptSupport, TypeChangingStaticsAreRecognised)
+{
+    EXPECT_TRUE(changesTypes(ScriptAbility::parse("Mode$ Continuous | Affected$ Land | AddType$ Creature")));
+    EXPECT_TRUE(changesTypes(ScriptAbility::parse("Mode$ Continuous | Affected$ Land | RemoveCardTypes$ True")));
+    EXPECT_TRUE(changesTypes(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | AddAllCreatureTypes$ True")));
+    EXPECT_TRUE(changesTypes(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | SetType$ Artifact")));
+    EXPECT_FALSE(changesTypes(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | AddPower$ 1")));
+}
+
+TEST(ScriptSupport, CdaThatAlsoAddsOrIsDuplicatedIsUnsupported)
+{
+    const QMap<QString, QString> svars = {{"X", "Count$Valid Creature.YouCtrl"}};
+    const QString cda = "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X | SetToughness$ X";
+    EXPECT_TRUE(checkSupport(cdaFace("*/*", {cda + " | AddPower$ 1"}, svars)).vetoed);
+    EXPECT_TRUE(checkSupport(cdaFace("*/*", {cda + " | AddToughness$ 1"}, svars)).vetoed);
+    EXPECT_TRUE(checkSupport(cdaFace("*/*", {cda, "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X"}, svars))
+                    .vetoed);
+    EXPECT_TRUE(checkSupport(cdaFace("*/3", {"Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X",
+                                              "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X"},
+                                     svars))
+                    .vetoed);
+    EXPECT_FALSE(checkSupport(cdaFace("*/*", {cda}, svars)).vetoed);
+    EXPECT_FALSE(checkSupport(cdaFace("*/3", {"Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X"}, svars))
+                     .vetoed);
+}
+
+TEST(CountExpr, ChainedMathSuffixesAreUnsupported)
+{
+    EXPECT_TRUE(reasonsFor("Count$Valid Creature.YouCtrl/Plus.1/Twice").contains("count-math:chained"));
+    EXPECT_TRUE(CountExpr::parse("Count$Valid Creature.YouCtrl/Twice", {}).isSupported());
+}
+
+TEST(PtStaticParse, AffectedDefinedSelfIsASelfPump)
+{
+    const QMap<QString, QString> svars = {{"X", "Count$Valid Creature.Other+YouCtrl"}};
+    const PtStatic self = PtStatic::parse(
+        ScriptAbility::parse("Mode$ Continuous | AffectedDefined$ Self | AddPower$ X | AddToughness$ X"), svars);
+    ASSERT_EQ(self.kind, PtStatic::Additive);
+    CardFacts source = known({"Creature"});
+    source.isSource = true;
+    EXPECT_EQ(self.affected.matches(source), Match::Yes);
+    EXPECT_EQ(self.affected.matches(known({"Creature"})), Match::No);
+    EXPECT_FALSE(checkSupport(cdaFace("1/1", {"Mode$ Continuous | AffectedDefined$ Self | AddPower$ X"}, svars)).vetoed);
+
+    for (const char *line : {"Mode$ Continuous | AffectedDefined$ Self | Affected$ Creature | AddPower$ 1",
+                             "Mode$ Continuous | AffectedDefined$ Enchanted | AddPower$ 1",
+                             "Mode$ Continuous | AffectedDefined$ Equipped | AddPower$ 1"}) {
+        EXPECT_EQ(PtStatic::parse(ScriptAbility::parse(line), svars).kind, PtStatic::Unsupported) << line;
+        EXPECT_TRUE(checkSupport(cdaFace("1/1", {line}, svars)).vetoed) << line;
+    }
 }

@@ -160,6 +160,11 @@ const char *kScripts[][2] = {
                "S:Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X | SetToughness$ X\n"
                "SVar:X:Count$Domain\n"},
     {"mire", "Name:Test Mire\nTypes:Land Swamp\n"},
+    {"morpher", "Name:Test Morpher\nManaCost:1 G\nTypes:Creature Shapeshifter\nPT:1/1\nK:Changeling\n"},
+    {"reshaper", "Name:Test Reshaper\nManaCost:2 U\nTypes:Enchantment\n"
+                 "S:Mode$ Continuous | Affected$ Land.YouCtrl | AddType$ Creature\n"},
+    {"pumper", "Name:Test Pumper\nManaCost:1 R\nTypes:Creature Beast\nPT:1/1\n"
+               "S:Mode$ Continuous | AffectedDefined$ Self | AddPower$ X\nSVar:X:Count$Valid Creature.Other+YouCtrl\n"},
     {"maybe", "Name:Test Maybe\nManaCost:B\nTypes:Instant\n"
               "A:SP$ Destroy | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1\n"},
 };
@@ -172,7 +177,7 @@ std::string makeDeck()
                              "Test Tuck", "Test Jab", "Test Ward Bear", "Test Mantle", "Test Maybe", "Test Banner",
                              "Test Captain", "Test Captain", "Test Blight", "Test Mask", "Test Rally",
                              "Test Shifter", "Test Blade", "Test Elf Lord", "Test Warden", "Test Mood", "Test Swarm", "Test Grower", "Test Scholar",
-                             "Test Tyrant", "Test Drain", "Test Oddity", "Test Sprawl", "Test Mire"}) {
+                             "Test Tyrant", "Test Drain", "Test Oddity", "Test Sprawl", "Test Mire", "Test Morpher", "Test Reshaper", "Test Pumper"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -1577,3 +1582,41 @@ TEST_F(PtStaticsTest, FaceDownEditIsNotAnOverrideAndFlipUpClearsOne)
 }
 
 } // namespace
+
+TEST_F(PtStaticsTest, ChangelingGetsATribalAnthem)
+{
+    startGame();
+    enter(players[0], "Test Elf Lord");
+    Server_Card *morpher = enter(players[0], "Test Morpher");
+    EXPECT_EQ(pt(morpher), "2/2");
+}
+
+TEST_F(PtStaticsTest, SelfPumpCountsOtherCreatures)
+{
+    startGame();
+    Server_Card *pumper = enter(players[0], "Test Pumper");
+    EXPECT_EQ(pt(pumper), "1/1");
+    Server_Card *bear = enter(players[0], "Test Bear");
+    EXPECT_EQ(pt(pumper), "2/1");
+    EXPECT_EQ(pt(bear), "2/2");
+    enter(players[1], "Test Bear");
+    EXPECT_EQ(pt(pumper), "2/1");
+}
+
+TEST_F(PtStaticsTest, ATypeChangingStaticSendsTypeDependentCardsToManual)
+{
+    startGame();
+    Server_Card *swarm = enter(players[0], "Test Swarm");
+    ASSERT_EQ(pt(swarm), "1/1");
+    enter(players[0], "Test Reshaper");
+    EXPECT_EQ(pt(swarm), "*/*"); // the count can't be trusted, so the printed value comes back
+}
+
+TEST_F(PtStaticsTest, ACdaCardMadeManualByAnUnknownAnthemShowsItsPrintedPt)
+{
+    startGame();
+    Server_Card *swarm = enter(players[0], "Test Swarm");
+    ASSERT_EQ(pt(swarm), "1/1");
+    enter(players[0], "Test Oddity"); // an anthem the server can't evaluate
+    EXPECT_EQ(pt(swarm), "*/*");
+}
