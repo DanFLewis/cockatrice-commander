@@ -9,6 +9,7 @@ EffectRegistry::EffectRegistry()
     registerTapUntapChecks(*this);
     registerTapUntapAllChecks(*this);
     registerAttachChecks(*this);
+    registerFixedTokensChecks(*this);
 }
 
 EffectRegistry &EffectRegistry::instance()
