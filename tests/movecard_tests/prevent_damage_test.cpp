@@ -22,6 +22,8 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -105,6 +107,18 @@ ManaCost:R
 Types:Instant
 A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 3
 "},
+    {"vampire", "Name:Test Vampire
+ManaCost:2 B
+Types:Creature Vampire
+PT:2/3
+K:Lifelink
+"},
+    {"wall", "Name:Test Wall
+ManaCost:1 W
+Types:Creature Wall
+PT:0/4
+K:Defender
+"},
     {"bear", "Name:Test Bear
 ManaCost:1 G
 Types:Creature Bear
@@ -120,6 +134,8 @@ std::string makeDeck()
         deck.addCard("Test Big Ward", "main");
         deck.addCard("Test Bolt", "main");
         deck.addCard("Test Bear", "main");
+        deck.addCard("Test Vampire", "main");
+        deck.addCard("Test Wall", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -360,4 +376,61 @@ TEST_F(PreventDamageTest, WithoutAShieldDamageIsDealt)
     ASSERT_EQ(resolve(players[0], bolt, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 0);
     EXPECT_FALSE(hasNotice(ges, Event_GameLogNotice::DAMAGE_PREVENTED));
+}
+
+TEST_F(PreventDamageTest, ShieldReducesCombatDamageAndLifelinkAndUndoRestores)
+{
+    startGame();
+    Server_Card *vampire = put(players[0], "Test Vampire", ZoneNames::TABLE);
+    Server_Card *wall = put(players[1], "Test Wall", ZoneNames::TABLE);
+    vampire->setPT("2/3");
+    wall->setPT("0/4");
+    EndOfTurnBuff shield;
+    shield.targetPlayerId = 1;
+    shield.targetCardId = wall->getId();
+    shield.preventAmount = 1;
+    shield.sourceName = "Test Ward";
+    game->addEotBuffs({shield});
+
+    game->setActivePhase(5); // declare attackers
+    Command_DeclareAttacker attack;
+    attack.set_card_id(vampire->getId());
+    attack.set_defender_player_id(1);
+    attack.set_defender_card_id(-1);
+    {
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdDeclareAttacker(attack, rc, ges), Response::RespOk);
+        Command_ConfirmCombat confirm;
+        confirm.set_step(Command_ConfirmCombat::ATTACKERS);
+        ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
+    }
+    game->setActivePhase(6); // declare blockers
+    {
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        Command_DeclareBlocker blockCmd;
+        blockCmd.set_card_id(wall->getId());
+        blockCmd.set_attacker_player_id(0);
+        blockCmd.set_attacker_card_id(vampire->getId());
+        ASSERT_EQ(players[1]->cmdDeclareBlocker(blockCmd, rc, ges), Response::RespOk);
+        Command_ConfirmCombat confirm;
+        confirm.set_step(Command_ConfirmCombat::BLOCKERS);
+        ASSERT_EQ(players[1]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
+    }
+    GameEventStorage dealt;
+    {
+        ResponseContainer rc(0);
+        Command_DealCombatDamage deal;
+        ASSERT_EQ(players[0]->cmdDealCombatDamage(deal, rc, dealt), Response::RespOk);
+    }
+    EXPECT_EQ(wall->getDamage(), 1);       // 2 damage, 1 prevented
+    EXPECT_EQ(life(players[0]), 41);       // lifelink gains only what was dealt
+    EXPECT_EQ(game->preventShieldOf(1, wall->getId()), 0);
+    EXPECT_TRUE(hasNotice(dealt, Event_GameLogNotice::DAMAGE_PREVENTED));
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(wall->getDamage(), 0);
+    EXPECT_EQ(life(players[0]), 40);
+    EXPECT_EQ(game->preventShieldOf(1, wall->getId()), 1);
 }
