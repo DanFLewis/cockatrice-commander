@@ -15,6 +15,7 @@
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -811,6 +812,22 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         if (!spell || (!record.cardName.isEmpty() && spell->getName() != record.cardName)) {
             return QStringLiteral("the spell is no longer on the stack");
         }
+        Server_CardZone *exileZone = player->getZones().value(ZoneNames::EXILE, nullptr);
+        for (const ManaRecord::AltExiled &exiled : record.altExiled) {
+            const Server_Card *card = exileZone ? exileZone->getCard(exiled.cardId) : nullptr;
+            if (!card || card->getName() != exiled.name) {
+                return QStringLiteral("%1 is no longer exiled").arg(exiled.name);
+            }
+        }
+        for (const ResolveUndoStep &step : record.altLeft) {
+            const QString problem = creaturedamage::checkLeaveStep(game, step);
+            if (!problem.isEmpty()) {
+                return problem;
+            }
+        }
+        if (record.altLifePlayer >= 0 && !game->getPlayers().value(record.altLifePlayer, nullptr)) {
+            return QStringLiteral("the player who gained life has left the game");
+        }
         if (record.loyaltyRecorded) {
             const Server_Card *source = table ? table->getCard(record.loyaltySourceId) : nullptr;
             if (!source || source->getName() != record.loyaltySourceName ||
@@ -845,6 +862,27 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
     if (record.kind == ManaRecord::TapForMana && record.sacrificed) {
         creaturedamage::undoLeaveStep(game, record.leftStep, ges);
         game->restoreTurnHistory(record.turnHistoryBefore, record.turnHistoryEpoch);
+    }
+    if (record.kind == ManaRecord::PayCost) {
+        // ALT-COST-PICK: what the alternative cost moved goes back, newest first.
+        if (auto *gainer = qobject_cast<Server_Player *>(game->getPlayers().value(record.altLifePlayer, nullptr))) {
+            gainer->changeLife(-record.altLifeAmount, ges);
+        }
+        for (auto it = record.altLeft.crbegin(); it != record.altLeft.crend(); ++it) {
+            creaturedamage::undoLeaveStep(game, *it, ges);
+        }
+        if (record.turnHistoryBefore) {
+            game->restoreTurnHistory(record.turnHistoryBefore, record.turnHistoryEpoch);
+        }
+        Server_CardZone *exileZone = player->getZones().value(ZoneNames::EXILE, nullptr);
+        Server_CardZone *handZone = player->getZones().value(ZoneNames::HAND, nullptr);
+        for (auto it = record.altExiled.crbegin(); it != record.altExiled.crend(); ++it) {
+            if (exileZone && handZone) {
+                CardToMove back;
+                back.set_card_id(it->cardId);
+                player->moveCard(ges, exileZone, {&back}, handZone, qMin(it->slot, int(handZone->getCards().size())), 0);
+            }
+        }
     }
     for (auto it = record.counterDeltas.cbegin(); it != record.counterDeltas.cend(); ++it) {
         addToCounter(player, it.key(), -it.value(), ges);
@@ -1075,6 +1113,142 @@ CostChanges costChanges(Server_Game *game,
     return out;
 }
 
+
+/// ALT-COST-PICK: the cards an alternative cost's card part may take: matching cards in the payer's hand, or matching
+/// permanents the payer controls that can leave the battlefield the way the cost says.
+QList<Server_Card *> altPickCards(Server_Game *game,
+                                  Server_Player *player,
+                                  const rules::CardScriptLibrary &library,
+                                  const rules::AltCostPick &pick)
+{
+    QList<Server_Card *> result;
+    const bool fromHand = pick.kind == rules::AltCostPick::ExileFromHand;
+    Server_CardZone *zone = player->getZones().value(fromHand ? ZoneNames::HAND : ZoneNames::TABLE, nullptr);
+    if (!zone) {
+        return result;
+    }
+    const QList<Server_Player *> players = serverrules::livePlayers(game);
+    for (Server_Card *card : zone->getCards()) {
+        rules::CardFacts facts = serverrules::factsOf(library, card, true);
+        facts.ownerKnown = fromHand;
+        facts.youOwn = true;
+        if (pick.selector.matches(facts) != rules::Match::Yes) {
+            continue;
+        }
+        if (!pick.colors.isEmpty()) {
+            const rules::SpellFacts spell = serverrules::spellFactsOf(library, card, true);
+            bool all = spell.colorsKnown;
+            for (const QString &color : pick.colors) {
+                all = all && spell.colors.contains(color);
+            }
+            if (!all) {
+                continue;
+            }
+        }
+        if (!fromHand) {
+            Server_Player *owner = nullptr;
+            if (!effectsupport::findOwner(game, card, player, owner).isEmpty()) {
+                continue;
+            }
+            const QString to = pick.kind == rules::AltCostPick::Sacrifice ? QStringLiteral("Graveyard") : QStringLiteral("Hand");
+            if (effectsupport::blockingReplacer(library, players, rules::ReplacementSpec::MoveEvent, card,
+                                                QStringLiteral("Battlefield"), to)) {
+                continue;
+            }
+        }
+        result.append(card);
+    }
+    return result;
+}
+
+/// ALT-COST-PICK: pays the card or life part of an alternative cost with what the payer picked, and records how to undo it.
+void applyAltPicks(Server_Game *game,
+                   Server_Player *player,
+                   const rules::CardScriptLibrary &library,
+                   const rules::AltCostPick &pick,
+                   const QList<int> &chosen,
+                   GameEventStorage &ges,
+                   ManaRecord &record,
+                   QStringList &issues)
+{
+    if (pick.kind == rules::AltCostPick::OpponentGainsLife) {
+        auto *opponent = qobject_cast<Server_Player *>(game->getPlayers().value(chosen.value(0), nullptr));
+        if (opponent) {
+            opponent->changeLife(pick.count, ges);
+            record.altLifePlayer = opponent->getPlayerId();
+            record.altLifeAmount = pick.count;
+            issues << QStringLiteral("%1 gained %2 life").arg(opponent->getPlayerName()).arg(pick.count);
+        }
+        return;
+    }
+    if (pick.kind == rules::AltCostPick::ExileFromHand) {
+        Server_CardZone *hand = player->getZones().value(ZoneNames::HAND, nullptr);
+        Server_CardZone *exile = player->getZones().value(ZoneNames::EXILE, nullptr);
+        for (const int id : chosen) {
+            Server_Card *card = hand ? hand->getCard(id) : nullptr;
+            if (!card || !exile) {
+                continue;
+            }
+            ManaRecord::AltExiled moved;
+            moved.cardId = id;
+            moved.slot = int(hand->getCards().indexOf(card));
+            moved.name = card->getName();
+            effectsupport::moveCards(ges, player, hand, {card}, exile, 0);
+            record.altExiled.append(moved);
+            issues << QStringLiteral("exiled %1 from hand").arg(moved.name);
+        }
+        return;
+    }
+    const bool sacrifice = pick.kind == rules::AltCostPick::Sacrifice;
+    Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+    for (const int id : chosen) {
+        Server_Card *card = table ? table->getCard(id) : nullptr;
+        Server_Player *owner = nullptr;
+        if (!card || !effectsupport::findOwner(game, card, player, owner).isEmpty()) {
+            continue;
+        }
+        const QString destination = sacrifice ? QString(ZoneNames::GRAVE) : QString(ZoneNames::HAND);
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::LeaveBattlefield;
+        step.leftBattlefield.append(
+            effectsupport::snapshotCard(card, player->getPlayerId(), owner->getPlayerId(), destination, 0));
+        step.leftBattlefield.last().damage = card->getDamage();
+        for (Server_Card *attached : card->getAttachedCards()) {
+            if (attached->getZone() && attached->getZone()->getPlayer()) {
+                step.detachedAttachments.append({attached->getZone()->getPlayer()->getPlayerId(), attached->getId(),
+                                                 player->getPlayerId(), card->getId()});
+            }
+        }
+        rules::CardFacts sacFacts = serverrules::factsOf(library, card, true, false);
+        if (card->getFaceDown()) {
+            sacFacts.typesKnown = false;
+            sacFacts.types.clear();
+        }
+        const QString name = card->getName();
+        if (sacrifice) {
+            if (!record.turnHistoryBefore) {
+                record.turnHistoryBefore = game->getTurnHistory();
+                record.turnHistoryEpoch = game->getTurnHistoryEpoch();
+            }
+            game->noteSacrificed(card, player->getPlayerId());
+        }
+        Server_CardZone *ownerTable = owner->getZones().value(ZoneNames::TABLE);
+        Server_CardZone *to = owner->getZones().value(destination);
+        if (owner != player) {
+            effectsupport::moveCards(ges, player, table, {card}, ownerTable, 0);
+        }
+        effectsupport::moveCards(ges, owner, ownerTable, {card}, to, 0);
+        if (sacrifice) {
+            game->noteSacrificed(player->getPlayerId(), owner->getPlayerId(), sacFacts);
+        }
+        if (!step.leftBattlefield.last().wasToken) {
+            step.leftBattlefield.last().movedCardId = card->getId();
+        }
+        record.altLeft.append(step);
+        issues << QStringLiteral("%1 %2").arg(sacrifice ? QStringLiteral("sacrificed") : QStringLiteral("returned to hand"), name);
+    }
+}
+
 CostPayResult refusedPayment(CostPayResult result, const QString &reason)
 {
     result.outcome = CostPayResult::Refused;
@@ -1173,6 +1347,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
         }
     }
+    std::optional<rules::AltCostPick> altPickSpec;
+    QList<int> altChosen;
+    CostPayResult::AltPickNeeded altNeeded;
     if (request.altCost && costProblems.isEmpty() && !request.hasCost) {
         // ALT-COST: the payer chose the spell's alternative cost; it is charged instead of the mana cost. The condition
         // is checked here and the payment refused when it doesn't hold; commander tax, cost modifiers, kicker and
@@ -1220,6 +1397,75 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
         cost = chosen->cost;
         result.altCharged = true;
+        if (!chosen->picks.isEmpty()) {
+            // ALT-COST-PICK: a card or opponent part of the cost. Asked with a prompt when the request has no picks yet.
+            const rules::AltCostPick &pick = chosen->picks.first();
+            altPickSpec = pick;
+            if (pick.kind == rules::AltCostPick::OpponentGainsLife) {
+                QList<Server_Player *> opponents;
+                for (Server_Player *other : serverrules::livePlayers(game)) {
+                    if (other != player) {
+                        opponents.append(other);
+                    }
+                }
+                if (opponents.isEmpty()) {
+                    return refusedPayment(result, QStringLiteral("alt-cost: there is no opponent to gain life: pay by hand"));
+                }
+                if (request.hasAltPicks) {
+                    bool found = false;
+                    for (Server_Player *other : opponents) {
+                        found = found || (request.altPicks.size() == 1 && other->getPlayerId() == request.altPicks.first());
+                    }
+                    if (!found) {
+                        return refusedPayment(result, QStringLiteral("alt-cost: that player can't gain the life"));
+                    }
+                    altChosen = request.altPicks;
+                } else if (opponents.size() == 1) {
+                    altChosen << opponents.first()->getPlayerId();
+                } else {
+                    altNeeded.needed = true;
+                    altNeeded.players = true;
+                    altNeeded.count = 1;
+                    altNeeded.text = QStringLiteral("Choose an opponent to gain %1 life for %2").arg(pick.count).arg(result.cardName);
+                    for (Server_Player *other : opponents) {
+                        altNeeded.options.append({other->getPlayerId(), other->getPlayerName(), other->getPlayerId(), QString()});
+                    }
+                }
+            } else {
+                const QList<Server_Card *> candidates = altPickCards(game, player, *library, pick);
+                if (candidates.size() < pick.count) {
+                    return refusedPayment(result, QStringLiteral("alt-cost: %1 isn't there to pay with: pay by hand").arg(pick.raw));
+                }
+                if (request.hasAltPicks) {
+                    QSet<int> seen;
+                    bool ok = request.altPicks.size() == pick.count;
+                    for (const int id : request.altPicks) {
+                        bool known = false;
+                        for (const Server_Card *candidate : candidates) {
+                            known = known || candidate->getId() == id;
+                        }
+                        ok = ok && known && !seen.contains(id);
+                        seen.insert(id);
+                    }
+                    if (!ok) {
+                        return refusedPayment(result, QStringLiteral("alt-cost: the chosen cards can't pay %1").arg(pick.raw));
+                    }
+                    altChosen = request.altPicks;
+                } else {
+                    altNeeded.needed = true;
+                    altNeeded.count = pick.count;
+                    const QString verb = pick.kind == rules::AltCostPick::ExileFromHand ? QStringLiteral("exile")
+                                         : pick.kind == rules::AltCostPick::Sacrifice    ? QStringLiteral("sacrifice")
+                                                                                         : QStringLiteral("return to your hand");
+                    altNeeded.text = QStringLiteral("Choose %1 card(s) to %2 for %3").arg(pick.count).arg(verb, result.cardName);
+                    const QString zoneName = pick.kind == rules::AltCostPick::ExileFromHand ? QString(ZoneNames::HAND)
+                                                                                            : QString(ZoneNames::TABLE);
+                    for (const Server_Card *candidate : candidates) {
+                        altNeeded.options.append({candidate->getId(), candidate->getName(), player->getPlayerId(), zoneName});
+                    }
+                }
+            }
+        }
     }
     constexpr int kMaxX = 1000000;
     if (request.hasX && costProblems.isEmpty() && cost.mana.xCount() > 0) {
@@ -1444,6 +1690,12 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         result.issues << loyaltyProblem + QStringLiteral("; adjust the counters by hand");
         payNow = false;
     }
+    if (payNow && altNeeded.needed) {
+        // ALT-COST-PICK: everything else is ready; the payer chooses first, and the payment is made with the answer.
+        result.altPick = altNeeded;
+        result.issues << QStringLiteral("choose what pays the alternative cost");
+        payNow = false;
+    }
     if (!payNow || request.preview || !ges) {
         result.outcome = CostPayResult::NotPaid;
         return result;
@@ -1507,6 +1759,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             result.issues << QStringLiteral("%1 has no loyalty left; put it into the graveyard (state-based action)")
                                  .arg(loyaltySource->getName());
         }
+    }
+    if (altPickSpec && !altChosen.isEmpty()) {
+        applyAltPicks(game, player, *library, *altPickSpec, altChosen, *ges, record, result.issues);
     }
     result.record = record;
     result.outcome = CostPayResult::Paid;

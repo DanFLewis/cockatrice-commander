@@ -139,6 +139,80 @@ ScriptAbility withoutKickedCondition(const ScriptAbility &link)
 }
 
 
+namespace
+{
+const QStringList kColorWords = {"White", "Blue", "Black", "Red", "Green"};
+
+/// Moves the pick parts of @p out.cost into @p out.picks; what it can't read goes to the reasons.
+void readPicks(AlternativeCostStatic &out)
+{
+    QList<CostPart> rest;
+    for (const CostPart &part : out.cost.parts) {
+        AltCostPick pick;
+        if (part.kind == QLatin1String("ExileFromHand")) {
+            pick.kind = AltCostPick::ExileFromHand;
+        } else if (part.kind == QLatin1String("Sac")) {
+            pick.kind = AltCostPick::Sacrifice;
+        } else if (part.kind == QLatin1String("Return")) {
+            pick.kind = AltCostPick::ReturnToHand;
+        } else if (part.kind == QLatin1String("GainLife")) {
+            pick.kind = AltCostPick::OpponentGainsLife;
+        } else {
+            rest.append(part);
+            continue;
+        }
+        pick.raw = part.raw;
+        const QString tag = QStringLiteral("cost:") + part.kind;
+        bool numeric = false;
+        const int amount = part.amountText.toInt(&numeric);
+        if (!numeric || amount < 1 || amount > 100) {
+            out.reasons.append(tag + QStringLiteral(":amount"));
+            continue;
+        }
+        pick.count = amount;
+        const QString selector = part.selector.trimmed();
+        if (pick.kind == AltCostPick::OpponentGainsLife) {
+            if (selector != QLatin1String("Player.Opponent") && selector != QLatin1String("Opponent")) {
+                out.reasons.append(tag + QStringLiteral(":") + selector);
+                continue;
+            }
+        } else {
+            if (selector.isEmpty() || selector == QLatin1String("CARDNAME") || selector.contains(QLatin1Char(','))) {
+                out.reasons.append(tag + QStringLiteral(":") + (selector.isEmpty() ? QStringLiteral("selector") : selector));
+                continue;
+            }
+            // Colour words are answered here (the selector code has no colours): "Card.Blue+Other".
+            QString base = selector;
+            QStringList props;
+            const int dot = selector.indexOf(QLatin1Char('.'));
+            if (dot >= 0) {
+                base = selector.left(dot);
+                for (const QString &prop : selector.mid(dot + 1).split(QLatin1Char('+'))) {
+                    if (kColorWords.contains(prop)) {
+                        pick.colors.append(prop);
+                    } else {
+                        props.append(prop);
+                    }
+                }
+            }
+            pick.selector = ValidSelector::parse(props.isEmpty() ? base : base + QLatin1Char('.') + props.join(QLatin1Char('+')));
+            for (const QString &bad : pick.selector.unsupported) {
+                out.reasons.append(QStringLiteral("valid:") + bad);
+            }
+            if (!pick.selector.isSupported()) {
+                continue;
+            }
+        }
+        if (!out.picks.isEmpty()) {
+            out.reasons.append(QStringLiteral("cost:several-picks"));
+            continue;
+        }
+        out.picks.append(pick);
+    }
+    out.cost.parts = rest;
+}
+} // namespace
+
 AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, const QMap<QString, QString> &svars)
 {
     AlternativeCostStatic out;
@@ -174,6 +248,7 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
         out.free = true;
     } else {
         out.cost = Cost::parse(costText);
+        readPicks(out);
         if (!out.cost.mana.valid) {
             out.reasons.append(QStringLiteral("cost:mana"));
         }
