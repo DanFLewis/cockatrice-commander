@@ -332,6 +332,13 @@ face is read).
   permanent refuses the link; face-down permanents never match. At most 200 permanents change per link (a notice
   says how many were left); one undo step lists every permanent changed, and undo is refused if one has left or
   changed state again.
+  `ChangeZone` from the caster's own hand (`effects/zone.cpp`, `effects/zone_handler.cpp`, ZONE-S4) with no target puts
+  one card to the battlefield (`Tapped$` honoured) or the top or bottom of the library. The card is picked by the caster
+  among the hand cards matching `ChangeType$` through a `PICK_CARDS` prompt whose options go only to the caster; a
+  forced choice (one candidate, `Mandatory$ True`, no `Optional$`) asks nothing, and anything else lets the caster
+  decline. The pick is stored as a card id and an answer that no longer fits the hand refuses the resolve. Auras,
+  planeswalkers, Sagas, Battles and cards with counters or a host stay manual, as do `ChangeNum$` above 1, `Defined$`,
+  library origins (SEARCH-S3) and other destinations. Undo returns the card to its slot in the hand.
   `ChangeZoneAll`/`SacrificeAll` (`effects/zone_all.cpp`, `effects/zone_all_handler.cpp`) move every card matching
   `ChangeType$`/`ValidCards$` from the battlefield or the graveyards (`Origin$` is one of them) to the battlefield,
   a graveyard, exile or a hand, chosen from the live zones at resolve and sent to their owners' zones. Hand and

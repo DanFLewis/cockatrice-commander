@@ -172,11 +172,11 @@ StaticCondition StaticCondition::parse(const ScriptAbility &ability)
 
 QStringList StaticCondition::unmeasurable(const QMap<QString, QString> &svars) const
 {
-    QStringList reasons;
+    QStringList missing;
     const auto check = [&](const QString &name) {
         const CountExpr expr = CountExpr::parseAmount(name, svars);
         if (!expr.isSupported()) {
-            reasons.append(expr.unsupported.isEmpty() ? QStringList{QStringLiteral("count:?")} : expr.unsupported);
+            missing.append(expr.unsupported.isEmpty() ? QStringList{QStringLiteral("count:?")} : expr.unsupported);
         }
     };
     if (hasSVarCheck && !svarName.isEmpty()) {
@@ -188,7 +188,7 @@ QStringList StaticCondition::unmeasurable(const QMap<QString, QString> &svars) c
     if (hasPresence && !presentCompare.operandSVar.isEmpty()) {
         check(presentCompare.operandSVar);
     }
-    return reasons;
+    return missing;
 }
 
 StaticConditionCounts StaticCondition::measure(const BoardView &board, const QMap<QString, QString> &svars) const
