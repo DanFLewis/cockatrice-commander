@@ -12,6 +12,7 @@ EffectRegistry::EffectRegistry()
     registerAttachChecks(*this);
     registerLibraryLookChecks(*this);
     registerSetStateChecks(*this);
+    registerZoneChecks(*this);
     registerFixedTokensChecks(*this);
 }
 
