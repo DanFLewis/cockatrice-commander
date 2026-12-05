@@ -13,7 +13,7 @@ struct PromptOption
     QString key;
     QString label;
     int playerId = -1;
-    QString zoneName; ///< PickCards: the zone the card is in, on playerId's side
+    QString zoneName = QString(); ///< PickCards: the zone the card is in, on playerId's side
     int cardId = -1;  ///< PickCards: the card
     int suggested = 0; ///< Divide: the default share offered for this option (an even split)
 };
