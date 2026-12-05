@@ -65,6 +65,8 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     facts.isSource = isSource;
     facts.sourceAttachedTo = sourceAttachedTo;
     facts.attacking = card->getAttacking();
+    facts.commanderKnown = true;
+    facts.isCommander = card->isCommander();
     if (int p = 0, t = 0; rules::parsePT(card->getPT(), p, t)) {
         facts.powerKnown = true;
         facts.power = p;
