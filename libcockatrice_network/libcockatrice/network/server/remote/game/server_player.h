@@ -193,6 +193,10 @@ public:
     }
     Response::ResponseCode
     cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
+    /// Records a made payment in the mana history and logs it.
+    void recordPayment(Server_Card *spell, const CostPayResult &result, GameEventStorage &ges);
+    /// ALT-COST-PICK: the answer to the pick prompt of a spell's alternative cost: pays the cost with it.
+    Response::ResponseCode answerAltCostPay(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
     Response::ResponseCode
     cmdDeclareAttacker(const Command_DeclareAttacker &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     Response::ResponseCode
