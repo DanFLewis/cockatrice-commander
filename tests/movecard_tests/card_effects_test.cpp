@@ -307,6 +307,38 @@ const char *kScripts[][2] = {
                   "ReplaceWith$ LandTapped\n"
                   "SVar:LandTapped:DB$ Tap | Defined$ Self | ETB$ True | ConditionPresent$ Land.YouCtrl | "
                   "ConditionCompare$ LT2\n"},
+    {"islandcheck", "Name:Test Islandcheck\nTypes:Land\n"
+                    "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
+                    "ReplaceWith$ LandTapped\n"
+                    "SVar:LandTapped:DB$ Tap | Defined$ Self | ETB$ True | ConditionPresent$ Island.YouCtrl,Swamp.YouCtrl | "
+                    "ConditionCompare$ EQ0\n"},
+    {"fastland", "Name:Test Fastland\nTypes:Land\n"
+                 "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
+                 "ReplaceWith$ LandTapped\n"
+                 "SVar:LandTapped:DB$ Tap | Defined$ Self | ETB$ True | ConditionPresent$ Land.YouCtrl | "
+                 "ConditionCompare$ GT2\n"},
+    {"crowdland", "Name:Test Crowdland\nTypes:Land\n"
+                  "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
+                  "ReplaceWith$ LandTapped\n"
+                  "SVar:LandTapped:DB$ Tap | Defined$ Self | ETB$ True | ConditionCheckSVar$ ETBCheck | "
+                  "ConditionSVarCompare$ LT2\n"
+                  "SVar:ETBCheck:PlayerCountOpponents$Amount\n"},
+    {"lifeland", "Name:Test Lifeland\nTypes:Land\n"
+                 "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
+                 "ReplaceWith$ LandTapped\n"
+                 "SVar:LandTapped:DB$ Tap | Defined$ Self | ETB$ True | ConditionCheckSVar$ X | "
+                 "ConditionSVarCompare$ GT13\n"
+                 "SVar:X:PlayerCountPlayers$LowestLifeTotal\n"},
+    {"shockland", "Name:Test Shockland\nTypes:Land\n"
+                  "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
+                  "ReplaceWith$ DBTap\n"
+                  "SVar:DBTap:DB$ Tap | ETB$ True | Defined$ Self | UnlessCost$ PayLife<2> | UnlessPayer$ You | "
+                  "StackDescription$ enters tapped.\n"},
+    {"revealland", "Name:Test Revealland\nTypes:Land\n"
+                   "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
+                   "ReplaceWith$ DBTap\n"
+                   "SVar:DBTap:DB$ Tap | ETB$ True | Defined$ Self | UnlessCost$ Reveal<1/Island> | UnlessPayer$ You\n"},
+    {"island", "Name:Island\nTypes:Basic Land Island\n"},
     {"sloth", "Name:Test Sloth\nManaCost:2\nTypes:Creature Sloth\nPT:3/3\n"
               "R:Event$ Untap | ValidCard$ Card.Self | ValidStepTurnToController$ You | Layer$ CantHappen | "
               "Description$ CARDNAME doesn't untap during your untap step.\n"},
@@ -347,6 +379,8 @@ const char *kScripts[][2] = {
                 "SVar:X:Count$Valid Creature.YouCtrl\n"},
     {"lash", "Name:Test Lash\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ X\n"
               "SVar:X:Count$Devotion.Red\n"},
+    {"siphon", "Name:Test Siphon\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ X\n"
+                "SVar:X:PlayerCountOpponents$Amount\n"},
     {"zap", "Name:Test Zap\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 1\n"},
     {"muster", "Name:Test Muster\nManaCost:2 W\nTypes:Sorcery\nA:SP$ Token | TokenScript$ w_1_1_test | TokenAmount$ 3\n"},
     {"pair", "Name:Test Pair\nManaCost:3\nTypes:Sorcery\n"
@@ -398,9 +432,11 @@ std::string makeDeck()
                              "Test Growth", "Test Wither", "Test Oilrain", "Test Toxin",
                              "Test Pumper", "Test Ashen", "Test Voidstone", "Test Oppvoid", "Test Anchor", "Test Limbo", "Test Hush", "Test Shade", "Test Tide",
                              "Test Dryad Land", "Test Tapland", "Test Tapchime", "Test Checkland", "Test Sloth",
+                             "Test Islandcheck", "Test Fastland", "Test Crowdland", "Test Lifeland", "Test Shockland",
+                             "Test Revealland", "Island", "Island", "Island",
                              "Test Mind Rot", "Test Rummage", "Test Loot", "Test Sneer", "Test Cull", "Test Churner",
                              "Test Edict", "Test Mandate", "Test Counterspell", "Test Negate", "Test Denial",
-                             "Test Lapse", "Test Decay", "Test Sequester", "Test Volley", "Test Lash"}) {
+                             "Test Lapse", "Test Decay", "Test Sequester", "Test Volley", "Test Lash", "Test Siphon"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -1094,6 +1130,16 @@ TEST_F(CardEffectsTest, DamageAmountCountsYourCreaturesWhenItResolves)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(life(players[1]), 38);
     EXPECT_EQ(life(players[0]), 40);
+}
+
+TEST_F(CardEffectsTest, DamageAmountCountsOpponentsWhenItResolves)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Siphon", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 38); // two opponents
 }
 
 TEST_F(CardEffectsTest, DamageAmountFromACostXStaysManual)
@@ -3494,16 +3540,154 @@ TEST_F(OfferedTriggersTest, TaplandEntersTappedOnAManualMove)
     EXPECT_EQ(notices[0].card_name(), "Test Tapland");
 }
 
-TEST_F(OfferedTriggersTest, PlainLandAndConditionalLandStayUntapped)
+TEST_F(OfferedTriggersTest, PlainLandAndUnsupportedRevealLandStayUntapped)
 {
     startGame();
     GameEventStorage ges;
     enter("Test Mire", ges);
-    enter("Test Checkland", ges);
+    enter("Test Revealland", ges);
     for (Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
         EXPECT_FALSE(card->getTapped()) << card->getName().toStdString();
     }
     EXPECT_TRUE(noticesOf(ges, Event_GameLogNotice::ENTERED_TAPPED).isEmpty());
+}
+
+TEST_F(OfferedTriggersTest, ConditionalPresentLandsEvaluatePreEtbBoard)
+{
+    startGame();
+    GameEventStorage ges;
+    // Checkland (Island/Swamp): with 0 Islands or Swamps it enters tapped; after an Island enters, a second enters untapped.
+    enter("Test Islandcheck", ges);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().last()->getTapped());
+
+    // Slowland (`Land.YouCtrl | LT2`): 1 other land on table (< 2) -> enters tapped.
+    enter("Test Checkland", ges);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().last()->getTapped());
+
+    // Fastland (`Land.YouCtrl | GT2`): 2 other lands on table (not > 2) -> enters untapped.
+    enter("Test Fastland", ges);
+    EXPECT_FALSE(zone(players[0], ZoneNames::TABLE)->getCards().last()->getTapped());
+
+    // Add a 4th land (Island) -> now 3 other lands before Island, and afterwards checkland sees Island.
+    enter("Island", ges);
+    EXPECT_FALSE(zone(players[0], ZoneNames::TABLE)->getCards().last()->getTapped());
+}
+
+TEST_F(OfferedTriggersTest, CrowdlandAndLowestLifeLandsEvaluatePlayers)
+{
+    startGame();
+    GameEventStorage ges;
+    // 3-player game = 2 opponents: Crowdland (LT2) enters untapped.
+    enter("Test Crowdland", ges);
+    EXPECT_FALSE(zone(players[0], ZoneNames::TABLE)->getCards().last()->getTapped());
+
+    // Lowest life is 40 (> 13): Lifeland (GT13) enters tapped.
+    enter("Test Lifeland", ges);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().last()->getTapped());
+
+    // Drop an opponent's life to 13 and have player 2 concede -> 1 opponent left and lowest life 13.
+    players[1]->changeLife(-27, ges);
+    players[2]->setConceded(true);
+
+    // Move Crowdland and Lifeland back and re-enter them to verify flipped outcomes.
+    Server_Card *crowd = nullptr;
+    Server_Card *lifeLand = nullptr;
+    for (Server_Card *c : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        if (c->getName() == QLatin1String("Test Crowdland")) {
+            crowd = c;
+        } else if (c->getName() == QLatin1String("Test Lifeland")) {
+            lifeLand = c;
+        }
+    }
+    ASSERT_NE(crowd, nullptr);
+    ASSERT_NE(lifeLand, nullptr);
+    {
+        CardToMove m;
+        m.set_card_id(crowd->getId());
+        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&m}, zone(players[0], ZoneNames::HAND), 0, 0),
+                  Response::RespOk);
+    }
+    {
+        CardToMove m;
+        m.set_card_id(lifeLand->getId());
+        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&m}, zone(players[0], ZoneNames::HAND), 0, 0),
+                  Response::RespOk);
+    }
+    GameEventStorage ges2;
+    enter("Test Crowdland", ges2);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().last()->getTapped()) << "only 1 live opponent left";
+    enter("Test Lifeland", ges2);
+    EXPECT_FALSE(zone(players[0], ZoneNames::TABLE)->getCards().last()->getTapped()) << "lowest life is 13";
+}
+
+TEST_F(OfferedTriggersTest, ShocklandPromptsUnlessPayLifeAndSupportsPayDeclineUndoAndLowLife)
+{
+    startGame();
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    enter("Test Shockland", ges);
+    Server_Card *shock = zone(players[0], ZoneNames::TABLE)->getCards().last();
+    ASSERT_EQ(shock->getName(), "Test Shockland");
+    EXPECT_FALSE(shock->getTapped()) << "waiting on UNLESS_PAY prompt";
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
+    const int promptId = game->getPendingResolve()->promptId;
+
+    // Answer "pay" (option 0): deducts 2 life, stays untapped, and Undo Resolve refunds the 2 life.
+    {
+        Command_PromptResponse resp;
+        resp.set_prompt_id(promptId);
+        resp.add_option(0);
+        GameEventStorage ansGes;
+        ASSERT_EQ(players[0]->cmdPromptResponse(resp, rc, ansGes), Response::RespOk);
+        EXPECT_EQ(game->getPendingResolve(), nullptr);
+        EXPECT_FALSE(shock->getTapped());
+        EXPECT_EQ(players[0]->getLifeTotal(), 38);
+    }
+    {
+        Command_UndoResolve undo;
+        GameEventStorage undoGes;
+        ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, undoGes), Response::RespOk);
+        EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    }
+
+    // Bounce back to hand and re-enter: answer "decline" (option 1) -> enters tapped, life unchanged.
+    {
+        CardToMove m;
+        m.set_card_id(shock->getId());
+        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&m}, zone(players[0], ZoneNames::HAND), 0, 0),
+                  Response::RespOk);
+    }
+    GameEventStorage ges2;
+    enter("Test Shockland", ges2);
+    shock = zone(players[0], ZoneNames::TABLE)->getCards().last();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    {
+        Command_PromptResponse resp;
+        resp.set_prompt_id(game->getPendingResolve()->promptId);
+        resp.add_option(1);
+        GameEventStorage ansGes;
+        ASSERT_EQ(players[0]->cmdPromptResponse(resp, rc, ansGes), Response::RespOk);
+        EXPECT_TRUE(shock->getTapped());
+        EXPECT_EQ(players[0]->getLifeTotal(), 40);
+        EXPECT_EQ(noticesOf(ansGes, Event_GameLogNotice::ENTERED_TAPPED).size(), 1);
+    }
+
+    // At 1 life (< 2), cannot pay 2 life: enters tapped immediately without opening a prompt.
+    players[0]->changeLife(-39, ges);
+    ASSERT_EQ(players[0]->getLifeTotal(), 1);
+    {
+        CardToMove m;
+        m.set_card_id(shock->getId());
+        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&m}, zone(players[0], ZoneNames::HAND), 0, 0),
+                  Response::RespOk);
+    }
+    GameEventStorage ges3;
+    enter("Test Shockland", ges3);
+    shock = zone(players[0], ZoneNames::TABLE)->getCards().last();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(shock->getTapped());
+    EXPECT_EQ(noticesOf(ges3, Event_GameLogNotice::ENTERED_TAPPED).size(), 1);
 }
 
 TEST_F(OfferedTriggersTest, NoReplacementWithoutTheFlag)
@@ -3848,6 +4032,23 @@ protected:
                                  "ValidCard$ Card.Self | Execute$ TrigDraw | TriggerDescription$ When this dies, "
                                  "draw a card.\nSVar:TrigDraw:DB$ Draw | NumCards$ 1\n");
         server.library.addScript("swarmling", QString::fromStdString(swarmling));
+        // Leaves-the-battlefield triggers (Destination$ Any, or a list of zones).
+        server.library.addScript("leaver",
+                                 "Name:Test Leaver\nManaCost:1 B\nTypes:Creature Zombie\nPT:1/1\n"
+                                 "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | "
+                                 "ValidCard$ Card.Self | Execute$ TrigDraw | TriggerDescription$ When this leaves "
+                                 "the battlefield, draw a card.\nSVar:TrigDraw:DB$ Draw | NumCards$ 1\n");
+        server.library.addScript("exiler",
+                                 "Name:Test Exiler\nManaCost:1 B\nTypes:Creature Zombie\nPT:1/1\n"
+                                 "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Exile,Hand | "
+                                 "ValidCard$ Card.Self | Execute$ TrigDraw | TriggerDescription$ When this is "
+                                 "exiled or returned, draw a card.\nSVar:TrigDraw:DB$ Draw | NumCards$ 1\n");
+        server.library.addScript("sentry",
+                                 "Name:Test Sentry\nManaCost:B\nTypes:Creature Vampire\nPT:0/1\n"
+                                 "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | "
+                                 "ValidCard$ Creature.Other+YouCtrl | TriggerZones$ Battlefield | Execute$ TrigDraw | "
+                                 "TriggerDescription$ Whenever another creature you control leaves, draw.\n"
+                                 "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n");
         // Watchers (trigger-types slice 2).
         server.library.addScript("artist",
                                  "Name:Test Artist\nManaCost:B\nTypes:Creature Vampire\nPT:0/1\n"
@@ -3891,7 +4092,8 @@ protected:
         DeckList deck;
         deck.loadFromString_Native(QString::fromStdString(makeDeck()));
         for (const char *name : {"Test Dirge", "Test Dirge", "Test Swarmling", "Test Swarmling", "Test Artist",
-                                 "Test Artist", "Test Herald"}) {
+                                 "Test Artist", "Test Herald", "Test Leaver", "Test Leaver", "Test Leaver", "Test Leaver", "Test Exiler",
+                                 "Test Exiler", "Test Sentry"}) {
             deck.addCard(name, "main");
         }
         const std::string deckText = deck.writeToString_Native().toStdString();
@@ -3938,6 +4140,68 @@ TEST_F(DiesTriggersTest, ManualMoveToTheGraveyardOffersOnTheControllersStack)
     GameEventStorage resolveGes;
     ASSERT_EQ(resolve(players[0], tokens[0], resolveGes), Response::RespOk) << refusalOf(resolveGes).toStdString();
     EXPECT_EQ(handSize(players[0]), handBefore + 1);
+    EXPECT_EQ(offerCount(players[0]), 0);
+}
+
+TEST_F(DiesTriggersTest, LeavingToAnyZoneOffersAnAnyDestinationTrigger)
+{
+    startGame();
+    for (const char *to : {ZoneNames::GRAVE, ZoneNames::EXILE, ZoneNames::HAND}) {
+        Server_Card *card = put(players[0], "Test Leaver", ZoneNames::TABLE);
+        ASSERT_NE(card, nullptr);
+        const int before = offerCount(players[0]);
+        GameEventStorage ges;
+        ASSERT_EQ(moveOne(players[0], card, ZoneNames::TABLE, to, ges), Response::RespOk) << to;
+        EXPECT_EQ(offerCount(players[0]) - before, 1) << to;
+    }
+    // Table to table (a control change) is not leaving by this move.
+    Server_Card *card = put(players[0], "Test Leaver", ZoneNames::TABLE);
+    const int before = offerCount(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(moveOne(players[0], card, ZoneNames::TABLE, ZoneNames::TABLE, ges), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]), before);
+}
+
+TEST_F(DiesTriggersTest, ADestinationListOffersOnlyForTheNamedZones)
+{
+    startGame();
+    for (const auto &[to, expected] : {std::pair<const char *, int>{ZoneNames::EXILE, 1},
+                                       {ZoneNames::HAND, 1},
+                                       {ZoneNames::GRAVE, 0}}) {
+        Server_Card *card = put(players[0], "Test Exiler", ZoneNames::TABLE);
+        ASSERT_NE(card, nullptr);
+        const int before = offerCount(players[0]);
+        GameEventStorage ges;
+        ASSERT_EQ(moveOne(players[0], card, ZoneNames::TABLE, to, ges), Response::RespOk) << to;
+        EXPECT_EQ(offerCount(players[0]) - before, expected) << to;
+    }
+}
+
+TEST_F(DiesTriggersTest, ALeavingTriggerSeesTheCardAsItWasAndWatchersSeeOthersLeave)
+{
+    startGame();
+    Server_Card *sentry = put(players[0], "Test Sentry", ZoneNames::TABLE);
+    ASSERT_NE(sentry, nullptr);
+    Server_Card *dirge = dirgeOnTable(players[0]); // a creature you control, no leave trigger of its own
+    GameEventStorage ges;
+    ASSERT_EQ(moveOne(players[0], dirge, ZoneNames::TABLE, ZoneNames::EXILE, ges), Response::RespOk);
+    const QList<Server_Card *> tokens = offers(players[0]);
+    ASSERT_EQ(tokens.size(), 1);
+    EXPECT_EQ(tokens[0]->getName(), "Test Sentry");
+    EXPECT_EQ(tokens[0]->getOfferedTriggerSource(), sentry);
+    // An opponent's creature leaving is not "you control".
+    Server_Card *theirs = dirgeOnTable(players[1]);
+    GameEventStorage ges2;
+    ASSERT_EQ(moveOne(players[1], theirs, ZoneNames::TABLE, ZoneNames::HAND, ges2), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]), 1);
+}
+
+TEST_F(DiesTriggersTest, AnAnyDestinationTriggerNeedsAutomationOn)
+{
+    startGame(false);
+    Server_Card *card = put(players[0], "Test Leaver", ZoneNames::TABLE);
+    GameEventStorage ges;
+    ASSERT_EQ(moveOne(players[0], card, ZoneNames::TABLE, ZoneNames::EXILE, ges), Response::RespOk);
     EXPECT_EQ(offerCount(players[0]), 0);
 }
 

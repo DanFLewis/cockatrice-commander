@@ -167,7 +167,13 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
         if (ok) {
             mod.amount = value;
         } else {
-            mod.reasons.append(QStringLiteral("amount:") + text);
+            const CountExpr expr = CountExpr::parseAmount(text, svars);
+            if (expr.isSupported() && !expr.usesTarget()) {
+                mod.counted = true;
+                mod.count = expr;
+            } else {
+                mod.reasons.append(QStringLiteral("amount:") + text);
+            }
         }
     } else {
         mod.amount = 1; // `Color$` without Amount$ means once; Cost$-only raises don't use it
@@ -191,7 +197,7 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
             mod.amount = 0;
         }
     }
-    if (mod.amount == 0 && mod.colors.isEmpty() && mod.addMana.isEmpty() && mod.extraParts.isEmpty() &&
+    if (mod.amount == 0 && !mod.counted && mod.colors.isEmpty() && mod.addMana.isEmpty() && mod.extraParts.isEmpty() &&
         mod.reasons.isEmpty()) {
         mod.reasons.append(QStringLiteral("no-amount"));
     }

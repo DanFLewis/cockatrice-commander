@@ -5,6 +5,7 @@
 #include "alt_cast_spec.h"
 #include "attach_spec.h"
 #include "choose_spec.h"
+#include "cost_modifier.h"
 #include "count_expr.h"
 #include "combat_restriction.h"
 #include "defined_spec.h"
@@ -105,7 +106,9 @@ bool isInteger(const QString &value)
 bool takesSeveralTargets(const QString &api)
 {
     return api == QLatin1String("DealDamage") || api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone") ||
-           api == QLatin1String("Fight");
+           api == QLatin1String("Fight") || api == QLatin1String("Pump") || api == QLatin1String("Tap") ||
+           api == QLatin1String("Untap") || api == QLatin1String("PutCounter") ||
+           api == QLatin1String("RemoveCounter");
 }
 
 /// The effects whose `Defined$` names cards (DefinedSpec) rather than players.
@@ -208,6 +211,16 @@ bool amountIsComputable(const ScriptAbility &ability, const QString &key, const 
     return !expr.usesTarget() || ability.has(QStringLiteral("ValidTgts"));
 }
 
+/// A `TargetMax$` that is not an integer: an amount expression the server evaluates at resolve (`X`, `Count$...`).
+bool targetMaxIsComputable(const ScriptAbility &ability, const QString &value, const QMap<QString, QString> *svars)
+{
+    if (!svars || !ability.has(QStringLiteral("ValidTgts"))) {
+        return false;
+    }
+    const CountExpr expr = CountExpr::parseAmount(value, *svars);
+    return expr.isSupported() && !expr.usesTarget();
+}
+
 void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QStringList &reasons, bool playerChosen,
                  const QMap<QString, QString> *svars = nullptr, const TriggerScope &triggerScope = {})
 {
@@ -230,13 +243,28 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         if ((key == QLatin1String("TargetMax") && value.trimmed() != QLatin1String("1")) ||
             (key == QLatin1String("TargetMin") && value.trimmed() != QLatin1String("0") &&
              value.trimmed() != QLatin1String("1"))) {
-            // Several arrows are read for the effects that act on each target; anything but plain integers
-            // with min <= max stays manual.
-            if (!takesSeveralTargets(ability.api) || !isInteger(value) || value.trimmed().toInt() < 1 ||
-                ability.param(QStringLiteral("TargetMin")).trimmed().toInt() >
-                    (ability.has(QStringLiteral("TargetMax")) ? ability.param(QStringLiteral("TargetMax")).trimmed().toInt()
-                                                              : 1)) {
+            // Several arrows are read for the effects that act on each target. TargetMax may also be an amount the
+            // server works out when the spell resolves (`X`, `Count$...`); anything else stays manual (targets:many).
+            bool countOk = takesSeveralTargets(ability.api) && isInteger(value) && value.trimmed().toInt() >= 1;
+            if (takesSeveralTargets(ability.api) && key == QLatin1String("TargetMax") && !isInteger(value)) {
+                countOk = targetMaxIsComputable(ability, value, svars);
+            }
+            const QString maxText = ability.has(QStringLiteral("TargetMax")) ? ability.param(QStringLiteral("TargetMax")).trimmed()
+                                                                             : QStringLiteral("1");
+            if (countOk && isInteger(maxText) && ability.param(QStringLiteral("TargetMin")).trimmed().toInt() > maxText.toInt()) {
+                countOk = false;
+            }
+            if (!countOk) {
                 reasons.append(QStringLiteral("targets:many"));
+            }
+            continue;
+        }
+        if ((key == QLatin1String("TargetsWithSameController") || key == QLatin1String("TargetsWithDifferentControllers") ||
+             key == QLatin1String("TargetUnique")) &&
+            takesSeveralTargets(ability.api)) {
+            // Checked when the targets are read (findTargets); TargetUnique holds for one link by itself.
+            if (key != QLatin1String("TargetUnique") && value.trimmed() != QLatin1String("True")) {
+                reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             }
             continue;
         }
@@ -537,8 +565,8 @@ void checkChain(const CardFace &face,
             flow.remembers = true;
         }
     }
-    if (ability.has(QStringLiteral("ValidTgts")) && ++targeted == 2) {
-        reasons.append(QStringLiteral("targets:many"));
+    if (ability.has(QStringLiteral("ValidTgts"))) {
+        ++targeted; // TGT-LINKS: each targeted link gets its own arrows (split by order or by a pick)
     }
 
     const QString sub = ability.param(QStringLiteral("SubAbility"));
@@ -576,6 +604,26 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
     if (CombatRestriction::parse(ability).isSupported()) {
         return;
     }
+    // COST-S1: ReduceCost / RaiseCost are priced by the server when it plans a payment (CostPayer); one it can
+    // read is supported, one it can't stays manual with the part that is unreadable.
+    if (CostModifier::isCostModifier(ability)) {
+        const CostModifier mod = CostModifier::parse(ability, face.svars);
+        QStringList why = mod.reasons;
+        if (mod.activator == CostModifier::Activator::Other) {
+            why.append(QStringLiteral("activator:") + mod.activatorText);
+        }
+        if (mod.applies == CostModifier::Applies::Spell && !mod.validSpell.isEmpty()) {
+            why.append(QStringLiteral("validSpell:") + mod.validSpell);
+        }
+        why.removeDuplicates();
+        if (why.isEmpty()) {
+            return;
+        }
+        for (const QString &reason : why) {
+            reasons.append(QStringLiteral("static:") + ability.api + QLatin1Char(':') + reason);
+        }
+        return;
+    }
     if (ability.api != QLatin1String("Continuous")) {
         reasons.append(QStringLiteral("static:") + ability.api);
         return;
@@ -606,6 +654,11 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         }
     }
     static const QSet<QString> allowed = {"Affected", "AffectedZone", "AddPower", "AddToughness"};
+    // The generic AffectedDefined / AddKeyword reasons only stand when nothing more specific explains the refusal:
+    // a readable AffectedDefined or a keyword grant that fails for another key is that key's problem.
+    const qsizetype reasonsBefore = reasons.size();
+    bool genericAffectedDefined = false;
+    bool genericAddKeyword = false;
     static const QSet<QString> cdaKeys = {"CharacteristicDefining", "EffectZone", "SetPower", "SetToughness"};
     for (const auto &[key, value] : ability.params) {
         if (isIgnoredParam(key)) {
@@ -622,10 +675,15 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
                                key == QLatin1String("EffectZone"))) {
             continue; // KeywordGrant has checked these
         } else if (key == QLatin1String("AffectedDefined")) {
-            // Self, Enchanted or Equipped (PtStatic reads them) on a static that adds to P/T.
+            // Self, Enchanted, Equipped or AttachedBy Self (PtStatic reads them) on a static that adds to P/T.
             if (pt.kind != PtStatic::Additive || pt.defining) {
-                reasons.append(QStringLiteral("static-param:Continuous.AffectedDefined"));
+                QStringList why;
+                continuousAffectedSelector(ability, why);
+                reasons.append(why);
+                genericAffectedDefined = why.isEmpty();
             }
+        } else if (key == QLatin1String("AddKeyword")) {
+            genericAddKeyword = true; // a refused grant: grant.unsupported or the other keys say why
         } else if (key == QLatin1String("AffectedZone")) {
             if (value.trimmed() != QLatin1String("Battlefield")) {
                 reasons.append(QStringLiteral("zone:Continuous.AffectedZone.") + value.trimmed());
@@ -649,6 +707,14 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         }
     }
     reasons.append(pt.reasons);
+    if (reasons.size() == reasonsBefore) {
+        if (genericAffectedDefined) {
+            reasons.append(QStringLiteral("static-param:Continuous.AffectedDefined"));
+        }
+        if (genericAddKeyword) {
+            reasons.append(QStringLiteral("static-param:Continuous.AddKeyword"));
+        }
+    }
     // A P/T static with no Affected$ can't say which cards it changes, unless it defines its own card.
     if (pt.kind != PtStatic::None && !pt.defining && !ability.has(QStringLiteral("Affected")) &&
         !ability.has(QStringLiteral("AffectedDefined"))) {
@@ -671,7 +737,7 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
 
 /// A trigger the server can offer: an ETB or dies trigger on its own card or a watcher (see TriggerSpec) whose Execute$ chain the resolver
 /// supports. Anything else about the trigger is a reason it stays manual.
-void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringList &reasons)
+void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringList &reasons, bool remembers = false)
 {
     const TriggerSpec spec = TriggerSpec::parse(trigger);
     reasons.append(spec.unsupported);
@@ -688,6 +754,7 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
     int targeted = 0;
     bool playerChosen = false;
     ChainFlow flow;
+    flow.remembers = remembers; // a delayed trigger carries cards its chain reads as Remembered
     checkChain(face, ScriptAbility::parse(face.svars.value(execute)), reasons, targeted, playerChosen, flow, 0,
                triggerScopeForEvent(spec.event));
 }
@@ -735,10 +802,10 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen,
     return reasons;
 }
 
-QStringList checkTriggerLine(const CardFace &face, const ScriptAbility &trigger)
+QStringList checkTriggerLine(const CardFace &face, const ScriptAbility &trigger, bool remembers)
 {
     QStringList reasons;
-    checkTrigger(face, trigger, reasons);
+    checkTrigger(face, trigger, reasons, remembers);
     return reasons;
 }
 

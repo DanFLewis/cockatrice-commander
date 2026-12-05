@@ -38,14 +38,41 @@ constexpr int kEffectTriggerStride = 32; ///< also the cap on triggers one Effec
 /// is judged like a watcher on a battlefield. Any other zone is kept and keeps the trigger manual.
 [[nodiscard]] ScriptAbility effectTriggerLine(const QString &svarValue);
 
+/// DELAY-S1: the SVar a trigger offer reads may be a `DB$ DelayedTrigger` line instead of a `Mode$` trigger line.
+/// effectTriggerLine() then returns the trigger the delayed ability creates (its Mode, Phase, ValidPlayer, Execute...),
+/// without the delayed-only keys. True when @p svarValue is such a line.
+[[nodiscard]] bool isDelayedTriggerLine(const QString &svarValue);
+/// True when @p svarValue is a delayed trigger that carries cards (`RememberObjects$`): its Execute chain reads them
+/// as `Remembered`, so the chain check must treat them as produced.
+[[nodiscard]] bool effectTriggerRemembers(const QString &svarValue);
+
+/// What a `DelayedTrigger` link registers, as far as the server can run it (DELAY-S1): a one-shot trigger of the
+/// link's controller that fires through the trigger offer path at the named phase, carrying the remembered cards.
+struct DelayedTriggerSpec
+{
+    QString svar;            ///< the SVar of the face that holds this link (the trigger line is read from it)
+    QString rememberObjects; ///< `RememberObjects$` (Targeted, ParentTarget, Remembered, RememberedLKI, Self), or empty
+    bool thisTurn = false;   ///< `ThisTurn$ True`: lapses at the end of this turn if it has not fired
+    bool nextTurn = false;   ///< `NextTurn$ True`: does not fire before the next turn
+    bool onlyIfRemembered = false; ///< `ConditionPresent$ Card` on the remembered cards: nothing is registered without them
+    QStringList reasons;     ///< why the link can't be run; empty when it can
+
+    [[nodiscard]] bool supported() const
+    {
+        return reasons.isEmpty();
+    }
+    static DelayedTriggerSpec parse(const ScriptAbility &link, const QMap<QString, QString> &svars);
+};
+
 /// What an `Effect` link adds, as far as the server can run it: one static ability and/or triggers, held until end
 /// of turn or (with triggers, `Duration$ Permanent`: an emblem) for the rest of the game.
 struct EffectStaticSpec
 {
-    QString svar;          ///< the SVar `StaticAbilities$` names, empty for an effect that only has triggers
-    ScriptAbility ability; ///< that SVar's static line, parsed
+    QStringList statics;   ///< the SVars `StaticAbilities$` names (one or several), empty for an effect with only triggers
+    QList<ScriptAbility> abilities; ///< those SVars' static lines, parsed, in the same order
+    QStringList replacements; ///< the SVars `ReplacementEffects$` names, each a replacement line the server applies
     QStringList triggers;  ///< the SVars `Triggers$` names, each a `Mode$` trigger line the server can offer
-    bool permanent = false; ///< `Duration$ Permanent`: lasts for the rest of the game (only with triggers)
+    bool permanent = false; ///< `Duration$ Permanent`: lasts for the rest of the game (only with triggers or replacements)
     /// FX-S4: `RememberObjects$` (Targeted, Self, Remembered or RememberedCard), the cards the effect's statics read as
     /// `IsRemembered`. Empty when the link remembers nothing.
     QString rememberObjects;
@@ -57,9 +84,13 @@ struct EffectStaticSpec
 
     [[nodiscard]] bool supported() const
     {
-        return reasons.isEmpty() && (!svar.isEmpty() || !triggers.isEmpty());
+        return reasons.isEmpty() && (!statics.isEmpty() || !triggers.isEmpty() || !replacements.isEmpty());
     }
 
+    /// FX-REPL: `ReplacementEffects$` names are supported when each line is a replacement the server applies for an
+    /// effect (a global "would go to the graveyard, goes elsewhere instead" redirect); any other event or shape
+    /// keeps the link manual with `replacement:<label>`. `StaticAbilities$` may name several statics when each one
+    /// is evaluable; cost-change modes are not (the cost path is not read from effects).
     /// Reads @p link (`DB$ Effect | StaticAbilities$ Name | Triggers$ A,B`) against the face's @p svars. Supported:
     /// no `Duration$` or an end-of-turn one (`Permanent` too when there are triggers), at most one named static that a
     /// P/T, keyword or combat-restriction compute can evaluate, triggers whose mode and Execute chain the server

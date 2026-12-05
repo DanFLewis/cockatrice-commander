@@ -2,6 +2,7 @@
 #define COCKATRICE_RULES_REPLACEMENT_SPEC_H
 
 #include "card_script.h"
+#include "static_condition.h"
 #include "valid_selector.h"
 
 #include <QSet>
@@ -60,6 +61,33 @@ struct ReplacementSpec
     QString validCard; ///< ValidCard$ (Moved) or ValidTarget$ (DamageDone), verbatim.
 
     /**
+     * How a `SelfEntersTapped` line decides whether the permanent enters tapped:
+     * - `Unconditional`: always enters tapped (`DB$ Tap | Defined$ Self | ETB$ True`).
+     * - `ConditionPresent`: enters tapped when pre-ETB permanents matching `selector` satisfy `compare`
+     *   (checklands, fastlands, slowlands, Mystic Sanctuary, etc.).
+     * - `ConditionOpponents`: enters tapped when live opponent count satisfies `compare` (`PlayerCountOpponents$Amount`).
+     * - `ConditionLowestLife`: enters tapped when the lowest live player life total satisfies `compare`
+     *   (`PlayerCountPlayers$LowestLifeTotal`).
+     * - `UnlessPayLife`: prompts the controller (`UNLESS_PAY`) to pay `payLife` life or enter tapped
+     *   (shocklands `PayLife<2>`, bolt-land MDFCs `PayLife<3>`).
+     */
+    struct EnterTapped
+    {
+        enum Mode
+        {
+            Unconditional,
+            ConditionPresent,
+            ConditionOpponents,
+            ConditionLowestLife,
+            UnlessPayLife,
+        };
+        Mode mode = Unconditional;
+        ValidSelector selector;   ///< ConditionPresent
+        ConditionCompare compare; ///< ConditionPresent / ConditionOpponents / ConditionLowestLife
+        int payLife = 0;          ///< UnlessPayLife (> 0)
+    } enterTapped;
+
+    /**
      * Description of a "would go to the graveyard, goes elsewhere instead" line (self "would die ->
      * exile / hand / library", or Rest in Peace / Leyline of the Void style global redirects). When
      * supported() the kind is GraveyardRedirect and the server applies it to automated moves to a
@@ -79,6 +107,29 @@ struct ReplacementSpec
             return present && reasons.isEmpty();
         }
     } redirect;
+
+    /**
+     * FX-PREVENT: a "prevent all damage" line (`Event$ DamageDone | Prevent$ True`), applied only when an Effect holds
+     * it (the server's effect replacement list). The kind stays Unsupported for a permanent's own line.
+     */
+    struct Prevention
+    {
+        bool present = false;      ///< `Event$ DamageDone | Prevent$ True` with no ReplaceWith
+        bool combatOnly = false;   ///< `IsCombat$ True`
+        bool anySource = true;     ///< no ValidSource$
+        ValidSelector source;      ///< ValidSource$ (a card)
+        bool anyTarget = true;     ///< no ValidTarget$
+        bool targetYou = false;    ///< `You`: the effect's controller
+        bool targetPlayer = false; ///< `Player`: any player
+        bool targetOpponent = false; ///< `Opponent`
+        bool hasTargetCard = false;
+        ValidSelector targetCard;  ///< the card alternatives of ValidTarget$
+        QStringList reasons;       ///< why the server can't apply it; empty when supported
+        [[nodiscard]] bool supported() const
+        {
+            return present && reasons.isEmpty();
+        }
+    } prevention;
 
     /// False when a Moved line names zones that this move (Forge zone names; empty = unspecified)
     /// can't match. Other events always match.

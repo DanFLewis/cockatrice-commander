@@ -134,8 +134,12 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     facts.attacking = card->getAttacking();
     facts.commanderKnown = true;
     facts.isCommander = card->isCommander();
+    facts.countersKnown = true;
     for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {
         const QString type = card->getCounterType(it.key()); // only counters registered by name
+        if (it.value() > 0 && type.isEmpty()) {
+            facts.countersKnown = false; // an unnamed counter may be of any kind
+        }
         if (type.isEmpty() || it.value() <= 0) {
             continue;
         }

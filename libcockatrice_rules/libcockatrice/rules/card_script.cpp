@@ -31,6 +31,33 @@ QString ScriptAbility::param(const QString &key, const QString &fallback) const
     return fallback;
 }
 
+namespace
+{
+/// Forge reads a missing Defined$ (with no ValidTgts$) as Self for the effects that act on a card. Make that explicit
+/// so the support check and the resolver see one form. Effects that choose their subject another way (Choices$,
+/// Bolster$, Adapt$ and similar) keep their own refusal reasons.
+void addImplicitSelf(ScriptAbility &ability)
+{
+    if (ability.kind != QLatin1String("SP") && ability.kind != QLatin1String("AB") && ability.kind != QLatin1String("DB")) {
+        return;
+    }
+    const QString &api = ability.api;
+    const bool selfDefault = api == QLatin1String("Pump") || api == QLatin1String("PutCounter") ||
+                             api == QLatin1String("RemoveCounter");
+    if (!selfDefault) {
+        return;
+    }
+    static const QStringList other = {"ValidTgts", "Defined", "Choices", "Bolster", "Adapt", "Monstrosity", "Proliferate",
+                                      "Tgt", "Placer", "AllDefined"};
+    for (const auto &pair : ability.params) {
+        if (other.contains(pair.first)) {
+            return;
+        }
+    }
+    ability.params.append({QStringLiteral("Defined"), QStringLiteral("Self")});
+}
+} // namespace
+
 ScriptAbility ScriptAbility::parse(const QString &text)
 {
     ScriptAbility result;
@@ -59,6 +86,7 @@ ScriptAbility ScriptAbility::parse(const QString &text)
             result.params.append({key, value});
         }
     }
+    addImplicitSelf(result);
     return result;
 }
 
@@ -178,7 +206,15 @@ CardScript CardScript::parse(const QString &text)
         } else if (key == QLatin1String("SVar")) {
             const int split = value.indexOf(QLatin1Char(':'));
             if (split > 0) {
-                face.svars.insert(value.left(split), value.mid(split + 1));
+                QString svarValue = value.mid(split + 1);
+                // DELAY-S1: inside a delayed trigger's Execute chain, the cards the trigger carries are the chain's
+                // remembered set; the server reads both forms as `Remembered` (the last-known-information copy is the
+                // same card object).
+                if (svarValue.contains(QLatin1String("DelayTriggerRemembered"))) {
+                    svarValue.replace(QLatin1String("Defined$ DelayTriggerRememberedLKI"), QLatin1String("Defined$ Remembered"));
+                    svarValue.replace(QLatin1String("Defined$ DelayTriggerRemembered"), QLatin1String("Defined$ Remembered"));
+                }
+                face.svars.insert(value.left(split), svarValue);
             } else {
                 face.unknownKeys.append(key);
             }

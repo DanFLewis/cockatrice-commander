@@ -167,7 +167,7 @@ void offerTriggers(Server_Game *game,
         for (const QString &name : source.triggers) {
             const rules::ScriptAbility line = rules::effectTriggerLine(source.face->svars.value(name));
             rules::TriggerSpec spec = rules::TriggerSpec::parse(line);
-            if (!rules::checkTriggerLine(*source.face, line).isEmpty()) {
+            if (!rules::checkTriggerLine(*source.face, line, rules::effectTriggerRemembers(source.face->svars.value(name))).isEmpty()) {
                 spec.unsupported.append(QStringLiteral("chain")); // never matches
             }
             watcher.effectPrep.specs.append(spec);
@@ -265,6 +265,10 @@ void offerTriggers(Server_Game *game,
                 context.casterIsController = event.controllerId == watcher.controller->getPlayerId();
                 context.spell.card.youControl = context.casterIsController;
                 context.controllerIsTurnPlayer = watcher.controller->getPlayerId() == event.turnPlayerId;
+                context.castHistory = event.castHistory;
+                for (rules::SpellFacts &past : context.castHistory) {
+                    past.card.youControl = context.casterIsController;
+                }
             } else if (rule->subjectIsBatch) {
                 // Cards moved together: each is judged as this watcher's controller sees it.
                 const int watcherId = watcher.controller->getPlayerId();
@@ -294,6 +298,7 @@ void offerTriggers(Server_Game *game,
                                           ? false // an effect is not a permanent: nothing is its "Self"
                                       : watcher.card ? (subject && watcher.card.data() == subject)
                                                      : watcher.leaverEvent == e;
+                context.destinationZone = event.destinationZone;
                 context.facts = subjectFacts;
                 context.facts.youControl = subjectController == watcher.controller->getPlayerId();
                 context.facts.isSource = isSource;
@@ -452,6 +457,9 @@ void offerTriggers(Server_Game *game,
         offer->setOfferedEventOwner(event.ownerId);
         offer->setOfferedEventAmount(event.eventAmount);
         ++created;
+        if (fromEffect) {
+            game->markEffectStaticFired(watcher.effectId); // a delayed trigger fires once (an ordinary effect trigger ignores this)
+        }
         if (createdOut) {
             createdOut->append({controller->getPlayerId(), offer->getId()});
         }
