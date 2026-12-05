@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cost.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/trigger_spec.h>
 
@@ -90,7 +91,16 @@ TEST(ForgeCoverage, Report)
     int triggers = 0, triggersSupported = 0;
     QHash<QString, ApiTally> triggerModes; // per Mode$: trigger lines, supported ones, and what blocks them
     QHash<QString, int> triggerParams;     // trigger-param: reasons, each counted once per trigger line
+    struct ReplacementTally
+    {
+        int lines = 0, applied = 0, inert = 0, unsupported = 0;
+    };
+    QHash<QString, ReplacementTally> replacementTally; // by Event$
+    int vetoedOnlyByReplacement = 0, replacementFaces = 0, replacementFacesAutomated = 0;
 
+    int rLines = 0, rEntersTapped = 0, rDoesntUntap = 0, rUnsupported = 0;
+    int facesUnvetoedByR = 0;      // vetoed before S1 only by R: lines, no longer vetoed
+    int facesStillVetoedByR = 0;   // still vetoed by an unsupported R: line
     for (const QString &path : library.paths()) {
         const auto script = library.load(path);
         for (const CardFace &face : script->faces) {
@@ -120,6 +130,43 @@ TEST(ForgeCoverage, Report)
             }
             const FaceSupport support = checkSupport(face);
             vetoed += support.vetoed ? 1 : 0;
+            vetoedOnlyByReplacement += support.vetoedByReplacement && !support.vetoedByStatic ? 1 : 0;
+            if (!face.replacements.isEmpty()) {
+                ++replacementFaces;
+                replacementFacesAutomated += support.anythingAutomated(face) ? 1 : 0;
+            }
+            bool hasUnsupportedR = false, hasSupportedR = false;
+            for (const ScriptAbility &r : face.replacements) {
+                const ReplacementSpec spec = ReplacementSpec::parse(face, r);
+                ReplacementTally &t = replacementTally[spec.event];
+                ++t.lines;
+                (spec.isInert() ? t.inert : spec.isApplied() ? t.applied : t.unsupported)++;
+                ++rLines;
+                switch (spec.kind) {
+                    case ReplacementSpec::SelfEntersTapped:
+                        ++rEntersTapped;
+                        hasSupportedR = true;
+                        break;
+                    case ReplacementSpec::SelfDoesntUntap:
+                        ++rDoesntUntap;
+                        hasSupportedR = true;
+                        break;
+                    case ReplacementSpec::Unsupported:
+                        ++rUnsupported;
+                        hasUnsupportedR = true;
+                        break;
+                    case ReplacementSpec::Inert:
+                        break;
+                }
+            }
+            facesStillVetoedByR += hasUnsupportedR ? 1 : 0;
+            // Un-vetoed: has an applied R: line and nothing else vetoes it (every veto reason from here is an R: one
+            // only when it starts with "replacement:").
+            bool otherVeto = false;
+            for (const QString &reason : support.vetoReasons) {
+                otherVeto = otherVeto || !reason.startsWith(QLatin1String("replacement:"));
+            }
+            facesUnvetoedByR += (hasSupportedR && !hasUnsupportedR && !otherVeto) ? 1 : 0;
             automated += support.anythingAutomated(face) ? 1 : 0;
 
             bool all = !support.vetoed;
@@ -223,6 +270,10 @@ TEST(ForgeCoverage, Report)
       << percent(nothingToDo, faces) << ")\n";
     s << "Faces with abilities, all automated: " << fullyAutomated << " (" << percent(fullyAutomated, faces) << ")\n";
     s << "Faces vetoed by a static or replacement: " << vetoed << " (" << percent(vetoed, faces) << ")\n";
+    s << "Replacements (R: lines): " << rLines << " total, " << rEntersTapped << " self enters tapped, " << rDoesntUntap
+      << " self doesn't untap, " << rUnsupported << " unsupported (conditional, global and the rest)\n";
+    s << "Faces un-vetoed by supported replacements: " << facesUnvetoedByR << "; faces still vetoed by an R: line: "
+      << facesStillVetoedByR << "\n";
     s << "Abilities supported: " << abilitiesSupported << " / " << abilities << " ("
       << percent(abilitiesSupported, abilities) << ")\n";
     s << "Spell abilities (SP$) supported: " << spellsSupported << " / " << spells << " ("
@@ -263,6 +314,24 @@ TEST(ForgeCoverage, Report)
     for (const auto &[reason, count] : ranked(costReasons)) {
         s << "  " << count << "\t" << reason << "\n";
     }
+    s << "\nReplacement (R:) lines by Event$ (total / applied / inert / unsupported):\n";
+    QHash<QString, int> byLines;
+    ReplacementTally all;
+    for (auto it = replacementTally.cbegin(); it != replacementTally.cend(); ++it) {
+        byLines[it.key()] = it.value().lines;
+        all.lines += it.value().lines;
+        all.applied += it.value().applied;
+        all.inert += it.value().inert;
+        all.unsupported += it.value().unsupported;
+    }
+    s << "  all: " << all.lines << " / " << all.applied << " / " << all.inert << " / " << all.unsupported << "\n";
+    for (const auto &[event, lines] : ranked(byLines)) {
+        const ReplacementTally &t = replacementTally[event];
+        s << "  " << event << ": " << lines << " / " << t.applied << " / " << t.inert << " / " << t.unsupported << "\n";
+    }
+    s << "Faces vetoed only by R: lines: " << vetoedOnlyByReplacement << "\n";
+    s << "Faces with R: lines that are not vetoed and have something automated: " << replacementFacesAutomated << " / "
+      << replacementFaces << "\n";
     s << "\nBlocking reasons, by number of faces they appear on:\n";
     const auto list = ranked(reasons);
     for (int i = 0; i < std::min<qsizetype>(list.size(), 80); ++i) {

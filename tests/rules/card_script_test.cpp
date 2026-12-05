@@ -7,6 +7,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/pt_static.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/token_effect.h>
@@ -195,6 +196,65 @@ TEST(ScriptSupport, ReplacementOrNonAdditiveStaticVetoesTheWholeFace)
     EXPECT_TRUE(s.vetoReasons.contains("replacement:Moved"));
     EXPECT_FALSE(s.abilities[0].supported) << "a vetoed face runs nothing";
     EXPECT_FALSE(s.anythingAutomated(face));
+}
+
+
+TEST(ReplacementSpec, InertEventsDoNotVetoAndOthersDo)
+{
+    CardFace face;
+    face.replacements.append(ScriptAbility::parse("Event$ Counter | ValidSA$ Spell | ReplaceWith$ Nothing"));
+    face.replacements.append(ScriptAbility::parse("Event$ ProduceMana | ValidCard$ Card.Self | ReplaceWith$ Other"));
+    FaceSupport s = checkSupport(face);
+    EXPECT_FALSE(s.vetoed);
+    EXPECT_FALSE(s.vetoedByReplacement);
+    EXPECT_TRUE(ReplacementSpec::parse(face, face.replacements[0]).isInert());
+
+    face.replacements.append(ScriptAbility::parse("Event$ Moved | ValidCard$ Card.Self | ReplaceWith$ Elsewhere"));
+    s = checkSupport(face);
+    EXPECT_TRUE(s.vetoed);
+    EXPECT_TRUE(s.vetoedByReplacement);
+    EXPECT_FALSE(s.vetoedByStatic);
+    EXPECT_EQ(s.vetoReasons, QStringList{"replacement:Moved.Elsewhere"});
+}
+
+TEST(ReplacementSpec, ClassifiesEventKindsAndSelfOnly)
+{
+    const CardFace face;
+    const ReplacementSpec moved =
+        ReplacementSpec::parse(face, ScriptAbility::parse("Event$ Moved | ValidCard$ Card.Self | Destination$ Graveyard"));
+    EXPECT_EQ(moved.kind, ReplacementSpec::Unsupported);
+    EXPECT_EQ(moved.events, int(ReplacementSpec::MoveEvent));
+    EXPECT_TRUE(moved.selfOnly);
+
+    const ReplacementSpec damage =
+        ReplacementSpec::parse(face, ScriptAbility::parse("Event$ DamageDone | ValidTarget$ Player | Prevent$ True"));
+    EXPECT_EQ(damage.events, int(ReplacementSpec::DamageEvent));
+    EXPECT_FALSE(damage.selfOnly);
+    EXPECT_EQ(damage.reason(), QStringLiteral("replacement:DamageDone.Prevent"));
+
+    EXPECT_TRUE(ReplacementSpec::parse(face, ScriptAbility::parse("Event$ Moved | ValidCard$ Card.Self+kicked"))
+                    .selfOnly);
+    EXPECT_FALSE(ReplacementSpec::parse(face, ScriptAbility::parse("Event$ Moved | ValidCard$ Card.nonToken"))
+                     .selfOnly);
+
+    const ReplacementSpec etb = ReplacementSpec::parse(
+        face, ScriptAbility::parse("Event$ Moved | ValidCard$ Creature.OppCtrl | Destination$ Battlefield"));
+    EXPECT_FALSE(etb.matchesMove("Battlefield", "Graveyard"));
+    EXPECT_FALSE(etb.matchesMove("Stack", "Graveyard"));
+    EXPECT_TRUE(etb.matchesMove("Hand", "Battlefield"));
+    const ReplacementSpec any = ReplacementSpec::parse(face, ScriptAbility::parse("Event$ Moved | ValidCard$ Card"));
+    EXPECT_TRUE(any.matchesMove("Battlefield", "Exile"));
+    const ReplacementSpec dies = ReplacementSpec::parse(
+        face, ScriptAbility::parse("Event$ Moved | Origin$ Battlefield | Destination$ Graveyard"));
+    EXPECT_TRUE(dies.matchesMove("Battlefield", "Graveyard"));
+    EXPECT_FALSE(dies.matchesMove("Stack", "Graveyard"));
+
+    EXPECT_EQ(ReplacementSpec::parse(face, ScriptAbility::parse("Event$ GainLife")).events,
+              int(ReplacementSpec::LifeGainEvent));
+    EXPECT_EQ(ReplacementSpec::parse(face, ScriptAbility::parse("Event$ DrawCards")).events,
+              int(ReplacementSpec::DrawEvent));
+    EXPECT_EQ(ReplacementSpec::parse(face, ScriptAbility::parse("Event$ Transform")).events, 0);
+    EXPECT_EQ(ReplacementSpec::parse(face, ScriptAbility()).reason(), QStringLiteral("replacement:?"));
 }
 
 namespace
@@ -1155,4 +1215,37 @@ TEST(PtStaticParse, AffectedDefinedSelfIsASelfPump)
         EXPECT_EQ(PtStatic::parse(ScriptAbility::parse(line), svars).kind, PtStatic::Unsupported) << line;
         EXPECT_TRUE(checkSupport(cdaFace("1/1", {line}, svars)).vetoed) << line;
     }
+}
+
+TEST(ReplacementClassTest, SelfEnterStateLinesAreSupportedAndOthersAreNot)
+{
+    auto face = [](const QString &r, const QString &svar) {
+        CardFace f;
+        f.replacements.append(ScriptAbility::parse(r));
+        if (!svar.isEmpty()) {
+            f.svars.insert("ETBTapped", svar);
+        }
+        return f;
+    };
+    const QString moved = "Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
+                          "ReplaceWith$ ETBTapped | Description$ CARDNAME enters tapped.";
+    CardFace tapped = face(moved, "DB$ Tap | Defined$ Self | ETB$ True");
+    EXPECT_EQ(ReplacementSpec::parse(tapped, tapped.replacements[0]).kind, ReplacementSpec::SelfEntersTapped);
+    EXPECT_FALSE(checkSupport(tapped).vetoed);
+    CardFace sub = face(moved, "DB$ Tap | Defined$ Self | ETB$ True | SubAbility$ X");
+    EXPECT_EQ(ReplacementSpec::parse(sub, sub.replacements[0]).kind, ReplacementSpec::Unsupported);
+    CardFace cond = face(moved, "DB$ Tap | Defined$ Self | ETB$ True | ConditionPresent$ Land.YouCtrl");
+    EXPECT_TRUE(checkSupport(cond).vetoed);
+    CardFace unless = face(moved, "DB$ Tap | Defined$ Self | ETB$ True | UnlessCost$ PayLife<2>");
+    EXPECT_EQ(ReplacementSpec::parse(unless, unless.replacements[0]).kind, ReplacementSpec::Unsupported);
+    EXPECT_TRUE(checkSupport(unless).vetoed);
+    EXPECT_TRUE(ReplacementSpec::parse(tapped, tapped.replacements[0]).isApplied());
+    CardFace global = face("Event$ Moved | ValidCard$ Creature.OppCtrl | Destination$ Battlefield | ReplaceWith$ ETBTapped",
+                           "DB$ Tap | Defined$ ReplacedCard | ETB$ True");
+    EXPECT_TRUE(checkSupport(global).vetoed);
+    CardFace untap = face("Event$ Untap | ValidCard$ Card.Self | ValidStepTurnToController$ You | Layer$ CantHappen", {});
+    EXPECT_EQ(ReplacementSpec::parse(untap, untap.replacements[0]).kind, ReplacementSpec::SelfDoesntUntap);
+    CardFace others = face("Event$ Untap | ActiveZones$ Battlefield | ValidCard$ Creature.EnchantedBy | "
+                           "ValidStepTurnToController$ You | Layer$ CantHappen", {});
+    EXPECT_TRUE(checkSupport(others).vetoed);
 }
