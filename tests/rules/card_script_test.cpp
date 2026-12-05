@@ -928,7 +928,11 @@ TEST(CountExpr, AmountsNameAnSvarOrAreInline)
     EXPECT_FALSE(power.evaluate(board).has_value()); // no card target
     board.targetPower = 4;
     EXPECT_EQ(power.evaluate(board), 4);
-    EXPECT_FALSE(CountExpr::parseAmount("Q", svars).isSupported());     // X from a cost
+    EXPECT_TRUE(CountExpr::parseAmount("Q", svars).isSupported()); // X paid: known only once the server charged it
+    BoardView noX;
+    EXPECT_FALSE(CountExpr::parseAmount("Q", svars).evaluate(noX).has_value());
+    noX.xPaid = 4;
+    EXPECT_EQ(CountExpr::parseAmount("Q", svars).evaluate(noX), 4);
     EXPECT_FALSE(CountExpr::parseAmount("L", svars).isSupported());     // library contents are hidden
     EXPECT_FALSE(CountExpr::parseAmount("Missing", svars).isSupported());
 }
@@ -936,7 +940,7 @@ TEST(CountExpr, AmountsNameAnSvarOrAreInline)
 TEST(CountExpr, ComputedAmountsPassTheLinkCheckOnlyWhenTheServerCanWorkThemOut)
 {
     const QMap<QString, QString> svars = {{"X", "Count$Valid Creature.YouCtrl"}, {"P", "Targeted$CardPower"},
-                                          {"Q", "Count$xPaid"}};
+                                          {"Q", "Count$Devotion.Red"}};
     const auto check = [&](const char *text) { return checkAbilityLink(ScriptAbility::parse(text), false, &svars); };
     EXPECT_TRUE(check("SP$ DealDamage | ValidTgts$ Any | NumDmg$ X").isEmpty());
     EXPECT_TRUE(check("SP$ GainLife | LifeAmount$ X").isEmpty());
@@ -1052,7 +1056,6 @@ TEST(CountExpr, ReportsWhatItCannotCount)
 {
     EXPECT_TRUE(reasonsFor("Count$CardCounters.TEST").contains("count:CardCounters"));
     EXPECT_TRUE(reasonsFor("Count$Devotion.Red").contains("count:Devotion"));
-    EXPECT_TRUE(reasonsFor("Count$xPaid").contains("count:xPaid"));
     EXPECT_TRUE(reasonsFor("Count$ValidExile Card.YouOwn").contains("count:ValidExile"));
     EXPECT_TRUE(reasonsFor("Count$Valid Creature.Green").contains("valid:Green"));
     EXPECT_TRUE(reasonsFor("Count$Valid Card.YouCtrl$GreatestCardManaCost").contains("valid:$GreatestCardManaCost"));
