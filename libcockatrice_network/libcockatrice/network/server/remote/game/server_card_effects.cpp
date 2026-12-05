@@ -854,6 +854,28 @@ QString CardEffectResolver::resolve(Server_Card *card,
             self(self, next, depth + 1);
         }
     };
+    // A Read ahead Saga's entry offer: the caster picks the chapter to start on, and that many lore counters go on.
+    int readAheadChapter = 0; // 1-based, 0 when this is not a read ahead offer
+    if (card->isOfferedTrigger() && card->getOfferedTrigger() == rules::kReadAheadOffer) {
+        const rules::SagaSpec saga = rules::SagaSpec::parse(face);
+        PromptSpec spec;
+        spec.kind = PromptSpec::PickMode;
+        spec.text = QStringLiteral("Read ahead: choose a chapter to start on");
+        for (int chapter = 0; chapter < saga.chapterCount; ++chapter) {
+            spec.options.append({QStringLiteral("c%1").arg(chapter + 1),
+                                 rules::chapterText(face, saga, chapter, nameOf(sourcePermanent ? sourcePermanent : card))});
+        }
+        QStringList keys;
+        if (spec.options.isEmpty() || !sourcePermanent) {
+            return QStringLiteral("this Saga is no longer on the battlefield; move it away");
+        }
+        if (!ask(spec, keys)) {
+            return prompts.refusal;
+        }
+        readAheadChapter = keys.first().mid(1).toInt();
+        firstLink = rules::ScriptAbility::parse(
+            QStringLiteral("DB$ PutCounter | Defined$ Self | CounterType$ LORE | CounterNum$ %1").arg(readAheadChapter));
+    }
     expand(expand, firstLink, 0);
     if (halted) {
         return prompts.refusal; // empty when cursor->needed holds the question to ask
@@ -1979,6 +2001,22 @@ QString CardEffectResolver::resolve(Server_Card *card,
         }
     }
 
+    // The chosen chapter of a Read ahead Saga: the lore counters just put on it skip the chapters before it.
+    if (readAheadChapter > 0 && sourcePermanent) {
+        game->noteSagaReadAhead(sourcePermanent, readAheadChapter - 1);
+    }
+    // "Whenever the final chapter ability of a Saga you control resolves": the Saga it came from, if still around.
+    if (card->isOfferedTrigger() && sourcePermanent && rules::isFinalChapterOffer(face, card->getOfferedTrigger())) {
+        TriggerEvent chapterEvent;
+        chapterEvent.kind = rules::TriggerSpec::Event::ChapterResolved;
+        chapterEvent.subject = sourcePermanent;
+        chapterEvent.name = sourcePermanent->getName();
+        chapterEvent.activeFace = sourcePermanent->getActiveFace();
+        chapterEvent.providerId = sourcePermanent->getProviderId();
+        chapterEvent.faceDown = sourcePermanent->getFaceDown();
+        chapterEvent.controllerId = caster->getPlayerId();
+        damageEvents.append(chapterEvent);
+    }
     // Offered last, so the board the triggers see is the one after the spell and what died of the damage.
     record.offeredTokens = effectsupport::offerDamage(game, damageEvents, ges);
 
