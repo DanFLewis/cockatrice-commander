@@ -29,6 +29,7 @@ struct PromptSpec
         PickMode = 3,
         Divide = 5, ///< answer is one amount per option, in order: each >= min, together exactly total
         OrderCards = 6, ///< answer lists every option once, in the order wanted
+        UnlessPay = 7,  ///< "pay or let the effect happen" (PROMPT-S6): options `pay` and `decline`, answered by responderId
     } kind = Confirm;
     int responderId = -1; ///< who answers; -1 is the caster
     bool valid = false; ///< set by PromptCursor when the resolver stopped to ask this
@@ -124,6 +125,9 @@ struct PendingResolve
     QList<QStringList> answers;
     PromptSpec spec;
     int deadline = 0; ///< Server_Game::secondsElapsed at which it times out
+    /// ETB-COPY: the question is a card's enters-as-a-copy choice. casterId is the card's controller and cardId the
+    /// card, which is on the battlefield, not the stack; the answer applies the copy (server_enter_copy.h).
+    bool enterCopy = false;
 };
 
 #endif

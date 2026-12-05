@@ -1,10 +1,12 @@
 // Scry, Surveil and Dig: the support side. The resolve side is game/effects/library_look_handler.cpp in the network library.
 // Each looks at the top N cards of a library and lets the looking player order or pick among them through the prompt
-// protocol. Only the plain shapes are automated: N is a number up to kMaxLook; Dig takes a number of cards to hand or
-// graveyard without revealing them, and puts the rest on the bottom. `ChangeValid$`, `RevealedDestination`, reveal
-// variants, random order and the other destinations stay manual and report `param:Dig.<key>` or `dig:<why>`.
+// protocol. Only the plain shapes are automated: N is a number up to kMaxLook; Dig takes a number of cards (those
+// matching `ChangeValid$` when given) to hand or graveyard and puts the rest on the bottom. A Dig that doesn't say
+// `NoReveal$ True` shows the cards it takes (the notice names them); with it they stay private. `RevealedDestination`,
+// `Reveal$` variants, random order and the other destinations stay manual and report `param:Dig.<key>` or `dig:<why>`.
 
 #include "../effect_registry.h"
+#include "../valid_selector.h"
 
 namespace rules
 {
@@ -45,7 +47,7 @@ QStringList checkSurveil(const ScriptAbility &ability, bool playerChosen)
 
 QStringList checkDig(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"DigNum", "ChangeNum", "NoReveal", "DestinationZone", "Defined"};
+    static const QSet<QString> allowed = {"DigNum", "ChangeNum", "NoReveal", "ChangeValid", "DestinationZone", "Defined"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     checkCount(ability, QStringLiteral("DigNum"), reasons);
     // `All` takes every card looked at and `Any` lets the player take any number of them (both bounded by DigNum).
@@ -53,9 +55,13 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen)
     if (ability.has(QStringLiteral("ChangeNum")) && changeNum != QLatin1String("All") && changeNum != QLatin1String("Any")) {
         checkCount(ability, QStringLiteral("ChangeNum"), reasons);
     }
-    if (ability.param(QStringLiteral("NoReveal")).trimmed() != QLatin1String("True")) {
-        reasons.append(QStringLiteral("dig:reveal")); // the picked card is shown to everyone: no private path yet
+    if (ability.has(QStringLiteral("ChangeValid"))) {
+        for (const QString &part : ValidSelector::parse(ability.param(QStringLiteral("ChangeValid"))).unsupported) {
+            reasons.append(QStringLiteral("valid:") + part);
+        }
     }
+    // Without NoReveal$ the picked cards are shown to everyone: the notice names them (a Dig that says nothing about
+    // revealing is public; one with NoReveal$ True stays private to the looker).
     const QString destination = ability.param(QStringLiteral("DestinationZone"), QStringLiteral("Hand")).trimmed();
     if (destination != QLatin1String("Hand") && destination != QLatin1String("Graveyard")) {
         reasons.append(QStringLiteral("dig:destination"));

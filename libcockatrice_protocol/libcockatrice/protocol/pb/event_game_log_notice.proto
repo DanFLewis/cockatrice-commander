@@ -141,6 +141,10 @@ message Event_GameLogNotice {
         // a spell cast with Flashback that left the stack (reason "flashback"), or an unearthed permanent at the
         // beginning of the end step or when it would have left the battlefield (reason "unearth").
         ALT_CAST_EXILED = 61;
+        // Automated card effects: a DigUntil revealed value cards from the top of the library of the player who sent
+        // it; card_id/card_name name the card found (-1 when none matched) and reason says where everything went.
+        // The revealed cards are public, since the script reveals them. Undo puts them all back on top, in order.
+        DIG_UNTIL = 62;
     }
 
     extend GameEvent {

@@ -68,6 +68,7 @@ line there when you reserve one.
 | | 59 | `CYCLED` |
 | | 60 | `DAMAGE_PREVENTED` |
 | | 61 | `ALT_CAST_EXILED` |
+| | 62 | `DIG_UNTIL` |
 | `CardAttribute` | 1-8 | `AttrTapped` through `AttrDamage` |
 | | 10 | `AttrActiveFace` |
 | `CardToMove` field | 5 | `active_face` |
@@ -95,3 +96,4 @@ extendee, so the same number may appear under different extendees.
 - PROMPT-S5 (divided-damage): no global numbers. Reuses ServerInfo_Prompt.Kind DIVIDE = 5; message-local ServerInfo_Prompt.Option field 7 `suggested`.
 - CAP-CYCLE (cycle-capability): no global numbers. Message-local Response_CardSupport.Ability field 7 `is_cycling` (hand keyword ability; activate with zone hand, cycle, ability_index).
 - COPY-S1b (copy-permanent): ServerInfo_Card field 25 `copy_of`. No others.
+- PROMPT-S6 (unless-pays): ServerInfo_Prompt.Kind UNLESS_PAY = 7 (options `pay` / `decline`, answered by responder_player_id). No others.

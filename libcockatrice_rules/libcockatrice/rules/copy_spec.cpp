@@ -303,4 +303,60 @@ QList<CopySpec> CopySpec::parseFace(const CardFace &face)
     return specs;
 }
 
+EtbCopySpec EtbCopySpec::parse(const CardFace &face)
+{
+    EtbCopySpec out;
+    for (const QString &keyword : face.keywords) {
+        const QStringList parts = keyword.split(QLatin1Char(':'));
+        if (parts.value(0).trimmed() != QLatin1String("ETBReplacement") || parts.value(1).trimmed() != QLatin1String("Copy")) {
+            continue;
+        }
+        if (out.present) {
+            out.unsupported.append(QStringLiteral("etbcopy:several"));
+            return out;
+        }
+        out.present = true;
+        out.svar = parts.value(2).trimmed();
+        if (parts.size() == 4 && parts.value(3).trimmed() == QLatin1String("Optional")) {
+            out.optional = true;
+        } else if (parts.size() != 3) {
+            out.unsupported.append(QStringLiteral("etbcopy:variant"));
+            return out;
+        }
+    }
+    if (!out.present) {
+        return out;
+    }
+    const ScriptAbility line = ScriptAbility::parse(face.svars.value(out.svar));
+    if (!line.isValid() || line.api != QLatin1String("Clone") || line.kind != QLatin1String("DB")) {
+        out.unsupported.append(QStringLiteral("etbcopy:not-clone"));
+        return out;
+    }
+    static const QSet<QString> plain = {"Choices", "Optional", "SpellDescription", "StackDescription", "ChoiceTitle"};
+    for (const auto &param : line.params) {
+        if (!plain.contains(param.first) && !param.first.startsWith(QLatin1String("AI"))) {
+            const QString reason = QStringLiteral("etbcopy:param:%1").arg(param.first);
+            if (!out.unsupported.contains(reason)) {
+                out.unsupported.append(reason);
+            }
+        }
+    }
+    if (!CopySpec::parse(line, face.svars, out.clone)) {
+        out.unsupported.append(QStringLiteral("etbcopy:not-clone"));
+        return out;
+    }
+    for (const QString &reason : out.clone.unsupported) {
+        out.unsupported.append(QStringLiteral("etbcopy:%1").arg(reason));
+    }
+    if (out.clone.choices.isEmpty() || !out.clone.defined.isEmpty() || !out.clone.validTgts.isEmpty() ||
+        !out.clone.cloneTarget.isEmpty() || !out.clone.addTypes.isEmpty() || out.clone.setsPower ||
+        out.clone.setsToughness || out.clone.duration != CopySpec::Duration::Permanent) {
+        out.unsupported.append(QStringLiteral("etbcopy:shape"));
+    }
+    if (out.clone.optional) {
+        out.optional = true;
+    }
+    return out;
+}
+
 } // namespace rules
