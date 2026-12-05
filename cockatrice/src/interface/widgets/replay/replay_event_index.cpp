@@ -400,6 +400,9 @@ private:
             case AttrDoesntUntap:
                 return value == QLatin1String("1") ? tr("%1 will no longer untap.").arg(name)
                                                    : tr("%1 will untap normally again.").arg(name);
+            case AttrDamage:
+                return value == QLatin1String("0") ? tr("%1 has no damage.").arg(name)
+                                                   : tr("%1 now has %2 damage.").arg(name, value);
         }
 
         return tr("changed %1.").arg(name);
@@ -422,6 +425,8 @@ private:
                 return tr("NOTE");
             case AttrDoesntUntap:
                 return tr("TAP");
+            case AttrDamage:
+                return tr("DAMAGE");
         }
         return tr("CARD");
     }
@@ -854,6 +859,19 @@ private:
                                       tr("could not have %1 resolved: %2.")
                                           .arg(QString::fromStdString(notice.card_name()),
                                                QString::fromStdString(notice.reason())),
+                                      tr("NOTICE"), ReplayEventKind::System, eventPlayerId, forcedByJudge);
+                            break;
+                        case Event_GameLogNotice::LETHAL_DAMAGE:
+                            addDetail(details,
+                                      tr("%1 has lethal damage but was not moved: %2.")
+                                          .arg(QString::fromStdString(notice.card_name()),
+                                               QString::fromStdString(notice.reason())),
+                                      tr("NOTICE"), ReplayEventKind::System, eventPlayerId, forcedByJudge);
+                            break;
+                        case Event_GameLogNotice::LOYALTY_ZERO:
+                            addDetail(details,
+                                      tr("%1 has no loyalty or defense left; move it by hand.")
+                                          .arg(QString::fromStdString(notice.card_name())),
                                       tr("NOTICE"), ReplayEventKind::System, eventPlayerId, forcedByJudge);
                             break;
                         default:

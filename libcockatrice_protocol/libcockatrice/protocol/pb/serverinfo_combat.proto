@@ -1,0 +1,30 @@
+syntax = "proto2";
+
+// Automated card effects: the combat of the current turn, as the server tracks it.
+// Only ids are carried; the cards themselves are in the players' zones.
+message ServerInfo_Combat {
+    message Blocker {
+        optional sint32 player_id = 1 [default = -1];
+        optional sint32 card_id = 2 [default = -1];
+    }
+
+    message Attack {
+        // The attacking creature and the player who controls it
+        optional sint32 attacker_player_id = 1 [default = -1];
+        optional sint32 attacker_card_id = 2 [default = -1];
+        // The attacked player, and the planeswalker or battle that player controls, or -1 when the
+        // attack is on the player
+        optional sint32 defender_player_id = 3 [default = -1];
+        optional sint32 defender_card_id = 4 [default = -1];
+        // Declared blockers, in declaration order
+        repeated Blocker blocker = 5;
+    }
+
+    repeated Attack attack = 1;
+    // The active player has locked the attackers (and tapped those without vigilance)
+    optional bool attackers_confirmed = 2;
+    // The defending players have locked the blockers
+    optional bool blockers_confirmed = 3;
+    // 0 = no combat damage dealt yet, 1 = first-strike damage dealt, 2 = regular damage dealt
+    optional sint32 damage_step = 4;
+}
