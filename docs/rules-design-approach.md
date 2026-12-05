@@ -100,6 +100,23 @@ The interpreter reads Forge card scripts and token scripts from an operator-conf
 GPL-3 and are never copied into this repository. Test fixtures are made-up cards written in Forge's
 syntax.
 
+### 10. Rules are generic, never per card
+
+Code doesn't branch on a card's name, in the server or the client. A card is automated because the
+parser reads its Forge script into a general shape (a trigger, a static, a replacement, an effect
+handler) and the server runs that shape. Any card whose script has the same shape then behaves the same
+way, and forge-coverage measures the gain.
+
+If a card needs behaviour that no general shape covers yet, it stays manual until one exists
+(principle 4). The fix is a new or wider layer, not a special case for that card.
+
+Client code that predates this rule and keys on card names (enchantress payoffs, Tom Bombadil, the Esper
+Terra transform, Saga and land-search tables) is being moved into those layers. A card's client logic is
+removed once the server covers it.
+
+A game with automation off automates nothing, from the server or the client. Client helpers for
+specific cards don't run there either, so such a game plays like stock Cockatrice.
+
 ## Client (webatrice) choices
 
 - Highlight legal targets only while a player is aiming and while they hover a spell on the shared
@@ -134,3 +151,4 @@ syntax.
 5. How is it undone, and when is undo refused?
 6. Can it reveal hidden information or produce unbounded output?
 7. Which protocol numbers does it need, and are they reserved?
+8. Does any code check a card's name? If so, what general layer should carry it instead?

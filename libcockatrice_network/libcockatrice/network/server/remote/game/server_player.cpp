@@ -50,6 +50,8 @@
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/response_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/response_combat_damage_plan.pb.h>
@@ -499,6 +501,22 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
         startzone->getName() != ZoneNames::TABLE && targetzone->getPlayer() == this && !card->getFaceDown() &&
         !card->getDestroyOnZoneChange() && !card->isOfferedTrigger()) {
         game->noteEntered(card);
+    }
+
+    // Cast info for CostPayer: where a card came onto a stack from and the commander tax it owed before the bump
+    // below. Reordering within a stack keeps it; leaving the stack clears it.
+    if (targetzone->getName() == ZoneNames::STACK && startzone->getName() != ZoneNames::STACK) {
+        int taxOwed = 0;
+        auto *taxOwner = qobject_cast<Server_Player *>(startzone->getPlayer());
+        if (game->getCommanderRules() && card->isCommander() && startzone->getName() == ZoneNames::COMMAND &&
+            taxOwner) {
+            if (const Server_Counter *tax = taxOwner->counters.value(taxOwner->getCommanderTaxCounterId(card), nullptr)) {
+                taxOwed = tax->getCount();
+            }
+        }
+        card->setCastInfo(startzone->getName(), taxOwed);
+    } else if (targetzone->getName() != ZoneNames::STACK) {
+        card->setCastInfo(QString(), 0);
     }
 
     if (game->getCommanderRules()) {
@@ -1321,6 +1339,138 @@ Server_Player::cmdUndoMana(const Command_UndoMana & /*cmd*/, ResponseContainer &
     manaHistory.removeLast();
     event.set_notice_type(Event_GameLogNotice::MANA_UNDONE);
     ges.enqueueGameEvent(event, playerId);
+    return Response::RespOk;
+}
+
+namespace
+{
+void fillManaPool(ServerInfo_ManaPool *out, const rules::ManaPool &pool)
+{
+    out->set_w(pool.w);
+    out->set_u(pool.u);
+    out->set_b(pool.b);
+    out->set_r(pool.r);
+    out->set_g(pool.g);
+    out->set_c(pool.c);
+}
+} // namespace
+
+Response::ResponseCode
+Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, GameEventStorage &ges)
+{
+    if (!game->getAutomateCardEffects()) {
+        return Response::RespFunctionNotAllowed;
+    }
+    if (!game->getGameStarted()) {
+        return Response::RespGameNotStarted;
+    }
+    if (conceded) {
+        return Response::RespContextError;
+    }
+    Server_CardZone *stack = zones.value(ZoneNames::STACK);
+    Server_Card *spell = stack ? stack->getCard(cmd.card_id()) : nullptr;
+    if (!spell) {
+        return Response::RespNameNotFound;
+    }
+
+    CostPayRequest request;
+    request.preview = cmd.preview();
+    request.hasPayment = cmd.has_payment();
+    if (request.hasPayment) {
+        const ServerInfo_ManaPool &p = cmd.payment();
+        request.payment = rules::ManaPool{p.w(), p.u(), p.b(), p.r(), p.g(), p.c()};
+    }
+    request.hasLife = cmd.has_life();
+    request.life = cmd.life();
+    for (const Command_PayCost::Source &source : cmd.sources()) {
+        CostPayRequest::Tap tap;
+        tap.cardId = source.card_id();
+        tap.abilityIndex = source.ability_index();
+        for (const std::string &pick : source.choice()) {
+            tap.choice << QString::fromStdString(pick);
+        }
+        request.taps.append(tap);
+    }
+
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    const CostPayResult result = CostPayer(game, this, library).pay(spell, request, manaHistory, &ges);
+
+    auto *re = new Response_PayCost;
+    switch (result.plan.status) {
+        case rules::PaymentPlan::Forced:
+            re->set_status(result.costMayChange ? Response_PayCost::NEEDS_CHOICE : Response_PayCost::FORCED);
+            break;
+        case rules::PaymentPlan::NeedsChoice:
+            re->set_status(Response_PayCost::NEEDS_CHOICE);
+            break;
+        case rules::PaymentPlan::Insufficient:
+            re->set_status(Response_PayCost::INSUFFICIENT);
+            break;
+        case rules::PaymentPlan::Unsupported:
+            re->set_status(Response_PayCost::UNSUPPORTED);
+            break;
+    }
+    re->set_paid(result.outcome == CostPayResult::Paid);
+    if (result.plan.status != rules::PaymentPlan::Unsupported) {
+        QStringList shards;
+        for (const rules::ManaShard &shard : result.plan.effectiveCost.mana.shards) {
+            shards << shard.text;
+        }
+        for (const rules::CostPart &part : result.plan.effectiveCost.parts) {
+            shards << part.raw;
+        }
+        re->set_cost((shards.isEmpty() ? QStringLiteral("0") : shards.join(QLatin1Char(' '))).toStdString());
+    }
+    re->set_commander_tax(result.commanderTax);
+    fillManaPool(re->mutable_pool(), result.pool);
+    fillManaPool(re->mutable_spend(), result.spend.spend);
+    re->set_life(result.spend.life);
+    re->set_shortfall(result.plan.shortfall);
+    re->set_needs_tap(result.plan.needsTap);
+    for (const QString &reason : result.plan.reasons) {
+        re->add_reasons(reason.toStdString());
+    }
+    for (const QString &issue : result.issues) {
+        re->add_issues(issue.toStdString());
+    }
+    if (result.outcome == CostPayResult::Refused) {
+        re->add_issues(result.reason.toStdString());
+    }
+    for (const ManaSource &source : result.sources) {
+        auto *out = re->add_sources();
+        out->set_card_id(source.cardId);
+        out->set_card_name(source.cardName.toStdString());
+        out->set_ability_index(source.abilityIndex);
+        out->set_produces(source.produces.toStdString());
+        out->set_choose(source.choose);
+        out->set_amount(source.amount);
+    }
+    rc.setResponseExtension(re);
+
+    if (result.outcome == CostPayResult::Refused) {
+        return Response::RespContextError;
+    }
+    if (result.outcome == CostPayResult::Paid) {
+        manaHistory.append(result.record);
+        while (manaHistory.size() > MAX_MANA_HISTORY) {
+            manaHistory.removeFirst();
+        }
+        QString spent = result.spend.spend.toString();
+        if (result.spend.life > 0) {
+            spent += QStringLiteral(", %1 life").arg(result.spend.life);
+        }
+        if (!result.issues.isEmpty()) {
+            spent += QStringLiteral("; ") + result.issues.join(QStringLiteral("; "));
+        }
+        Event_GameLogNotice event;
+        event.set_notice_type(Event_GameLogNotice::COST_PAID);
+        event.set_card_id(spell->getId());
+        event.set_card_name(result.cardName.toStdString());
+        event.set_zone_name(ZoneNames::STACK);
+        event.set_value(result.spend.spend.total());
+        event.set_reason(spent.toStdString());
+        ges.enqueueGameEvent(event, playerId);
+    }
     return Response::RespOk;
 }
 

@@ -60,6 +60,7 @@ class Command_QueryCardSupport;
 class Command_UndoResolve;
 class Command_TapForMana;
 class Command_UndoMana;
+class Command_PayCost;
 class Command_DeclareAttacker;
 class Command_DeclareBlocker;
 class Command_ConfirmCombat;
@@ -166,6 +167,8 @@ public:
     cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdUndoMana(const Command_UndoMana &cmd, ResponseContainer &rc, GameEventStorage &ges);
+    virtual Response::ResponseCode
+    cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdDealCombatDamage(const Command_DealCombatDamage &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
