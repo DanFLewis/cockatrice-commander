@@ -578,8 +578,8 @@ TEST_F(CyclingTest, CardSupportListsCyclingWithTheIndexActivationExpects)
 
     query("Test Odd", odd);
     ASSERT_EQ(odd.abilities_size(), 1);
-    EXPECT_FALSE(odd.abilities(0).automated());
-    EXPECT_FALSE(odd.abilities(0).reason().empty());
+    EXPECT_TRUE(odd.abilities(0).automated()); // a life cost is payable
+    EXPECT_EQ(odd.abilities(0).text(), "Cycling PayLife<2>");
 
     query("Test Plain", plain);
     EXPECT_EQ(plain.abilities_size(), 0);
