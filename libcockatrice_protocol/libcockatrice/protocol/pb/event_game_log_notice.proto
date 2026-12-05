@@ -34,7 +34,7 @@ message Event_GameLogNotice {
         UNDO_RESOLVE_FAILED = 12;
         // Automated card effects: card_name has a trigger waiting; card_id is the token on the controller's stack.
         // Resolve the token to run it, or move it away to decline.
-        TRIGGER_OFFERED = 13;
+        TRIGGER_OFFERED = 14;
     }
 
     extend GameEvent {
