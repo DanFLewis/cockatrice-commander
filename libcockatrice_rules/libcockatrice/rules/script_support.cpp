@@ -5,6 +5,7 @@
 #include "replacement_spec.h"
 #include "target_spec.h"
 #include "token_effect.h"
+#include "trigger_mode.h"
 #include "trigger_spec.h"
 #include "valid_selector.h"
 
@@ -481,7 +482,9 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
 {
     const TriggerSpec spec = TriggerSpec::parse(trigger);
     reasons.append(spec.unsupported);
-    if (!trigger.isValid() || (trigger.api != QLatin1String("ChangesZone") && trigger.api != QLatin1String("Phase"))) {
+    // Modes the server can't run yet are left at their own `trigger:<Mode>` gate; the chain is judged only for the rest.
+    const TriggerMode *mode = trigger.isValid() ? TriggerModeRegistry::instance().find(trigger.api) : nullptr;
+    if (!mode || !mode->checksChain) {
         return;
     }
     const QString execute = trigger.param(QStringLiteral("Execute")).trimmed();

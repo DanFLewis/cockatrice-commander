@@ -1,0 +1,48 @@
+#include "trigger_mode.h"
+
+namespace rules
+{
+
+TriggerModeRegistry::TriggerModeRegistry()
+{
+    // One line per mode; each mode's parsing and matching live in its own file under triggers/.
+    registerChangesZoneTrigger(*this);
+    registerPhaseTrigger(*this);
+    registerAttacksTrigger(*this);
+    registerSpellCastTrigger(*this);
+}
+
+TriggerModeRegistry &TriggerModeRegistry::instance()
+{
+    static TriggerModeRegistry registry;
+    return registry;
+}
+
+void TriggerModeRegistry::add(TriggerMode mode)
+{
+    entries.append(std::move(mode));
+}
+
+const TriggerMode *TriggerModeRegistry::find(const QString &api) const
+{
+    for (const TriggerMode &mode : entries) {
+        if (mode.apis.contains(api)) {
+            return &mode;
+        }
+    }
+    return nullptr;
+}
+
+const TriggerEventRule *TriggerModeRegistry::ruleFor(TriggerSpec::Event event) const
+{
+    for (const TriggerMode &mode : entries) {
+        for (const TriggerEventRule &rule : mode.events) {
+            if (rule.event == event) {
+                return &rule;
+            }
+        }
+    }
+    return nullptr;
+}
+
+} // namespace rules
