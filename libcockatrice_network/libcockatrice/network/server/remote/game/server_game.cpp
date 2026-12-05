@@ -304,8 +304,11 @@ void Server_Game::fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pendi
         ServerInfo_Prompt::Option *option = out->add_options();
         option->set_label(o.label.toStdString());
         option->set_player_id(o.playerId);
-        if (pending.spec.kind == PromptSpec::Divide) {
+        if (pending.spec.kind == PromptSpec::Divide || pending.spec.kind == PromptSpec::PickAmounts) {
             option->set_suggested(o.suggested);
+        }
+        if (pending.spec.kind == PromptSpec::PickAmounts) {
+            option->set_max(o.max);
         }
         if (o.cardId >= 0) {
             option->set_zone_name(o.zoneName.toStdString());
