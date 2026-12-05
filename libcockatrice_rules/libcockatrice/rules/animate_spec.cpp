@@ -1,0 +1,219 @@
+#include "animate_spec.h"
+
+#include <QRegularExpression>
+#include <QSet>
+
+#include "keyword_grant.h"
+#include "script_support.h"
+
+namespace rules
+{
+
+namespace
+{
+
+void refuse(AnimateSpec &spec, const QString &reason)
+{
+    if (!spec.unsupported.contains(reason)) {
+        spec.unsupported.append(reason);
+    }
+}
+
+bool isTrue(const QString &value)
+{
+    return value.trimmed() == QLatin1String("True");
+}
+
+/// A power or toughness: an integer, or the name of an SVar CountExpr can read.
+void parsePtSide(AnimateSpec &spec, const QString &key, const QString &raw, const QMap<QString, QString> &svars,
+                 bool &has, int &value, bool &isExpr, CountExpr &expr)
+{
+    const QString text = raw.trimmed();
+    has = true;
+    bool ok = false;
+    value = text.toInt(&ok);
+    if (ok) {
+        return;
+    }
+    static const QRegularExpression nameRegex(QStringLiteral("^[A-Za-z][A-Za-z0-9_]*$"));
+    if (!nameRegex.match(text).hasMatch()) {
+        refuse(spec, QStringLiteral("pt:") + key + QLatin1Char('=') + text);
+        return;
+    }
+    expr = CountExpr::parse(QStringLiteral("SVar$") + text, svars);
+    isExpr = true;
+    if (!expr.isSupported()) {
+        for (const QString &reason : expr.unsupported) {
+            refuse(spec, reason);
+        }
+        if (expr.unsupported.isEmpty()) {
+            refuse(spec, QStringLiteral("pt:") + key + QLatin1Char('=') + text);
+        }
+    }
+}
+
+bool isCardTypeOrSupertype(const QString &name)
+{
+    static const QSet<QString> known = {"Artifact", "Creature", "Enchantment", "Land",   "Planeswalker",
+                                        "Battle",   "Kindred",  "Instant",     "Sorcery", "Legendary",
+                                        "Snow",     "Basic",    "World",       "Tribal"};
+    return known.contains(name);
+}
+
+} // namespace
+
+AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
+{
+    AnimateSpec spec;
+    const bool isAnimate = ability.api == QLatin1String("Animate");
+    const bool isAnimateAll = ability.api == QLatin1String("AnimateAll");
+    if (!ability.isValid() || (!isAnimate && !isAnimateAll) ||
+        (ability.kind != QLatin1String("AB") && ability.kind != QLatin1String("SP") &&
+         ability.kind != QLatin1String("DB"))) {
+        return spec;
+    }
+    spec.present = true;
+    spec.all = isAnimateAll;
+
+    static const QRegularExpression typeRegex(QStringLiteral("^[A-Z][A-Za-z'-]*( [A-Z][A-Za-z'-]*)*$"));
+    static const QSet<QString> colorNames = {"White", "Blue", "Black", "Red", "Green", "Colorless"};
+    // Parsed by other code (the cost and the chain), or only for the AI and the text.
+    static const QSet<QString> passive = {"Cost", "SubAbility", "TgtPrompt", "SpellDescription", "StackDescription"};
+    static const QSet<QString> grants = {"Abilities", "Triggers", "staticAbilities", "Replacements", "sVars"};
+
+    bool hasDefined = false;
+    bool hasValidTgts = false;
+    bool hasValidCards = false;
+    for (const auto &[key, rawValue] : ability.params) {
+        const QString value = rawValue.trimmed();
+        if (isIgnoredParam(key) || key == QLatin1String("Cost") || key == QLatin1String("SubAbility")) {
+            continue;
+        }
+        if (key == QLatin1String("TargetMax") || key == QLatin1String("TargetMin")) {
+            const bool many = key == QLatin1String("TargetMax") ? value != QLatin1String("1")
+                                                                 : value != QLatin1String("0") && value != QLatin1String("1");
+            if (many) {
+                refuse(spec, QStringLiteral("targets:many"));
+            }
+        } else if (passive.contains(key)) {
+            continue;
+        } else if (grants.contains(key)) {
+            // The animation would hand the permanent abilities, triggers or statics; the server has no
+            // per-object grants of those yet.
+            refuse(spec, QStringLiteral("grants:") + key);
+        } else if (key == QLatin1String("Defined")) {
+            hasDefined = true;
+            if (value == QLatin1String("Self")) {
+                spec.defineSelf = true;
+            } else if (value == QLatin1String("Targeted")) {
+                spec.defineTargeted = true; // a target an earlier link of the chain chose
+            } else {
+                refuse(spec, QStringLiteral("defined:") + value);
+            }
+        } else if (key == QLatin1String("ValidTgts")) {
+            hasValidTgts = true;
+            spec.hasTargets = true;
+            spec.targets = TargetSpec::parse(value);
+            for (const QString &part : spec.targets.unsupported) {
+                refuse(spec, QStringLiteral("valid:") + part);
+            }
+            if (spec.targets.players != TargetSpec::None) {
+                refuse(spec, QStringLiteral("target:player"));
+            }
+        } else if (key == QLatin1String("ValidCards")) {
+            hasValidCards = true;
+            spec.validCards = ValidSelector::parse(value);
+            for (const QString &part : spec.validCards.unsupported) {
+                refuse(spec, QStringLiteral("valid:") + part);
+            }
+        } else if (key == QLatin1String("Power")) {
+            parsePtSide(spec, key, value, svars, spec.hasPower, spec.power, spec.powerIsExpr, spec.powerExpr);
+        } else if (key == QLatin1String("Toughness")) {
+            parsePtSide(spec, key, value, svars, spec.hasToughness, spec.toughness, spec.toughnessIsExpr,
+                        spec.toughnessExpr);
+        } else if (key == QLatin1String("Types")) {
+            for (const QString &raw : value.split(QLatin1Char(','))) {
+                const QString name = raw.trimmed();
+                if (!typeRegex.match(name).hasMatch() || name.startsWith(QLatin1String("Chosen")) ||
+                    name.startsWith(QLatin1String("Imprint")) || name.startsWith(QLatin1String("Remembered"))) {
+                    refuse(spec, QStringLiteral("types:") + name);
+                } else if (isCardTypeOrSupertype(name)) {
+                    spec.types.append(name);
+                } else {
+                    spec.subTypes.append(name);
+                }
+            }
+        } else if (key == QLatin1String("RemoveCardTypes")) {
+            if (isTrue(value)) {
+                spec.removeCardTypes = true;
+            } else {
+                refuse(spec, QStringLiteral("param:") + key);
+            }
+        } else if (key == QLatin1String("RemoveCreatureTypes") || key == QLatin1String("RemoveSubTypes")) {
+            if (isTrue(value)) {
+                spec.removeSubTypes = true;
+            } else {
+                refuse(spec, QStringLiteral("param:") + key);
+            }
+        } else if (key == QLatin1String("Colors")) {
+            for (const QString &raw : value.split(QLatin1Char(','))) {
+                const QString name = raw.trimmed();
+                if (colorNames.contains(name)) {
+                    spec.colors.append(name);
+                } else {
+                    refuse(spec, QStringLiteral("colors:") + name);
+                }
+            }
+        } else if (key == QLatin1String("OverwriteColors")) {
+            spec.overwriteColors = isTrue(value);
+            if (!spec.overwriteColors && value != QLatin1String("False")) {
+                refuse(spec, QStringLiteral("param:") + key);
+            }
+        } else if (key == QLatin1String("Keywords")) {
+            ScriptAbility grant;
+            grant.kind = QStringLiteral("Mode");
+            grant.api = QStringLiteral("Continuous");
+            grant.params = {{QStringLiteral("Affected"), QStringLiteral("Card.Self")},
+                            {QStringLiteral("AddKeyword"), value}};
+            const KeywordGrant parsed = KeywordGrant::parse(grant);
+            spec.keywords = parsed.keywords;
+            for (const QString &reason : parsed.unsupported) {
+                refuse(spec, reason);
+            }
+        } else if (key == QLatin1String("Duration")) {
+            if (value == QLatin1String("UntilEndOfTurn")) {
+                spec.duration = EndOfTurn;
+            } else if (value == QLatin1String("Permanent")) {
+                spec.duration = Permanent;
+            } else if (value == QLatin1String("UntilHostLeavesPlay")) {
+                spec.duration = UntilHostLeavesPlay;
+            } else {
+                refuse(spec, QStringLiteral("duration:") + value);
+            }
+        } else {
+            // Conditions, RemoveAllAbilities$, RemoveKeywords$, Planeswalker$, AtEOT$, Zone$, ...
+            refuse(spec, QStringLiteral("param:") + key);
+        }
+    }
+
+    if (isAnimateAll) {
+        if (!hasValidCards) {
+            refuse(spec, QStringLiteral("target:missing"));
+        }
+        if (hasDefined || hasValidTgts) {
+            refuse(spec, QStringLiteral("target:unexpected"));
+        }
+    } else {
+        if (hasValidCards) {
+            refuse(spec, QStringLiteral("param:ValidCards"));
+        }
+        if (hasDefined && hasValidTgts) {
+            refuse(spec, QStringLiteral("target:ambiguous"));
+        } else if (!hasDefined && !hasValidTgts) {
+            spec.defineSelf = true; // Forge defaults to the host card
+        }
+    }
+    return spec;
+}
+
+} // namespace rules
