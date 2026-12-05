@@ -145,6 +145,7 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
         return true; // RepeatEachPlayer: the player a RepeatEach iteration is on (repeat_each.h)
     }
     return (who == QLatin1String("TriggeredPlayer") && scope.hasTriggeredPlayer) ||
+           (who == QLatin1String("TriggeredActivator") && scope.hasTriggeredActivator) ||
            (who == QLatin1String("TriggeredCardController") && scope.hasTriggeredCardController) ||
            (who == QLatin1String("TriggeredCardOwner") && scope.hasTriggeredCardOwner);
 }

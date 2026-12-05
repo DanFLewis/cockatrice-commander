@@ -40,6 +40,20 @@ QStringList checkChangeNum(const ScriptAbility &ability, const QMap<QString, QSt
     return reasons;
 }
 
+QStringList checkChangeType(const ScriptAbility &ability, const QMap<QString, QString> *svars)
+{
+    QStringList reasons;
+    if (!ability.has(QStringLiteral("ChangeType"))) {
+        return reasons;
+    }
+    const bool allowX = svars && svars->contains(QStringLiteral("X")) &&
+                        CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported();
+    for (const QString &part : ValidSelector::parse(ability.param(QStringLiteral("ChangeType")), allowX).unsupported) {
+        reasons.append(QStringLiteral("valid:") + part);
+    }
+    return reasons;
+}
+
 namespace
 {
 
@@ -102,11 +116,7 @@ QStringList checkChangeZoneFromLibrary(const ScriptAbility &ability, bool player
     if (ability.has(QStringLiteral("Hidden")) && ability.param(QStringLiteral("Hidden")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:ChangeZone.Hidden"));
     }
-    if (ability.has(QStringLiteral("ChangeType"))) {
-        for (const QString &part : ValidSelector::parse(ability.param(QStringLiteral("ChangeType"))).unsupported) {
-            reasons.append(QStringLiteral("valid:") + part);
-        }
-    }
+    reasons.append(checkChangeType(ability, svars));
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
     // RAMP-SEARCH: "search, reveal, leave them in the library" remembers the picks for the next links; "put it on top"
     // (LibraryPosition$ 0, or -1 for the bottom) is a search that ends by moving the pick within the library.
