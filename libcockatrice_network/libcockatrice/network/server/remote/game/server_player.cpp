@@ -1434,7 +1434,7 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
     if (pending.enterCopy) {
         return answerEnterCopy(game, pending, keys, ges); // a card entering as a copy, not a spell on the stack
     }
-    if (pending.enterTapUnlessLife > 0) {
+    if (pending.enterTapUnlessLife > 0 || pending.enterTapUnlessReveal) {
         return game->answerEnterTapUnlessLife(pending, keys, ges);
     }
     auto *caster = qobject_cast<Server_Player *>(game->getPlayers().value(pending.casterId, nullptr));

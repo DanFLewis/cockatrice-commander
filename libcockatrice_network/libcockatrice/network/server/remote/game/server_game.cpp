@@ -1195,6 +1195,7 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
         bool tap = false;
         bool noUntap = false;
         int tapUnlessLife = 0;
+        const rules::ReplacementSpec::EnterTapped *tapUnlessReveal = nullptr; // SNARL
         for (const rules::ScriptAbility &r : face->replacements) {
             const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*face, r);
             if (spec.kind == rules::ReplacementSpec::SelfDoesntUntap) {
@@ -1273,6 +1274,11 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
                         tapUnlessLife = et.payLife;
                     }
                     break;
+                case rules::ReplacementSpec::EnterTapped::UnlessReveal:
+                    if (!tapUnlessReveal) {
+                        tapUnlessReveal = &et;
+                    }
+                    break;
             }
         }
         const int playerId = controller->getPlayerId();
@@ -1309,6 +1315,50 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
                 openPrompt(pending, ges);
             }
         }
+        if (tapUnlessReveal && tapUnlessLife == 0 && !card->getTapped()) {
+            // SNARL: the controller may reveal a matching hand card; with none (or by declining) it enters tapped.
+            QList<std::pair<QString, QString>> choices;
+            Server_CardZone *hand = controller->getZones().value(ZoneNames::HAND);
+            for (Server_Card *handCard : hand ? hand->getCards() : QList<Server_Card *>()) {
+                const rules::CardFacts facts = serverrules::factsOf(*library, handCard, true);
+                const rules::Match m = tapUnlessReveal->selector.matches(facts);
+                // A card with no script can't be judged and is not offered; one whose types a static may change is.
+                if (m == rules::Match::Yes || (m == rules::Match::Unknown && facts.typesKnown)) {
+                    choices.append({QStringLiteral("reveal:%1").arg(handCard->getId()),
+                                    QStringLiteral("Reveal %1").arg(handCard->getName())});
+                }
+            }
+            if (choices.isEmpty()) {
+                tapCard(controller, table, card); // nothing to reveal
+            } else if (pendingResolve) {
+                Event_GameLogNotice notice;
+                notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+                notice.set_card_id(card->getId());
+                notice.set_card_name(card->getName().toStdString());
+                notice.set_zone_name(ZoneNames::TABLE);
+                notice.set_reason("enters tapped unless you reveal a card by hand: another question is waiting for an answer");
+                ges.enqueueGameEvent(notice, playerId);
+            } else {
+                PendingResolve pending;
+                pending.promptId = newPromptId();
+                pending.casterId = playerId;
+                pending.responderId = playerId;
+                pending.cardId = card->getId();
+                pending.cardName = card->getName();
+                pending.enterTapUnlessReveal = true;
+                pending.spec.kind = PromptSpec::UnlessPay;
+                pending.spec.responderId = playerId;
+                pending.spec.min = 1;
+                pending.spec.max = 1;
+                pending.spec.text = QStringLiteral("Reveal a card from your hand so %1 enters untapped?").arg(card->getName());
+                for (const auto &choice : choices) {
+                    pending.spec.options.append({choice.first, choice.second});
+                }
+                pending.spec.options.append({QStringLiteral("decline"), QStringLiteral("Enter tapped")});
+                pending.deadline = promptDeadline();
+                openPrompt(pending, ges);
+            }
+        }
         if (noUntap && !card->getDoesntUntap()) {
             controller->setCardAttrHelper(ges, playerId, table->getName(), card->getId(), AttrDoesntUntap,
                                           QStringLiteral("1"));
@@ -1329,6 +1379,28 @@ Response::ResponseCode Server_Game::answerEnterTapUnlessLife(const PendingResolv
     }
     closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
     const int playerId = controller->getPlayerId();
+    if (pending.enterTapUnlessReveal) {
+        // SNARL: reveal the chosen hand card if it is still there; otherwise (declined or gone) enter tapped.
+        Server_CardZone *hand = controller->getZones().value(ZoneNames::HAND);
+        Server_Card *shown = nullptr;
+        if (hand && !keys.isEmpty() && keys.first().startsWith(QLatin1String("reveal:"))) {
+            bool ok = false;
+            const int handId = keys.first().mid(7).toInt(&ok);
+            shown = ok ? hand->getCard(handId) : nullptr;
+        }
+        if (shown) {
+            controller->revealCards(hand, {shown}, {shown->getId()}, false, -1, false, ges);
+        } else if (!card->getTapped()) {
+            controller->setCardAttrHelper(ges, playerId, table->getName(), card->getId(), AttrTapped, QStringLiteral("1"));
+            Event_GameLogNotice notice;
+            notice.set_notice_type(Event_GameLogNotice::ENTERED_TAPPED);
+            notice.set_card_id(card->getId());
+            notice.set_card_name(card->getName().toStdString());
+            notice.set_zone_name(ZoneNames::TABLE);
+            ges.enqueueGameEvent(notice, playerId);
+        }
+        return Response::RespOk;
+    }
     const bool wantsPay = !keys.isEmpty() && keys.first() == QLatin1String("pay");
     if (wantsPay && controller->hasLifeCounter() && controller->getLifeTotal() >= pending.enterTapUnlessLife) {
         controller->changeLife(-pending.enterTapUnlessLife, ges);
