@@ -487,38 +487,35 @@ protected:
     }
 };
 
-TEST_F(SagaChaptersTest, EnteringOffersALoreCounterAndResolvingItOffersChapterOne)
+TEST_F(SagaChaptersTest, EnteringAddsALoreCounterAndOffersChapterOne)
 {
     startGame();
     Server_Card *saga = enter(players[0], "Test Saga");
     ASSERT_NE(saga, nullptr);
-    EXPECT_EQ(lore(saga), 0);
-    ASSERT_EQ(indexes(players[0]), (QList<int>{rules::kLoreOffer}));
+    // 714.3a: the lore counter goes on as the Saga enters, with no stack; chapter I triggers from it.
+    EXPECT_EQ(lore(saga), 1);
+    ASSERT_EQ(indexes(players[0]), (QList<int>{rules::kChapterOfferBase}));
     EXPECT_EQ(offers(players[0])[0]->getOfferedTriggerSource(), saga);
     EXPECT_EQ(noticeCount(Event_GameLogNotice::TRIGGER_OFFERED), 1);
-
-    ASSERT_EQ(resolve(players[0], offers(players[0])[0]), Response::RespOk);
-    EXPECT_EQ(lore(saga), 1);
-    // The lore token is gone and chapter I stands in its place.
-    ASSERT_EQ(indexes(players[0]), (QList<int>{rules::kChapterOfferBase}));
-    EXPECT_EQ(noticeCount(Event_GameLogNotice::TRIGGER_OFFERED), 2);
 
     const int lifeBefore = players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
     ASSERT_EQ(resolve(players[0], offers(players[0])[0]), Response::RespOk);
     EXPECT_EQ(players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount(), lifeBefore + 1);
     EXPECT_TRUE(offers(players[0]).isEmpty());
+    EXPECT_EQ(lore(saga), 1);
 }
 
-TEST_F(SagaChaptersTest, ADeclinedLoreOfferAddsNothingAndIsNotRepeatedOnTheSameCommand)
+TEST_F(SagaChaptersTest, EnteringAddsOneLoreCounterAndLaterCommandsAddNoMore)
 {
     startGame();
     Server_Card *saga = enter(players[0], "Test Saga");
     ASSERT_NE(saga, nullptr);
-    ASSERT_EQ(offers(players[0]).size(), 1);
-    // Moving the same Saga's state around again does not stack a second lore offer.
+    ASSERT_EQ(offers(players[0]).size(), 1); // chapter I
+    EXPECT_EQ(lore(saga), 1);
+    // Another command (a phase change that is not the main phase) adds no counter and offers nothing more.
     ASSERT_EQ(phase(players[0], 1), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 1);
-    EXPECT_EQ(lore(saga), 0);
+    EXPECT_EQ(lore(saga), 1);
 }
 
 TEST_F(SagaChaptersTest, AHandAddedLoreCounterOffersEachChapterItReaches)
@@ -526,15 +523,15 @@ TEST_F(SagaChaptersTest, AHandAddedLoreCounterOffersEachChapterItReaches)
     startGame();
     Server_Card *saga = enter(players[0], "Test Saga");
     ASSERT_NE(saga, nullptr);
+    ASSERT_EQ(lore(saga), 1); // chapter I was offered on entry
     for (Server_Card *token : offers(players[0])) {
         zone(players[0], ZoneNames::STACK)->removeCard(token);
     }
     ASSERT_EQ(setLore(players[0], saga, 2), Response::RespOk);
-    EXPECT_EQ(indexes(players[0]), (QList<int>{rules::kChapterOfferBase, rules::kChapterOfferBase + 1}));
+    EXPECT_EQ(indexes(players[0]), (QList<int>{rules::kChapterOfferBase + 1}));
     // Going on to three offers only the new chapter.
     ASSERT_EQ(setLore(players[0], saga, 3), Response::RespOk);
-    EXPECT_EQ(indexes(players[0]),
-              (QList<int>{rules::kChapterOfferBase, rules::kChapterOfferBase + 1, rules::kChapterOfferBase + 2}));
+    EXPECT_EQ(indexes(players[0]), (QList<int>{rules::kChapterOfferBase + 1, rules::kChapterOfferBase + 2}));
     // Lowering or clearing the counter offers nothing.
     const int before = offers(players[0]).size();
     ASSERT_EQ(setLore(players[0], saga, 1), Response::RespOk);
@@ -547,7 +544,6 @@ TEST_F(SagaChaptersTest, TheLastChapterIsAnAdvisoryNoticeOnceNothingOfItIsOnTheS
     startGame();
     Server_Card *saga = enter(players[0], "Test Short Saga");
     ASSERT_NE(saga, nullptr);
-    ASSERT_EQ(resolve(players[0], offers(players[0])[0]), Response::RespOk); // lore counter, offers chapter I
     ASSERT_EQ(indexes(players[0]), (QList<int>{rules::kChapterOfferBase}));
     EXPECT_EQ(noticeCount(Event_GameLogNotice::SBA_SAGA_SACRIFICE), 0); // chapter I is still waiting
 
@@ -559,25 +555,26 @@ TEST_F(SagaChaptersTest, TheLastChapterIsAnAdvisoryNoticeOnceNothingOfItIsOnTheS
     EXPECT_EQ(noticeCount(Event_GameLogNotice::SBA_SAGA_SACRIFICE), 1);
 }
 
-TEST_F(SagaChaptersTest, TheMainPhaseOffersALoreCounterOnlyForSagasWithChaptersLeft)
+TEST_F(SagaChaptersTest, TheMainPhaseAddsALoreCounterOnlyToSagasWithChaptersLeft)
 {
     startGame();
     Server_Card *saga = enter(players[0], "Test Saga");
     Server_Card *done = enter(players[0], "Test Short Saga");
     ASSERT_NE(saga, nullptr);
     ASSERT_NE(done, nullptr);
-    for (Server_Card *token : offers(players[0])) {
-        zone(players[0], ZoneNames::STACK)->removeCard(token);
-    }
-    ASSERT_EQ(setLore(players[0], done, 1), Response::RespOk);
+    ASSERT_EQ(lore(done), 1); // its only chapter is reached on entry
     for (Server_Card *token : offers(players[0])) {
         zone(players[0], ZoneNames::STACK)->removeCard(token);
     }
 
+    // 714.3b: as the precombat main phase begins, each Saga with chapters left gets a counter (no stack), and the
+    // chapter it reaches is offered.
     ASSERT_EQ(phase(players[0], 3), Response::RespOk);
+    EXPECT_EQ(lore(saga), 2);
+    EXPECT_EQ(lore(done), 1);
     const QList<Server_Card *> tokens = offers(players[0]);
     ASSERT_EQ(tokens.size(), 1);
-    EXPECT_EQ(tokens[0]->getOfferedTrigger(), rules::kLoreOffer);
+    EXPECT_EQ(tokens[0]->getOfferedTrigger(), rules::kChapterOfferBase + 1);
     EXPECT_EQ(tokens[0]->getOfferedTriggerSource(), saga);
     // The opponent's turn offers this player nothing.
     EXPECT_TRUE(offers(players[1]).isEmpty());
@@ -624,7 +621,28 @@ TEST_F(SagaChaptersTest, TheFirstChapterCanBeChosenToo)
     EXPECT_EQ(indexes(players[0]), (QList<int>{rules::kChapterOfferBase}));
 }
 
-TEST_F(SagaChaptersTest, ASagaPutOntoTheBattlefieldByAResolveIsOfferedItsLoreCounter)
+TEST_F(SagaChaptersTest, DrawingIntoTheMainPhaseAddsTheLoreCounterAndOffersTheChapterOnce)
+{
+    startGame();
+    Server_Card *saga = enter(players[0], "Test Saga");
+    ASSERT_NE(saga, nullptr);
+    for (Server_Card *token : offers(players[0])) { // chapter I, out of the way so nothing holds the steps back
+        zone(players[0], ZoneNames::STACK)->removeCard(token);
+    }
+    ASSERT_EQ(phase(players[0], 2), Response::RespOk); // draw step
+    // The active player's draw auto-advances into the first main phase after the command's own lore watch ran:
+    // the counter still goes on and chapter II is offered exactly once.
+    GameCommand command;
+    command.MutableExtension(Command_DrawCards::ext)->set_number(1);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+    ges.sendToGame(game);
+    ASSERT_EQ(game->getActivePhase(), 3);
+    EXPECT_EQ(lore(saga), 2);
+    EXPECT_EQ(indexes(players[0]), (QList<int>{rules::kChapterOfferBase + 1}));
+}
+
+TEST_F(SagaChaptersTest, ASagaPutOntoTheBattlefieldByAResolveGetsItsLoreCounter)
 {
     startGame();
     Server_Card *saga = put(players[0], "Test Saga", ZoneNames::HAND);
@@ -640,9 +658,10 @@ TEST_F(SagaChaptersTest, ASagaPutOntoTheBattlefieldByAResolveIsOfferedItsLoreCou
     ASSERT_GE(pick, 0);
     ASSERT_EQ(answer(players[0], id, unsigned(pick)), Response::RespOk);
     ASSERT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_EQ(lore(zone(players[0], ZoneNames::TABLE)->getCards()[0]), 1);
     const QList<Server_Card *> tokens = offers(players[0]);
     ASSERT_EQ(tokens.size(), 1);
-    EXPECT_EQ(tokens[0]->getOfferedTrigger(), rules::kLoreOffer);
+    EXPECT_EQ(tokens[0]->getOfferedTrigger(), rules::kChapterOfferBase);
     EXPECT_EQ(tokens[0]->getOfferedTriggerSource()->getName(), QStringLiteral("Test Saga"));
 }
 
@@ -676,7 +695,6 @@ TEST_F(SagaChaptersTest, AFinalChapterThatResolvesOffersTheTriggersWaitingForIt)
     Server_Card *watcher = enter(players[0], "Test Chapter Watcher");
     Server_Card *saga = enter(players[0], "Test Short Saga");
     ASSERT_TRUE(watcher && saga);
-    ASSERT_EQ(resolve(players[0], offers(players[0])[0]), Response::RespOk); // lore counter, offers chapter I
     ASSERT_EQ(indexes(players[0]), (QList<int>{rules::kChapterOfferBase}));
     ASSERT_EQ(resolve(players[0], offers(players[0])[0]), Response::RespOk); // the final chapter resolves
     const QList<Server_Card *> tokens = offers(players[0]);
@@ -694,7 +712,6 @@ TEST_F(SagaChaptersTest, AChapterBeforeTheLastOffersNoFinalChapterTrigger)
     startGame();
     ASSERT_TRUE(enter(players[0], "Test Chapter Watcher"));
     ASSERT_TRUE(enter(players[0], "Test Saga"));
-    ASSERT_EQ(resolve(players[0], offers(players[0])[0]), Response::RespOk); // lore counter
     ASSERT_EQ(resolve(players[0], offers(players[0])[0]), Response::RespOk); // chapter I of III
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }
@@ -704,7 +721,6 @@ TEST_F(SagaChaptersTest, TheFinalChapterTriggeringOffersItsWatchers)
     startGame();
     Server_Card *watcher = enter(players[0], "Test Chapter Trigger Watcher");
     ASSERT_TRUE(enter(players[0], "Test Short Saga"));
-    ASSERT_EQ(resolve(players[0], offers(players[0])[0]), Response::RespOk); // lore counter reaches the last chapter
     QList<int> sources;
     for (const Server_Card *token : offers(players[0])) {
         sources.append(token->getOfferedTriggerSource() == watcher ? 1 : 0);
@@ -762,14 +778,13 @@ TEST_F(SagaChaptersTest, ADoubleFacedSagasLastChapterReturnsItTransformedWithout
 {
     startGame();
     SAGA_TO_LAST_CHAPTER("Test Turning Saga", saga, chapter);
-    const int loreOffersBefore = int(indexes(players[0]).count(rules::kLoreOffer)); // the entry offer, still waiting
     ASSERT_EQ(resolve(players[0], chapter), Response::RespOk);
     EXPECT_EQ(saga->getZone(), zone(players[0], ZoneNames::TABLE));
     EXPECT_EQ(saga->getActiveFace(), QStringLiteral("Test Turned Beast"));
     EXPECT_EQ(lore(saga), 0); // it is a new object: the lore counters are gone
     EXPECT_EQ(noticeCount(Event_GameLogNotice::SBA_SAGA_SACRIFICE), 0);
-    // The returned card is not offered a new lore counter.
-    EXPECT_EQ(int(indexes(players[0]).count(rules::kLoreOffer)), loreOffersBefore);
+    // The returned card gets no new lore counter.
+    EXPECT_EQ(lore(saga), 0);
     ASSERT_EQ(phase(players[0], 1), Response::RespOk);
     EXPECT_EQ(noticeCount(Event_GameLogNotice::SBA_SAGA_SACRIFICE), 0);
 }
@@ -825,8 +840,6 @@ TEST_F(SagaChaptersTest, ABindingSagasChaptersRunInOrderAndItIsSacrificedAfterTh
     ASSERT_NE(victim, nullptr);
     Server_Card *saga = enter(players[0], "Test Binding Saga");
     ASSERT_NE(saga, nullptr);
-    ASSERT_EQ(indexes(players[0]), (QList<int>{rules::kLoreOffer}));
-    ASSERT_EQ(resolve(players[0], offers(players[0])[0]), Response::RespOk);
     EXPECT_EQ(lore(saga), 1);
     ASSERT_EQ(indexes(players[0]), (QList<int>{rules::kChapterOfferBase}));
     Server_Card *chapter = offers(players[0])[0];
@@ -848,7 +861,7 @@ TEST_F(SagaChaptersTest, ABindingSagaRunsAllThreeChaptersThenIsAdvisedToBeSacrif
     Server_Card *saga = enter(players[0], "Test Binding Saga");
     ASSERT_NE(victim, nullptr);
     ASSERT_NE(saga, nullptr);
-    ASSERT_EQ(resolve(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(lore(saga), 1);
     Server_Card *chapter = offers(players[0])[0];
     ASSERT_EQ(arrowCmd(players[0], chapter, players[1], victim), Response::RespOk);
     ASSERT_EQ(resolve(players[0], chapter), Response::RespOk);
@@ -856,9 +869,7 @@ TEST_F(SagaChaptersTest, ABindingSagaRunsAllThreeChaptersThenIsAdvisedToBeSacrif
     EXPECT_EQ(saga->getZone()->getName(), QString(ZoneNames::TABLE));
 
     const int forests = zone(players[0], ZoneNames::TABLE)->getCards().size();
-    ASSERT_EQ(phase(players[0], 3), Response::RespOk); // after the draw step: another lore counter
-    ASSERT_EQ(indexes(players[0]), (QList<int>{rules::kLoreOffer}));
-    ASSERT_EQ(resolve(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_EQ(phase(players[0], 3), Response::RespOk); // the first main phase: another lore counter, no stack
     EXPECT_EQ(lore(saga), 2);
     ASSERT_EQ(indexes(players[0]), (QList<int>{rules::kChapterOfferBase + 1}));
     const unsigned promptId = resolveAsking(players[0], offers(players[0])[0]);
@@ -867,7 +878,7 @@ TEST_F(SagaChaptersTest, ABindingSagaRunsAllThreeChaptersThenIsAdvisedToBeSacrif
     }
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), forests + 1);
 
-    // The next turn would offer the third counter the same way (once per turn); here it is added by hand.
+    // The next turn adds the third counter the same way (once per turn); here it is added by hand.
     ASSERT_EQ(setLore(players[0], saga, 3), Response::RespOk);
     EXPECT_EQ(lore(saga), 3);
     EXPECT_EQ(noticeCount(Event_GameLogNotice::SBA_SAGA_SACRIFICE), 0);
@@ -875,7 +886,7 @@ TEST_F(SagaChaptersTest, ABindingSagaRunsAllThreeChaptersThenIsAdvisedToBeSacrif
     EXPECT_EQ(noticeCount(Event_GameLogNotice::SBA_SAGA_SACRIFICE), 1);
 }
 
-TEST_F(SagaChaptersTest, ACastBindingSagaIsOfferedItsLoreCounterWhenItsSpellResolves)
+TEST_F(SagaChaptersTest, ACastBindingSagaGetsItsLoreCounterWhenItsSpellResolves)
 {
     startGame();
     Server_Card *victim = put(players[1], "Test Plain", ZoneNames::TABLE);
@@ -884,8 +895,6 @@ TEST_F(SagaChaptersTest, ACastBindingSagaIsOfferedItsLoreCounterWhenItsSpellReso
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     ASSERT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1);
     Server_Card *saga = zone(players[0], ZoneNames::TABLE)->getCards()[0];
-    ASSERT_EQ(indexes(players[0]), (QList<int>{rules::kLoreOffer}));
-    ASSERT_EQ(resolve(players[0], offers(players[0])[0]), Response::RespOk);
     EXPECT_EQ(lore(saga), 1);
     Server_Card *chapter = offers(players[0])[0];
     const unsigned id = resolveAsking(players[0], chapter); // no arrow: asks for the target, nothing destroyed yet
@@ -926,12 +935,7 @@ protected:
         if (saga) {
             *saga = binding;
         }
-        const QList<Server_Card *> lorePending = offers(players[0]);
-        EXPECT_EQ(lorePending.size(), 1);
-        if (lorePending.size() != 1) {
-            return nullptr;
-        }
-        EXPECT_EQ(resolve(players[0], lorePending[0]), Response::RespOk);
+        EXPECT_EQ(lore(binding), 1); // the lore counter goes on as it enters
         for (Server_Card *token : offers(players[0])) {
             if (token->getOfferedTrigger() == rules::kChapterOfferBase) {
                 return token;
@@ -957,7 +961,7 @@ protected:
     }
 };
 
-TEST_F(OfferTargetTest, TheLoreOfferAddsTheCounterAndItsTokenLeavesWithoutADestroyLog)
+TEST_F(OfferTargetTest, EnteringAddsTheLoreCounterWithoutAStackToken)
 {
     if (!bindingLoaded) {
         GTEST_SKIP() << "Forge cardsfolder not available";
@@ -965,22 +969,12 @@ TEST_F(OfferTargetTest, TheLoreOfferAddsTheCounterAndItsTokenLeavesWithoutADestr
     startGame();
     Server_Card *binding = enter(players[0], "Binding the Old Gods");
     ASSERT_NE(binding, nullptr);
-    ASSERT_EQ(lore(binding), 0);
+    EXPECT_EQ(lore(binding), 1); // 714.3a: the lore counter goes on as the Saga enters, with no stack
+    EXPECT_FALSE(uis[0]->counterEvents.isEmpty());
     const QList<Server_Card *> pending = offers(players[0]);
     ASSERT_EQ(pending.size(), 1);
-    ASSERT_EQ(pending[0]->getOfferedTrigger(), rules::kLoreOffer);
-    const int tokenId = pending[0]->getId();
-    ASSERT_EQ(resolve(players[0], pending[0]), Response::RespOk);
-    EXPECT_EQ(lore(binding), 1); // 714.3a: the lore counter goes on when the offer resolves
-    EXPECT_FALSE(uis[0]->counterEvents.isEmpty());
-    bool found = false;
-    for (const auto &destroyed : uis[0]->destroys) {
-        if (destroyed.first == tokenId) {
-            found = true;
-            EXPECT_TRUE(destroyed.second) << "the offer token's removal must say it was an ability";
-        }
-    }
-    EXPECT_TRUE(found);
+    EXPECT_EQ(pending[0]->getOfferedTrigger(), rules::kChapterOfferBase); // chapter I triggers from it
+    EXPECT_TRUE(uis[0]->destroys.isEmpty()); // no lore token came and went
 }
 
 TEST_F(OfferTargetTest, ATargetedChapterWithNoArrowAsksForTheTargetAndDestroysThePick)
