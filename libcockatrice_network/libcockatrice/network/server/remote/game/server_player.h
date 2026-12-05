@@ -102,9 +102,11 @@ public:
     QString getPlayerName() const;
 
     Response::ResponseCode drawCards(GameEventStorage &ges, int number);
+    void forgetDrawnCard(int cardId);
     /// Adds @p delta to the life counter, with the same events and loss checks as a manual change.
     void changeLife(int delta, GameEventStorage &ges);
     bool hasLifeCounter() const;
+    int getLifeTotal() const;
     void onCardBeingMoved(GameEventStorage &ges,
                           const MoveCardStruct &cardStruct,
                           Server_CardZone *startzone,
@@ -149,6 +151,8 @@ public:
     cmdSetDesignation(const Command_SetDesignation &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     Response::ResponseCode
     cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
+    Response::ResponseCode
+    cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     Response::ResponseCode cmdChangeZoneProperties(const Command_ChangeZoneProperties &cmd,
                                                    ResponseContainer &rc,
                                                    GameEventStorage &ges) override;

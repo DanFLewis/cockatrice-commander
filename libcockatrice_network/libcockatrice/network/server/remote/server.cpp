@@ -415,7 +415,7 @@ void Server::externalUserLeft(const QString &userName)
             continue;
         }
 
-        participant->disconnectClient();
+        participant->disconnectClient(user);
     }
     roomsLock.unlock();
 
