@@ -42,6 +42,7 @@ line there when you reserve one.
 | | 2030 | `Event_CombatChanged` |
 | | 2040 | `Event_StackChanged` |
 | `Event_GameLogNotice.NoticeType` | 1-14 | `UNDO_DRAW_FAILED` through `TRIGGER_OFFERED` |
+| | 15 | `LIBRARY_LOOKED` |
 | | 20-22 | `COMBAT_DAMAGE_DEALT`, `COMBAT_REFUSED`, `COMBAT_DAMAGE_UNDONE` |
 | | 30-31 | `LETHAL_DAMAGE`, `LOYALTY_ZERO` |
 | | 35 | `TRIGGER_FLOOD_CAPPED` |
