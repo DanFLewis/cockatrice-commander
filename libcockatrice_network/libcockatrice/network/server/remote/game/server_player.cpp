@@ -1447,15 +1447,27 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
             break;
     }
     re->set_paid(result.outcome == CostPayResult::Paid);
-    if (result.plan.status != rules::PaymentPlan::Unsupported) {
+    auto costText = [](const rules::Cost &cost) {
         QStringList shards;
-        for (const rules::ManaShard &shard : result.plan.effectiveCost.mana.shards) {
+        for (const rules::ManaShard &shard : cost.mana.shards) {
             shards << shard.text;
         }
-        for (const rules::CostPart &part : result.plan.effectiveCost.parts) {
+        for (const rules::CostPart &part : cost.parts) {
             shards << part.raw;
         }
-        re->set_cost((shards.isEmpty() ? QStringLiteral("0") : shards.join(QLatin1Char(' '))).toStdString());
+        return (shards.isEmpty() ? QStringLiteral("0") : shards.join(QLatin1Char(' '))).toStdString();
+    };
+    if (result.plan.status != rules::PaymentPlan::Unsupported) {
+        re->set_cost(costText(result.plan.effectiveCost));
+        if (!result.adjustments.isEmpty()) {
+            re->set_base_cost(costText(result.baseCost));
+        }
+    }
+    for (const CostAdjustment &adjustment : result.adjustments) {
+        auto *out = re->add_adjustments();
+        out->set_card_id(adjustment.cardId);
+        out->set_card_name(adjustment.cardName.toStdString());
+        out->set_raise(adjustment.raise);
     }
     re->set_commander_tax(result.commanderTax);
     fillManaPool(re->mutable_pool(), result.pool);

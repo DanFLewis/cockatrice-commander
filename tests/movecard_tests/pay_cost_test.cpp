@@ -101,6 +101,13 @@ const char *kScripts[][2] = {
     {"pact", "Name:Test Pact\nManaCost:B\nTypes:Sorcery\nA:SP$ Draw | Cost$ B PayLife<2> | NumCards$ 2\n"},
     {"reducer", "Name:Test Reducer\nManaCost:1\nTypes:Artifact\n"
                 "S:Mode$ ReduceCost | ValidCard$ Instant | Type$ Spell | Activator$ You | Amount$ 1\n"},
+    {"taxer", "Name:Test Taxer\nManaCost:2\nTypes:Artifact\n"
+              "S:Mode$ RaiseCost | ValidCard$ Card | Type$ Spell | Activator$ Opponent | Amount$ 1\n"},
+    {"grump", "Name:Test Grump\nManaCost:2\nTypes:Artifact\n"
+              "S:Mode$ ReduceCost | ValidCard$ Instant | Type$ Spell | Amount$ 1 | IsPresent$ Creature.YouCtrl\n"},
+    {"cheapie", "Name:Test Cheapie\nManaCost:2 U\nTypes:Sorcery\n"
+                "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | EffectZone$ All\n"
+                "A:SP$ Draw | NumCards$ 1\n"},
 };
 
 std::string makeDeck(bool withBanner)
@@ -110,7 +117,7 @@ std::string makeDeck(bool withBanner)
         deck.setBannerCard(CardRef{"Test Leader"});
     }
     for (const char *name : {"Test Tower", "Test Bolt", "Test Charm", "Test Giant", "Test Leader", "Test Fireball",
-                             "Test Pact", "Test Reducer"}) {
+                             "Test Pact", "Test Reducer", "Test Taxer", "Test Grump", "Test Cheapie"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -537,11 +544,11 @@ TEST_F(PayCostTest, UnsupportedCostIsPaidByHandWithAnIssue)
     EXPECT_EQ(pool(p, "r"), 0);
 }
 
-TEST_F(PayCostTest, CostStaticTurnsOffAutoPay)
+TEST_F(PayCostTest, ConditionalCostStaticTurnsOffAutoPay)
 {
     startGame();
     Server_Player *p = players[0];
-    put(p, "Test Reducer");
+    put(p, "Test Grump");
     Server_Card *bolt = put(p, "Test Bolt", ZoneNames::STACK);
     setPool(p, "r", 1);
     GameEventStorage ges;
@@ -549,8 +556,114 @@ TEST_F(PayCostTest, CostStaticTurnsOffAutoPay)
     ASSERT_EQ(paid.code, Response::RespOk);
     EXPECT_FALSE(paid.response.paid());
     EXPECT_EQ(paid.response.status(), Response_PayCost::NEEDS_CHOICE);
-    EXPECT_TRUE(paid.hasIssueContaining("Test Reducer"));
+    EXPECT_TRUE(paid.hasIssueContaining("Test Grump"));
     EXPECT_EQ(pool(p, "r"), 1);
+}
+
+TEST_F(PayCostTest, PlainReductionShowsTheAdjustedCostAndPaysIt)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Test Reducer");
+    Server_Card *charm = put(p, "Test Charm", ZoneNames::STACK);
+    setPool(p, "w", 2);
+
+    GameEventStorage preview;
+    Paid planned = pay(p, charm, preview, Pay{.preview = true});
+    ASSERT_EQ(planned.code, Response::RespOk);
+    EXPECT_EQ(planned.response.status(), Response_PayCost::FORCED);
+    EXPECT_EQ(planned.response.cost(), "W");
+    EXPECT_EQ(planned.response.base_cost(), "1 W");
+    ASSERT_EQ(planned.response.adjustments_size(), 1);
+    EXPECT_EQ(planned.response.adjustments(0).card_name(), "Test Reducer");
+    EXPECT_FALSE(planned.response.adjustments(0).raise());
+    EXPECT_EQ(pool(p, "w"), 2);
+
+    GameEventStorage ges;
+    Paid paid = pay(p, charm, ges);
+    ASSERT_EQ(paid.code, Response::RespOk);
+    EXPECT_TRUE(paid.response.paid());
+    EXPECT_EQ(pool(p, "w"), 1);
+
+    GameEventStorage undo;
+    EXPECT_EQ(undoMana(p, undo), Response::RespOk);
+    EXPECT_EQ(pool(p, "w"), 2);
+}
+
+TEST_F(PayCostTest, ModifiersThatDoNotApplyChangeNothingAndDoNotVeto)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(players[1], "Test Reducer"); // Activator$ You: not for the opponent
+    put(p, "Test Reducer");          // ValidCard$ Instant: not for a creature
+    Server_Card *giant = put(p, "Test Giant", ZoneNames::STACK);
+    setPool(p, "g", 2);
+    GameEventStorage ges;
+    Paid paid = pay(p, giant, ges);
+    ASSERT_EQ(paid.code, Response::RespOk);
+    EXPECT_EQ(paid.response.status(), Response_PayCost::FORCED);
+    EXPECT_TRUE(paid.response.paid());
+    EXPECT_EQ(paid.response.cost(), "G G");
+    EXPECT_EQ(paid.response.adjustments_size(), 0);
+    EXPECT_FALSE(paid.response.has_base_cost());
+
+    Server_Card *charm = put(p, "Test Charm", ZoneNames::STACK);
+    setPool(p, "w", 2);
+    Paid preview = pay(p, charm, ges, Pay{.preview = true});
+    EXPECT_EQ(preview.response.cost(), "W") << "only the caster's own reducer applies";
+    EXPECT_EQ(preview.response.adjustments_size(), 1);
+}
+
+TEST_F(PayCostTest, OpponentsRaiseIsAppliedAndNamed)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(players[1], "Test Taxer");
+    Server_Card *bolt = put(p, "Test Bolt", ZoneNames::STACK);
+    setPool(p, "r", 2);
+    GameEventStorage ges;
+    Paid planned = pay(p, bolt, ges, Pay{.preview = true});
+    ASSERT_EQ(planned.code, Response::RespOk);
+    EXPECT_EQ(planned.response.status(), Response_PayCost::FORCED);
+    EXPECT_EQ(planned.response.cost(), "1 R");
+    EXPECT_EQ(planned.response.base_cost(), "R");
+    ASSERT_EQ(planned.response.adjustments_size(), 1);
+    EXPECT_TRUE(planned.response.adjustments(0).raise());
+
+    put(p, "Test Taxer"); // the caster's own does not raise their spells
+    Paid again = pay(p, bolt, ges, Pay{.preview = true});
+    EXPECT_EQ(again.response.cost(), "1 R");
+}
+
+TEST_F(PayCostTest, ASpellsOwnReductionApplies)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *cheapie = put(p, "Test Cheapie", ZoneNames::STACK);
+    setPool(p, "u", 1);
+    setPool(p, "g", 1);
+    GameEventStorage ges;
+    Paid planned = pay(p, cheapie, ges, Pay{.preview = true});
+    ASSERT_EQ(planned.code, Response::RespOk);
+    EXPECT_EQ(planned.response.cost(), "1 U");
+    EXPECT_EQ(planned.response.base_cost(), "2 U");
+    ASSERT_EQ(planned.response.adjustments_size(), 1);
+    EXPECT_EQ(planned.response.adjustments(0).card_name(), "Test Cheapie");
+}
+
+TEST_F(PayCostTest, ACasterCanStillPayAnyAmountByHandWithAModifierOut)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Test Reducer");
+    Server_Card *charm = put(p, "Test Charm", ZoneNames::STACK);
+    setPool(p, "w", 3);
+    GameEventStorage ges;
+    Paid paid = pay(p, charm, ges, Pay{.hasPayment = true, .w = 3});
+    ASSERT_EQ(paid.code, Response::RespOk);
+    EXPECT_TRUE(paid.response.paid());
+    EXPECT_EQ(pool(p, "w"), 0);
+    EXPECT_FALSE(paid.response.issues().empty()) << "the mismatch is advisory";
 }
 
 TEST_F(PayCostTest, CommanderTaxComesFromCastInfo)
