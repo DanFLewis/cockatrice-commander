@@ -43,6 +43,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_destroy_card.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
+#include <cstdlib>
 #include <fstream>
 #include <sstream>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -60,8 +61,12 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/triggers/chapter.h>
 
-static const char *const kBindingPath =
-    "C:/Users/Dan/projects/forge-cards/forge-gui/res/cardsfolder/b/binding_the_old_gods.txt";
+/// The real Forge script, from FORGE_CARDSFOLDER (empty when it is unset; the OfferTarget tests then skip).
+static std::string bindingPath()
+{
+    const char *folder = std::getenv("FORGE_CARDSFOLDER");
+    return folder && *folder ? std::string(folder) + "/b/binding_the_old_gods.txt" : std::string();
+}
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -198,12 +203,17 @@ const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
-std::string makeDeck()
+/// @p withBinding adds the real Binding the Old Gods, only when its script is loaded: an unscripted card in the
+/// library makes every library search refuse.
+std::string makeDeck(bool withBinding)
 {
     DeckList deck;
     for (const char *name : {"Test Saga", "Test Saga", "Test Short Saga", "Test Ahead Saga", "Test Bogus Saga",
-                             "Test Plain", "Test Turning Saga", "Test Exiling Saga", "Test Hollow Saga", "Test Chapter Watcher", "Test Chapter Trigger Watcher", "Test Fetch", "Binding the Old Gods", "Test Binding Saga"}) {
+                             "Test Plain", "Test Turning Saga", "Test Exiling Saga", "Test Hollow Saga", "Test Chapter Watcher", "Test Chapter Trigger Watcher", "Test Fetch", "Test Binding Saga"}) {
         deck.addCard(name, "main");
+    }
+    if (withBinding) {
+        deck.addCard("Binding the Old Gods", "main");
     }
     for (int i = 0; i < 10; ++i) {
         deck.addCard("Forest", "main");
@@ -231,8 +241,8 @@ protected:
             server.library.addScript(path, text);
         }
         // The real Forge script, read at runtime and never copied (its backslashes are part of the text).
-        std::ifstream file(kBindingPath, std::ios::binary);
-        if (file) {
+        std::ifstream file(bindingPath(), std::ios::binary);
+        if (!bindingPath().empty() && file) {
             std::stringstream text;
             text << file.rdbuf();
             server.library.addScript("binding_the_old_gods", QString::fromUtf8(text.str().c_str()));
@@ -282,7 +292,7 @@ protected:
             players[i] = qobject_cast<Server_Player *>(all.value(i));
             ASSERT_NE(players[i], nullptr);
             Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck());
+            cmd.set_deck(makeDeck(bindingLoaded));
             GameEventStorage ges;
             ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
             players[i]->setReadyStart(true);
@@ -820,14 +830,15 @@ TEST_F(SagaChaptersTest, ABindingSagasChaptersRunInOrderAndItIsSacrificedAfterTh
     EXPECT_EQ(lore(saga), 1);
     ASSERT_EQ(indexes(players[0]), (QList<int>{rules::kChapterOfferBase}));
     Server_Card *chapter = offers(players[0])[0];
-    // Without a target the chapter is refused; it never destroys the Saga itself.
-    EXPECT_NE(resolve(players[0], chapter), Response::RespOk);
+    // Without an arrow the chapter asks for its target (OFFER-TARGET). Its own Saga is not an option: the target
+    // must be a nonland permanent an opponent controls, so it never destroys the Saga itself.
+    int options = 0;
+    ASSERT_NE(resolveAsking(players[0], chapter, &options), 0u);
+    EXPECT_EQ(lastPrompt.kind(), ServerInfo_Prompt::PICK_CARDS);
+    ASSERT_EQ(options, 1);
+    EXPECT_EQ(lastPrompt.options(0).card_id(), victim->getId());
     EXPECT_EQ(saga->getZone()->getName(), QString(ZoneNames::TABLE));
-    // An arrow to its own Saga is an illegal target for "an opponent controls".
-    ASSERT_EQ(arrowCmd(players[0], chapter, players[0], saga), Response::RespOk);
-    EXPECT_NE(resolve(players[0], chapter), Response::RespOk);
-    EXPECT_EQ(saga->getZone()->getName(), QString(ZoneNames::TABLE));
-    EXPECT_EQ(victim->getZone()->getName(), QString(ZoneNames::TABLE));
+    EXPECT_EQ(victim->getZone()->getName(), QString(ZoneNames::TABLE)); // nothing happens before the answer
 }
 
 TEST_F(SagaChaptersTest, ABindingSagaRunsAllThreeChaptersThenIsAdvisedToBeSacrificed)
@@ -877,10 +888,12 @@ TEST_F(SagaChaptersTest, ACastBindingSagaIsOfferedItsLoreCounterWhenItsSpellReso
     ASSERT_EQ(resolve(players[0], offers(players[0])[0]), Response::RespOk);
     EXPECT_EQ(lore(saga), 1);
     Server_Card *chapter = offers(players[0])[0];
-    EXPECT_NE(resolve(players[0], chapter), Response::RespOk); // no target yet: refused, nothing destroyed
+    const unsigned id = resolveAsking(players[0], chapter); // no arrow: asks for the target, nothing destroyed yet
+    ASSERT_NE(id, 0u);
     EXPECT_EQ(saga->getZone()->getName(), QString(ZoneNames::TABLE));
-    ASSERT_EQ(arrowCmd(players[0], chapter, players[1], victim), Response::RespOk);
-    ASSERT_EQ(resolve(players[0], chapter), Response::RespOk);
+    EXPECT_EQ(victim->getZone()->getName(), QString(ZoneNames::TABLE));
+    ASSERT_EQ(lastPrompt.options_size(), 1);
+    ASSERT_EQ(answer(players[0], id, 0), Response::RespOk);
     EXPECT_EQ(victim->getZone()->getName(), QString(ZoneNames::GRAVE));
     EXPECT_EQ(saga->getZone()->getName(), QString(ZoneNames::TABLE));
 }
