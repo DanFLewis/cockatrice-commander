@@ -170,6 +170,8 @@ protected:
 
 private:
     std::unique_ptr<rules::CardScriptLibrary> cardScripts;
+    int triggerCapPerCommand = 25;
+    int triggerCapPerPlayer = 50;
     enum DatabaseType
     {
         DatabaseNone,
@@ -339,6 +341,14 @@ public:
     const rules::CardScriptLibrary *getCardScriptLibrary() const override
     {
         return cardScripts.get();
+    }
+    int getTriggerOfferCapPerCommand() const override
+    {
+        return triggerCapPerCommand;
+    }
+    int getTriggerOfferCapPerPlayer() const override
+    {
+        return triggerCapPerPlayer;
     }
     int getMaxTcpUserLimit() const;
     int getMaxWebSocketUserLimit() const;

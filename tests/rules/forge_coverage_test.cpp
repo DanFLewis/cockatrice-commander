@@ -11,6 +11,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/trigger_spec.h>
 
 using namespace rules;
 
@@ -94,7 +95,15 @@ TEST(ForgeCoverage, Report)
                 if (a.source.startsWith(QLatin1String("T:"))) {
                     ++triggers;
                     triggersSupported += a.supported ? 1 : 0;
-                    ApiTally &m = triggerModes[a.api];
+                    // ChangesZone is split by what happened: enters, dies, or another zone change.
+                    QString mode = a.api;
+                    if (a.api == QLatin1String("ChangesZone")) {
+                        const auto event = TriggerSpec::parse(face.triggers[a.source.mid(2).toInt()]).event;
+                        mode += event == TriggerSpec::Event::Entered ? QStringLiteral(" (enters)")
+                                : event == TriggerSpec::Event::Dies  ? QStringLiteral(" (dies)")
+                                                                     : QStringLiteral(" (other)");
+                    }
+                    ApiTally &m = triggerModes[mode];
                     ++m.chains;
                     m.supported += a.supported ? 1 : 0;
                     for (const QString &r : a.reasons) {
@@ -167,7 +176,7 @@ TEST(ForgeCoverage, Report)
             modes.append({it.key(), it.value().chains});
         }
         std::sort(modes.begin(), modes.end(), [](const auto &x, const auto &y) { return x.second > y.second; });
-        for (int i = 0; i < std::min<qsizetype>(modes.size(), 8); ++i) {
+        for (int i = 0; i < std::min<qsizetype>(modes.size(), 12); ++i) {
             const ApiTally &m = triggerModes[modes[i].first];
             s << "  " << modes[i].first << ": " << m.supported << " / " << m.chains << "\n";
         }

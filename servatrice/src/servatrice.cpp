@@ -343,6 +343,9 @@ bool Servatrice::initServer()
         }
     }
 
+    triggerCapPerCommand = qMax(1, settingsCache->value("game/trigger_cap_per_command", 25).toInt());
+    triggerCapPerPlayer = qMax(1, settingsCache->value("game/trigger_cap_per_player", 50).toInt());
+
     // METRICS (always active. Slow-command logging and stall watchdogs are
     // controlled by their respective thresholds below). Read up front so the
     // values are available before any pool thread is started and watchdogged.

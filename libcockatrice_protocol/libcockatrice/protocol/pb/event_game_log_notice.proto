@@ -35,6 +35,9 @@ message Event_GameLogNotice {
         // Automated card effects: card_name has a trigger waiting; card_id is the token on the controller's stack.
         // Resolve the token to run it, or move it away to decline.
         TRIGGER_OFFERED = 14;
+        // Automated card effects: a command's trigger offers hit the flood cap; value is how many were left out.
+        // Those triggers were not offered; resolve them by hand.
+        TRIGGER_FLOOD_CAPPED = 35;
     }
 
     extend GameEvent {
