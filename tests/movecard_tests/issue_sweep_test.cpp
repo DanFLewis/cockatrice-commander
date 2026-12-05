@@ -116,7 +116,8 @@ QString realScript(const QString &file)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "The Great Henge", "Herd Heirloom", "Aerid Konstrari"}) {
+    for (const char *name : {"Test Bear", "The Great Henge", "Herd Heirloom", "Aerid Konstrari", "Soul Warden",
+                             "Reckless Fireweaver"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -140,7 +141,8 @@ protected:
     void SetUp() override
     {
         rng = &testRng;
-        for (const QString &file : {QString("t/the_great_henge.txt"), QString("h/herd_heirloom.txt"), QString("a/aerid_konstrari.txt")}) {
+        for (const QString &file : {QString("t/the_great_henge.txt"), QString("h/herd_heirloom.txt"), QString("a/aerid_konstrari.txt"),
+                                  QString("s/soul_warden.txt"), QString("r/reckless_fireweaver.txt")}) {
             const QString text = realScript(file);
             if (!text.isEmpty()) {
                 server.library.addScript(file, text);
@@ -512,6 +514,88 @@ TEST_F(IssueSweepScenario, AeridActivationMakesAHeartwoodAndIsNotAManaAbility)
     for (const auto &ability : support.abilities()) {
         EXPECT_FALSE(ability.is_mana_ability()) << "reminder text of the token is not Aerid's own mana ability";
     }
+}
+
+/// Live report (webatrice #120): the client puts an activated ability on the stack with Command_ActivateAbility and
+/// then either resolves it (Command_ResolveCard) or, as the shared stack's Resolve did for a token named after a
+/// permanent, plays it with Command_MoveCard stack -> table. Either way the ability runs: a Heartwood is made, the
+/// source gets +X/+0 counting it, and nothing treats the ability as a permanent entering the battlefield.
+class AeridLiveScenario : public IssueSweepScenario
+{
+protected:
+    Server_Card *aerid = nullptr;
+    Server_Card *abilityToken = nullptr;
+    int heartwoodsBefore = 0;
+
+    /// Soul Warden ("another creature enters") and Reckless Fireweaver ("an artifact you control enters") watch the
+    /// battlefield; Aerid enters and its own offers are resolved, then its {6} ability is activated.
+    void setUpActivation()
+    {
+        put(players[0], "Soul Warden");
+        put(players[0], "Reckless Fireweaver");
+        aerid = put(players[0], "Aerid Konstrari");
+        ASSERT_NE(aerid, nullptr);
+        for (int guard = 0; guard < 10 && !offersOf(players[0]).isEmpty(); ++guard) {
+            Server_Card *offer = offersOf(players[0]).first();
+            ASSERT_EQ(resolveOffer(players[0], offer), Response::RespOk) << refusalText().toStdString();
+        }
+        ASSERT_TRUE(offersOf(players[0]).isEmpty());
+        heartwoodsBefore = countNamed(players[0], ZoneNames::TABLE, "Heartwood");
+        ASSERT_EQ(activate(players[0], aerid, 0), Response::RespOk) << refusalText().toStdString();
+        const QList<Server_Card *> stack = zone(players[0], ZoneNames::STACK)->getCards();
+        ASSERT_EQ(stack.size(), 1) << "only the ability goes on the stack; nothing offers a trigger for it";
+        abilityToken = stack.first();
+        EXPECT_TRUE(abilityToken->isOfferedAbility());
+    }
+
+    void expectTheAbilityRan()
+    {
+        EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Aerid Konstrari"), 1) << "the ability is not a permanent";
+        EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Heartwood"), heartwoodsBefore + 1);
+        int artifacts = 0;
+        for (Server_Card *each : zone(players[0], ZoneNames::TABLE)->getCards()) {
+            artifacts += each->getName() == QLatin1String("Heartwood") ? 1 : 0;
+        }
+        ASSERT_EQ(game->getEotBuffs().size(), 1);
+        EXPECT_EQ(game->getEotBuffs().first().addPower, artifacts);
+        EXPECT_EQ(game->getEotBuffs().first().targetCardId, aerid->getId());
+        // The new Heartwood is an artifact entering (Fireweaver); no creature entered (Soul Warden).
+        const QList<Server_Card *> offers = offersOf(players[0]);
+        ASSERT_EQ(offers.size(), 1);
+        EXPECT_TRUE(offers.first()->getName() == QLatin1String("Reckless Fireweaver"))
+            << offers.first()->getName().toStdString();
+        EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().size() == 1) << "the ability left the stack";
+    }
+};
+
+TEST_F(AeridLiveScenario, ResolvingTheAbilityRunsItAndNothingEnters)
+{
+    NEED_SCRIPTS();
+    setUpActivation();
+    ASSERT_NE(abilityToken, nullptr);
+    ASSERT_EQ(resolveOffer(players[0], abilityToken), Response::RespOk) << refusalText().toStdString();
+    expectTheAbilityRan();
+}
+
+TEST_F(AeridLiveScenario, PlayingTheAbilityToTheBattlefieldResolvesItInstead)
+{
+    NEED_SCRIPTS();
+    setUpActivation();
+    ASSERT_NE(abilityToken, nullptr);
+    move(players[0], abilityToken, ZoneNames::TABLE);
+    expectTheAbilityRan();
+}
+
+TEST_F(AeridLiveScenario, MovingTheAbilityAwayDeclinesItAndOffersNothing)
+{
+    NEED_SCRIPTS();
+    setUpActivation();
+    ASSERT_NE(abilityToken, nullptr);
+    move(players[0], abilityToken, ZoneNames::GRAVE);
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty());
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Aerid Konstrari"), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Heartwood"), heartwoodsBefore);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }
 
 } // namespace
