@@ -1,0 +1,391 @@
+#include "count_expr.h"
+
+#include <QSet>
+#include <cmath>
+
+namespace rules
+{
+
+namespace
+{
+constexpr int kMaxSvarDepth = 4;
+
+enum class OpKind
+{
+    Plus,
+    Minus,
+    Times,
+    NMinus,
+    LimitMax,
+    LimitMin,
+    Twice,
+    Thrice,
+    HalfUp,
+    HalfDown,
+};
+} // namespace
+
+struct CountExpr::Node
+{
+    enum Kind
+    {
+        Number,
+        Cards,
+        Hand,
+        AllHands,
+        Domain,
+        Ref,
+    };
+    struct Op
+    {
+        OpKind kind = OpKind::Plus;
+        int n = 0;
+        std::shared_ptr<const Node> operand; ///< set when the operand names an SVar
+    };
+
+    Kind kind = Number;
+    int number = 0;
+    ValidSelector selector;
+    bool battlefield = false;
+    bool graveyard = false;
+    bool oppHands = false;
+    std::shared_ptr<const Node> ref;
+    QList<Op> ops;
+};
+
+namespace
+{
+
+using Node = CountExpr::Node;
+using NodePtr = std::shared_ptr<Node>;
+
+std::optional<int> evaluateNode(const Node &node, const BoardView &board);
+
+std::optional<int> countCards(const Node &node, const BoardView &board)
+{
+    int total = 0;
+    const auto scan = [&](const QList<CardFacts> &cards) {
+        for (const CardFacts &card : cards) {
+            const Match m = node.selector.matches(card);
+            if (m == Match::Unknown) {
+                return false;
+            }
+            total += m == Match::Yes ? 1 : 0;
+        }
+        return true;
+    };
+    if ((node.battlefield && !scan(board.battlefield)) || (node.graveyard && !scan(board.yourGraveyard)) ||
+        (node.graveyard && !scan(board.oppGraveyards))) {
+        return std::nullopt;
+    }
+    return total;
+}
+
+std::optional<int> countDomain(const BoardView &board)
+{
+    static const QStringList basicTypes = {"Plains", "Island", "Swamp", "Mountain", "Forest"};
+    QSet<QString> seen;
+    for (const CardFacts &card : board.battlefield) {
+        if (!card.youControl) {
+            continue;
+        }
+        if (!card.typesKnown) {
+            return std::nullopt; // it might be a land
+        }
+        if (!card.types.contains(QLatin1String("Land"))) {
+            continue;
+        }
+        for (const QString &type : basicTypes) {
+            if (card.types.contains(type)) {
+                seen.insert(type);
+            }
+        }
+    }
+    return static_cast<int>(seen.size());
+}
+
+std::optional<int> applyOp(const Node::Op &op, int value, const BoardView &board)
+{
+    int n = op.n;
+    if (op.operand) {
+        const std::optional<int> operand = evaluateNode(*op.operand, board);
+        if (!operand) {
+            return std::nullopt;
+        }
+        n = *operand;
+    }
+    switch (op.kind) {
+        case OpKind::Plus:
+            return value + n;
+        case OpKind::Minus:
+            return value - n;
+        case OpKind::Times:
+            return value * n;
+        case OpKind::NMinus:
+            return n - value;
+        case OpKind::LimitMax:
+            return qMin(value, n);
+        case OpKind::LimitMin:
+            return qMax(value, n);
+        case OpKind::Twice:
+            return value * 2;
+        case OpKind::Thrice:
+            return value * 3;
+        case OpKind::HalfUp:
+            // Rounding of negative halves isn't pinned down, so only non-negative values are known.
+            return value < 0 ? std::nullopt : std::optional<int>((value + 1) / 2);
+        case OpKind::HalfDown:
+            return value < 0 ? std::nullopt : std::optional<int>(value / 2);
+    }
+    return std::nullopt;
+}
+
+std::optional<int> evaluateNode(const Node &node, const BoardView &board)
+{
+    std::optional<int> value;
+    switch (node.kind) {
+        case Node::Number:
+            value = node.number;
+            break;
+        case Node::Cards:
+            value = countCards(node, board);
+            break;
+        case Node::Hand: {
+            int size = board.yourHandSize;
+            if (node.oppHands) {
+                size = 0;
+                for (int s : board.oppHandSizes) {
+                    size += s;
+                }
+            }
+            value = size;
+            break;
+        }
+        case Node::AllHands: {
+            int size = board.yourHandSize;
+            for (int s : board.oppHandSizes) {
+                size += s;
+            }
+            value = size;
+            break;
+        }
+        case Node::Domain:
+            value = countDomain(board);
+            break;
+        case Node::Ref:
+            value = evaluateNode(*node.ref, board);
+            break;
+    }
+    for (const Node::Op &op : node.ops) {
+        if (!value) {
+            return std::nullopt;
+        }
+        value = applyOp(op, *value, board);
+    }
+    return value;
+}
+
+NodePtr parseNode(const QString &text, const QMap<QString, QString> &svars, int depth, QStringList &reasons);
+
+/// An integer, or the name of an SVar holding an expression.
+bool parseOperand(const QString &arg, const QMap<QString, QString> &svars, int depth, QStringList &reasons,
+                  Node::Op &op)
+{
+    bool ok = false;
+    const int n = arg.trimmed().toInt(&ok);
+    if (ok) {
+        op.n = n;
+        return true;
+    }
+    const QString name = arg.trimmed();
+    if (!svars.contains(name)) {
+        reasons.append(QStringLiteral("svar-missing:") + name);
+        return false;
+    }
+    op.operand = parseNode(svars.value(name), svars, depth + 1, reasons);
+    return op.operand != nullptr;
+}
+
+bool parseSuffix(const QString &suffix, const QMap<QString, QString> &svars, int depth, QStringList &reasons,
+                 Node::Op &op)
+{
+    const int dot = suffix.indexOf(QLatin1Char('.'));
+    const QString name = (dot < 0 ? suffix : suffix.left(dot)).trimmed();
+    const QString arg = dot < 0 ? QString() : suffix.mid(dot + 1);
+    struct Entry
+    {
+        const char *name;
+        OpKind kind;
+        bool takesArg;
+    };
+    static const Entry table[] = {
+        {"Plus", OpKind::Plus, true},         {"Minus", OpKind::Minus, true},
+        {"Times", OpKind::Times, true},       {"NMinus", OpKind::NMinus, true},
+        {"LimitMax", OpKind::LimitMax, true}, {"LimitMin", OpKind::LimitMin, true},
+        {"Twice", OpKind::Twice, false},      {"Thrice", OpKind::Thrice, false},
+        {"HalfUp", OpKind::HalfUp, false},    {"HalfDown", OpKind::HalfDown, false},
+    };
+    for (const Entry &entry : table) {
+        if (name == QLatin1String(entry.name)) {
+            op.kind = entry.kind;
+            if (entry.takesArg != (dot >= 0)) {
+                break; // `Plus` with no operand, `Twice.3`
+            }
+            return !entry.takesArg || parseOperand(arg, svars, depth, reasons, op);
+        }
+    }
+    reasons.append(QStringLiteral("count-math:") + name);
+    return false;
+}
+
+/// A selector over cards in zones, checked for what the server can count.
+bool parseCountSelector(const QString &arg, bool offBattlefield, Node &node, QStringList &reasons)
+{
+    if (arg.contains(QLatin1Char('$'))) {
+        reasons.append(QStringLiteral("valid:") + arg.mid(arg.indexOf(QLatin1Char('$'))));
+        return false;
+    }
+    bool ok = true;
+    for (const QString &alternative : arg.split(QLatin1Char(','))) {
+        const QString part = alternative.trimmed();
+        const int dot = part.indexOf(QLatin1Char('.'));
+        QStringList words = {dot < 0 ? part : part.left(dot)};
+        if (dot >= 0) {
+            words.append(part.mid(dot + 1).split(QLatin1Char('+')));
+        }
+        for (const QString &word : words) {
+            // These need the card's relationship to the source, which counts don't carry; a graveyard card
+            // has no tapped state and isn't a permanent for `Permanent`.
+            const bool relational = word == QLatin1String("EquippedBy") || word == QLatin1String("EnchantedBy") ||
+                                    word == QLatin1String("AttachedBy");
+            const bool offOnly = word == QLatin1String("Permanent") || word == QLatin1String("tapped") ||
+                                 word == QLatin1String("untapped");
+            if (relational || (offBattlefield && offOnly)) {
+                reasons.append(QStringLiteral("valid:") + word);
+                ok = false;
+            }
+        }
+    }
+    node.selector = ValidSelector::parse(arg);
+    for (const QString &part : node.selector.unsupported) {
+        reasons.append(QStringLiteral("valid:") + part);
+        ok = false;
+    }
+    return ok;
+}
+
+NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int depth, QStringList &reasons)
+{
+    auto node = std::make_shared<Node>();
+    if (head.startsWith(QLatin1String("Number$"))) {
+        bool ok = false;
+        node->number = head.mid(7).trimmed().toInt(&ok);
+        if (!ok) {
+            reasons.append(QStringLiteral("count:Number"));
+            return nullptr;
+        }
+        node->kind = Node::Number;
+        return node;
+    }
+    if (head.startsWith(QLatin1String("SVar$"))) {
+        const QString name = head.mid(5).trimmed();
+        if (!svars.contains(name)) {
+            reasons.append(QStringLiteral("svar-missing:") + name);
+            return nullptr;
+        }
+        node->ref = parseNode(svars.value(name), svars, depth + 1, reasons);
+        if (!node->ref) {
+            return nullptr;
+        }
+        node->kind = Node::Ref;
+        return node;
+    }
+    if (!head.startsWith(QLatin1String("Count$"))) {
+        reasons.append(QStringLiteral("count:") + head.section(QLatin1Char('.'), 0, 0).section(QLatin1Char('$'), 0, 0));
+        return nullptr;
+    }
+    const QString body = head.mid(6);
+    const int space = body.indexOf(QLatin1Char(' '));
+    const QString keyword = (space < 0 ? body : body.left(space)).trimmed();
+    const QString arg = space < 0 ? QString() : body.mid(space + 1).trimmed();
+    if (keyword == QLatin1String("NumInAllHands")) {
+        node->kind = Node::AllHands;
+        return node;
+    }
+    if (keyword == QLatin1String("Domain")) {
+        node->kind = Node::Domain;
+        return node;
+    }
+    if (keyword == QLatin1String("ValidHand")) {
+        // Only the size of a hand is known, so only selectors that don't look inside it.
+        if (arg == QLatin1String("Card.YouOwn") || arg == QLatin1String("Card.YouCtrl")) {
+            node->kind = Node::Hand;
+            return node;
+        }
+        if (arg == QLatin1String("Card.OppOwn")) {
+            node->kind = Node::Hand;
+            node->oppHands = true;
+            return node;
+        }
+        reasons.append(QStringLiteral("count:ValidHand"));
+        return nullptr;
+    }
+    const bool plain = keyword == QLatin1String("Valid") || keyword == QLatin1String("ValidBattlefield");
+    const bool grave = keyword == QLatin1String("ValidGraveyard");
+    const bool both = keyword == QLatin1String("ValidBattlefield,Graveyard") ||
+                      keyword == QLatin1String("ValidGraveyard,Battlefield");
+    if ((!plain && !grave && !both) || arg.isEmpty()) {
+        reasons.append(QStringLiteral("count:") + keyword.section(QLatin1Char('.'), 0, 0));
+        return nullptr;
+    }
+    node->kind = Node::Cards;
+    node->battlefield = plain || both;
+    node->graveyard = grave || both;
+    if (!parseCountSelector(arg, node->graveyard, *node, reasons)) {
+        return nullptr;
+    }
+    return node;
+}
+
+NodePtr parseNode(const QString &text, const QMap<QString, QString> &svars, int depth, QStringList &reasons)
+{
+    if (depth > kMaxSvarDepth) {
+        reasons.append(QStringLiteral("count:svar-depth"));
+        return nullptr;
+    }
+    const QStringList parts = text.trimmed().split(QLatin1Char('/'));
+    NodePtr node = parseHead(parts[0].trimmed(), svars, depth, reasons);
+    if (!node) {
+        return nullptr;
+    }
+    for (int i = 1; i < parts.size(); ++i) {
+        Node::Op op;
+        if (!parseSuffix(parts[i], svars, depth, reasons, op)) {
+            if (reasons.isEmpty()) {
+                reasons.append(QStringLiteral("count-math:") + parts[i].trimmed());
+            }
+            return nullptr;
+        }
+        node->ops.append(op);
+    }
+    return node;
+}
+
+} // namespace
+
+CountExpr CountExpr::parse(const QString &text, const QMap<QString, QString> &svars)
+{
+    CountExpr expr;
+    expr.root = parseNode(text, svars, 0, expr.unsupported);
+    if (!expr.root && expr.unsupported.isEmpty()) {
+        expr.unsupported.append(QStringLiteral("count:?"));
+    }
+    return expr;
+}
+
+std::optional<int> CountExpr::evaluate(const BoardView &board) const
+{
+    return root ? evaluateNode(*root, board) : std::nullopt;
+}
+
+} // namespace rules

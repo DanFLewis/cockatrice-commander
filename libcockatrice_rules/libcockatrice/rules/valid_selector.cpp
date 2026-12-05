@@ -36,6 +36,16 @@ Match hasType(const CardFacts &card, const QString &word)
     return card.typesKnown ? Match::No : Match::Unknown;
 }
 
+/// Type words that may follow a dot as a property (`Land.Snow`, `Creature.Legendary`). Colours and
+/// anything the server doesn't know (Token, Historic, Colorless, subtypes) stay unsupported.
+const QSet<QString> &typeProps()
+{
+    static const QSet<QString> words = {"Basic",   "Legendary", "Snow",     "World",  "Artifact", "Creature",
+                                        "Enchantment", "Instant", "Land",   "Planeswalker", "Sorcery", "Battle",
+                                        "Plains",  "Island",    "Swamp",    "Mountain", "Forest"};
+    return words;
+}
+
 Match notType(Match m)
 {
     return m == Match::Yes ? Match::No : m == Match::No ? Match::Yes : Match::Unknown;
@@ -47,7 +57,7 @@ ValidSelector ValidSelector::parse(const QString &text)
 {
     static const QSet<QString> props = {"YouCtrl", "OppCtrl", "YouDontCtrl", "Other",
                                         "Self",    "tapped",  "untapped", "EquippedBy",
-                                        "EnchantedBy", "AttachedBy"};
+                                        "EnchantedBy", "AttachedBy", "YouOwn", "OppOwn"};
     ValidSelector selector;
     for (const QString &alternative : text.trimmed().split(QLatin1Char(','))) {
         const QString part = alternative.trimmed();
@@ -62,7 +72,7 @@ ValidSelector ValidSelector::parse(const QString &text)
         }
         for (const QString &prop : term.props) {
             const bool negatedType = prop.startsWith(QLatin1String("non")) && isTypeWord(prop.mid(3));
-            if (!props.contains(prop) && !negatedType) {
+            if (!props.contains(prop) && !negatedType && !typeProps().contains(prop)) {
                 selector.unsupported.append(prop);
             }
         }
@@ -83,6 +93,10 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
             m = card.youControl ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("OppCtrl") || prop == QLatin1String("YouDontCtrl")) {
             m = card.youControl ? Match::No : Match::Yes;
+        } else if (prop == QLatin1String("YouOwn")) {
+            m = !card.ownerKnown ? Match::Unknown : card.youOwn ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("OppOwn")) {
+            m = !card.ownerKnown ? Match::Unknown : card.youOwn ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("Other")) {
             m = card.isSource ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("Self")) {
@@ -94,6 +108,8 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
             m = card.tapped ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("untapped")) {
             m = card.tapped ? Match::No : Match::Yes;
+        } else if (typeProps().contains(prop)) {
+            m = hasType(card, prop);
         } else if (prop.startsWith(QLatin1String("non"))) {
             m = notType(hasType(card, prop.mid(3)));
         } else {

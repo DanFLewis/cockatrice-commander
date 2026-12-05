@@ -184,7 +184,7 @@ void checkChain(const CardFace &face, const ScriptAbility &ability, QStringList 
     checkChain(face, ScriptAbility::parse(face.svars.value(sub)), reasons, targeted, depth + 1);
 }
 
-void checkStatic(const ScriptAbility &ability, QStringList &reasons)
+void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList &reasons)
 {
     if (!ability.isValid()) {
         reasons.append(QStringLiteral("unparsed"));
@@ -194,14 +194,21 @@ void checkStatic(const ScriptAbility &ability, QStringList &reasons)
         reasons.append(QStringLiteral("static:") + ability.api);
         return;
     }
-    // Additive P/T only: anything else in a continuous effect (keywords, types, setting base
-    // P/T, conditions) is a different layer or needs state the server does not have yet.
+    // Additive P/T, and a card's own characteristic-defining P/T: anything else in a continuous effect
+    // (keywords, types, setting base P/T for other cards, conditions) is a different layer or needs
+    // state the server does not have yet.
+    const PtStatic pt = PtStatic::parse(ability, face.svars);
+    const bool cda = pt.kind == PtStatic::Cda;
     static const QSet<QString> allowed = {"Affected", "AffectedZone", "AddPower", "AddToughness"};
+    static const QSet<QString> cdaKeys = {"CharacteristicDefining", "EffectZone", "SetPower", "SetToughness"};
     for (const auto &[key, value] : ability.params) {
         if (isIgnoredParam(key)) {
             continue;
         }
         if (key == QLatin1String("Affected")) {
+            if (pt.defining && value.trimmed() != QLatin1String("Card.Self")) {
+                reasons.append(QStringLiteral("cda:param.Affected"));
+            }
             for (const QString &part : ValidSelector::parse(value).unsupported) {
                 reasons.append(QStringLiteral("valid:") + part);
             }
@@ -209,15 +216,34 @@ void checkStatic(const ScriptAbility &ability, QStringList &reasons)
             if (value.trimmed() != QLatin1String("Battlefield")) {
                 reasons.append(QStringLiteral("zone:Continuous.AffectedZone.") + value.trimmed());
             }
+        } else if (pt.defining && key == QLatin1String("EffectZone")) {
+            if (value.trimmed() != QLatin1String("All") && value.trimmed() != QLatin1String("Battlefield")) {
+                reasons.append(QStringLiteral("zone:Continuous.EffectZone.") + value.trimmed());
+            }
+        } else if (pt.defining && cdaKeys.contains(key)) {
+            continue; // judged below, by whether the amounts parse
         } else if (!allowed.contains(key)) {
-            reasons.append(QStringLiteral("static-param:Continuous.") + key);
-        } else if (numericParams().contains(key) && !isInteger(value)) {
-            reasons.append(QStringLiteral("expr:Continuous.") + key);
+            reasons.append(pt.defining ? QStringLiteral("cda:param.") + key
+                                       : QStringLiteral("static-param:Continuous.") + key);
         }
     }
-    // A P/T static with no Affected$ can't say which cards it changes.
-    if (PtStatic::parse(ability).kind != PtStatic::None && !ability.has(QStringLiteral("Affected"))) {
+    reasons.append(pt.reasons);
+    // A P/T static with no Affected$ can't say which cards it changes, unless it defines its own card.
+    if (pt.kind != PtStatic::None && !pt.defining && !ability.has(QStringLiteral("Affected"))) {
         reasons.append(QStringLiteral("static:Continuous.no-Affected"));
+    }
+    if (cda) {
+        // The side a characteristic-defining static leaves alone comes from PT:, which must be a number.
+        QString powerSide;
+        QString toughnessSide;
+        int unused = 0;
+        const bool split = splitPT(face.pt, powerSide, toughnessSide);
+        if (!pt.setsPower && !(split && parsePTSide(powerSide, unused))) {
+            reasons.append(QStringLiteral("cda:no-base.power"));
+        }
+        if (!pt.setsToughness && !(split && parsePTSide(toughnessSide, unused))) {
+            reasons.append(QStringLiteral("cda:no-base.toughness"));
+        }
     }
 }
 
@@ -236,7 +262,7 @@ FaceSupport checkSupport(const CardFace &face)
     FaceSupport result;
 
     for (const ScriptAbility &s : face.statics) {
-        checkStatic(s, result.vetoReasons);
+        checkStatic(face, s, result.vetoReasons);
     }
     for (const ScriptAbility &r : face.replacements) {
         result.vetoReasons.append(QStringLiteral("replacement:") + (r.isValid() ? r.api : QStringLiteral("?")));
