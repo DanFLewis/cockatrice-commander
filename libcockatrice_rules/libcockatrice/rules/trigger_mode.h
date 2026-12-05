@@ -19,6 +19,7 @@ struct TriggerContext
     CardFacts facts;                        ///< Entered / Dies / Attacks events: the card as the watcher sees it
     SpellFacts spell;                       ///< SpellCast events: the spell, with youControl set for the watcher
     bool casterIsController = false;        ///< SpellCast events: the watcher's controller cast the spell
+    QList<SpellFacts> castHistory;          ///< SpellCast events: spells the caster cast this turn up to this one
     bool subjectIsController = false;       ///< Drawn / LifeGained events: the player it happened to is the watcher's controller
     bool sourceKnown = false;               ///< BecomesTarget events: the targeting spell or ability's controller is known
     bool sourceIsController = false;        ///< BecomesTarget events: the watcher's controller controls that source
