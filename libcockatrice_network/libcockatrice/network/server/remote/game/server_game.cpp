@@ -461,9 +461,9 @@ Event_GameStateChanged Server_Game::createGameStateChangedEvent(Server_AbstractP
     }
     if (automateCardEffects && !effectStatics.isEmpty()) {
         if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
-            for (const QString &description :
+            for (const QString &effectText :
                  serverrules::effectDescriptions(const_cast<Server_Game *>(this), *library)) {
-                event.add_effect_statics(description.toStdString());
+                event.add_effect_statics(effectText.toStdString());
             }
         }
     }
