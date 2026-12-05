@@ -182,6 +182,8 @@
 #include <qlogging.h>
 #include <qnamespace.h>
 #include <server_response_containers.h>
+#include <game/server_abstract_participant.h>
+#include <game/server_game.h>
 #include <server_room.h>
 #include <stddef.h>
 #include <string>
