@@ -40,6 +40,8 @@
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
+#include "game/server_rules_capabilities.h"
+#include <libcockatrice/protocol/pb/response_card_support.pb.h>
 #include <QFile>
 #include <QProcessEnvironment>
 
@@ -472,6 +474,17 @@ TEST_F(IssueSweepScenario, HerdHeirloomGrantsTrampleOrRefusesWholeAbility)
     // Either the whole ability is refused with a reason, or both halves (trample and the granted trigger) run.
     EXPECT_NE(rc, Response::RespOk) << "Animate Triggers$ is not run by the server, so the ability must be refused";
     EXPECT_TRUE(offersOf(players[0]).isEmpty());
+    Response_CardSupport support;
+    ASSERT_TRUE(serverrules::describeCardSupport(&server.library, "Herd Heirloom", QString(), support));
+    bool pumpListed = false;
+    for (const auto &ability : support.abilities()) {
+        if (!ability.is_mana_ability()) {
+            pumpListed = true;
+            EXPECT_FALSE(ability.automated()) << "the Animate Triggers$ link is not run, so the whole ability is refused";
+            EXPECT_FALSE(ability.reason().empty());
+        }
+    }
+    EXPECT_TRUE(pumpListed);
 }
 
 TEST_F(IssueSweepScenario, AeridActivationMakesAHeartwoodAndIsNotAManaAbility)
@@ -487,6 +500,11 @@ TEST_F(IssueSweepScenario, AeridActivationMakesAHeartwoodAndIsNotAManaAbility)
     EXPECT_EQ(resolveOffer(players[0], offersOf(players[0])[0]), Response::RespOk) << refusalText().toStdString();
     EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Heartwood"), before + 1);
     EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Aerid Konstrari"), 1) << "no copy of Aerid";
+    Response_CardSupport support;
+    ASSERT_TRUE(serverrules::describeCardSupport(&server.library, "Aerid Konstrari", QString(), support));
+    for (const auto &ability : support.abilities()) {
+        EXPECT_FALSE(ability.is_mana_ability()) << "reminder text of the token is not Aerid's own mana ability";
+    }
 }
 
 } // namespace
