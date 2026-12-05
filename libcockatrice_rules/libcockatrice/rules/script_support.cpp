@@ -1,6 +1,7 @@
 #include "script_support.h"
 
 #include "effect_registry.h"
+#include "keyword_grant.h"
 #include "pt_static.h"
 #include "replacement_spec.h"
 #include "target_spec.h"
@@ -404,6 +405,17 @@ void checkChain(const CardFace &face,
     checkChain(face, ScriptAbility::parse(face.svars.value(sub)), reasons, targeted, playerChosen, flow, depth + 1);
 }
 
+/// Keywords a static may grant while the server can still run the card: the ones combat reads, plus the
+/// plain ones that change nothing it checks. Hexproof, Shroud, Protection and Ward are not here: target
+/// legality does not read granted keywords yet (KW-S2c), so a grant of one keeps the face manual.
+bool isGrantableKeyword(const QString &keyword)
+{
+    static const QSet<QString> grantable = {"Flying",       "Reach",   "Trample",       "Deathtouch", "Lifelink",
+                                            "First Strike", "Double Strike", "Vigilance", "Menace",  "Haste",
+                                            "Defender",     "Indestructible"};
+    return grantable.contains(keyword);
+}
+
 void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList &reasons)
 {
     if (!ability.isValid()) {
@@ -419,6 +431,24 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
     // state the server does not have yet.
     const PtStatic pt = PtStatic::parse(ability, face.svars);
     const bool cda = pt.kind == PtStatic::Cda;
+    // A pure keyword grant (no P/T in the same line) the server evaluates from the board each call.
+    const KeywordGrant grant = KeywordGrant::parse(ability);
+    bool grantOk = grant.supported() && pt.kind == PtStatic::None;
+    for (const QString &keyword : grant.keywords) {
+        if (!isGrantableKeyword(keyword)) {
+            grantOk = false;
+            if (grant.supported()) {
+                reasons.append(QStringLiteral("keyword:") + keyword);
+            }
+        }
+    }
+    if (grant.present && !grant.supported()) {
+        for (const QString &why : grant.unsupported) {
+            if (!why.startsWith(QLatin1String("valid:"))) { // the Affected$ loop below reports those
+                reasons.append(why);
+            }
+        }
+    }
     static const QSet<QString> allowed = {"Affected", "AffectedZone", "AddPower", "AddToughness"};
     static const QSet<QString> cdaKeys = {"CharacteristicDefining", "EffectZone", "SetPower", "SetToughness"};
     for (const auto &[key, value] : ability.params) {
@@ -432,6 +462,9 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
             for (const QString &part : ValidSelector::parse(value).unsupported) {
                 reasons.append(QStringLiteral("valid:") + part);
             }
+        } else if (grantOk && (key == QLatin1String("AddKeyword") || key == QLatin1String("AffectedDefined") ||
+                               key == QLatin1String("EffectZone"))) {
+            continue; // KeywordGrant has checked these
         } else if (key == QLatin1String("AffectedDefined")) {
             // Only `Self`, alone, on a static that adds to its own P/T.
             if (pt.defining || value.trimmed() != QLatin1String("Self") || ability.has(QStringLiteral("Affected"))) {

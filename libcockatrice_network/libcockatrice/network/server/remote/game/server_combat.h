@@ -23,9 +23,11 @@ class CardScriptLibrary;
 class Server_Card;
 struct ResolveRecord;
 
-/// The keywords (K: lines) of the card's own face. Script-less tokens are unseen; keywords from Pump/PumpAll are included,
-/// face-down cards have none. The seam the trigger/static plans plug into later.
-QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Server_Card *card);
+/// The keywords (K: lines) of the card's own face, plus those granted until end of turn (Pump/PumpAll) and those
+/// granted by continuous statics on the battlefield (computed from the board on each call, only in an automated
+/// game). Script-less tokens are unseen; face-down cards have none. When @p unknown is given it is set if a
+/// static grant or selector could not be evaluated, so the list may be incomplete.
+QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Server_Card *card, bool *unknown = nullptr);
 
 /// One attacking creature and what it attacks. Ids only: the cards stay in the players' zones, so the
 /// state can't drift from the board (docs/forge-rules.md, "Drift").

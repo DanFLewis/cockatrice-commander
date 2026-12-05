@@ -52,6 +52,7 @@ line there when you reserve one.
 | `ServerInfo_Card` fields | 18 | `damage` |
 | | 21 | `active_face` |
 | | 22 | `eot_buffs` |
+| | 23 | `granted_keywords` |
 | `Command_ResolveCard` field | 2 | `face_name` |
 | `ServerInfo_Game` field | 25 | `rules_capabilities` |
 
