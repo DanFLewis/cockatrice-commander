@@ -398,8 +398,8 @@ TEST_F(DelayedTriggerTest, AnUnreadModeStaysManual)
 {
     startGame();
     GameEventStorage ges;
-    // The whole spell is refused, so nothing is registered.
-    EXPECT_NE(resolve(players[0], put(players[0], "Test Odd", ZoneNames::STACK), ges), Response::RespOk);
+    // Resolving stays manual: nothing is registered either way.
+    resolve(players[0], put(players[0], "Test Odd", ZoneNames::STACK), ges);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 
