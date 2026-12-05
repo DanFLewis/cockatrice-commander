@@ -1402,8 +1402,12 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
 
     CardToMove move;
     move.set_card_id(card->getId());
+    const int cycledId = card->getId();
     if (moveCard(ges, hand, {&move}, grave, 0, 0) != Response::RespOk) {
         return Response::RespContextError;
+    }
+    if (Server_Card *cycled = grave->getCard(cycledId)) {
+        game->noteDiscard(cycled, playerId); // cycling discards the card as a cost
     }
     const int before = zones.value(ZoneNames::HAND)->getCards().size();
     drawCards(ges, 1);

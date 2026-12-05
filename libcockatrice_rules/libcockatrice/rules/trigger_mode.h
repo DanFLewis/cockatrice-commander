@@ -61,6 +61,7 @@ struct TriggerEventRule
     bool subjectIsSpell = false;  ///< the subject is a spell just put on a stack: the context carries its SpellFacts
     bool subjectIsBatch = false;  ///< the subject is a batch of cards moved together: the context carries the batch
     bool subjectIsPlayer = false; ///< the subject is a player (drew, gained life): the context carries subjectIsController
+    bool subjectIsOwned = false;  ///< the subject is a card in its owner's hand or graveyard: the watcher judges ownership (controllerId owns it)
     bool subjectIsLive = false;   ///< the subject is a card still on a battlefield, read when the offer is made
     bool subjectIsDamage = false; ///< the subject is the source of damage; the event carries what it hit (TriggerEvent damage fields)
     bool watchesLeavers = false;  ///< cards that left in the same command are watchers too
@@ -116,6 +117,7 @@ void registerLifeGainedTrigger(TriggerModeRegistry &registry);
 void registerBecomesTargetTrigger(TriggerModeRegistry &registry);
 void registerFinalChapterTrigger(TriggerModeRegistry &registry);
 void registerChangesZoneAllTrigger(TriggerModeRegistry &registry);
+void registerDiscardedTrigger(TriggerModeRegistry &registry);
 
 } // namespace rules
 

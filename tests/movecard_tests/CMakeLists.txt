@@ -364,6 +364,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  discard_trigger_test
+  SOURCES
+  discard_trigger_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   saga_chapters_test
   SOURCES
   saga_chapters_test.cpp

@@ -36,6 +36,7 @@ struct TriggerSpec
         BecomesTarget, ///< a permanent became the target of a spell or ability on a stack (triggers/becomes_target.cpp)
         ChapterResolved,  ///< a Saga's final chapter ability resolved (Mode$ AbilityResolves; triggers/final_chapter.cpp)
         ChapterTriggered, ///< a Saga's final chapter was offered (Mode$ AbilityTriggered; triggers/final_chapter.cpp)
+        Discarded, ///< a card was discarded from a hand by an effect or cycling (triggers/discarded.cpp)
         ChangesZoneAll, ///< one or more cards moved together between zones (triggers/changes_zone_all.cpp)
     };
     enum class PlayerFilter

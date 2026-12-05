@@ -1893,8 +1893,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 }
                 moveCards(ges, p, hand, step.discarded, grave, 0);
                 for (int id : ids) {
-                    if (grave->getCard(id)) {
+                    if (Server_Card *gone = grave->getCard(id)) {
                         undoStep.discardedCardIds.append(id);
+                        game->noteDiscard(gone, p->getPlayerId());
                     }
                 }
                 if (!undoStep.discardedCardIds.isEmpty()) {

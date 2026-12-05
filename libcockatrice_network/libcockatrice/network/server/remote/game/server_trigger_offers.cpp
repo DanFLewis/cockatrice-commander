@@ -281,6 +281,10 @@ void offerTriggers(Server_Game *game,
                 context.facts = subjectFacts;
                 context.facts.youControl = subjectController == watcher.controller->getPlayerId();
                 context.facts.isSource = isSource;
+                if (rule->subjectIsOwned) {
+                    context.facts.ownerKnown = true;
+                    context.facts.youOwn = context.facts.youControl; // controllerId is the owner
+                }
                 if (rule->subjectIsDamage) {
                     const int watcherId = watcher.controller->getPlayerId();
                     context.damageTargetYours = event.damagedPlayerId == watcherId;
