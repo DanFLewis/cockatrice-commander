@@ -3,6 +3,7 @@
 
 #include "card_script.h"
 
+#include <QMap>
 #include <QString>
 #include <QStringList>
 
@@ -19,9 +20,14 @@ struct TokenEffect
     QStringList scripts; ///< Token script names (file base names), trimmed.
     int amount = 1;      ///< How many of each script.
     bool tapped = false;
+    /// Non-empty when `TokenAmount$` is an expression the server computes at resolve time (the text as written);
+    /// `amount` is then unused.
+    QString amountExpr;
     QStringList unsupported;
 
-    static TokenEffect parse(const ScriptAbility &ability);
+    /// @p svars lets `TokenAmount$` name an SVar or `Count$...` expression CountExpr can read; without it only
+    /// integers parse.
+    static TokenEffect parse(const ScriptAbility &ability, const QMap<QString, QString> *svars = nullptr);
 };
 
 /// How a token made from a token script looks on the table.

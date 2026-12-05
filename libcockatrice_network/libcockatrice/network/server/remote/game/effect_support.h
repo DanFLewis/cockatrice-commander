@@ -41,8 +41,12 @@ struct TokenPlan
     int total = 0;
 };
 
-/// Reads a Token link. Returns the reason the server can't create these tokens, or an empty string.
-QString planTokens(const rules::CardScriptLibrary &library, const rules::ScriptAbility &link, TokenPlan &plan);
+/// Reads a Token link. Returns the reason the server can't create these tokens, or an empty string. With @p ctx a
+/// computed `TokenAmount$` (SVar or `Count$...`) is worked out through amountOf; without it only integers are read.
+QString planTokens(const rules::CardScriptLibrary &library,
+                   const rules::ScriptAbility &link,
+                   TokenPlan &plan,
+                   const EffectPlanContext *ctx = nullptr);
 
 /// Reads the integer parameter @p key of @p link (@p fallback when absent). Returns false, with *out set to 0,
 /// when it is not a plain integer. The one place a handler or the resolver reads an amount, so later slices can
