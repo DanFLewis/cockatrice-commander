@@ -116,7 +116,7 @@ const char *kScripts[][2] = {
     {"tax", "Name:Test Tax\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttackUnless | ValidCard$ Creature | Cost$ 2\n"},
     {"reach", "Name:Test Reach\nManaCost:1 G\nTypes:Enchantment\nS:Mode$ CanAttackDefender | ValidCard$ Creature.YouCtrl\n"},
     {"cond", "Name:Test Cond\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature | IsPresent$ Creature.YouCtrl\n"},
-    {"gift", "Name:Test Gift\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | Condition$ Threshold\n"},
+    {"gift", "Name:Test Gift\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | Condition$ Blessing\n"},
     {"prison", "Name:Test Prison\nManaCost:2 W\nTypes:Enchantment\nS:Mode$ CantAttackUnless | ValidCard$ Creature | Target$ You | Cost$ 2\n"},
     {"annex", "Name:Test Annex\nManaCost:3 W\nTypes:Enchantment\nS:Mode$ CantAttackUnless | ValidCard$ Creature | Target$ You,Planeswalker.YouCtrl | Cost$ 2\n"},
     {"archon", "Name:Test Archon\nManaCost:6 W W W\nTypes:Creature Archon\nPT:5/6\nS:Mode$ CantAttack | ValidCard$ Creature | Target$ You\n"},

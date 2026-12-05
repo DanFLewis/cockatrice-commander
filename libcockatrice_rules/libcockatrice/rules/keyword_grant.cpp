@@ -29,13 +29,21 @@ QString continuousAffectedSelector(const ScriptAbility &ability, QStringList &un
     const QString affected = ability.param(QStringLiteral("Affected")).trimmed();
     QString selector;
     if (ability.has(QStringLiteral("AffectedDefined"))) {
-        const QString defined = ability.param(QStringLiteral("AffectedDefined")).trimmed();
-        if (defined == QLatin1String("Self") && !hasAffected) {
-            selector = QStringLiteral("Card.Self");
-        } else if ((defined == QLatin1String("Enchanted") || defined == QLatin1String("Equipped")) &&
+        QString defined = ability.param(QStringLiteral("AffectedDefined")).trimmed();
+        if (defined == QLatin1String("AttachedBy Self")) {
+            defined = QStringLiteral("Attached"); // Forge's spelling for the card the source is attached to
+        }
+        if (defined == QLatin1String("Self") && (!hasAffected || !affected.contains(QLatin1Char(',')))) {
+            // `AffectedDefined$ Self | Affected$ Card.attacking`: the source itself, while it matches the filter.
+            selector = !hasAffected ? QStringLiteral("Card.Self")
+                                    : affected + (affected.contains(QLatin1Char('.')) ? QStringLiteral("+Self")
+                                                                                      : QStringLiteral(".Self"));
+        } else if ((defined == QLatin1String("Enchanted") || defined == QLatin1String("Equipped") ||
+                    defined == QLatin1String("Attached")) &&
                    !affected.contains(QLatin1Char(','))) {
             const QString attached = defined == QLatin1String("Enchanted") ? QStringLiteral("EnchantedBy")
-                                                                            : QStringLiteral("EquippedBy");
+                                     : defined == QLatin1String("Equipped") ? QStringLiteral("EquippedBy")
+                                                                            : QStringLiteral("AttachedBy");
             const QString base = hasAffected ? affected : QStringLiteral("Card");
             selector = base + (base.contains(QLatin1Char('.')) ? QStringLiteral("+") : QStringLiteral(".")) + attached;
         } else {
@@ -65,7 +73,8 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability, const QMap<QStrin
 
     static const QSet<QString> allowed = {"Affected", "AffectedDefined", "AddKeyword", "AddPower", "AddToughness",
                                           "AffectedZone", "EffectZone", "CheckSVar", "SVarCompare",
-                                          "IsPresent",    "PresentCompare", "PresentZone"};
+                                          "IsPresent",    "PresentCompare", "PresentZone",   "Condition",
+                                          "AddType"}; // AddType is judged by TypeGrant
     for (const auto &param : ability.params) {
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
             result.unsupported.append(QStringLiteral("param:") + param.first);

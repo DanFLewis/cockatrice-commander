@@ -5,6 +5,7 @@
 #include <QMap>
 #include <QString>
 #include <QStringList>
+#include <optional>
 
 namespace rules
 {
@@ -51,6 +52,9 @@ struct CardFacts
     bool isRemembered = false;
     /// Counters on the card by Forge name (`P1P1`, `LORE`, upper case); only counters registered by name appear.
     QMap<QString, int> counters;
+    /// Value of `X` for dynamic numeric selectors (`cmcLEX`, `powerGEX`), when supplied by the resolving spell.
+    std::optional<int> xValue;
+    bool countersKnown = false; ///< every counter on the card appears in counters (none unnamed)
 };
 
 enum class Match
@@ -69,11 +73,16 @@ enum class Match
 class ValidSelector
 {
 public:
-    static ValidSelector parse(const QString &text);
+    static ValidSelector parse(const QString &text, bool allowX = false);
 
     [[nodiscard]] bool isSupported() const
     {
         return unsupported.isEmpty();
+    }
+    /// True when the selector uses an `X` numeric comparison (`cmcLEX`, `powerGEX`, ...).
+    [[nodiscard]] bool usesX() const
+    {
+        return hasX;
     }
     /// Parts the server can't evaluate, e.g. `cmcLE3`.
     QStringList unsupported;
@@ -87,6 +96,7 @@ private:
         QStringList props;
     };
     QList<Term> alternatives;
+    bool hasX = false;
 
     static Match matchTerm(const Term &term, const CardFacts &card);
 };

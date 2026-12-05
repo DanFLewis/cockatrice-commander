@@ -24,10 +24,12 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     // One line per built-in family; each family's handler lives in its own file under effects/.
     add(effecthandlers::makeTapUntapHandler());
     add(effecthandlers::makeTapUntapAllHandler());
+    add(effecthandlers::makeManaHandler());
     add(effecthandlers::makeProliferateHandler());
     add(effecthandlers::makeSetStateHandler());
     add(effecthandlers::makeZoneHandler());
     add(effecthandlers::makeAttachHandler());
+    add(effecthandlers::makePermanentEntersHandler());
     add(effecthandlers::makeChooseHandler());
     add(effecthandlers::makeLibraryLookHandler());
     add(effecthandlers::makeDigUntilHandler());
@@ -35,12 +37,16 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeFixedTokensHandler());
     add(effecthandlers::makeGainControlHandler());
     add(effecthandlers::makeFightHandler());
+    add(effecthandlers::makeTargetOnlyHandler());
     add(effecthandlers::makeEffectStaticHandler());
+    add(effecthandlers::makeDelayedTriggerHandler());
     add(effecthandlers::makeRegenerateHandler());
     add(effecthandlers::makePreventDamageHandler());
     add(effecthandlers::makeAnimateHandler());
     add(effecthandlers::makeCounterPickHandler());
     add(effecthandlers::makeCopyHandler());
+    add(effecthandlers::makeImmediateTriggerHandler());
+    add(effecthandlers::makePlayHandler());
 }
 
 EffectHandlerRegistry &EffectHandlerRegistry::instance()

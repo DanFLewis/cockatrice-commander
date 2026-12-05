@@ -20,6 +20,8 @@
 #ifndef SERVERGAME_H
 #define SERVERGAME_H
 
+#include <utility>
+
 #include "../server_response_containers.h"
 #include "libcockatrice/protocol/pb/game_event_context.pb.h"
 #include "server_card_effects.h"
@@ -136,6 +138,15 @@ private:
     /// Events of the command being processed that may trigger cards; offerTriggers() turns them into trigger
     /// offers once the command is finished.
     QList<TriggerEvent> pendingTriggerEvents;
+    bool resolveEntered = false;
+    /// Per-player spells cast this turn, in cast order, for `ActivatorThisTurnCast$` triggers. Reset in setActivePlayer.
+    QHash<int, QList<rules::SpellFacts>> spellsCastThisTurn;
+    std::shared_ptr<rules::TurnHistory> turnHistory = std::make_shared<rules::TurnHistory>();
+    std::shared_ptr<const rules::TurnHistory> historyAtCommandStart = turnHistory;
+    int turnHistoryEpoch = 0; ///< bumped when a turn begins; a record of an earlier turn can't restore the history
+    rules::TurnHistory &editTurnHistory();
+    void recordTurnHistory(const TriggerEvent &event);
+    static constexpr int MAX_TURN_CAST_HISTORY = 200;
     QHash<const QObject *, int> sagaReadAhead; ///< see noteSagaReadAhead
     QList<EndOfTurnBuff> eotBuffs;
     int nextEffectId = 0;
@@ -294,6 +305,10 @@ public:
     {
         ++resolvesRecorded;
         resolveHistory.append(record);
+        if (!resolveHistory.last().turnHistoryBefore) {
+            resolveHistory.last().turnHistoryBefore = historyAtCommandStart;
+            resolveHistory.last().turnHistoryEpoch = turnHistoryEpoch;
+        }
         while (resolveHistory.size() > MAX_RESOLVE_HISTORY) {
             resolveHistory.removeFirst();
         }
@@ -347,6 +362,11 @@ public:
     void popResolveRecord()
     {
         if (!resolveHistory.isEmpty()) {
+            // Undoing a resolve takes back what it did to this turn's history, when the turn is still the same.
+            const ResolveRecord &last = resolveHistory.last();
+            if (last.turnHistoryBefore && last.turnHistoryEpoch == turnHistoryEpoch) {
+                turnHistory = std::make_shared<rules::TurnHistory>(*last.turnHistoryBefore);
+            }
             resolveHistory.removeLast();
         }
     }
@@ -374,6 +394,32 @@ public:
     void noteTriggerEvent(const TriggerEvent &event)
     {
         pendingTriggerEvents.append(event);
+        recordTurnHistory(event);
+    }
+    /// What happened this turn (rules/turn_history.h): kept only while card effects are automated, cleared when a turn
+    /// begins. Shared and never changed in place once handed out, so a copy of the pointer is a snapshot.
+    std::shared_ptr<const rules::TurnHistory> getTurnHistory() const
+    {
+        return turnHistory;
+    }
+    /// A command is about to run: remembers the history so a resolve it records can give it back on undo.
+    void markCommandStart()
+    {
+        historyAtCommandStart = turnHistory;
+    }
+    /// Cards @p playerId drew (any path); the undo of a draw takes them back with @p undo.
+    /// Life @p playerId gained where no LifeGained event is noted (an effect's gain); the history counts it.
+    void noteLifeGained(int playerId, int amount);
+    void noteCardsDrawn(int playerId, int count, bool undo = false);
+    /// Automated card effects: records a spell cast by @p playerId this turn and returns the snapshot up to and
+    /// including this cast (used by `ActivatorThisTurnCast$` triggers). Bounded per player per turn.
+    QList<rules::SpellFacts> recordSpellCast(int playerId, const rules::SpellFacts &spell)
+    {
+        QList<rules::SpellFacts> &history = spellsCastThisTurn[playerId];
+        if (history.size() < MAX_TURN_CAST_HISTORY) {
+            history.append(spell);
+        }
+        return history;
     }
     void clearTriggerEvents()
     {
@@ -401,8 +447,8 @@ public:
     /// Remembers that @p card, a Server_Card now in @p playerId's graveyard, was discarded from that player's hand by an
     /// effect or cycling. Nothing when automation is off. A card moved from hand to graveyard by hand is not noted.
     void noteDiscard(QObject *card, int playerId);
-    /// Remembers an event that happened to a player (drew a card, gained life). Nothing when automation is off.
-    void notePlayerEvent(rules::TriggerSpec::Event kind, int playerId);
+    /// Remembers an event that happened to a player (drew a card, gained or lost life). Nothing when automation is off.
+    void notePlayerEvent(rules::TriggerSpec::Event kind, int playerId, int amount = -1);
     void clearEntered()
     {
         clearTriggerEvents();
@@ -412,17 +458,30 @@ public:
     /// Applies the self enter-state replacements (enters tapped, doesn't untap) of the cards that entered. Run before
     /// offerTriggers so the offers see the final state.
     void applyEnterReplacements(GameEventStorage &ges);
+    /// Applies the player's answer to a "pay N life or enter tapped" replacement prompt (pending.enterTapUnlessLife).
+    Response::ResponseCode
+    answerEnterTapUnlessLife(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
     /// Forgets the "entered" event of @p card, so its enters triggers wait until it has become what it copies.
     void dropEnteredEvent(const QObject *card);
+    /// A Resolve put a permanent spell onto the battlefield: the command handler then applies its enters
+    /// replacements and offers its enters triggers, as it does after a move by hand. Cleared by takeResolveEntered().
+    void noteResolveEntered()
+    {
+        resolveEntered = true;
+    }
+    bool takeResolveEntered()
+    {
+        return std::exchange(resolveEntered, false);
+    }
     /// Puts a token on the controller's stack for each supported self-enters or self-dies trigger of the
     /// remembered events, then forgets them. Nothing runs until the controller resolves the token.
-    void offerTriggers(GameEventStorage &ges);
+    void offerTriggers(GameEventStorage &ges, QList<QPair<int, int>> *created = nullptr);
     /// Remembers a ChangesZoneAll batch. Cards one command moves from and to the same zone names in several calls
     /// (an effect moving a graveyard one card at a time) are one batch.
     void noteZoneBatch(const TriggerEvent &batch);
-    /// Offers only the ChangesZoneAll batches and discards of the command (what a resolve, an ability or combat damage
-    /// moved), and forgets every other event.
-    void offerZoneBatches(GameEventStorage &ges);
+    /// Offers the automated-command events (ChangesZoneAll, ZoneChanged, Discarded, Cycled, LifeLost, Untaps) and
+    /// forgets every other event. Appends created (playerId, cardId) offers to @p createdOut when provided.
+    void offerZoneBatches(GameEventStorage &ges, QList<QPair<int, int>> *createdOut = nullptr);
     bool isTurnOrderReversed() const
     {
         return turnOrderReversed;
@@ -486,6 +545,25 @@ public:
         effectStatics.removeOne(entry);
     }
     void pruneEffectStatics();
+    /// DELAY-S1: whether the offer of delayed trigger @p effectId is still on some stack.
+    bool delayedOfferPending(int effectId) const;
+    /// DELAY-S1: the delayed trigger @p id made its offer; it offers nothing more.
+    void markEffectStaticFired(int id)
+    {
+        for (EffectStatic &entry : effectStatics) {
+            if (entry.id == id && entry.delayed) {
+                entry.fired = true;
+            }
+        }
+    }
+    void removeEffectStaticById(int id)
+    {
+        for (int i = effectStatics.size() - 1; i >= 0; --i) {
+            if (effectStatics[i].id == id) {
+                effectStatics.removeAt(i);
+            }
+        }
+    }
     /// Total (power, toughness) the active buffs add to the card, and the keywords they grant it. The keyword list
     /// is what combat math should merge into the card's own keywords.
     void eotDeltaOf(int playerId, int cardId, int &power, int &toughness) const;

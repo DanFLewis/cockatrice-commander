@@ -23,6 +23,7 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -92,6 +93,10 @@ const char *kScripts[][2] = {
     {"split", "Name:Test Split\nManaCost:2 R\nTypes:Instant\nA:SP$ DealDamage | Defined$ You | TargetMax$ 2 | NumDmg$ 2 | DividedAsYouChoose$ 2\n"},
     {"xtargets", "Name:Test X Targets\nManaCost:2 R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | TargetMax$ X | NumDmg$ 2\n"},
     {"tapper", "Name:Test Tapper\nManaCost:2 U\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | TargetMax$ 2 | NumAtt$ 1\n"},
+    {"samectl", "Name:Test Same Controller\nManaCost:2 B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | TargetsWithSameController$ True\n"},
+    {"countx", "Name:Test Count X\nManaCost:2 U\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | TargetMax$ X | NumAtt$ 1\nSVar:X:Count$Valid Creature.YouCtrl\n"},
+    {"strike", "Name:Test Strike\nManaCost:1 R\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature.YouDontCtrl | SubAbility$ DBHit\nSVar:DBHit:DB$ DealDamage | ValidTgts$ Player | NumDmg$ 3\n"},
+    {"flex", "Name:Test Flex\nManaCost:1 R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 2 | NumAtt$ 1 | SubAbility$ DBHit\nSVar:DBHit:DB$ DealDamage | ValidTgts$ Player | NumDmg$ 3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
 };
@@ -99,7 +104,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Volley", "Test Pair", "Test Split", "Test X Targets", "Test Tapper"}) {
+    for (const char *name : {"Test Volley", "Test Pair", "Test Split", "Test X Targets", "Test Tapper", "Test Same Controller", "Test Count X", "Test Strike", "Test Flex"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -271,7 +276,55 @@ TEST_F(MultiTargetsTest, SupportCheck)
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ DealDamage | ValidTgts$ Any | TargetMax$ X | NumDmg$ 2")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ DealDamage | ValidTgts$ Any | TargetMin$ 3 | TargetMax$ 2 | NumDmg$ 2")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ DealDamage | Defined$ You | TargetMax$ 2 | NumDmg$ 2 | DividedAsYouChoose$ 2")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | TargetMax$ 2 | NumAtt$ 1")).isEmpty());
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | TargetMax$ 2 | NumAtt$ 1")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Tap | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 3")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Destroy | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | "
+                                                    "TargetsWithDifferentControllers$ True")),
+              QStringList{});
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Animate | ValidTgts$ Creature | TargetMax$ 2")).isEmpty());
+}
+
+TEST_F(MultiTargetsTest, PumpTakesSeveralTargetsAndUndoes)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *golem = put(players[2], "Test Golem", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Tapper", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, golem), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+}
+
+TEST_F(MultiTargetsTest, SameControllerIsCheckedOnResolve)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *golem = put(players[2], "Test Golem", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Same Controller", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, golem), Response::RespOk);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    EXPECT_TRUE(refusalOf(ges).contains("share one controller")) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
+TEST_F(MultiTargetsTest, TargetMaxFromAnAmountIsWorkedOutAtResolve)
+{
+    startGame();
+    // X counts the caster's creatures: one, so a second arrow is one too many.
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *golem = put(players[2], "Test Golem", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Count X", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, golem), Response::RespOk);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    EXPECT_TRUE(refusalOf(ges).contains("1 target") || refusalOf(ges).contains("one target"))
+        << refusalOf(ges).toStdString();
 }
 
 TEST_F(MultiTargetsTest, DamageToAMixOfPlayersAndCardsAndUndo)
@@ -362,5 +415,91 @@ TEST_F(MultiTargetsTest, ManualCasesStayManual)
     EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
     EXPECT_EQ(life(players[1]), 40);
 }
+
+
+TEST_F(MultiTargetsTest, TwoTargetedLinksTakeArrowsInDeclarationOrder)
+{
+    startGame();
+    Server_Card *golem = put(players[1], "Test Golem", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Strike", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, golem), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, players[2]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Golem"), 1);
+    EXPECT_EQ(life(players[2]), 37);
+    EXPECT_EQ(life(players[1]), 40);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Golem"), 1);
+    EXPECT_EQ(life(players[2]), 40);
+}
+
+TEST_F(MultiTargetsTest, TwoTargetedLinksNeedAnArrowForEach)
+{
+    startGame();
+    Server_Card *golem = put(players[1], "Test Golem", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Strike", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, golem), Response::RespOk);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    EXPECT_FALSE(refusalOf(ges).isEmpty());
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Golem"), 1);
+}
+
+TEST_F(MultiTargetsTest, AnIllegalTargetIsDroppedAndTheLegalOneStillResolves)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE); // own creature: not a legal Destroy target
+    Server_Card *spell = put(players[0], "Test Strike", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, players[2]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(life(players[2]), 37);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(life(players[2]), 40);
+}
+
+TEST_F(MultiTargetsTest, EveryTargetIllegalFizzles)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Strike", ZoneNames::STACK);
+    Server_Card *second = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, second), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 2);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Strike"), 1);
+    EXPECT_EQ(life(players[2]), 40);
+}
+
+TEST_F(MultiTargetsTest, AnOpenSplitAsksWhichArrowsGoToTheFirstLink)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *golem = put(players[2], "Test Golem", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Flex", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, golem), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->spec.options.size(), 3);
+    Command_PromptResponse reply;
+    reply.set_prompt_id(game->getPendingResolve()->promptId);
+    reply.add_option(0);
+    reply.add_option(1);
+    ResponseContainer rc(0);
+    GameEventStorage ges2;
+    ASSERT_EQ(players[0]->cmdPromptResponse(reply, rc, ges2), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(life(players[1]), 37);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Flex"), 1);
+}
+
 
 } // namespace

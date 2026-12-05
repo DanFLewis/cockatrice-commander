@@ -108,6 +108,17 @@ const char *kScripts[][2] = {
     {"pain", "Name:Test Pain\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ C\n"
              "A:AB$ Mana | Cost$ T | Produced$ Combo W U | SubAbility$ DBPain\n"
              "SVar:DBPain:DB$ DealDamage | Defined$ You | NumDmg$ 1\n"},
+    {"drawland", "Name:Test Drawland\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ C\n"
+                 "A:AB$ Mana | Cost$ T | Produced$ U | SubAbility$ DBDraw\n"
+                 "SVar:DBDraw:DB$ Draw | NumCards$ 1\n"},
+    {"verge", "Name:Test Verge\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ W\n"
+              "A:AB$ Mana | Cost$ T | Produced$ U | IsPresent$ Plains.YouCtrl,Island.YouCtrl\n"},
+    {"furnace", "Name:Test Furnace\nManaCost:1 R R R\nTypes:Enchantment\n"
+                "R:Event$ DamageDone | ReplaceWith$ DmgTwice | Description$ Double damage.\n"
+                "SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"},
+    {"fount", "Name:Test Fount\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ 1 T | Produced$ C | Amount$ 2\n"},
+    {"bauble", "Name:Test Bauble\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ Sac<1/CARDNAME> | Produced$ C\n"},
+    {"mill", "Name:Test Mill\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ T tapXType<1/Creature> | Produced$ C\n"},
     {"altar", "Name:Test Altar\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ C | Amount$ 3\n"},
     {"gate", "Name:Test Gate\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Combo ColorIdentity\n"},
     {"leader", "Name:Test Leader\nManaCost:1 W U\nTypes:Legendary Creature Human\nPT:2/2\n"},
@@ -131,9 +142,10 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Tundra", "Test Tower", "Test Twins", "Test Ring", "Test Prism", "Test Dual",
-                             "Test Elf", "Test Cabal", "Test Vault", "Test Pain", "Test Altar", "Test Gate",
+                             "Test Elf", "Test Cabal", "Test Vault", "Test Pain", "Test Drawland", "Test Verge",
+                             "Test Furnace", "Test Altar", "Test Gate",
                              "Test Leader", "Test Moon", "Test Urn", "Test Fog", "Test Reflector", "Test Cradle",
-                             "Test Crypt", "Test Marsh", "Test Brand"}) {
+                             "Test Crypt", "Test Marsh", "Test Brand", "Test Fount", "Test Bauble", "Test Mill"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -351,9 +363,10 @@ TEST(ManaAbilityTest, ParsesTheForgeProducedForms)
     EXPECT_FALSE(abilities("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ C | Amount$ X\n")[0].isSupported());
     EXPECT_TRUE(abilities("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ C | RestrictValid$ Spell\n")[0]
                     .restricted);
-    // A cost with anything besides {T} is not a mana ability the server runs.
-    EXPECT_TRUE(abilities("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ C\n").isEmpty());
-    EXPECT_TRUE(abilities("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ 1 T | Produced$ C\n").isEmpty());
+    // MANA-S9: a sacrifice of itself or a mana cost is part of the ability; another cost still is not.
+    EXPECT_EQ(abilities("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ C\n").size(), 1);
+    EXPECT_EQ(abilities("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ 1 T | Produced$ C\n").size(), 1);
+    EXPECT_TRUE(abilities("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ T tapXType<1/Creature> | Produced$ C\n").isEmpty());
     // MANA-S8: paying a fixed amount of life is part of a mana ability the server runs.
     const auto life = abilities("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T PayLife<2> | Produced$ Any\n");
     ASSERT_EQ(life.size(), 1);
@@ -489,7 +502,7 @@ TEST_F(ManaTest, RestrictedManaIsAddedPlainAndSaysSo)
 TEST_F(ManaTest, UnsupportedAbilitiesAreRefusedWithAReasonAndChangeNothing)
 {
     startGame();
-    for (const char *name : {"Test Vault", "Test Altar", "Test Urn"}) {
+    for (const char *name : {"Test Vault", "Test Mill", "Test Urn"}) {
         Server_Card *card = put(players[0], name);
         GameEventStorage ges;
         const Tapped t = tap(players[0], card, ges);
@@ -498,13 +511,13 @@ TEST_F(ManaTest, UnsupportedAbilitiesAreRefusedWithAReasonAndChangeNothing)
         EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::MANA_REFUSED).size(), 1) << name;
         EXPECT_FALSE(t.response.reason().empty()) << name;
     }
-    // A second ability with a SubAbility is refused while the plain one still works.
-    Server_Card *pain = put(players[0], "Test Pain");
-    GameEventStorage painful;
-    EXPECT_EQ(tap(players[0], pain, painful, 1, {"W"}).code, Response::RespFunctionNotAllowed);
-    EXPECT_FALSE(pain->getTapped());
+    // A second ability with an unsupported SubAbility is refused while the plain one still works.
+    Server_Card *drawland = put(players[0], "Test Drawland");
+    GameEventStorage bad;
+    EXPECT_EQ(tap(players[0], drawland, bad, 1).code, Response::RespFunctionNotAllowed);
+    EXPECT_FALSE(drawland->getTapped());
     GameEventStorage plain;
-    EXPECT_EQ(tap(players[0], pain, plain, 0).code, Response::RespOk);
+    EXPECT_EQ(tap(players[0], drawland, plain, 0).code, Response::RespOk);
     EXPECT_EQ(totalPool(players[0]), 1);
 }
 
@@ -787,8 +800,7 @@ TEST(ManaAbilityTest, ReasonsNameTheCostOrTheForm)
     };
     EXPECT_TRUE(reasons("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ G\n").isEmpty());
     EXPECT_TRUE(reasons("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T PayLife<1> | Produced$ Any\n").isEmpty());
-    EXPECT_EQ(reasons("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ C\n"),
-              QStringList{QStringLiteral("mana-cost:T Sac<1/CARDNAME>")});
+    EXPECT_TRUE(reasons("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ C\n").isEmpty());
     EXPECT_EQ(reasons("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ tapXType<1/Creature> | Produced$ C\n").size(), 1);
     EXPECT_EQ(reasons("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Chosen\n"),
               QStringList{QStringLiteral("produced:Chosen")});
@@ -811,6 +823,179 @@ TEST_F(ManaTest, PayingLifeIsPartOfTheTapAndUndoGivesItBack)
     EXPECT_FALSE(brand->getTapped());
     EXPECT_EQ(players[0]->getLifeTotal(), before);
     EXPECT_EQ(totalPool(players[0]), 0);
+}
+
+TEST(ManaAbilityTest, PainAndConditionalManaAbilitiesParse)
+{
+    const auto parse = [](const char *text) { return rules::manaAbilities(rules::CardScript::parse(text).faces[0]); };
+
+    const auto pain = parse("Name:P\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Combo W U | SubAbility$ DBPain\n"
+                            "SVar:DBPain:DB$ DealDamage | NumDmg$ 1 | Defined$ You\n");
+    ASSERT_EQ(pain.size(), 1);
+    EXPECT_TRUE(pain[0].isSupported());
+    EXPECT_EQ(pain[0].selfDamage, 1);
+
+    const auto badSub = parse("Name:P\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ U | SubAbility$ DBDraw\n"
+                              "SVar:DBDraw:DB$ Draw | NumCards$ 1\n");
+    ASSERT_EQ(badSub.size(), 1);
+    EXPECT_FALSE(badSub[0].isSupported());
+    EXPECT_TRUE(badSub[0].unsupported.contains(QStringLiteral("param:SubAbility")));
+
+    const auto badDmgTarget =
+        parse("Name:P\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ R | SubAbility$ DBPing\n"
+              "SVar:DBPing:DB$ DealDamage | NumDmg$ 1 | Defined$ Opponent\n");
+    ASSERT_EQ(badDmgTarget.size(), 1);
+    EXPECT_FALSE(badDmgTarget[0].isSupported());
+
+    const auto verge = parse("Name:V\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ U | "
+                             "IsPresent$ Plains.YouCtrl,Island.YouCtrl\n");
+    ASSERT_EQ(verge.size(), 1);
+    EXPECT_TRUE(verge[0].isSupported());
+    EXPECT_TRUE(verge[0].condition.conditional);
+
+    const auto badCond = parse("Name:V\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ U | "
+                               "IsPresent$ Card.Self+ThisTurnEntered\n");
+    ASSERT_EQ(badCond.size(), 1);
+    EXPECT_FALSE(badCond[0].isSupported());
+}
+
+TEST_F(ManaTest, PainlandDealsDamageUndoesSkipsAutoPayAndRespectsDamageReplacement)
+{
+    startGame();
+    Server_Card *pain = put(players[0], "Test Pain");
+
+    // Auto-payer exposes only ability 0 ({C}), never the painful ability 1.
+    const QList<ManaSource> srcs = ManaTapper(game, players[0], server.library).sources();
+    ASSERT_EQ(srcs.size(), 1);
+    EXPECT_EQ(srcs[0].abilityIndex, 0);
+    EXPECT_EQ(srcs[0].produces, QStringLiteral("C"));
+
+    // Explicit tap on ability 1 asks for W/U, then adds W and deals 1 damage; undo restores life and untaps.
+    GameEventStorage ask;
+    const Tapped choice = tap(players[0], pain, ask, 1);
+    EXPECT_EQ(choice.code, Response::RespOk);
+    EXPECT_TRUE(choice.response.needs_choice());
+    EXPECT_FALSE(pain->getTapped());
+
+    const int lifeBefore = players[0]->getLifeTotal();
+    GameEventStorage tapped;
+    EXPECT_EQ(tap(players[0], pain, tapped, 1, {"W"}).code, Response::RespOk);
+    EXPECT_TRUE(pain->getTapped());
+    EXPECT_EQ(pool(players[0], "w"), 1);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore - 1);
+
+    GameEventStorage undone;
+    EXPECT_EQ(undoMana(players[0], undone), Response::RespOk);
+    EXPECT_FALSE(pain->getTapped());
+    EXPECT_EQ(pool(players[0], "w"), 0);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore);
+
+    // A damage-replacing permanent on the table blocks the painful ability while plain {C} still works.
+    put(players[1], "Test Furnace");
+    GameEventStorage blocked;
+    EXPECT_EQ(tap(players[0], pain, blocked, 1, {"W"}).code, Response::RespFunctionNotAllowed);
+    EXPECT_FALSE(pain->getTapped());
+    GameEventStorage ok;
+    EXPECT_EQ(tap(players[0], pain, ok, 0).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "x"), 1);
+}
+
+TEST_F(ManaTest, VergeChecksIsPresentUpdatesAutoPayAndReflector)
+{
+    startGame();
+    Server_Card *verge = put(players[0], "Test Verge");
+    Server_Card *reflector = put(players[1], "Test Reflector");
+
+    // Without a Plains or Island, ability 1 is refused, auto-pay sees only {W}, and reflector sees only {W}.
+    GameEventStorage denied;
+    EXPECT_EQ(tap(players[0], verge, denied, 1).code, Response::RespContextError);
+    EXPECT_FALSE(verge->getTapped());
+    EXPECT_EQ(ManaTapper(game, players[0], server.library).sources().size(), 1);
+
+    GameEventStorage reflBefore;
+    const Tapped r1 = tap(players[1], reflector, reflBefore, 0);
+    EXPECT_EQ(r1.code, Response::RespOk);
+    EXPECT_FALSE(r1.response.needs_choice()) << "only W is available before the verge condition is met";
+    EXPECT_EQ(pool(players[1], "w"), 1);
+    GameEventStorage undoR1;
+    ASSERT_EQ(undoMana(players[1], undoR1), Response::RespOk);
+
+    // Put a Plains/Island onto player 0's battlefield: now ability 1 works, auto-pay sees both, reflector sees W and U.
+    put(players[0], "Test Tundra");
+    EXPECT_EQ(ManaTapper(game, players[0], server.library).sources().size(), 4); // Verge(W,U) + Tundra(W,U)
+    GameEventStorage ok;
+    EXPECT_EQ(tap(players[0], verge, ok, 1).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "u"), 1);
+
+    GameEventStorage reflAfter;
+    const Tapped r2 = tap(players[1], reflector, reflAfter, 0);
+    EXPECT_EQ(r2.code, Response::RespOk);
+    EXPECT_TRUE(r2.response.needs_choice());
+    ASSERT_EQ(r2.response.options_size(), 2);
+}
+
+TEST_F(ManaTest, SacrificingItselfIsPartOfTheTapAndUndoBringsItBack)
+{
+    startGame();
+    Server_Card *altar = put(players[0], "Test Altar");
+    const int id = altar->getId();
+    GameEventStorage ges;
+    const Tapped t = tap(players[0], altar, ges);
+    ASSERT_EQ(t.code, Response::RespOk);
+    EXPECT_EQ(totalPool(players[0]), 3);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(id), nullptr);
+    bool inGrave = false;
+    for (const Server_Card *c : zone(players[0], ZoneNames::GRAVE)->getCards()) {
+        inGrave = inGrave || c->getName() == "Test Altar";
+    }
+    EXPECT_TRUE(inGrave);
+    GameEventStorage undo;
+    EXPECT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_EQ(totalPool(players[0]), 0);
+    bool back = false;
+    for (const Server_Card *c : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        back = back || (c->getName() == "Test Altar" && !c->getTapped());
+    }
+    EXPECT_TRUE(back);
+}
+
+TEST_F(ManaTest, SacrificeWithoutTapWorksOnATappedPermanent)
+{
+    startGame();
+    Server_Card *bauble = put(players[0], "Test Bauble");
+    GameEventStorage tapIt;
+    players[0]->setCardAttrHelper(tapIt, players[0]->getPlayerId(), ZoneNames::TABLE, bauble->getId(), AttrTapped,
+                                  QStringLiteral("1"));
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], bauble, ges).code, Response::RespOk);
+    EXPECT_EQ(totalPool(players[0]), 1);
+    GameEventStorage undo;
+    EXPECT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_EQ(totalPool(players[0]), 0);
+}
+
+TEST_F(ManaTest, ManaCostIsPaidFromThePoolAndUndoRestoresIt)
+{
+    startGame();
+    Server_Card *fount = put(players[0], "Test Fount");
+    GameEventStorage empty;
+    const Tapped refused = tap(players[0], fount, empty);
+    EXPECT_EQ(refused.code, Response::RespContextError); // the pool is empty: nothing changed
+    EXPECT_FALSE(fount->getTapped());
+    Server_Card *forest = put(players[0], "Forest");
+    GameEventStorage g1;
+    ASSERT_EQ(tap(players[0], forest, g1).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 1);
+    GameEventStorage g2;
+    ASSERT_EQ(tap(players[0], fount, g2).code, Response::RespOk);
+    EXPECT_TRUE(fount->getTapped());
+    EXPECT_EQ(pool(players[0], "g"), 0);
+    EXPECT_EQ(pool(players[0], "x"), 2);
+    GameEventStorage undo;
+    EXPECT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_FALSE(fount->getTapped());
+    EXPECT_EQ(pool(players[0], "g"), 1);
+    EXPECT_EQ(pool(players[0], "x"), 0);
 }
 
 } // namespace

@@ -20,6 +20,7 @@ struct TokenEffect
     QStringList scripts; ///< Token script names (file base names), trimmed.
     int amount = 1;      ///< How many of each script.
     bool tapped = false;
+    bool ownerIsTargetedController = false; ///< `TokenOwner$ TargetedController`: created for the targeted card/spell's controller.
     /// Non-empty when `TokenAmount$` is an expression the server computes at resolve time (the text as written);
     /// `amount` is then unused.
     QString amountExpr;

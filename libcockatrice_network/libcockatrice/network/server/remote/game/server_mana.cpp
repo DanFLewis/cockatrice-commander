@@ -1,5 +1,6 @@
 #include "server_mana.h"
 
+#include "effect_support.h"
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_counter.h"
@@ -16,6 +17,7 @@
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -116,6 +118,23 @@ QString lettersOf(const rules::ManaAbility &ability, Server_Player *owner, const
     return ordered;
 }
 
+/// Whether a mana ability's activation condition (IsPresent$ / CheckSVar$) holds right now for @p player.
+rules::Match conditionHolds(const rules::ManaAbility &ability,
+                            const rules::CardFace &face,
+                            const Server_Card *card,
+                            Server_Player *player,
+                            Server_Game *game,
+                            const rules::CardScriptLibrary &library)
+{
+    if (!ability.condition.conditional) {
+        return rules::Match::Yes;
+    }
+    const QList<Server_Player *> players = serverrules::livePlayers(game);
+    const rules::BoardView board = serverrules::buildBoard(players, library, player, card,
+                                                           serverrules::anyTypeChangingStatic(players, library));
+    return ability.condition.evaluate(ability.condition.measure(board, face.svars));
+}
+
 /// ManaReflected: the letters the matching permanents could produce. @p known is false when one of them has a mana
 /// ability the server cannot read, or a selector cannot be answered, so the answer would be a guess.
 QString reflectedOptions(const rules::ManaAbility &ability,
@@ -150,12 +169,21 @@ QString reflectedOptions(const rules::ManaAbility &ability,
                 known = false;
                 continue;
             }
+            const rules::CardFace &theirsFace = chosen.script->faces[chosen.face];
             for (const rules::ManaAbility &theirs :
-                 rules::manaAbilities(chosen.script->faces[chosen.face], serverrules::grantedTypesOf(library, card))) {
+                 rules::manaAbilities(theirsFace, serverrules::grantedTypesOf(library, card))) {
                 if (theirs.reflected) {
                     continue; // a reflecting permanent adds what the others could, nothing of its own
                 }
                 if (!theirs.isSupported()) {
+                    known = false;
+                    continue;
+                }
+                const rules::Match cond = conditionHolds(theirs, theirsFace, card, other, game, library);
+                if (cond == rules::Match::No) {
+                    continue;
+                }
+                if (cond == rules::Match::Unknown) {
                     known = false;
                     continue;
                 }
@@ -271,18 +299,60 @@ int ManaTapper::counterIdFor(Server_Player *player, QChar letter)
 ManaTapResult
 ManaTapper::tap(Server_Card *card, int abilityIndex, const QStringList &choice, GameEventStorage &ges) const
 {
-    const ManaTapResult result = check(card, abilityIndex, choice);
+    ManaTapResult result = check(card, abilityIndex, choice);
     if (result.status == ManaTapResult::Done) {
-        apply(result, ges);
+        applyRecording(result, ges);
     }
     return result;
+}
+
+void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) const
+{
+    if (!checked.record.sacrificed) {
+        apply(checked, ges);
+        return;
+    }
+    // A sacrifice cost (MANA-S9): remember the permanent as it is now, pay the rest, then move it. The undo is the
+    // resolver's own LeaveBattlefield step.
+    Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+    Server_Card *card = table ? table->getCard(checked.record.cardId) : nullptr;
+    Server_Player *owner = nullptr;
+    if (!card || !effectsupport::findOwner(game, card, player, owner).isEmpty()) {
+        apply(checked, ges);
+        checked.record.sacrificed = false;
+        return;
+    }
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::LeaveBattlefield;
+    step.leftBattlefield.append(effectsupport::snapshotCard(card, player->getPlayerId(), owner->getPlayerId(),
+                                                            ZoneNames::GRAVE, 0));
+    step.leftBattlefield.last().damage = card->getDamage();
+    for (Server_Card *attached : card->getAttachedCards()) {
+        if (attached->getZone() && attached->getZone()->getPlayer()) {
+            step.detachedAttachments.append({attached->getZone()->getPlayer()->getPlayerId(), attached->getId(),
+                                             player->getPlayerId(), card->getId()});
+        }
+    }
+    apply(checked, ges);
+    Server_CardZone *ownerTable = owner->getZones().value(ZoneNames::TABLE);
+    Server_CardZone *grave = owner->getZones().value(ZoneNames::GRAVE);
+    if (owner != player) {
+        effectsupport::moveCards(ges, player, table, {card}, ownerTable, 0);
+    }
+    effectsupport::moveCards(ges, owner, ownerTable, {card}, grave, 0);
+    if (!step.leftBattlefield.last().wasToken) {
+        step.leftBattlefield.last().movedCardId = card->getId();
+    }
+    checked.record.leftStep = step;
 }
 
 void ManaTapper::apply(const ManaTapResult &checked, GameEventStorage &ges) const
 {
     // Everything checked: tap and add the mana in one batch.
-    player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, checked.record.cardId, AttrTapped,
-                              QStringLiteral("1"));
+    if (!checked.record.notTapped) {
+        player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, checked.record.cardId, AttrTapped,
+                                  QStringLiteral("1"));
+    }
     for (auto it = checked.record.counterDeltas.cbegin(); it != checked.record.counterDeltas.cend(); ++it) {
         addToCounter(player, it.key(), it.value(), ges);
     }
@@ -295,9 +365,6 @@ ManaTapResult ManaTapper::check(Server_Card *card, int abilityIndex, const QStri
 {
     if (card->getFaceDown()) {
         return refused(QStringLiteral("face-down permanents are tapped for mana by hand"), true);
-    }
-    if (card->getTapped()) {
-        return refused(QStringLiteral("it is already tapped"));
     }
     const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card);
     if (!chosen.script) {
@@ -323,8 +390,63 @@ ManaTapResult ManaTapper::check(Server_Card *card, int abilityIndex, const QStri
     if (!changer.isEmpty()) {
         return refused(QStringLiteral("%1 may change what this taps for; tap it by hand").arg(changer), true);
     }
+    if (ability.taps && card->getTapped()) {
+        return refused(QStringLiteral("it is already tapped"));
+    }
+    if (ability.sacrificesSelf) {
+        // Sacrificing it is a move to the graveyard: refuse when a replacement the server can't apply, or one that
+        // sends it elsewhere, is about (the player sacrifices it by hand and taps it for mana first).
+        Server_Player *owner = nullptr;
+        const QString ownerProblem = effectsupport::findOwner(game, card, player, owner);
+        if (!ownerProblem.isEmpty()) {
+            return refused(ownerProblem, true);
+        }
+        const effectsupport::MoveVerdict verdict =
+            effectsupport::moveVerdict(library, serverrules::livePlayers(game), card, player, owner,
+                                       QStringLiteral("Battlefield"), QStringLiteral("Graveyard"));
+        if (verdict.blocker || verdict.redirector) {
+            return refused(QStringLiteral("%1 changes where it goes when sacrificed; sacrifice it by hand")
+                               .arg((verdict.blocker ? verdict.blocker : verdict.redirector)->getName()),
+                           true);
+        }
+    }
+    rules::PaymentPlan manaPlan;
+    if (ability.hasManaCost) {
+        manaPlan = rules::planPayment(ability.manaCost, CostPayer::poolOf(player), 0);
+        switch (manaPlan.status) {
+            case rules::PaymentPlan::Forced:
+                break;
+            case rules::PaymentPlan::NeedsChoice:
+                return refused(QStringLiteral("more than one way to pay its mana cost; pay it by hand"), true);
+            case rules::PaymentPlan::Insufficient:
+                return refused(QStringLiteral("your pool is %1 mana short of its cost").arg(manaPlan.shortfall));
+            case rules::PaymentPlan::Unsupported:
+                return refused(QStringLiteral("not automated yet (%1)").arg(manaPlan.reasons.join(QStringLiteral(", "))),
+                               true);
+        }
+        if (ability.lifeCost + manaPlan.payment.life > 0 && player->getLifeTotal() < ability.lifeCost + manaPlan.payment.life) {
+            return refused(QStringLiteral("you do not have the life it costs"));
+        }
+    }
     if (ability.lifeCost > 0 && player->getLifeTotal() < ability.lifeCost) {
         return refused(QStringLiteral("you have %1 life and it costs %2 to tap").arg(player->getLifeTotal()).arg(ability.lifeCost));
+    }
+    if (ability.selfDamage > 0) {
+        if (!player->hasLifeCounter()) {
+            return refused(QStringLiteral("this player has no life counter"));
+        }
+        if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                library, serverrules::livePlayers(game), rules::ReplacementSpec::DamageEvent)) {
+            return refused(QStringLiteral("%1 changes how damage is dealt; tap it by hand").arg(replacer->getName()),
+                           true);
+        }
+    }
+    const rules::Match cond = conditionHolds(ability, chosen.script->faces[chosen.face], card, player, game, library);
+    if (cond == rules::Match::No) {
+        return refused(QStringLiteral("this mana ability's condition is not met"));
+    }
+    if (cond == rules::Match::Unknown) {
+        return refused(QStringLiteral("can't tell whether this mana ability's condition is met; tap it by hand"), true);
     }
 
     QString options;
@@ -389,7 +511,19 @@ ManaTapResult ManaTapper::check(Server_Card *card, int abilityIndex, const QStri
     ManaRecord record;
     record.cardId = card->getId();
     record.cardName = card->getName();
-    record.lifePaid = ability.lifeCost;
+    record.lifePaid = ability.lifeCost + ability.selfDamage + manaPlan.payment.life;
+    record.notTapped = !ability.taps;
+    record.sacrificed = ability.sacrificesSelf;
+    for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+        const int spent = manaPlan.payment.spend.at(i);
+        if (spent > 0) {
+            const int id = counterIdFor(player, rules::ManaPool::letter(i));
+            if (id < 0) {
+                return refused(QStringLiteral("this player has no %1 mana counter").arg(rules::ManaPool::letter(i)));
+            }
+            record.counterDeltas[id] -= spent;
+        }
+    }
     for (const QChar letter : produced) {
         const int id = counterIdFor(player, letter);
         if (id < 0) {
@@ -403,6 +537,7 @@ ManaTapResult ManaTapper::check(Server_Card *card, int abilityIndex, const QStri
     r.abilityIndex = abilityIndex;
     r.amount = produced.size();
     r.restricted = ability.restricted;
+    r.extraCost = ability.hasManaCost || ability.sacrificesSelf;
     r.produced = produced;
     r.record = record;
     return r;
@@ -426,12 +561,17 @@ QList<ManaSource> ManaTapper::sources() const
         if (!chosen) {
             continue;
         }
+        const rules::CardFace &face = chosen.script->faces[chosen.face];
         const QList<rules::ManaAbility> abilities =
-            rules::manaAbilities(chosen.script->faces[chosen.face], serverrules::grantedTypesOf(library, card));
+            rules::manaAbilities(face, serverrules::grantedTypesOf(library, card));
         for (int i = 0; i < abilities.size(); ++i) {
             const rules::ManaAbility &ability = abilities[i];
-            if (!ability.isSupported() || ability.lifeCost > 0) {
-                continue; // paying life is never done for the player by the auto-payer
+            if (!ability.isSupported() || ability.lifeCost > 0 || ability.selfDamage > 0 || ability.hasManaCost ||
+                ability.sacrificesSelf || !ability.taps) {
+                continue; // paying life, taking damage, mana or a sacrifice is never done for the player by the auto-payer
+            }
+            if (conditionHolds(ability, face, card, player, game, library) != rules::Match::Yes) {
+                continue;
             }
             ManaSource source;
             source.cardId = card->getId();
@@ -470,19 +610,29 @@ QList<ManaSource> ManaTapper::sources() const
     return result;
 }
 
-QString ManaTapper::undo(Server_Game * /*game*/, Server_Player *player, const ManaRecord &record, GameEventStorage &ges)
+QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRecord &record, GameEventStorage &ges)
 {
     Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
     QList<Server_Card *> toUntap;
     if (record.kind == ManaRecord::TapForMana) {
-        Server_Card *card = table ? table->getCard(record.cardId) : nullptr;
-        if (!card || card->getName() != record.cardName) {
-            return QStringLiteral("%1 is no longer on the battlefield").arg(record.cardName);
+        if (record.sacrificed) {
+            // The permanent was sacrificed: undo brings it back from the graveyard as the resolver's undo does.
+            const QString problem = creaturedamage::checkLeaveStep(game, record.leftStep);
+            if (!problem.isEmpty()) {
+                return problem;
+            }
+        } else {
+            Server_Card *card = table ? table->getCard(record.cardId) : nullptr;
+            if (!card || card->getName() != record.cardName) {
+                return QStringLiteral("%1 is no longer on the battlefield").arg(record.cardName);
+            }
+            if (!record.notTapped) {
+                if (!card->getTapped()) {
+                    return QStringLiteral("%1 was untapped since").arg(record.cardName);
+                }
+                toUntap.append(card);
+            }
         }
-        if (!card->getTapped()) {
-            return QStringLiteral("%1 was untapped since").arg(record.cardName);
-        }
-        toUntap.append(card);
     } else {
         // A payment is undone only while its spell is still on the stack it was paid on.
         Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
@@ -511,6 +661,9 @@ QString ManaTapper::undo(Server_Game * /*game*/, Server_Player *player, const Ma
     for (Server_Card *card : toUntap) {
         player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrTapped,
                                   QStringLiteral("0"));
+    }
+    if (record.kind == ManaRecord::TapForMana && record.sacrificed) {
+        creaturedamage::undoLeaveStep(game, record.leftStep, ges);
     }
     for (auto it = record.counterDeltas.cbegin(); it != record.counterDeltas.cend(); ++it) {
         addToCounter(player, it.key(), -it.value(), ges);
@@ -585,6 +738,8 @@ bool zoneListHas(const QString &list, const char *zone)
 /// @p caster. Adds to @p out: applied when it applies and is plain, vetoes when it might apply but can't be
 /// computed (condition, amount counted at cast time, selector the server can't answer), nothing otherwise.
 void considerCostStatic(CostChanges &out,
+                        Server_Game *game,
+                        bool forAbility,
                         const rules::CardScriptLibrary &library,
                         const rules::ScriptAbility &s,
                         const rules::CardFace &sourceFace,
@@ -615,11 +770,16 @@ void considerCostStatic(CostChanges &out,
     if (!zoneListHas(effectZone, sourceZone)) {
         return;
     }
-    const rules::CostModifier mod = rules::CostModifier::parse(s, sourceFace.svars);
-    if (mod.applies == rules::CostModifier::Applies::Ability) {
-        return; // costs of abilities are not planned here
+    rules::CostModifier mod = rules::CostModifier::parse(s, sourceFace.svars);
+    // COST-S1: a static prices spells or activated abilities; the one being priced decides which it is.
+    if (mod.applies == (forAbility ? rules::CostModifier::Applies::Spell : rules::CostModifier::Applies::Ability)) {
+        return;
     }
-    if (!mod.affectedZone.isEmpty() && !zoneListHas(mod.affectedZone, ZoneNames::STACK)) {
+    if (forAbility && !mod.validSpell.isEmpty()) {
+        veto(); // `ValidSpell$ Activated.Equip`: which ability it names is not read here
+        return;
+    }
+    if (!mod.affectedZone.isEmpty() && !zoneListHas(mod.affectedZone, forAbility ? ZoneNames::TABLE : ZoneNames::STACK)) {
         return;
     }
     if (!mod.isSupported() || mod.activator == rules::CostModifier::Activator::Other) {
@@ -643,6 +803,19 @@ void considerCostStatic(CostChanges &out,
         case rules::Match::Yes:
             break;
     }
+    if (mod.counted) {
+        // A reduction or raise "for each ...": counted now, from the static's own side of the table.
+        const QList<Server_Player *> players = serverrules::livePlayers(game);
+        const rules::BoardView board = serverrules::buildBoard(players, library, controller, source,
+                                                               serverrules::anyTypeChangingStatic(players, library));
+        const std::optional<int> value = mod.count.evaluate(board);
+        if (!value) {
+            veto();
+            return;
+        }
+        mod.amount = qMax(0, *value);
+        mod.counted = false;
+    }
     out.modifiers.append(mod);
     out.adjustments.append({source->getId(), source->getName(), mod.kind == rules::CostModifier::Kind::Raise});
 }
@@ -655,10 +828,11 @@ CostChanges costChanges(Server_Game *game,
                         const Server_Card *spell,
                         const Server_Player *caster,
                         const rules::CardFace &spellFace,
-                        bool optionalCostsChosen = false)
+                        bool optionalCostsChosen = false,
+                        bool forAbility = false)
 {
     CostChanges out;
-    for (const QString &keyword : spellFace.keywords) {
+    for (const QString &keyword : forAbility ? QStringList() : spellFace.keywords) {
         for (const QString &costKeyword : kCostKeywords) {
             // ALT-S3: when the payer said how many times they kick (and whether to buy back), those optional costs are
             // in the plan and no longer make the cost uncertain.
@@ -669,8 +843,13 @@ CostChanges costChanges(Server_Game *game,
             }
         }
     }
-    for (const rules::ScriptAbility &s : spellFace.statics) {
-        considerCostStatic(out, library, s, spellFace, spell, ZoneNames::STACK, caster, spell, caster);
+    // An ability's token stands for its source card: that card is what ValidCard$ is matched against.
+    const Server_Card *subject = forAbility && spell->getOfferedTriggerSource() ? spell->getOfferedTriggerSource() : spell;
+    if (!forAbility) {
+        for (const rules::ScriptAbility &s : spellFace.statics) {
+            considerCostStatic(out, game, forAbility, library, s, spellFace, spell, ZoneNames::STACK, caster, spell,
+                               caster);
+        }
     }
     for (Server_Player *other : serverrules::livePlayers(game)) {
         for (const char *zoneName : {ZoneNames::TABLE, ZoneNames::COMMAND}) {
@@ -687,7 +866,7 @@ CostChanges costChanges(Server_Game *game,
                     continue;
                 }
                 for (const rules::ScriptAbility &s : face->statics) {
-                    considerCostStatic(out, library, s, *face, card, zoneName, other, spell, caster);
+                    considerCostStatic(out, game, forAbility, library, s, *face, card, zoneName, other, subject, caster);
                 }
             }
         }
@@ -753,6 +932,12 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 rules::ScriptAbility offered;
                 if (rules::AttachSpec::activatedAbility(*spellFace, index, offered)) {
                     cost = rules::Cost::parse(offered.param(QStringLiteral("Cost")));
+                    // COST-S1: ReduceCost / RaiseCost statics that name abilities price it too.
+                    changes = costChanges(game, *library, spell, player, *spellFace, false, true);
+                    if (!changes.vetoer.isEmpty()) {
+                        result.costMayChange = true;
+                        result.issues << QStringLiteral("cost may be changed by %1; check the payment").arg(changes.vetoer);
+                    }
                 } else {
                     costProblems << QStringLiteral("cost:no-ability");
                 }
@@ -892,6 +1077,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
         tapIds.insert(tap.cardId);
         const ManaTapResult checked = ManaTapper(game, player, *library).check(source, tap.abilityIndex, tap.choice);
+        if (checked.status == ManaTapResult::Done && checked.extraCost) {
+            return refusedPayment(result, QStringLiteral("%1: its ability costs more than {T}; use it first, by itself")
+                                              .arg(source->getName()));
+        }
         if (checked.status == ManaTapResult::NeedsChoice) {
             return refusedPayment(result, QStringLiteral("choose the mana %1 adds (%2)")
                                               .arg(source->getName(), checked.options.join(QString())));

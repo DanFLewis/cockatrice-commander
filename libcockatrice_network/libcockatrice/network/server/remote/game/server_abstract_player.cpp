@@ -483,12 +483,14 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
     Server_Card *card = cardStruct.card;
     int originalPosition = cardStruct.position;
 
-    // Automated card effects: a permanent going from a battlefield to a graveyard dies. Noted before the card is
-    // removed, while it is still what it was; a token is destroyed below and the later hooks never see it.
+    // Automated card effects: a permanent going from a battlefield to any other zone leaves it (to a graveyard it
+    // dies); the trigger's own Destination$ picks which. Noted before the card is removed, while it is still what it
+    // was (last-known information); a token is destroyed below and the later hooks never see it.
     if (game->getAutomateCardEffects() && startzone->getName() == ZoneNames::TABLE &&
-        targetzone->getName() == ZoneNames::GRAVE && !card->isOfferedTrigger()) {
+        targetzone->getName() != ZoneNames::TABLE && !card->isOfferedTrigger()) {
         TriggerEvent event;
         event.kind = rules::TriggerSpec::Event::Dies;
+        event.destinationZone = targetzone->getName();
         event.subject = card;
         event.name = card->getName();
         event.activeFace = card->getActiveFace();
@@ -496,8 +498,38 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         event.faceDown = card->getFaceDown();
         event.token = card->getDestroyOnZoneChange();
         event.controllerId = startzone->getPlayer()->getPlayerId();
+        event.ownerId = targetzone->getPlayer()->getPlayerId();
         if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
             event.facts = serverrules::factsOf(*library, card, true, true);
+        }
+        game->noteTriggerEvent(event);
+    }
+    // Automated card effects: general ChangesZone triggers (other Origin$/Destination$ combinations, e.g. mill to
+    // graveyard, leaving graveyard, leaving battlefield). Same visibility and owner rules as zoneBatchBefore.
+    if (game->getAutomateCardEffects() && startzone->getName() != targetzone->getName() && !card->isOfferedTrigger()) {
+        const bool fromTable = startzone->getName() == ZoneNames::TABLE;
+        const bool toTable = targetzone->getName() == ZoneNames::TABLE;
+        const bool shown = startzone->getType() == ServerInfo_Zone::PublicZone ||
+                           targetzone->getType() == ServerInfo_Zone::PublicZone;
+        const int startId = startzone->getPlayer()->getPlayerId();
+        const int targetId = targetzone->getPlayer()->getPlayerId();
+        TriggerEvent event;
+        event.kind = rules::TriggerSpec::Event::ZoneChanged;
+        event.subject = card;
+        event.name = card->getName();
+        event.activeFace = card->getActiveFace();
+        event.providerId = card->getProviderId();
+        event.faceDown = card->getFaceDown() || cardStruct.cardToMove->face_down();
+        event.token = card->getDestroyOnZoneChange();
+        event.originZone = startzone->getName();
+        event.destinationZone = targetzone->getName();
+        event.ownerId = !toTable ? targetId : (!fromTable ? startId : -1);
+        event.controllerId = fromTable ? startId : (toTable ? targetId : event.ownerId);
+        event.turnPlayerId = game->getActivePlayer();
+        if (shown && !event.faceDown) {
+            if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
+                event.facts = serverrules::factsOf(*library, card, false);
+            }
         }
         game->noteTriggerEvent(event);
     }
@@ -1568,19 +1600,42 @@ Server_AbstractPlayer::cmdSetCardAttr(const Command_SetCardAttr &cmd, ResponseCo
 
     const QString zoneName = nameFromStdString(cmd.zone());
     const QString value = nameFromStdString(cmd.attr_value());
-    // Automated card effects: tapping an untapped permanent by hand may set off "whenever this becomes tapped".
+    // Automated card effects: tapping an untapped permanent, or untapping tapped permanent(s) (single or untap-all),
+    // may set off "whenever ... becomes tapped/untapped" triggers.
     Server_Card *tappedCard = nullptr;
-    if (game->getAutomateCardEffects() && cmd.attribute() == AttrTapped && cmd.card_id() != -1 &&
-        zoneName == ZoneNames::TABLE && value == QLatin1String("1")) {
+    QList<Server_Card *> untapCandidates;
+    if (game->getAutomateCardEffects() && cmd.attribute() == AttrTapped && zoneName == ZoneNames::TABLE) {
         if (Server_CardZone *table = zones.value(zoneName)) {
-            Server_Card *card = table->getCard(cmd.card_id());
-            tappedCard = card && !card->getTapped() && !card->getFaceDown() && !card->isOfferedTrigger() ? card : nullptr;
+            if (cmd.card_id() != -1 && value == QLatin1String("1")) {
+                Server_Card *card = table->getCard(cmd.card_id());
+                tappedCard = card && !card->getTapped() && !card->getFaceDown() && !card->isOfferedTrigger() ? card : nullptr;
+            } else if (value == QLatin1String("0")) {
+                if (cmd.card_id() != -1) {
+                    Server_Card *card = table->getCard(cmd.card_id());
+                    if (card && card->getTapped() && !card->getFaceDown() && !card->isOfferedTrigger()) {
+                        untapCandidates.append(card);
+                    }
+                } else {
+                    for (Server_Card *card : table->getCards()) {
+                        if (card->getTapped() && !card->getFaceDown() && !card->isOfferedTrigger()) {
+                            untapCandidates.append(card);
+                        }
+                    }
+                }
+            }
         }
     }
     const Response::ResponseCode response =
         setCardAttrHelper(ges, playerId, zoneName, cmd.card_id(), cmd.attribute(), value);
     if (response == Response::RespOk && tappedCard && tappedCard->getTapped()) {
         game->noteCardEvent(rules::TriggerSpec::Event::Taps, tappedCard);
+    }
+    if (response == Response::RespOk) {
+        for (Server_Card *card : untapCandidates) {
+            if (!card->getTapped()) {
+                game->noteCardEvent(rules::TriggerSpec::Event::Untaps, card);
+            }
+        }
     }
     if (response == Response::RespOk && cmd.attribute() == AttrPT) {
         markPtOverride(zoneName, cmd.card_id(), value);

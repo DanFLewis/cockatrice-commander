@@ -38,6 +38,7 @@ struct TokenPlan
 {
     QList<QPair<QString, int>> tokens; ///< token script names and how many of each
     bool tapped = false;               ///< they enter tapped
+    bool ownerIsTargetedController = false; ///< TokenOwner$ TargetedController
     int total = 0;
 };
 
@@ -56,6 +57,9 @@ bool amountOf(const rules::ScriptAbility &link,
               const EffectPlanContext &ctx,
               int *out,
               const QString &fallback = {});
+
+/// Evaluates an amount string (plain integer, SVar name such as "X", or Count$ expression) against @p ctx.
+bool evalAmount(const QString &text, const EffectPlanContext &ctx, int *out);
 
 /// Finds the owner of @p permanent on @p battlefield and checks that it can go to one of the owner's
 /// zones. Returns the reason it can't, or an empty string.
@@ -141,6 +145,23 @@ int usePreventShields(Server_Game *game,
                       ResolveRecord &record,
                       GameEventStorage &ges,
                       int noticePlayerId);
+
+/// FX-PREVENT: true when a resolved Effect's `Prevent$ True` DamageDone line stops the damage of @p amount that
+/// @p source (controlled by @p sourceControllerId; null for unknown) would deal to @p victim, or to @p victimCard on
+/// its battlefield; @p effectName gets the name of the card whose effect did it. Nothing is changed on the board, so
+/// there is no undo step. Manual damage never calls this.
+bool effectPreventsDamage(Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          const Server_Card *source,
+                          int sourceControllerId,
+                          const Server_Player *victim,
+                          const Server_Card *victimCard,
+                          int amount,
+                          bool combat,
+                          QString *effectName);
+
+/// The DAMAGE_PREVENTED notice for damage an effect stopped (effectPreventsDamage), sent to @p noticePlayerId's view.
+void noticeEffectPrevented(GameEventStorage &ges, int noticePlayerId, const Server_Card *victimCard, int amount, const QString &effectName);
 
 /// The DamageDone event for @p source dealing damage to @p victim (a player) or to @p victimCard on @p victim's
 /// battlefield. Facts are captured now, so a creature that dies of it is still judged as it was. @p sourceController

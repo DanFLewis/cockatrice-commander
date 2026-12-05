@@ -39,6 +39,7 @@ struct StaticConditionCounts
     std::optional<int> svarOperand;     ///< the SVar named by SVarCompare$, when it names one
     std::optional<int> present;         ///< how many objects match the IsPresent$ selector in presentZone
     std::optional<int> presentOperand;  ///< the SVar named by PresentCompare$, when it names one
+    std::optional<bool> named;          ///< whether the `Condition$ <name>` holds, when it can be told
 };
 
 /**
@@ -47,7 +48,7 @@ struct StaticConditionCounts
  * matching objects exist). When both are present, both must hold. Pure: the parser only records what to
  * measure; the caller measures it and passes the numbers to evaluate().
  *
- * Anything else that gates a static (`Condition$`, `IsPresent2$`, `CheckSecondSVar$`, `PresentPlayer$`,
+ * Anything else that gates a static (any other `Condition$`, `IsPresent2$`, `CheckSecondSVar$`, `PresentPlayer$`,
  * an unparseable compare, an unsupported selector or zone) makes the condition unsupported: evaluate()
  * answers Unknown and the reasons name the parameters for the coverage report.
  */
@@ -63,6 +64,9 @@ struct StaticCondition
     ConditionCompare presentCompare;
     /// Why it can't be evaluated (`param:Condition`, `compare:XX1`, `zone:Stack`, `selector:...`).
     QStringList reasons;
+    /// `Condition$ PlayerTurn|NotPlayerTurn|Threshold|Hellbent|Metalcraft|Delirium` (the controller's turn, 7+ cards in
+    /// their graveyard, no cards in hand, 3+ artifacts, 4+ card types in the graveyard); empty for none.
+    QString named;
 
     [[nodiscard]] bool isSupported() const
     {
@@ -72,6 +76,10 @@ struct StaticCondition
     /// Parses the condition of a Continuous static. A static without condition parameters (or any other
     /// line) gives conditional == false, which evaluates to Yes.
     static StaticCondition parse(const ScriptAbility &ability);
+
+    /// Parses the condition parameters (IsPresent$, PresentCompare$, PresentZone$, CheckSVar$, SVarCompare$,
+    /// and rejects other condition keys) of any ScriptAbility (e.g. a Continuous static or an AB$ Mana ability).
+    static StaticCondition parseParams(const ScriptAbility &ability);
 
     /// Why the counts can't be measured from @p svars (`svar-missing:X`, `count:...`); empty when they can.
     [[nodiscard]] QStringList unmeasurable(const QMap<QString, QString> &svars) const;

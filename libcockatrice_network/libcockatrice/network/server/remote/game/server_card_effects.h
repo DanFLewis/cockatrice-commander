@@ -11,6 +11,7 @@
 #include <QStringList>
 #include <QVariantMap>
 #include <memory>
+#include <libcockatrice/rules/turn_history.h>
 
 class CombatState;
 class GameEventStorage;
@@ -38,9 +39,13 @@ struct ResolveSnapshotCard
     /// An offered trigger token (see Server_Card::isOfferedTrigger): its index in the source face's triggers, the
     /// source's id and the player whose battlefield it was on, so undo can restore the marker.
     int offeredTrigger = -1;
+    QString offeredTriggerSvar;
+    int offeredEventPlayer = -1;
+    int offeredEventCmc = -1;
     int offeredAbility = -1; ///< an activated-ability token: the `A:` index on the source face (see Server_Card)
     int offeredTriggerSourceId = -1;
     int offeredTriggerSourcePlayerId = -1;
+    QString copyOf;
     QString name;
     QString activeFace;     ///< the face showing (Server_Card::getActiveFace), restored by undo
     QString providerId;
@@ -189,6 +194,10 @@ struct ResolveRecord
     /// DamageDone trigger offers (player id, card id of the stack token) this deal or resolve made; undo removes
     /// the ones still on a stack.
     QList<QPair<int, int>> offeredTokens;
+    /// The this-turn history (rules/turn_history.h) as it was before the command that made this record, and the turn
+    /// it belongs to; undo puts it back when that turn is still the current one.
+    std::shared_ptr<const rules::TurnHistory> turnHistoryBefore;
+    int turnHistoryEpoch = -1;
 };
 
 /**
@@ -242,6 +251,13 @@ public:
     static void undoCounterStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges);
 
 private:
+    /// Resolve on a permanent spell: puts it onto the battlefield and records the move for undo.
+    QString resolvePermanentSpell(Server_Card *card,
+                                  Server_CardZone *stack,
+                                  GameEventStorage &ges,
+                                  ResolveRecord *recordOut,
+                                  QString *warningOut);
+
     Server_Game *game;
     Server_Player *caster;
     const rules::CardScriptLibrary &library;

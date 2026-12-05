@@ -1380,6 +1380,20 @@ QString CombatResolver::deal(Server_Player *dealer,
             continue;
         }
         int dealtAmount = a.amount();
+        {
+            // FX-PREVENT: a resolved Effect that prevents this damage (all of it).
+            Server_Card *victimCard = a.target_card_id() != -1 ? tableCard(game, a.target_player_id(), a.target_card_id()) : nullptr;
+            if (a.target_card_id() != -1 && !victimCard) {
+                continue;
+            }
+            QString byEffect;
+            if (effectsupport::effectPreventsDamage(game, library, source, controller->getPlayerId(), victim, victimCard,
+                                                    a.amount(), true, &byEffect)) {
+                effectsupport::noticeEffectPrevented(ges, game->getActivePlayer(), victimCard, a.amount(), byEffect);
+                preventedTotal += a.amount();
+                continue;
+            }
+        }
         if (a.target_card_id() != -1) {
             Server_Card *target = tableCard(game, a.target_player_id(), a.target_card_id());
             if (!target) {
