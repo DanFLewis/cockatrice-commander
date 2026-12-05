@@ -8,6 +8,7 @@ EffectRegistry::EffectRegistry()
     // One line per built-in family; each family's checks live in its own file under effects/.
     registerTapUntapChecks(*this);
     registerTapUntapAllChecks(*this);
+    registerManaChecks(*this);
     registerProliferateChecks(*this);
     registerZoneAllChecks(*this);
     registerAttachChecks(*this);
@@ -20,6 +21,7 @@ EffectRegistry::EffectRegistry()
     registerGainControlChecks(*this);
     registerFightChecks(*this);
     registerEffectStaticChecks(*this);
+    registerDelayedTriggerChecks(*this);
     registerRegenerateChecks(*this);
     registerPreventDamageChecks(*this);
     registerAnimateChecks(*this);

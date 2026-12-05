@@ -1,8 +1,9 @@
 // Effect with static abilities until end of turn: the support side. The resolve side is
 // game/effects/effect_static_handler.cpp in the network library. The static is read by the same three computes
 // that read a permanent's `S:` lines (P/T, granted keywords, combat restrictions), so only a static one of them
-// can evaluate is supported; everything else (Triggers$, ReplacementEffects$, other durations, remembered cards,
-// statics that act outside combat and P/T) stays manual with a reason.
+// can evaluate is supported (one or several per link), as are triggers and, FX-REPL, global graveyard-redirect
+// replacement lines; everything else (other replacement events, other durations, remembered cards, statics that
+// act outside combat and P/T) stays manual with a reason.
 
 #include "effect_static.h"
 
@@ -10,8 +11,11 @@
 #include "../effect_registry.h"
 #include "../keyword_grant.h"
 #include "../pt_static.h"
+#include "../replacement_spec.h"
+#include "../script_support.h"
 #include "../target_spec.h"
 
+#include <QSet>
 #include <utility>
 
 namespace rules
@@ -29,9 +33,56 @@ bool endOfTurnDuration(const QString &value)
 
 } // namespace
 
+namespace
+{
+
+bool isDelayedLine(const ScriptAbility &line)
+{
+    return line.isValid() && line.kind != QLatin1String("Mode") && line.api == QLatin1String("DelayedTrigger");
+}
+
+/// Keys of a DelayedTrigger ability that are not part of the trigger it creates.
+bool delayedOnlyKey(const QString &key)
+{
+    static const QSet<QString> keys = {"Mode",          "ThisTurn",        "NextTurn",         "RememberObjects",
+                                       "ConditionDefined", "ConditionPresent", "ConditionCompare", "Cost",
+                                       "SubAbility",    "SpellDescription", "StackDescription", "AILogic",
+                                       "Planeswalker",  "Ultimate",        "TgtPrompt"};
+    return keys.contains(key);
+}
+
+} // namespace
+
+bool isDelayedTriggerLine(const QString &svarValue)
+{
+    return isDelayedLine(ScriptAbility::parse(svarValue));
+}
+
+bool effectTriggerRemembers(const QString &svarValue)
+{
+    const ScriptAbility line = ScriptAbility::parse(svarValue);
+    return isDelayedLine(line) && line.has(QStringLiteral("RememberObjects"));
+}
+
 ScriptAbility effectTriggerLine(const QString &svarValue)
 {
     ScriptAbility line = ScriptAbility::parse(svarValue);
+    if (isDelayedLine(line)) {
+        ScriptAbility trigger;
+        trigger.kind = QStringLiteral("Mode");
+        trigger.api = line.param(QStringLiteral("Mode")).trimmed();
+        for (const auto &pair : line.params) {
+            if (delayedOnlyKey(pair.first)) {
+                continue;
+            }
+            QString value = pair.second;
+            if (pair.first == QLatin1String("Phase") && value.trimmed() == QLatin1String("End Of Turn")) {
+                value = QStringLiteral("End of Turn");
+            }
+            trigger.params.append({pair.first, value});
+        }
+        return trigger;
+    }
     for (int i = line.params.size() - 1; i >= 0; --i) {
         if (line.params[i].first == QLatin1String("TriggerZones") && line.params[i].second.trimmed() == QLatin1String("Command")) {
             line.params.removeAt(i);
@@ -40,10 +91,79 @@ ScriptAbility effectTriggerLine(const QString &svarValue)
     return line;
 }
 
+DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &link, const QMap<QString, QString> &svars)
+{
+    DelayedTriggerSpec spec;
+    QStringList &r = spec.reasons;
+    if (link.kind != QLatin1String("DB")) {
+        r << QStringLiteral("delayed:ability-line"); // the trigger line is read from an SVar; an A: line has none
+    } else {
+        for (auto it = svars.constBegin(); it != svars.constEnd(); ++it) {
+            const ScriptAbility other = ScriptAbility::parse(it.value());
+            if (other.kind == link.kind && other.api == link.api && other.params == link.params) {
+                spec.svar = it.key();
+                break;
+            }
+        }
+        if (spec.svar.isEmpty()) {
+            r << QStringLiteral("delayed:ability-line");
+        }
+    }
+    static const QSet<QString> known = {"Mode", "Phase", "ValidPlayer", "Execute", "ThisTurn", "NextTurn", "RememberObjects",
+                                        "ConditionDefined", "ConditionPresent", "SubAbility", "TriggerDescription"};
+    for (const auto &pair : link.params) {
+        if (!isIgnoredParam(pair.first) && !known.contains(pair.first)) {
+            r << QStringLiteral("param:DelayedTrigger.") + pair.first;
+        }
+    }
+    const QString mode = link.param(QStringLiteral("Mode")).trimmed();
+    if (mode.isEmpty()) {
+        r << QStringLiteral("param:DelayedTrigger.Mode:missing");
+    } else if (mode != QLatin1String("Phase")) {
+        r << QStringLiteral("delayed:mode.") + mode;
+    }
+    auto isTrueParam = [&](const char *key) { return link.param(QString::fromLatin1(key)).trimmed() == QLatin1String("True"); };
+    spec.thisTurn = isTrueParam("ThisTurn");
+    spec.nextTurn = isTrueParam("NextTurn");
+    if (spec.thisTurn && spec.nextTurn) {
+        r << QStringLiteral("delayed:ThisTurn-with-NextTurn");
+    }
+    spec.rememberObjects = link.param(QStringLiteral("RememberObjects")).trimmed();
+    static const QSet<QString> forms = {"Targeted", "ParentTarget", "Remembered", "RememberedLKI", "Self"};
+    if (link.has(QStringLiteral("RememberObjects")) && !forms.contains(spec.rememberObjects)) {
+        r << QStringLiteral("delayed:RememberObjects.") + spec.rememberObjects;
+    }
+    if (link.has(QStringLiteral("ConditionDefined")) || link.has(QStringLiteral("ConditionPresent"))) {
+        const QString defined = link.param(QStringLiteral("ConditionDefined")).trimmed();
+        if (link.param(QStringLiteral("ConditionPresent")).trimmed() != QLatin1String("Card") || defined != spec.rememberObjects ||
+            spec.rememberObjects.isEmpty()) {
+            r << QStringLiteral("delayed:Condition");
+        }
+        spec.onlyIfRemembered = true;
+    }
+    if (mode == QLatin1String("Phase") && link.param(QStringLiteral("Execute")).trimmed().isEmpty()) {
+        r << QStringLiteral("param:DelayedTrigger.Execute:missing");
+    } else if (mode == QLatin1String("Phase")) {
+        CardFace scratch; // checkChain reads only the SVars of the face the trigger came from
+        scratch.svars = svars;
+        const ScriptAbility trigger = effectTriggerLine(QStringLiteral("DB$ DelayedTrigger | ") +
+                                                        [&] {
+                                                            QStringList parts;
+                                                            for (const auto &pair : link.params) {
+                                                                parts << pair.first + QStringLiteral("$ ") + pair.second;
+                                                            }
+                                                            return parts.join(QStringLiteral(" | "));
+                                                        }());
+        r.append(checkTriggerLine(scratch, trigger, link.has(QStringLiteral("RememberObjects"))));
+    }
+    r.removeDuplicates();
+    return spec;
+}
+
 EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<QString, QString> &svars)
 {
     EffectStaticSpec spec;
-    static const QSet<QString> allowed = {"StaticAbilities", "Triggers", "Duration", "Name", "Defined", "Image",
+    static const QSet<QString> allowed = {"StaticAbilities", "Triggers", "ReplacementEffects", "IsCurse", "Duration", "Name", "Defined", "Image",
                                          "RememberObjects", "ExileOnMoved", "ForgetOnMoved", "ValidTgts", "TargetMin", "TargetMax"};
     spec.reasons = checkLinkParams(link, allowed, false);
     if (link.has(QStringLiteral("Defined")) && link.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
@@ -119,60 +239,115 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         }
     }
 
+    // ReplacementEffects$: each named SVar is a replacement line. Only a global graveyard redirect (the one shape the
+    // server's move verdict applies for an effect) is run; any other event or shape keeps the link manual.
+    if (link.has(QStringLiteral("ReplacementEffects"))) {
+        const QStringList names = link.param(QStringLiteral("ReplacementEffects")).split(QLatin1Char(','), Qt::SkipEmptyParts);
+        CardFace scratch;
+        scratch.svars = svars;
+        if (names.isEmpty() || names.size() > 8) {
+            spec.reasons.append(QStringLiteral("replacement:count"));
+        }
+        for (const QString &raw : names) {
+            const QString name = raw.trimmed();
+            if (name.isEmpty() || name.contains(QLatin1Char(' ')) || spec.replacements.contains(name)) {
+                spec.reasons.append(QStringLiteral("replacement:count"));
+                continue;
+            }
+            if (!svars.contains(name)) {
+                spec.reasons.append(QStringLiteral("svar-missing:") + name);
+                continue;
+            }
+            if (svars.value(name).contains(QLatin1String("Remembered")) || link.has(QStringLiteral("RememberObjects"))) {
+                spec.reasons.append(QStringLiteral("replacement:remembered")); // replacements don't read the remembered set
+            }
+            const ScriptAbility line = ScriptAbility::parse(svars.value(name));
+            if (!line.isValid() || line.kind != QLatin1String("Event")) {
+                spec.reasons.append(QStringLiteral("replacement:unparsed"));
+                continue;
+            }
+            const ReplacementSpec parsed = ReplacementSpec::parse(scratch, line);
+            if (parsed.prevention.present) {
+                if (!parsed.prevention.supported()) {
+                    spec.reasons.append(QStringLiteral("replacement:") + parsed.prevention.reasons.first());
+                    continue;
+                }
+            } else if (parsed.kind != ReplacementSpec::GraveyardRedirect || parsed.redirect.selfOnly) {
+                spec.reasons.append(parsed.reason());
+                continue;
+            }
+            spec.replacements.append(name);
+        }
+    }
+
     const QString duration = link.param(QStringLiteral("Duration")).trimmed();
-    if (duration == QLatin1String("Permanent") && !spec.triggers.isEmpty()) {
-        spec.permanent = true; // an emblem: the triggers stay for the rest of the game
+    if (duration == QLatin1String("Permanent") && (!spec.triggers.isEmpty() || !spec.replacements.isEmpty())) {
+        spec.permanent = true; // an emblem: the triggers and replacements stay for the rest of the game
     } else if (!endOfTurnDuration(duration)) {
         spec.reasons.append(QStringLiteral("duration:") + duration);
     }
 
-    const QString name = link.param(QStringLiteral("StaticAbilities")).trimmed();
-    if (name.isEmpty() && !spec.triggers.isEmpty()) {
+    const QString named = link.param(QStringLiteral("StaticAbilities")).trimmed();
+    if (named.isEmpty() && (!spec.triggers.isEmpty() || !spec.replacements.isEmpty())) {
         spec.reasons.removeDuplicates();
         return spec;
     }
-    if (name.isEmpty() || name.contains(QLatin1Char(',')) || name.contains(QLatin1Char(' '))) {
+    // One or several statics, comma separated; the effect runs only when every one of them is evaluable.
+    const QStringList staticNames = named.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    if (staticNames.isEmpty() || staticNames.size() > 8) {
         spec.reasons.append(QStringLiteral("static:count"));
         return spec;
     }
-    if (!svars.contains(name)) {
-        spec.reasons.append(QStringLiteral("svar-missing:") + name);
-        return spec;
-    }
-    spec.svar = name;
-    if (svars.value(name).contains(QLatin1String("IsRemembered")) && spec.rememberObjects.isEmpty()) {
-        spec.reasons.append(QStringLiteral("static:remembered")); // reads a remembering this link never made
-    }
-    spec.ability = ScriptAbility::parse(svars.value(name));
-    if (!spec.ability.isValid() || spec.ability.kind != QLatin1String("Mode")) {
-        spec.reasons.append(QStringLiteral("static:unparsed"));
-        return spec;
-    }
-    bool usable = false;
-    const PtStatic pt = PtStatic::parse(spec.ability, svars);
-    if (pt.kind == PtStatic::Additive && !pt.defining && pt.reasons.isEmpty()) {
-        usable = true;
-    } else if (pt.kind != PtStatic::None) {
-        spec.reasons.append(QStringLiteral("static:pt"));
-    }
-    const KeywordGrant grant = KeywordGrant::parse(spec.ability, svars);
-    if (grant.present) {
-        if (grant.supported()) {
-            usable = true;
-        } else {
-            spec.reasons.append(QStringLiteral("static:keyword"));
+    for (const QString &raw : staticNames) {
+        const QString name = raw.trimmed();
+        if (name.isEmpty() || name.contains(QLatin1Char(' ')) || spec.statics.contains(name)) {
+            spec.reasons.append(QStringLiteral("static:count"));
+            continue;
         }
-    }
-    const CombatRestriction restriction = CombatRestriction::parse(spec.ability);
-    if (restriction.kind != CombatRestriction::None) {
-        if (restriction.isSupported() && restriction.kind != CombatRestriction::IgnoreDefender) {
-            usable = true;
-        } else {
-            spec.reasons.append(QStringLiteral("static:combat"));
+        if (!svars.contains(name)) {
+            spec.reasons.append(QStringLiteral("svar-missing:") + name);
+            continue;
         }
-    }
-    if (!usable && spec.reasons.isEmpty()) {
-        spec.reasons.append(QStringLiteral("static:mode.") + spec.ability.api);
+        const ScriptAbility ability = ScriptAbility::parse(svars.value(name));
+        if (!ability.isValid() || ability.kind != QLatin1String("Mode")) {
+            spec.reasons.append(QStringLiteral("static:unparsed"));
+            continue;
+        }
+        spec.statics.append(name);
+        spec.abilities.append(ability);
+        if (svars.value(name).contains(QLatin1String("IsRemembered")) && spec.rememberObjects.isEmpty()) {
+            spec.reasons.append(QStringLiteral("static:remembered")); // reads a remembering this link never made
+        }
+        bool usable = false;
+        bool anyReason = false;
+        const PtStatic pt = PtStatic::parse(ability, svars);
+        if (pt.kind == PtStatic::Additive && !pt.defining && pt.reasons.isEmpty()) {
+            usable = true;
+        } else if (pt.kind != PtStatic::None) {
+            spec.reasons.append(QStringLiteral("static:pt"));
+            anyReason = true;
+        }
+        const KeywordGrant grant = KeywordGrant::parse(ability, svars);
+        if (grant.present) {
+            if (grant.supported()) {
+                usable = true;
+            } else {
+                spec.reasons.append(QStringLiteral("static:keyword"));
+                anyReason = true;
+            }
+        }
+        const CombatRestriction restriction = CombatRestriction::parse(ability);
+        if (restriction.kind != CombatRestriction::None) {
+            if (restriction.isSupported() && restriction.kind != CombatRestriction::IgnoreDefender) {
+                usable = true;
+            } else {
+                spec.reasons.append(QStringLiteral("static:combat"));
+                anyReason = true;
+            }
+        }
+        if (!usable && !anyReason) {
+            spec.reasons.append(QStringLiteral("static:mode.") + ability.api);
+        }
     }
     spec.reasons.removeDuplicates();
     return spec;
@@ -190,6 +365,19 @@ QStringList checkEffect(const ScriptAbility &ability, bool, const QMap<QString, 
 }
 
 } // namespace
+
+void registerDelayedTriggerChecks(EffectRegistry &registry)
+{
+    EffectCheck check;
+    check.check = [](const ScriptAbility &, bool) { return QStringList{QStringLiteral("static:svars")}; };
+    check.checkWithSvars = [](const ScriptAbility &ability, bool, const QMap<QString, QString> *svars) {
+        if (!svars) {
+            return QStringList{QStringLiteral("static:svars")};
+        }
+        return DelayedTriggerSpec::parse(ability, *svars).reasons;
+    };
+    registry.add(QStringLiteral("DelayedTrigger"), check);
+}
 
 void registerEffectStaticChecks(EffectRegistry &registry)
 {

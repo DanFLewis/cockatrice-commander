@@ -64,7 +64,7 @@ QStringList checkLinkParams(const ScriptAbility &ability, const QSet<QString> &a
 
 /// Why a trigger line (the value of an SVar a `Triggers$` list names, or a `T:` line) can't be offered and run on
 /// @p face, whose `svars` hold its Execute$ chain. Empty when it can. Used by the Effect-with-triggers check (FX-S3).
-QStringList checkTriggerLine(const CardFace &face, const ScriptAbility &trigger);
+QStringList checkTriggerLine(const CardFace &face, const ScriptAbility &trigger, bool remembers = false);
 /// The reasons an untargeted `ChangeZone` out of the caster's own library (a search) can't be automated
 /// (effects/library_search.cpp, SEARCH-S3). Empty when the server can resolve it.
 QStringList checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen,
@@ -94,6 +94,8 @@ void registerPreventDamageChecks(EffectRegistry &registry);
 void registerAnimateChecks(EffectRegistry &registry);
 void registerCounterPickChecks(EffectRegistry &registry);
 void registerCopyPermanentChecks(EffectRegistry &registry);
+void registerDelayedTriggerChecks(EffectRegistry &registry);
+void registerManaChecks(EffectRegistry &registry);
 
 } // namespace rules
 
