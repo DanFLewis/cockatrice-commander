@@ -1,0 +1,66 @@
+#include "effect_handler.h"
+
+#include "server_card.h"
+#include "server_game.h"
+#include "server_player.h"
+
+EffectHandlerRegistry::EffectHandlerRegistry()
+{
+    // One line per built-in family; each family's handler lives in its own file under effects/.
+    add(effecthandlers::makeTapUntapHandler());
+}
+
+EffectHandlerRegistry &EffectHandlerRegistry::instance()
+{
+    static EffectHandlerRegistry registry;
+    return registry;
+}
+
+void EffectHandlerRegistry::add(const std::shared_ptr<const EffectHandler> &handler)
+{
+    if (!handler) {
+        return;
+    }
+    remove(handler->family());
+    byFamily.insert(handler->family(), handler);
+    for (const QString &api : handler->apis()) {
+        byApi.insert(api, handler);
+    }
+}
+
+void EffectHandlerRegistry::remove(const QString &family)
+{
+    const auto handler = byFamily.take(family);
+    if (!handler) {
+        return;
+    }
+    for (auto it = byApi.begin(); it != byApi.end();) {
+        it = it.value() == handler ? byApi.erase(it) : std::next(it);
+    }
+}
+
+const EffectHandler *EffectHandlerRegistry::find(const QString &api) const
+{
+    return byApi.value(api).get();
+}
+
+const EffectHandler *EffectHandlerRegistry::findFamily(const QString &family) const
+{
+    return byFamily.value(family).get();
+}
+
+namespace effecthandlers
+{
+
+Server_Player *findLivePlayer(Server_Game *game, int playerId)
+{
+    auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(playerId, nullptr));
+    return (player && !player->getConceded()) ? player : nullptr;
+}
+
+QString nameOf(const Server_Card *card)
+{
+    return card->getFaceDown() ? QStringLiteral("a face-down card") : card->getName();
+}
+
+} // namespace effecthandlers

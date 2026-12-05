@@ -56,6 +56,12 @@ message ServerInfo_Game {
     // Card effects are automated from Forge card scripts (Command_ResolveCard)
     optional bool automate_card_effects = 18;
 
+    // Bitmask of what this server's rules automation offers (bits in server_rules_capabilities.h:
+    // 0 forge_scripts_loaded, 1 active_face, 2 creature_damage, 3 valid_targets, 4 prompt_protocol, 5 combat_model,
+    // 6 stack_order, 7 priority_passing, 8 named_counters, 9 mana_costs, 10 card_support_query).
+    // Absent (0) on servers that predate it: clients fall back to probing.
+    optional uint64 rules_capabilities = 25;
+
     // the current player count
     optional uint32 player_count = 30;
 
