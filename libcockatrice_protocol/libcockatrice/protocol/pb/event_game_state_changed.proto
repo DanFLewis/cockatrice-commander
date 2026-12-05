@@ -29,4 +29,11 @@ message Event_GameStateChanged {
     // local player after seats have been shuffled. Only set for events sent to
     // a specific participant, never for omniscient/replay events.
     optional sint32 local_player_id = 6;
+
+    // whether the turn order is currently reversed
+    optional bool turn_order_reversed = 7;
+
+    // Automated card effects: name and caster of the most recent undoable resolve, if any
+    optional string last_resolve_card_name = 8;
+    optional sint32 last_resolve_player_id = 9 [default = -1];
 }

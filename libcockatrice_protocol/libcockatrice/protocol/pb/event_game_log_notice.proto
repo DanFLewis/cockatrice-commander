@@ -28,6 +28,10 @@ message Event_GameLogNotice {
         CARD_RESOLVED = 9;
         // Automated card effects: card_name was not resolved; reason says why and nothing changed
         RESOLVE_REFUSED = 10;
+        // Automated card effects: the most recent resolve of card_name was undone
+        RESOLVE_UNDONE = 11;
+        // Automated card effects: undo resolve could not be performed; reason says why and nothing changed
+        UNDO_RESOLVE_FAILED = 12;
     }
 
     extend GameEvent {

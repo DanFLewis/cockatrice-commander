@@ -145,7 +145,7 @@ void Server_ProtocolHandler::prepareDestroy()
             continue;
         }
 
-        participant->disconnectClient();
+        participant->disconnectClient(this);
 
         game->gameMutex.unlock();
         room->gamesLock.unlock();

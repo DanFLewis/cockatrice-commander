@@ -1,0 +1,11 @@
+syntax = "proto2";
+import "game_commands.proto";
+
+// Automated card effects: undo the most recent resolved spell as a single unit.
+// The server checks that every affected card is still where the resolve put it before
+// changing anything; if not, nothing changes and an UNDO_RESOLVE_FAILED notice is sent.
+message Command_UndoResolve {
+    extend GameCommand {
+        optional Command_UndoResolve ext = 1302;
+    }
+}

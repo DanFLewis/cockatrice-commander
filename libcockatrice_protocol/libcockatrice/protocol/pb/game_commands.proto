@@ -200,6 +200,11 @@ message GameCommand {
         /// Server: Server_Player::cmdResolveCard
         /// Client: reflected via ordinary card, counter and log notice events
         RESOLVE_CARD = 1301;
+
+        /// Automated card effects: undo the most recent resolved spell as a single unit.
+        /// Server: Server_Player::cmdUndoResolve
+        /// Client: reflected via ordinary card, counter and log notice events
+        UNDO_RESOLVE = 1302;
     }
 
     extensions 100 to max;

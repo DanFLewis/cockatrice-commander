@@ -122,8 +122,11 @@ cd forge-cards && git sparse-checkout set forge-gui/res/cardsfolder
   creature) needs that first.
 - Choices and prompts (see prompt protocol): not built yet.
 - Hidden information: peeks and library searches are unsupported until reviewed.
-- Undo: only `cmdUndoDraw` exists today; "undo last resolve" is not built yet, so a resolve is
-  undone by hand.
+- Undo: `Command_UndoResolve` undoes the most recent resolved spell as a single atomic unit
+  (restoring the spell to the stack, reversing draws in library order, reversing life and player
+  damage changes, and restoring permanents moved by `DestroyAll`, `Destroy`, or `ChangeZone` —
+  including stolen permanents, counters, tokens and attachments), refusing with
+  `UNDO_RESOLVE_FAILED` if any affected card has moved since resolution.
 - Card types come from the card's script. A card with no script (most tokens) is a creature if it
   has P/T and otherwise unknown; a `DestroyAll` that can't tell whether such a card matches is
   refused and names the card.
