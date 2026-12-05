@@ -7,6 +7,7 @@
 #include "../server_cardzone.h"
 #include "../server_game.h"
 #include "../server_player.h"
+#include "../server_rules_support.h"
 
 #include "server_response_containers.h"
 
@@ -118,11 +119,11 @@ public:
         if (!ctx.targeted || !ctx.targetCard) {
             return QStringLiteral("this Aura needs a permanent as its target");
         }
-        const auto lookup = ctx.library->find(aura->getName());
-        if (!lookup || lookup.face < 0) {
+        const rules::CardFace *face = serverrules::faceOf(*ctx.library, aura);
+        if (!face) {
             return QStringLiteral("no card script for this Aura");
         }
-        const rules::AttachSpec spec = rules::AttachSpec::parse(lookup.script->faces[lookup.face]);
+        const rules::AttachSpec spec = rules::AttachSpec::parse(*face);
         if (spec.enchants.isEmpty() || spec.enchants.first().playerTarget || !spec.enchants.first().isSupported()) {
             return QStringLiteral("this is not an Aura the server understands");
         }
