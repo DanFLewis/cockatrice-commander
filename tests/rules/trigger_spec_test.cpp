@@ -220,9 +220,10 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
         }
     }
     EXPECT_EQ(names, (QSet<QString>{"ChangesZone", "Phase", "Attacks", "SpellCast", "DamageDone", "Drawn", "Taps",
-                                     "LifeGained", "BecomesTarget"}));
+                                     "LifeGained", "BecomesTarget", "FinalChapter"}));
     EXPECT_EQ(apis, (QSet<QString>{"ChangesZone", "Phase", "Attacks", "AttackersDeclared", "SpellCast", "DamageDone",
-                                    "DamageDoneOnce", "Drawn", "Taps", "LifeGained", "BecomesTarget"}));
+                                    "DamageDoneOnce", "Drawn", "Taps", "LifeGained", "BecomesTarget", "AbilityResolves",
+                                    "AbilityTriggered"}));
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Entered), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Dies), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Phase), nullptr);
@@ -230,6 +231,8 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Taps), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::LifeGained), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::BecomesTarget), nullptr);
+    EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::ChapterResolved), nullptr);
+    EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::ChapterTriggered), nullptr);
     EXPECT_EQ(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::None), nullptr);
 }
 
