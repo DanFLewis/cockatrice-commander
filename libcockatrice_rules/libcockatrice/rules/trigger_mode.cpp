@@ -13,6 +13,10 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerAttacksTrigger(*this);
     registerSpellCastTrigger(*this);
     registerDamageDoneTrigger(*this);
+    registerDrawnTrigger(*this);
+    registerTapsTrigger(*this);
+    registerLifeGainedTrigger(*this);
+    registerBecomesTargetTrigger(*this);
 }
 
 TriggerModeRegistry &TriggerModeRegistry::instance()

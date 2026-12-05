@@ -30,6 +30,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeLibraryLookHandler());
     add(effecthandlers::makeZoneAllHandler());
     add(effecthandlers::makeFixedTokensHandler());
+    add(effecthandlers::makeGainControlHandler());
     add(effecthandlers::makeFightHandler());
     add(effecthandlers::makeEffectStaticHandler());
 }

@@ -179,6 +179,9 @@ std::shared_ptr<const EffectHandler> makeSetStateHandler();
 std::shared_ptr<const EffectHandler> makeZoneHandler();
 std::shared_ptr<const EffectHandler> makeZoneAllHandler();
 std::shared_ptr<const EffectHandler> makeFixedTokensHandler();
+std::shared_ptr<const EffectHandler> makeGainControlHandler();
+/// The turn-ended hook of GainControl: gives back every permanent taken until end of turn (see gain_control_handler.cpp).
+void returnGainedControl(Server_Game &game);
 std::shared_ptr<const EffectHandler> makeFightHandler();
 std::shared_ptr<const EffectHandler> makeEffectStaticHandler();
 } // namespace effecthandlers

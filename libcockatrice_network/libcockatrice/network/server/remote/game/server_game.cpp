@@ -28,6 +28,7 @@
 #include "../server_database_interface.h"
 #include "../server_protocolhandler.h"
 #include "../server_room.h"
+#include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_abstract_participant.h"
 #include "game/server_arrowtarget.h"
@@ -57,6 +58,7 @@
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_player.h"
+#include "server_saga.h"
 #include "server_response_containers.h"
 #include "server_spectator.h"
 
@@ -914,8 +916,14 @@ void Server_Game::addPlayer(Server_AbstractUserInterface *userInterface,
 
 void Server_Game::noteEntered(QObject *card)
 {
+    noteCardEvent(rules::TriggerSpec::Event::Entered, card);
+}
+
+void Server_Game::noteCardEvent(rules::TriggerSpec::Event kind, QObject *card, int sourceControllerId)
+{
     TriggerEvent event;
-    event.kind = rules::TriggerSpec::Event::Entered;
+    event.kind = kind;
+    event.sourceControllerId = sourceControllerId;
     event.subject = card;
     if (const auto *c = qobject_cast<const Server_Card *>(card)) {
         event.name = c->getName();
@@ -927,6 +935,18 @@ void Server_Game::noteEntered(QObject *card)
             event.controllerId = zone->getPlayer() ? zone->getPlayer()->getPlayerId() : -1;
         }
     }
+    noteTriggerEvent(event);
+}
+
+void Server_Game::notePlayerEvent(rules::TriggerSpec::Event kind, int playerId)
+{
+    if (!automateCardEffects) {
+        return;
+    }
+    TriggerEvent event;
+    event.kind = kind;
+    event.controllerId = playerId;
+    event.turnPlayerId = activePlayer;
     noteTriggerEvent(event);
 }
 
@@ -1243,6 +1263,7 @@ void Server_Game::registerTurnHooks()
     // Order matters: phase triggers are offered before phase stops are announced, as before the hook list existed.
     turnHooks.addTurnEnded([](Server_Game &game) { game.clearEotBuffsAtTurnEnd(); });
     turnHooks.addTurnEnded([](Server_Game &game) { game.clearEffectStaticsAtTurnEnd(); });
+    turnHooks.addTurnEnded([](Server_Game &game) { effecthandlers::returnGainedControl(game); });
     turnHooks.addPhaseBegan([](Server_Game &game, int fromPhase, int toPhase) {
         game.offerPhaseTriggers(fromPhase, toPhase, game.activePlayer);
     });
@@ -1428,6 +1449,11 @@ void Server_Game::offerPhaseTriggers(int fromPhase, int toPhase, int turnPlayerI
     }
     GameEventStorage ges;
     ::offerTriggers(this, events, ges);
+    for (const TriggerEvent &event : events) {
+        if (event.phase == 3) {
+            offerSagaDrawLore(this, turnPlayerId, ges); // after the draw step: the first main phase
+        }
+    }
     flushRulesState(ges);
     ges.sendToGame(this);
 }
