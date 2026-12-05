@@ -1,0 +1,16 @@
+syntax = "proto2";
+import "game_commands.proto";
+
+// Ask how far the server automates a card, from its Forge script (the checkSupport verdict). Stateless and
+// read-only: answered with Response_CardSupport to the requester only, no game events are queued, and only the
+// public card script is looked at, never the board. Works for any participant of a game on a server that has a
+// card script library.
+message Command_QueryCardSupport {
+    extend GameCommand {
+        optional Command_QueryCardSupport ext = 1342;
+    }
+    // Card name as the deck lists it ("Fire // Ice" for a split card, or one face name).
+    optional string card_name = 1;
+    // One face of a multi-face card. Empty: a face name given as card_name, else every face.
+    optional string face_name = 2;
+}

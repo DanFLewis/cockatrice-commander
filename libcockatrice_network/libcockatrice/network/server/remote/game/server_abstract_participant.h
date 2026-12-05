@@ -56,6 +56,7 @@ class Command_SetDesignation;
 class Command_ResolveCard;
 class Command_PromptResponse;
 class Command_QueryValidTargets;
+class Command_QueryCardSupport;
 class Command_UndoResolve;
 class Command_TapForMana;
 class Command_UndoMana;
@@ -148,6 +149,8 @@ public:
     cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdQueryValidTargets(const Command_QueryValidTargets &cmd, ResponseContainer &rc, GameEventStorage &ges);
+    /// Stateless read-only answer from the card script library; any participant may ask.
+    Response::ResponseCode cmdQueryCardSupport(const Command_QueryCardSupport &cmd, ResponseContainer &rc);
     virtual Response::ResponseCode
     cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode

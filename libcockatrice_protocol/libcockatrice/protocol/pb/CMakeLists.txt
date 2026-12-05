@@ -75,6 +75,7 @@ set(PROTO_FILES
     command_query_valid_targets.proto
     command_tap_for_mana.proto
     command_undo_mana.proto
+    command_query_card_support.proto
     command_undo_resolve.proto
     command_declare_attacker.proto
     command_declare_blocker.proto
@@ -176,6 +177,7 @@ set(PROTO_FILES
     response_dump_zone.proto
     response_valid_targets.proto
     response_tap_for_mana.proto
+    response_card_support.proto
     response_forgotpasswordrequest.proto
     response_get_admin_notes.proto
     response_get_games_of_user.proto

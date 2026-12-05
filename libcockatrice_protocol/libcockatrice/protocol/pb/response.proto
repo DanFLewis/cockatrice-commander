@@ -91,6 +91,7 @@ message Response {
         TAP_FOR_MANA = 1310;            // Response asking for the mana choices of a tap for mana
         CARD_ART_RULE_LIST = 1200;      // Response containing a list of card art rules
         VALID_TARGETS = 1300;           // Response with the legal targets of a spell
+        CARD_SUPPORT = 1305;            // Response with how far a card is automated
     }
 
     required uint64 cmd_id = 1;              // Command ID that this response corresponds to

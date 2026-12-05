@@ -1,0 +1,58 @@
+#ifndef SERVER_RULES_CAPABILITIES_H
+#define SERVER_RULES_CAPABILITIES_H
+
+#include <QString>
+#include <QtGlobal>
+
+class Response_CardSupport;
+
+namespace rules
+{
+class CardScriptLibrary;
+}
+
+/**
+ * What a client can learn about the server's rules automation without probing: the capability bitmask on
+ * ServerInfo_Game and the card support verdict behind Command_QueryCardSupport.
+ */
+namespace serverrules
+{
+
+/// Bit positions of ServerInfo_Game.rules_capabilities. A bit is only ever set by the slice that ships the
+/// feature, so older servers simply leave it clear. Never renumber.
+enum RulesCapability : int
+{
+    CapForgeScriptsLoaded = 0, ///< a cardsfolder is loaded and not empty
+    CapActiveFace = 1,         ///< Server_Card::activeFace, CardToMove.active_face, AttrActiveFace
+    CapCreatureDamage = 2,     ///< AttrDamage and lethal-damage notices
+    CapValidTargets = 3,       ///< Command_QueryValidTargets
+    CapPromptProtocol = 4,     ///< Event_PromptRequest / Command_PromptResponse
+    CapCombatModel = 5,        ///< Command_DeclareAttacker / Blocker, Event_CombatChanged
+    CapStackOrder = 6,         ///< Event_StackChanged
+    CapPriorityPassing = 7,    ///< priority passing
+    CapNamedCounters = 8,      ///< counter_type on card counters
+    CapManaCosts = 9,          ///< Command_TapForMana and mana cost handling
+    CapCardSupportQuery = 10,  ///< Command_QueryCardSupport
+};
+
+constexpr quint64 capabilityBit(RulesCapability bit)
+{
+    return quint64(1) << bit;
+}
+
+/// The capability mask of a game. @p library is the server's card script library (may be null);
+/// @p automateCardEffects is the game's own setting. Features that need card scripts are only offered when the
+/// game automates card effects and a non-empty library is loaded.
+quint64 rulesCapabilities(const rules::CardScriptLibrary *library, bool automateCardEffects);
+
+/// Fills @p out with the checkSupport verdict for @p cardName. With @p faceName empty a card that has several faces
+/// is reported by its least automated face; a name that is one face of a card selects that face. Returns false
+/// when @p faceName names no face of the card (out is then NO_SCRIPT).
+bool describeCardSupport(const rules::CardScriptLibrary *library,
+                         const QString &cardName,
+                         const QString &faceName,
+                         Response_CardSupport &out);
+
+} // namespace serverrules
+
+#endif

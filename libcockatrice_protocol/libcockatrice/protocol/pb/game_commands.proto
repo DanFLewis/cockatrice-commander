@@ -216,6 +216,11 @@ message GameCommand {
         /// Client: answered with Response_ValidTargets; no events
         QUERY_VALID_TARGETS = 1304;
 
+        /// Automated card effects: ask whether a card is automated, partly or manual, and why.
+        /// Server: Server_AbstractParticipant::cmdQueryCardSupport
+        /// Client: answered with Response_CardSupport; no events
+        QUERY_CARD_SUPPORT = 1342;
+
         /// Automated card effects: declare an attacker, retarget it or take it out of combat.
         /// Server: Server_Player::cmdDeclareAttacker
         /// Client: reflected via Event_CombatChanged and ordinary attribute events
