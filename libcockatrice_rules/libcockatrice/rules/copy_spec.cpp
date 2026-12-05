@@ -198,7 +198,15 @@ struct Parser
             defined(value);
         } else if (key == QLatin1String("ValidTgts")) {
             spec.validTgts = value;
-            validOf(value, spec.tgts);
+            // COPY-SPELL: a copied ability's source may be a card or an emblem. The server's stack objects all come from
+            // cards, so the Emblem alternative is read as one that never matches rather than as an unknown selector.
+            QString cards = value;
+            if (spec.api == CopySpec::Api::CopySpellAbility) {
+                QStringList parts = value.split(QLatin1Char(','), Qt::SkipEmptyParts);
+                parts.removeIf([](const QString &part) { return part.trimmed() == QLatin1String("Emblem"); });
+                cards = parts.join(QLatin1Char(','));
+            }
+            validOf(cards, spec.tgts);
         } else if (key == QLatin1String("TargetMin") || key == QLatin1String("TargetMax")) {
             int n = 0;
             if (!parseInt(value, n)) {

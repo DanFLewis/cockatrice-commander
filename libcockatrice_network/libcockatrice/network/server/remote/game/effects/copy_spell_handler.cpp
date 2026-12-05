@@ -85,7 +85,7 @@ public:
         }
         // The original's arrows, by whoever drew them: each copy gets the same targets.
         QList<Server_Arrow *> originalArrows;
-        for (Server_Player *player : game->getPlayers()) {
+        for (auto *player : game->getPlayers()) {
             for (Server_Arrow *arrow : player->getArrows()) {
                 if (arrow->getStartCard() == original) {
                     originalArrows.append(arrow);
