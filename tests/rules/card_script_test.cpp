@@ -597,18 +597,19 @@ TEST(ScriptSupport, SimpleEffectsAreChecked)
         "SP$ Untap | ValidTgts$ Creature.OppCtrl",
         "SP$ Tap | ValidTgts$ Player",
         "SP$ Untap",
+        "SP$ Untap | Defined$ Bogus",
     };
     for (const char *line : lines) {
         face.abilities.append(ScriptAbility::parse(QString::fromLatin1(line)));
     }
     const FaceSupport s = checkSupport(face);
-    for (int i : {0, 1, 4, 5, 6, 7}) {
+    for (int i : {0, 1, 4, 5, 6, 7, 9}) {
         EXPECT_TRUE(s.abilities[i].supported) << i << ": " << s.abilities[i].reasons.join(", ").toStdString();
     }
     EXPECT_EQ(s.abilities[2].reasons, QStringList{"expr:Mill.NumCards"});
     EXPECT_EQ(s.abilities[3].reasons, QStringList{"param:Mill.Destination"});
     EXPECT_EQ(s.abilities[8].reasons, QStringList{"valid:Player"});
-    EXPECT_EQ(s.abilities[9].reasons, QStringList{"targets:none"});
+    EXPECT_EQ(s.abilities[10].reasons, QStringList{"defined:Untap.Bogus"});
 }
 
 TEST(ScriptSupport, SingleTargetEffectsAreChecked)
