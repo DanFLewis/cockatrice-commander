@@ -57,11 +57,13 @@ public:
         Server_Player *p = findLivePlayer(game, step.playerId);
         Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
         Server_CardZone *stack = p->getZones().value(ZoneNames::STACK);
+        Server_Card *card = table->getCard(step.cardId);
         CardToMove back;
         back.set_card_id(step.cardId);
         const int stackPos = qMin(step.data.value(QStringLiteral("stackIndex")).toInt(), int(stack->getCards().size()));
         p->moveCard(ges, table, {&back}, stack, stackPos, 0, false);
-        game->setStackSlot(step.playerId, step.cardId, step.data.value(QStringLiteral("globalIndex")).toInt());
+        const int restoredId = card ? card->getId() : step.cardId;
+        game->setStackSlot(step.playerId, restoredId, step.data.value(QStringLiteral("globalIndex")).toInt());
     }
 };
 
@@ -96,7 +98,7 @@ bool effecthandlers::enterPermanentSpell(Server_Game *game,
     step.kind = ResolveUndoStep::Handler;
     step.handler = kFamily;
     step.playerId = caster->getPlayerId();
-    step.cardId = cardId;
+    step.cardId = spell->getId();
     step.data.insert(QStringLiteral("stackIndex"), stackIndex);
     step.data.insert(QStringLiteral("globalIndex"), globalIndex);
     undoSteps.append(step);

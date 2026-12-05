@@ -727,7 +727,7 @@ QString CardEffectResolver::resolvePermanentSpell(Server_Card *card,
     record.spellCardId = card->getId();
     record.spellName = card->getName();
     record.spellPlaced = true;
-    record.originalStackIndex = qMax(0, stack->getCards().indexOf(card));
+    record.originalStackIndex = qMax(0, int(stack->getCards().indexOf(card)));
     record.globalStackIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
     record.spellSnapshot = snapshotCard(card, caster->getPlayerId(), caster->getPlayerId(), ZoneNames::TABLE, 0);
     if (!effecthandlers::enterPermanentSpell(game, caster, card, ges, record.steps)) {
