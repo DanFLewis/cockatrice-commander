@@ -24,7 +24,7 @@ CardFacts creature(bool youControl, bool isSource)
 
 } // namespace
 
-TEST(TriggerAttacks, SelfAttackTriggerParsesButStaysGated)
+TEST(TriggerAttacks, SelfAttackTriggerParsesAndIsSupported)
 {
     const TriggerSpec spec = specOf("Mode$ Attacks | ValidCard$ Card.Self | OptionalDecider$ You | Execute$ TrigX | "
                                     "TriggerDescription$ Whenever this attacks, you may do a thing.");
@@ -34,8 +34,8 @@ TEST(TriggerAttacks, SelfAttackTriggerParsesButStaysGated)
     EXPECT_TRUE(spec.attacks.optional);
     EXPECT_FALSE(spec.attacks.declaredBatch);
     EXPECT_EQ(spec.attacks.execute, QStringLiteral("TrigX"));
-    EXPECT_EQ(spec.unsupported, QStringList{"trigger:Attacks"}) << "only the gate keeps it manual";
-    EXPECT_FALSE(spec.matches(TriggerSpec::Event::Attacks));
+    EXPECT_TRUE(spec.unsupported.isEmpty()) << "Mode$ Attacks is offered by the server";
+    EXPECT_TRUE(spec.matches(TriggerSpec::Event::Attacks));
     EXPECT_TRUE(spec.attacks.unsupported.isEmpty());
 }
 

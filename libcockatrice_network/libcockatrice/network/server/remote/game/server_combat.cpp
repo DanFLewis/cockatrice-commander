@@ -8,9 +8,12 @@
 #include "server_keyword_statics.h"
 #include "server_player.h"
 #include "server_response_containers.h"
+#include "server_rules_support.h"
+#include "server_trigger_offers.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
@@ -206,6 +209,7 @@ bool CombatState::clear()
     dealtFirstStrike_.clear();
     tappedByDeclare_.clear();
     issues_.clear();
+    attackOffers_.clear();
     return changed;
 }
 
@@ -628,6 +632,64 @@ QString declareBlocker(Server_Game *game,
     return {};
 }
 
+/// Removes the trigger tokens the confirmed attackers offered that are still on a stack.
+static void withdrawAttackOffers(Server_Game *game, GameEventStorage &ges)
+{
+    CombatState &state = game->getCombat();
+    for (const auto &offer : state.getAttackOffers()) {
+        Server_Player *owner = findLivePlayer(game, offer.first);
+        Server_CardZone *stack = owner ? owner->getZones().value(ZoneNames::STACK) : nullptr;
+        Server_Card *card = stack ? stack->getCard(offer.second) : nullptr;
+        if (!card || !card->isOfferedTrigger()) {
+            continue; // resolved or declined already
+        }
+        CardToMove move;
+        move.set_card_id(card->getId());
+        owner->moveCard(ges, stack, {&move}, owner->getZones().value(ZoneNames::GRAVE), 0, 0);
+    }
+    state.setAttackOffers({});
+}
+
+/// Mode$ Attacks triggers: one event per declared attacker, offered once the attackers are confirmed. Offers only;
+/// attackers noted any other way (tapping by hand) are not in the combat state and offer nothing.
+static void offerAttackTriggers(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges)
+{
+    CombatState &state = game->getCombat();
+    QList<TriggerEvent> events;
+    for (const CombatAttack &attack : state.getAttacks()) {
+        Server_Player *attacker = findLivePlayer(game, attack.attackerPlayerId);
+        Server_CardZone *table = attacker ? attacker->getZones().value(ZoneNames::TABLE) : nullptr;
+        Server_Card *card = table ? table->getCard(attack.attackerCardId) : nullptr;
+        if (!card || card->getFaceDown()) {
+            continue;
+        }
+        TriggerEvent event;
+        event.kind = rules::TriggerSpec::Event::Attacks;
+        event.subject = card;
+        event.name = card->getName();
+        event.activeFace = card->getActiveFace();
+        event.providerId = card->getProviderId();
+        event.controllerId = attack.attackerPlayerId;
+        event.defenderPlayerId = attack.defenderPlayerId;
+        event.attackAlone = state.getAttacks().size() == 1;
+        if (attack.defenderCardId != -1) {
+            Server_Player *defender = findLivePlayer(game, attack.defenderPlayerId);
+            Server_CardZone *defenderTable = defender ? defender->getZones().value(ZoneNames::TABLE) : nullptr;
+            const Server_Card *target = defenderTable ? defenderTable->getCard(attack.defenderCardId) : nullptr;
+            const rules::CardFacts facts = target ? serverrules::factsOf(library, target, false) : rules::CardFacts();
+            if (facts.typesKnown && facts.types.contains(QStringLiteral("Planeswalker"))) {
+                event.defenderIsPlaneswalker = true;
+            } else {
+                event.defenderIsBattle = true;
+            }
+        }
+        events.append(event);
+    }
+    QList<QPair<int, int>> created;
+    offerTriggers(game, events, ges, &created);
+    state.setAttackOffers(created);
+}
+
 QString confirmCombat(Server_Game *game,
                       Server_Player *player,
                       const rules::CardScriptLibrary &library,
@@ -660,6 +722,7 @@ QString confirmCombat(Server_Game *game,
             }
         }
         state.clearTappedByDeclare();
+        withdrawAttackOffers(game, ges);
         state.setAttackersConfirmed(false);
         sendChanged(game, ges);
         return {};
@@ -681,6 +744,7 @@ QString confirmCombat(Server_Game *game,
         setAttr(ges, player, attack.attackerCardId, AttrTapped, "1");
     }
     state.setAttackersConfirmed(true);
+    offerAttackTriggers(game, library, ges);
     refreshIssues(game, library);
     sendChanged(game, ges);
     return {};
