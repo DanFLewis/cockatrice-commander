@@ -558,6 +558,7 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
         }
         card->setCastInfo(startzone->getName(), taxOwed);
         card->setXPaid(-1); // a new cast: X is paid again
+        card->setKickerPaid(-1, false);
         // Automated card effects: a card cast from its owner's hand or command zone may set off "whenever a spell is
         // cast" triggers; they are offered once the command is done. A face-down cast, and anything a script does not
         // describe, offers nothing that names it.
@@ -582,6 +583,7 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
     }
     if (targetzone->getName() != ZoneNames::TABLE && targetzone->getName() != ZoneNames::STACK) {
         card->setXPaid(-1); // the X it was cast with is only read while it is on the stack or the battlefield
+        card->setKickerPaid(-1, false);
     }
     if (targetzone->getName() != ZoneNames::TABLE) {
         card->setUnearthed(false);
@@ -1775,6 +1777,9 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
     request.life = cmd.life();
     request.hasX = cmd.has_x();
     request.x = cmd.x();
+    request.hasKicks = cmd.has_kicks();
+    request.kicks = cmd.kicks();
+    request.buyback = cmd.buyback();
     for (const Command_PayCost::Source &source : cmd.sources()) {
         CostPayRequest::Tap tap;
         tap.cardId = source.card_id();
@@ -1829,6 +1834,12 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
     re->set_commander_tax(result.commanderTax);
     if (result.xCharged) {
         re->set_x_paid(result.xValue);
+    }
+    if (result.kickCharged) {
+        re->set_kicks_paid(result.kicksValue);
+    }
+    if (result.buybackCharged) {
+        re->set_buyback_paid(true);
     }
     fillManaPool(re->mutable_pool(), result.pool);
     fillManaPool(re->mutable_spend(), result.spend.spend);
