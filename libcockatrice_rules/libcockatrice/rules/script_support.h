@@ -43,8 +43,16 @@ FaceSupport checkSupport(const CardFace &face);
 /// reasons for this link, or an empty list when the link can be automated.
 QStringList checkAbilityLink(const ScriptAbility &ability);
 
+/// True for a Continuous static that adds, removes or sets types (AddType$, RemoveType$, SetType$,
+/// RemoveCardTypes$, AddAllCreatureTypes$ and the like).
+bool changesTypes(const ScriptAbility &ability);
+
 /// Parameter keys that never change what a card does (AI hints, display text).
 bool isIgnoredParam(const QString &key);
+
+/// A `T:` line the server can offer when its card enters the battlefield: `Mode$ ChangesZone`,
+/// `Destination$ Battlefield`, `ValidCard$ Card.Self`, and `Origin$` absent or `Any`.
+bool isSelfEntersTrigger(const ScriptAbility &trigger);
 
 } // namespace rules
 

@@ -34,6 +34,9 @@ message Event_GameLogNotice {
         UNDO_RESOLVE_FAILED = 12;
         // Automated card effects: card_name resolved partially; reason lists the unautomated parts to finish by hand
         CARD_PARTIALLY_RESOLVED = 13;
+        // Automated card effects: card_name has a trigger waiting; card_id is the token on the controller's stack.
+        // Resolve the token to run it, or move it away to decline.
+        TRIGGER_OFFERED = 14;
     }
 
     extend GameEvent {
