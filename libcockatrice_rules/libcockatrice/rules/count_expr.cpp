@@ -43,6 +43,7 @@ struct CountExpr::Node
         XPaid,
         TimesKicked,
         Kicked,
+        TriggerRememberedCmc,
         TriggerLifeAmount,
         Compare,
         ListProp,
@@ -358,6 +359,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = *board.timesKicked > 0 ? node.number : node.number2;
             }
             break;
+        case Node::TriggerRememberedCmc:
+            value = board.triggerRememberedCmc;
+            break;
         case Node::TriggerLifeAmount:
             value = board.triggerLifeAmount;
             break;
@@ -493,6 +497,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::TargetPower;
         return node;
     }
+    if (head == QLatin1String("TriggerRemembered$CardManaCost")) {
+        node->kind = Node::TriggerRememberedCmc;
+        return node;
+    }
     if (head == QLatin1String("TriggerCount$LifeAmount")) {
         node->kind = Node::TriggerLifeAmount;
         return node;
@@ -530,6 +538,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (head == QLatin1String("TargetedPlayer$CardsInHand")) {
         node->kind = Node::TargetHand;
+>>>>>>> commander/commander-rules
         return node;
     }
     if (head.startsWith(QLatin1String("SVar$"))) {
@@ -813,6 +822,7 @@ CountExpr CountExpr::parseAmount(const QString &text, const QMap<QString, QStrin
         trimmed = trimmed.mid(1).trimmed();
     }
     const bool inlineExpr = trimmed.startsWith(QLatin1String("Count$")) || trimmed.startsWith(QLatin1String("Targeted$")) ||
+                            trimmed.startsWith(QLatin1String("TriggerRemembered$")) ||
                             trimmed.startsWith(QLatin1String("TriggerCount$")) ||
                             trimmed.startsWith(QLatin1String("Number$")) || trimmed.startsWith(QLatin1String("SVar$")) ||
                             trimmed.startsWith(QLatin1String("Remembered$")) || trimmed.startsWith(QLatin1String("PlayerCount")) ||
@@ -849,6 +859,21 @@ bool nodeUsesTarget(const Node &node)
     }
     return false;
 }
+bool nodeUsesTriggerRememberedCmc(const Node &node)
+{
+    if (node.kind == Node::TriggerRememberedCmc) {
+        return true;
+    }
+    if (node.ref && nodeUsesTriggerRememberedCmc(*node.ref)) {
+        return true;
+    }
+    for (const Node::Op &op : node.ops) {
+        if (op.operand && nodeUsesTriggerRememberedCmc(*op.operand)) {
+            return true;
+        }
+    }
+    return false;
+}
 bool nodeUsesTriggerLifeAmount(const Node &node)
 {
     if (node.kind == Node::TriggerLifeAmount) {
@@ -869,6 +894,11 @@ bool nodeUsesTriggerLifeAmount(const Node &node)
 bool CountExpr::usesTarget() const
 {
     return root && nodeUsesTarget(*root);
+}
+
+bool CountExpr::usesTriggerRememberedCmc() const
+{
+    return root && nodeUsesTriggerRememberedCmc(*root);
 }
 
 bool CountExpr::usesTriggerLifeAmount() const

@@ -1536,6 +1536,73 @@ TEST(ReplacementClassTest, SelfEnterStateLinesAreSupportedAndOthersAreNot)
     EXPECT_TRUE(checkSupport(others).vetoed);
 }
 
+TEST(ImmediateTriggerAndPlaySupport, ReflexiveSpellCastChainIsSupported)
+{
+    const CardScript script = CardScript::parse(
+        "Name:Test Mill Sage\n"
+        "ManaCost:2 W U B\n"
+        "Types:Creature Wizard\n"
+        "PT:4/5\n"
+        "T:Mode$ SpellCast | ValidCard$ Card.YouCtrl | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigMill\n"
+        "SVar:TrigMill:DB$ Mill | Defined$ Opponent | NumCards$ 2 | RememberMilled$ True | SubAbility$ DBImm\n"
+        "SVar:DBImm:DB$ ImmediateTrigger | ConditionDefined$ Remembered | ConditionPresent$ Card | "
+        "RememberObjects$ TriggeredCardLKICopy | Execute$ TrigExile | SubAbility$ DBCleanup\n"
+        "SVar:TrigExile:DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | "
+        "ValidTgts$ Enchantment.OppOwn+cmcLEX,Instant.OppOwn+cmcLEX,Sorcery.OppOwn+cmcLEX | RememberChanged$ True | SubAbility$ DBPlay\n"
+        "SVar:DBPlay:DB$ Play | Valid$ Card.IsRemembered | ValidZone$ Exile | Controller$ You | CopyCard$ True | "
+        "WithoutManaCost$ True | ValidSA$ Spell | Optional$ True | Amount$ All | SubAbility$ DBCleanup\n"
+        "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+        "SVar:X:TriggerRemembered$CardManaCost\n");
+    ASSERT_EQ(script.faces.size(), 1);
+    const FaceSupport support = checkSupport(script.faces[0]);
+    EXPECT_FALSE(support.vetoed);
+    ASSERT_EQ(support.abilities.size(), 1);
+    EXPECT_TRUE(support.abilities[0].supported) << support.abilities[0].reasons.join(", ").toStdString();
+}
+
+TEST(ImmediateTriggerAndPlaySupport, RejectsMissingRememberedOrInvalidContext)
+{
+    // ConditionDefined$ Remembered without a prior RememberMilled$/RememberChanged$ is rejected.
+    const CardScript noRem = CardScript::parse(
+        "Name:Test No Rem\nManaCost:U\nTypes:Sorcery\n"
+        "A:SP$ Mill | Defined$ Opponent | NumCards$ 2 | SubAbility$ DBImm\n"
+        "SVar:DBImm:DB$ ImmediateTrigger | ConditionDefined$ Remembered | ConditionPresent$ Card | Execute$ DBGain\n"
+        "SVar:DBGain:DB$ GainLife | LifeAmount$ 1\n");
+    ASSERT_EQ(noRem.faces.size(), 1);
+    EXPECT_FALSE(checkSupport(noRem.faces[0]).abilities[0].supported);
+
+    // RememberObjects$ TriggeredCardLKICopy outside a SpellCast trigger is rejected.
+    const CardScript notSpellCast = CardScript::parse(
+        "Name:Test Not SpellCast\nManaCost:U\nTypes:Creature\nPT:1/1\n"
+        "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ DBImm\n"
+        "SVar:DBImm:DB$ ImmediateTrigger | RememberObjects$ TriggeredCardLKICopy | Execute$ DBGain\n"
+        "SVar:DBGain:DB$ GainLife | LifeAmount$ 1\n");
+    ASSERT_EQ(notSpellCast.faces.size(), 1);
+    EXPECT_FALSE(checkSupport(notSpellCast.faces[0]).abilities[0].supported);
+
+    // TriggerRemembered$CardManaCost in a plain spell (without ImmediateTrigger carrying TriggeredCardLKICopy) is rejected.
+    const CardScript bareCmcX = CardScript::parse(
+        "Name:Test Bare CmcX\nManaCost:U\nTypes:Sorcery\n"
+        "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Instant.OppOwn+cmcLEX\n"
+        "SVar:X:TriggerRemembered$CardManaCost\n");
+    ASSERT_EQ(bareCmcX.faces.size(), 1);
+    EXPECT_FALSE(checkSupport(bareCmcX.faces[0]).abilities[0].supported);
+
+    // Play without WithoutManaCost$ True or without prior remembered card is rejected.
+    const CardScript playNoFree = CardScript::parse(
+        "Name:Test Play Paid\nManaCost:U\nTypes:Sorcery\n"
+        "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Instant.YouOwn | RememberChanged$ True | SubAbility$ DBPlay\n"
+        "SVar:DBPlay:DB$ Play | Defined$ Remembered | ValidZone$ Exile\n");
+    ASSERT_EQ(playNoFree.faces.size(), 1);
+    EXPECT_FALSE(checkSupport(playNoFree.faces[0]).abilities[0].supported);
+
+    const CardScript playNoRem = CardScript::parse(
+        "Name:Test Play NoRem\nManaCost:U\nTypes:Sorcery\n"
+        "A:SP$ Play | Defined$ Remembered | WithoutManaCost$ True\n");
+    ASSERT_EQ(playNoRem.faces.size(), 1);
+    EXPECT_FALSE(checkSupport(playNoRem.faces[0]).abilities[0].supported);
+}
+
 TEST(ScriptSupport, TargetedControllerChainedAndStandaloneGating)
 {
     // Exile target creature; its controller gains life equal to its power (Targeted$CardPower across a subability).
