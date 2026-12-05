@@ -872,7 +872,7 @@ TEST_F(CombatTest, UncheckedEvasionAndStaticsAreIssuesThatNeverBlock)
     startGame();
     Server_Card *shade = put(players[0], "Test Shade");
     Server_Card *wall = put(players[1], "Test Wall");
-    Server_Card *fog = put(players[2], "Test Fog Bank");
+    put(players[2], "Test Fog Bank");
     attackAndAdvance({shade});
     GameEventStorage ges;
     ASSERT_EQ(block(players[1], wall, 0, shade->getId(), ges), Response::RespOk);
@@ -882,8 +882,10 @@ TEST_F(CombatTest, UncheckedEvasionAndStaticsAreIssuesThatNeverBlock)
     ASSERT_EQ(info.issue_size(), 2);
     EXPECT_EQ(info.issue(0).card_id(), shade->getId());
     EXPECT_NE(QString::fromStdString(info.issue(0).reason()).indexOf("Shadow"), -1);
-    EXPECT_EQ(info.issue(1).player_id(), 2);
-    EXPECT_EQ(info.issue(1).card_id(), fog->getId());
+    // The CantBlock static now names the blocker it applies to (CR-S2b), not its own source.
+    EXPECT_EQ(info.issue(1).player_id(), 1);
+    EXPECT_EQ(info.issue(1).card_id(), wall->getId());
+    EXPECT_NE(QString::fromStdString(info.issue(1).reason()).indexOf("because of Test Fog Bank"), -1);
     GameEventStorage confirmed;
     EXPECT_EQ(confirmBlocks(players[1], confirmed), Response::RespOk);
 }

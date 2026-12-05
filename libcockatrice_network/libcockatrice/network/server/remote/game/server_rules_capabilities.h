@@ -9,6 +9,7 @@ class Response_CardSupport;
 namespace rules
 {
 class CardScriptLibrary;
+struct CardFace;
 }
 
 /**
@@ -44,6 +45,10 @@ constexpr quint64 capabilityBit(RulesCapability bit)
 /// @p automateCardEffects is the game's own setting. Features that need card scripts are only offered when the
 /// game automates card effects and a non-empty library is loaded.
 quint64 rulesCapabilities(const rules::CardScriptLibrary *library, bool automateCardEffects);
+
+/// True when the card face is fully covered by the server: nothing on it vetoes it and every ability and static on it
+/// is automated (the AUTOMATED verdict of describeCardSupport, for one face).
+bool faceFullyAutomated(const rules::CardFace &face);
 
 /// Fills @p out with the checkSupport verdict for @p cardName. With @p faceName empty a card that has several faces
 /// is reported by its least automated face; a name that is one face of a card selects that face. Returns false

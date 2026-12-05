@@ -9,6 +9,7 @@ set(HEADERS
     game/server_card.h
     game/server_card_effects.h
     game/server_combat.h
+    game/server_turn_hooks.h
     game/server_combat_restrictions.h
     game/server_cardzone.h
     game/server_counter.h

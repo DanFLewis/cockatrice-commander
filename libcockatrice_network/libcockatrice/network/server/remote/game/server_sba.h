@@ -2,8 +2,11 @@
 #define SERVER_SBA_H
 
 #include <QList>
+#include <QSet>
 #include <QString>
 
+class GameEventStorage;
+class Server_Card;
 class Server_Game;
 
 namespace rules
@@ -60,5 +63,39 @@ constexpr int SBA_FINDING_CAP = 25;
  * reads may then be wrong.
  */
 QList<SbaFinding> computeAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library);
+
+/// The most notices runAdvisorySbas sends for one command, before one "N more" notice stands in for the rest.
+constexpr int SBA_NOTICE_CAP = 10;
+
+/// What runAdvisorySbas remembers between commands, kept by Server_Game.
+struct SbaState
+{
+    /// Findings already announced, so a standing one is announced once. Dropped when the board no longer has it.
+    QSet<QString> notified;
+    /// Zero-toughness creatures a player undid the move of, as "player:card:P/T"; not moved again until their P/T changes.
+    QSet<QString> declined;
+    /// Cards whose P/T recomputePtStatics could not fully work out (filled by Server_Game::recomputeStatics).
+    QSet<const Server_Card *> ptUncertain;
+};
+
+/**
+ * Why the server can't trust @p card's P/T enough to move it for zero toughness, or an empty string when it can.
+ * Trusted only when the card is fully covered by the server (serverrules::faceFullyAutomated), a player did not set
+ * its P/T by hand, the last P/T recompute could work it out, its printed P/T is plain numbers, and its script has
+ * nothing the server does not model that sets or changes P/T: enters-as-a-copy and other ETB replacements, enters
+ * with counters, levels, mutate, a copy or P/T-setting effect. Anything unsure is not trusted.
+ */
+QString ptUntrustedReason(const rules::CardScriptLibrary &library, const Server_Card *card, const SbaState &state);
+
+/**
+ * Run after a command and its statics recompute (Server_Game::applyAdvisorySbas). Does nothing unless the game
+ * automates card effects. Zero toughness: each creature whose P/T the server can trust (ptUntrustedReason empty)
+ * goes to its owner's graveyard, through the normal move path so dies triggers are offered, as one undo unit (a
+ * ResolveRecord pushed on the game's resolve history, undone with Command_UndoResolve). With @p afterUndo the
+ * creatures present now are not moved again until their P/T changes. Then notices SBA_LEGEND_RULE,
+ * SBA_ZERO_TOUGHNESS and SBA_UNATTACHED_AURA go out for findings not announced before: at most SBA_NOTICE_CAP per
+ * command, then one notice with card_id -1 and the number left out. Counter cancellation has no notice.
+ */
+void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges, bool afterUndo);
 
 #endif

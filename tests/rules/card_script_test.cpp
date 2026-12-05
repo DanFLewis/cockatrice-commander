@@ -914,6 +914,46 @@ QStringList reasonsFor(const QString &text, const QMap<QString, QString> &svars 
 
 } // namespace
 
+TEST(CountExpr, AmountsNameAnSvarOrAreInline)
+{
+    const QMap<QString, QString> svars = {{"X", "Count$Valid Creature.YouCtrl"}, {"P", "Targeted$CardPower"},
+                                          {"Q", "Count$xPaid"}, {"L", "Count$ValidLibrary Card.YouOwn"}};
+    BoardView board;
+    board.battlefield = {known({"Creature"}), known({"Creature"})};
+    EXPECT_EQ(CountExpr::parseAmount("X", svars).evaluate(board), 2);
+    EXPECT_EQ(CountExpr::parseAmount("Count$Valid Creature.YouCtrl/Plus.1", svars).evaluate(board), 3);
+    const CountExpr power = CountExpr::parseAmount("P", svars);
+    ASSERT_TRUE(power.isSupported());
+    EXPECT_TRUE(power.usesTarget());
+    EXPECT_FALSE(CountExpr::parseAmount("X", svars).usesTarget());
+    EXPECT_FALSE(power.evaluate(board).has_value()); // no card target
+    board.targetPower = 4;
+    EXPECT_EQ(power.evaluate(board), 4);
+    EXPECT_FALSE(CountExpr::parseAmount("Q", svars).isSupported());     // X from a cost
+    EXPECT_FALSE(CountExpr::parseAmount("L", svars).isSupported());     // library contents are hidden
+    EXPECT_FALSE(CountExpr::parseAmount("Missing", svars).isSupported());
+}
+
+TEST(CountExpr, ComputedAmountsPassTheLinkCheckOnlyWhenTheServerCanWorkThemOut)
+{
+    const QMap<QString, QString> svars = {{"X", "Count$Valid Creature.YouCtrl"}, {"P", "Targeted$CardPower"},
+                                          {"Q", "Count$xPaid"}};
+    const auto check = [&](const char *text) { return checkAbilityLink(ScriptAbility::parse(text), false, &svars); };
+    EXPECT_TRUE(check("SP$ DealDamage | ValidTgts$ Any | NumDmg$ X").isEmpty());
+    EXPECT_TRUE(check("SP$ GainLife | LifeAmount$ X").isEmpty());
+    EXPECT_TRUE(check("SP$ Draw | NumCards$ X").isEmpty());
+    EXPECT_TRUE(check("SP$ Pump | ValidTgts$ Creature | NumAtt$ X | NumDef$ X").isEmpty());
+    EXPECT_TRUE(check("SP$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X").isEmpty());
+    EXPECT_TRUE(check("SP$ DealDamage | ValidTgts$ Creature | NumDmg$ P").isEmpty());
+    EXPECT_EQ(check("SP$ DealDamage | Defined$ Player.Opponent | NumDmg$ P"),
+              QStringList{"expr:DealDamage.NumDmg"}); // nothing targeted to read
+    EXPECT_EQ(check("SP$ DealDamage | ValidTgts$ Any | NumDmg$ Q"), QStringList{"expr:DealDamage.NumDmg"});
+    // Without the face's SVars only integers pass, as before.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ DealDamage | ValidTgts$ Any | NumDmg$ X")),
+              QStringList{"expr:DealDamage.NumDmg"});
+    EXPECT_EQ(check("SP$ Mill | ValidTgts$ Player | NumCards$ Q"), QStringList{"expr:Mill.NumCards"});
+}
+
 TEST(CountExpr, CountsBattlefieldCardsAndAppliesSuffixes)
 {
     BoardView board;
