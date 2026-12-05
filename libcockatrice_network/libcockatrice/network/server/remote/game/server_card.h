@@ -58,6 +58,7 @@ private:
     bool destroyOnZoneChange;
     QString tokenScript; ///< Token script file name this card was made from (server-only); empty otherwise.
     bool doesntUntap;
+    int damage = 0;
     // Commander format: set when the card is designated a commander. Survives zone changes
     // (unlike counters/PT/annotation, which resetState() clears) because the object persists.
     bool commander;
@@ -146,6 +147,10 @@ public:
     QString getAnnotation() const
     {
         return annotation;
+    }
+    int getDamage() const
+    {
+        return damage;
     }
     bool getDoesntUntap() const
     {
@@ -247,6 +252,8 @@ public:
     {
         destroyOnZoneChange = _destroy;
     }
+    /// Sets the marked damage, clamped to [0, MAX_COUNTER_VALUE].
+    void setDamage(int _damage);
     bool isOfferedTrigger() const
     {
         return offeredTrigger >= 0;

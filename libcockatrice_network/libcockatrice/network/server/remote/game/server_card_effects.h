@@ -39,6 +39,7 @@ struct ResolveSnapshotCard
     bool tapped = false;
     bool attacking = false;
     bool doesntUntap = false;
+    int damage = 0; ///< damage marked before the resolve
     QString color;
     QString pt;
     QString basePT;         ///< the base automated P/T computes from (Server_Card::getBasePT)
@@ -71,13 +72,17 @@ struct ResolveUndoStep
         Mill,
         Tap,
         Designation,
+        Damage,      ///< damage marked on a creature that stayed (cardId, delta)
+        CardCounter, ///< a loyalty or defense counter on a planeswalker or battle (cardId, counterId, delta)
         CreateTokens,
     } kind = Draw;
     int playerId = -1;
     int lifeDelta = 0;
+    int cardId = -1;    ///< Damage, CardCounter, Tap: the permanent on playerId's battlefield
+    int counterId = 0;  ///< CardCounter
+    int delta = 0;      ///< Damage: damage added; CardCounter: change in the counter (negative)
     QList<int> drawnCardIds;
     QList<int> milledCardIds;   ///< Mill: ids in the graveyard, in the order they were milled (top first)
-    int cardId = -1;            ///< Tap: the permanent on playerId's battlefield
     bool tappedBefore = false;  ///< Tap: its state before the resolve (it changed to the opposite)
     int designation = 0;        ///< Designation: a Command_SetDesignation::Designation value
     int previousHolder = -1;    ///< Designation: who held it before; playerId is the new holder
