@@ -29,6 +29,10 @@ class CommandContainer;
 class Command_JoinGame;
 class QThread;
 class ServerInfo_User;
+namespace rules
+{
+class CardScriptLibrary;
+}
 
 enum AuthenticationResult
 {
@@ -186,6 +190,12 @@ public:
     virtual bool permitCreateGameAsJudge() const
     {
         return false;
+    }
+    /// Forge card scripts for games that automate card effects (docs/forge-rules.md), or null when
+    /// no cardsfolder is configured. Such games are refused without one.
+    virtual const rules::CardScriptLibrary *getCardScriptLibrary() const
+    {
+        return nullptr;
     }
     /// Called once per actual game start with how long bringing every player's
     /// zones online took, so servers can spot deck sizes that wedge threads.

@@ -843,6 +843,19 @@ private:
                             addDetail(details, tr("failed to undo a draw."), tr("NOTICE"), ReplayEventKind::System,
                                       eventPlayerId, forcedByJudge);
                             break;
+                        case Event_GameLogNotice::CARD_RESOLVED:
+                            addDetail(details,
+                                      tr("had %1 resolved by the server.")
+                                          .arg(QString::fromStdString(notice.card_name())),
+                                      tr("NOTICE"), ReplayEventKind::System, eventPlayerId, forcedByJudge);
+                            break;
+                        case Event_GameLogNotice::RESOLVE_REFUSED:
+                            addDetail(details,
+                                      tr("could not have %1 resolved: %2.")
+                                          .arg(QString::fromStdString(notice.card_name()),
+                                               QString::fromStdString(notice.reason())),
+                                      tr("NOTICE"), ReplayEventKind::System, eventPlayerId, forcedByJudge);
+                            break;
                         default:
                             addDetail(details, tr("A game notice was logged."), tr("NOTICE"), ReplayEventKind::System,
                                       -1, forcedByJudge);
