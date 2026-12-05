@@ -5,6 +5,7 @@
 #include "server_player.h"
 #include "server_rules_support.h"
 
+#include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/string_limits.h>
@@ -99,4 +100,50 @@ AbilityActivation activateAbility(Server_Player *player,
     token->setOfferedAbility(abilityIndex, source);
     result.token = token;
     return result;
+}
+
+CyclingCheck checkCycling(const rules::CardScriptLibrary &library, Server_Card *card)
+{
+    CyclingCheck check;
+    if (card->getFaceDown()) {
+        check.reason = QStringLiteral("face-down cards are cycled by hand");
+        check.unsupported = true;
+        return check;
+    }
+    const serverrules::FaceChoice choice = serverrules::chooseFace(library, card);
+    if (!choice.script) {
+        check.reason = QStringLiteral("no card script for this card");
+        check.unsupported = true;
+        return check;
+    }
+    if (!choice) {
+        check.reason = QStringLiteral("split card: cycle the half you mean by hand");
+        check.unsupported = true;
+        return check;
+    }
+    const rules::CardFace &face = choice.script->faces[choice.face];
+    bool sawType = false;
+    QStringList problems;
+    for (const QString &line : face.keywords) {
+        const rules::AltCastSpec spec = rules::AltCastSpec::parse(line);
+        if (spec.kind == rules::AltCastSpec::TypeCycling) {
+            sawType = true;
+        } else if (spec.kind == rules::AltCastSpec::Cycling) {
+            if (spec.isSupported()) {
+                check.cost = spec.cost;
+                return check;
+            }
+            problems << spec.reasons;
+        }
+    }
+    check.unsupported = true;
+    if (!problems.isEmpty()) {
+        check.reason = QStringLiteral("a cycling cost the server cannot read (%1)").arg(problems.join(QStringLiteral(", ")));
+    } else if (sawType) {
+        check.reason = QStringLiteral("typecycling searches the library: do it by hand");
+    } else {
+        check.reason = QStringLiteral("this card has no cycling");
+        check.unsupported = false;
+    }
+    return check;
 }

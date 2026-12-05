@@ -1329,6 +1329,74 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve & /*cmd*/, ResponseConta
     return Response::RespOk;
 }
 
+Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbility &cmd, GameEventStorage &ges)
+{
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    Server_CardZone *hand = zones.value(ZoneNames::HAND);
+    Server_CardZone *grave = zones.value(ZoneNames::GRAVE);
+    if (cmd.zone() != ZoneNames::HAND || !library || !hand || !grave) {
+        return Response::RespFunctionNotAllowed;
+    }
+    Server_Card *card = hand->getCard(cmd.card_id());
+    if (!card) {
+        return Response::RespNameNotFound;
+    }
+    const QString cardName = card->getFaceDown() ? QString() : card->getName();
+    Event_GameLogNotice event;
+    event.set_card_name(cardName.toStdString());
+    event.set_card_id(card->getId());
+    const CyclingCheck check = checkCycling(*library, card);
+    if (!check.reason.isEmpty()) {
+        event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+        event.set_reason(check.reason.toStdString());
+        ges.enqueueGameEvent(event, playerId);
+        return check.unsupported ? Response::RespFunctionNotAllowed : Response::RespContextError;
+    }
+
+    QStringList issues;
+    if (cmd.pay_cost()) {
+        CostPayRequest request;
+        request.hasCost = true;
+        request.cost = check.cost;
+        const CostPayResult paid = CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
+        if (paid.outcome != CostPayResult::Paid) {
+            // Nothing was spent or moved: the cycle waits until the cost can be paid.
+            event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+            QStringList why = paid.issues;
+            if (!paid.reason.isEmpty()) {
+                why.prepend(paid.reason);
+            }
+            if (why.isEmpty()) {
+                why << QStringLiteral("the cycling cost was not paid");
+            }
+            event.set_reason(why.join(QStringLiteral("; ")).toStdString());
+            ges.enqueueGameEvent(event, playerId);
+            return Response::RespContextError;
+        }
+        manaHistory.append(paid.record);
+        while (manaHistory.size() > MAX_MANA_HISTORY) {
+            manaHistory.removeFirst();
+        }
+        issues << paid.issues;
+    } else {
+        issues << QStringLiteral("cost not checked or paid; pay it by hand or send pay_cost");
+    }
+
+    CardToMove move;
+    move.set_card_id(card->getId());
+    if (moveCard(ges, hand, {&move}, grave, 0, 0) != Response::RespOk) {
+        return Response::RespContextError;
+    }
+    const int before = zones.value(ZoneNames::HAND)->getCards().size();
+    drawCards(ges, 1);
+    event.set_notice_type(Event_GameLogNotice::CYCLED);
+    event.set_zone_name(ZoneNames::GRAVE);
+    event.set_value(zones.value(ZoneNames::HAND)->getCards().size() - before);
+    event.set_reason(issues.join(QStringLiteral("; ")).toStdString());
+    ges.enqueueGameEvent(event, playerId);
+    return Response::RespOk;
+}
+
 Response::ResponseCode
 Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseContainer & /*rc*/, GameEventStorage &ges)
 {
@@ -1340,6 +1408,9 @@ Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseCo
     }
     if (conceded) {
         return Response::RespContextError;
+    }
+    if (cmd.cycle()) {
+        return cycleFromHand(cmd, ges);
     }
     if (cmd.zone() != ZoneNames::TABLE) {
         return Response::RespFunctionNotAllowed;

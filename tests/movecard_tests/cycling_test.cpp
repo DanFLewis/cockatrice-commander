@@ -1,0 +1,434 @@
+/** @file cycling_test.cpp
+ *  @brief Tests for cycling through Command_ActivateAbility with `cycle` (ALT-S1b): pay the Cycling cost from the
+ *         pool, discard the card from hand and draw. TypeCycling stays manual. Scripts are made-up cards.
+ *  @ingroup Tests
+ */
+
+#include "game/game_config.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_counter.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "game/server_rules_capabilities.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <QList>
+#include <QString>
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/event_set_counter.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
+#include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/response_card_support.pb.h>
+#include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/response_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+class LowestRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    bool hasLibrary = true;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return hasLibrary ? &library : nullptr;
+    }
+};
+
+const char *kScripts[][2] = {
+    {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"cycler", "Name:Test Cycler\nManaCost:3 G\nTypes:Creature Beast\nPT:3/3\nK:Cycling:2\n"},
+    {"fetcher", "Name:Test Fetcher\nManaCost:2\nTypes:Artifact\nK:TypeCycling:Basic:1\n"},
+    {"plain", "Name:Test Plain\nManaCost:1\nTypes:Artifact\n"},
+    {"odd", "Name:Test Odd\nManaCost:2\nTypes:Artifact\nK:Cycling:PayLife<2>\n"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    for (const char *name : {"Test Cycler", "Test Fetcher", "Test Plain", "Test Odd"}) {
+        deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 20; ++i) {
+        deck.addCard("Forest", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+QList<Event_GameLogNotice> noticesOf(const GameEventStorage &ges, Event_GameLogNotice::NoticeType type)
+{
+    QList<Event_GameLogNotice> result;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext) &&
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() == type) {
+            result.append(event.GetExtension(Event_GameLogNotice::ext));
+        }
+    }
+    return result;
+}
+
+class ActivateAbilityTest : public ::testing::Test
+{
+protected:
+    LowestRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[2];
+    QuietUserInterface *uis[2] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[2] = {};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &[path, text] : kScripts) {
+            server.library.addScript(path, text);
+        }
+        for (int i = 0; i < 2; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame(bool automate = true)
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 2,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = automate};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 2; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    static Server_CardZone *zone(Server_Player *player, const char *name)
+    {
+        return player->getZones().value(name, nullptr);
+    }
+
+    /// Moves the first card called @p name from hand or library to the battlefield and returns it.
+    static Server_Card *put(Server_Player *player, const QString &name)
+    {
+        for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
+            const QList<Server_Card *> cards = zone(player, from)->getCards();
+            for (int i = 0; i < cards.size(); ++i) {
+                if (cards[i]->getName() == name) {
+                    const QList<Server_Card *> before = zone(player, ZoneNames::TABLE)->getCards();
+                    CardToMove move;
+                    move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
+                    GameEventStorage ges;
+                    EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, ZoneNames::TABLE), 0, 0),
+                              Response::RespOk);
+                    for (Server_Card *moved : zone(player, ZoneNames::TABLE)->getCards()) {
+                        if (!before.contains(moved)) {
+                            return moved;
+                        }
+                    }
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    static int pool(Server_Player *player, const QString &counterName)
+    {
+        for (const Server_Counter *c : player->getCounters()) {
+            if (c->getName() == counterName) {
+                return c->getCount();
+            }
+        }
+        return -1;
+    }
+
+    static int totalPool(Server_Player *player)
+    {
+        int n = 0;
+        for (const char *name : {"w", "u", "b", "r", "g", "x"}) {
+            n += pool(player, QString::fromLatin1(name));
+        }
+        return n;
+    }
+
+    struct Tapped
+    {
+        Response::ResponseCode code;
+        Response_TapForMana response;
+        bool hasResponse = false;
+    };
+
+    static Tapped tap(Server_Player *player,
+                      const Server_Card *card,
+                      GameEventStorage &ges,
+                      int ability = 0,
+                      const QStringList &choice = {})
+    {
+        Command_TapForMana cmd;
+        cmd.set_card_id(card ? card->getId() : 12345);
+        cmd.set_ability_index(ability);
+        for (const QString &c : choice) {
+            cmd.add_choice(c.toStdString());
+        }
+        ResponseContainer rc(0);
+        Tapped result;
+        result.code = player->cmdTapForMana(cmd, rc, ges);
+        if (auto *re = dynamic_cast<Response_TapForMana *>(rc.getResponseExtension())) {
+            result.response = *re;
+            result.hasResponse = true;
+        }
+        return result;
+    }
+
+    static Response::ResponseCode undoMana(Server_Player *player, GameEventStorage &ges)
+    {
+        Command_UndoMana cmd;
+        ResponseContainer rc(0);
+        return player->cmdUndoMana(cmd, rc, ges);
+    }
+
+    static QString reasonOf(const GameEventStorage &ges, Event_GameLogNotice::NoticeType type)
+    {
+        const auto notices = noticesOf(ges, type);
+        return notices.isEmpty() ? QString() : QString::fromStdString(notices.first().reason());
+    }
+};
+
+
+
+class CyclingTest : public ActivateAbilityTest
+{
+protected:
+    /// Finds a card by name in a zone of player 0 (hand or deck), moving it to the hand if it is in the deck.
+    Server_Card *inHand(const QString &name)
+    {
+        Server_CardZone *hand = zone(players[0], ZoneNames::HAND);
+        for (Server_Card *c : hand->getCards()) {
+            if (c->getName() == name) {
+                return c;
+            }
+        }
+        Server_CardZone *deck = zone(players[0], ZoneNames::DECK);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() == name) {
+                CardToMove move;
+                move.set_card_id(i);
+                GameEventStorage ges;
+                EXPECT_EQ(players[0]->moveCard(ges, deck, {&move}, hand, 0, 0), Response::RespOk);
+                return hand->getCard(cards[i]->getId());
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    Response::ResponseCode cycle(Server_Card *card, GameEventStorage &ges, bool payCost, const char *zoneName = "hand")
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(card ? card->getId() : 12345);
+        cmd.set_zone(zoneName);
+        cmd.set_cycle(true);
+        cmd.set_pay_cost(payCost);
+        ResponseContainer rc(0);
+        return players[0]->cmdActivateAbility(cmd, rc, ges);
+    }
+
+    void addPool(const char *counter, int n)
+    {
+        for (Server_Counter *c : players[0]->getCounters()) {
+            if (c->getName() == QString::fromLatin1(counter)) {
+                c->setCount(c->getCount() + n);
+            }
+        }
+    }
+};
+
+TEST_F(CyclingTest, PaysDiscardsAndDraws)
+{
+    startGame();
+    Server_Card *card = inHand(QStringLiteral("Test Cycler"));
+    ASSERT_NE(card, nullptr);
+    const int id = card->getId();
+    addPool("g", 2);
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    const int deckBefore = zone(players[0], ZoneNames::DECK)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(cycle(card, ges, true), Response::RespOk);
+    const auto notices = noticesOf(ges, Event_GameLogNotice::CYCLED);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices[0].value(), 1);
+    EXPECT_EQ(notices[0].card_id(), id);
+    EXPECT_EQ(totalPool(players[0]), 0);
+    EXPECT_NE(zone(players[0], ZoneNames::GRAVE)->getCard(id), nullptr);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCard(id), nullptr);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), deckBefore - 1);
+}
+
+TEST_F(CyclingTest, ShortPoolChangesNothing)
+{
+    startGame();
+    Server_Card *card = inHand(QStringLiteral("Test Cycler"));
+    ASSERT_NE(card, nullptr);
+    addPool("g", 1);
+    GameEventStorage ges;
+    EXPECT_EQ(cycle(card, ges, true), Response::RespContextError);
+    EXPECT_TRUE(noticesOf(ges, Event_GameLogNotice::CYCLED).isEmpty());
+    EXPECT_FALSE(reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
+    EXPECT_EQ(totalPool(players[0]), 1);
+    EXPECT_NE(zone(players[0], ZoneNames::HAND)->getCard(card->getId()), nullptr);
+}
+
+TEST_F(CyclingTest, PayCostOffIsAdvisory)
+{
+    startGame();
+    Server_Card *card = inHand(QStringLiteral("Test Cycler"));
+    ASSERT_NE(card, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(cycle(card, ges, false), Response::RespOk);
+    const auto notices = noticesOf(ges, Event_GameLogNotice::CYCLED);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_FALSE(notices[0].reason().empty());
+}
+
+TEST_F(CyclingTest, TypeCyclingAndOthersStayManual)
+{
+    startGame();
+    for (const char *name : {"Test Fetcher", "Test Plain", "Test Odd"}) {
+        Server_Card *card = inHand(QString::fromLatin1(name));
+        ASSERT_NE(card, nullptr);
+        GameEventStorage ges;
+        EXPECT_NE(cycle(card, ges, false), Response::RespOk) << name;
+        EXPECT_TRUE(noticesOf(ges, Event_GameLogNotice::CYCLED).isEmpty()) << name;
+        EXPECT_FALSE(reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty()) << name;
+        EXPECT_NE(zone(players[0], ZoneNames::HAND)->getCard(card->getId()), nullptr) << name;
+    }
+    GameEventStorage ges;
+    Server_Card *fetcher = inHand(QStringLiteral("Test Fetcher"));
+    cycle(fetcher, ges, false);
+    EXPECT_NE(reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).indexOf(QStringLiteral("typecycling")), -1);
+}
+
+TEST_F(CyclingTest, WrongZoneAndAutomationOff)
+{
+    startGame();
+    Server_Card *card = inHand(QStringLiteral("Test Cycler"));
+    ASSERT_NE(card, nullptr);
+    GameEventStorage ges;
+    EXPECT_EQ(cycle(card, ges, false, "table"), Response::RespFunctionNotAllowed);
+    EXPECT_EQ(cycle(nullptr, ges, false), Response::RespNameNotFound);
+    EXPECT_TRUE(noticesOf(ges, Event_GameLogNotice::CYCLED).isEmpty());
+}
+
+TEST_F(CyclingTest, AutomationOffAutomatesNothing)
+{
+    startGame(false);
+    Server_Card *card = inHand(QStringLiteral("Test Cycler"));
+    ASSERT_NE(card, nullptr);
+    GameEventStorage ges;
+    EXPECT_EQ(cycle(card, ges, true), Response::RespFunctionNotAllowed);
+    EXPECT_NE(zone(players[0], ZoneNames::HAND)->getCard(card->getId()), nullptr);
+    EXPECT_TRUE(ges.getGameEventList().isEmpty());
+}

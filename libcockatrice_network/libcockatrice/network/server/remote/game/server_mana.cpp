@@ -533,7 +533,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     QStringList costProblems;
     const rules::CardFace *spellFace = nullptr;
     CostChanges changes;
-    if (spell->getFaceDown()) {
+    if (request.hasCost) {
+        cost = request.cost;
+    } else if (spell->getFaceDown()) {
         costProblems << QStringLiteral("cost:face-down");
     } else if (!library) {
         costProblems << QStringLiteral("cost:no-scripts");
