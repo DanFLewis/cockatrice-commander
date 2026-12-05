@@ -543,7 +543,8 @@ QString CardEffectResolver::resolve(Server_Card *card,
                                     Server_CardZone *stack,
                                     GameEventStorage &ges,
                                     ResolveRecord *recordOut,
-                                    QString *warningOut)
+                                    QString *warningOut,
+                                    PromptCursor *cursor)
 {
     if (warningOut) {
         warningOut->clear();
@@ -615,8 +616,15 @@ QString CardEffectResolver::resolve(Server_Card *card,
     // Plan every step before changing anything. Links that are not automated yet are skipped and
     // reported as a partial-resolve warning as long as at least one non-Cleanup link can run.
     const QList<Server_Player *> players = livePlayers(game);
+    Server_Player *chosenPlayer = nullptr;
     auto definedPlayers = [&](const QString &defined) {
         QList<Server_Player *> result;
+        if (defined == QLatin1String("ChosenPlayer")) {
+            if (chosenPlayer) {
+                result.append(chosenPlayer);
+            }
+            return result;
+        }
         for (Server_Player *p : players) {
             const bool you = p == caster;
             if (defined == QLatin1String("Player") || (defined == QLatin1String("You") && you) ||
@@ -632,33 +640,139 @@ QString CardEffectResolver::resolve(Server_Card *card,
         skippedWarnings.append(support.vetoReasons);
     }
 
+    // Expand the ability into the links that will run, asking the caster every choice on the way:
+    // optional links (yes/no), Charm modes (their SVar chains are spliced in) and ChoosePlayer.
+    // Answers come from the cursor; a missing one stops here, before anything has changed.
+    PromptCursor noPrompts;
+    PromptCursor &prompts = cursor ? *cursor : noPrompts;
     QList<rules::ScriptAbility> chain;
-    for (rules::ScriptAbility link = firstLink; link.isValid();) {
-        if (chain.size() > 16) {
+    bool halted = false;
+    bool playerWasChosen = false;
+    bool choiceResolvedToNoOp = false;
+    auto ask = [&](const PromptSpec &spec, QStringList &keys) {
+        if (prompts.ask(spec, keys)) {
+            return true;
+        }
+        halted = true;
+        if (!cursor && prompts.refusal.isEmpty()) {
+            prompts.refusal = QStringLiteral("this spell needs a choice, which this command can't ask");
+        }
+        return false;
+    };
+    auto expand = [&](auto &&self, const rules::ScriptAbility &link, int depth) -> void {
+        if (halted) {
+            return;
+        }
+        if (depth > 16) {
             skippedWarnings.append(QStringLiteral("remaining chained effects (chain too deep)"));
-            break;
+            return;
         }
-        chain.append(link);
-        const QString sub = link.param(QStringLiteral("SubAbility"));
-        if (sub.isEmpty()) {
-            break;
-        }
-        if (!face.svars.contains(sub)) {
-            skippedWarnings.append(QStringLiteral("missing SubAbility %1").arg(sub));
-            break;
-        }
-        link = rules::ScriptAbility::parse(face.svars.value(sub));
         if (!link.isValid()) {
-            skippedWarnings.append(QStringLiteral("unparsed SubAbility %1").arg(sub));
-            break;
+            halted = true;
+            prompts.refusal = QStringLiteral("this spell's effect chain can't be read; resolve it by hand");
+            return;
         }
+        QStringList keys;
+        const QStringList linkCheck = rules::checkAbilityLink(link, playerWasChosen);
+        if (link.api == QLatin1String("Charm") && linkCheck.isEmpty()) {
+            const QStringList modes = link.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts);
+            const int most = link.param(QStringLiteral("CharmNum"), QStringLiteral("1")).toInt();
+            const int least = link.param(QStringLiteral("MinCharmNum"), QString::number(most)).toInt();
+            PromptSpec spec;
+            spec.kind = PromptSpec::PickMode;
+            spec.text = QStringLiteral("Choose %1").arg(most == 1 ? QStringLiteral("a mode") : QStringLiteral("modes"));
+            for (const QString &mode : modes) {
+                const QString key = mode.trimmed();
+                const rules::ScriptAbility modeLink = rules::ScriptAbility::parse(face.svars.value(key));
+                spec.options.append({key, modeLink.param(QStringLiteral("SpellDescription"), key)});
+            }
+            bool readable = !modes.isEmpty();
+            for (const PromptOption &o : spec.options) {
+                readable = readable && rules::ScriptAbility::parse(face.svars.value(o.key)).isValid();
+            }
+            if (!readable) {
+                halted = true;
+                prompts.refusal = QStringLiteral("this spell's modes can't be read; resolve it by hand");
+                return;
+            }
+            spec.max = qMin(most, int(spec.options.size()));
+            spec.min = qMin(least, spec.max);
+            if (!ask(spec, keys)) {
+                return;
+            }
+            if (keys.isEmpty()) {
+                choiceResolvedToNoOp = true;
+            }
+            for (const PromptOption &o : spec.options) {
+                if (keys.contains(o.key)) {
+                    self(self, rules::ScriptAbility::parse(face.svars.value(o.key)), depth + 1);
+                }
+            }
+        } else if (link.api == QLatin1String("ChoosePlayer") && linkCheck.isEmpty()) {
+            PromptSpec spec;
+            spec.kind = PromptSpec::PickPlayer;
+            spec.text = link.param(QStringLiteral("ChoiceTitle"), QStringLiteral("Choose a player"));
+            const bool opponentsOnly = link.param(QStringLiteral("Choices")).trimmed() == QLatin1String("Player.Opponent");
+            for (Server_Player *p : players) {
+                if (!opponentsOnly || p != caster) {
+                    spec.options.append({QStringLiteral("p%1").arg(p->getPlayerId()),
+                                         QString::fromStdString(p->getUserInfo()->name()), p->getPlayerId()});
+                }
+            }
+            if (spec.options.isEmpty()) {
+                halted = true;
+                prompts.refusal = QStringLiteral("there is no player to choose");
+                return;
+            }
+            if (!ask(spec, keys)) {
+                return;
+            }
+            chosenPlayer = findLivePlayer(game, keys.first().mid(1).toInt());
+            playerWasChosen = true;
+        } else {
+            bool run = true;
+            if (linkCheck.isEmpty() && link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True")) {
+                PromptSpec spec;
+                spec.kind = PromptSpec::Confirm;
+                spec.text = QStringLiteral("Do you want to %1?")
+                                .arg(link.param(QStringLiteral("SpellDescription"), link.api));
+                spec.options = {{QStringLiteral("yes"), QStringLiteral("Yes")}, {QStringLiteral("no"), QStringLiteral("No")}};
+                if (!ask(spec, keys)) {
+                    return;
+                }
+                run = keys.first() == QLatin1String("yes");
+                if (!run) {
+                    choiceResolvedToNoOp = true;
+                }
+            }
+            if (run) {
+                chain.append(link);
+            }
+        }
+        const QString sub = link.param(QStringLiteral("SubAbility"));
+        if (!sub.isEmpty() && !halted) {
+            if (!face.svars.contains(sub)) {
+                skippedWarnings.append(QStringLiteral("missing SubAbility %1").arg(sub));
+                return;
+            }
+            const rules::ScriptAbility next = rules::ScriptAbility::parse(face.svars.value(sub));
+            if (!next.isValid()) {
+                skippedWarnings.append(QStringLiteral("unparsed SubAbility %1").arg(sub));
+                return;
+            }
+            self(self, next, depth + 1);
+        }
+    };
+    expand(expand, firstLink, 0);
+    if (halted) {
+        return prompts.refusal; // empty when cursor->needed holds the question to ask
     }
 
     // Partition chain into links the server can automate vs. links to finish by hand.
     QList<rules::ScriptAbility> supportedLinks;
     int supportedTargetedLinks = 0;
     for (const rules::ScriptAbility &link : chain) {
-        const QStringList linkReasons = rules::checkAbilityLink(link);
+        const QStringList linkReasons = rules::checkAbilityLink(link, playerWasChosen);
         if (!linkReasons.isEmpty()) {
             skippedWarnings.append(describeSkippedLink(link, linkReasons));
             continue;
@@ -917,7 +1031,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
         }
     }
 
-    if (supportedEffects == 0) {
+    if (supportedEffects == 0 && !choiceResolvedToNoOp) {
         if (!firstUnmodelledReason.isEmpty()) {
             return firstUnmodelledReason;
         }

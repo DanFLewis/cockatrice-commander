@@ -33,6 +33,9 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"DamageAll", {"ValidCards", "ValidPlayers", "NumDmg", "NoPrevention"}},
         // Clears Forge's remembered/imprinted bookkeeping, which the server does not keep.
         {"Cleanup", {}},
+        // Prompts (docs/forge-rules.md, step 4): the caster picks modes or a player.
+        {"Charm", {"Choices", "CharmNum", "MinCharmNum"}},
+        {"ChoosePlayer", {"Defined", "Choices", "ChoiceTitle"}},
         // Parameters are judged by TokenEffect::parse; the allowed set here is unused.
         {"Token", {}},
     };
@@ -42,14 +45,15 @@ const QHash<QString, QSet<QString>> &supportedApis()
 /// Parameters any ability may carry: chaining and costs. Costs are not paid or checked yet.
 const QSet<QString> &commonParams()
 {
-    static const QSet<QString> params = {"Cost", "SubAbility"};
+    static const QSet<QString> params = {"Cost", "SubAbility", "Optional", "OptionalDecider"};
     return params;
 }
 
 /// Parameters whose value must be a plain integer until expressions (X, Count$...) exist.
 const QSet<QString> &numericParams()
 {
-    static const QSet<QString> params = {"NumCards", "LifeAmount", "NumDmg", "AddPower", "AddToughness"};
+    static const QSet<QString> params = {"NumCards",   "LifeAmount", "NumDmg", "AddPower",
+                                         "AddToughness", "CharmNum",  "MinCharmNum"};
     return params;
 }
 
@@ -67,7 +71,7 @@ const QSet<QString> &supportedDefinedPlayers()
     return defined;
 }
 
-void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QStringList &reasons)
+void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QStringList &reasons, bool playerChosen)
 {
     if (ability.api == QLatin1String("Token")) {
         reasons.append(TokenEffect::parse(ability).unsupported);
@@ -88,6 +92,35 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             value.trimmed() != QLatin1String("1")) {
             reasons.append(QStringLiteral("targets:many"));
             continue;
+        }
+        if (key == QLatin1String("Optional") && value.trimmed() != QLatin1String("True")) {
+            reasons.append(QStringLiteral("param:%1.Optional").arg(ability.api));
+            continue;
+        }
+        if (key == QLatin1String("OptionalDecider") && value.trimmed() != QLatin1String("You")) {
+            reasons.append(QStringLiteral("param:%1.OptionalDecider").arg(ability.api));
+            continue;
+        }
+        if (key == QLatin1String("Choices") && ability.api == QLatin1String("ChoosePlayer")) {
+            if (value.trimmed() != QLatin1String("Player") && value.trimmed() != QLatin1String("Player.Opponent")) {
+                reasons.append(QStringLiteral("valid:ChoosePlayer.") + value.trimmed());
+            }
+            continue;
+        }
+        if (key == QLatin1String("Defined") && ability.api == QLatin1String("ChoosePlayer")) {
+            if (value.trimmed() != QLatin1String("You")) {
+                reasons.append(QStringLiteral("defined:ChoosePlayer.") + value.trimmed());
+            }
+            continue;
+        }
+        if (key == QLatin1String("Defined") && allowed.contains(key) && value.trimmed() == QLatin1String("ChosenPlayer")) {
+            if (!playerChosen) {
+                reasons.append(QStringLiteral("defined:%1.ChosenPlayer").arg(ability.api));
+            }
+            continue;
+        }
+        if (key == QLatin1String("Choices") && ability.api == QLatin1String("Charm")) {
+            continue; // the mode SVars are checked as chains
         }
         if (key == QLatin1String("Defined") && allowed.contains(key) &&
             !supportedDefinedPlayers().contains(value.trimmed())) {
@@ -177,7 +210,12 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
 
 /// Checks one ability and everything it chains into through SubAbility$. @p targeted counts the
 /// links with targets; arrows can only supply one.
-void checkChain(const CardFace &face, const ScriptAbility &ability, QStringList &reasons, int &targeted, int depth = 0)
+void checkChain(const CardFace &face,
+                const ScriptAbility &ability,
+                QStringList &reasons,
+                int &targeted,
+                bool &playerChosen,
+                int depth = 0)
 {
     if (depth > 16) {
         reasons.append(QStringLiteral("chain:too-deep"));
@@ -187,7 +225,29 @@ void checkChain(const CardFace &face, const ScriptAbility &ability, QStringList 
         reasons.append(QStringLiteral("unparsed"));
         return;
     }
-    reasons.append(checkAbilityLink(ability));
+    reasons.append(checkAbilityLink(ability, playerChosen));
+    if (ability.api == QLatin1String("ChoosePlayer")) {
+        playerChosen = true;
+    }
+    if (ability.api == QLatin1String("Charm")) {
+        // Each mode is checked on its own; which one runs is only known after the caster picks,
+        // and the one-arrow rule is enforced then.
+        const QStringList modes = ability.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts);
+        if (modes.isEmpty()) {
+            reasons.append(QStringLiteral("param:Charm.Choices"));
+        }
+        for (const QString &mode : modes) {
+            const QString name = mode.trimmed();
+            if (!face.svars.contains(name)) {
+                reasons.append(QStringLiteral("svar-missing:") + name);
+                continue;
+            }
+            int modeTargeted = 0;
+            bool modeChosen = playerChosen;
+            checkChain(face, ScriptAbility::parse(face.svars.value(name)), reasons, modeTargeted, modeChosen,
+                       depth + 1);
+        }
+    }
     if (ability.has(QStringLiteral("ValidTgts")) && ++targeted == 2) {
         reasons.append(QStringLiteral("targets:many"));
     }
@@ -200,7 +260,7 @@ void checkChain(const CardFace &face, const ScriptAbility &ability, QStringList 
         reasons.append(QStringLiteral("svar-missing:") + sub);
         return;
     }
-    checkChain(face, ScriptAbility::parse(face.svars.value(sub)), reasons, targeted, depth + 1);
+    checkChain(face, ScriptAbility::parse(face.svars.value(sub)), reasons, targeted, playerChosen, depth + 1);
 }
 
 void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList &reasons)
@@ -289,12 +349,13 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
         return;
     }
     int targeted = 0;
-    checkChain(face, ScriptAbility::parse(face.svars.value(execute)), reasons, targeted);
+    bool playerChosen = false;
+    checkChain(face, ScriptAbility::parse(face.svars.value(execute)), reasons, targeted, playerChosen);
 }
 
 } // namespace
 
-QStringList checkAbilityLink(const ScriptAbility &ability)
+QStringList checkAbilityLink(const ScriptAbility &ability, bool playerChosen)
 {
     QStringList reasons;
     if (!ability.isValid()) {
@@ -305,7 +366,7 @@ QStringList checkAbilityLink(const ScriptAbility &ability)
     if (api == supportedApis().constEnd()) {
         reasons.append(QStringLiteral("api:") + ability.api);
     } else {
-        checkParams(ability, api.value(), reasons);
+        checkParams(ability, api.value(), reasons, playerChosen);
         checkTargets(ability, reasons);
     }
     return reasons;
@@ -360,7 +421,8 @@ FaceSupport checkSupport(const CardFace &face)
         entry.source = QStringLiteral("A:%1").arg(i);
         entry.api = a.api;
         int targeted = 0;
-        checkChain(face, a, entry.reasons, targeted);
+        bool playerChosen = false;
+        checkChain(face, a, entry.reasons, targeted, playerChosen);
         entry.supported = entry.reasons.isEmpty() && !result.vetoed;
         result.abilities.append(entry);
     }

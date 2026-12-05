@@ -24,6 +24,7 @@
 #include "libcockatrice/protocol/pb/game_event_context.pb.h"
 #include "server_card_effects.h"
 #include "server_combat.h"
+#include "server_prompt.h"
 #include "server_trigger_offers.h"
 
 // IWYU pragma: keep
@@ -40,6 +41,7 @@
 #include <QString>
 #include <QtGlobal>
 #include <atomic>
+#include <optional>
 #include <libcockatrice/protocol/pb/event_leave.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_game.pb.h>
@@ -50,6 +52,7 @@ class GameEventContainer;
 class GameReplay;
 class Server_Room;
 class Server_AbstractPlayer;
+class ServerInfo_Prompt;
 class Server_AbstractParticipant;
 class ServerInfo_User;
 class ServerInfo_Game;
@@ -114,6 +117,8 @@ private:
     bool commanderRules;
     bool automateCardEffects;
     QList<ResolveRecord> resolveHistory;
+    std::optional<PendingResolve> pendingResolve;
+    int nextPromptId = 1;
     CombatState combatState;
     // Game-wide stack order, bottom to top. Zones stay the owner of the cards; this only orders
     // them across players. Tracked, never enforced. Maintained by Server_CardZone's stack hooks.
@@ -262,6 +267,24 @@ public:
             resolveHistory.removeFirst();
         }
     }
+    /// The resolve waiting for an answer, or nullptr. Manual play is never blocked by it.
+    const PendingResolve *getPendingResolve() const
+    {
+        return pendingResolve ? &*pendingResolve : nullptr;
+    }
+    int newPromptId()
+    {
+        return nextPromptId++;
+    }
+    int promptDeadline() const;
+    /// Stores @p pending and tells the table: the responder gets the options, others a stripped copy.
+    void openPrompt(const PendingResolve &pending, GameEventStorage &ges);
+    /// Ends the pending prompt (does nothing without one) and tells the table. @p reason is an
+    /// Event_PromptClosed::Reason; a non-empty @p why also logs a RESOLVE_REFUSED notice.
+    void closePrompt(int reason, const QString &why, GameEventStorage &ges);
+    /// Cancels the pending prompt when @p playerId is its caster or responder (left or conceded).
+    void cancelPromptFor(int playerId, GameEventStorage &ges);
+    void fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pending, bool withOptions) const;
     CombatState &getCombat()
     {
         return combatState;

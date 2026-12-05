@@ -147,6 +147,11 @@ public:
     {
         return 0;
     }
+    /// Seconds a resolve waits for each answer before it is cancelled.
+    virtual int getPromptTimeoutSeconds() const
+    {
+        return 120;
+    }
     virtual int getMaxGameInactivityTime() const
     {
         return 9999999;
