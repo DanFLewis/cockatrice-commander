@@ -1,0 +1,58 @@
+#ifndef COCKATRICE_RULES_ZONE_MOVE_SPEC_H
+#define COCKATRICE_RULES_ZONE_MOVE_SPEC_H
+
+#include "card_script.h"
+
+#include <QList>
+#include <QString>
+#include <QStringList>
+
+namespace rules
+{
+
+/**
+ * The parameters of a Forge `ChangeZone` or `ChangeZoneAll` effect, parsed and nothing more:
+ * no resolver reads this yet. Anything the spec cannot represent is listed in `unsupported` as a
+ * short `zone-param:` / `zone-zone:` / `expr:` reason for the coverage report.
+ */
+struct ZoneMoveSpec
+{
+    enum class Zone
+    {
+        Battlefield,
+        Hand,
+        Graveyard,
+        Library,
+        Exile,
+        Stack,
+        Command,
+        Ante,
+        Sideboard,
+        Any ///< `Any` / `All`, origin only.
+    };
+
+    bool all = false;             ///< ChangeZoneAll: every matching card, no choice.
+    QList<Zone> origins;          ///< `Origin$ Graveyard,Hand`; empty when the script gives none.
+    Zone destination = Zone::Battlefield;
+    bool hasDestination = false;
+    bool tapped = false;          ///< `Tapped$ True`: enters tapped.
+    bool gainControl = false;     ///< `GainControl$ True`: the caster controls it on the battlefield.
+    QString changeType;           ///< `ChangeType$` selector, unparsed (see valid_selector.h).
+    int changeNum = 1;            ///< `ChangeNum$` when an integer, else 1.
+    bool hasChangeNum = false;
+    QString defined;              ///< `Defined$` reference (`Self`, `Enchanted`, `Targeted`...), unparsed.
+    bool hidden = false;          ///< `Hidden$ True`: moved without targeting, chosen by a player.
+    int libraryPosition = 0;      ///< `LibraryPosition$`: 0 top, -1 bottom, n from the top.
+    bool hasLibraryPosition = false;
+    QStringList unsupported;
+
+    /// Parses a `ChangeZone` or `ChangeZoneAll` link. Other APIs yield `unsupported = {"api:<x>"}`.
+    static ZoneMoveSpec parse(const ScriptAbility &ability);
+
+    /// Zone name as written in Forge scripts (`Battlefield`, ...). Returns false for unknown names.
+    static bool zoneFromName(const QString &name, Zone &out);
+};
+
+} // namespace rules
+
+#endif
