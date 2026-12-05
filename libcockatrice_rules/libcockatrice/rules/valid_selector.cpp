@@ -89,7 +89,7 @@ const QSet<QString> &subtypeProps()
 {
     static const QSet<QString> words = {
         "Sliver",  "Zombie",  "Human",   "Soldier", "Vampire", "Merfolk",  "Warrior", "Elf",     "Golem",    "Goblin",
-        "Dinosaur", "Spirit", "Wolf",    "Werewolf", "Squirrel", "Saproling", "Outlaw", "Minotaur", "Kobold",  "Knight",
+        "Dinosaur", "Spirit", "Wolf",    "Werewolf", "Squirrel", "Saproling", "Minotaur", "Kobold",  "Knight",
         "Elemental", "Bird",  "Wizard",  "Snake",   "Dragon", "Angel",    "Demon",   "Beast",    "Cat",      "Rogue",
         "Cleric",  "Dwarf",   "Skeleton", "Rat",    "Insect", "Hydra",    "Horror",  "Giant",    "Eldrazi",  "Faerie",
         "Pirate",  "Dog",     "Fish",    "Illusion", "Ogre",  "Orc",      "Phyrexian", "Plant",  "Treefolk", "Vedalken",
