@@ -31,6 +31,7 @@
 #include <QList>
 #include <QMap>
 #include <QObject>
+#include <QPointer>
 #include <QRecursiveMutex>
 #include <QScopedPointer>
 #include <QSet>
@@ -100,6 +101,9 @@ private:
     bool commanderRules;
     bool automateCardEffects;
     QList<ResolveRecord> resolveHistory;
+    /// Cards that entered their mover's battlefield during the command being processed; offerTriggers() turns
+    /// them into trigger offers once the move is finished.
+    QList<QPointer<QObject>> enteredCards; // Server_Cards, held weakly
     static constexpr int MAX_RESOLVE_HISTORY = 10;
     // Commander rules designations: the holder's player id, or -1. A designation whose holder left
     // while active goes to the next active player (rule 800.4a); pendingDesignations marks those.
@@ -253,6 +257,18 @@ public:
     {
         resolveHistory.clear();
     }
+    /// Automated card effects: remembers @p card, which just entered its mover's battlefield from another zone.
+    void noteEntered(QObject *card)
+    {
+        enteredCards.append(card);
+    }
+    void clearEntered()
+    {
+        enteredCards.clear();
+    }
+    /// Puts a token on the controller's stack for each supported self-enters trigger of the remembered cards,
+    /// then forgets them. Nothing runs until the controller resolves the token.
+    void offerTriggers(GameEventStorage &ges);
     bool isTurnOrderReversed() const
     {
         return turnOrderReversed;

@@ -496,6 +496,24 @@ Response::ResponseCode Server_AbstractParticipant::cmdSetPlayerOrder(const Comma
 Response::ResponseCode
 Server_AbstractParticipant::processGameCommand(const GameCommand &command, ResponseContainer &rc, GameEventStorage &ges)
 {
+    const auto type = (GameCommand::GameCommandType)getPbExtension(command);
+    if (type == GameCommand::LEAVE_GAME || type == GameCommand::KICK_FROM_GAME) {
+        return dispatchGameCommand(command, rc, ges);
+    }
+    game->clearEntered(); // only cards moved by this command may be offered triggers
+    const Response::ResponseCode response = dispatchGameCommand(command, rc, ges);
+    if (type == GameCommand::MOVE_CARD && response == Response::RespOk) {
+        game->offerTriggers(ges);
+    } else {
+        game->clearEntered(); // resolves, undos and other commands that move cards never offer
+    }
+    return response;
+}
+
+Response::ResponseCode Server_AbstractParticipant::dispatchGameCommand(const GameCommand &command,
+                                                                       ResponseContainer &rc,
+                                                                       GameEventStorage &ges)
+{
     switch ((GameCommand::GameCommandType)getPbExtension(command)) {
         case GameCommand::KICK_FROM_GAME:
             return cmdKickFromGame(command.GetExtension(Command_KickFromGame::ext), rc, ges);

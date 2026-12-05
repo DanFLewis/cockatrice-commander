@@ -42,6 +42,10 @@ FaceSupport checkSupport(const CardFace &face);
 /// Parameter keys that never change what a card does (AI hints, display text).
 bool isIgnoredParam(const QString &key);
 
+/// A `T:` line the server can offer when its card enters the battlefield: `Mode$ ChangesZone`,
+/// `Destination$ Battlefield`, `ValidCard$ Card.Self`, and `Origin$` absent or `Any`.
+bool isSelfEntersTrigger(const ScriptAbility &trigger);
+
 } // namespace rules
 
 #endif

@@ -35,7 +35,7 @@ cd forge-cards && git sparse-checkout set forge-gui/res/cardsfolder
 |---|---|
 | Opt-in | A separate game flag, "Automate card effects", independent of Commander rules. It needs a `Command_CreateGame`/`ServerInfo_Game` field and a webatrice toggle. With no cardsfolder configured, creating a game with the flag is **refused**, never silently ignored. |
 | P/T | Server computes, players can override. Each card keeps the script's base P/T, the computed P/T, and an optional manual override. Computed = base + P/T counters (real card counters) + additive static bonuses, which all commute in layer 7c. A player's manual P/T edit sets a sticky override that recomputes never touch until the player clears it. A card touched by anything non-additive (copy/clone, face-down 2/2, "base P/T becomes X", switch) drops to manual rather than show a wrong number. Tokens have no script, so their base is the client's value. |
-| Resolving | An explicit resolve command and button. Moving a card by hand never runs an effect. Triggers (e.g. ETB) are detected and **offered** to their controller as a pending item to confirm or dismiss; they never auto-run. |
+| Resolving | An explicit resolve command and button. Moving a card by hand never runs an effect. Triggers (e.g. ETB) are detected and **offered** to their controller; they never auto-run. An offer is a token on the controller's stack, announced by a `TRIGGER_OFFERED` notice (its `card_id` is the token) and an ordinary `Event_CreateToken`. The controller **resolves** it with `Command_ResolveCard` (the token is destroyed and `CARD_RESOLVED` is sent; a refusal keeps it with `RESOLVE_REFUSED`) and **declines** it by moving it anywhere (any move to another zone destroys it, even stack to battlefield). `Command_UndoResolve` brings a resolved offer back. Targets come from arrows drawn from the token. |
 | Coverage | Per ability chain. An ability is automated when everything its `SubAbility$`/`Execute$`/SVar chain uses is supported. The whole card stays manual only if it has an unsupported `S:` or `R:` line, because those change the game state continuously. (The checker follows `SubAbility$` today; `Execute$` matters once triggers are supported.) |
 | Hidden info | Anything that reads a hidden zone (`PeekAndReveal`, library searches, `Dig`) is unsupported until it goes through the existing private-reveal paths (`cmdRevealCards`, zone visibility) and that is reviewed. |
 | Undo | Each Resolve emits one batch of ordinary game events and can be undone as a unit ("undo last resolve"). |
@@ -74,8 +74,9 @@ cd forge-cards && git sparse-checkout set forge-gui/res/cardsfolder
   set card attribute), so clients see ordinary events. `Server_Card` needs new state for this: base
   P/T, manual override, face state, and later chosen type and remembered objects.
 - **Prompt protocol:** a server-to-player request with a player response, for choices the scripts
-  ask for: a choice of type or color (`ChooseType`), "you may", picking targets, and dividing amounts
-  (`DividedAsYouChoose`). Banner-style cards, Delver and Fire // Ice all need it.
+  ask for: a choice of type or color (`ChooseType`) and dividing amounts (`DividedAsYouChoose`).
+  Banner-style cards, Delver and Fire // Ice all need it. Triggers and "you may" no longer wait on
+  it: an offered trigger is resolved or declined with the stack token (build order step 7).
 - **Targets:** arrows the caster drew from the spell are used only for single-target spells. They
   are read and checked against `ValidTgts$` at Resolve; an illegal or missing target refuses the
   resolve with a reason. Arrows have no order, amounts or target slots, and are deleted when cards
@@ -113,6 +114,13 @@ cd forge-cards && git sparse-checkout set forge-gui/res/cardsfolder
 6. Additive P/T statics (`S:Mode$ Continuous` with `AddPower`/`AddToughness`) with the base,
    counters and override fields above.
 7. Offered triggers, `ChangesZone` ETB first.
+   *(done; branch `etb-triggers`, not stacked on step 6. A card with a supported `T:Mode$ ChangesZone |
+   Destination$ Battlefield | ValidCard$ Card.Self` trigger (`Origin$` absent or `Any`, `Execute$` naming
+   a supported chain, `OptionalDecider$` absent or `You`) that enters its mover's own battlefield by a
+   `Command_MoveCard` from another zone gets one stack token per trigger. `Server_Player::onCardBeingMoved`
+   only records the card; `processGameCommand` makes the offers after a successful move, so resolves and
+   undos never offer. Tokens carry server-only `offeredTrigger`/`offeredTriggerSource` state. Tests:
+   tests/rules and `OfferedTriggersTest` in tests/movecard_tests/card_effects_test.cpp.)*
 8. Then the frequency list from the coverage tool.
 
 ## Known gaps
@@ -122,7 +130,7 @@ cd forge-cards && git sparse-checkout set forge-gui/res/cardsfolder
   creature) needs that first.
 - Choices and prompts (see prompt protocol): not built yet.
 - Hidden information: peeks and library searches are unsupported until reviewed.
-- Undo: `Command_UndoResolve` undoes the most recent resolved spell as a single atomic unit
+- Undo: `Command_UndoResolve` undoes the most recent resolved spell or trigger as a single atomic unit
   (restoring the spell to the stack, reversing draws in library order, reversing life and player
   damage changes, and restoring permanents moved by `DestroyAll`, `Destroy`, or `ChangeZone` —
   including stolen permanents, counters, tokens and attachments), refusing with
@@ -153,6 +161,16 @@ cd forge-cards && git sparse-checkout set forge-gui/res/cardsfolder
   prevention (emblems, command-zone effects) is not seen.
 - A commander moved by Destroy or ChangeZone is not redirected to the command zone; the usual
   commander zone-change notice is raised and its owner moves it by hand.
-- Tokens come from Forge's separate `tokenscripts` folder and are left out of the first slices.
+- Triggers stay manual (no offer is made) for: unsupported shapes and chains (watchers of other cards
+  such as `Creature.Other+YouCtrl`, `Card.Self+kicked`, `wasCast*`, `CheckSVar`/`IsPresent`/revolt
+  conditions, `Static$ True`, other trigger modes), face-down and morph entries and turning a card face
+  up, tokens and copies, cards another player or a judge puts on your battlefield, control changes,
+  split cards, cards with a vetoing `S:` or `R:` line, MDFC and transform back faces, trigger ordering
+  and timing, "as enters" replacements, and desktop client users (no Resolve button). A mass move can
+  flood the stack with offers; there is no cap yet.
+- Offers are logged as "creates token: <name>" by clients, and webatrice needs a Resolve action on stack
+  tokens and to render `TRIGGER_OFFERED` (separate PR).
+- Tokens come from Forge's separate `tokenscripts` folder and are left out of the first slices. The
+  `Token` effect is the largest single blocker left for triggers, so it is the next step.
 - Valid-target highlighting and the stack with conditional auto-pass and priority are later work
   that builds on `ValidSelector`, the prompt protocol and Resolve.

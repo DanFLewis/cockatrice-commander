@@ -78,6 +78,9 @@ QString nameOf(const Server_Card *card)
 /// The card's script face, or nullptr for cards without one (most tokens).
 const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
+    if (card->isOfferedTrigger()) {
+        return nullptr; // an offer is a prompt, not a permanent: statics and selectors never count it
+    }
     const auto lookup = library.find(card->getName());
     if (!lookup) {
         return nullptr;
@@ -85,11 +88,15 @@ const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Ser
     return &lookup.script->faces[qMax(0, lookup.face)];
 }
 
-rules::CardFacts factsOf(const rules::CardScriptLibrary &library, const Server_Card *card, bool youControl)
+rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
+                         const Server_Card *card,
+                         bool youControl,
+                         const Server_Card *source = nullptr)
 {
     rules::CardFacts facts;
     facts.tapped = card->getTapped();
     facts.youControl = youControl;
+    facts.isSource = source && card == source;
     if (card->getFaceDown()) {
         facts.typesKnown = true; // a face-down permanent is a 2/2 creature with no other types
         facts.types = {QStringLiteral("Creature")};
@@ -179,6 +186,15 @@ ResolveSnapshotCard snapshotCard(const Server_Card *card,
     snap.destinationZone = destinationZone;
     snap.destinationX = destinationX;
     snap.wasToken = card->getDestroyOnZoneChange();
+    if (card->isOfferedTrigger()) {
+        snap.offeredTrigger = card->getOfferedTrigger();
+        if (const Server_Card *source = card->getOfferedTriggerSource()) {
+            snap.offeredTriggerSourceId = source->getId();
+            if (source->getZone() && source->getZone()->getPlayer()) {
+                snap.offeredTriggerSourcePlayerId = source->getZone()->getPlayer()->getPlayerId();
+            }
+        }
+    }
     snap.name = card->getName();
     snap.providerId = card->getProviderId();
     snap.x = card->getX();
@@ -274,6 +290,15 @@ Server_Card *recreateToken(Server_Player *owner,
     }
     for (Server_Card *c : zone->getCards()) {
         if (!beforeIds.contains(c->getId())) {
+            if (snap.offeredTrigger >= 0) {
+                Server_Card *source = nullptr;
+                if (Server_Player *sourceController = findLivePlayer(owner->getGame(), snap.offeredTriggerSourcePlayerId)) {
+                    if (Server_CardZone *table = sourceController->getZones().value(ZoneNames::TABLE)) {
+                        source = table->getCard(snap.offeredTriggerSourceId);
+                    }
+                }
+                c->setOfferedTrigger(snap.offeredTrigger, source);
+            }
             return c;
         }
     }
@@ -304,6 +329,7 @@ QString zoneFor(const QString &destination)
 QString findTarget(const rules::CardScriptLibrary &library,
                    Server_Player *caster,
                    const Server_Card *spell,
+                   const Server_Card *source,
                    const rules::ScriptAbility &link,
                    Target &target)
 {
@@ -355,7 +381,7 @@ QString findTarget(const rules::CardScriptLibrary &library,
     if (!controller || controller->getConceded()) {
         return QStringLiteral("the controller of %1 has left the game; resolve it by hand").arg(nameOf(card));
     }
-    const rules::Match m = spec.cards.matches(factsOf(library, card, controller == caster));
+    const rules::Match m = spec.cards.matches(factsOf(library, card, controller == caster, source));
     if (m == rules::Match::No) {
         return QStringLiteral("%1 is not a legal target (%2)").arg(nameOf(card), valid);
     }
@@ -426,23 +452,45 @@ QString CardEffectResolver::resolve(Server_Card *card,
             .arg(support.vetoReasons.join(QStringLiteral(", ")));
     }
 
-    int spell = -1;
-    for (int i = 0; i < face.abilities.size(); ++i) {
-        if (face.abilities[i].kind == QLatin1String("SP")) {
-            if (spell != -1) {
-                return QStringLiteral("this spell has several modes; resolve it by hand");
+    rules::ScriptAbility firstLink;
+    Server_Card *sourcePermanent = nullptr; // the card an offered trigger came from, if it is still around
+    if (card->isOfferedTrigger()) {
+        const int index = card->getOfferedTrigger();
+        if (index >= face.triggers.size()) {
+            return QStringLiteral("this trigger is no longer on the card; move it away");
+        }
+        const QString source = QStringLiteral("T:%1").arg(index);
+        for (const rules::AbilitySupport &a : support.abilities) {
+            if (a.source == source && !a.supported) {
+                return QStringLiteral("not automated yet (%1)").arg(a.reasons.join(QStringLiteral(", ")));
             }
-            spell = i;
         }
-    }
-    if (spell == -1) {
-        return QStringLiteral("not a spell with an effect to resolve");
-    }
-    const QString source = QStringLiteral("A:%1").arg(spell);
-    for (const rules::AbilitySupport &a : support.abilities) {
-        if (a.source == source && !a.supported) {
-            return QStringLiteral("not automated yet (%1)").arg(a.reasons.join(QStringLiteral(", ")));
+        const QString execute = face.triggers[index].param(QStringLiteral("Execute")).trimmed();
+        if (execute.isEmpty() || !face.svars.contains(execute)) {
+            return QStringLiteral("this trigger's effect (%1) is missing from the card").arg(execute);
         }
+        firstLink = rules::ScriptAbility::parse(face.svars.value(execute));
+        sourcePermanent = card->getOfferedTriggerSource();
+    } else {
+        int spell = -1;
+        for (int i = 0; i < face.abilities.size(); ++i) {
+            if (face.abilities[i].kind == QLatin1String("SP")) {
+                if (spell != -1) {
+                    return QStringLiteral("this spell has several modes; resolve it by hand");
+                }
+                spell = i;
+            }
+        }
+        if (spell == -1) {
+            return QStringLiteral("not a spell with an effect to resolve");
+        }
+        const QString source = QStringLiteral("A:%1").arg(spell);
+        for (const rules::AbilitySupport &a : support.abilities) {
+            if (a.source == source && !a.supported) {
+                return QStringLiteral("not automated yet (%1)").arg(a.reasons.join(QStringLiteral(", ")));
+            }
+        }
+        firstLink = face.abilities[spell];
     }
 
     // Plan every step before changing anything.
@@ -460,7 +508,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     };
 
     QList<rules::ScriptAbility> chain;
-    for (rules::ScriptAbility link = face.abilities[spell]; link.isValid() && chain.size() <= 16;) {
+    for (rules::ScriptAbility link = firstLink; link.isValid() && chain.size() <= 16;) {
         chain.append(link);
         const QString sub = link.param(QStringLiteral("SubAbility"));
         if (sub.isEmpty()) {
@@ -474,7 +522,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     Target target;
     for (const rules::ScriptAbility &link : chain) {
         if (link.has(QStringLiteral("ValidTgts"))) {
-            const QString reason = findTarget(library, caster, card, link, target);
+            const QString reason = findTarget(library, caster, card, sourcePermanent, link, target);
             if (!reason.isEmpty()) {
                 return reason;
             }
@@ -526,7 +574,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
             for (Server_Player *p : players) {
                 Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
                 for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-                    const rules::Match m = selector.matches(factsOf(library, permanent, p == caster));
+                    const rules::Match m = selector.matches(factsOf(library, permanent, p == caster, sourcePermanent));
                     if (m == rules::Match::Unknown) {
                         return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
                             .arg(nameOf(permanent), valid);
