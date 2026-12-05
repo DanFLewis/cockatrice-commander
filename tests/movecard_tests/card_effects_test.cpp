@@ -126,7 +126,6 @@ const char *kScripts[][2] = {
     {"wardbear", "Name:Test Ward Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Hexproof\n"},
     {"mantle", "Name:Test Mantle\nManaCost:2 W\nTypes:Enchantment\n"
                "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player | Prevent$ True\n"},
-<<<<<<< HEAD
     {"churn", "Name:Test Churn\nManaCost:1 U\nTypes:Sorcery\nA:SP$ Mill | ValidTgts$ Player | NumCards$ 2\n"},
     {"grind", "Name:Test Grind\nManaCost:U\nTypes:Sorcery\nA:SP$ Mill | NumCards$ 3 | Defined$ You\n"},
     {"crown", "Name:Test Crown\nManaCost:2 W\nTypes:Sorcery\nA:SP$ BecomeMonarch | Defined$ You\n"},
@@ -134,7 +133,6 @@ const char *kScripts[][2] = {
     {"rival", "Name:Test Rival\nManaCost:2 W\nTypes:Sorcery\nA:SP$ BecomeMonarch | Defined$ Player.Opponent\n"},
     {"chill", "Name:Test Chill\nManaCost:U\nTypes:Instant\nA:SP$ Tap | ValidTgts$ Creature\n"},
     {"thaw", "Name:Test Thaw\nManaCost:G\nTypes:Instant\nA:SP$ Untap | ValidTgts$ Creature\n"},
-=======
     {"chime", "Name:Test Chime\nManaCost:2\nTypes:Artifact Creature Construct\nPT:1/1\n"
               "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
               "Execute$ TrigDraw | TriggerDescription$ When this enters, draw a card.\n"
@@ -204,7 +202,6 @@ const char *kScripts[][2] = {
                  "S:Mode$ Continuous | Affected$ Land.YouCtrl | AddType$ Creature\n"},
     {"pumper", "Name:Test Pumper\nManaCost:1 R\nTypes:Creature Beast\nPT:1/1\n"
                "S:Mode$ Continuous | AffectedDefined$ Self | AddPower$ X\nSVar:X:Count$Valid Creature.Other+YouCtrl\n"},
->>>>>>> commander/commander-rules
     {"maybe", "Name:Test Maybe\nManaCost:B\nTypes:Instant\n"
               "A:SP$ Destroy | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1\n"},
     {"muster", "Name:Test Muster\nManaCost:2 W\nTypes:Sorcery\nA:SP$ Token | TokenScript$ w_1_1_test | TokenAmount$ 3\n"},
