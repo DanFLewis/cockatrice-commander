@@ -262,6 +262,11 @@ public:
     {
         enteredCards.append(card);
     }
+    /// The remembered cards (the one place besides noteEntered/clearEntered that reads the member).
+    QList<QPointer<QObject>> enteredList() const
+    {
+        return enteredCards;
+    }
     void clearEntered()
     {
         enteredCards.clear();

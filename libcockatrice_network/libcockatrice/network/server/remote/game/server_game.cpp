@@ -803,7 +803,8 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
     if (!library) {
         return;
     }
-    for (const QPointer<QObject> &enteredCard : std::as_const(enteredCards)) {
+    const QList<QPointer<QObject>> entered = enteredList();
+    for (const QPointer<QObject> &enteredCard : entered) {
         auto *card = qobject_cast<Server_Card *>(enteredCard.data());
         Server_CardZone *table = card ? card->getZone() : nullptr;
         auto *controller = table ? qobject_cast<Server_Player *>(table->getPlayer()) : nullptr;
