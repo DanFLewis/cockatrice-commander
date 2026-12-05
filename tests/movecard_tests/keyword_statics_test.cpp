@@ -358,8 +358,6 @@ protected:
     }
 };
 
-} // namespace
-
 TEST_F(KeywordStaticsTest, AnthemGrantsToYourCreaturesOnly)
 {
     startGame();
@@ -640,7 +638,8 @@ TEST_F(KeywordStaticsTest, HellbentPtStaticFollowsYourHandSize)
         recomputePtStatics(game, server.library, ges, &uncertain);
         EXPECT_FALSE(uncertain.contains(card));
     };
-    for (Server_Card *inHand : zone(players[0], ZoneNames::HAND)->getCards()) {
+    const QList<Server_Card *> handCards = zone(players[0], ZoneNames::HAND)->getCards();
+    for (Server_Card *inHand : handCards) {
         move(players[0], inHand, ZoneNames::GRAVE);
     }
     recompute();
@@ -664,3 +663,5 @@ TEST_F(KeywordStaticsTest, AddTypeShareLineWithPtAndKeywordGrant)
     EXPECT_EQ(bear->getPT(), QString("4/4"));
     EXPECT_TRUE(serverrules::grantedTypesOf(server.library, bear).contains("Angel"));
 }
+
+} // namespace
