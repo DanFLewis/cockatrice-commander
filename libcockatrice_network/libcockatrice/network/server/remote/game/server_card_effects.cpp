@@ -76,6 +76,7 @@ struct Step
         Counter,
         Handler,
         Regenerate, ///< a regeneration shield replaces the destruction of `card` on `controller`'s battlefield
+        Prevent,    ///< prevention shields on `card` (on `controller`'s battlefield) stop `amount` damage (REPL-S4)
     } kind;
     QList<Server_Player *> players = {};
     int amount = 0;
@@ -926,6 +927,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     QList<Step> steps;
     QSet<const Server_Card *> leaving; // a card can only leave the battlefield once
     QMap<Server_Card *, int> plannedDamage;
+    QMap<Server_Card *, int> plannedPrevented; // REPL-S4: damage the shields already stop in this plan
     QList<Server_Card *> damageOrder;
     QMap<Server_Card *, Server_Player *> damageController;
     bool lethalPhase = false;
@@ -989,6 +991,19 @@ QString CardEffectResolver::resolve(Server_Card *card,
         if (leaving.contains(permanent)) {
             return QStringLiteral("%1 would be damaged after leaving the battlefield; resolve it by hand")
                 .arg(nameOf(permanent));
+        }
+        // REPL-S4: prevention shields on the permanent stop what they can before it is marked.
+        if (amount > 0) {
+            const int stopped = qMin(amount, game->preventShieldOf(battlefield->getPlayerId(), permanent->getId()) -
+                                                 plannedPrevented.value(permanent));
+            if (stopped > 0) {
+                plannedPrevented[permanent] += stopped;
+                Step prevent{Step::Prevent, {}, stopped};
+                prevent.card = permanent;
+                prevent.controller = battlefield;
+                steps.append(prevent);
+                amount -= stopped;
+            }
         }
         int counterId = 0;
         if (isCreature(library, permanent)) {
@@ -1904,6 +1919,10 @@ QString CardEffectResolver::resolve(Server_Card *card,
             }
             case Step::Handler:
                 step.effect->execute(ges, record.steps);
+                break;
+            case Step::Prevent:
+                effectsupport::usePreventShields(game, step.controller, step.card, step.amount, record, ges,
+                                                 caster->getPlayerId());
                 break;
             case Step::Regenerate:
                 regenerateCard(game, step.controller, step.card, record, ges, caster->getPlayerId());

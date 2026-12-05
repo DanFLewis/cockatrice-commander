@@ -55,6 +55,7 @@ add_library(
   game/effects/library_look_handler.cpp
   game/effects/library_search_handler.cpp
   game/effects/fixed_tokens_handler.cpp
+  game/effects/prevent_damage_handler.cpp
   game/effects/regenerate_handler.cpp
   game/effects/gain_control_handler.cpp
   game/effects/set_state_handler.cpp

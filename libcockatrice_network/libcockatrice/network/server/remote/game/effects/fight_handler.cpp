@@ -128,6 +128,11 @@ public:
                 *ctx.library, ctx.players, rules::ReplacementSpec::DamageEvent)) {
             return QStringLiteral("%1 changes how damage is dealt; resolve it by hand").arg(nameOf(replacer));
         }
+        for (const FightEffect::Fighter &fighter : fighters) {
+            if (ctx.game->preventShieldOf(fighter.controller->getPlayerId(), fighter.card->getId()) > 0) {
+                return QStringLiteral("%1 has a damage prevention shield; resolve the fight by hand").arg(nameOf(fighter.card));
+            }
+        }
         fighters[0].damage = powers[1];
         fighters[1].damage = powers[0];
         for (const FightEffect::Fighter &fighter : fighters) {

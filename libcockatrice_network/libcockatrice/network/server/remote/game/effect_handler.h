@@ -200,6 +200,7 @@ void returnGainedControl(Server_Game &game);
 std::shared_ptr<const EffectHandler> makeFightHandler();
 std::shared_ptr<const EffectHandler> makeEffectStaticHandler();
 std::shared_ptr<const EffectHandler> makeRegenerateHandler();
+std::shared_ptr<const EffectHandler> makePreventDamageHandler();
 std::shared_ptr<const EffectHandler> makeAnimateHandler();
 } // namespace effecthandlers
 
