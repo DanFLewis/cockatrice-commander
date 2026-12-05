@@ -80,6 +80,8 @@ struct EffectPlanContext
     /// spell's active face is used.
     const QMap<QString, QString> *svars = nullptr;
     Server_Card *sourcePermanent = nullptr; ///< an offered trigger's source, if it is still on the battlefield
+    /// A permanent amounts do not count, because the effect is a replacement that applies as it enters (614.12).
+    const Server_Card *excludeFromBoard = nullptr;
     QList<Server_Player *> players;         ///< the players still in the game
     /// The players a Defined$ value names (You, Player, Opponent, ChosenPlayer...).
     std::function<QList<Server_Player *>(const QString &defined)> definedPlayers;

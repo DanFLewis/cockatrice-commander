@@ -18,6 +18,7 @@
  *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
  ***************************************************************************/
 #include "server_game.h"
+#include "server_etb_counters.h"
 #include <libcockatrice/rules/effects/effect_static.h>
 
 #include <algorithm>
@@ -1136,6 +1137,7 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
         if (rules::checkSupport(*face).vetoed) {
             continue; // an unsupported static or replacement keeps the face manual
         }
+        applyEtbCounters(this, *library, controller, card, *face, ges); // ETB-COUNTERS
         bool tap = false;
         bool noUntap = false;
         int tapUnlessLife = 0;

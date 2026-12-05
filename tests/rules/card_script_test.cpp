@@ -1497,6 +1497,34 @@ TEST(ScriptSupport, CounterEffectsAcceptIntegerCountsAndRefuseThePlayerAndExpres
                     .contains("param:PutCounter.Placer"));
 }
 
+TEST(EtbCounter, ReadsSVarCountsAndCheckSVarConditions)
+{
+    const QMap<QString, QString> svars{{"X", "Count$Valid Creature.YouCtrl"},
+                                       {"WasKicked", "Count$Kicked.1.0"},
+                                       {"Y", "Count$xPaid"}};
+    const rules::EtbCounter amount = rules::EtbCounter::parse("etbCounter:P1P1:X", svars);
+    EXPECT_TRUE(amount.isValid());
+    EXPECT_EQ(amount.countExpr, QString("X"));
+    const rules::EtbCounter kicked =
+        rules::EtbCounter::parse("etbCounter:P1P1:2:CheckSVar$ WasKicked:If kicked, two counters.", svars);
+    EXPECT_TRUE(kicked.isValid());
+    EXPECT_EQ(kicked.count, 2);
+    EXPECT_EQ(kicked.checkSvar, QString("WasKicked"));
+    EXPECT_TRUE(kicked.compareHolds(1));
+    EXPECT_FALSE(kicked.compareHolds(0));
+    const rules::EtbCounter compared =
+        rules::EtbCounter::parse("etbCounter:P1P1:1:CheckSVar$ X | SVarCompare$ LT2:fewer than two.", svars);
+    EXPECT_TRUE(compared.isValid());
+    EXPECT_TRUE(compared.compareHolds(1));
+    EXPECT_FALSE(compared.compareHolds(2));
+    // An unknown SVar, another condition kind or an unreadable count keeps the keyword manual.
+    EXPECT_TRUE(rules::EtbCounter::parse("etbCounter:P1P1:Q", svars).unsupported.contains("keyword:etbCounter.count"));
+    EXPECT_TRUE(rules::EtbCounter::parse("etbCounter:P1P1:1:CheckSVar$ Missing:x", svars)
+                    .unsupported.contains("keyword:etbCounter.condition"));
+    EXPECT_TRUE(rules::EtbCounter::parse("etbCounter:P1P1:1:Revolt$ True:x", svars)
+                    .unsupported.contains("keyword:etbCounter.condition"));
+}
+
 TEST(EtbCounter, ParsesOnlyTheUnconditionalFixedCountForm)
 {
     const EtbCounter plain = EtbCounter::parse("etbCounter:P1P1:2");
