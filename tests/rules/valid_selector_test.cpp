@@ -93,3 +93,23 @@ TEST(ValidSelectorState, AttackingBlockingTokenTapped)
     EXPECT_EQ(test("Creature.tapped", c), Match::Yes);
     EXPECT_EQ(test("Creature.untapped", c), Match::No);
 }
+
+TEST(ValidSelectorTest, IsCommander)
+{
+    CardFacts c = creature(2, 2, 3);
+    c.youControl = true;
+    c.commanderKnown = true;
+    c.isCommander = true;
+    EXPECT_EQ(test("Creature.IsCommander", c), Match::Yes);
+    EXPECT_EQ(test("Creature.IsNotCommander", c), Match::No);
+    EXPECT_EQ(test("Creature.IsCommander+YouCtrl+nonToken", c), Match::Yes);
+    EXPECT_EQ(test("Creature.IsCommander+OppCtrl", c), Match::No);
+    c.isCommander = false;
+    EXPECT_EQ(test("Creature.IsCommander", c), Match::No);
+    EXPECT_EQ(test("Creature.IsNotCommander", c), Match::Yes);
+    c.commanderKnown = false;
+    EXPECT_EQ(test("Creature.IsCommander", c), Match::Unknown);
+    EXPECT_EQ(test("Creature.IsNotCommander", c), Match::Unknown);
+    EXPECT_TRUE(ValidSelector::parse("Permanent.IsCommander+YouOwn").unsupported.isEmpty());
+    EXPECT_FALSE(ValidSelector::parse("Creature.IsCommander+Bogus").isSupported());
+}
