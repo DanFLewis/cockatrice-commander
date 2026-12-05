@@ -169,6 +169,8 @@ public:
     Response::ResponseCode
     cmdUndoMana(const Command_UndoMana &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     Response::ResponseCode
+    cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
+    Response::ResponseCode
     cmdDeclareAttacker(const Command_DeclareAttacker &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     Response::ResponseCode
     cmdConfirmCombat(const Command_ConfirmCombat &cmd, ResponseContainer &rc, GameEventStorage &ges) override;

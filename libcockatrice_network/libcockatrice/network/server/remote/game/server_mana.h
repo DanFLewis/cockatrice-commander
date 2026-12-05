@@ -1,9 +1,11 @@
 #ifndef SERVER_MANA_H
 #define SERVER_MANA_H
 
+#include <QList>
 #include <QMap>
 #include <QString>
 #include <QStringList>
+#include <libcockatrice/rules/cost_payment.h>
 
 class GameEventStorage;
 class Server_Card;
@@ -16,16 +18,21 @@ class CardScriptLibrary;
 }
 
 /// One reversible mana action by a player, kept in that player's own history (plan-mana-costs.md decision 10).
-/// Only TapForMana exists so far; PayCost and PoolEmptied join it in later slices.
+/// PoolEmptied joins these in a later slice.
 struct ManaRecord
 {
     enum Kind
     {
         TapForMana,
+        PayCost,
     } kind = TapForMana;
-    int cardId = -1;            ///< the permanent that was tapped, on the player's battlefield
-    QString cardName;
-    QMap<int, int> counterDeltas; ///< pool counter id -> mana added
+    int cardId = -1;              ///< TapForMana: the permanent tapped. PayCost: the spell on the player's stack
+    QString cardName;             ///< empty for a face-down spell, so notices don't name it
+    QMap<int, int> counterDeltas; ///< pool counter id -> net mana added (negative: spent)
+    /// PayCost: the permanents tapped for mana as part of the payment, and the life paid.
+    QList<int> tappedIds;
+    QStringList tappedNames;
+    int lifePaid = 0;
 };
 
 /// What a tap for mana did or why it did not.
@@ -33,7 +40,7 @@ struct ManaTapResult
 {
     enum Status
     {
-        Done,        ///< tapped and the mana added; `record` is set
+        Done,        ///< tapped and the mana added; `record` is set (from check(): it can be done)
         NeedsChoice, ///< nothing changed; `options` and `amount` say what to send
         Refused,     ///< nothing changed; `reason` says why
     } status = Refused;
@@ -45,6 +52,17 @@ struct ManaTapResult
     bool restricted = false;   ///< the ability's mana is restricted; it was added as plain mana
     QString produced;          ///< letters added, in order (Done)
     ManaRecord record;
+};
+
+/// An untapped permanent the server can tap for mana, one entry per mana ability.
+struct ManaSource
+{
+    int cardId = -1;
+    QString cardName;
+    int abilityIndex = 0;
+    QString produces; ///< every letter it adds when !choose, else the letters to choose from
+    bool choose = false;
+    int amount = 0;
 };
 
 /**
@@ -60,16 +78,92 @@ public:
     /// for all of them. Checks everything before changing anything.
     ManaTapResult tap(Server_Card *card, int abilityIndex, const QStringList &choice, GameEventStorage &ges) const;
 
+    /// What tap() would do, changing nothing. Done means apply() can make it happen.
+    ManaTapResult check(Server_Card *card, int abilityIndex, const QStringList &choice) const;
+    /// Taps the card and adds the mana of a Done result from check().
+    void apply(const ManaTapResult &checked, GameEventStorage &ges) const;
+
+    /// The player's untapped, face-up permanents with a mana ability the server can use. Empty while a
+    /// permanent that may change what lands tap for is out (tap() refuses then too).
+    QList<ManaSource> sources() const;
+
     /// Pool counter id for a mana letter (W U B R G C), or -1.
     static int counterIdFor(Server_Player *player, QChar letter);
 
-    /// Reverses @p record. Empty string on success, else the reason nothing changed.
+    /// Reverses @p record (either kind). Empty string on success, else the reason nothing changed.
     static QString undo(Server_Game *game, Server_Player *player, const ManaRecord &record, GameEventStorage &ges);
 
 private:
     Server_Game *game;
     Server_Player *player;
     const rules::CardScriptLibrary &library;
+};
+
+/// What Command_PayCost asks for, independent of the protocol.
+struct CostPayRequest
+{
+    struct Tap
+    {
+        int cardId = -1;
+        int abilityIndex = 0;
+        QStringList choice;
+    };
+
+    bool preview = false;
+    bool hasPayment = false;  ///< the caster picked `payment` (paid as given, never refused for not matching)
+    rules::ManaPool payment;
+    bool hasLife = false;     ///< `life` overrides the cost's own PayLife amount
+    int life = 0;
+    QList<Tap> taps;          ///< permanents to tap for mana before paying
+};
+
+/// The plan CostPayer made, and what it did.
+struct CostPayResult
+{
+    enum Outcome
+    {
+        Paid,    ///< the sources were tapped and the payment spent; `record` is set
+        NotPaid, ///< nothing changed: a preview, a choice is needed, or the pool is short
+        Refused, ///< nothing changed: the request can't be carried out (`reason`)
+    } outcome = NotPaid;
+    QString reason;
+    rules::PaymentPlan plan;   ///< planned from the board (and the requested taps) on this call
+    int commanderTax = 0;
+    bool costMayChange = false; ///< a cost static or cost keyword is about; auto-pay is off
+    rules::ManaPool pool;      ///< the pool after the requested taps
+    rules::PaymentChoice spend; ///< what is (or was, or would be) spent
+    QStringList issues;        ///< advisory, in words
+    QList<ManaSource> sources; ///< untapped sources left to tap
+    QString cardName;          ///< empty for a face-down spell
+    ManaRecord record;
+};
+
+/**
+ * Pays the cost of a spell on the player's own stack from their pool (plan-mana-costs.md decisions 3, 4, 7,
+ * 9; MANA-S3b), using rules::planPayment. Advisory: a payment the caster picked is made even when it doesn't
+ * match the cost, and the mismatch becomes an issue. Recomputes everything from the board on each call; the
+ * only remembered state is the undo record, kept in the player's mana history. Knows nothing about commands.
+ */
+class CostPayer
+{
+public:
+    /// @p library may be null (no scripts configured): the cost is then unknown, but a chosen payment still works.
+    CostPayer(Server_Game *game, Server_Player *player, const rules::CardScriptLibrary *library);
+
+    /// @p spell must be on the player's stack. @p history is the player's mana history (an earlier payment
+    /// for the same spell is an issue). With a null @p ges, or a preview, nothing changes.
+    CostPayResult pay(Server_Card *spell,
+                      const CostPayRequest &request,
+                      const QList<ManaRecord> &history,
+                      GameEventStorage *ges) const;
+
+    /// The six pool counters as a ManaPool.
+    static rules::ManaPool poolOf(Server_Player *player);
+
+private:
+    Server_Game *game;
+    Server_Player *player;
+    const rules::CardScriptLibrary *library;
 };
 
 #endif

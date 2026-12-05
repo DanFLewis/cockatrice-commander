@@ -141,6 +141,12 @@ private:
     // Set once this turn's end-step hooks ran, so phase toggling or skipping the end step can't repeat them.
     bool endStepHandled = false;
     void runEndStepHooks();
+    /// Bit n set once phase n's triggers were offered this turn, so going back to a phase doesn't offer it again.
+    /// Reset in setActivePlayer, like endStepHandled. Which permanents trigger is read from the board each time.
+    int offeredPhasesThisTurn = 0;
+    /// Offers the Phase triggers of every phase from @p fromPhase (exclusive) to @p toPhase (inclusive) not offered
+    /// yet this turn; going backward only reaches @p toPhase itself. Sends its own events, like the end-step hooks.
+    void offerPhaseTriggers(int fromPhase, int toPhase, int turnPlayerId);
     static constexpr int END_PHASE = 10;
     static constexpr int MAXIMUM_HAND_SIZE = 7;
     void runCleanupHooks(GameEventStorage &ges);
