@@ -333,6 +333,8 @@ protected:
 };
 
 
+} // namespace
+
 namespace
 {
 int lifeOf(Server_Player *player)
