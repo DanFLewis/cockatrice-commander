@@ -990,7 +990,9 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
 
     const QString cardName = card->getFaceDown() ? QString() : card->getName();
     ResolveRecord record;
-    const QString reason = CardEffectResolver(game, this, *library).resolve(card, stack, ges, &record);
+    QString partialWarning;
+    const QString reason =
+        CardEffectResolver(game, this, *library).resolve(card, stack, ges, &record, &partialWarning);
     Event_GameLogNotice event;
     event.set_card_name(cardName.toStdString());
     if (!reason.isEmpty()) {
@@ -1000,7 +1002,12 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
         return Response::RespContextError;
     }
     game->pushResolveRecord(record);
-    event.set_notice_type(Event_GameLogNotice::CARD_RESOLVED);
+    if (!partialWarning.isEmpty()) {
+        event.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+        event.set_reason(partialWarning.toStdString());
+    } else {
+        event.set_notice_type(Event_GameLogNotice::CARD_RESOLVED);
+    }
     ges.enqueueGameEvent(event, playerId);
     return Response::RespOk;
 }
