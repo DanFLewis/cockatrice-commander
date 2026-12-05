@@ -6,6 +6,8 @@
 #include <QString>
 #include <QStringList>
 #include <libcockatrice/rules/cost_payment.h>
+#include <libcockatrice/rules/turn_history.h>
+#include <memory>
 #include "server_card_effects.h"
 
 class GameEventStorage;
@@ -50,6 +52,9 @@ struct ManaRecord
     /// (state, attachments, place), filled when the move is made; undo puts the permanent back with it.
     bool sacrificed = false;
     ResolveUndoStep leftStep;
+    /// TurnHistory snapshot before a sacrificed mana tap so Command_UndoMana restores it.
+    std::shared_ptr<const rules::TurnHistory> turnHistoryBefore;
+    int turnHistoryEpoch = -1;
     /// Trigger offer tokens (player id, stack card id) created by tapping for mana (e.g. City of Brass Taps trigger);
     /// withdrawn atomically if the mana action is undone.
     QList<QPair<int, int>> offeredTokens;

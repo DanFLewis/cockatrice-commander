@@ -575,8 +575,6 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->sacScope = prefix == QLatin1String("PlayerCountPropertyYou") ? TurnHistory::SacrificeScope::You
                          : prefix == QLatin1String("PlayerCountOpponents") ? TurnHistory::SacrificeScope::Opponents
                                                                            : TurnHistory::SacrificeScope::AnyPlayer;
-        // Parser-only slice: keep unsupported until the server slice records sacrifices into TurnHistory.
-        reasons.append(QStringLiteral("count:SacrificedThisTurn"));
         return node;
     }
     if (head == QLatin1String("TargetedPlayer$CardsInHand")) {

@@ -361,6 +361,13 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
     step.leftBattlefield.append(effectsupport::snapshotCard(card, player->getPlayerId(), owner->getPlayerId(),
                                                             ZoneNames::GRAVE, 0));
     step.leftBattlefield.last().damage = card->getDamage();
+    rules::CardFacts sacFacts = serverrules::factsOf(library, card, true, false);
+    if (card->getFaceDown()) {
+        sacFacts.typesKnown = false;
+        sacFacts.types.clear();
+    }
+    checked.record.turnHistoryBefore = game->getTurnHistory();
+    checked.record.turnHistoryEpoch = game->getTurnHistoryEpoch();
     for (Server_Card *attached : card->getAttachedCards()) {
         if (attached->getZone() && attached->getZone()->getPlayer()) {
             step.detachedAttachments.append({attached->getZone()->getPlayer()->getPlayerId(), attached->getId(),
@@ -369,6 +376,7 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
     }
     game->noteSacrificed(card, player->getPlayerId());
     apply(checked, ges);
+    game->noteSacrificed(player->getPlayerId(), owner->getPlayerId(), sacFacts);
     Server_CardZone *ownerTable = owner->getZones().value(ZoneNames::TABLE);
     Server_CardZone *grave = owner->getZones().value(ZoneNames::GRAVE);
     if (owner != player) {
@@ -836,6 +844,7 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
     }
     if (record.kind == ManaRecord::TapForMana && record.sacrificed) {
         creaturedamage::undoLeaveStep(game, record.leftStep, ges);
+        game->restoreTurnHistory(record.turnHistoryBefore, record.turnHistoryEpoch);
     }
     for (auto it = record.counterDeltas.cbegin(); it != record.counterDeltas.cend(); ++it) {
         addToCounter(player, it.key(), -it.value(), ges);
