@@ -53,8 +53,6 @@
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/script_support.h>
-#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_draw.pb.h>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
