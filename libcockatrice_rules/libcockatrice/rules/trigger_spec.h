@@ -46,6 +46,7 @@ struct TriggerSpec
         Blocks, ///< a creature was declared as a blocker, once per (blocker, attacker) pair (triggers/blocks.cpp)
         Sacrificed, ///< a permanent was sacrificed by an effect or a mana ability's cost (triggers/sacrificed.cpp)
         TapsForMana, ///< a permanent was tapped for mana through the server's mana path (triggers/taps_for_mana.cpp)
+        BecomeMonstrous, ///< a permanent became monstrous (triggers/become_monstrous.cpp)
         TurnFaceUp, ///< a face-down permanent on a battlefield was turned face up (triggers/turn_face_up.cpp)
     };
     enum class PlayerFilter
