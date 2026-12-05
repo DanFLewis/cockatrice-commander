@@ -6,6 +6,7 @@
 #include "server_prompt.h"
 
 #include <QString>
+#include <QStringList>
 
 class GameEventStorage;
 class Server_Card;
@@ -57,6 +58,23 @@ struct ResolveSnapshotCard
     int attachCardId = -1;
 };
 
+/// A power/toughness change and keywords that a Pump or PumpAll gave one permanent until end of turn.
+/// Kept by Server_Game, never in the card, so a card changing zones or the turn ending drops it cleanly.
+struct EndOfTurnBuff
+{
+    int targetPlayerId = -1; ///< the battlefield the card was on
+    int targetCardId = -1;
+    int addPower = 0;
+    int addToughness = 0;
+    QStringList addKeywords;
+    QString sourceName;
+    bool operator==(const EndOfTurnBuff &o) const
+    {
+        return targetPlayerId == o.targetPlayerId && targetCardId == o.targetCardId && addPower == o.addPower &&
+               addToughness == o.addToughness && addKeywords == o.addKeywords && sourceName == o.sourceName;
+    }
+};
+
 /// An attachment on a permanent that stayed on the battlefield when its parent was destroyed.
 struct ResolveDetachedAttachment
 {
@@ -80,6 +98,7 @@ struct ResolveUndoStep
         Damage,      ///< damage marked on a creature that stayed (cardId, delta)
         CardCounter, ///< a counter put on, removed from or lost by a permanent (cardId, counterId, counterType, delta)
         CreateTokens,
+        EotBuff,
         CounterSpell, ///< a spell countered off the stack (countered, counteredStackIndex, counteredGlobalIndex)
     } kind = Draw;
     int playerId = -1;
@@ -96,6 +115,7 @@ struct ResolveUndoStep
     QList<ResolveSnapshotCard> leftBattlefield;
     QList<ResolveDetachedAttachment> detachedAttachments;
     QList<int> createdTokenIds; ///< CreateTokens: ids on the caster's battlefield
+    QList<EndOfTurnBuff> addedBuffs; ///< EotBuff: the exact buffs this resolve added
     /// CounterSpell: the countered card as it was on playerId's stack (destinationZone says where it went), its
     /// slot in that stack and in the game-wide stack order, so undo can put it back where it was.
     ResolveSnapshotCard countered;
