@@ -1,0 +1,18 @@
+syntax = "proto2";
+import "session_commands.proto";
+
+// Asks the server to file a bug report as an issue on its configured GitHub
+// repository, so the client never needs a token or a browser tab. The server
+// appends the reporter's user name and the server name to the body, and adds
+// a short game context block when game_id names a game the user is in.
+message Command_ReportIssue {
+    extend SessionCommand {
+        optional Command_ReportIssue ext = 1038;
+    }
+    // Issue title. Capped server-side (issues/max_title_length).
+    required string title = 1;
+    // Issue body in Markdown. Capped server-side (issues/max_body_length).
+    optional string body = 2;
+    // Game the report is about; the context block is added only if the user is in it.
+    optional sint32 game_id = 3 [default = -1];
+}

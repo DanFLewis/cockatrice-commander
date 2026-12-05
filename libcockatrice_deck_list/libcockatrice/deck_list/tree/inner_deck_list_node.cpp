@@ -164,17 +164,19 @@ bool InnerDecklistNode::compareName(AbstractDecklistNode *other) const
     }
 }
 
-int InnerDecklistNode::readCardElement(QXmlStreamReader *xml, int remainingBudget)
+int InnerDecklistNode::readCardElement(QXmlStreamReader *xml, int remainingBudget, bool forceCommander)
 {
     const int amount = qMin(xml->attributes().value("number").toString().toInt(), remainingBudget);
     PrintingRef printing{.setCode = xml->attributes().value("setShortName").toString(),
                          .collectorNumber = xml->attributes().value("collectorNumber").toString(),
                          .providerId = xml->attributes().value("uuid").toString()};
-    new DecklistCardNode(xml->attributes().value("name").toString(), amount, this, -1, printing);
+    auto *node = new DecklistCardNode(xml->attributes().value("name").toString(), amount, this, -1, printing);
+    const QString commanderAttr = xml->attributes().value("commander").toString().trimmed().toLower();
+    node->setCommander(forceCommander || commanderAttr == "1" || commanderAttr == "true");
     return amount;
 }
 
-int InnerDecklistNode::readElement(QXmlStreamReader *xml, int limit)
+int InnerDecklistNode::readElement(QXmlStreamReader *xml, int limit, bool forceCommander)
 {
     int totalCards = 0;
     while (!xml->atEnd()) {
@@ -184,9 +186,9 @@ int InnerDecklistNode::readElement(QXmlStreamReader *xml, int limit)
         if (xml->isStartElement()) {
             if (childName == "zone") {
                 auto *newZone = new InnerDecklistNode(xml->attributes().value("name").toString(), this);
-                totalCards += newZone->readElement(xml, remainingBudget);
+                totalCards += newZone->readElement(xml, remainingBudget, forceCommander);
             } else if (childName == "card") {
-                totalCards += readCardElement(xml, remainingBudget);
+                totalCards += readCardElement(xml, remainingBudget, forceCommander);
             }
         } else if (xml->isEndElement() && (childName == "zone")) {
             return totalCards;

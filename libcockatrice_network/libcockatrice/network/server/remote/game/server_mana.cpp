@@ -893,6 +893,15 @@ QString forgeZone(const char *zone)
     if (qstrcmp(zone, ZoneNames::COMMAND) == 0) {
         return QStringLiteral("Command");
     }
+    if (qstrcmp(zone, ZoneNames::HAND) == 0) {
+        return QStringLiteral("Hand");
+    }
+    if (qstrcmp(zone, ZoneNames::GRAVE) == 0) {
+        return QStringLiteral("Graveyard");
+    }
+    if (qstrcmp(zone, ZoneNames::EXILE) == 0) {
+        return QStringLiteral("Exile");
+    }
     return QString::fromLatin1(zone);
 }
 
@@ -1146,6 +1155,54 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 }
             }
         }
+    }
+    if (request.altCost && costProblems.isEmpty() && !request.hasCost) {
+        // ALT-COST: the payer chose the spell's alternative cost; it is charged instead of the mana cost. The condition
+        // is checked here and the payment refused when it doesn't hold; commander tax, cost modifiers, kicker and
+        // Buyback still apply to what is left.
+        if (!spellFace || spell->isOfferedAbility()) {
+            return refusedPayment(result, QStringLiteral("an alternative cost is for spells: pay by hand"));
+        }
+        if (spell->getCastFromZone() == QLatin1String(ZoneNames::GRAVE)) {
+            return refusedPayment(result, QStringLiteral("alt-cost: not combined with a graveyard cast: pay by hand"));
+        }
+        const QList<rules::AlternativeCostStatic> alts = rules::AlternativeCostStatic::forSpell(*spellFace);
+        if (alts.isEmpty()) {
+            return refusedPayment(result, QStringLiteral("this spell has no alternative cost"));
+        }
+        const QString castFrom = spell->getCastFromZone();
+        QStringList unavailable;
+        const rules::AlternativeCostStatic *chosen = nullptr;
+        for (const rules::AlternativeCostStatic &alt : alts) {
+            if (!alt.isSupported()) {
+                unavailable << QStringLiteral("alt-cost:unreadable: %1; pay by hand").arg(alt.reasons.join(QStringLiteral(", ")));
+                continue;
+            }
+            const QString from = castFrom.isEmpty() ? QStringLiteral("hand") : castFrom;
+            const QByteArray fromLatin = from.toLatin1();
+            if (!zoneListHas(alt.effectZone, fromLatin.constData())) {
+                unavailable << QStringLiteral("alt-cost: not from this zone");
+                continue;
+            }
+            rules::Match holds = rules::Match::Yes;
+            if (alt.condition.conditional) {
+                const QList<Server_Player *> players = serverrules::livePlayers(game);
+                const rules::BoardView board = serverrules::buildBoard(players, *library, player, spell,
+                                                                       serverrules::anyTypeChangingStatic(players, *library));
+                holds = alt.condition.evaluate(alt.condition.measure(board, spellFace->svars));
+            }
+            if (holds == rules::Match::Yes) {
+                chosen = &alt;
+                break;
+            }
+            unavailable << (holds == rules::Match::No ? QStringLiteral("alt-cost: its condition isn't met")
+                                                      : QStringLiteral("alt-cost: its condition can't be checked; pay by hand"));
+        }
+        if (!chosen) {
+            return refusedPayment(result, unavailable.join(QStringLiteral("; ")));
+        }
+        cost = chosen->cost;
+        result.altCharged = true;
     }
     constexpr int kMaxX = 1000000;
     if (request.hasX && costProblems.isEmpty() && cost.mana.xCount() > 0) {
