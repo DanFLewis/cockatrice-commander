@@ -94,13 +94,27 @@ const char *kScripts[][2] = {
     {"opt", "Name:Test Opt\nManaCost:U\nTypes:Instant\nA:SP$ Scry | ScryNum$ 1 | SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
     {"surveil", "Name:Test Surveil\nManaCost:B\nTypes:Sorcery\nA:SP$ Surveil | Amount$ 2\n"},
     {"sleight", "Name:Test Sleight\nManaCost:U\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | NoReveal$ True\n"},
+    {"digexile", "Name:Test Dig Exile
+ManaCost:R
+Types:Sorcery
+A:SP$ Dig | DigNum$ 3 | ChangeNum$ All | DestinationZone$ Exile | RememberChanged$ True | SubAbility$ DBBack
+"
+                 "SVar:DBBack:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Hand | SubAbility$ DBCleanup
+SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True
+"},
+    {"digfield", "Name:Test Dig Field
+ManaCost:G
+Types:Sorcery
+A:SP$ Dig | DigNum$ 3 | ChangeNum$ X | DestinationZone$ Battlefield | DestinationZone2$ Graveyard | Reveal$ True | Optional$ True
+SVar:X:Count$ValidHand Card.YouCtrl
+"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Scry", "Test Scry Three", "Test Opt", "Test Surveil", "Test Sleight"}) {
+    for (const char *name : {"Test Scry", "Test Scry Three", "Test Opt", "Test Surveil", "Test Sleight", "Test Dig Exile", "Test Dig Field"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -290,8 +304,19 @@ TEST_F(LibraryLookTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 5 | ChangeNum$ 1 | NoReveal$ True | ChangeValid$ Creature")),
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ 1")), QStringList{}); // public pick
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | NoReveal$ True | DestinationZone$ Battlefield"))
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | NoReveal$ True | DestinationZone$ Ante"))
                     .contains(QStringLiteral("dig:destination")));
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ All | DestinationZone$ Exile | RememberChanged$ True")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 4 | ChangeNum$ 1 | Reveal$ True | Optional$ True | DestinationZone$ Battlefield | "
+                                                    "DestinationZone2$ Library | LibraryPosition$ 0 | LibraryPosition2$ -1 | RestRandomOrder$ True")),
+              QStringList{});
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | DestinationZone2$ Battlefield"))
+                    .contains(QStringLiteral("dig:destination2")));
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | LibraryPosition$ 3"))
+                    .contains(QStringLiteral("dig:library-position")));
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ExileFaceDown$ True"))
+                    .contains(QStringLiteral("param:Dig.ExileFaceDown")));
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ All | NoReveal$ True")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ Any | NoReveal$ True")), QStringList{});
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ Some | NoReveal$ True"))
@@ -467,3 +492,42 @@ TEST_F(LibraryLookTest, ASmallLibraryLooksAtWhatIsThere)
 }
 
 } // namespace
+
+TEST_F(LibraryLookTest, DigExilesEveryLookedCardAndRemembersThemForTheNextLink)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Dig Exile");
+    const QList<int> before = library(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    // Nothing to choose: the three cards are exiled, remembered, and the next link hands them to the hand.
+    Server_CardZone *hand = players[0]->getZones().value(ZoneNames::HAND);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_NE(hand->getCard(before[i]), nullptr);
+    }
+    EXPECT_EQ(library(players[0]), before.mid(3));
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(library(players[0]), before);
+}
+
+TEST_F(LibraryLookTest, DigPutsThePickOntoTheBattlefieldTheRestInTheGraveyardAndShowsEveryCard)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Dig Field");
+    const QList<int> before = library(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest pick = requestOf(ges);
+    EXPECT_EQ(pick.prompt().min(), 0u); // Optional$: the player may take none
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], pick.prompt().prompt_id(), {1}, done), Response::RespOk);
+    EXPECT_NE(players[0]->getZones().value(ZoneNames::TABLE)->getCard(before[1]), nullptr);
+    EXPECT_NE(players[0]->getZones().value(ZoneNames::GRAVE)->getCard(before[0]), nullptr);
+    EXPECT_NE(players[0]->getZones().value(ZoneNames::GRAVE)->getCard(before[2]), nullptr);
+    EXPECT_EQ(library(players[0]), before.mid(3));
+    const QList<Event_GameLogNotice> notices = noticesOf(done, Event_GameLogNotice::LIBRARY_LOOKED);
+    ASSERT_FALSE(notices.isEmpty());
+    EXPECT_TRUE(QString::fromStdString(notices.last().reason()).contains(QStringLiteral("revealed Test Bear, Test Bear, Test Bear")));
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(library(players[0]), before);
+}
