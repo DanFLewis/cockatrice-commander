@@ -508,7 +508,7 @@ TEST_F(CombatTest, LeavingTheBattlefieldLeavesCombat)
     EXPECT_EQ(attackCount(), 1);
     EXPECT_FALSE(combatEventsOf(ges).isEmpty());
 
-    // An attacked planeswalker that leaves drops the attack on it; the creature stays attacking by hand.
+    // An attacked planeswalker that leaves drops the attack on it; the creature stops attacking.
     GameEventStorage ges2;
     CardToMove walkerMove;
     walkerMove.set_card_id(walker->getId());
@@ -516,7 +516,53 @@ TEST_F(CombatTest, LeavingTheBattlefieldLeavesCombat)
                                    zone(players[1], ZoneNames::GRAVE), 0, 0),
               Response::RespOk);
     EXPECT_EQ(attackCount(), 0);
-    EXPECT_TRUE(other->getAttacking());
+    EXPECT_FALSE(other->getAttacking());
+}
+
+TEST_F(CombatTest, AttackerKeepsNoAttackingFlagWhenItsPlaneswalkerLeaves)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *walker = put(players[1], "Test Walker");
+    game->setActivePhase(kDeclareAttackers);
+    declareOk(bear, 1, walker->getId());
+    GameEventStorage ges;
+    CardToMove move;
+    move.set_card_id(walker->getId());
+    ASSERT_EQ(players[1]->moveCard(ges, zone(players[1], ZoneNames::TABLE), {&move}, zone(players[1], ZoneNames::GRAVE),
+                                   0, 0),
+              Response::RespOk);
+    EXPECT_EQ(attackCount(), 0);
+    EXPECT_FALSE(bear->getAttacking());
+}
+
+TEST_F(CombatTest, AttackerKeepsNoAttackingFlagWhenItsDefenderConcedes)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    game->setActivePhase(kDeclareAttackers);
+    declareOk(bear, 1);
+    GameEventStorage ges;
+    Command_Concede cmd;
+    ResponseContainer rc(0);
+    ASSERT_EQ(players[1]->cmdConcede(cmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(attackCount(), 0);
+    EXPECT_FALSE(bear->getAttacking());
+}
+
+TEST_F(CombatTest, ResetClearsEveryAttackingFlagOnTheTable)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *byHand = put(players[2], "Test Bear");
+    game->setActivePhase(kDeclareAttackers);
+    declareOk(bear, 1);
+    GameEventStorage hand;
+    ASSERT_EQ(players[2]->setCardAttrHelper(hand, 2, ZoneNames::TABLE, byHand->getId(), AttrAttacking, "1"),
+              Response::RespOk);
+    game->setActivePhase(kMain2);
+    EXPECT_FALSE(bear->getAttacking());
+    EXPECT_FALSE(byHand->getAttacking());
 }
 
 TEST_F(CombatTest, LeavingTheCombatPhasesClearsTheCombat)
