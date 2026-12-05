@@ -142,6 +142,31 @@ TEST(CardScriptLibrary, FindsByFaceAndJoinedNameCaseInsensitively)
     EXPECT_FALSE(library.find("No Such Card"));
 }
 
+TEST(ScriptSupport, KeywordLinesAreReportedAndNeverVeto)
+{
+    CardFace face;
+    face.name = "Kw";
+    face.keywords = {"Flying", "Enchant:Creature:creature", "Equip:2", "Cycling:2", "Flashback:Foo", "etbCounter:P1P1:2",
+                     "etbCounter:P1P1:X", "Protection from black"};
+    const FaceSupport s = checkSupport(face);
+    EXPECT_FALSE(s.vetoed);
+    EXPECT_FALSE(s.anythingAutomated(face));
+    ASSERT_EQ(s.keywordLines.size(), 8);
+    EXPECT_EQ(s.keywordLines[0].source, QStringLiteral("K:0"));
+    EXPECT_FALSE(s.keywordLines[0].recognised);
+    EXPECT_TRUE(s.keywordLines[1].parsed);
+    EXPECT_EQ(s.keywordLines[1].family, QStringLiteral("Enchant"));
+    EXPECT_TRUE(s.keywordLines[2].parsed);
+    EXPECT_TRUE(s.keywordLines[3].parsed);
+    EXPECT_TRUE(s.keywordLines[4].recognised);
+    EXPECT_FALSE(s.keywordLines[4].parsed);
+    EXPECT_FALSE(s.keywordLines[4].reasons.isEmpty());
+    EXPECT_TRUE(s.keywordLines[5].parsed);
+    EXPECT_TRUE(s.keywordLines[6].recognised);
+    EXPECT_FALSE(s.keywordLines[6].parsed);
+    EXPECT_EQ(s.keywordLines[7].family, QStringLiteral("Protection from black"));
+}
+
 TEST(ScriptSupport, SimpleSpellIsSupportedIgnoringAiAndText)
 {
     const FaceSupport s = checkSupport(CardScript::parse(kSpark).faces[0]);
@@ -241,6 +266,37 @@ TEST(ScriptSupport, ReplacementOrNonAdditiveStaticVetoesTheWholeFace)
     EXPECT_FALSE(s.anythingAutomated(face));
 }
 
+TEST(ScriptSupport, PlainCombatKeywordGrantsDoNotVetoTheFace)
+{
+    for (const char *line : {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying & First Strike",
+                             "Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Vigilance",
+                             "Mode$ Continuous | AffectedDefined$ Enchanted | AddKeyword$ Lifelink | Description$ x"}) {
+        CardFace face;
+        face.statics.append(ScriptAbility::parse(line));
+        const FaceSupport s = checkSupport(face);
+        EXPECT_FALSE(s.vetoedByStatic) << line;
+        EXPECT_TRUE(s.vetoReasons.isEmpty()) << line;
+    }
+}
+
+TEST(ScriptSupport, TargetingAndParameterisedKeywordGrantsStayVetoed)
+{
+    for (const char *line : {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Hexproof",
+                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying & Shroud",
+                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Ward:2",
+                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Protection from red",
+                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | AddPower$ 1",
+                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | Condition$ Threshold",
+                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | AffectedZone$ Graveyard"}) {
+        CardFace face;
+        face.statics.append(ScriptAbility::parse(line));
+        const FaceSupport s = checkSupport(face);
+        EXPECT_TRUE(s.vetoedByStatic) << line;
+    }
+    CardFace face;
+    face.statics.append(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | AddKeyword$ Hexproof"));
+    EXPECT_TRUE(checkSupport(face).vetoReasons.contains("keyword:Hexproof"));
+}
 
 TEST(ReplacementSpec, InertEventsDoNotVetoAndOthersDo)
 {

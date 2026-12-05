@@ -61,4 +61,7 @@ message ServerInfo_Card {
 
     // active until-end-of-turn buffs from automated effects, e.g. "+3/+3, Trample"; empty when none
     optional string eot_buffs = 22;
+
+    // keywords granted to this card by continuous statics on the battlefield, e.g. "Flying"; omitted when none
+    repeated string granted_keywords = 23;
 }

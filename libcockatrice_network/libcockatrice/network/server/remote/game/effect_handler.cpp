@@ -4,10 +4,27 @@
 #include "server_game.h"
 #include "server_player.h"
 
+#include <libcockatrice/utility/zone_names.h>
+
+QStringList EffectHandler::targetZones() const
+{
+    return {QString::fromLatin1(ZoneNames::TABLE)};
+}
+
+bool EffectHandler::legalTargets(const rules::ScriptAbility &,
+                                 const EffectPlanContext &,
+                                 const Server_Card *,
+                                 Response_ValidTargets &) const
+{
+    return false;
+}
+
 EffectHandlerRegistry::EffectHandlerRegistry()
 {
     // One line per built-in family; each family's handler lives in its own file under effects/.
     add(effecthandlers::makeTapUntapHandler());
+    add(effecthandlers::makeTapUntapAllHandler());
+    add(effecthandlers::makeAttachHandler());
 }
 
 EffectHandlerRegistry &EffectHandlerRegistry::instance()

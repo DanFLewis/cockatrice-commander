@@ -1,6 +1,10 @@
 #include "script_support.h"
 
+#include "alt_cast_spec.h"
+#include "attach_spec.h"
 #include "effect_registry.h"
+#include "etb_counter.h"
+#include "keyword_grant.h"
 #include "pt_static.h"
 #include "replacement_spec.h"
 #include "target_spec.h"
@@ -404,6 +408,17 @@ void checkChain(const CardFace &face,
     checkChain(face, ScriptAbility::parse(face.svars.value(sub)), reasons, targeted, playerChosen, flow, depth + 1);
 }
 
+/// Keywords a static may grant while the server can still run the card: the ones combat reads, plus the
+/// plain ones that change nothing it checks. Hexproof, Shroud, Protection and Ward are not here: target
+/// legality does not read granted keywords yet (KW-S2c), so a grant of one keeps the face manual.
+bool isGrantableKeyword(const QString &keyword)
+{
+    static const QSet<QString> grantable = {"Flying",       "Reach",   "Trample",       "Deathtouch", "Lifelink",
+                                            "First Strike", "Double Strike", "Vigilance", "Menace",  "Haste",
+                                            "Defender",     "Indestructible"};
+    return grantable.contains(keyword);
+}
+
 void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList &reasons)
 {
     if (!ability.isValid()) {
@@ -419,6 +434,24 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
     // state the server does not have yet.
     const PtStatic pt = PtStatic::parse(ability, face.svars);
     const bool cda = pt.kind == PtStatic::Cda;
+    // A pure keyword grant (no P/T in the same line) the server evaluates from the board each call.
+    const KeywordGrant grant = KeywordGrant::parse(ability);
+    bool grantOk = grant.supported() && pt.kind == PtStatic::None;
+    for (const QString &keyword : grant.keywords) {
+        if (!isGrantableKeyword(keyword)) {
+            grantOk = false;
+            if (grant.supported()) {
+                reasons.append(QStringLiteral("keyword:") + keyword);
+            }
+        }
+    }
+    if (grant.present && !grant.supported()) {
+        for (const QString &why : grant.unsupported) {
+            if (!why.startsWith(QLatin1String("valid:"))) { // the Affected$ loop below reports those
+                reasons.append(why);
+            }
+        }
+    }
     static const QSet<QString> allowed = {"Affected", "AffectedZone", "AddPower", "AddToughness"};
     static const QSet<QString> cdaKeys = {"CharacteristicDefining", "EffectZone", "SetPower", "SetToughness"};
     for (const auto &[key, value] : ability.params) {
@@ -432,6 +465,9 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
             for (const QString &part : ValidSelector::parse(value).unsupported) {
                 reasons.append(QStringLiteral("valid:") + part);
             }
+        } else if (grantOk && (key == QLatin1String("AddKeyword") || key == QLatin1String("AffectedDefined") ||
+                               key == QLatin1String("EffectZone"))) {
+            continue; // KeywordGrant has checked these
         } else if (key == QLatin1String("AffectedDefined")) {
             // Only `Self`, alone, on a static that adds to its own P/T.
             if (pt.defining || value.trimmed() != QLatin1String("Self") || ability.has(QStringLiteral("Affected"))) {
@@ -566,6 +602,57 @@ bool isIgnoredParam(const QString &key)
            ignored.contains(key);
 }
 
+// Reports each `K:` line with the spec parser that covers it. Informational only (KCOV): nothing here
+// vetoes a face or changes `supported`.
+static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
+{
+    for (int i = 0; i < face.keywords.size(); ++i) {
+        const QString &line = face.keywords[i];
+        KeywordSupport entry;
+        entry.source = QStringLiteral("K:%1").arg(i);
+        const qsizetype colon = line.indexOf(QLatin1Char(':'));
+        entry.family = (colon > 0 ? line.left(colon) : line).trimmed();
+        auto prefixed = [&](const QStringList &reasons) {
+            for (const QString &r : reasons) {
+                entry.reasons.append(r.startsWith(QLatin1String("keyword:")) ? r
+                                                                           : QStringLiteral("keyword:%1.%2").arg(entry.family, r));
+            }
+        };
+        AttachSpec::Enchant enchant;
+        AttachSpec::Equip equip;
+        const AltCastSpec alt = AltCastSpec::parse(line);
+        const EtbCounter etb = EtbCounter::parse(line);
+        if (AttachSpec::parseEnchant(line, enchant)) {
+            entry.recognised = true;
+            if (!enchant.isSupported()) {
+                entry.reasons.append(QStringLiteral("keyword:Enchant.selector"));
+            }
+        } else if (AttachSpec::parseEquip(line, equip)) {
+            entry.recognised = true;
+            if (!equip.cost.isSupported()) {
+                entry.reasons.append(QStringLiteral("keyword:Equip.cost"));
+            }
+            if (!equip.selector.isSupported()) {
+                entry.reasons.append(QStringLiteral("keyword:Equip.selector"));
+            }
+            if (equip.hasReduceCost) {
+                entry.reasons.append(QStringLiteral("keyword:Equip.reducecost"));
+            }
+        } else if (alt.kind != AltCastSpec::None) {
+            entry.recognised = true;
+            prefixed(alt.reasons);
+        } else if (entry.family == QLatin1String("etbCounter")) {
+            entry.recognised = true;
+            prefixed(etb.unsupported);
+            if (etb.unsupported.isEmpty() && !etb.isValid()) {
+                entry.reasons.append(QStringLiteral("keyword:etbCounter.shape"));
+            }
+        }
+        entry.parsed = entry.recognised && entry.reasons.isEmpty();
+        out.append(entry);
+    }
+}
+
 FaceSupport checkSupport(const CardFace &face)
 {
     FaceSupport result;
@@ -614,6 +701,7 @@ FaceSupport checkSupport(const CardFace &face)
         entry.supported = entry.reasons.isEmpty() && !result.vetoed;
         result.abilities.append(entry);
     }
+    checkKeywords(face, result.keywordLines);
     return result;
 }
 

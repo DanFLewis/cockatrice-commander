@@ -169,9 +169,35 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  attach_effect_test
+  SOURCES
+  attach_effect_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   effect_handler_test
   SOURCES
   effect_handler_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  tap_untap_all_test
+  SOURCES
+  tap_untap_all_test.cpp
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng
@@ -224,6 +250,19 @@ cockatrice_add_test(
   pay_cost_test
   SOURCES
   pay_cost_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  commander_pairing_notice_test
+  SOURCES
+  commander_pairing_notice_test.cpp
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng

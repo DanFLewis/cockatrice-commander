@@ -69,9 +69,19 @@ message Event_GameLogNotice {
         MANA_UNDONE = 46;
         // Automated card effects: undo mana could not be performed; reason says why and nothing changed
         UNDO_MANA_FAILED = 47;
+        // Automated card effects, commander rules: a second commander was designated; card_name is the second card,
+        // value is 1 when the two may be a pair and 0 when not, reason is the rule that allowed it or why not.
+        // Advisory only: the designation always stands.
+        COMMANDER_PAIRING = 48;
         // Automated card effects: card_name's cost was paid; value is the mana spent, reason lists the mana
         // (and life) spent and any advisory issues after a ';'. Undone by undo mana (MANA_UNDONE).
         COST_PAID = 49;
+        // Automated card effects: the Aura card_id (card_name) resolved onto the battlefield attached to the permanent
+        // named in reason, whose card id is value
+        AURA_ATTACHED = 50;
+        // A phase or step the receiving player set a stop for began (value is the phase, the event's player is
+        // the stopper), sent to the stopper and to the active player. Nothing waits on it.
+        PHASE_STOP = 51;
     }
 
     extend GameEvent {

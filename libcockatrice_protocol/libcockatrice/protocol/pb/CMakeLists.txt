@@ -75,6 +75,7 @@ set(PROTO_FILES
     command_query_valid_targets.proto
     command_tap_for_mana.proto
     command_undo_mana.proto
+    command_set_phase_stops.proto
     command_pay_cost.proto
     command_query_card_support.proto
     command_undo_resolve.proto
