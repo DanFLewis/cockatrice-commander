@@ -924,7 +924,7 @@ TEST_F(CombatDamageTest, TwentyOneCommanderDamageNoticeFiresOnce)
     players[0]->registerCommander(ogre, &reg, true);
     const int counterId = players[1]->getCommanderDamageCounterId(ogre);
     ASSERT_NE(counterId, -1);
-    players[1]->getCounters().value(counterId)->setCount(19);
+    ASSERT_TRUE(players[1]->getCounters().value(counterId)->setCount(19));
     attackAndAdvance({ogre});
     GameEventStorage c;
     ASSERT_EQ(confirmBlocks(players[1], c), Response::RespOk);
