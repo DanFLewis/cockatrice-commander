@@ -45,4 +45,19 @@ message Response_CardSupport {
     // multi-face card queried without a face. Answered whether or not the game automates card effects (the
     // client decides whether to show entries).
     repeated Ability abilities = 5;
+
+    // ALT-COST-ADVERTISE: one `S:Mode$ AlternativeCost` static of the face that is for casting the spell (not an
+    // Activated.* one such as Unearth), in script order. Pay it with Command_PayCost alt_cost = true; the server takes
+    // the first supported one whose condition holds, so `index` is for display and matching only.
+    message AltCost {
+        optional uint32 index = 1;      // position among the face's spell alternative costs
+        optional string text = 2;       // the static's Description$ (CARDNAME replaced), else "Alternative cost: <cost>"
+        optional string cost = 3;       // the static's Cost$ as written (`0`, `PayLife<1> ExileFromHand<1/Card.Blue+Other>`)
+        optional bool automated = 4;    // the server can charge it (condition and cost readable); else `reason` says why
+        optional string reason = 5;
+    }
+    // The spell alternative costs of the face asked for, or of the single face the name resolves to; empty for a
+    // multi-face card queried without a face or a card with none. Answered whether or not the game automates card
+    // effects (the client decides whether to offer them).
+    repeated AltCost alt_costs = 6;
 }

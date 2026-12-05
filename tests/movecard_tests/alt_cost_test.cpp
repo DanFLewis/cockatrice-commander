@@ -12,6 +12,7 @@
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "game/server_prompt.h"
+#include "game/server_rules_capabilities.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -35,6 +36,7 @@
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_card_support.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -700,3 +702,92 @@ TEST_F(AltCostTest, AutomationOffRefuses)
 }
 
 } // namespace
+
+namespace
+{
+QList<Event_GameLogNotice> altNotices(const GameEventStorage &ges)
+{
+    QList<Event_GameLogNotice> result;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext) &&
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::ALT_COST_PAID) {
+            result.append(event.GetExtension(Event_GameLogNotice::ext));
+        }
+    }
+    return result;
+}
+} // namespace
+
+// ALT-COST-ADVERTISE: the card preview lists the spell's alternative costs, readable or not.
+TEST_F(AltCostTest, CardSupportAdvertisesTheAlternativeCosts)
+{
+    startGame();
+    Response_CardSupport life, odd, tap, bear;
+    ASSERT_TRUE(serverrules::describeCardSupport(&server.library, QStringLiteral("Test Life"), QString(), life));
+    ASSERT_EQ(life.alt_costs_size(), 1);
+    EXPECT_EQ(life.alt_costs(0).index(), 0u);
+    EXPECT_EQ(life.alt_costs(0).cost(), "PayLife<3>");
+    EXPECT_EQ(life.alt_costs(0).text(), "Alternative cost: PayLife<3>");
+    EXPECT_TRUE(life.alt_costs(0).automated());
+    EXPECT_FALSE(life.alt_costs(0).has_reason());
+
+    ASSERT_TRUE(serverrules::describeCardSupport(&server.library, QStringLiteral("Test Odd"), QString(), odd));
+    ASSERT_EQ(odd.alt_costs_size(), 1);
+    EXPECT_FALSE(odd.alt_costs(0).automated());
+    EXPECT_NE(odd.alt_costs(0).reason().find("ManaRestriction"), std::string::npos) << odd.alt_costs(0).reason();
+
+    ASSERT_TRUE(serverrules::describeCardSupport(&server.library, QStringLiteral("Test Tap Alt"), QString(), tap));
+    ASSERT_EQ(tap.alt_costs_size(), 1);
+    EXPECT_EQ(tap.alt_costs(0).text(), "x") << "the Description$ is the label";
+    EXPECT_FALSE(tap.alt_costs(0).automated());
+
+    ASSERT_TRUE(serverrules::describeCardSupport(&server.library, QStringLiteral("Test Bear"), QString(), bear));
+    EXPECT_EQ(bear.alt_costs_size(), 0);
+}
+
+TEST_F(AltCostTest, RealScriptsAdvertiseTheirAlternativeCost)
+{
+    NEED_SCRIPTS();
+    startGame();
+    for (const char *name : {"Fierce Guardianship", "Force of Negation", "Deadly Rollick"}) {
+        Response_CardSupport out;
+        ASSERT_TRUE(serverrules::describeCardSupport(&server.library, QString::fromLatin1(name), QString(), out));
+        ASSERT_GE(out.alt_costs_size(), 1) << name;
+        EXPECT_TRUE(out.alt_costs(0).automated()) << name << ": " << out.alt_costs(0).reason();
+        EXPECT_FALSE(out.alt_costs(0).text().empty()) << name;
+        EXPECT_EQ(out.alt_costs(0).text().find("CARDNAME"), std::string::npos) << name;
+    }
+}
+
+// ALT-COST-ADVERTISE: paying the alternative cost puts a notice in the game log; the full mana cost and a preview don't.
+TEST_F(AltCostTest, PayingTheAlternativeCostSendsALogNotice)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Forest");
+    CAST(spell, "Test Life", p);
+    GameEventStorage previewEvents;
+    pay(p, spell, previewEvents, Pay{.preview = true, .alt = true});
+    EXPECT_TRUE(altNotices(previewEvents).isEmpty());
+    GameEventStorage ges;
+    Paid paid = pay(p, spell, ges, Pay{.alt = true});
+    ASSERT_TRUE(paid.response.paid()) << paid.response.DebugString();
+    const QList<Event_GameLogNotice> notices = altNotices(ges);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices.first().card_id(), spell->getId());
+    EXPECT_EQ(notices.first().card_name(), "Test Life");
+    EXPECT_EQ(notices.first().reason(), "PayLife<3>");
+}
+
+TEST_F(AltCostTest, PayingTheManaCostSendsNoAltNotice)
+{
+    startGame();
+    Server_Player *p = players[0];
+    CAST(spell, "Test Kick", p);
+    setPool(p, "g", 3);
+    GameEventStorage ges;
+    Paid paid = pay(p, spell, ges, Pay{});
+    ASSERT_TRUE(paid.response.paid()) << paid.response.DebugString();
+    EXPECT_TRUE(altNotices(ges).isEmpty());
+}

@@ -1397,6 +1397,19 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
         cost = chosen->cost;
         result.altCharged = true;
+        {
+            QStringList written;
+            for (const rules::ManaShard &shard : chosen->cost.mana.shards) {
+                written << shard.text;
+            }
+            for (const rules::CostPart &part : chosen->cost.parts) {
+                written << part.raw;
+            }
+            for (const rules::AltCostPick &pick : chosen->picks) {
+                written << pick.raw;
+            }
+            result.altCostText = written.isEmpty() ? QStringLiteral("0") : written.join(QLatin1Char(' '));
+        }
         if (!chosen->picks.isEmpty()) {
             // ALT-COST-PICK: a card or opponent part of the cost. Asked with a prompt when the request has no picks yet.
             const rules::AltCostPick &pick = chosen->picks.first();
