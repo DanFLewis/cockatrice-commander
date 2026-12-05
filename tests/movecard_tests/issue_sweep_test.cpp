@@ -470,9 +470,9 @@ TEST_F(IssueSweepScenario, HerdHeirloomGrantsTrampleOrRefusesWholeAbility)
     NEED_SCRIPTS();
     Server_Card *heirloom = put(players[0], "Herd Heirloom");
     put(players[0], "Test Bear");
-    const Response::ResponseCode rc = activate(players[0], heirloom, 1);
+    const Response::ResponseCode code = activate(players[0], heirloom, 1);
     // Either the whole ability is refused with a reason, or both halves (trample and the granted trigger) run.
-    EXPECT_NE(rc, Response::RespOk) << "Animate Triggers$ is not run by the server, so the ability must be refused";
+    EXPECT_NE(code, Response::RespOk) << "Animate Triggers$ is not run by the server, so the ability must be refused";
     EXPECT_TRUE(offersOf(players[0]).isEmpty());
     Response_CardSupport support;
     ASSERT_TRUE(serverrules::describeCardSupport(&server.library, "Herd Heirloom", QString(), support));
