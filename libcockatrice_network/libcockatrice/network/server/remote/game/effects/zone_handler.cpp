@@ -31,6 +31,7 @@
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
@@ -342,9 +343,18 @@ public:
     {
         const QString origin = originZone(link);
         const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
-        const rules::TargetSpec spec = rules::TargetSpec::parse(valid);
+        const bool allowX = ctx.svars && ctx.svars->contains(QStringLiteral("X")) &&
+                            rules::CountExpr::parseAmount(QStringLiteral("X"), *ctx.svars).isSupported();
+        const rules::TargetSpec spec = rules::TargetSpec::parse(valid, allowX);
         if (origin.isEmpty() || !spec.isSupported() || !spec.hasCards) {
             return false; // the generic query reports why
+        }
+        std::optional<int> xValue;
+        if (spec.cards.usesX()) {
+            int xVal = 0;
+            if (effectsupport::evalAmount(QStringLiteral("X"), ctx, &xVal)) {
+                xValue = xVal;
+            }
         }
         out.set_status(Response_ValidTargets::OK);
         for (Server_Player *player : ctx.players) {
@@ -358,6 +368,7 @@ public:
                     facts.ownerKnown = true; // a graveyard is its owner's
                     facts.youOwn = player == ctx.caster;
                 }
+                facts.xValue = xValue;
                 const rules::Match m = spec.cards.matches(facts);
                 if (m == rules::Match::No) {
                     continue;

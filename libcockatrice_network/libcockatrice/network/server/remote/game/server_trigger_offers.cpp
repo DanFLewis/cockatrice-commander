@@ -433,6 +433,7 @@ void offerTriggers(Server_Game *game,
         offer->setOfferedTrigger(fromEffect ? rules::effectTriggerOfferIndex(watcher.effectId, c.trigger) : c.trigger,
                                  fromEffect ? nullptr : watcher.card.data());
         offer->setOfferedEventPlayer(event.controllerId);
+        offer->setOfferedEventCmc(event.eventCmc);
         ++created;
         if (createdOut) {
             createdOut->append({controller->getPlayerId(), offer->getId()});

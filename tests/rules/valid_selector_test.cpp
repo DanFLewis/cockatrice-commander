@@ -113,3 +113,38 @@ TEST(ValidSelectorTest, IsCommander)
     EXPECT_TRUE(ValidSelector::parse("Permanent.IsCommander+YouOwn").unsupported.isEmpty());
     EXPECT_FALSE(ValidSelector::parse("Creature.IsCommander+Bogus").isSupported());
 }
+
+TEST(ValidSelectorNumeric, DynamicXThreshold)
+{
+    EXPECT_FALSE(ValidSelector::parse("Creature.cmcLEX").isSupported());
+    EXPECT_FALSE(ValidSelector::parse("Creature.powerGEX").isSupported());
+
+    const ValidSelector cmcSel = ValidSelector::parse("Instant.OppOwn+cmcLEX", true);
+    ASSERT_TRUE(cmcSel.isSupported());
+    EXPECT_TRUE(cmcSel.usesX());
+
+    CardFacts bolt;
+    bolt.typesKnown = true;
+    bolt.types = {"Instant"};
+    bolt.ownerKnown = true;
+    bolt.youOwn = false;
+    bolt.cmcKnown = true;
+    bolt.cmc = 2;
+
+    EXPECT_EQ(cmcSel.matches(bolt), Match::Unknown);
+    bolt.xValue = 3;
+    EXPECT_EQ(cmcSel.matches(bolt), Match::Yes);
+    bolt.xValue = 2;
+    EXPECT_EQ(cmcSel.matches(bolt), Match::Yes);
+    bolt.xValue = 1;
+    EXPECT_EQ(cmcSel.matches(bolt), Match::No);
+
+    const ValidSelector powSel = ValidSelector::parse("Creature.powerGEX", true);
+    ASSERT_TRUE(powSel.isSupported());
+    EXPECT_TRUE(powSel.usesX());
+    CardFacts bear = creature(3, 3, 2);
+    bear.xValue = 3;
+    EXPECT_EQ(powSel.matches(bear), Match::Yes);
+    bear.xValue = 4;
+    EXPECT_EQ(powSel.matches(bear), Match::No);
+}

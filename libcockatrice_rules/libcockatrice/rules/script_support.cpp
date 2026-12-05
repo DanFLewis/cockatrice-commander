@@ -253,7 +253,9 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             continue;
         }
         if (key == QLatin1String("ValidTgts") && allowed.contains(key)) {
-            for (const QString &part : TargetSpec::parse(value).unsupported) {
+            const bool allowX = svars && svars->contains(QStringLiteral("X")) &&
+                                CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported();
+            for (const QString &part : TargetSpec::parse(value, allowX).unsupported) {
                 reasons.append(QStringLiteral("valid:") + part);
             }
             continue;
@@ -387,7 +389,9 @@ struct ChainFlow
 {
     QString hand;
     QString board;
-    bool remembers = false; ///< an earlier link of the chain remembers cards (`Remember...$`)
+    bool remembers = false;        ///< an earlier link of the chain remembers cards (`Remember...$`)
+    bool insideSpellCast = false;  ///< the chain is the Execute$ of a Mode$ SpellCast trigger
+    bool hasRememberedCmc = false; ///< an ImmediateTrigger carried TriggeredCardLKICopy's mana value into this chain
 };
 
 /// Checks one ability and everything it chains into through SubAbility$. @p targeted counts the
@@ -462,6 +466,37 @@ void checkChain(const CardFace &face,
                 flow.board = modeFlow.board;
             }
         }
+    }
+    if (ability.has(QStringLiteral("ValidTgts"))) {
+        const TargetSpec xSpec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")), true);
+        if (xSpec.cards.usesX() && face.svars.contains(QStringLiteral("X")) &&
+            CountExpr::parseAmount(QStringLiteral("X"), face.svars).usesTriggerRememberedCmc() &&
+            !flow.hasRememberedCmc) {
+            reasons.append(QStringLiteral("valid:cmcLEX"));
+        }
+    }
+    if (ability.api == QLatin1String("ImmediateTrigger")) {
+        if (ability.param(QStringLiteral("ConditionDefined")).trimmed() == QLatin1String("Remembered") &&
+            !flow.remembers) {
+            reasons.append(QStringLiteral("param:ImmediateTrigger.ConditionDefined"));
+        }
+        const bool carriesSpellCmc =
+            ability.param(QStringLiteral("RememberObjects")).trimmed() == QLatin1String("TriggeredCardLKICopy");
+        if (carriesSpellCmc && !flow.insideSpellCast) {
+            reasons.append(QStringLiteral("param:ImmediateTrigger.RememberObjects"));
+        }
+        const QString execute = ability.param(QStringLiteral("Execute")).trimmed();
+        if (!execute.isEmpty() && face.svars.contains(execute)) {
+            int refTargeted = 0;
+            bool refChosen = false;
+            ChainFlow refFlow;
+            refFlow.hasRememberedCmc = carriesSpellCmc && flow.insideSpellCast;
+            checkChain(face, ScriptAbility::parse(face.svars.value(execute)), reasons, refTargeted, refChosen, refFlow,
+                       depth + 1);
+        }
+    }
+    if (ability.api == QLatin1String("Play") && !flow.remembers) {
+        reasons.append(QStringLiteral("param:Play.nothing-remembered"));
     }
     if (takesDefinedCards(ability.api) && ability.has(QStringLiteral("Defined"))) {
         // DEFINED-S1: `Targeted` needs an earlier link with an arrow; `Remembered` an earlier link that remembers.
@@ -629,6 +664,7 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
     int targeted = 0;
     bool playerChosen = false;
     ChainFlow flow;
+    flow.insideSpellCast = spec.event == TriggerSpec::Event::SpellCast;
     checkChain(face, ScriptAbility::parse(face.svars.value(execute)), reasons, targeted, playerChosen, flow);
 }
 
@@ -676,10 +712,11 @@ QStringList checkTriggerLine(const CardFace &face, const ScriptAbility &trigger)
     return reasons;
 }
 
-QStringList checkLinkParams(const ScriptAbility &ability, const QSet<QString> &allowed, bool playerChosen)
+QStringList checkLinkParams(const ScriptAbility &ability, const QSet<QString> &allowed, bool playerChosen,
+                            const QMap<QString, QString> *svars)
 {
     QStringList reasons;
-    checkParams(ability, allowed, reasons, playerChosen);
+    checkParams(ability, allowed, reasons, playerChosen, svars);
     return reasons;
 }
 

@@ -84,10 +84,13 @@ private:
     // Automated card effects, server-only (not in ServerInfo_Card): a token on a stack that stands for one of
     // its source card's triggers. offeredTrigger indexes the source face's triggers, or is -1 for any other card.
     int offeredTrigger = -1;
+    QString offeredTriggerSvar; ///< ImmediateTrigger: Execute$ SVar name on the face (when offeredTrigger == kImmediateTriggerOffer)
     QPointer<Server_ArrowTarget> offeredTriggerSource; // a Server_Card; QPointer needs the complete base type
     // The player the trigger event was about (TriggerEvent::controllerId: who drew, gained life, ...), or -1.
     // Read by UnlessPayer$ TriggeredCardController (PROMPT-S6).
     int offeredEventPlayer = -1;
+    // The mana value of the triggering spell (TriggerRemembered$CardManaCost), or -1 when none/unknown.
+    int offeredEventCmc = -1;
     // The spell a BecomesTarget event was about (a Ward offer counters it unless its controller pays).
     QPointer<Server_ArrowTarget> offeredEventCard;
     // An ability token (Command_ActivateAbility): the index of the `A:` line on the source face, or -1. It
@@ -420,6 +423,14 @@ public:
     {
         return offeredTrigger;
     }
+    const QString &getOfferedTriggerSvar() const
+    {
+        return offeredTriggerSvar;
+    }
+    void setOfferedTriggerSvar(const QString &svar)
+    {
+        offeredTriggerSvar = svar;
+    }
     Server_Card *getOfferedTriggerSource() const
     {
         return static_cast<Server_Card *>(offeredTriggerSource.data());
@@ -431,6 +442,14 @@ public:
     void setOfferedEventPlayer(int playerId)
     {
         offeredEventPlayer = playerId;
+    }
+    int getOfferedEventCmc() const
+    {
+        return offeredEventCmc;
+    }
+    void setOfferedEventCmc(int cmc)
+    {
+        offeredEventCmc = cmc;
     }
     Server_Card *getOfferedEventCard() const
     {

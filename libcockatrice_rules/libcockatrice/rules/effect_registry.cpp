@@ -25,6 +25,8 @@ EffectRegistry::EffectRegistry()
     registerAnimateChecks(*this);
     registerCounterPickChecks(*this);
     registerCopyPermanentChecks(*this);
+    registerImmediateTriggerChecks(*this);
+    registerPlayChecks(*this);
 }
 
 EffectRegistry &EffectRegistry::instance()

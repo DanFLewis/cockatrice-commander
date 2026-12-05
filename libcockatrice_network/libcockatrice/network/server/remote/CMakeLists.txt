@@ -57,6 +57,8 @@ add_library(
   game/effects/choose_handler.cpp
   game/effects/effect_static_handler.cpp
   game/effects/fight_handler.cpp
+  game/effects/immediate_trigger_handler.cpp
+  game/effects/play_handler.cpp
   game/effects/dig_until_handler.cpp
   game/effects/library_look_handler.cpp
   game/effects/library_search_handler.cpp

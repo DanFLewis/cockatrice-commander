@@ -219,10 +219,10 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
     }
     static const QSet<QString> allowed = {"ValidTgts", "Origin",    "Destination", "LibraryPosition",
                                           "TargetMin", "TargetMax", "ChangeNum", "RememberChanged"};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     if (!ability.has(QStringLiteral("ValidTgts"))) {
         reasons.append(QStringLiteral("targets:none"));
-    } else if (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
+    } else if (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")), true).players != TargetSpec::None) {
         reasons.append(QStringLiteral("valid:Player"));
     }
     if (ability.has(QStringLiteral("ChangeNum"))) {

@@ -129,6 +129,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
     if (ctx.spell && ctx.spell->getTimesKicked() >= 0) {
         board.timesKicked = ctx.spell->getTimesKicked(); // recorded by CostPayer; a manual cast leaves it unknown
     }
+    if (ctx.spell && ctx.spell->getOfferedEventCmc() >= 0) {
+        board.triggerRememberedCmc = ctx.spell->getOfferedEventCmc();
+    }
     if (ctx.caster) {
         if (const Server_Counter *life = ctx.caster->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
             board.yourLife = life->getCount();
@@ -154,16 +157,12 @@ static const QMap<QString, QString> *svarsOf(const EffectPlanContext &ctx)
     return svars;
 }
 
-bool amountOf(const rules::ScriptAbility &link,
-              const QString &key,
-              const EffectPlanContext &ctx,
-              int *out,
-              const QString &fallback)
+bool evalAmount(const QString &rawText, const EffectPlanContext &ctx, int *out)
 {
     if (out) {
         *out = 0;
     }
-    const QString text = link.param(key, fallback).trimmed();
+    const QString text = rawText.trimmed();
     bool ok = false;
     const int value = text.toInt(&ok);
     if (ok) {
@@ -190,6 +189,15 @@ bool amountOf(const rules::ScriptAbility &link,
         *out = *computed;
     }
     return true;
+}
+
+bool amountOf(const rules::ScriptAbility &link,
+              const QString &key,
+              const EffectPlanContext &ctx,
+              int *out,
+              const QString &fallback)
+{
+    return evalAmount(link.param(key, fallback), ctx, out);
 }
 
 /// The card's owner. A card that moved to another player's zone carries an "Owner: name" line in its
@@ -269,6 +277,9 @@ ResolveSnapshotCard snapshotCard(const Server_Card *card,
     snap.wasToken = card->getDestroyOnZoneChange();
     if (card->isOfferedTrigger()) {
         snap.offeredTrigger = card->getOfferedTrigger();
+        snap.offeredTriggerSvar = card->getOfferedTriggerSvar();
+        snap.offeredEventPlayer = card->getOfferedEventPlayer();
+        snap.offeredEventCmc = card->getOfferedEventCmc();
         snap.offeredAbility = card->getOfferedAbility();
         if (const Server_Card *source = card->getOfferedTriggerSource()) {
             snap.offeredTriggerSourceId = source->getId();
@@ -277,6 +288,7 @@ ResolveSnapshotCard snapshotCard(const Server_Card *card,
             }
         }
     }
+    snap.copyOf = card->getCopyOf();
     snap.name = card->getName();
     snap.activeFace = card->getActiveFace();
     snap.providerId = card->getProviderId();
@@ -400,6 +412,9 @@ Server_Card *recreateToken(Server_Player *owner,
     for (Server_Card *c : zone->getCards()) {
         if (!beforeIds.contains(c->getId())) {
             c->setTokenScript(snap.tokenScript);
+            if (!snap.copyOf.isEmpty()) {
+                c->setCopyOf(snap.copyOf);
+            }
             if (snap.offeredTrigger >= 0 || snap.offeredAbility >= 0) {
                 Server_Card *source = nullptr;
                 if (Server_Player *sourceController = findLivePlayer(owner->getGame(), snap.offeredTriggerSourcePlayerId)) {
@@ -411,6 +426,9 @@ Server_Card *recreateToken(Server_Player *owner,
                     c->setOfferedAbility(snap.offeredAbility, source);
                 } else {
                     c->setOfferedTrigger(snap.offeredTrigger, source);
+                    c->setOfferedTriggerSvar(snap.offeredTriggerSvar);
+                    c->setOfferedEventPlayer(snap.offeredEventPlayer);
+                    c->setOfferedEventCmc(snap.offeredEventCmc);
                 }
             }
             return c;

@@ -250,6 +250,8 @@ std::shared_ptr<const EffectHandler> makeRegenerateHandler();
 std::shared_ptr<const EffectHandler> makePreventDamageHandler();
 std::shared_ptr<const EffectHandler> makeAnimateHandler();
 std::shared_ptr<const EffectHandler> makeCopyHandler();
+std::shared_ptr<const EffectHandler> makeImmediateTriggerHandler();
+std::shared_ptr<const EffectHandler> makePlayHandler();
 } // namespace effecthandlers
 
 #endif

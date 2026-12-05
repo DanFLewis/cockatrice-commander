@@ -37,6 +37,8 @@ struct BoardView
     /// How many times the spell being resolved was kicked (`Count$Kicked.A.B`, `Count$TimesKicked`); unset when the
     /// server did not record it (a manual cast), so the amount stays manual.
     std::optional<int> timesKicked;
+    /// Mana value of the triggering spell/card carried by an ImmediateTrigger (`TriggerRemembered$CardManaCost`).
+    std::optional<int> triggerRememberedCmc;
     int yourHandSize = 0;
     QList<int> oppHandSizes; ///< one entry per opponent; hand contents are hidden, only sizes are known
 };
@@ -62,6 +64,8 @@ public:
     static CountExpr parseAmount(const QString &text, const QMap<QString, QString> &svars);
     /// The expression reads the targeted card (`Targeted$CardPower`), so it needs the effect to have a target.
     [[nodiscard]] bool usesTarget() const;
+    /// The expression reads `TriggerRemembered$CardManaCost` from a reflexive trigger's remembered triggering spell.
+    [[nodiscard]] bool usesTriggerRememberedCmc() const;
 
     [[nodiscard]] bool isSupported() const
     {

@@ -32,9 +32,11 @@
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
@@ -405,7 +407,8 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
                             QString &reason,
                             const Server_Card *source = nullptr,
                             const QStringList &otherZones = {},
-                            const Server_Card *targeting = nullptr)
+                            const Server_Card *targeting = nullptr,
+                            std::optional<int> xValue = std::nullopt)
 {
     Server_CardZone *zone = card->getZone();
     const bool onBattlefield = zone && zone->getName() == QLatin1String(ZoneNames::TABLE);
@@ -418,7 +421,13 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
         reason = QStringLiteral("the controller of %1 has left the game; resolve it by hand").arg(nameOf(card));
         return Legality::Unknown;
     }
-    const rules::Match m = spec.cards.matches(factsOf(library, card, controller == caster, source && card == source));
+    rules::CardFacts facts = factsOf(library, card, controller == caster, source && card == source);
+    if (!onBattlefield) {
+        facts.ownerKnown = true; // every non-battlefield zone (graveyard, exile, ...) belongs to its owner
+        facts.youOwn = controller == caster;
+    }
+    facts.xValue = xValue;
+    const rules::Match m = spec.cards.matches(facts);
     if (m == rules::Match::No) {
         reason = QStringLiteral("%1 is not a legal target (%2)").arg(nameOf(card), valid);
         return Legality::Illegal;
@@ -472,7 +481,8 @@ Legality stackTargetLegality(const rules::CardScriptLibrary &library,
                              const Server_Card *card,
                              const Server_Card *source,
                              Server_Player *&controller,
-                             QString &reason)
+                             QString &reason,
+                             std::optional<int> xValue = std::nullopt)
 {
     Server_CardZone *zone = card->getZone();
     if (!zone || zone->getName() != QLatin1String(ZoneNames::STACK)) {
@@ -492,7 +502,9 @@ Legality stackTargetLegality(const rules::CardScriptLibrary &library,
         reason = QStringLiteral("%1 is an ability, not a spell").arg(nameOf(card));
         return Legality::Illegal;
     }
-    const rules::Match m = spec.cards.matches(factsOf(library, card, controller == caster, false));
+    rules::CardFacts facts = factsOf(library, card, controller == caster, false);
+    facts.xValue = xValue;
+    const rules::Match m = spec.cards.matches(facts);
     if (m == rules::Match::No) {
         reason = QStringLiteral("%1 is not a legal target (%2)").arg(nameOf(card), valid);
         return Legality::Illegal;
@@ -542,6 +554,12 @@ void targetRange(const rules::ScriptAbility &link, int &min, int &max)
     min = qMin(min, max);
 }
 
+bool hasComputableX(const QMap<QString, QString> &svars)
+{
+    return svars.contains(QStringLiteral("X")) &&
+           rules::CountExpr::parseAmount(QStringLiteral("X"), svars).isSupported();
+}
+
 /// Reads what one arrow points at, for @p link. Returns the reason it is not a legal target, or an empty string.
 QString readTarget(const rules::CardScriptLibrary &library,
                    Server_Player *caster,
@@ -550,10 +568,12 @@ QString readTarget(const rules::CardScriptLibrary &library,
                    const rules::ScriptAbility &link,
                    const Server_Arrow *arrow,
                    Target &target,
-                   const QStringList &otherZones)
+                   const QStringList &otherZones,
+                   bool allowX = false,
+                   std::optional<int> xValue = std::nullopt)
 {
     const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
-    const rules::TargetSpec spec = rules::TargetSpec::parse(valid);
+    const rules::TargetSpec spec = rules::TargetSpec::parse(valid, allowX);
     Server_ArrowTarget *item = arrow->getTargetItem();
     if (auto *player = dynamic_cast<Server_Player *>(item)) {
         QString reason;
@@ -573,9 +593,10 @@ QString readTarget(const rules::CardScriptLibrary &library,
     Server_Player *controller = nullptr;
     QString reason;
     const Legality legality = link.api == QLatin1String("Counter")
-                                  ? stackTargetLegality(library, caster, spec, valid, card, spell, controller, reason)
+                                  ? stackTargetLegality(library, caster, spec, valid, card, spell, controller, reason,
+                                                        xValue)
                                   : cardTargetLegality(library, caster, spec, valid, card, controller, reason, source,
-                                                       otherZones, spell);
+                                                       otherZones, spell, xValue);
     if (legality != Legality::Legal) {
         return reason;
     }
@@ -595,7 +616,9 @@ QString findTargets(const rules::CardScriptLibrary &library,
                     const Server_Card *source,
                     const rules::ScriptAbility &link,
                     QList<Target> &targets,
-                    const QStringList &otherZones = {})
+                    const QStringList &otherZones = {},
+                    bool allowX = false,
+                    std::optional<int> xValue = std::nullopt)
 {
     int min = 1;
     int max = 1;
@@ -623,7 +646,8 @@ QString findTargets(const rules::CardScriptLibrary &library,
     }
     for (const Server_Arrow *arrow : arrows) {
         Target target;
-        if (const QString reason = readTarget(library, caster, spell, source, link, arrow, target, otherZones);
+        if (const QString reason =
+                readTarget(library, caster, spell, source, link, arrow, target, otherZones, allowX, xValue);
             !reason.isEmpty()) {
             return reason;
         }
@@ -764,7 +788,13 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 .arg(support.vetoReasons.join(QStringLiteral(", ")));
         }
         const int index = card->getOfferedTrigger();
-        if (rules::isEffectTriggerOffer(index)) {
+        if (index == rules::kImmediateTriggerOffer) {
+            const QString execute = card->getOfferedTriggerSvar().trimmed();
+            if (execute.isEmpty() || !face.svars.contains(execute)) {
+                return QStringLiteral("this trigger's effect (%1) is missing from the card").arg(execute);
+            }
+            firstLink = rules::ScriptAbility::parse(face.svars.value(execute));
+        } else if (rules::isEffectTriggerOffer(index)) {
             // A trigger of a resolved Effect (FX-S3): the game's effect list says which SVar, the face holds the chain.
             const EffectStatic *entry = nullptr;
             for (const EffectStatic &candidate : game->getEffectStatics()) {
@@ -1149,7 +1179,24 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 target = warded;
                 break;
             }
-            const QString reason = findTargets(library, caster, card, sourcePermanent, link, allTargets, otherZones);
+            const bool allowX = hasComputableX(face.svars);
+            std::optional<int> targetX;
+            if (allowX) {
+                EffectPlanContext xCtx;
+                xCtx.game = game;
+                xCtx.caster = caster;
+                xCtx.library = &library;
+                xCtx.spell = card;
+                xCtx.svars = &face.svars;
+                xCtx.sourcePermanent = sourcePermanent;
+                xCtx.players = players;
+                int xVal = 0;
+                if (effectsupport::evalAmount(QStringLiteral("X"), xCtx, &xVal)) {
+                    targetX = xVal;
+                }
+            }
+            const QString reason =
+                findTargets(library, caster, card, sourcePermanent, link, allTargets, otherZones, allowX, targetX);
             if (!reason.isEmpty()) {
                 return reason;
             }
@@ -2471,6 +2518,37 @@ QString CardEffectResolver::resolve(Server_Card *card,
     return {};
 }
 
+static bool targetedLinkInChain(const rules::CardFace &face,
+                                const rules::ScriptAbility &start,
+                                rules::ScriptAbility &link,
+                                Response_ValidTargets::Status &status,
+                                QString &reason)
+{
+    int found = 0;
+    int length = 0;
+    for (rules::ScriptAbility step = start; step.isValid() && length < 16; ++length) {
+        if (step.has(QStringLiteral("ValidTgts")) && ++found == 1) {
+            link = step;
+        }
+        const QString sub = step.param(QStringLiteral("SubAbility"));
+        if (sub.isEmpty()) {
+            break;
+        }
+        step = rules::ScriptAbility::parse(face.svars.value(sub));
+    }
+    if (found == 0) {
+        status = Response_ValidTargets::NO_TARGETS;
+        reason = QStringLiteral("this spell has no target");
+        return false;
+    }
+    if (found > 1) {
+        status = Response_ValidTargets::UNSUPPORTED;
+        reason = QStringLiteral("only one effect of a spell can have a target");
+        return false;
+    }
+    return true;
+}
+
 /// The one link of @p face's spell ability chain that has a target, for the valid-target query.
 /// Returns false with @p status and @p reason set when there is none or it can't be told.
 static bool targetedLink(const rules::CardFace &face,
@@ -2494,28 +2572,7 @@ static bool targetedLink(const rules::CardFace &face,
         reason = QStringLiteral("not a spell with an effect");
         return false;
     }
-    int found = 0;
-    int length = 0;
-    for (rules::ScriptAbility step = face.abilities[spell]; step.isValid() && length < 16; ++length) {
-        if (step.has(QStringLiteral("ValidTgts")) && ++found == 1) {
-            link = step;
-        }
-        const QString sub = step.param(QStringLiteral("SubAbility"));
-        if (sub.isEmpty()) {
-            break;
-        }
-        step = rules::ScriptAbility::parse(face.svars.value(sub));
-    }
-    if (found == 0) {
-        reason = QStringLiteral("this spell has no target");
-        return false;
-    }
-    if (found > 1) {
-        status = Response_ValidTargets::UNSUPPORTED;
-        reason = QStringLiteral("only one effect of a spell can have a target");
-        return false;
-    }
-    return true;
+    return targetedLinkInChain(face, face.abilities[spell], link, status, reason);
 }
 
 void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTargets &out) const
@@ -2537,33 +2594,57 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
         refuse(Response_ValidTargets::UNSUPPORTED, QStringLiteral("split card: resolve the half you cast by hand"));
         return;
     }
+    const rules::CardFace &face = lookup.script->faces[lookup.face];
     rules::ScriptAbility link;
     Response_ValidTargets::Status status = Response_ValidTargets::OK;
     QString reason;
-    if (!targetedLink(lookup.script->faces[lookup.face], link, status, reason)) {
+    bool hasTargetLink = false;
+    if (spell->isOfferedTrigger() && spell->getOfferedTrigger() == rules::kImmediateTriggerOffer) {
+        const QString execute = spell->getOfferedTriggerSvar().trimmed();
+        if (execute.isEmpty() || !face.svars.contains(execute)) {
+            refuse(Response_ValidTargets::NO_TARGETS, QStringLiteral("this trigger has no effect"));
+            return;
+        }
+        hasTargetLink =
+            targetedLinkInChain(face, rules::ScriptAbility::parse(face.svars.value(execute)), link, status, reason);
+    } else {
+        hasTargetLink = targetedLink(face, link, status, reason);
+    }
+    if (!hasTargetLink) {
         refuse(status, reason);
         return;
     }
+    EffectPlanContext queryContext;
+    queryContext.game = game;
+    queryContext.caster = caster;
+    queryContext.library = &library;
+    queryContext.spell = const_cast<Server_Card *>(spell);
+    queryContext.svars = &face.svars;
+    queryContext.sourcePermanent = spell->getOfferedTriggerSource();
+    queryContext.players = livePlayers(game);
+    queryContext.targeted = true;
     // A registered family can answer the query itself, or widen it to other zones.
     QStringList otherZones;
     if (const EffectHandler *handler = EffectHandlerRegistry::instance().find(link.api)) {
-        EffectPlanContext queryContext;
-        queryContext.game = game;
-        queryContext.caster = caster;
-        queryContext.library = &library;
-        queryContext.players = livePlayers(game);
-        queryContext.targeted = true;
         if (handler->legalTargets(link, queryContext, spell, out)) {
             return;
         }
         otherZones = handler->targetZones();
     }
+    const bool allowX = hasComputableX(face.svars);
     const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
-    const rules::TargetSpec spec = rules::TargetSpec::parse(valid);
+    const rules::TargetSpec spec = rules::TargetSpec::parse(valid, allowX);
     if (!spec.isSupported()) {
         refuse(Response_ValidTargets::UNSUPPORTED,
                QStringLiteral("the target %1 is not understood yet").arg(spec.unsupported.join(QStringLiteral(", "))));
         return;
+    }
+    std::optional<int> targetX;
+    if (spec.cards.usesX()) {
+        int xVal = 0;
+        if (effectsupport::evalAmount(QStringLiteral("X"), queryContext, &xVal)) {
+            targetX = xVal;
+        }
     }
 
     if (link.api == QLatin1String("Counter")) {
@@ -2580,7 +2661,7 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
                 Server_Player *controller = nullptr;
                 QString ignored;
                 const Legality legality =
-                    stackTargetLegality(library, caster, spec, valid, card, spell, controller, ignored);
+                    stackTargetLegality(library, caster, spec, valid, card, spell, controller, ignored, targetX);
                 if (legality == Legality::Illegal) {
                     continue;
                 }
@@ -2604,8 +2685,8 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
         for (const Server_Card *card : spec.hasCards && table ? table->getCards() : QList<Server_Card *>()) {
             Server_Player *controller = nullptr;
-            const Legality legality =
-                cardTargetLegality(library, caster, spec, valid, card, controller, ignored, nullptr, {}, spell);
+            const Legality legality = cardTargetLegality(library, caster, spec, valid, card, controller, ignored,
+                                                         nullptr, {}, spell, targetX);
             if (legality == Legality::Illegal) {
                 continue;
             }
@@ -2620,8 +2701,8 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
                                          : player->getZones().value(zoneName);
             for (const Server_Card *card : other ? other->getCards() : QList<Server_Card *>()) {
                 Server_Player *controller = nullptr;
-                const Legality legality =
-                    cardTargetLegality(library, caster, spec, valid, card, controller, ignored, nullptr, otherZones, spell);
+                const Legality legality = cardTargetLegality(library, caster, spec, valid, card, controller, ignored,
+                                                             nullptr, otherZones, spell, targetX);
                 if (legality == Legality::Illegal) {
                     continue;
                 }

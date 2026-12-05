@@ -57,6 +57,9 @@ bool amountOf(const rules::ScriptAbility &link,
               int *out,
               const QString &fallback = {});
 
+/// Evaluates an amount string (plain integer, SVar name such as "X", or Count$ expression) against @p ctx.
+bool evalAmount(const QString &text, const EffectPlanContext &ctx, int *out);
+
 /// Finds the owner of @p permanent on @p battlefield and checks that it can go to one of the owner's
 /// zones. Returns the reason it can't, or an empty string.
 QString findOwner(Server_Game *game, const Server_Card *permanent, Server_Player *battlefield, Server_Player *&owner);
