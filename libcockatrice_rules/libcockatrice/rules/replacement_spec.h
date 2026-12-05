@@ -2,6 +2,7 @@
 #define COCKATRICE_RULES_REPLACEMENT_SPEC_H
 
 #include "card_script.h"
+#include "static_condition.h"
 #include "valid_selector.h"
 
 #include <QSet>
@@ -58,6 +59,33 @@ struct ReplacementSpec
     QStringList origins;
     QStringList destinations;
     QString validCard; ///< ValidCard$ (Moved) or ValidTarget$ (DamageDone), verbatim.
+
+    /**
+     * How a `SelfEntersTapped` line decides whether the permanent enters tapped:
+     * - `Unconditional`: always enters tapped (`DB$ Tap | Defined$ Self | ETB$ True`).
+     * - `ConditionPresent`: enters tapped when pre-ETB permanents matching `selector` satisfy `compare`
+     *   (checklands, fastlands, slowlands, Mystic Sanctuary, etc.).
+     * - `ConditionOpponents`: enters tapped when live opponent count satisfies `compare` (`PlayerCountOpponents$Amount`).
+     * - `ConditionLowestLife`: enters tapped when the lowest live player life total satisfies `compare`
+     *   (`PlayerCountPlayers$LowestLifeTotal`).
+     * - `UnlessPayLife`: prompts the controller (`UNLESS_PAY`) to pay `payLife` life or enter tapped
+     *   (shocklands `PayLife<2>`, bolt-land MDFCs `PayLife<3>`).
+     */
+    struct EnterTapped
+    {
+        enum Mode
+        {
+            Unconditional,
+            ConditionPresent,
+            ConditionOpponents,
+            ConditionLowestLife,
+            UnlessPayLife,
+        };
+        Mode mode = Unconditional;
+        ValidSelector selector;   ///< ConditionPresent
+        ConditionCompare compare; ///< ConditionPresent / ConditionOpponents / ConditionLowestLife
+        int payLife = 0;          ///< UnlessPayLife (> 0)
+    } enterTapped;
 
     /**
      * Description of a "would go to the graveyard, goes elsewhere instead" line (self "would die ->

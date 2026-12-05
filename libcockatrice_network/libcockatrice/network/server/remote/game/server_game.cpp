@@ -1006,6 +1006,26 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
         return;
     }
     const QList<QPointer<QObject>> entered = enteredCards();
+    // MTG 614.12: ETB replacements evaluate the battlefield before the move, excluding simultaneously entering cards.
+    QSet<const Server_Card *> enteringSet;
+    for (const QPointer<QObject> &enteredCard : entered) {
+        if (auto *c = qobject_cast<Server_Card *>(enteredCard.data())) {
+            enteringSet.insert(c);
+        }
+    }
+    const QList<Server_Player *> live = serverrules::livePlayers(this);
+
+    auto tapCard = [&](Server_Player *controller, Server_CardZone *table, Server_Card *card) {
+        const int playerId = controller->getPlayerId();
+        controller->setCardAttrHelper(ges, playerId, table->getName(), card->getId(), AttrTapped, QStringLiteral("1"));
+        Event_GameLogNotice notice;
+        notice.set_notice_type(Event_GameLogNotice::ENTERED_TAPPED);
+        notice.set_card_id(card->getId());
+        notice.set_card_name(card->getName().toStdString());
+        notice.set_zone_name(ZoneNames::TABLE);
+        ges.enqueueGameEvent(notice, playerId);
+    };
+
     for (const QPointer<QObject> &enteredCard : entered) {
         auto *card = qobject_cast<Server_Card *>(enteredCard.data());
         Server_CardZone *table = card ? card->getZone() : nullptr;
@@ -1023,26 +1043,164 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
         }
         bool tap = false;
         bool noUntap = false;
+        int tapUnlessLife = 0;
         for (const rules::ScriptAbility &r : face->replacements) {
-            const rules::ReplacementSpec::Kind kind = rules::cachedReplacementSpec(*face, r).kind;
-            tap = tap || kind == rules::ReplacementSpec::SelfEntersTapped;
-            noUntap = noUntap || kind == rules::ReplacementSpec::SelfDoesntUntap;
+            const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*face, r);
+            if (spec.kind == rules::ReplacementSpec::SelfDoesntUntap) {
+                noUntap = true;
+                continue;
+            }
+            if (spec.kind != rules::ReplacementSpec::SelfEntersTapped) {
+                continue;
+            }
+            const rules::ReplacementSpec::EnterTapped &et = spec.enterTapped;
+            switch (et.mode) {
+                case rules::ReplacementSpec::EnterTapped::Unconditional:
+                    tap = true;
+                    break;
+                case rules::ReplacementSpec::EnterTapped::ConditionPresent: {
+                    int count = 0;
+                    bool unsure = false;
+                    for (Server_Player *otherPlayer : live) {
+                        Server_CardZone *otherTable = otherPlayer->getZones().value(ZoneNames::TABLE);
+                        for (Server_Card *other : otherTable ? otherTable->getCards() : QList<Server_Card *>()) {
+                            if (enteringSet.contains(other) || other->isOfferedTrigger()) {
+                                continue;
+                            }
+                            const rules::CardFacts facts =
+                                serverrules::factsOf(*library, other, otherPlayer == controller, other == card);
+                            const rules::Match m = et.selector.matches(facts);
+                            if (m == rules::Match::Unknown) {
+                                unsure = true;
+                                break;
+                            }
+                            if (m == rules::Match::Yes) {
+                                ++count;
+                            }
+                        }
+                        if (unsure) {
+                            break;
+                        }
+                    }
+                    if (!unsure && et.compare.test(count, et.compare.value)) {
+                        tap = true;
+                    }
+                    break;
+                }
+                case rules::ReplacementSpec::EnterTapped::ConditionOpponents: {
+                    int opponents = 0;
+                    for (Server_Player *p : live) {
+                        if (p != controller) {
+                            ++opponents;
+                        }
+                    }
+                    if (et.compare.test(opponents, et.compare.value)) {
+                        tap = true;
+                    }
+                    break;
+                }
+                case rules::ReplacementSpec::EnterTapped::ConditionLowestLife: {
+                    bool allHaveLife = !live.isEmpty();
+                    int lowest = 0;
+                    bool first = true;
+                    for (Server_Player *p : live) {
+                        if (!p->hasLifeCounter()) {
+                            allHaveLife = false;
+                            break;
+                        }
+                        const int life = p->getLifeTotal();
+                        lowest = first ? life : qMin(lowest, life);
+                        first = false;
+                    }
+                    if (allHaveLife && et.compare.test(lowest, et.compare.value)) {
+                        tap = true;
+                    }
+                    break;
+                }
+                case rules::ReplacementSpec::EnterTapped::UnlessPayLife:
+                    if (et.payLife > tapUnlessLife) {
+                        tapUnlessLife = et.payLife;
+                    }
+                    break;
+            }
         }
         const int playerId = controller->getPlayerId();
         if (tap && !card->getTapped()) {
-            controller->setCardAttrHelper(ges, playerId, table->getName(), card->getId(), AttrTapped, QStringLiteral("1"));
-            Event_GameLogNotice notice;
-            notice.set_notice_type(Event_GameLogNotice::ENTERED_TAPPED);
-            notice.set_card_id(card->getId());
-            notice.set_card_name(card->getName().toStdString());
-            notice.set_zone_name(ZoneNames::TABLE);
-            ges.enqueueGameEvent(notice, playerId);
+            tapCard(controller, table, card);
+        } else if (tapUnlessLife > 0 && !card->getTapped()) {
+            if (!controller->hasLifeCounter() || controller->getLifeTotal() < tapUnlessLife) {
+                tapCard(controller, table, card); // cannot pay the life cost (rule 119.4)
+            } else if (pendingResolve) {
+                Event_GameLogNotice notice;
+                notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+                notice.set_card_id(card->getId());
+                notice.set_card_name(card->getName().toStdString());
+                notice.set_zone_name(ZoneNames::TABLE);
+                notice.set_reason("enters tapped unless you pay life by hand: another question is waiting for an answer");
+                ges.enqueueGameEvent(notice, playerId);
+            } else {
+                PendingResolve pending;
+                pending.promptId = newPromptId();
+                pending.casterId = playerId;
+                pending.responderId = playerId;
+                pending.cardId = card->getId();
+                pending.cardName = card->getName();
+                pending.enterTapUnlessLife = tapUnlessLife;
+                pending.spec.kind = PromptSpec::UnlessPay;
+                pending.spec.responderId = playerId;
+                pending.spec.min = 1;
+                pending.spec.max = 1;
+                pending.spec.text =
+                    QStringLiteral("Pay %1 life so %2 enters untapped?").arg(tapUnlessLife).arg(card->getName());
+                pending.spec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1 life").arg(tapUnlessLife)},
+                                        {QStringLiteral("decline"), QStringLiteral("Enter tapped")}};
+                pending.deadline = promptDeadline();
+                openPrompt(pending, ges);
+            }
         }
         if (noUntap && !card->getDoesntUntap()) {
             controller->setCardAttrHelper(ges, playerId, table->getName(), card->getId(), AttrDoesntUntap,
                                           QStringLiteral("1"));
         }
     }
+}
+
+Response::ResponseCode Server_Game::answerEnterTapUnlessLife(const PendingResolve &pending,
+                                                             const QStringList &keys,
+                                                             GameEventStorage &ges)
+{
+    auto *controller = qobject_cast<Server_Player *>(getPlayers().value(pending.casterId, nullptr));
+    Server_CardZone *table = controller ? controller->getZones().value(ZoneNames::TABLE) : nullptr;
+    Server_Card *card = table ? table->getCard(pending.cardId) : nullptr;
+    if (!card || !controller || controller->getConceded()) {
+        closePrompt(Event_PromptClosed::STALE, QStringLiteral("the card is no longer on the battlefield"), ges);
+        return Response::RespContextError;
+    }
+    closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+    const int playerId = controller->getPlayerId();
+    const bool wantsPay = !keys.isEmpty() && keys.first() == QLatin1String("pay");
+    if (wantsPay && controller->hasLifeCounter() && controller->getLifeTotal() >= pending.enterTapUnlessLife) {
+        controller->changeLife(-pending.enterTapUnlessLife, ges);
+        ResolveRecord record;
+        record.noSpell = true;
+        record.spellName = card->getName();
+        record.casterPlayerId = playerId;
+        ResolveUndoStep lifeStep;
+        lifeStep.kind = ResolveUndoStep::Life;
+        lifeStep.playerId = playerId;
+        lifeStep.lifeDelta = -pending.enterTapUnlessLife;
+        record.steps.append(lifeStep);
+        pushResolveRecord(record);
+    } else if (!card->getTapped()) {
+        controller->setCardAttrHelper(ges, playerId, table->getName(), card->getId(), AttrTapped, QStringLiteral("1"));
+        Event_GameLogNotice notice;
+        notice.set_notice_type(Event_GameLogNotice::ENTERED_TAPPED);
+        notice.set_card_id(card->getId());
+        notice.set_card_name(card->getName().toStdString());
+        notice.set_zone_name(ZoneNames::TABLE);
+        ges.enqueueGameEvent(notice, playerId);
+    }
+    return Response::RespOk;
 }
 
 void Server_Game::offerTriggers(GameEventStorage &ges)

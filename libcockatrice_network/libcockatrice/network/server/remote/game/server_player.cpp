@@ -1301,6 +1301,9 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
     if (pending.enterCopy) {
         return answerEnterCopy(game, pending, keys, ges); // a card entering as a copy, not a spell on the stack
     }
+    if (pending.enterTapUnlessLife > 0) {
+        return game->answerEnterTapUnlessLife(pending, keys, ges);
+    }
     auto *caster = qobject_cast<Server_Player *>(game->getPlayers().value(pending.casterId, nullptr));
     Server_CardZone *stack = caster ? caster->getZones().value(ZoneNames::STACK) : nullptr;
     Server_Card *card = stack ? stack->getCard(pending.cardId) : nullptr;
