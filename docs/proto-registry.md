@@ -99,3 +99,4 @@ extendee, so the same number may appear under different extendees.
 - PROMPT-S6 (unless-pays): ServerInfo_Prompt.Kind UNLESS_PAY = 7 (options `pay` / `decline`, answered by responder_player_id). No others.
 - X-PAID (x-paid): message-local only: Command_PayCost field 6 x, Command_ActivateAbility field 7 x, Response_PayCost field 15 x_paid. No global numbers.
 - ALT-S3 (kicker): message-local only: Command_PayCost field 7 kicks, field 8 buyback; Response_PayCost field 16 kicks_paid, field 17 buyback_paid. No global numbers.
+- ISSUE-REPORT (branch issue-report, 2026-12-05): SessionCommand ext 1038 Command_ReportIssue (REPORT_ISSUE = 1038 in session_commands.proto); Response ext 1109 Response_ReportIssue (REPORT_ISSUE = 1109 in response.proto). Message-local: both messages' fields, Response_ReportIssue.Status. No others.
