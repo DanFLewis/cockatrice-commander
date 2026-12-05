@@ -19,6 +19,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_keyword_statics.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 
@@ -364,16 +365,18 @@ public:
                 bool legal = m == rules::Match::Yes;
                 bool blocked = false;
                 if (origin == QLatin1String(ZoneNames::TABLE)) {
-                    // Keywords that stop targeting are only read from the card's own script.
-                    const rules::CardFace *face = card->getFaceDown() ? nullptr : serverrules::faceOf(*ctx.library, card);
-                    for (const QString &keyword : face ? face->keywords : QStringList()) {
-                        const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
-                        if (name == QLatin1String("Shroud") ||
-                            (name.startsWith(QLatin1String("Hexproof")) && player != ctx.caster)) {
+                    // Shroud, Hexproof (and Hexproof from a quality), printed or granted; protection is unknown.
+                    QString ignored;
+                    const Server_Player *controller = player;
+                    switch (targetKeywordVerdict(*ctx.library, card, controller, ctx.caster, spell, ignored)) {
+                        case TargetKeywordVerdict::Blocked:
                             blocked = true;
-                        } else if (name.startsWith(QLatin1String("Protection")) || name.startsWith(QLatin1String("Ward"))) {
+                            break;
+                        case TargetKeywordVerdict::Unknown:
                             legal = false; // can't tell: listed as unknown
-                        }
+                            break;
+                        case TargetKeywordVerdict::Allowed:
+                            break;
                     }
                 }
                 if (blocked) {

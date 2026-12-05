@@ -3,6 +3,7 @@
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_effect_statics.h"
+#include "server_combat.h"
 #include "server_game.h"
 #include "server_player.h"
 #include "server_rules_support.h"
@@ -11,6 +12,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
 GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
@@ -99,4 +101,54 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         }
     }
     return result;
+}
+
+TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &library,
+                                          const Server_Card *card,
+                                          const Server_Player *controller,
+                                          const Server_Player *caster,
+                                          const Server_Card *targeting,
+                                          QString &reason)
+{
+    const QStringList keywords = combatKeywordsOf(library, card);
+    const bool opponent = controller != caster;
+    bool unknown = false;
+    for (const QString &keyword : keywords) {
+        const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
+        if (name == QLatin1String("Shroud")) {
+            reason = QStringLiteral("%1 has Shroud and can't be targeted").arg(card->getName());
+            return TargetKeywordVerdict::Blocked;
+        }
+        if (name == QLatin1String("Hexproof")) {
+            if (!opponent) {
+                continue;
+            }
+            const QString quality = keyword.section(QLatin1Char(':'), 1, 1).trimmed();
+            if (quality.isEmpty()) {
+                reason = QStringLiteral("%1 has Hexproof and can't be targeted by an opponent").arg(card->getName());
+                return TargetKeywordVerdict::Blocked;
+            }
+            const rules::ValidSelector selector = rules::ValidSelector::parse(quality);
+            rules::Match match = rules::Match::Unknown;
+            if (selector.isSupported() && targeting) {
+                match = selector.matches(serverrules::factsOf(library, targeting, false));
+            }
+            if (match == rules::Match::Yes) {
+                reason = QStringLiteral("%1 has %2 and can't be targeted by %3")
+                             .arg(card->getName(), keyword.section(QLatin1Char(':'), 0, 0) + QStringLiteral(" from ") +
+                                                       keyword.section(QLatin1Char(':'), 2, 2),
+                                  targeting->getName());
+                return TargetKeywordVerdict::Blocked;
+            }
+            if (match == rules::Match::Unknown) {
+                reason = QStringLiteral("%1 has %2; whether it can be targeted is not checked (resolve it by hand)")
+                             .arg(card->getName(), keyword);
+                unknown = true;
+            }
+        } else if (name.startsWith(QLatin1String("Protection"))) {
+            reason = QStringLiteral("%1 has %2; resolve it by hand").arg(card->getName(), name);
+            unknown = true;
+        }
+    }
+    return unknown ? TargetKeywordVerdict::Unknown : TargetKeywordVerdict::Allowed;
 }
