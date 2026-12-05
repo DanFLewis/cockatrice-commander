@@ -897,6 +897,17 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     return QStringLiteral("not automated yet (%1)").arg(a.reasons.join(QStringLiteral(", ")));
                 }
             }
+            // Forge checks a trigger's condition again as it resolves (the intervening if): a Phase trigger whose
+            // CheckSVar$ gate has turned false does nothing.
+            const rules::TriggerSpec offeredSpec = rules::cachedTriggerSpec(face, face.triggers[index]);
+            if (offeredSpec.gate.hasSVarCheck && offeredSpec.supported()) {
+                const rules::Match gate = serverrules::phaseGateHolds(
+                    game, library, offeredSpec, face, qobject_cast<Server_Player *>(card->getZone()->getPlayer()),
+                    card->getOfferedTriggerSource());
+                if (gate == rules::Match::No) {
+                    return QStringLiteral("its condition is no longer true, so it does nothing; move it away");
+                }
+            }
             const QString execute = face.triggers[index].param(QStringLiteral("Execute")).trimmed();
             if (execute.isEmpty() || !face.svars.contains(execute)) {
                 return QStringLiteral("this trigger's effect (%1) is missing from the card").arg(execute);
