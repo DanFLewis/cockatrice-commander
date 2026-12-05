@@ -1101,6 +1101,21 @@ void Server_Game::pruneEffectStatics()
         if (!controller || controller->getConceded() ||
             !serverrules::findCardInAnyZone(this, effectStatics[i].sourcePlayerId, effectStatics[i].sourceCardId)) {
             effectStatics.removeAt(i);
+            continue;
+        }
+        // FX-S4: a remembered card that has left its zone ends the effect (ExileOnMoved) or is dropped (ForgetOnMoved).
+        EffectStatic &entry = effectStatics[i];
+        for (int r = entry.remembered.size() - 1; r >= 0; --r) {
+            if (serverrules::rememberedObjectPresent(this, entry.remembered[r])) {
+                continue;
+            }
+            if (entry.exileOnMoved) {
+                effectStatics.removeAt(i);
+                break;
+            }
+            if (entry.forgetOnMoved) {
+                entry.remembered.removeAt(r);
+            }
         }
     }
 }
