@@ -92,7 +92,7 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.event = TriggerSpec::Event::SpellCast;
     spec.unsupported.append(QStringLiteral("trigger:SpellCast"));
     static const QSet<QString> known = {"ValidCard", "ValidActivatingPlayer", "TriggerZones", "OptionalDecider",
-                                        "Execute"};
+                                        "Execute", "PlayerTurn", "OpponentTurn"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || known.contains(key)) {
@@ -126,6 +126,16 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
     if (trigger.has(QStringLiteral("OptionalDecider")) &&
         trigger.param(QStringLiteral("OptionalDecider")).trimmed() != QLatin1String("You")) {
         spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.OptionalDecider"));
+    }
+    const bool yourTurn = trigger.param(QStringLiteral("PlayerTurn")).trimmed() == QLatin1String("True");
+    const bool theirTurn = trigger.param(QStringLiteral("OpponentTurn")).trimmed() == QLatin1String("True");
+    if ((trigger.has(QStringLiteral("PlayerTurn")) && !yourTurn) || (trigger.has(QStringLiteral("OpponentTurn")) && !theirTurn) ||
+        (yourTurn && theirTurn)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.Turn"));
+    } else if (yourTurn) {
+        spec.turn = TriggerSpec::TurnFilter::YourTurn;
+    } else if (theirTurn) {
+        spec.turn = TriggerSpec::TurnFilter::OpponentTurn;
     }
     spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");
     spec.execute = trigger.param(QStringLiteral("Execute")).trimmed();

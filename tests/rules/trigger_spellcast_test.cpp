@@ -96,6 +96,19 @@ TEST(TriggerSpellCast, ActivatingPlayerAndOptional)
               (QStringList{gate, "trigger-param:SpellCast.OptionalDecider"}));
 }
 
+TEST(TriggerSpellCast, TurnFilters)
+{
+    EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | Execute$ X").turn, TriggerSpec::TurnFilter::Any);
+    const TriggerSpec mine = specOf("Mode$ SpellCast | ValidCard$ Card | PlayerTurn$ True | Execute$ X");
+    EXPECT_EQ(mine.turn, TriggerSpec::TurnFilter::YourTurn);
+    EXPECT_EQ(mine.unsupported, QStringList{gate});
+    const TriggerSpec theirs = specOf("Mode$ SpellCast | ValidCard$ Card | OpponentTurn$ True | Execute$ X");
+    EXPECT_EQ(theirs.turn, TriggerSpec::TurnFilter::OpponentTurn);
+    EXPECT_EQ(theirs.unsupported, QStringList{gate});
+    EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | PlayerTurn$ False | Execute$ X").unsupported,
+              (QStringList{gate, "trigger-param:SpellCast.Turn"}));
+}
+
 TEST(TriggerSpellCast, UnsupportedShapesNameTheirReason)
 {
     EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card.wasCastFromExile | Execute$ X").unsupported,
