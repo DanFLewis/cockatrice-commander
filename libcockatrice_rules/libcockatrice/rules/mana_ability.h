@@ -2,6 +2,8 @@
 #define COCKATRICE_RULES_MANA_ABILITY_H
 
 #include "card_script.h"
+#include "count_expr.h"
+#include "valid_selector.h"
 
 #include <QList>
 #include <QString>
@@ -25,6 +27,15 @@ struct ManaAbility
     bool commanderIdentity = false; ///< `Combo ColorIdentity`: options are the commanders' identity
     bool restricted = false;        ///< `RestrictValid$`: the mana is added unrestricted (counters carry none)
     QStringList unsupported;        ///< why the server cannot run it (`produced:Chosen`, `amount:X`, ...)
+    /// MANA-S7: `Amount$ X` with a count in the face's SVars. `amount` is then 1 and the server multiplies
+    /// (fixed) or picks (choose) `count` mana, read from the board at tap time.
+    bool counted = false;
+    CountExpr count;
+    /// MANA-S7: `AB$ ManaReflected`: one mana of a colour (or type, with colourless) the permanents matching
+    /// `reflectValid` could produce. `options` is worked out by the server from the board.
+    bool reflected = false;
+    bool reflectType = false; ///< `ColorOrType$ Type`: colourless counts
+    ValidSelector reflectValid;
 
     [[nodiscard]] bool isSupported() const
     {
@@ -33,7 +44,36 @@ struct ManaAbility
 };
 
 /// The face's mana abilities in a stable order: scripted `A:` lines first, then intrinsic basic land types.
-QList<ManaAbility> manaAbilities(const CardFace &face);
+/// @p extraTypes are types a static gave the permanent (MANA-S7): a granted basic land type adds its intrinsic ability.
+QList<ManaAbility> manaAbilities(const CardFace &face, const QStringList &extraTypes = {});
+
+/// A plain `S:Mode$ Continuous | AddType$ ...` line (MANA-S7), for the types it gives the cards it affects. The
+/// grant is plain when it only adds types (no Remove/Set, no condition): `unsupported` lists why it is not.
+struct TypeGrant
+{
+    bool present = false; ///< a Continuous static with AddType$
+    ValidSelector affected;
+    QStringList types;    ///< each type word added, `AllBasicLandType` expanded
+    QStringList unsupported;
+
+    [[nodiscard]] bool supported() const
+    {
+        return present && unsupported.isEmpty() && !types.isEmpty();
+    }
+    static TypeGrant parse(const ScriptAbility &ability);
+};
+
+/// A `T:Mode$ TapsForMana` trigger whose effect adds fixed mana (MANA-S7), e.g. "whenever you tap a Swamp for mana,
+/// add an additional {B}". Triggers whose effect is not mana are not listed.
+struct ManaBonus
+{
+    ValidSelector valid;        ///< `ValidCard$`: the permanent tapped
+    bool activatorYou = false;  ///< `Activator$ You`: only when the trigger's controller taps
+    QString fixed;              ///< letters added, already multiplied by Amount$
+    QStringList unsupported;    ///< why the server cannot add it
+};
+
+QList<ManaBonus> manaBonuses(const CardFace &face);
 
 /// Colour letters (`WUBRG` order) of a card's colour identity: the mana cost, `Colors:` indicator and mana
 /// symbols in the oracle text of every face. Empty for a colourless identity.
