@@ -99,6 +99,9 @@ struct Step
     QList<EndOfTurnBuff> buffs = {};
     /// Handler: an effect planned by a registered EffectHandler
     std::shared_ptr<PlannedEffect> effect = {};
+    /// Damage, CardCounter (loyalty), Life: the step is damage dealt by a DealDamage / DamageAll link, so
+    /// DamageDone triggers watch it
+    bool dealsDamage = false;
 };
 
 /// The one target an arrow from the spell points at.
@@ -876,6 +879,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 Step step{Step::Damage, {}, amount};
                 step.card = permanent;
                 step.controller = battlefield;
+                step.dealsDamage = true;
                 steps.append(step);
             }
             return QString();
@@ -885,6 +889,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
             step.card = permanent;
             step.controller = battlefield;
             step.counterId = counterId;
+            step.dealsDamage = true;
             steps.append(step);
             return QString();
         }
@@ -1147,7 +1152,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
                             .arg(QString::fromStdString(p->getUserInfo()->name()));
                     }
                 }
-                steps.append({Step::Life, affected, -amount});
+                Step hurt{Step::Life, affected, -amount};
+                hurt.dealsDamage = true;
+                steps.append(hurt);
                 return QString();
             };
             QString reason;
@@ -1488,6 +1495,21 @@ QString CardEffectResolver::resolve(Server_Card *card,
 
     QMap<const Server_Card *, int> dealt; // damage actually marked by this resolve, per card
     QList<Event_GameLogNotice> notices;
+    // DamageDone triggers: what dealt the damage (the permanent an offered trigger came from, else the spell) and
+    // its controller. An offered trigger whose permanent is gone has no known source: nothing is offered.
+    QList<TriggerEvent> damageEvents;
+    Server_Card *damageSource = card->isOfferedTrigger() ? sourcePermanent : card;
+    int damageSourceController = caster->getPlayerId();
+    if (damageSource && damageSource != card) {
+        auto *sourceOwner = damageSource->getZone() ? damageSource->getZone()->getPlayer() : nullptr;
+        damageSourceController = sourceOwner ? sourceOwner->getPlayerId() : -1;
+    }
+    auto noteDamage = [&](Server_Player *victim, Server_Card *victimCard) {
+        if (damageSource && damageSourceController != -1 && victim) {
+            damageEvents.append(
+                effectsupport::damageEvent(library, damageSource, damageSourceController, victim, victimCard, false));
+        }
+    };
     for (const Step &step : steps) {
         switch (step.kind) {
             case Step::Damage: {
@@ -1497,6 +1519,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
                                                    QString::number(before + step.amount));
                 const int delta = step.card->getDamage() - before;
                 dealt[step.card] += delta;
+                if (delta > 0 && step.dealsDamage) {
+                    noteDamage(step.controller, step.card);
+                }
                 if (delta > 0 && !killed.contains(step.card)) {
                     ResolveUndoStep undoStep;
                     undoStep.kind = ResolveUndoStep::Damage;
@@ -1518,6 +1543,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 ResponseContainer rc(0);
                 step.controller->cmdSetCardCounter(cmd, rc, ges);
                 const int delta = step.card->getCounter(step.counterId) - before;
+                if (delta < 0 && step.dealsDamage) {
+                    noteDamage(step.controller, step.card);
+                }
                 if (delta != 0) {
                     ResolveUndoStep undoStep;
                     undoStep.kind = ResolveUndoStep::CardCounter;
@@ -1590,6 +1618,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     const int before = p->getLifeTotal();
                     p->changeLife(step.amount, ges);
                     const int delta = p->getLifeTotal() - before;
+                    if (delta < 0 && step.dealsDamage) {
+                        noteDamage(p, nullptr);
+                    }
                     if (delta != 0) {
                         ResolveUndoStep undoStep;
                         undoStep.kind = ResolveUndoStep::Life;
@@ -1813,6 +1844,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
             caster->moveCard(ges, stack, {&spellMove}, caster->getZones().value(ZoneNames::GRAVE), 0, 0);
         }
     }
+
+    // Offered last, so the board the triggers see is the one after the spell and what died of the damage.
+    record.offeredTokens = effectsupport::offerDamage(game, damageEvents, ges);
 
     if (recordOut) {
         *recordOut = std::move(record);
@@ -2178,7 +2212,8 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         }
     }
 
-    // Phase 2: apply exact inverse operations in reverse order.
+    // Phase 2: apply exact inverse operations in reverse order. The offers this resolve made go first.
+    effectsupport::withdrawOffers(game, record.offeredTokens, ges);
     if (record.noSpell) {
         // a state-based action: no spell to put back
     } else if (record.spellPlaced) {

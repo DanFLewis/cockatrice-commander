@@ -27,8 +27,8 @@ struct DamageParty
 };
 
 /// The `Mode$ DamageDone` / `Mode$ DamageDoneOnce` part of a `T:` line. Parsed by TriggerSpec::parse; the server
-/// half (TRIG-S7b) consults it once damage is noted. Parsed only: the trigger stays manual behind
-/// `trigger:DamageDone` / `trigger:DamageDoneOnce`.
+/// half (TRIG-S7b) consults it once damage is dealt. Shapes not parsed keep their reasons and stay manual; the old
+/// `trigger:DamageDone` gate is gone.
 struct DamageDoneSpec
 {
     enum class Combat
