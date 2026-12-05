@@ -11,6 +11,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_rules_capabilities.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -35,6 +36,7 @@
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/response_card_support.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/response_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -495,3 +497,45 @@ TEST_F(ActivateTest, ManualTappingStaysUnchanged)
 }
 
 } // namespace
+
+TEST_F(ActivateTest, AbilityListUsesTheIndicesActivationExpects)
+{
+    startGame();
+    Server_Card *card = seer();
+    Response_CardSupport support;
+    ASSERT_TRUE(serverrules::describeCardSupport(&server.library, QStringLiteral("Test Seer"), QString(), support));
+    ASSERT_EQ(support.abilities_size(), 4);
+    for (const auto &entry : support.abilities()) {
+        GameEventStorage ges;
+        const Response::ResponseCode code = activate(card, static_cast<int>(entry.ability_index()), ges);
+        // The list agrees with what Command_ActivateAbility does for every index it names.
+        EXPECT_EQ(code == Response::RespOk, entry.automated()) << entry.ability_index();
+        EXPECT_EQ(entry.reason().empty(), entry.automated()) << entry.ability_index();
+    }
+    // Mana ability: flagged, not automated, with a reason.
+    EXPECT_EQ(support.abilities(0).ability_index(), 0u);
+    EXPECT_TRUE(support.abilities(0).is_mana_ability());
+    EXPECT_FALSE(support.abilities(0).automated());
+    EXPECT_FALSE(support.abilities(0).reason().empty());
+    // A supported ability carries its description and cost.
+    EXPECT_EQ(support.abilities(1).ability_index(), 1u);
+    EXPECT_FALSE(support.abilities(1).is_mana_ability());
+    EXPECT_TRUE(support.abilities(1).automated());
+    EXPECT_EQ(support.abilities(1).text(), "Draw a card.");
+    EXPECT_EQ(support.abilities(1).cost(), "1 T");
+    // An unsupported chain says why, and falls back to the cost and API name when it has no description.
+    EXPECT_FALSE(support.abilities(2).automated());
+    EXPECT_NE(support.abilities(2).reason().find("Bogus"), std::string::npos);
+    EXPECT_EQ(support.abilities(3).text(), "5: GainLife");
+}
+
+TEST_F(ActivateTest, AbilityListSkipsSpellsAndIsAnsweredWithAutomationOff)
+{
+    startGame(false);
+    Response_CardSupport charm;
+    ASSERT_TRUE(serverrules::describeCardSupport(&server.library, QStringLiteral("Test Charm"), QString(), charm));
+    EXPECT_EQ(charm.abilities_size(), 0); // an SP line is cast, not activated
+    Response_CardSupport seerInfo;
+    ASSERT_TRUE(serverrules::describeCardSupport(&server.library, QStringLiteral("Test Seer"), QString(), seerInfo));
+    EXPECT_EQ(seerInfo.abilities_size(), 4);
+}
