@@ -17,6 +17,7 @@
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/target_spec.h>
@@ -42,10 +43,16 @@ struct Step
         Draw,
         Life,
         LeaveBattlefield,
+        Damage,
+        CardCounter,
         CreateTokens,
     } kind;
     QList<Server_Player *> players = {};
     int amount = 0;
+    /// Damage, CardCounter: the permanent, whose battlefield it is on, and (CardCounter) which counter
+    Server_Card *card = nullptr;
+    Server_Player *controller = nullptr;
+    int counterId = 0;
     /// LeaveBattlefield: cards keyed by (battlefield they are on, owner whose zone they go to)
     QMap<std::pair<Server_Player *, Server_Player *>, QList<Server_Card *>> cards = {};
     /// LeaveBattlefield: the owner's zone the cards go to, and where in it (-1 is the bottom)
@@ -139,6 +146,68 @@ bool isIndestructible(const rules::CardScriptLibrary &library, const Server_Card
     return face && face->keywords.contains(QStringLiteral("Indestructible"));
 }
 
+/// The card's toughness, read from the P/T the players see, else the script's base toughness. Returns
+/// false when it can't be known (a `*` toughness, or a token without P/T).
+bool toughnessOf(const rules::CardScriptLibrary &library, const Server_Card *card, int &toughness)
+{
+    const QString pt = card->getPT();
+    if (!pt.isEmpty()) {
+        const int slash = pt.indexOf(QLatin1Char('/'));
+        bool ok = false;
+        toughness = slash < 0 ? 0 : pt.mid(slash + 1).trimmed().toInt(&ok);
+        return ok;
+    }
+    if (card->getFaceDown()) {
+        toughness = 2;
+        return true;
+    }
+    int power = 0;
+    const rules::CardFace *face = faceOf(library, card);
+    return face && face->basePowerToughness(power, toughness);
+}
+
+/// The card's own script has an ability that regenerates it.
+bool hasRegenerate(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    const rules::CardFace *face = card->getFaceDown() ? nullptr : faceOf(library, card);
+    for (const rules::ScriptAbility &a : face ? face->abilities : QList<rules::ScriptAbility>()) {
+        if (a.api == QLatin1String("Regenerate")) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool hasType(const rules::CardFace *face, const QString &type)
+{
+    return face && face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(type);
+}
+
+/// A creature for damage purposes: face-down, scripted with the Creature type, or a token with P/T.
+bool isCreature(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    if (card->getFaceDown()) {
+        return true;
+    }
+    const rules::CardFace *face = faceOf(library, card);
+    return face ? hasType(face, QStringLiteral("Creature")) : !card->getPT().isEmpty();
+}
+
+/// The one counter a planeswalker or battle carries, or false when it has none or several kinds.
+bool loyaltyCounterOf(const rules::CardScriptLibrary &library, const Server_Card *card, int &counterId)
+{
+    const rules::CardFace *face = card->getFaceDown() ? nullptr : faceOf(library, card);
+    if (!face || hasType(face, QStringLiteral("Creature")) ||
+        !(hasType(face, QStringLiteral("Planeswalker")) || hasType(face, QStringLiteral("Battle")))) {
+        return false;
+    }
+    if (card->getCounters().size() != 1) {
+        return false;
+    }
+    counterId = card->getCounters().cbegin().key();
+    return true;
+}
+
 ResolveSnapshotCard snapshotCard(const Server_Card *card,
                                  int controllerId,
                                  int ownerId,
@@ -170,6 +239,7 @@ ResolveSnapshotCard snapshotCard(const Server_Card *card,
     snap.tapped = card->getTapped();
     snap.attacking = card->getAttacking();
     snap.doesntUntap = card->getDoesntUntap();
+    snap.damage = card->getDamage();
     snap.color = card->getColor();
     snap.pt = card->getPT();
     snap.basePT = card->getBasePT();
@@ -211,6 +281,9 @@ void restoreCardState(Server_Player *owner,
     }
     if (snap.doesntUntap && !card->getDoesntUntap()) {
         owner->setCardAttrHelper(ges, ownerId, zoneName, cardId, AttrDoesntUntap, QStringLiteral("1"));
+    }
+    if (snap.damage > 0 && card->getDamage() != snap.damage) {
+        owner->setCardAttrHelper(ges, ownerId, zoneName, cardId, AttrDamage, QString::number(snap.damage));
     }
     if (!snap.annotation.isEmpty() && card->getAnnotation() != snap.annotation) {
         owner->setCardAttrHelper(ges, ownerId, zoneName, cardId, AttrAnnotation, snap.annotation);
@@ -563,9 +636,17 @@ QString CardEffectResolver::resolve(Server_Card *card,
 
     QList<Step> steps;
     QSet<const Server_Card *> leaving; // a card can only leave the battlefield once
+    QMap<Server_Card *, int> plannedDamage;
+    QList<Server_Card *> damageOrder;
+    QMap<Server_Card *, Server_Player *> damageController;
+    bool lethalPhase = false;
     auto leave = [&](Server_Card *permanent, Server_Player *battlefield, Step &step) {
         if (leaving.contains(permanent)) {
             return QStringLiteral("%1 would leave the battlefield twice; resolve it by hand").arg(nameOf(permanent));
+        }
+        if (!lethalPhase && plannedDamage.contains(permanent)) {
+            return QStringLiteral("%1 is damaged and would also leave the battlefield; resolve it by hand")
+                .arg(nameOf(permanent));
         }
         Server_Player *owner = nullptr;
         const QString reason = findOwner(game, permanent, battlefield, owner);
@@ -574,6 +655,59 @@ QString CardEffectResolver::resolve(Server_Card *card,
             step.cards[{battlefield, owner}].append(permanent);
         }
         return reason;
+    };
+    // Damage: creatures are marked (and, below, destroyed when it is lethal), planeswalkers and battles lose
+    // their one loyalty or defense counter. Nothing in the chain moves the damaged cards before the end.
+    auto damageRefusal = [&]() {
+        for (const QString &keyword : face.keywords) {
+            const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
+            for (const QString &banned : {QStringLiteral("Lifelink"), QStringLiteral("Infect"),
+                                          QStringLiteral("Wither"), QStringLiteral("Deathtouch")}) {
+                if (name == banned) {
+                    return QStringLiteral("this spell has %1; resolve it by hand").arg(banned);
+                }
+            }
+        }
+        if (const Server_Card *replacer = damageReplacer(library, players)) {
+            return QStringLiteral("%1 changes how damage is dealt; resolve it by hand").arg(nameOf(replacer));
+        }
+        return QString();
+    };
+    auto damageCard = [&](Server_Card *permanent, Server_Player *battlefield, int amount) {
+        if (leaving.contains(permanent)) {
+            return QStringLiteral("%1 would be damaged after leaving the battlefield; resolve it by hand")
+                .arg(nameOf(permanent));
+        }
+        int counterId = 0;
+        if (isCreature(library, permanent)) {
+            if (amount > 0) {
+                if (!plannedDamage.contains(permanent)) {
+                    damageOrder.append(permanent);
+                    damageController.insert(permanent, battlefield);
+                }
+                plannedDamage[permanent] += amount;
+                Step step{Step::Damage, {}, amount};
+                step.card = permanent;
+                step.controller = battlefield;
+                steps.append(step);
+            }
+            return QString();
+        }
+        if (loyaltyCounterOf(library, permanent, counterId)) {
+            Step step{Step::CardCounter, {}, amount};
+            step.card = permanent;
+            step.controller = battlefield;
+            step.counterId = counterId;
+            steps.append(step);
+            return QString();
+        }
+        const rules::CardFace *permanentFace = permanent->getFaceDown() ? nullptr : faceOf(library, permanent);
+        if (permanentFace && (hasType(permanentFace, QStringLiteral("Planeswalker")) ||
+                              hasType(permanentFace, QStringLiteral("Battle")))) {
+            return QStringLiteral("%1 needs exactly one kind of counter to take damage; resolve it by hand")
+                .arg(nameOf(permanent));
+        }
+        return QStringLiteral("%1 is not a creature, planeswalker or battle; resolve it by hand").arg(nameOf(permanent));
     };
     int tokensPlanned = 0;
     int supportedEffects = 0;
@@ -645,32 +779,64 @@ QString CardEffectResolver::resolve(Server_Card *card,
             }
             steps.append(step);
             ++supportedEffects;
-        } else if (api == QLatin1String("DealDamage") && targeted) {
-            if (!target.player) {
-                if (firstUnmodelledReason.isEmpty()) {
-                    firstUnmodelledReason = QStringLiteral("damage to creatures is not modelled yet; resolve it by hand");
-                }
-                skippedWarnings.append(QStringLiteral("DealDamage (damage to creatures is not modelled yet)"));
-                continue;
-            }
-            for (const QString &keyword : {QStringLiteral("Lifelink"), QStringLiteral("Infect")}) {
-                if (face.keywords.contains(keyword)) {
-                    return QStringLiteral("this spell has %1; resolve it by hand").arg(keyword);
-                }
-            }
-            if (const Server_Card *replacer = damageReplacer(library, players)) {
-                return QStringLiteral("%1 changes how damage is dealt; resolve it by hand").arg(nameOf(replacer));
-            }
-            if (!target.player->hasLifeCounter()) {
-                return QStringLiteral("%1 has no life counter")
-                    .arg(QString::fromStdString(target.player->getUserInfo()->name()));
+        } else if (api == QLatin1String("DealDamage") || api == QLatin1String("DamageAll")) {
+            const QString refusal = damageRefusal();
+            if (!refusal.isEmpty()) {
+                return refusal;
             }
             bool ok = false;
             const int amount = link.param(QStringLiteral("NumDmg")).toInt(&ok);
             if (!ok) {
                 return QStringLiteral("this spell has no damage amount the server can read");
             }
-            steps.append({Step::Life, {target.player}, -amount});
+            auto damagePlayers = [&](const QList<Server_Player *> &affected) {
+                for (const Server_Player *p : affected) {
+                    if (!p->hasLifeCounter()) {
+                        return QStringLiteral("%1 has no life counter")
+                            .arg(QString::fromStdString(p->getUserInfo()->name()));
+                    }
+                }
+                steps.append({Step::Life, affected, -amount});
+                return QString();
+            };
+            QString reason;
+            if (api == QLatin1String("DamageAll")) {
+                if (link.has(QStringLiteral("ValidCards"))) {
+                    const QString valid = link.param(QStringLiteral("ValidCards"));
+                    const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
+                    for (Server_Player *p : players) {
+                        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+                        for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                            const rules::Match m = selector.matches(factsOf(
+                                library, permanent, p == caster, sourcePermanent && permanent == sourcePermanent));
+                            if (m == rules::Match::Unknown) {
+                                return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                                    .arg(nameOf(permanent), valid);
+                            }
+                            if (m == rules::Match::Yes) {
+                                reason = damageCard(permanent, p, amount);
+                                if (!reason.isEmpty()) {
+                                    return reason;
+                                }
+                            }
+                        }
+                    }
+                }
+                if (link.has(QStringLiteral("ValidPlayers"))) {
+                    reason = damagePlayers(definedPlayers(link.param(QStringLiteral("ValidPlayers")).trimmed()));
+                }
+            } else if (targeted && target.card) {
+                reason = damageCard(target.card, target.controller, amount);
+            } else if (targeted && target.player) {
+                reason = damagePlayers({target.player});
+            } else if (targeted) {
+                // no player and no card: nothing to damage
+            } else {
+                reason = damagePlayers(definedPlayers(defined));
+            }
+            if (!reason.isEmpty()) {
+                return reason;
+            }
             ++supportedEffects;
         } else if (api == QLatin1String("Token") && !targeted) {
             const rules::TokenEffect effect = rules::TokenEffect::parse(link);
@@ -711,6 +877,43 @@ QString CardEffectResolver::resolve(Server_Card *card,
         return QStringLiteral("not automated yet (%1)").arg(fullReasons.join(QStringLiteral(", ")));
     }
 
+    // Lethal damage: state-based actions are only checked once the whole chain is done, so creatures with
+    // marked + new damage at or above their toughness leave in one last step, which undo brings back.
+    struct Flag
+    {
+        Server_Card *card;
+        QString reason;
+    };
+    QList<Flag> flags;
+    QSet<const Server_Card *> killed;
+    {
+        lethalPhase = true;
+        Step lethal{Step::LeaveBattlefield, {}, 0};
+        for (Server_Card *creature : damageOrder) {
+            int toughness = 0;
+            const int total = creature->getDamage() + plannedDamage.value(creature);
+            if (!toughnessOf(library, creature, toughness)) {
+                flags.append({creature, QStringLiteral("its toughness is not known")});
+            } else if (total >= toughness) {
+                if (isIndestructible(library, creature)) {
+                    flags.append({creature, QStringLiteral("it is indestructible")});
+                } else if (hasRegenerate(library, creature)) {
+                    flags.append({creature, QStringLiteral("it can regenerate")});
+                } else {
+                    const QString reason = leave(creature, damageController.value(creature), lethal);
+                    if (reason.isEmpty()) {
+                        killed.insert(creature);
+                    } else {
+                        flags.append({creature, reason});
+                    }
+                }
+            }
+        }
+        if (!lethal.cards.isEmpty()) {
+            steps.append(lethal);
+        }
+    }
+
     ResolveRecord record;
     record.casterPlayerId = caster->getPlayerId();
     record.spellCardId = card->getId();
@@ -720,8 +923,55 @@ QString CardEffectResolver::resolve(Server_Card *card,
     record.globalStackIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
     record.spellSnapshot = snapshotCard(card, caster->getPlayerId(), caster->getPlayerId(), ZoneNames::GRAVE, 0);
 
+    QMap<const Server_Card *, int> dealt; // damage actually marked by this resolve, per card
+    QList<Event_GameLogNotice> notices;
     for (const Step &step : steps) {
         switch (step.kind) {
+            case Step::Damage: {
+                const int before = step.card->getDamage();
+                step.controller->setCardAttrHelper(ges, step.controller->getPlayerId(), ZoneNames::TABLE,
+                                                   step.card->getId(), AttrDamage,
+                                                   QString::number(before + step.amount));
+                const int delta = step.card->getDamage() - before;
+                dealt[step.card] += delta;
+                if (delta > 0 && !killed.contains(step.card)) {
+                    ResolveUndoStep undoStep;
+                    undoStep.kind = ResolveUndoStep::Damage;
+                    undoStep.playerId = step.controller->getPlayerId();
+                    undoStep.cardId = step.card->getId();
+                    undoStep.delta = delta;
+                    record.steps.append(undoStep);
+                }
+                break;
+            }
+            case Step::CardCounter: {
+                const int before = step.card->getCounter(step.counterId);
+                Command_SetCardCounter cmd;
+                cmd.set_zone(ZoneNames::TABLE);
+                cmd.set_card_id(step.card->getId());
+                cmd.set_counter_id(step.counterId);
+                cmd.set_counter_value(qMax(0, before - step.amount));
+                ResponseContainer rc(0);
+                step.controller->cmdSetCardCounter(cmd, rc, ges);
+                const int delta = step.card->getCounter(step.counterId) - before;
+                if (delta != 0) {
+                    ResolveUndoStep undoStep;
+                    undoStep.kind = ResolveUndoStep::CardCounter;
+                    undoStep.playerId = step.controller->getPlayerId();
+                    undoStep.cardId = step.card->getId();
+                    undoStep.counterId = step.counterId;
+                    undoStep.delta = delta;
+                    record.steps.append(undoStep);
+                }
+                if (before > 0 && step.card->getCounter(step.counterId) == 0) {
+                    Event_GameLogNotice notice;
+                    notice.set_notice_type(Event_GameLogNotice::LOYALTY_ZERO);
+                    notice.set_card_id(step.card->getId());
+                    notice.set_card_name(nameOf(step.card).toStdString());
+                    notices.append(notice);
+                }
+                break;
+            }
             case Step::Draw:
                 for (Server_Player *p : step.players) {
                     Server_CardZone *hand = p->getZones().value(ZoneNames::HAND);
@@ -804,6 +1054,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     for (Server_Card *permanent : it.value()) {
                         undoStep.leftBattlefield.append(snapshotCard(permanent, battlefield->getPlayerId(),
                                                                      owner->getPlayerId(), step.destination, step.x));
+                        // Damage this resolve marked is undone with the move; what was there before comes back.
+                        undoStep.leftBattlefield.last().damage =
+                            qMax(0, permanent->getDamage() - dealt.value(permanent, 0));
                         for (Server_Card *attached : permanent->getAttachedCards()) {
                             if (attached->getZone() && attached->getZone()->getPlayer()) {
                                 const int attOwner = attached->getZone()->getPlayer()->getPlayerId();
@@ -837,6 +1090,19 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 break;
             }
         }
+    }
+
+    for (const Flag &flag : flags) {
+        Event_GameLogNotice notice;
+        notice.set_notice_type(Event_GameLogNotice::LETHAL_DAMAGE);
+        notice.set_card_id(flag.card->getId());
+        notice.set_card_name(nameOf(flag.card).toStdString());
+        notice.set_value(flag.card->getDamage());
+        notice.set_reason(flag.reason.toStdString());
+        notices.append(notice);
+    }
+    for (const Event_GameLogNotice &notice : notices) {
+        ges.enqueueGameEvent(notice, caster->getPlayerId());
     }
 
     CardToMove spellMove;
@@ -895,6 +1161,16 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 }
                 if (!p->hasLifeCounter()) {
                     return QStringLiteral("%1 has no life counter").arg(p->getPlayerName());
+                }
+                break;
+            }
+            case ResolveUndoStep::Damage:
+                break; // damage that is gone (turn change, card moved by hand) is skipped, not a refusal
+            case ResolveUndoStep::CardCounter: {
+                Server_Player *p = findLivePlayer(game, step.playerId);
+                Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+                if (!table || !table->getCard(step.cardId)) {
+                    return QStringLiteral("a damaged planeswalker or battle is no longer on the battlefield");
                 }
                 break;
             }
@@ -1075,6 +1351,31 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
             case ResolveUndoStep::Life: {
                 Server_Player *p = findLivePlayer(game, step.playerId);
                 p->changeLife(-step.lifeDelta, ges);
+                break;
+            }
+            case ResolveUndoStep::Damage: {
+                Server_Player *p = findLivePlayer(game, step.playerId);
+                Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+                const Server_Card *c = table ? table->getCard(step.cardId) : nullptr;
+                if (c && c->getDamage() > 0) {
+                    p->setCardAttrHelper(ges, p->getPlayerId(), ZoneNames::TABLE, step.cardId, AttrDamage,
+                                         QString::number(qMax(0, c->getDamage() - step.delta)));
+                }
+                break;
+            }
+            case ResolveUndoStep::CardCounter: {
+                Server_Player *p = findLivePlayer(game, step.playerId);
+                Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+                const Server_Card *c = table ? table->getCard(step.cardId) : nullptr;
+                if (c) {
+                    Command_SetCardCounter cmd;
+                    cmd.set_zone(ZoneNames::TABLE);
+                    cmd.set_card_id(step.cardId);
+                    cmd.set_counter_id(step.counterId);
+                    cmd.set_counter_value(qMax(0, c->getCounter(step.counterId) - step.delta));
+                    ResponseContainer rc(0);
+                    p->cmdSetCardCounter(cmd, rc, ges);
+                }
                 break;
             }
             case ResolveUndoStep::Draw: {

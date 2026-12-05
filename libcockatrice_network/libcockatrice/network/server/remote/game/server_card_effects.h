@@ -39,6 +39,7 @@ struct ResolveSnapshotCard
     bool tapped = false;
     bool attacking = false;
     bool doesntUntap = false;
+    int damage = 0; ///< damage marked before the resolve
     QString color;
     QString pt;
     QString basePT;         ///< the base automated P/T computes from (Server_Card::getBasePT)
@@ -68,10 +69,15 @@ struct ResolveUndoStep
         Draw,
         Life,
         LeaveBattlefield,
+        Damage,      ///< damage marked on a creature that stayed (cardId, delta)
+        CardCounter, ///< a loyalty or defense counter on a planeswalker or battle (cardId, counterId, delta)
         CreateTokens,
     } kind = Draw;
     int playerId = -1;
     int lifeDelta = 0;
+    int cardId = -1;    ///< Damage, CardCounter: the card on playerId's battlefield
+    int counterId = 0;  ///< CardCounter
+    int delta = 0;      ///< Damage: damage added; CardCounter: change in the counter (negative)
     QList<int> drawnCardIds;
     QList<ResolveSnapshotCard> leftBattlefield;
     QList<ResolveDetachedAttachment> detachedAttachments;

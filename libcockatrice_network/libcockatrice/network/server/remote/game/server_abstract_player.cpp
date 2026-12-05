@@ -1221,6 +1221,12 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
                 ges.enqueueGameEvent(event, playerId);
             }
 
+            // The token replaces the card in place, so marked damage stays with it
+            if (card->getDamage() != targetCard->getDamage()) {
+                card->setAttribute(AttrDamage, QString::number(targetCard->getDamage()), &event);
+                ges.enqueueGameEvent(event, playerId);
+            }
+
             // Copy counters
             QMapIterator<int, int> i(targetCard->getCounters());
             while (i.hasNext()) {
@@ -1608,6 +1614,9 @@ Server_AbstractPlayer::cmdDumpZone(const Command_DumpZone &cmd, ResponseContaine
             cardInfo->set_annotation(card->getAnnotation().toStdString());
             cardInfo->set_destroy_on_zone_change(card->getDestroyOnZoneChange());
             cardInfo->set_doesnt_untap(card->getDoesntUntap());
+            if (card->getDamage() > 0) {
+                cardInfo->set_damage(card->getDamage());
+            }
 
             QMapIterator<int, int> cardCounterIterator(card->getCounters());
             while (cardCounterIterator.hasNext()) {
@@ -1779,6 +1788,9 @@ Response::ResponseCode Server_AbstractPlayer::revealCards(Server_CardZone *zone,
         cardInfo->set_annotation(card->getAnnotation().toStdString());
         cardInfo->set_destroy_on_zone_change(card->getDestroyOnZoneChange());
         cardInfo->set_doesnt_untap(card->getDoesntUntap());
+        if (card->getDamage() > 0) {
+            cardInfo->set_damage(card->getDamage());
+        }
 
         QMapIterator<int, int> cardCounterIterator(card->getCounters());
         while (cardCounterIterator.hasNext()) {
