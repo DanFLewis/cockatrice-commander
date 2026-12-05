@@ -16,4 +16,6 @@ message Command_ConfirmCombat {
     optional Step step = 1 [default = ATTACKERS];
     // Undo an earlier confirmation
     optional bool unconfirm = 2;
+    // Confirm blockers even though a check failed (menace)
+    optional bool force = 3;
 }
