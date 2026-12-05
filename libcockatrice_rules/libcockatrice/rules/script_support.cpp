@@ -524,7 +524,9 @@ void checkChain(const CardFace &face,
         if (api == QLatin1String("Sacrifice") && !flow.board.isEmpty()) {
             reasons.append(QStringLiteral("prompt:after-") + flow.board);
         }
-        if ((api == QLatin1String("Draw") || api == QLatin1String("ChangeZone") || api == QLatin1String("Discard") ||
+        // A Draw doesn't count: the resolve knows the library's top cards, so it asks a later hand pick
+        // against the hand as the draw will leave it.
+        if ((api == QLatin1String("ChangeZone") || api == QLatin1String("Discard") ||
              (registered && registered->changesHand)) &&
             flow.hand.isEmpty()) {
             flow.hand = name;
