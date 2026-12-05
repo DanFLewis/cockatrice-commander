@@ -38,6 +38,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // Designations the server already tracks for Commander games (monarch, the initiative).
         {"BecomeMonarch", {"Defined"}},
         {"TakeInitiative", {"Defined"}},
+        // Counters a spell on the stack (TargetType$ Spell only); UnlessCost, remembered counters and so on are refused.
+        {"Counter", {"ValidTgts", "TargetType", "Destination", "LibraryPosition", "TargetMin", "TargetMax"}},
         // Named counters on cards (Server_Card::counterIdForType); the player counters (poison, energy) are not.
         {"PutCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         {"RemoveCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
@@ -244,6 +246,23 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
     }
     if (api == QLatin1String("Mill") && !ability.has(QStringLiteral("NumCards"))) {
         reasons.append(QStringLiteral("expr:Mill.NumCards"));
+    }
+    if (api == QLatin1String("Counter")) {
+        if (!ability.has(QStringLiteral("ValidTgts"))) {
+            reasons.append(QStringLiteral("targets:none"));
+        } else if (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
+            reasons.append(QStringLiteral("valid:Player"));
+        }
+        // Countering an activated or triggered ability is not automated; only spells are.
+        const QString targetType = ability.param(QStringLiteral("TargetType")).trimmed();
+        if (targetType != QLatin1String("Spell")) {
+            reasons.append(QStringLiteral("targets:Counter.TargetType.") + targetType);
+        }
+        static const QSet<QString> counterDestinations = {"Graveyard", "Exile", "Hand", "Library"};
+        if (ability.has(QStringLiteral("Destination")) &&
+            !counterDestinations.contains(ability.param(QStringLiteral("Destination")).trimmed())) {
+            reasons.append(QStringLiteral("zone:Counter.Destination.") + ability.param(QStringLiteral("Destination")).trimmed());
+        }
     }
     if (api == QLatin1String("ChangeZone")) {
         static const QSet<QString> destinations = {"Graveyard", "Exile", "Hand", "Library"};
