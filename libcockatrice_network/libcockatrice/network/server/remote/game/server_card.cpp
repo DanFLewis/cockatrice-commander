@@ -38,7 +38,7 @@
 
 Server_Card::Server_Card(const CardRef &cardRef, int _id, int _coord_x, int _coord_y, Server_CardZone *_zone)
     : zone(_zone), id(_id), coord_x(_coord_x), coord_y(_coord_y), cardRef(cardRef), tapped(false), attacking(false),
-      facedown(false), destroyOnZoneChange(false), doesntUntap(false), commander(false), parentCard(nullptr), stashedCard(nullptr)
+      facedown(false), ptOverride(false), destroyOnZoneChange(false), doesntUntap(false), commander(false), parentCard(nullptr), stashedCard(nullptr)
 {
 }
 
@@ -65,6 +65,8 @@ void Server_Card::resetState(bool keepAnnotations)
     setTapped(false);
     setAttacking(false);
     setPT(QString());
+    setBasePT(QString());
+    setPtOverride(false);
     if (!keepAnnotations) {
         setAnnotation(QString());
     }

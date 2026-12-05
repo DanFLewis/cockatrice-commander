@@ -2,6 +2,7 @@
 
 #include <QDirIterator>
 #include <QFile>
+#include <QFileInfo>
 #include <QMutexLocker>
 
 namespace rules
@@ -59,6 +60,47 @@ void CardScriptLibrary::indexText(const QString &path, const QString &text)
     if (split && names.size() == 2) {
         byName.insert((names[0] + QStringLiteral(" // ") + names[1]).toLower(), {path, {}});
     }
+}
+
+int CardScriptLibrary::indexTokens(const QString &folder)
+{
+    int count = 0;
+    QDirIterator it(folder, {QStringLiteral("*.txt")}, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString path = it.next();
+        QMutexLocker locker(&mutex);
+        tokenPaths.insert(QFileInfo(path).completeBaseName().toLower(), path);
+        ++count;
+    }
+    return count;
+}
+
+void CardScriptLibrary::addTokenScript(const QString &key, const QString &text)
+{
+    const QString path = QStringLiteral("token:") + key.toLower();
+    QMutexLocker locker(&mutex);
+    inlineText.insert(path, text);
+    tokenPaths.insert(key.toLower(), path);
+}
+
+std::shared_ptr<const CardScript> CardScriptLibrary::findToken(const QString &key) const
+{
+    QString path;
+    {
+        QMutexLocker locker(&mutex);
+        path = tokenPaths.value(key.toLower());
+    }
+    if (path.isEmpty()) {
+        return nullptr;
+    }
+    auto script = load(path);
+    return script && !script->faces.isEmpty() ? script : nullptr;
+}
+
+int CardScriptLibrary::tokenCount() const
+{
+    QMutexLocker locker(&mutex);
+    return static_cast<int>(tokenPaths.size());
 }
 
 std::shared_ptr<const CardScript> CardScriptLibrary::load(const QString &path) const

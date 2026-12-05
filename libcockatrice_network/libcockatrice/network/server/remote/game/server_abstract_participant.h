@@ -69,6 +69,8 @@ protected:
     int playerId;
     GameRoleInfo roleInfo;
     virtual void getPlayerProperties(ServerInfo_PlayerProperties &result);
+    /// Routes @p command to its cmdX handler; processGameCommand wraps this.
+    Response::ResponseCode dispatchGameCommand(const GameCommand &command, ResponseContainer &rc, GameEventStorage &ges);
     mutable QMutex playerMutex;
 
 public:
@@ -194,6 +196,8 @@ public:
     virtual Response::ResponseCode
     cmdChangeZoneProperties(const Command_ChangeZoneProperties &cmd, ResponseContainer &rc, GameEventStorage &ges);
 
+    /// Runs one command, offers any triggered abilities, recomputes what the server derives from the board
+    /// (Server_Game::recomputeStatics), and flushes derived rules state (the stack order) into the event storage.
     Response::ResponseCode processGameCommand(const GameCommand &command, ResponseContainer &rc, GameEventStorage &ges);
     void sendGameEvent(const GameEventContainer &event);
 

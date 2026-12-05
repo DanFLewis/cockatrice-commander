@@ -31,6 +31,7 @@
 #include <QList>
 #include <QMap>
 #include <QObject>
+#include <QPointer>
 #include <QRecursiveMutex>
 #include <QScopedPointer>
 #include <QSet>
@@ -64,6 +65,17 @@ class Message;
 } // namespace google
 struct GameConfig;
 struct GameRoleInfo;
+
+/// A card on some player's stack zone. Card ids are per player, so the pair is the identity.
+struct StackRef
+{
+    int playerId = -1;
+    int cardId = -1;
+    bool operator==(const StackRef &other) const
+    {
+        return playerId == other.playerId && cardId == other.cardId;
+    }
+};
 
 class Server_Game : public QObject
 {
@@ -100,6 +112,17 @@ private:
     bool commanderRules;
     bool automateCardEffects;
     QList<ResolveRecord> resolveHistory;
+    // Game-wide stack order, bottom to top. Zones stay the owner of the cards; this only orders
+    // them across players. Tracked, never enforced. Maintained by Server_CardZone's stack hooks.
+    QList<StackRef> stackOrder;
+    bool stackDirty = false;
+    // The last stack card removed in this command, so a same-zone reorder keeps its global slot.
+    bool hasLastRemovedStack = false;
+    StackRef lastRemovedStack;
+    int lastRemovedStackIndex = 0;
+    /// Cards that entered their mover's battlefield during the command being processed; offerTriggers() turns
+    /// them into trigger offers once the move is finished.
+    QList<QPointer<QObject>> enteredCards; // Server_Cards, held weakly
     static constexpr int MAX_RESOLVE_HISTORY = 10;
     // Commander rules designations: the holder's player id, or -1. A designation whose holder left
     // while active goes to the next active player (rule 800.4a); pendingDesignations marks those.
@@ -127,6 +150,7 @@ private:
 
     QScopedPointer<Server_MatchResultStrategy> matchResultStrategy;
 
+    friend class StackOrderTest_StateEventsCarryTheOrder_Test;
     Event_GameStateChanged
     createGameStateChangedEvent(Server_AbstractParticipant *recipient, bool omniscient, bool withUserInfo) const;
     QList<Server_AbstractParticipant *> getParticipantsInSeatOrder() const;
@@ -249,10 +273,38 @@ public:
             resolveHistory.removeLast();
         }
     }
+    void stackCardAdded(int playerId, int cardId);
+    void stackCardRemoved(int playerId, int cardId);
+    /// Drops every entry of one player (their stack zone was emptied or destroyed).
+    void stackPurgePlayer(int playerId);
+    /// Moves an existing entry to index (clamped); no effect if the card is not on a stack or index < 0.
+    void setStackSlot(int playerId, int cardId, int index);
+    /// Slot of a card in the global order, bottom to top, or -1.
+    int globalStackIndexOf(int playerId, int cardId) const;
+    const QList<StackRef> &getStackOrder() const
+    {
+        return stackOrder;
+    }
+    /// Emits one Event_StackChanged into ges if the order changed since the last flush.
+    void flushRulesState(GameEventStorage &ges);
+    /// Same, for changes outside a command: sends straight to the game.
+    void flushRulesState();
     void clearResolveHistory()
     {
         resolveHistory.clear();
     }
+    /// Automated card effects: remembers @p card, which just entered its mover's battlefield from another zone.
+    void noteEntered(QObject *card)
+    {
+        enteredCards.append(card);
+    }
+    void clearEntered()
+    {
+        enteredCards.clear();
+    }
+    /// Puts a token on the controller's stack for each supported self-enters trigger of the remembered cards,
+    /// then forgets them. Nothing runs until the controller resolves the token.
+    void offerTriggers(GameEventStorage &ges);
     bool isTurnOrderReversed() const
     {
         return turnOrderReversed;
@@ -272,6 +324,10 @@ public:
     void removeParticipant(Server_AbstractParticipant *participant, Event_Leave::LeaveReason reason);
     void removeArrowsRelatedToPlayer(GameEventStorage &ges, Server_AbstractPlayer *player);
     void unattachCards(GameEventStorage &ges, Server_AbstractPlayer *player);
+    /// Recomputes everything the server derives from the board (today: P/T from additive statics) and
+    /// adds the changes to @p ges. Does nothing unless the game automates card effects, has started and
+    /// the server has a cardsfolder. Run after every command.
+    void recomputeStatics(GameEventStorage &ges);
     bool kickParticipant(int playerId);
     void startGameIfReady(bool forceStartGame);
     void stopGameIfFinished();
