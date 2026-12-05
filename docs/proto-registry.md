@@ -49,6 +49,7 @@ line there when you reserve one.
 | | 41 | `SPELL_COUNTERED` |
 | | 43 | `ENTERED_TAPPED` |
 | | 44-47 | `MANA_ADDED`, `MANA_REFUSED`, `MANA_UNDONE`, `UNDO_MANA_FAILED` |
+| | 48 | `COMMANDER_PAIRING` |
 | | 49 | `COST_PAID` |
 | | 50 | `AURA_ATTACHED` |
 | | 51 | `PHASE_STOP` |
@@ -58,6 +59,7 @@ line there when you reserve one.
 | `ServerInfo_Card` fields | 18 | `damage` |
 | | 21 | `active_face` |
 | | 22 | `eot_buffs` |
+| | 23 | `granted_keywords` |
 | `Event_GameStateChanged` field | 30 | `phase_stops` |
 | `Command_ResolveCard` field | 2 | `face_name` |
 | `ServerInfo_Game` field | 25 | `rules_capabilities` |
