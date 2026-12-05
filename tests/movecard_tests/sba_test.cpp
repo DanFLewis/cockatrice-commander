@@ -111,8 +111,7 @@ const char *kScripts[][2] = {
     {"walker", "Name:Test Walker\nManaCost:X\nTypes:Artifact Creature Construct\nPT:0/0\n"
                "K:etbCounter:P1P1:1\n"},
     {"vanilla", "Name:Test Vanilla Zero\nManaCost:0\nTypes:Creature Spirit\nPT:0/0\n"},
-    {"warden", "Name:Test Warden\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:ETBReplacement:Copy:DBCopy:Optional\n"
-               "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other\n"},
+    {"warden", "Name:Test Warden\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Riot\n"},
 };
 
 std::string makeDeck()
