@@ -1,0 +1,465 @@
+/** @file spell_cast_triggers_test.cpp
+ *  @brief SpellCast triggers offered when a card is cast from a hand (TRIG-S4b).
+ *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
+ *  @ingroup Tests
+ */
+
+#include "game/game_config.h"
+#include "game/server_arrow.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_counter.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <QList>
+#include <iostream>
+#include <QString>
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_attach_card.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_token.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
+#include <libcockatrice/protocol/pb/command_flip_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
+#include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/rules/script_support.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+class LowestRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &container) override
+    {
+        for (const GameEvent &event : container.event_list()) {
+            if (event.HasExtension(Event_GameLogNotice::ext)) {
+                notices.append(event.GetExtension(Event_GameLogNotice::ext).notice_type());
+            }
+        }
+    }
+    QList<int> notices;
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+/// A server with a card script library, as Servatrice has when game/forge_cardsfolder is set.
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+};
+
+std::string swarmScript()
+{
+    std::string text = "Name:Test Swarm Watcher\nManaCost:B\nTypes:Artifact\n";
+    for (int i = 0; i < 30; ++i) {
+        text += "T:Mode$ SpellCast | ValidCard$ Card | TriggerZones$ Battlefield | Execute$ TrigLife\n";
+    }
+    return text + "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n";
+}
+
+const std::string kSwarm = swarmScript();
+
+const char *kScripts[][2] = {
+    {"prowess", "Name:Test Prowess Bell\nManaCost:2\nTypes:Artifact\n"
+                "T:Mode$ SpellCast | ValidCard$ Instant,Sorcery | ValidActivatingPlayer$ You | "
+                "TriggerZones$ Battlefield | Execute$ TrigLife | TriggerDescription$ Whenever you cast an instant or "
+                "sorcery spell, gain 1 life.\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"any", "Name:Test Any Watcher\nManaCost:2\nTypes:Artifact\n"
+            "T:Mode$ SpellCast | ValidCard$ Card | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+            "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"red", "Name:Test Red Watcher\nManaCost:2\nTypes:Artifact\n"
+            "T:Mode$ SpellCast | ValidCard$ Card.Red | ValidActivatingPlayer$ Opponent | TriggerZones$ Battlefield | "
+            "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"colorless", "Name:Test Colorless Watcher\nManaCost:2\nTypes:Artifact\n"
+                  "T:Mode$ SpellCast | ValidCard$ Card.Colorless | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                  "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"multi", "Name:Test Multi Watcher\nManaCost:2\nTypes:Artifact\n"
+              "T:Mode$ SpellCast | ValidCard$ Card.MultiColor | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"mine", "Name:Test Turn Watcher\nManaCost:2\nTypes:Artifact\n"
+             "T:Mode$ SpellCast | ValidCard$ Card | PlayerTurn$ True | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"odd", "Name:Test Odd Watcher\nManaCost:2\nTypes:Artifact\n"
+            "T:Mode$ SpellCast | ValidCard$ Card.wasCastFromExile | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+            "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"badchain", "Name:Test Bad Chain Watcher\nManaCost:2\nTypes:Artifact\n"
+                 "T:Mode$ SpellCast | ValidCard$ Card | TriggerZones$ Battlefield | Execute$ TrigOdd\n"
+                 "SVar:TrigOdd:DB$ Bogus\n"},
+    {"selfcast", "Name:Test Storm Spell\nManaCost:R\nTypes:Instant\n"
+                 "T:Mode$ SpellCast | ValidCard$ Card.Self | Execute$ TrigLife\n"
+                 "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\n"},
+    {"ritual", "Name:Test Ritual\nManaCost:1 B\nTypes:Sorcery\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"rock", "Name:Test Rock\nManaCost:2\nTypes:Artifact\n"},
+    {"gold", "Name:Test Gold\nManaCost:R G\nTypes:Creature Elemental\nPT:2/2\n"},
+    {"devoid", "Name:Test Devoid\nManaCost:3 U\nColors:colorless\nTypes:Creature Eldrazi\nPT:3/3\n"},
+    {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    for (const char *name :
+         {"Test Prowess Bell", "Test Any Watcher", "Test Red Watcher", "Test Colorless Watcher", "Test Multi Watcher",
+          "Test Turn Watcher", "Test Odd Watcher", "Test Bad Chain Watcher", "Test Storm Spell", "Test Swarm Watcher",
+          "Test Bolt", "Test Ritual", "Test Bear", "Test Rock", "Test Gold", "Test Devoid"}) {
+        deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 3; ++i) {
+        deck.addCard("Test Rock", "main");
+        deck.addCard("Test Bear", "main");
+        deck.addCard("Test Bolt", "main");
+    }
+    for (int i = 0; i < 10; ++i) {
+        deck.addCard("Forest", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+class SpellCastTriggersTest : public ::testing::Test
+{
+protected:
+    LowestRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[3];
+    QuietUserInterface *uis[3] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[3] = {};
+    ResponseContainer rc{0};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &[path, text] : kScripts) {
+            server.library.addScript(path, text);
+        }
+        server.library.addScript("swarm", QString::fromStdString(kSwarm));
+        for (int i = 0; i < 3; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame(bool automate = true)
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 3,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = automate};
+        game = new Server_Game(config, &room);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 3; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+    }
+
+    static Server_CardZone *zone(Server_Player *player, const char *name)
+    {
+        return player->getZones().value(name, nullptr);
+    }
+
+    /// Moves the first card called @p name from the library to @p to (a zone name) outside any command.
+    static Server_Card *place(Server_Player *player, const QString &name, const char *to)
+    {
+        for (const char *from : {ZoneNames::DECK, ZoneNames::HAND}) {
+            const QList<Server_Card *> cards = zone(player, from)->getCards();
+            for (int index = 0; index < cards.size(); ++index) {
+                if (cards[index]->getName() != name || from == to) {
+                    continue;
+                }
+                const QList<Server_Card *> before = zone(player, to)->getCards();
+                CardToMove move;
+                move.set_card_id(index); // hidden zones address a card by position
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0), Response::RespOk);
+                for (Server_Card *card : zone(player, to)->getCards()) {
+                    if (!before.contains(card)) {
+                        return card;
+                    }
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    /// A client's Command_MoveCard of @p card from @p from to the same player's @p to.
+    Response::ResponseCode moveCmd(Server_Player *player, Server_Card *card, const char *from, const char *to,
+                                   int faceDown = -1)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(from);
+        CardToMove *item = cmd->mutable_cards_to_move()->add_card();
+        item->set_card_id(card->getId());
+        if (faceDown >= 0) {
+            item->set_face_down(faceDown != 0);
+        }
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(to);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        GameEventStorage ges;
+        const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    /// Draws @p name into @p player's hand and casts it.
+    Response::ResponseCode cast(Server_Player *player, const QString &name, int faceDown = -1)
+    {
+        Server_Card *card = place(player, name, ZoneNames::HAND);
+        return card ? moveCmd(player, card, ZoneNames::HAND, ZoneNames::STACK, faceDown) : Response::RespNameNotFound;
+    }
+
+    static QList<Server_Card *> offers(Server_Player *player)
+    {
+        QList<Server_Card *> result;
+        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                result.append(card);
+            }
+        }
+        return result;
+    }
+
+    int noticeCount(Event_GameLogNotice::NoticeType type) const
+    {
+        return int(uis[0]->notices.count(int(type)));
+    }
+};
+
+TEST_F(SpellCastTriggersTest, CastingOffersMatchingWatchersOnEachControllersStack)
+{
+    startGame();
+    Server_Card *bell = place(players[0], "Test Prowess Bell", ZoneNames::TABLE);
+    place(players[1], "Test Any Watcher", ZoneNames::TABLE);
+
+    ASSERT_EQ(cast(players[0], "Test Bolt"), Response::RespOk);
+    QList<Server_Card *> mine = offers(players[0]);
+    ASSERT_EQ(mine.size(), 1);
+    EXPECT_EQ(mine[0]->getName(), "Test Prowess Bell");
+    EXPECT_EQ(mine[0]->getOfferedTrigger(), 0);
+    EXPECT_EQ(mine[0]->getOfferedTriggerSource(), bell);
+    ASSERT_EQ(offers(players[1]).size(), 1) << "each player's watcher sees every spell";
+    EXPECT_EQ(noticeCount(Event_GameLogNotice::TRIGGER_OFFERED), 2) << "one notice per offer";
+
+    // A creature spell is not an instant or sorcery: only the any-spell watcher is offered.
+    ASSERT_EQ(cast(players[0], "Test Bear"), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[1]).size(), 2);
+
+    // The offer resolves and leaves the stack; the spell stays where it was cast.
+    Command_ResolveCard cmd;
+    cmd.set_card_id(mine[0]->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+TEST_F(SpellCastTriggersTest, ActivatingPlayerFilterSeparatesYouFromOpponents)
+{
+    startGame();
+    place(players[0], "Test Prowess Bell", ZoneNames::TABLE);
+    place(players[1], "Test Red Watcher", ZoneNames::TABLE);
+
+    ASSERT_EQ(cast(players[1], "Test Bolt"), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "an opponent's instant is not 'you cast'";
+    EXPECT_TRUE(offers(players[1]).isEmpty()) << "the red watcher wants an opponent's spell";
+
+    ASSERT_EQ(cast(players[0], "Test Bolt"), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[1]).size(), 1) << "an opponent cast a red spell";
+}
+
+TEST_F(SpellCastTriggersTest, ColourTermsUseTheScriptsColoursOrManaCost)
+{
+    startGame();
+    place(players[0], "Test Red Watcher", ZoneNames::TABLE);
+    place(players[1], "Test Colorless Watcher", ZoneNames::TABLE);
+    place(players[2], "Test Multi Watcher", ZoneNames::TABLE);
+
+    ASSERT_EQ(cast(players[1], "Test Bear"), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "green";
+    EXPECT_TRUE(offers(players[1]).isEmpty()) << "not colourless";
+    EXPECT_TRUE(offers(players[2]).isEmpty()) << "one colour";
+
+    ASSERT_EQ(cast(players[1], "Test Rock"), Response::RespOk);
+    EXPECT_EQ(offers(players[1]).size(), 1) << "an artifact with generic cost is colourless";
+    ASSERT_EQ(cast(players[1], "Test Devoid"), Response::RespOk);
+    EXPECT_EQ(offers(players[1]).size(), 2) << "Colors:colorless overrides the blue in its cost";
+    EXPECT_TRUE(offers(players[2]).isEmpty());
+
+    ASSERT_EQ(cast(players[1], "Test Gold"), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "red and green is red";
+    EXPECT_EQ(offers(players[2]).size(), 1) << "two colours";
+    EXPECT_EQ(offers(players[1]).size(), 2);
+}
+
+TEST_F(SpellCastTriggersTest, TurnFilterIsAboutTheWatchersController)
+{
+    startGame();
+    place(players[0], "Test Turn Watcher", ZoneNames::TABLE);
+    place(players[1], "Test Turn Watcher", ZoneNames::TABLE);
+    ASSERT_EQ(cast(players[1], "Test Rock"), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "player 0's turn";
+    EXPECT_TRUE(offers(players[1]).isEmpty());
+}
+
+TEST_F(SpellCastTriggersTest, OnlyCastsFromAHandOffer)
+{
+    startGame();
+    place(players[0], "Test Any Watcher", ZoneNames::TABLE);
+    Server_Card *rock = place(players[0], "Test Rock", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], rock, ZoneNames::HAND, ZoneNames::GRAVE), Response::RespOk);
+    Server_Card *rock2 = place(players[0], "Test Rock", ZoneNames::GRAVE);
+    ASSERT_EQ(moveCmd(players[0], rock2, ZoneNames::GRAVE, ZoneNames::STACK), Response::RespOk);
+    Server_Card *rock3 = place(players[0], "Test Rock", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], rock3, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "graveyard to stack, hand to battlefield";
+    // A card moved back off the stack and cast again offers once, from the hand.
+    Server_Card *rock4 = place(players[0], "Test Rock", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], rock4, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], rock4, ZoneNames::STACK, ZoneNames::STACK), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "reordering on the stack is not a cast";
+}
+
+TEST_F(SpellCastTriggersTest, NothingOfferedForFaceDownCastsOrUnsupportedShapes)
+{
+    startGame();
+    place(players[0], "Test Any Watcher", ZoneNames::TABLE);
+    place(players[0], "Test Odd Watcher", ZoneNames::TABLE);
+    place(players[0], "Test Bad Chain Watcher", ZoneNames::TABLE);
+    ASSERT_EQ(cast(players[0], "Test Bear", 1), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "face-down cast";
+    ASSERT_EQ(cast(players[0], "Test Bear"), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1) << "only the supported watcher; ValidCard$ wasCastFromExile and a Bogus chain stay manual";
+    EXPECT_EQ(offers(players[0])[0]->getName(), "Test Any Watcher");
+}
+
+TEST_F(SpellCastTriggersTest, NoOfferWithoutTheFlag)
+{
+    startGame(false);
+    place(players[0], "Test Any Watcher", ZoneNames::TABLE);
+    ASSERT_EQ(cast(players[0], "Test Bolt"), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+TEST_F(SpellCastTriggersTest, TheSpellsOwnTriggerFromTheStackStaysManual)
+{
+    startGame();
+    ASSERT_EQ(cast(players[0], "Test Storm Spell"), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "Card.Self triggers fire from the stack, which is not a watcher zone";
+}
+
+TEST_F(SpellCastTriggersTest, FloodCapLimitsOneCast)
+{
+    startGame();
+    place(players[0], "Test Swarm Watcher", ZoneNames::TABLE);
+    ASSERT_EQ(cast(players[0], "Test Bolt"), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 25);
+    EXPECT_EQ(noticeCount(Event_GameLogNotice::TRIGGER_FLOOD_CAPPED), 1);
+}
+
+} // namespace
