@@ -335,10 +335,23 @@ rules::Match phaseGateHolds(Server_Game *game,
     if (!spec.gate.hasSVarCheck) {
         return rules::Match::Yes;
     }
+    if (!controller) {
+        return rules::Match::Unknown;
+    }
     const QList<Server_Player *> players = livePlayers(game);
     rules::BoardView board = buildBoard(players, library, controller, source, anyTypeChangingStatic(players, library));
     if (const Server_Counter *life = controller->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
         board.yourLife = life->getCount();
+    }
+    if (source && !source->getFaceDown()) {
+        const rules::CardFacts own = factsOf(library, source, true, true);
+        if (own.powerKnown) {
+            board.sourcePower = own.power;
+            board.sourceToughness = own.toughness;
+        }
+        if (own.countersKnown) {
+            board.sourceCounters = own.counters;
+        }
     }
     board.playerCount = static_cast<int>(players.size());
     board.opponentCount = static_cast<int>(players.size()) - (players.contains(const_cast<Server_Player *>(controller)) ? 1 : 0);

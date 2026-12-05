@@ -505,8 +505,6 @@ TEST_F(PhaseTriggersTest, StopsWorkWithAutomationOff)
     EXPECT_EQ(stopCount(0), 1);
 }
 
-} // namespace
-
 TEST_F(PhaseTriggersTest, CheckSVarFalseIsNotOfferedAndTrueIs)
 {
     startGame();
@@ -578,3 +576,5 @@ TEST_F(PhaseTriggersTest, CheckSVarOffersNothingWithoutTheFlag)
     ASSERT_EQ(phase(players[0], 1), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }
+
+} // namespace
