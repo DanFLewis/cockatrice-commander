@@ -619,7 +619,8 @@ bool commandOffersTriggers(GameCommand::GameCommandType type)
 {
     // Manual play only: a hand-made draw, tap, life change or targeting arrow offers what a script waits for.
     return type == GameCommand::MOVE_CARD || type == GameCommand::DRAW_CARDS || type == GameCommand::SET_CARD_ATTR ||
-           type == GameCommand::INC_COUNTER || type == GameCommand::SET_COUNTER || type == GameCommand::CREATE_ARROW;
+           type == GameCommand::INC_COUNTER || type == GameCommand::SET_COUNTER || type == GameCommand::CREATE_ARROW ||
+           type == GameCommand::FLIP_CARD;
 }
 
 /// Commands whose automated moves offer ChangesZoneAll triggers (and nothing else): a resolve, an ability's effect,

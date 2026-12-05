@@ -1107,6 +1107,8 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
         card->setPtOverride(false);
     }
 
+    // Automated card effects: turning a face-down permanent on a battlefield face up (special action, no stack).
+    const bool turnedUp = !faceDown && zone->getName() == ZoneNames::TABLE && game->getAutomateCardEffects();
     Event_FlipCard event;
     event.set_zone_name(zone->getName().toStdString());
     event.set_card_id(card->getId());
@@ -1125,6 +1127,9 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
     if (!ptString.isEmpty() && !faceDown) {
         setCardAttrHelper(ges, playerId, zone->getName(), card->getId(), AttrPT, ptString);
         card->setBasePT(ptString); // see onCardBeingMoved
+    }
+    if (turnedUp) {
+        game->noteCardEvent(rules::TriggerSpec::Event::TurnFaceUp, card);
     }
 
     return Response::RespOk;
