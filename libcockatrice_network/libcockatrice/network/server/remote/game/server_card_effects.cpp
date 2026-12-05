@@ -1983,6 +1983,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     handlerContext.svars = &face.svars;
     handlerContext.sourcePermanent = sourcePermanent;
     handlerContext.triggeredCard = card->isOfferedTrigger() && !wardOffer ? card->getOfferedEventCard() : nullptr;
+    handlerContext.triggeredSpell = card->isOfferedTrigger() && !wardOffer ? card->getOfferedEventSpell() : nullptr;
     handlerContext.players = players;
     handlerContext.definedPlayers = definedPlayers;
     handlerContext.targetPlayer = target.player;

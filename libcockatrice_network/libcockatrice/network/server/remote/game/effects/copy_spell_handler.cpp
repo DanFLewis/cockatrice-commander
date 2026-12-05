@@ -1,0 +1,257 @@
+// CopySpellAbility (COPY-SPELL): the resolve side. The support side is libcockatrice/rules/effects/copy_spell.cpp.
+//
+// Copies one spell or ability on a stack: the one a SpellCast trigger is about (Defined$ TriggeredSpellAbility) or the
+// one targeted (an arrow from the resolving card to a card on any stack; TargetType$ says whether a spell, an activated
+// or a triggered ability, and YouCtrl whose). Each copy is a token on the caster's stack named after the copied card,
+// carrying the same ability or trigger mark and the trigger's event details, so it resolves like the original. The
+// original's arrows are drawn again from each copy (same targets); "you may choose new targets" is the existing target
+// path: the player redraws the copy's arrows before resolving it. Copies are made, not cast, so nothing that watches for
+// casting sees them. Undo takes the copies off the stack.
+//
+// Generic: no card name is looked at. A face-down original stays manual.
+
+#include "../effect_handler.h"
+#include "../effect_support.h"
+#include "../server_arrow.h"
+#include "../server_card.h"
+#include "../server_cardzone.h"
+#include "../server_game.h"
+#include "../server_player.h"
+#include "../server_rules_support.h"
+
+#include <libcockatrice/protocol/pb/event_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_arrow.pb.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/copy_spec.h>
+#include <libcockatrice/utility/zone_names.h>
+
+#include <QVariantList>
+
+using effecthandlers::findLivePlayer;
+using effecthandlers::nameOf;
+
+namespace
+{
+
+const QString kFamily = QStringLiteral("CopySpell");
+const QString kCopyIds = QStringLiteral("copyIds");
+constexpr int kMaxCopies = 20;
+
+/// What kind of stack object @p card is, as TargetType$ names it.
+QString stackKindOf(const Server_Card *card)
+{
+    if (card->isOfferedTrigger()) {
+        return QStringLiteral("Triggered");
+    }
+    if (card->isOfferedAbility()) {
+        return QStringLiteral("Activated");
+    }
+    return QStringLiteral("Spell");
+}
+
+/// Whether @p card on @p controller's stack is one of the kinds @p targetType allows (empty: a spell).
+bool targetTypeAllows(const QString &targetType, const Server_Card *card, const Server_Player *controller,
+                      const Server_Player *caster)
+{
+    const QString kind = stackKindOf(card);
+    const QString written = targetType.isEmpty() ? QStringLiteral("Spell") : targetType;
+    for (const QString &part : written.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QStringList pieces = part.trimmed().split(QLatin1Char('.'));
+        if (pieces.first() != kind) {
+            continue;
+        }
+        if (pieces.size() == 2 && controller != caster) {
+            continue; // YouCtrl
+        }
+        return true;
+    }
+    return false;
+}
+
+class CopySpellEffect : public PlannedEffect
+{
+public:
+    CopySpellEffect(Server_Game *_game, Server_Player *_caster, Server_Card *_original, int _amount)
+        : game(_game), caster(_caster), original(_original), amount(_amount)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *stack = caster->getZones().value(ZoneNames::STACK);
+        if (!stack) {
+            return;
+        }
+        // The original's arrows, by whoever drew them: each copy gets the same targets.
+        QList<Server_Arrow *> originalArrows;
+        for (Server_Player *player : game->getPlayers()) {
+            for (Server_Arrow *arrow : player->getArrows()) {
+                if (arrow->getStartCard() == original) {
+                    originalArrows.append(arrow);
+                }
+            }
+        }
+        QVariantList ids;
+        for (int i = 0; i < amount; ++i) {
+            AbilityTokenMark mark;
+            if (original->isOfferedTrigger()) {
+                mark = AbilityTokenMark{original->getOfferedTriggerSource(), -1, original->getOfferedTrigger()};
+            } else if (original->isOfferedAbility()) {
+                mark = AbilityTokenMark{original->getOfferedTriggerSource(), original->getOfferedAbility(), -1};
+            }
+            Server_Card *copy = caster->createTokenCard(stack, {original->getName(), original->getProviderId()},
+                                                        int(stack->getCards().size()), 0, original->getAnnotation(),
+                                                        true, ges, false, original->getColor(), original->getPT(), mark);
+            if (original->isOfferedTrigger()) {
+                copy->setOfferedTriggerSvar(original->getOfferedTriggerSvar());
+                copy->setOfferedEventPlayer(original->getOfferedEventPlayer());
+                copy->setOfferedEventCmc(original->getOfferedEventCmc());
+                copy->setOfferedEventOwner(original->getOfferedEventOwner());
+                copy->setOfferedEventAmount(original->getOfferedEventAmount());
+                copy->setOfferedEventCard(original->getOfferedEventCard());
+                copy->setOfferedEventSpell(original->getOfferedEventSpell());
+            }
+            // A copy copies the choices made for the original: X and kicker (707.10).
+            copy->setXPaid(original->getXPaid());
+            copy->setKickerPaid(original->getTimesKicked(), false);
+            for (const Server_Arrow *arrow : originalArrows) {
+                Server_ArrowTarget *target = arrow->getTargetItem();
+                auto *targetCard = qobject_cast<Server_Card *>(target);
+                if (targetCard == original || (targetCard && !targetCard->getZone())) {
+                    continue;
+                }
+                auto *made = new Server_Arrow(game->generateArrowId(), copy, target, arrow->getColor(),
+                                              game->getActivePhase(), game->getActivePhase());
+                caster->addArrow(made);
+                Event_CreateArrow event;
+                ServerInfo_Arrow *info = event.mutable_arrow_info();
+                info->set_id(made->getId());
+                info->set_start_player_id(caster->getPlayerId());
+                info->set_start_zone(ZoneNames::STACK);
+                info->set_start_card_id(copy->getId());
+                if (targetCard) {
+                    info->set_target_player_id(targetCard->getZone()->getPlayer()->getPlayerId());
+                    info->set_target_zone(targetCard->getZone()->getName().toStdString());
+                    info->set_target_card_id(targetCard->getId());
+                } else if (const auto *targetPlayer = qobject_cast<const Server_AbstractPlayer *>(target)) {
+                    info->set_target_player_id(targetPlayer->getPlayerId());
+                }
+                info->mutable_arrow_color()->CopyFrom(arrow->getColor());
+                ges.enqueueGameEvent(event, caster->getPlayerId());
+            }
+            ids.append(copy->getId());
+        }
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kFamily;
+        step.playerId = caster->getPlayerId();
+        step.data.insert(kCopyIds, ids);
+        undoSteps.append(step);
+    }
+
+private:
+    Server_Game *game;
+    Server_Player *caster;
+    Server_Card *original;
+    int amount;
+};
+
+class CopySpellHandler : public EffectHandler
+{
+public:
+    QString family() const override
+    {
+        return kFamily;
+    }
+
+    QStringList apis() const override
+    {
+        return {QStringLiteral("CopySpellAbility")};
+    }
+
+    QStringList targetZones() const override
+    {
+        return {ZoneNames::STACK};
+    }
+
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        const rules::CardFace *spellFace = ctx.spell && ctx.library ? serverrules::faceOf(*ctx.library, ctx.spell) : nullptr;
+        const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
+        static const QMap<QString, QString> none;
+        rules::CopySpec spec;
+        if (!rules::CopySpec::parse(link, svars ? *svars : none, spec) || !spec.isSupported() ||
+            spec.api != rules::CopySpec::Api::CopySpellAbility) {
+            return QStringLiteral("this copy is made by hand");
+        }
+        Server_Card *original = nullptr;
+        if (!spec.validTgts.isEmpty()) {
+            if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != QLatin1String(ZoneNames::STACK)) {
+                return QStringLiteral("draw an arrow from this to the spell or ability on the stack to copy, then resolve");
+            }
+            original = ctx.targetCard;
+            if (!targetTypeAllows(spec.targetType, original, ctx.targetController, ctx.caster)) {
+                return QStringLiteral("%1 is not a legal target (%2)")
+                    .arg(nameOf(original), spec.targetType.isEmpty() ? QStringLiteral("Spell") : spec.targetType);
+            }
+        } else if (spec.defined == QLatin1String("TriggeredSpellAbility")) {
+            original = ctx.triggeredSpell;
+            if (!original || !original->getZone() || original->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
+                return QStringLiteral("the spell to copy is no longer on the stack; move this away");
+            }
+        } else {
+            return QStringLiteral("this copy is made by hand");
+        }
+        if (original == ctx.spell) {
+            return QStringLiteral("%1 can't copy itself").arg(nameOf(original));
+        }
+        if (original->getFaceDown()) {
+            return QStringLiteral("a face-down spell is copied by hand");
+        }
+        int amount = 1;
+        if (!effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount, QStringLiteral("1"))) {
+            return QStringLiteral("can't work out how many copies to make; copy by hand");
+        }
+        if (amount > kMaxCopies) {
+            return QStringLiteral("this would make more than %1 copies; copy by hand").arg(kMaxCopies);
+        }
+        if (amount > 0) {
+            out.effects.append(std::make_shared<CopySpellEffect>(ctx.game, ctx.caster, original, amount));
+        }
+        return {};
+    }
+
+    QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
+    {
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        Server_CardZone *stack = p ? p->getZones().value(ZoneNames::STACK) : nullptr;
+        for (const QVariant &id : step.data.value(kCopyIds).toList()) {
+            if (!stack || !stack->getCard(id.toInt())) {
+                return QStringLiteral("a copy this made has left the stack");
+            }
+        }
+        return {};
+    }
+
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
+    {
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        Server_CardZone *stack = p->getZones().value(ZoneNames::STACK);
+        QList<Server_Card *> copies;
+        for (const QVariant &id : step.data.value(kCopyIds).toList()) {
+            if (Server_Card *copy = stack->getCard(id.toInt())) {
+                copies.append(copy);
+            }
+        }
+        // A copy is a token: it is destroyed as it leaves the stack.
+        effectsupport::moveCards(ges, p, stack, copies, p->getZones().value(ZoneNames::GRAVE), 0);
+    }
+};
+
+} // namespace
+
+std::shared_ptr<const EffectHandler> effecthandlers::makeCopySpellHandler()
+{
+    return std::make_shared<CopySpellHandler>();
+}

@@ -528,6 +528,9 @@ void offerTriggers(Server_Game *game,
         if (event.kind == rules::TriggerSpec::Event::Entered) {
             offer->setOfferedEventCard(qobject_cast<Server_Card *>(event.subject.data())); // Defined$ TriggeredCard
         }
+        if (event.kind == rules::TriggerSpec::Event::SpellCast) {
+            offer->setOfferedEventSpell(qobject_cast<Server_Card *>(event.subject.data())); // Defined$ TriggeredSpellAbility
+        }
         ++created;
         if (fromEffect) {
             game->markEffectStaticFired(watcher.effectId); // a delayed trigger fires once (an ordinary effect trigger ignores this)

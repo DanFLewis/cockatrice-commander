@@ -86,6 +86,8 @@ struct EffectPlanContext
     /// The permanent whose entering set an offered trigger off (Defined$ TriggeredCard / TriggeredCardLKICopy), or null
     /// when the resolve isn't such a trigger.
     Server_Card *triggeredCard = nullptr;
+    /// COPY-SPELL: the spell an offered SpellCast trigger is about (Defined$ TriggeredSpellAbility), or null.
+    Server_Card *triggeredSpell = nullptr;
     /// A permanent amounts do not count, because the effect is a replacement that applies as it enters (614.12).
     const Server_Card *excludeFromBoard = nullptr;
     QList<Server_Player *> players;         ///< the players still in the game
@@ -294,6 +296,8 @@ std::shared_ptr<const EffectHandler> makeRegenerateHandler();
 std::shared_ptr<const EffectHandler> makePreventDamageHandler();
 std::shared_ptr<const EffectHandler> makeAnimateHandler();
 std::shared_ptr<const EffectHandler> makeCopyHandler();
+/// COPY-SPELL (effects/copy_spell_handler.cpp): CopySpellAbility.
+std::shared_ptr<const EffectHandler> makeCopySpellHandler();
 std::shared_ptr<const EffectHandler> makeManaHandler();
 std::shared_ptr<const EffectHandler> makeImmediateTriggerHandler();
 std::shared_ptr<const EffectHandler> makePlayHandler();

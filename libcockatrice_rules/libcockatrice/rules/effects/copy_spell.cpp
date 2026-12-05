@@ -1,0 +1,58 @@
+// CopySpellAbility: the support side. The resolve side is game/effects/copy_spell_handler.cpp in the network library.
+// The parsing is rules::CopySpec (COPY-S1a).
+//
+// Supported (COPY-SPELL): copy one spell or ability on a stack, named by `Defined$ TriggeredSpellAbility` (the spell a
+// "whenever you cast" trigger is about) or by one target (`ValidTgts$` with `TargetType$ Spell`, `Activated` or
+// `Triggered`, optionally `.YouCtrl`). `Amount$` may be an integer or an amount the server computes. The copies are
+// put on the caster's stack with the original's targets as arrows; with `MayChooseTarget$` the player redraws them by
+// hand (the existing target path). Copies are not cast. Everything else CopySpec refuses (Controller$, NonLegendary$,
+// CopyForEachCanTarget$, numTargets type filters, several targets, ...) stays manual.
+
+#include "../copy_spec.h"
+#include "../effect_registry.h"
+
+namespace rules
+{
+
+namespace
+{
+
+QStringList checkCopySpell(const ScriptAbility &ability, bool, const QMap<QString, QString> *svars)
+{
+    const QMap<QString, QString> none;
+    CopySpec spec;
+    if (!CopySpec::parse(ability, svars ? *svars : none, spec) || spec.api != CopySpec::Api::CopySpellAbility) {
+        return {QStringLiteral("unparsed")};
+    }
+    QStringList reasons = spec.unsupported;
+    const bool targeted = !spec.validTgts.isEmpty();
+    if (targeted && !spec.defined.isEmpty() && spec.defined != QLatin1String("Targeted")) {
+        reasons.append(QStringLiteral("defined:CopySpellAbility.%1").arg(spec.defined));
+    }
+    if (!targeted && spec.defined != QLatin1String("TriggeredSpellAbility")) {
+        reasons.append(QStringLiteral("source:CopySpellAbility"));
+    }
+    if (targeted && spec.targetType.isEmpty() && !spec.tgts.isSupported()) {
+        reasons.append(QStringLiteral("valid:CopySpellAbility.ValidTgts"));
+    }
+    if (!spec.numCopiesIsExpr && spec.numCopies > 20) {
+        reasons.append(QStringLiteral("expr:CopySpellAbility.Amount"));
+    }
+    reasons.removeDuplicates();
+    return reasons;
+}
+
+} // namespace
+
+void registerCopySpellChecks(EffectRegistry &registry)
+{
+    EffectCheck check;
+    check.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkCopySpell(ability, playerChosen, nullptr);
+    };
+    check.checkWithSvars = checkCopySpell;
+    check.changesBoard = true;
+    registry.add(QStringLiteral("CopySpellAbility"), check);
+}
+
+} // namespace rules
