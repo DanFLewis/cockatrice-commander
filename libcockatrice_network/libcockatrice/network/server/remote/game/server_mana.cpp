@@ -350,32 +350,127 @@ const QStringList kCostKeywords = {
     QStringLiteral("Foretell"),  QStringLiteral("AlternativeCost"), QStringLiteral("OptionalCost"),
 };
 
-bool isCostStatic(const rules::ScriptAbility &s)
+/// What the board does to a spell's cost (plan-mana-costs.md decision 7, CM-S2).
+struct CostChanges
 {
-    return s.kind == QLatin1String("Mode") &&
-           (s.api == QLatin1String("ReduceCost") || s.api == QLatin1String("RaiseCost") ||
-            s.api == QLatin1String("SetCost"));
+    QList<rules::CostModifier> modifiers; ///< applicable and fully understood: planPayment applies them
+    QList<CostAdjustment> adjustments;    ///< the cards they came from, in the same order
+    QString vetoer;                       ///< first card whose change the server can't compute (auto-pay stays off)
+};
+
+/// Forge's zone word for one of our zone names.
+QString forgeZone(const char *zone)
+{
+    if (qstrcmp(zone, ZoneNames::TABLE) == 0) {
+        return QStringLiteral("Battlefield");
+    }
+    if (qstrcmp(zone, ZoneNames::STACK) == 0) {
+        return QStringLiteral("Stack");
+    }
+    if (qstrcmp(zone, ZoneNames::COMMAND) == 0) {
+        return QStringLiteral("Command");
+    }
+    return QString::fromLatin1(zone);
 }
 
-/// The first card whose statics or keywords may change what @p spell costs (plan-mana-costs.md decision 7:
-/// detect, don't compute), or empty. Checks the spell itself and every face-up card on a battlefield or in a
-/// command zone.
-QString costChanger(Server_Game *game,
-                    const rules::CardScriptLibrary &library,
-                    const Server_Card *spell,
-                    const rules::CardFace &spellFace)
+bool zoneListHas(const QString &list, const char *zone)
 {
+    const QString word = forgeZone(zone);
+    const QStringList items = list.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    for (const QString &item : items) {
+        const QString trimmed = item.trimmed();
+        if (trimmed == QLatin1String("All") || trimmed == word) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// One cost static of @p source (on @p sourceZone, controlled by @p controller) looked at for @p spell cast by
+/// @p caster. Adds to @p out: applied when it applies and is plain, vetoes when it might apply but can't be
+/// computed (condition, amount counted at cast time, selector the server can't answer), nothing otherwise.
+void considerCostStatic(CostChanges &out,
+                        const rules::CardScriptLibrary &library,
+                        const rules::ScriptAbility &s,
+                        const rules::CardFace &sourceFace,
+                        const Server_Card *source,
+                        const char *sourceZone,
+                        const Server_Player *controller,
+                        const Server_Card *spell,
+                        const Server_Player *caster)
+{
+    if (s.kind != QLatin1String("Mode")) {
+        return;
+    }
+    auto veto = [&] {
+        if (out.vetoer.isEmpty()) {
+            out.vetoer = source->getName();
+        }
+    };
+    if (s.api == QLatin1String("SetCost")) {
+        veto();
+        return;
+    }
+    if (!rules::CostModifier::isCostModifier(s)) {
+        return;
+    }
+    // Where the static works: its own EffectZone (default the battlefield).
+    const QString effectZone = s.has(QStringLiteral("EffectZone")) ? s.param(QStringLiteral("EffectZone")).trimmed()
+                                                                      : QStringLiteral("Battlefield");
+    if (!zoneListHas(effectZone, sourceZone)) {
+        return;
+    }
+    const rules::CostModifier mod = rules::CostModifier::parse(s, sourceFace.svars);
+    if (mod.applies == rules::CostModifier::Applies::Ability) {
+        return; // costs of abilities are not planned here
+    }
+    if (!mod.affectedZone.isEmpty() && !zoneListHas(mod.affectedZone, ZoneNames::STACK)) {
+        return;
+    }
+    if (!mod.isSupported() || mod.activator == rules::CostModifier::Activator::Other) {
+        veto();
+        return;
+    }
+    if (mod.activator == rules::CostModifier::Activator::You && controller != caster) {
+        return;
+    }
+    if (mod.activator == rules::CostModifier::Activator::Opponent && controller == caster) {
+        return;
+    }
+    const rules::CardFacts facts =
+        serverrules::factsOf(library, spell, controller == caster, spell == source);
+    switch (mod.validCard.matches(facts)) {
+        case rules::Match::No:
+            return;
+        case rules::Match::Unknown:
+            veto();
+            return;
+        case rules::Match::Yes:
+            break;
+    }
+    out.modifiers.append(mod);
+    out.adjustments.append({source->getId(), source->getName(), mod.kind == rules::CostModifier::Kind::Raise});
+}
+
+/// The cost changes from @p spell's own statics and from every face-up card on a battlefield or in a command
+/// zone, plus the first card with a cost keyword or a change the server can't compute (decision 7: detect what
+/// we can't compute, compute what is plain).
+CostChanges costChanges(Server_Game *game,
+                        const rules::CardScriptLibrary &library,
+                        const Server_Card *spell,
+                        const Server_Player *caster,
+                        const rules::CardFace &spellFace)
+{
+    CostChanges out;
     for (const QString &keyword : spellFace.keywords) {
         for (const QString &costKeyword : kCostKeywords) {
             if (keyword.startsWith(costKeyword)) {
-                return spell->getName();
+                out.vetoer = spell->getName();
             }
         }
     }
     for (const rules::ScriptAbility &s : spellFace.statics) {
-        if (isCostStatic(s)) {
-            return spell->getName();
-        }
+        considerCostStatic(out, library, s, spellFace, spell, ZoneNames::STACK, caster, spell, caster);
     }
     for (Server_Player *other : serverrules::livePlayers(game)) {
         for (const char *zoneName : {ZoneNames::TABLE, ZoneNames::COMMAND}) {
@@ -384,7 +479,7 @@ QString costChanger(Server_Game *game,
                 continue;
             }
             for (const Server_Card *card : zone->getCards()) {
-                if (card->getFaceDown()) {
+                if (card->getFaceDown() || card == spell) {
                     continue;
                 }
                 const rules::CardFace *face = serverrules::faceOf(library, card);
@@ -392,14 +487,12 @@ QString costChanger(Server_Game *game,
                     continue;
                 }
                 for (const rules::ScriptAbility &s : face->statics) {
-                    if (isCostStatic(s)) {
-                        return card->getName();
-                    }
+                    considerCostStatic(out, library, s, *face, card, zoneName, other, spell, caster);
                 }
             }
         }
     }
-    return {};
+    return out;
 }
 
 CostPayResult refusedPayment(CostPayResult result, const QString &reason)
@@ -439,6 +532,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     rules::Cost cost;
     QStringList costProblems;
     const rules::CardFace *spellFace = nullptr;
+    CostChanges changes;
     if (spell->getFaceDown()) {
         costProblems << QStringLiteral("cost:face-down");
     } else if (!library) {
@@ -459,10 +553,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 }
             }
             cost = rules::Cost::forSpell(*spellFace, spellLine);
-            const QString changer = costChanger(game, *library, spell, *spellFace);
-            if (!changer.isEmpty()) {
+            changes = costChanges(game, *library, spell, player, *spellFace);
+            if (!changes.vetoer.isEmpty()) {
                 result.costMayChange = true;
-                result.issues << QStringLiteral("cost may be changed by %1; check the payment").arg(changer);
+                result.issues << QStringLiteral("cost may be changed by %1; check the payment").arg(changes.vetoer);
             }
         }
     }
@@ -511,7 +605,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
 
     // The plan, from the pool after those taps.
     if (costProblems.isEmpty()) {
-        result.plan = rules::planPayment(cost, pool, result.commanderTax);
+        result.plan = rules::planPayment(cost, pool, result.commanderTax, changes.modifiers);
+        if (!changes.modifiers.isEmpty()) {
+            result.adjustments = changes.adjustments;
+            result.baseCost = rules::planPayment(cost, pool, result.commanderTax).effectiveCost;
+        }
     } else {
         result.plan.status = rules::PaymentPlan::Unsupported;
         result.plan.reasons = costProblems;

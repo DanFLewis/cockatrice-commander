@@ -26,6 +26,13 @@ message Response_PayCost {
         optional sint32 amount = 6;
     }
 
+    // A cost-changing static the plan applied (Reduce/RaiseCost on a permanent, or on the spell itself).
+    message Adjustment {
+        optional sint32 card_id = 1 [default = -1];
+        optional string card_name = 2;
+        optional bool raise = 3; // false: the cost is reduced
+    }
+
     optional Status status = 1;
     optional bool paid = 2;                   // this call spent mana / tapped sources
     optional string cost = 3;                 // the effective cost, commander tax included (`3 W U`)
@@ -38,4 +45,6 @@ message Response_PayCost {
     repeated string issues = 10;              // advisory problems, in words; never a refusal
     repeated Source sources = 11;             // untapped sources the sender could tap
     optional bool needs_tap = 12;             // the cost includes {T}
+    optional string base_cost = 13;           // the cost before cost modifiers (commander tax included), set when `adjustments` is not empty
+    repeated Adjustment adjustments = 14;     // modifiers applied to get `cost`, in board order
 }

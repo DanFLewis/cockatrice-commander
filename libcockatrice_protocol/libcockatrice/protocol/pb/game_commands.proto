@@ -257,6 +257,11 @@ message GameCommand {
         /// Client: preview answered with Response_CombatDamagePlan; a deal is reflected via ordinary
         /// counter events, Event_CombatChanged and Event_GameLogNotice
         DEAL_COMBAT_DAMAGE = 1313;
+
+        /// Set the sender's phase stops (phases where they want a PHASE_STOP notice even with nothing to trigger).
+        /// Server: Server_AbstractParticipant::cmdSetPhaseStops
+        /// Client: reflected via Event_GameStateChanged.phase_stops and PHASE_STOP log notices
+        SET_PHASE_STOPS = 1360;
     }
 
     extensions 100 to max;

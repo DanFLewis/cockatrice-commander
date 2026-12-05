@@ -31,6 +31,7 @@
 // ServerInfo_Game is passed by value to the gameInfoChanged() signal, so the
 // moc-generated code needs the complete type.
 #include <QDateTime>
+#include <QHash>
 #include <QList>
 #include <QMap>
 #include <QObject>
@@ -147,6 +148,13 @@ private:
     /// Offers the Phase triggers of every phase from @p fromPhase (exclusive) to @p toPhase (inclusive) not offered
     /// yet this turn; going backward only reaches @p toPhase itself. Sends its own events, like the end-step hooks.
     void offerPhaseTriggers(int fromPhase, int toPhase, int turnPlayerId);
+    /// Per-player phase stops, bit n = phase n. Kept for the whole game; stops work with automation off too.
+    QHash<int, quint32> phaseStops;
+    /// Bit n set once phase n's stop notices went out this turn. Reset in setActivePlayer.
+    int stopsNotifiedThisTurn = 0;
+    /// Sends a PHASE_STOP notice for every stopped phase from @p fromPhase (exclusive) to @p toPhase (inclusive) not
+    /// sent yet this turn (backward reaches only @p toPhase), to each stopper and the active player. Nothing waits.
+    void notifyPhaseStops(int fromPhase, int toPhase);
     static constexpr int END_PHASE = 10;
     static constexpr int MAXIMUM_HAND_SIZE = 7;
     void runCleanupHooks(GameEventStorage &ges);
@@ -414,6 +422,13 @@ public:
     }
     void setActivePlayer(int newPlayer);
     void setActivePhase(int newPhase);
+    /// The stops a player set (bit n = phase n); 0 for none.
+    quint32 getPhaseStops(int playerId) const
+    {
+        return phaseStops.value(playerId, 0);
+    }
+    /// Replaces a player's stops; bits above the last phase are dropped.
+    void setPhaseStops(int playerId, quint32 mask);
     qint64 generateArrowId();
     void removeArrows(int newPhase, bool force = false);
     void nextTurn();

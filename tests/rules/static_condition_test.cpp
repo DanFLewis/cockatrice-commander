@@ -1,0 +1,209 @@
+// Static lines below are made-up `S:` values in Forge syntax; no real card text is copied. With
+// FORGE_CARDSFOLDER set, a census reads real scripts at runtime.
+
+#include <QDirIterator>
+#include <QFile>
+#include <QMap>
+#include <gtest/gtest.h>
+#include <iostream>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/static_condition.h>
+
+using namespace rules;
+
+namespace
+{
+StaticCondition parse(const char *line)
+{
+    return StaticCondition::parse(ScriptAbility::parse(QString::fromUtf8(line)));
+}
+} // namespace
+
+TEST(StaticCondition, UnconditionalIsYes)
+{
+    const StaticCondition c = parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1");
+    EXPECT_FALSE(c.conditional);
+    EXPECT_TRUE(c.isSupported());
+    EXPECT_EQ(c.evaluate({}), Match::Yes);
+}
+
+TEST(StaticCondition, OtherModesAreNotConditions)
+{
+    const StaticCondition c = parse("Mode$ CantAttack | ValidCard$ Card.Self | IsPresent$ Gate.YouCtrl");
+    EXPECT_FALSE(c.conditional);
+}
+
+TEST(StaticCondition, SVarCheckDefaultsToAtLeastOne)
+{
+    const StaticCondition c = parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 2 | CheckSVar$ X");
+    ASSERT_TRUE(c.isSupported());
+    EXPECT_EQ(c.svarName, "X");
+    StaticConditionCounts counts;
+    EXPECT_EQ(c.evaluate(counts), Match::Unknown);
+    counts.svar = 0;
+    EXPECT_EQ(c.evaluate(counts), Match::No);
+    counts.svar = 1;
+    EXPECT_EQ(c.evaluate(counts), Match::Yes);
+}
+
+TEST(StaticCondition, EveryOperator)
+{
+    const struct
+    {
+        const char *line;
+        int yes;
+        int no;
+    } cases[] = {
+        {"Mode$ Continuous | CheckSVar$ X | SVarCompare$ GE3", 3, 2},
+        {"Mode$ Continuous | CheckSVar$ X | SVarCompare$ GT3", 4, 3},
+        {"Mode$ Continuous | CheckSVar$ X | SVarCompare$ LE3", 3, 4},
+        {"Mode$ Continuous | CheckSVar$ X | SVarCompare$ LT3", 2, 3},
+        {"Mode$ Continuous | CheckSVar$ X | SVarCompare$ EQ0", 0, 1},
+        {"Mode$ Continuous | CheckSVar$ X | SVarCompare$ NE0", 1, 0},
+        {"Mode$ Continuous | CheckSVar$ X | SVarCompare$ GE10", 10, 9},
+    };
+    for (const auto &t : cases) {
+        const StaticCondition c = parse(t.line);
+        ASSERT_TRUE(c.isSupported()) << t.line;
+        StaticConditionCounts counts;
+        counts.svar = t.yes;
+        EXPECT_EQ(c.evaluate(counts), Match::Yes) << t.line;
+        counts.svar = t.no;
+        EXPECT_EQ(c.evaluate(counts), Match::No) << t.line;
+    }
+}
+
+TEST(StaticCondition, CountExpressionIsKeptAsWritten)
+{
+    const StaticCondition c = parse("Mode$ Continuous | CheckSVar$ Count$CommittedCrimeThisTurn.1.0 | SVarCompare$ GE1");
+    EXPECT_TRUE(c.isSupported());
+    EXPECT_EQ(c.svarName, "Count$CommittedCrimeThisTurn.1.0");
+}
+
+TEST(StaticCondition, SVarOperand)
+{
+    const StaticCondition c = parse("Mode$ Continuous | CheckSVar$ X | SVarCompare$ GTY");
+    ASSERT_TRUE(c.isSupported());
+    EXPECT_EQ(c.svarCompare.operandSVar, "Y");
+    StaticConditionCounts counts;
+    counts.svar = 5;
+    EXPECT_EQ(c.evaluate(counts), Match::Unknown);
+    counts.svarOperand = 4;
+    EXPECT_EQ(c.evaluate(counts), Match::Yes);
+    counts.svarOperand = 5;
+    EXPECT_EQ(c.evaluate(counts), Match::No);
+}
+
+TEST(StaticCondition, PresenceWithCompare)
+{
+    const StaticCondition c =
+        parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | IsPresent$ Artifact.YouCtrl | PresentCompare$ GE3");
+    ASSERT_TRUE(c.isSupported());
+    EXPECT_TRUE(c.hasPresence);
+    EXPECT_EQ(c.presentZone, "Battlefield");
+    StaticConditionCounts counts;
+    EXPECT_EQ(c.evaluate(counts), Match::Unknown);
+    counts.present = 2;
+    EXPECT_EQ(c.evaluate(counts), Match::No);
+    counts.present = 3;
+    EXPECT_EQ(c.evaluate(counts), Match::Yes);
+}
+
+TEST(StaticCondition, PresenceDefaultsToAtLeastOneAndZoneCanBeGraveyard)
+{
+    const StaticCondition c = parse("Mode$ Continuous | IsPresent$ Creature.YouOwn | PresentZone$ Graveyard");
+    ASSERT_TRUE(c.isSupported());
+    EXPECT_EQ(c.presentZone, "Graveyard");
+    StaticConditionCounts counts;
+    counts.present = 0;
+    EXPECT_EQ(c.evaluate(counts), Match::No);
+    counts.present = 1;
+    EXPECT_EQ(c.evaluate(counts), Match::Yes);
+}
+
+TEST(StaticCondition, BothPartsMustHold)
+{
+    const StaticCondition c = parse(
+        "Mode$ Continuous | CheckSVar$ X | SVarCompare$ GE2 | IsPresent$ Land.YouCtrl | PresentCompare$ EQ0");
+    ASSERT_TRUE(c.isSupported());
+    StaticConditionCounts counts;
+    counts.svar = 2;
+    EXPECT_EQ(c.evaluate(counts), Match::Unknown);
+    counts.present = 1;
+    EXPECT_EQ(c.evaluate(counts), Match::No);
+    counts.present = 0;
+    EXPECT_EQ(c.evaluate(counts), Match::Yes);
+    counts.svar = 1;
+    EXPECT_EQ(c.evaluate(counts), Match::No);
+}
+
+TEST(StaticCondition, NamedConditionIsUnsupportedAndUnknown)
+{
+    const StaticCondition c = parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | Condition$ Threshold");
+    EXPECT_TRUE(c.conditional);
+    EXPECT_FALSE(c.isSupported());
+    EXPECT_TRUE(c.reasons.contains("param:Condition"));
+    StaticConditionCounts counts;
+    counts.svar = 1;
+    counts.present = 1;
+    EXPECT_EQ(c.evaluate(counts), Match::Unknown);
+}
+
+TEST(StaticCondition, UnsupportedShapesReportReasons)
+{
+    EXPECT_TRUE(parse("Mode$ Continuous | CheckSVar$ X | SVarCompare$ ZZ3").reasons.contains("compare:ZZ3"));
+    EXPECT_TRUE(parse("Mode$ Continuous | CheckSVar$ X | SVarCompare$ GE").reasons.contains("compare:GE"));
+    EXPECT_TRUE(parse("Mode$ Continuous | IsPresent$ Card | PresentZone$ Stack").reasons.contains("zone:Stack"));
+    EXPECT_TRUE(parse("Mode$ Continuous | IsPresent$ Card | IsPresent2$ Card").reasons.contains("param:IsPresent2"));
+    EXPECT_TRUE(parse("Mode$ Continuous | CheckSVar$ X | CheckSecondSVar$ Y").reasons.contains("param:CheckSecondSVar"));
+    EXPECT_TRUE(parse("Mode$ Continuous | SVarCompare$ GE2").reasons.contains("param:SVarCompare"));
+    EXPECT_TRUE(parse("Mode$ Continuous | PresentCompare$ GE2").reasons.contains("param:PresentCompare"));
+}
+
+TEST(StaticCondition, CompareHelper)
+{
+    ConditionCompare c;
+    c.op = ConditionCompare::NE;
+    EXPECT_TRUE(c.test(1, 2));
+    EXPECT_FALSE(c.test(2, 2));
+}
+
+// Real-script census. Skipped unless FORGE_CARDSFOLDER is set.
+TEST(StaticCondition, RealScriptCensus)
+{
+    const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+    if (folder.isEmpty()) {
+        GTEST_SKIP() << "set FORGE_CARDSFOLDER to count real scripts";
+    }
+    int conditional = 0, supported = 0;
+    QMap<QString, int> why;
+    QDirIterator it(folder, {"*.txt"}, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        QFile file(it.next());
+        if (!file.open(QIODevice::ReadOnly)) {
+            continue;
+        }
+        for (const QByteArray &raw : file.readAll().split('\n')) {
+            const QString line = QString::fromUtf8(raw).trimmed();
+            if (!line.startsWith(QLatin1String("S:"))) {
+                continue;
+            }
+            const StaticCondition c = StaticCondition::parse(ScriptAbility::parse(line.mid(2)));
+            if (!c.conditional) {
+                continue;
+            }
+            ++conditional;
+            if (c.isSupported()) {
+                ++supported;
+            }
+            for (const QString &r : c.reasons) {
+                ++why[r];
+            }
+        }
+    }
+    std::cout << "conditional Continuous statics: " << conditional << ", parse: " << supported << "\n";
+    for (auto r = why.cbegin(); r != why.cend(); ++r) {
+        std::cout << "    " << r.key().toStdString() << " x" << r.value() << "\n";
+    }
+    EXPECT_GT(conditional, 0);
+}

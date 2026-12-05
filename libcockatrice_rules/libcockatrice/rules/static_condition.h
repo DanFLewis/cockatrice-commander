@@ -1,0 +1,80 @@
+#ifndef COCKATRICE_RULES_STATIC_CONDITION_H
+#define COCKATRICE_RULES_STATIC_CONDITION_H
+
+#include "card_script.h"
+#include "valid_selector.h"
+
+#include <QString>
+#include <QStringList>
+#include <optional>
+
+namespace rules
+{
+
+/// One comparison from `SVarCompare$` / `PresentCompare$` (`GE2`, `EQ0`, `GTY`).
+struct ConditionCompare
+{
+    enum Op
+    {
+        GE,
+        GT,
+        LE,
+        LT,
+        EQ,
+        NE,
+    };
+    Op op = GE;
+    int value = 1;       ///< the literal operand (Forge's default is GE1)
+    QString operandSVar; ///< non-empty when the operand is an SVar name (`GTY`); the caller supplies its value
+
+    [[nodiscard]] bool test(int left, int right) const;
+};
+
+/// What the caller measured for one condition. Anything left empty makes that part Unknown.
+struct StaticConditionCounts
+{
+    std::optional<int> svar;            ///< the value of the CheckSVar$ expression
+    std::optional<int> svarOperand;     ///< the SVar named by SVarCompare$, when it names one
+    std::optional<int> present;         ///< how many objects match the IsPresent$ selector in presentZone
+    std::optional<int> presentOperand;  ///< the SVar named by PresentCompare$, when it names one
+};
+
+/**
+ * The condition on a `Mode$ Continuous` static: `CheckSVar$` with `SVarCompare$` (an SVar or count
+ * expression against a number) and `IsPresent$` with `PresentCompare$` and `PresentZone$` (how many
+ * matching objects exist). When both are present, both must hold. Pure: the parser only records what to
+ * measure; the caller measures it and passes the numbers to evaluate().
+ *
+ * Anything else that gates a static (`Condition$`, `IsPresent2$`, `CheckSecondSVar$`, `PresentPlayer$`,
+ * an unparseable compare, an unsupported selector or zone) makes the condition unsupported: evaluate()
+ * answers Unknown and the reasons name the parameters for the coverage report.
+ */
+struct StaticCondition
+{
+    bool conditional = false; ///< some condition parameter is present
+    bool hasSVarCheck = false;
+    QString svarName; ///< CheckSVar$ as written: an SVar name or a `Count$...` expression
+    ConditionCompare svarCompare;
+    bool hasPresence = false;
+    ValidSelector presentSelector;
+    QString presentZone = QStringLiteral("Battlefield"); ///< Battlefield or Graveyard
+    ConditionCompare presentCompare;
+    /// Why it can't be evaluated (`param:Condition`, `compare:XX1`, `zone:Stack`, `selector:...`).
+    QStringList reasons;
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return reasons.isEmpty();
+    }
+
+    /// Parses the condition of a Continuous static. A static without condition parameters (or any other
+    /// line) gives conditional == false, which evaluates to Yes.
+    static StaticCondition parse(const ScriptAbility &ability);
+
+    /// Yes or No from the supplied counts; Unknown when unsupported or a needed count is missing.
+    [[nodiscard]] Match evaluate(const StaticConditionCounts &counts) const;
+};
+
+} // namespace rules
+
+#endif

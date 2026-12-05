@@ -1,0 +1,15 @@
+syntax = "proto2";
+import "game_commands.proto";
+
+// A player's phase stops: the phases and steps where they want to be told the game arrived, even when nothing
+// triggers there, so they can play interaction. Replaces the sender's whole set. Never blocks anyone from
+// moving on; it only makes the server send an Event_GameLogNotice PHASE_STOP to the stopper and the active player.
+// Works with automation off too. The set is part of the sender's Event_GameStateChanged.phase_stops.
+message Command_SetPhaseStops {
+    extend GameCommand {
+        optional Command_SetPhaseStops ext = 1360;
+    }
+
+    // bit n set = a stop at phase n (the numbers of Event_SetActivePhase); bits above the last phase are ignored
+    optional uint32 phase_mask = 1;
+}

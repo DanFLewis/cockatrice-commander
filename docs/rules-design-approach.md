@@ -117,6 +117,10 @@ removed once the server covers it.
 A game with automation off automates nothing, from the server or the client. Client helpers for
 specific cards don't run there either, so such a game plays like stock Cockatrice.
 
+A phase or step makes an offer or prompt only when something relevant applies to it, or when a player has
+turned a stop on for it so they can respond. An empty phase prompts no one, and stops never stop the active
+player from moving on.
+
 ## Client (webatrice) choices
 
 - Highlight legal targets only while a player is aiming and while they hover a spell on the shared

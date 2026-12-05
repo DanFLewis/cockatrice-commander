@@ -1,0 +1,103 @@
+#ifndef SERVER_EFFECT_SUPPORT_H
+#define SERVER_EFFECT_SUPPORT_H
+
+#include "effect_handler.h"
+#include "server_card_effects.h"
+
+#include <QList>
+#include <QPair>
+#include <QString>
+
+class GameEventStorage;
+class Server_Card;
+class Server_CardZone;
+class Server_Game;
+class Server_Player;
+
+namespace rules
+{
+class CardScriptLibrary;
+struct ScriptAbility;
+} // namespace rules
+
+/**
+ * What the resolver (server_card_effects.cpp) and effect handlers (effects/) share: snapshots and restores of a
+ * card's state for undo, moving cards, ownership and replacement checks, the token planner and amount reading.
+ * Moved here unchanged from the resolver so handler files don't need to edit it.
+ */
+namespace effectsupport
+{
+
+/// Most tokens one resolve may create; a typo'd amount must not flood the table.
+constexpr int MAX_TOKENS_PER_RESOLVE = 100;
+
+/// What a Token link would create. @p total counts the tokens of the whole resolve so far (input and output), so
+/// the cap holds across links.
+struct TokenPlan
+{
+    QList<QPair<QString, int>> tokens; ///< token script names and how many of each
+    bool tapped = false;               ///< they enter tapped
+    int total = 0;
+};
+
+/// Reads a Token link. Returns the reason the server can't create these tokens, or an empty string.
+QString planTokens(const rules::CardScriptLibrary &library, const rules::ScriptAbility &link, TokenPlan &plan);
+
+/// Reads the integer parameter @p key of @p link (@p fallback when absent). Returns false, with *out set to 0,
+/// when it is not a plain integer. The one place a handler or the resolver reads an amount, so later slices can
+/// resolve X and SVar amounts here through @p ctx.
+bool amountOf(const rules::ScriptAbility &link,
+              const QString &key,
+              const EffectPlanContext &ctx,
+              int *out,
+              const QString &fallback = {});
+
+/// Finds the owner of @p permanent on @p battlefield and checks that it can go to one of the owner's
+/// zones. Returns the reason it can't, or an empty string.
+QString findOwner(Server_Game *game, const Server_Card *permanent, Server_Player *battlefield, Server_Player *&owner);
+
+/// Moves @p cards from @p from to @p to (position @p x) through the ordinary move primitive.
+void moveCards(GameEventStorage &ges,
+               Server_Player *mover,
+               Server_CardZone *from,
+               const QList<Server_Card *> &cards,
+               Server_CardZone *to,
+               int x);
+
+/// The card's state before a resolve moves it, for undo.
+ResolveSnapshotCard snapshotCard(const Server_Card *card,
+                                 int controllerId,
+                                 int ownerId,
+                                 const QString &destinationZone = {},
+                                 int destinationX = 0);
+
+/// Puts the state in @p snap back on @p card, which undo has just returned to @p zoneName of @p owner.
+void restoreCardState(Server_Player *owner,
+                      const QString &zoneName,
+                      Server_Card *card,
+                      const ResolveSnapshotCard &snap,
+                      GameEventStorage &ges);
+
+/// Makes a token again from its snapshot (undo of a token that left). Returns it, or nullptr.
+Server_Card *recreateToken(Server_Player *owner,
+                           const QString &zoneName,
+                           const ResolveSnapshotCard &snap,
+                           GameEventStorage &ges);
+
+/// Forge's name for one of our zones, for matching `Origin$` / `Destination$`; empty when there is none.
+QString forgeZone(const QString &zone);
+
+/// A face-up permanent with a replacement effect the server can't apply, for any of the event kinds
+/// in @p events (rules::ReplacementSpec::EventKind bits). Lines that only concern their own card
+/// (`Card.Self`) count only when that card is @p affected. Moved lines count only when @p origin and
+/// @p destination (Forge zone names, empty = any) match their Origin$ / Destination$. Inert lines never block.
+const Server_Card *blockingReplacer(const rules::CardScriptLibrary &library,
+                                    const QList<Server_Player *> &players,
+                                    int events,
+                                    const Server_Card *affected = nullptr,
+                                    const QString &origin = {},
+                                    const QString &destination = {});
+
+} // namespace effectsupport
+
+#endif

@@ -25,6 +25,9 @@
 #include "libcockatrice/utility/card_ref.h"
 #include "server_cardzone.h"
 #include "server_game.h"
+#include "server_keyword_statics.h"
+#include "../server_room.h"
+#include "../server.h"
 
 #include <QHash>
 #include <QMapIterator>
@@ -370,6 +373,14 @@ void Server_Card::getInfo(ServerInfo_Card *info)
             const QString eot = game->eotSummaryOf(zone->getPlayer()->getPlayerId(), id);
             if (!eot.isEmpty()) {
                 info->set_eot_buffs(eot.toStdString());
+            }
+            // Keywords the battlefield's statics grant this card, recomputed from the board for each snapshot.
+            if (!facedown && game->getAutomateCardEffects() && game->getRoom() && game->getRoom()->getServer()) {
+                if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
+                    for (const QString &keyword : grantedKeywordsOf(game, *library, this).keywords) {
+                        info->add_granted_keywords(keyword.toStdString());
+                    }
+                }
             }
         }
     }
