@@ -281,6 +281,11 @@ void recomputePtStatics(Server_Game *game, const rules::CardScriptLibrary &libra
                 }
                 continue;
             }
+            // Layer 7c: +1/+1 and -1/-1 counters.
+            const int counterDelta = card->getCounter(Server_Card::canonicalCounterId(QStringLiteral("+1/+1"))) -
+                                     card->getCounter(Server_Card::canonicalCounterId(QStringLiteral("-1/-1")));
+            power += counterDelta;
+            toughness += counterDelta;
             const QString value = QStringLiteral("%1/%2").arg(power).arg(toughness);
             if (value != card->getPT()) {
                 updates.append({player, card, value});

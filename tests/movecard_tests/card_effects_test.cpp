@@ -19,6 +19,8 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
@@ -1898,4 +1900,159 @@ TEST_F(PtStaticsTest, ACdaCardMadeManualByAnUnknownAnthemShowsItsPrintedPt)
     ASSERT_EQ(pt(swarm), "1/1");
     enter(players[0], "Test Oddity"); // an anthem the server can't evaluate
     EXPECT_EQ(pt(swarm), "*/*");
+}
+
+class NamedCountersTest : public PtStaticsTest
+{
+protected:
+    Response::ResponseCode setNamed(Server_Player *player, const Server_Card *card, const char *type, int value,
+                                    GameEventStorage &ges)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_SetCardCounter::ext);
+        cmd->set_zone(ZoneNames::TABLE);
+        cmd->set_card_id(card->getId());
+        cmd->set_counter_id(0); // ignored when a type is given
+        cmd->set_counter_type(type);
+        cmd->set_counter_value(value);
+        return send(player, command, ges);
+    }
+    Response::ResponseCode setNamed(Server_Player *player, const Server_Card *card, const char *type, int value)
+    {
+        GameEventStorage ges;
+        return setNamed(player, card, type, value, ges);
+    }
+};
+
+TEST_F(NamedCountersTest, PlusAndMinusCountersMoveProgrammedPT)
+{
+    startGame();
+    Server_Card *bear = enter(players[0], "Test Bear");
+    ASSERT_EQ(pt(bear), "2/2");
+    ASSERT_EQ(setNamed(players[0], bear, "+1/+1", 2), Response::RespOk);
+    EXPECT_EQ(pt(bear), "4/4");
+    ASSERT_EQ(setNamed(players[0], bear, "-1/-1", 1), Response::RespOk);
+    EXPECT_EQ(pt(bear), "3/3");
+    ASSERT_EQ(setNamed(players[0], bear, "+1/+1", 0), Response::RespOk);
+    EXPECT_EQ(pt(bear), "1/1");
+    ASSERT_EQ(setNamed(players[0], bear, "-1/-1", 0), Response::RespOk);
+    EXPECT_EQ(pt(bear), "2/2");
+}
+
+TEST_F(NamedCountersTest, CountersStackWithAnAnthem)
+{
+    startGame();
+    enter(players[0], "Test Banner");
+    Server_Card *bear = enter(players[0], "Test Bear");
+    ASSERT_EQ(pt(bear), "3/3");
+    ASSERT_EQ(setNamed(players[0], bear, "p1p1", 1), Response::RespOk); // Forge's name
+    EXPECT_EQ(pt(bear), "4/4");
+    EXPECT_EQ(bear->getCounter(100), 1);
+}
+
+TEST_F(NamedCountersTest, UnnamedCountersDoNotTouchPT)
+{
+    startGame();
+    Server_Card *bear = enter(players[0], "Test Bear");
+    GameEventStorage ges;
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_SetCardCounter::ext);
+    cmd->set_zone(ZoneNames::TABLE);
+    cmd->set_card_id(bear->getId());
+    cmd->set_counter_id(1);
+    cmd->set_counter_value(4);
+    ASSERT_EQ(send(players[0], command, ges), Response::RespOk);
+    EXPECT_EQ(bear->getCounter(1), 4);
+    EXPECT_TRUE(bear->getCounterType(1).isEmpty());
+    EXPECT_EQ(pt(bear), "2/2");
+    EXPECT_TRUE(ptEvents(ges).isEmpty());
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_SetCardCounter::ext)) {
+            EXPECT_FALSE(event.GetExtension(Event_SetCardCounter::ext).has_counter_type());
+        }
+    }
+}
+
+TEST_F(NamedCountersTest, EventAndCardInfoCarryTheType)
+{
+    startGame();
+    Server_Card *walker = enter(players[0], "Test Bear");
+    GameEventStorage ges;
+    ASSERT_EQ(setNamed(players[0], walker, "loyalty", 3, ges), Response::RespOk);
+    bool seen = false;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_SetCardCounter::ext)) {
+            const auto &e = event.GetExtension(Event_SetCardCounter::ext);
+            EXPECT_EQ(e.counter_id(), 102);
+            EXPECT_EQ(e.counter_value(), 3);
+            EXPECT_EQ(e.counter_type(), "loyalty");
+            seen = true;
+        }
+    }
+    EXPECT_TRUE(seen);
+    // What a reconnecting client is sent.
+    ServerInfo_Card info;
+    walker->getInfo(&info);
+    ASSERT_EQ(info.counter_list_size(), 1);
+    EXPECT_EQ(info.counter_list(0).id(), 102);
+    EXPECT_EQ(info.counter_list(0).counter_type(), "loyalty");
+    // Planeswalker with a second named counter keeps both apart.
+    ASSERT_EQ(setNamed(players[0], walker, "shield", 1), Response::RespOk);
+    EXPECT_EQ(walker->getCounter(102), 3);
+    EXPECT_EQ(walker->getCounter(106), 1);
+}
+
+TEST_F(NamedCountersTest, CustomTypesGetStableIdsAboveTwoHundred)
+{
+    startGame();
+    Server_Card *bear = enter(players[0], "Test Bear");
+    ASSERT_EQ(setNamed(players[0], bear, "Brick", 2), Response::RespOk);
+    ASSERT_EQ(setNamed(players[0], bear, "Gold", 1), Response::RespOk);
+    const int brick = bear->counterIdForType("brick");
+    const int gold = bear->counterIdForType("gold");
+    EXPECT_GE(brick, 200);
+    EXPECT_GE(gold, 200);
+    EXPECT_NE(brick, gold);
+    EXPECT_EQ(bear->getCounter(brick), 2);
+    EXPECT_EQ(bear->getCounterType(brick), "brick");
+    ASSERT_EQ(setNamed(players[0], bear, "brick", 5), Response::RespOk);
+    EXPECT_EQ(bear->getCounter(brick), 5);
+    EXPECT_EQ(pt(bear), "2/2");
+}
+
+TEST_F(NamedCountersTest, UndoResolveRestoresNamedCounters)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_EQ(setNamed(players[1], bear, "+1/+1", 2), Response::RespOk);
+    ASSERT_EQ(setNamed(players[1], bear, "Brick", 3), Response::RespOk);
+    const int brick = bear->counterIdForType("brick");
+    Server_Card *spell = put(players[0], "Test Purge", ZoneNames::STACK);
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(players[0], spell, resolveGes), Response::RespOk);
+    ASSERT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    Server_Card *restored = zone(players[1], ZoneNames::TABLE)->getCard(bear->getId());
+    ASSERT_NE(restored, nullptr);
+    EXPECT_EQ(restored->getCounter(100), 2);
+    EXPECT_EQ(restored->getCounterType(100), "+1/+1");
+    EXPECT_EQ(restored->getCounter(brick), 3);
+    EXPECT_EQ(restored->getCounterType(brick), "brick");
+    EXPECT_EQ(restored->getPT(), "4/4");
+}
+
+TEST_F(NamedCountersTest, LeavingTheBattlefieldClearsNamedCounters)
+{
+    startGame();
+    Server_Card *bear = enter(players[0], "Test Bear");
+    ASSERT_EQ(setNamed(players[0], bear, "Brick", 3), Response::RespOk);
+    leave(players[0], bear);
+    for (Server_Card *card : zone(players[0], ZoneNames::GRAVE)->getCards()) {
+        EXPECT_TRUE(card->getCounters().isEmpty());
+        EXPECT_TRUE(card->getCounterTypes().isEmpty());
+    }
 }

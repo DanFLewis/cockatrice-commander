@@ -8,4 +8,6 @@ message Command_SetCardCounter {
     optional sint32 card_id = 2 [default = -1];
     optional sint32 counter_id = 3 [default = -1];
     optional sint32 counter_value = 4;
+    // When set, names the counter and counter_id is ignored; the server picks the id.
+    optional string counter_type = 5;
 }
