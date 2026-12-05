@@ -172,6 +172,8 @@ cd forge-cards && git sparse-checkout set forge-gui/res/cardsfolder
   battlefield card, so counts and anthems that rely on types go manual. A `K:Changeling` card matches any creature
   subtype. `AffectedDefined$ Self` on a P/T static works like `Affected$ Card.Self`; other `AffectedDefined$`
   values are unsupported.
+  This check covers P/T only: targeting and `DestroyAll` still read printed types, so a permanent animated by
+  a static can be missed by "destroy all creatures".
 - Permanents animated or crewed by activated abilities are counted by their printed types.
 - Unscripted cards with a P/T (most tokens) are treated as creatures, so an unscripted noncreature with a
   typed-in P/T can be miscounted.
