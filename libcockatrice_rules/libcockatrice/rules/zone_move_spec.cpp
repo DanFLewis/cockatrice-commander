@@ -1,0 +1,124 @@
+#include "zone_move_spec.h"
+
+#include "script_support.h"
+
+#include <QSet>
+
+namespace rules
+{
+
+bool ZoneMoveSpec::zoneFromName(const QString &name, Zone &out)
+{
+    struct Entry
+    {
+        const char *name;
+        Zone zone;
+    };
+    static const Entry table[] = {
+        {"Battlefield", Zone::Battlefield}, {"Hand", Zone::Hand},       {"Graveyard", Zone::Graveyard},
+        {"Library", Zone::Library},         {"Exile", Zone::Exile},     {"Stack", Zone::Stack},
+        {"Command", Zone::Command},         {"Ante", Zone::Ante},       {"Sideboard", Zone::Sideboard},
+        {"Any", Zone::Any},                 {"All", Zone::Any},
+    };
+    for (const Entry &e : table) {
+        if (name == QLatin1String(e.name)) {
+            out = e.zone;
+            return true;
+        }
+    }
+    return false;
+}
+
+ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
+{
+    ZoneMoveSpec spec;
+    QSet<QString> seen;
+    auto refuse = [&](const QString &reason) {
+        if (!seen.contains(reason)) {
+            seen.insert(reason);
+            spec.unsupported.append(reason);
+        }
+    };
+
+    if (ability.api == QLatin1String("ChangeZoneAll")) {
+        spec.all = true;
+    } else if (ability.api != QLatin1String("ChangeZone")) {
+        refuse(QStringLiteral("api:") + ability.api);
+        return spec;
+    }
+
+    // Parameters that only affect targeting prompts, text or bookkeeping, not where cards go.
+    static const QSet<QString> harmless = {
+        QStringLiteral("Cost"),       QStringLiteral("SubAbility"),      QStringLiteral("ValidTgts"),
+        QStringLiteral("TgtPrompt"),  QStringLiteral("TargetMin"),       QStringLiteral("TargetMax"),
+        QStringLiteral("Mandatory"),  QStringLiteral("ChangeTypeDesc"),  QStringLiteral("RememberChanged"),
+        QStringLiteral("IsCurse"),
+    };
+
+    auto isTrue = [&](const QString &key, const QString &value, bool &out) {
+        if (value == QLatin1String("True")) {
+            out = true;
+        } else if (value != QLatin1String("False")) {
+            refuse(QStringLiteral("zone-param:") + key);
+        }
+    };
+
+    for (const auto &[key, rawValue] : ability.params) {
+        const QString value = rawValue.trimmed();
+        if (isIgnoredParam(key) || harmless.contains(key)) {
+            continue;
+        }
+        if (key == QLatin1String("Origin")) {
+            for (const QString &part : value.split(QLatin1Char(','))) {
+                Zone z;
+                if (zoneFromName(part.trimmed(), z)) {
+                    spec.origins.append(z);
+                } else {
+                    refuse(QStringLiteral("zone-zone:") + part.trimmed());
+                }
+            }
+        } else if (key == QLatin1String("Destination")) {
+            if (zoneFromName(value, spec.destination) && spec.destination != Zone::Any) {
+                spec.hasDestination = true;
+            } else {
+                refuse(QStringLiteral("zone-zone:") + value);
+            }
+        } else if (key == QLatin1String("Tapped")) {
+            isTrue(key, value, spec.tapped);
+        } else if (key == QLatin1String("GainControl")) {
+            isTrue(key, value, spec.gainControl);
+        } else if (key == QLatin1String("Hidden")) {
+            isTrue(key, value, spec.hidden);
+        } else if (key == QLatin1String("ChangeType")) {
+            spec.changeType = value;
+        } else if (key == QLatin1String("Defined")) {
+            spec.defined = value;
+        } else if (key == QLatin1String("ChangeNum")) {
+            bool ok = false;
+            const int n = value.toInt(&ok);
+            if (ok && n >= 0) {
+                spec.changeNum = n;
+                spec.hasChangeNum = true;
+            } else {
+                refuse(QStringLiteral("expr:ChangeZone.ChangeNum"));
+            }
+        } else if (key == QLatin1String("LibraryPosition")) {
+            bool ok = false;
+            const int n = value.toInt(&ok);
+            if (ok && n >= -1) {
+                spec.libraryPosition = n;
+                spec.hasLibraryPosition = true;
+            } else {
+                refuse(QStringLiteral("expr:ChangeZone.LibraryPosition"));
+            }
+        } else {
+            refuse(QStringLiteral("zone-param:") + key);
+        }
+    }
+    if (!spec.hasDestination) {
+        refuse(QStringLiteral("zone-zone:"));
+    }
+    return spec;
+}
+
+} // namespace rules
