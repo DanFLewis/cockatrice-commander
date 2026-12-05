@@ -401,7 +401,7 @@ void ManaTapper::apply(const ManaTapResult &checked, GameEventStorage &ges) cons
         player->changeLife(-checked.record.lifePaid, ges);
     }
     // Whenever a permanent is tapped for mana (the mana itself, and any triggered mana ability, is already added).
-    if (!checked.produced.isEmpty() && !checked.record.sacrificed) {
+    if (!checked.produced.isEmpty() && !checked.record.notTapped && !checked.record.sacrificed) {
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
         if (Server_Card *tapped = table ? table->getCard(checked.record.cardId) : nullptr) {
             game->noteTappedForMana(tapped, player->getPlayerId(), checked.produced);
