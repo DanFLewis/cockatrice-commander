@@ -167,6 +167,14 @@ cd forge-cards && git sparse-checkout set forge-gui/res/cardsfolder
   (conditions, `AddType$`, other zones, `1+*` written in `PT:`, a base side that isn't a number) go manual and
   show their printed `*/*`. Selector properties are limited to a fixed list of supertypes, card types and
   basic land types; colours, `Token`, subtypes and `cmc`/`power` tests are unsupported.
+- Type changes: if any face-up permanent has a Continuous static with `AddType$`, `RemoveType$`, `SetType$`,
+  `Remove...Types$` or `AddAllCreatureTypes$`, type tests other than `Card`/`Permanent` are unknown for every
+  battlefield card, so counts and anthems that rely on types go manual. A `K:Changeling` card matches any creature
+  subtype. `AffectedDefined$ Self` on a P/T static works like `Affected$ Card.Self`; other `AffectedDefined$`
+  values are unsupported.
+- Permanents animated or crewed by activated abilities are counted by their printed types.
+- Unscripted cards with a P/T (most tokens) are treated as creatures, so an unscripted noncreature with a
+  typed-in P/T can be miscounted.
 - Command-zone `Effect` objects and `RememberObjects` state (e.g. Palace Jailer) are not modelled.
 - Replacement effects (`R:`) are unsupported, and their cards stay manual.
 - Owner vs controller: the player whose battlefield a card is on controls it. The owner comes from the

@@ -39,6 +39,10 @@ struct FaceSupport
 
 FaceSupport checkSupport(const CardFace &face);
 
+/// True for a Continuous static that adds, removes or sets types (AddType$, RemoveType$, SetType$,
+/// RemoveCardTypes$, AddAllCreatureTypes$ and the like).
+bool changesTypes(const ScriptAbility &ability);
+
 /// Parameter keys that never change what a card does (AI hints, display text).
 bool isIgnoredParam(const QString &key);
 
