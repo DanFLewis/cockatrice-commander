@@ -19,6 +19,8 @@
  ***************************************************************************/
 #include "server_game.h"
 
+#include <algorithm>
+
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
@@ -1379,9 +1381,15 @@ bool Server_Game::kickParticipant(int playerId)
 void Server_Game::registerTurnHooks()
 {
     // Order matters: phase triggers are offered before phase stops are announced, as before the hook list existed.
+    turnHooks.addTurnEnded([](Server_Game &game) { game.exileUnearthed(); });
     turnHooks.addTurnEnded([](Server_Game &game) { game.clearEotBuffsAtTurnEnd(); });
     turnHooks.addTurnEnded([](Server_Game &game) { game.clearEffectStaticsAtTurnEnd(); });
     turnHooks.addTurnEnded([](Server_Game &game) { effecthandlers::returnGainedControl(game); });
+    turnHooks.addPhaseBegan([](Server_Game &game, int, int toPhase) {
+        if (toPhase >= END_PHASE) {
+            game.exileUnearthed();
+        }
+    });
     turnHooks.addPhaseBegan([](Server_Game &game, int fromPhase, int toPhase) {
         game.offerPhaseTriggers(fromPhase, toPhase, game.activePlayer);
     });
@@ -1389,11 +1397,63 @@ void Server_Game::registerTurnHooks()
         [](Server_Game &game, int fromPhase, int toPhase) { game.notifyPhaseStops(fromPhase, toPhase); });
 }
 
+void Server_Game::exileUnearthed()
+{
+    if (!automateCardEffects) {
+        return;
+    }
+    GameEventStorage ges;
+    bool any = false;
+    for (Server_AbstractParticipant *participant : getParticipants().values()) {
+        auto *player = qobject_cast<Server_Player *>(participant);
+        Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+        Server_CardZone *exile = player ? player->getZones().value(ZoneNames::EXILE) : nullptr;
+        if (!table || !exile) {
+            continue;
+        }
+        QList<Server_Card *> unearthed;
+        for (Server_Card *card : table->getCards()) {
+            if (card->isUnearthed()) {
+                unearthed.append(card);
+            }
+        }
+        for (Server_Card *card : unearthed) {
+            const QString name = card->getFaceDown() ? QString() : card->getName();
+            const int cardId = card->getId();
+            CardToMove move;
+            move.set_card_id(cardId);
+            if (player->moveCard(ges, table, {&move}, exile, 0, 0) != Response::RespOk) {
+                continue;
+            }
+            any = true;
+            Event_GameLogNotice notice;
+            notice.set_notice_type(Event_GameLogNotice::ALT_CAST_EXILED);
+            notice.set_card_id(cardId);
+            notice.set_card_name(name.toStdString());
+            notice.set_zone_name(ZoneNames::EXILE);
+            notice.set_reason("unearth");
+            ges.enqueueGameEvent(notice, player->getPlayerId());
+        }
+    }
+    if (any) {
+        ges.sendToGame(this);
+    }
+}
+
 void Server_Game::clearEotBuffsAtTurnEnd()
 {
+    // ANIM-S2: a permanent animation stays until its permanent leaves the battlefield.
+    const auto dropExpired = [this]() {
+        const int before = eotBuffs.size();
+        eotBuffs.erase(std::remove_if(eotBuffs.begin(), eotBuffs.end(), [](const EndOfTurnBuff &b) { return !b.permanent; }),
+                       eotBuffs.end());
+        return before - int(eotBuffs.size());
+    };
     if (automateCardEffects && !eotBuffs.isEmpty()) {
-        const int expired = eotBuffs.size();
-        eotBuffs.clear();
+        const int expired = dropExpired();
+        if (expired == 0) {
+            return;
+        }
         GameEventStorage ges;
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::EOT_BUFFS_CLEARED);
@@ -1403,7 +1463,7 @@ void Server_Game::clearEotBuffsAtTurnEnd()
         applyAdvisorySbas(ges);
         ges.sendToGame(this);
     } else {
-        eotBuffs.clear();
+        dropExpired();
     }
 }
 

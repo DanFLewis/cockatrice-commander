@@ -307,9 +307,16 @@ face is read).
 - Mana: `Command_TapForMana` taps a permanent for the `AB$ Mana` abilities whose `Cost$` is exactly `T` (and the
   intrinsic basic land types) and adds the mana to the six stock pool counters; `Command_UndoMana` undoes the
   player's newest tap (history is per player). Refused, so the client falls back to its own guess: `Produced$
-  Chosen`, `Amount$ X`, `SubAbility$`, conditions, extra cost parts, face-down or split cards, and any board
-  holding a face-up `ManaConvert` static or a `Continuous` static that changes land types or abilities (Blood
-  Moon, Urborg). `RestrictValid$` mana is added unrestricted and flagged `restriction_not_tracked`. Costs are
+  Chosen`, `SubAbility$`, conditions, extra cost parts, face-down or split cards, and any board
+  holding a face-up `ManaConvert` static or a `Continuous` static that removes or sets land types or abilities
+  (Blood Moon). MANA-S7 reads the rest: a plain `AddType$` static (`Affected$` a selector, `AffectedDefined$`
+  Self/Enchanted/Equipped, no condition) gives its land the type in `factsOf`, so a granted basic land type adds
+  its intrinsic ability; `Amount$ X` counted by a supported `Count$` expression is read from the board at the
+  tap (a count the server can't answer, such as while type-changing statics are out, is refused);
+  `AB$ ManaReflected` with `ReflectProperty$ Produce` and a `Valid$` selector offers the colours (or types) the
+  matching permanents could produce (a matching permanent with a mana ability the server can't read refuses
+  it); `T:Mode$ TapsForMana` triggers whose effect is `DB$ Mana` with fixed letters add that mana to the tap
+  (`Activator$ You`, `ValidCard$`; any other bonus that might apply refuses the tap). `RestrictValid$` mana is added unrestricted and flagged `restriction_not_tracked`. Costs are
   paid only through `Command_PayCost` (below), the pool never empties, and there is no priority or combat model.
 - Paying costs: `Command_PayCost` pays the cost of a spell on the sender's stack with `rules::planPayment`. It
   can tap listed sources first (all checked before anything changes), auto-pays only a forced plan, and makes

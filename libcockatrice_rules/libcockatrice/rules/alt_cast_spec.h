@@ -72,6 +72,9 @@ struct AltCastSpec
 
     /// Parses one `K:` value (without the `K:` prefix), as stored in CardFace::keywords.
     static AltCastSpec parse(const QString &keyword);
+
+    /// The first supported line of @p wanted among @p face's keywords; kind None when there is none.
+    static AltCastSpec firstSupported(const CardFace &face, Kind wanted);
 };
 
 } // namespace rules
