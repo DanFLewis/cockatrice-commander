@@ -9,6 +9,7 @@
 #include "server_player.h"
 #include "server_response_containers.h"
 #include "server_rules_support.h"
+#include "effect_support.h"
 #include "server_trigger_offers.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
@@ -1289,6 +1290,13 @@ QString CombatResolver::deal(Server_Player *dealer,
     record.combatBefore = std::make_shared<const CombatState>(state);
 
     // All damage of the step is dealt at once (rule 510.2); deaths are checked after it (state-based actions).
+    QList<TriggerEvent> damageEvents; // Mode$ DamageDone triggers: facts are captured before anything dies
+    auto noteDamage = [&](const Server_Card *source, Server_Player *controller, Server_Player *victim,
+                          Server_Card *victimCard) {
+        damageEvents.append(effectsupport::damageEvent(
+            library, const_cast<Server_Card *>(source), controller->getPlayerId(), victim, victimCard, true,
+            state.findAttack(controller->getPlayerId(), source->getId()) != nullptr));
+    };
     QList<creaturedamage::Damaged> damaged;
     QMap<QPair<int, int>, QString> damagedNames;
     for (const CombatAssignment &a : plan.assignment()) {
@@ -1311,6 +1319,9 @@ QString CombatResolver::deal(Server_Player *dealer,
                                       QString::number(before + a.amount()));
             damaged.append({target, victim, target->getDamage() - before, a.deathtouch()});
             damagedNames.insert({victim->getPlayerId(), target->getId()}, nameOf(target));
+            if (target->getDamage() > before) {
+                noteDamage(source, controller, victim, target);
+            }
         } else {
             ResolveUndoStep undoStep;
             undoStep.playerId = victim->getPlayerId();
@@ -1329,6 +1340,7 @@ QString CombatResolver::deal(Server_Player *dealer,
                 victim->changeLife(-a.amount(), ges);
             }
             record.steps.append(undoStep);
+            noteDamage(source, controller, victim, nullptr);
         }
         if (a.lifelink()) {
             ResolveUndoStep gain;
@@ -1339,6 +1351,8 @@ QString CombatResolver::deal(Server_Player *dealer,
             record.steps.append(gain);
         }
     }
+    // DamageDone offers come before the deaths: every source is still on its battlefield for the watchers.
+    record.offeredTokens = effectsupport::offerDamage(game, damageEvents, ges);
     // Creatures with lethal damage die inside this unit; leaving the battlefield takes them out of the combat.
     const QList<QPair<int, int>> died =
         creaturedamage::applyLethal(game, library, damaged, record, ges, game->getActivePlayer());
@@ -1449,7 +1463,8 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
         }
         // Damage: damage that is gone already (turn change, card moved by hand) is skipped, not a refusal.
     }
-    // Phase 2: the inverse of each step, last first.
+    // Phase 2: the offers the deal made go first, then the inverse of each step, last first.
+    effectsupport::withdrawOffers(game, record.offeredTokens, ges);
     QMap<QPair<int, int>, int> restored;
     for (int i = record.steps.size() - 1; i >= 0; --i) {
         const ResolveUndoStep &step = record.steps.at(i);

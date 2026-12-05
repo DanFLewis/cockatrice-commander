@@ -27,6 +27,11 @@ struct TriggerContext
     bool attackedIsPlaneswalker = false;    ///< a planeswalker, otherwise a player
     bool attackedYours = false;             ///< the attacked player is the watcher's controller, or controls the planeswalker
     bool attackAlone = false;               ///< the attacker is the only creature declared
+    // DamageDone events: `facts` is the damage source; these describe what it hit.
+    bool damageToPlayer = false;            ///< the damaged thing is a player (otherwise a card, `damageTarget`)
+    bool damageTargetYours = false;         ///< damaged player is the watcher's controller
+    CardFacts damageTarget;                 ///< damaged card, youControl / isSource set for the watcher
+    bool damageCombat = false;              ///< combat damage
 };
 
 /// How one server event kind is matched against a parsed TriggerSpec of that kind, and how the server gathers the
@@ -41,6 +46,7 @@ struct TriggerEventRule
     bool subjectIsSpell = false;  ///< the subject is a spell just put on a stack: the context carries its SpellFacts
     bool subjectIsPlayer = false; ///< the subject is a player (drew, gained life): the context carries subjectIsController
     bool subjectIsLive = false;   ///< the subject is a card still on a battlefield, read when the offer is made
+    bool subjectIsDamage = false; ///< the subject is the source of damage; the event carries what it hit (TriggerEvent damage fields)
     bool watchesLeavers = false;  ///< cards that left in the same command are watchers too
     QString defaultText;          ///< offer annotation when the T: line has no TriggerDescription$
 };
