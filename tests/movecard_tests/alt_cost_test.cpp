@@ -701,10 +701,6 @@ TEST_F(AltCostTest, AutomationOffRefuses)
     EXPECT_EQ(pay(p, spell, ges, Pay{.alt = true}).code, Response::RespFunctionNotAllowed);
 }
 
-} // namespace
-
-namespace
-{
 QList<Event_GameLogNotice> altNotices(const GameEventStorage &ges)
 {
     QList<Event_GameLogNotice> result;
@@ -717,7 +713,6 @@ QList<Event_GameLogNotice> altNotices(const GameEventStorage &ges)
     }
     return result;
 }
-} // namespace
 
 // ALT-COST-ADVERTISE: the card preview lists the spell's alternative costs, readable or not.
 TEST_F(AltCostTest, CardSupportAdvertisesTheAlternativeCosts)
@@ -791,3 +786,5 @@ TEST_F(AltCostTest, PayingTheManaCostSendsNoAltNotice)
     ASSERT_TRUE(paid.response.paid()) << paid.response.DebugString();
     EXPECT_TRUE(altNotices(ges).isEmpty());
 }
+
+} // namespace
