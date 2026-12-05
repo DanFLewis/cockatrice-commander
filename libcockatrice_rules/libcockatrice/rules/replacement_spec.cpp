@@ -158,7 +158,12 @@ static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r)
     if (!zones.isEmpty() && zones != QLatin1String("Command")) {
         out.reasons.append(QStringLiteral("prevent:ActiveZones"));
     }
-    out.combatOnly = r.param(QStringLiteral("IsCombat")).trimmed() == QLatin1String("True");
+    const QString isCombat = r.param(QStringLiteral("IsCombat")).trimmed();
+    if (isCombat == QLatin1String("True")) {
+        out.combatOnly = true;
+    } else if (!isCombat.isEmpty()) {
+        out.reasons.append(QStringLiteral("prevent:IsCombat"));
+    }
     const QString source = r.param(QStringLiteral("ValidSource")).trimmed();
     if (!source.isEmpty()) {
         out.anySource = false;
