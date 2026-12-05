@@ -5,6 +5,7 @@
 #include "server_cardzone.h"
 #include "server_game.h"
 #include "server_player.h"
+#include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include "server_response_containers.h"
 #include "server_rules_support.h"
 
@@ -209,14 +210,20 @@ void restoreCardState(Server_Player *owner,
         if (it.value() == 0) {
             continue;
         }
+        if (const QString type = snap.counterTypes.value(it.key()); !type.isEmpty()) {
+            // Restore under the original id as well as the type, so ids stay stable across undo.
+            Event_SetCardCounter event;
+            event.set_zone_name(zoneName.toStdString());
+            event.set_card_id(cardId);
+            if (card->setCounterWithType(it.key(), type, it.value(), &event)) {
+                ges.enqueueGameEvent(event, ownerId);
+            }
+            continue;
+        }
         Command_SetCardCounter cmd;
         cmd.set_zone(zoneName.toStdString());
         cmd.set_card_id(cardId);
-        if (const QString type = snap.counterTypes.value(it.key()); !type.isEmpty()) {
-            cmd.set_counter_type(type.toStdString());
-        } else {
-            cmd.set_counter_id(it.key());
-        }
+        cmd.set_counter_id(it.key());
         cmd.set_counter_value(it.value());
         owner->cmdSetCardCounter(cmd, rc, ges);
     }

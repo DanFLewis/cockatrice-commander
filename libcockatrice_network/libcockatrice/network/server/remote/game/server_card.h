@@ -44,7 +44,7 @@ private:
     int coord_x, coord_y;
     CardRef cardRef;
     QMap<int, int> counters;
-    QMap<int, QString> counterTypes; ///< names of the counters with ids >= FIRST_DYNAMIC_COUNTER_ID
+    QMap<int, QString> counterTypes; ///< names of the counters set by name, by id (unnamed ones are absent)
     bool tapped;
     bool attacking;
     bool facedown;
@@ -196,7 +196,7 @@ public:
     static int canonicalCounterId(const QString &normalizedType);
     /// The name of a canonical id (100..110), or an empty string.
     static QString canonicalCounterType(int id);
-    /// The name of counter @p id on this card, or an empty string for the unnamed color counters.
+    /// The name counter @p id was registered under, or an empty string for unnamed counters (including a plain id 100).
     QString getCounterType(int id) const;
     /// The id counters named @p type use on this card: canonical, one already in use, or a free dynamic id.
     /// Returns -1 for an empty or unusable name.
