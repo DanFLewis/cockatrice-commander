@@ -1,0 +1,100 @@
+#ifndef COCKATRICE_RULES_COPY_SPEC_H
+#define COCKATRICE_RULES_COPY_SPEC_H
+
+#include "card_script.h"
+#include "count_expr.h"
+#include "valid_selector.h"
+
+#include <QMap>
+#include <QString>
+#include <QStringList>
+
+namespace rules
+{
+
+/**
+ * What a Forge copy effect asks for (COPY-S1a). Parsing only: nothing here makes a token or changes a
+ * card. It reads the `CopyPermanent` (create tokens that are copies), `Clone` (a card becomes a copy)
+ * and `CopySpellAbility` (copy a spell or ability on the stack) APIs, as `SP$`, `AB$` or `DB$`.
+ *
+ * Every parameter outside the captured set adds a reason to `unsupported` (`param:<Api>.<Key>`), and so
+ * does a captured parameter whose value the server could not act on (`defined:...`, `expr:...`,
+ * `duration:...`). A spec with any reason is not supported and the ability stays manual.
+ */
+struct CopySpec
+{
+    enum class Api
+    {
+        CopyPermanent,
+        Clone,
+        CopySpellAbility,
+    };
+
+    /// How long a `Duration$` / `PumpDuration$` lasts.
+    enum class Duration
+    {
+        Permanent, ///< absent, `Permanent`
+        EndOfTurn, ///< `UntilEndOfTurn`, `EOT`
+        Other,     ///< anything that needs tracking past this turn (`UntilHostLeavesPlay`, ...); `durationText` has it
+    };
+
+    Api api = Api::CopyPermanent;
+    QString kind; ///< `SP`, `AB` or `DB`
+
+    /// What is copied (CopyPermanent, Clone) or which stack object is copied (CopySpellAbility).
+    QString defined;   ///< `Defined$`: `Self`, `Targeted`, `TriggeredCard`, ... as written
+    QString validTgts; ///< `ValidTgts$` as written, empty when the ability does not target
+    ValidSelector tgts;
+    int targetMin = -1; ///< `TargetMin$`, -1 when absent
+    int targetMax = -1; ///< `TargetMax$`, -1 when absent
+
+    /// How many copies. Fixed integer unless `numCopiesExpr` is set. CopySpellAbility spells it `Amount$`.
+    int numCopies = 1;
+    bool numCopiesIsExpr = false; ///< numCopiesText is an SVar name (or number) that CountExpr parsed
+    QString numCopiesText;        ///< the value as written, empty when absent
+    CountExpr numCopiesExpr;      ///< set only when numCopiesIsExpr
+
+    // CopyPermanent token flags.
+    bool tapped = false;    ///< `TokenTapped$ True`
+    bool attacking = false; ///< `TokenAttacking$ True`
+    QStringList pumpKeywords; ///< `PumpKeywords$ Haste & Flying`, in order
+    QStringList addTypes;     ///< `AddTypes$ Artifact & Legendary`, in order
+    bool setsPower = false;
+    bool setsToughness = false;
+    int setPower = 0;     ///< `SetPower$`, valid when setsPower
+    int setToughness = 0; ///< `SetToughness$`, valid when setsToughness
+
+    Duration duration = Duration::Permanent; ///< `Duration$` (Clone) or `PumpDuration$` (CopyPermanent)
+    QString durationText;                    ///< as written, empty when absent
+
+    // CopySpellAbility.
+    bool mayChooseTarget = false; ///< `MayChooseTarget$ True`: the copy's controller may choose new targets
+    QString targetType;           ///< `TargetType$` (`Spell`, `Activated.YouCtrl,Triggered.YouCtrl`)
+
+    // Clone.
+    QString choices;     ///< `Choices$`: the card to copy is chosen, not targeted (`Creature.Other`)
+    ValidSelector choicesSelector;
+    QString cloneTarget; ///< `CloneTarget$`: which card becomes the copy; empty = the source card
+    bool optional = false; ///< `Optional$ True`: "you may"
+
+    /// Short reasons for the coverage report, deduplicated, in the order met.
+    QStringList unsupported;
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return unsupported.isEmpty();
+    }
+
+    /// Parses one ability line. @p svars resolves `NumCopies$ X`. Returns false when the ability's API is not one of
+    /// the three; the spec is then untouched.
+    static bool parse(const ScriptAbility &line, const QMap<QString, QString> &svars, CopySpec &out);
+    /// Parses every copy ability of the face: `A:` lines and ability SVars (`DB$ ...`).
+    static QList<CopySpec> parseFace(const CardFace &face);
+
+    /// True for the three API names.
+    static bool isCopyApi(const QString &api);
+};
+
+} // namespace rules
+
+#endif
