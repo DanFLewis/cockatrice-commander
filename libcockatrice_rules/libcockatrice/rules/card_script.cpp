@@ -178,15 +178,15 @@ CardScript CardScript::parse(const QString &text)
         } else if (key == QLatin1String("SVar")) {
             const int split = value.indexOf(QLatin1Char(':'));
             if (split > 0) {
-                QString text = value.mid(split + 1);
+                QString svarValue = value.mid(split + 1);
                 // DELAY-S1: inside a delayed trigger's Execute chain, the cards the trigger carries are the chain's
                 // remembered set; the server reads both forms as `Remembered` (the last-known-information copy is the
                 // same card object).
-                if (text.contains(QLatin1String("DelayTriggerRemembered"))) {
-                    text.replace(QLatin1String("Defined$ DelayTriggerRememberedLKI"), QLatin1String("Defined$ Remembered"));
-                    text.replace(QLatin1String("Defined$ DelayTriggerRemembered"), QLatin1String("Defined$ Remembered"));
+                if (svarValue.contains(QLatin1String("DelayTriggerRemembered"))) {
+                    svarValue.replace(QLatin1String("Defined$ DelayTriggerRememberedLKI"), QLatin1String("Defined$ Remembered"));
+                    svarValue.replace(QLatin1String("Defined$ DelayTriggerRemembered"), QLatin1String("Defined$ Remembered"));
                 }
-                face.svars.insert(value.left(split), text);
+                face.svars.insert(value.left(split), svarValue);
             } else {
                 face.unknownKeys.append(key);
             }
