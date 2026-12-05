@@ -1258,14 +1258,32 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
 
     // Answers are indexes into the options the server listed; anything else changes nothing.
     QStringList keys;
-    for (const quint32 index : cmd.option()) {
-        if (index >= quint32(pending.spec.options.size()) || keys.contains(pending.spec.options[index].key)) {
+    if (pending.spec.kind == PromptSpec::Divide) {
+        // One amount per option, in the order listed: each at least min, together exactly total.
+        if (cmd.amount_size() != pending.spec.options.size()) {
             return Response::RespContextError;
         }
-        keys.append(pending.spec.options[index].key);
-    }
-    if (keys.size() < pending.spec.min || keys.size() > pending.spec.max) {
-        return Response::RespContextError;
+        qint64 sum = 0;
+        for (const qint32 amount : cmd.amount()) {
+            if (amount < pending.spec.min || amount > pending.spec.total - sum) {
+                return Response::RespContextError;
+            }
+            sum += amount;
+            keys.append(QString::number(amount));
+        }
+        if (sum != pending.spec.total) {
+            return Response::RespContextError;
+        }
+    } else {
+        for (const quint32 index : cmd.option()) {
+            if (index >= quint32(pending.spec.options.size()) || keys.contains(pending.spec.options[index].key)) {
+                return Response::RespContextError;
+            }
+            keys.append(pending.spec.options[index].key);
+        }
+        if (keys.size() < pending.spec.min || keys.size() > pending.spec.max) {
+            return Response::RespContextError;
+        }
     }
 
     auto *caster = qobject_cast<Server_Player *>(game->getPlayers().value(pending.casterId, nullptr));
