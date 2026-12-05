@@ -123,6 +123,7 @@ const char *kScripts[][2] = {
               "T:Mode$ TapsForMana | ValidCard$ Swamp | Activator$ You | Execute$ TrigMana | TriggerZones$ Battlefield | Static$ True\n"
               "SVar:TrigMana:DB$ Mana | Produced$ B | Amount$ 1\n"},
     {"marsh", "Name:Test Marsh\nTypes:Land Swamp\n"},
+    {"brand", "Name:Test Brand\nTypes:Land\nA:AB$ Mana | Cost$ T PayLife<2> | Produced$ Any\n"},
     {"urn", "Name:Test Urn\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ C | Amount$ X\nSVar:X:Count$xPaid\n"},
 };
 
@@ -132,7 +133,7 @@ std::string makeDeck()
     for (const char *name : {"Test Tundra", "Test Tower", "Test Twins", "Test Ring", "Test Prism", "Test Dual",
                              "Test Elf", "Test Cabal", "Test Vault", "Test Pain", "Test Altar", "Test Gate",
                              "Test Leader", "Test Moon", "Test Urn", "Test Fog", "Test Reflector", "Test Cradle",
-                             "Test Crypt", "Test Marsh"}) {
+                             "Test Crypt", "Test Marsh", "Test Brand"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -353,6 +354,11 @@ TEST(ManaAbilityTest, ParsesTheForgeProducedForms)
     // A cost with anything besides {T} is not a mana ability the server runs.
     EXPECT_TRUE(abilities("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ C\n").isEmpty());
     EXPECT_TRUE(abilities("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ 1 T | Produced$ C\n").isEmpty());
+    // MANA-S8: paying a fixed amount of life is part of a mana ability the server runs.
+    const auto life = abilities("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T PayLife<2> | Produced$ Any\n");
+    ASSERT_EQ(life.size(), 1);
+    EXPECT_EQ(life[0].lifeCost, 2);
+    EXPECT_TRUE(abilities("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T PayLife<X> | Produced$ Any\n").isEmpty());
     EXPECT_TRUE(abilities("Name:R\nTypes:Creature Elf\nA:AB$ Pump | Cost$ T\n").isEmpty());
 }
 
@@ -774,3 +780,37 @@ TEST_F(ManaTest, TapAndPoolChangeShareOneEventBatch)
 }
 
 } // namespace
+
+TEST(ManaAbilityTest, ReasonsNameTheCostOrTheForm)
+{
+    const auto reasons = [](const char *text) {
+        const rules::CardScript script = rules::CardScript::parse(text);
+        return rules::manaAbilityReasons(script.faces[0], 0);
+    };
+    EXPECT_TRUE(reasons("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ G\n").isEmpty());
+    EXPECT_TRUE(reasons("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T PayLife<1> | Produced$ Any\n").isEmpty());
+    EXPECT_EQ(reasons("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ C\n"),
+              QStringList{QStringLiteral("mana-cost:T Sac<1/CARDNAME>")});
+    EXPECT_EQ(reasons("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ tapXType<1/Creature> | Produced$ C\n").size(), 1);
+    EXPECT_EQ(reasons("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Chosen\n"),
+              QStringList{QStringLiteral("produced:Chosen")});
+    EXPECT_TRUE(reasons("Name:R\nTypes:Creature Elf\nA:AB$ Pump | Cost$ T\n").isEmpty());
+}
+
+TEST_F(ManaTest, PayingLifeIsPartOfTheTapAndUndoGivesItBack)
+{
+    startGame();
+    Server_Card *brand = put(players[0], "Test Brand");
+    const int before = players[0]->getLifeTotal();
+    GameEventStorage ges;
+    const Tapped t = tap(players[0], brand, ges, 0, {"R"});
+    ASSERT_EQ(t.code, Response::RespOk);
+    EXPECT_TRUE(brand->getTapped());
+    EXPECT_EQ(players[0]->getLifeTotal(), before - 2);
+    EXPECT_EQ(totalPool(players[0]), 1);
+    GameEventStorage undo;
+    EXPECT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_FALSE(brand->getTapped());
+    EXPECT_EQ(players[0]->getLifeTotal(), before);
+    EXPECT_EQ(totalPool(players[0]), 0);
+}
