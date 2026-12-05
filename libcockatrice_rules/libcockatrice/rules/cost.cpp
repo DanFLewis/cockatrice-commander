@@ -1,0 +1,298 @@
+#include "cost.h"
+
+#include <QSet>
+
+namespace rules
+{
+
+namespace
+{
+
+const QString kColors = QStringLiteral("WUBRGC");
+
+QStringList tokenize(const QString &text)
+{
+    // Split on whitespace outside <...>; Sac<1/Creature.Other/another creature> keeps its spaces.
+    QStringList tokens;
+    QString current;
+    int depth = 0;
+    for (const QChar c : text) {
+        if (c == QLatin1Char('<')) {
+            ++depth;
+        } else if (c == QLatin1Char('>') && depth > 0) {
+            --depth;
+        }
+        if (c.isSpace() && depth == 0) {
+            if (!current.isEmpty()) {
+                tokens.append(current);
+                current.clear();
+            }
+        } else {
+            current.append(c);
+        }
+    }
+    if (!current.isEmpty()) {
+        tokens.append(current);
+    }
+    return tokens;
+}
+
+} // namespace
+
+int ManaShard::manaValue() const
+{
+    switch (kind) {
+        case Generic:
+            return generic;
+        case X:
+            return 0;
+        case TwoBrid:
+            return 2;
+        default:
+            return 1;
+    }
+}
+
+bool ManaShard::parse(const QString &text, ManaShard &out)
+{
+    const QString t = text.trimmed();
+    if (t.isEmpty()) {
+        return false;
+    }
+    out = ManaShard();
+    out.text = t;
+    bool isNumber = false;
+    const int number = t.toInt(&isNumber);
+    if (isNumber && number >= 0 && !t.startsWith(QLatin1Char('-')) && !t.startsWith(QLatin1Char('+'))) {
+        out.kind = ManaShard::Generic;
+        out.generic = number;
+        return true;
+    }
+    if (t == QLatin1String("X")) {
+        out.kind = ManaShard::X;
+        return true;
+    }
+    if (t == QLatin1String("S")) {
+        out.kind = ManaShard::Snow;
+        return true;
+    }
+    // Colour symbols, optionally `2` first (twobrid) and `P` anywhere (Phyrexian); `/` is allowed (`W/U`, `2/R`).
+    QString body = t;
+    body.remove(QLatin1Char('/'));
+    bool twobrid = false;
+    bool phyrexian = false;
+    QString colors;
+    for (int i = 0; i < body.size(); ++i) {
+        const QChar c = body[i];
+        if (c == QLatin1Char('2') && i == 0 && body.size() > 1) {
+            twobrid = true;
+        } else if (c == QLatin1Char('P')) {
+            phyrexian = true;
+        } else if (kColors.contains(c)) {
+            colors.append(c);
+        } else {
+            return false;
+        }
+    }
+    if (colors.isEmpty()) {
+        return false;
+    }
+    out.colors = colors;
+    if (phyrexian) {
+        out.kind = ManaShard::Phyrexian;
+    } else if (twobrid) {
+        out.kind = ManaShard::TwoBrid;
+        out.generic = 2;
+    } else if (colors.size() > 1) {
+        out.kind = ManaShard::Hybrid;
+    } else if (colors == QLatin1String("C")) {
+        out.kind = ManaShard::Colorless;
+    } else {
+        out.kind = ManaShard::Colored;
+    }
+    return true;
+}
+
+ManaCost ManaCost::parse(const QString &text)
+{
+    ManaCost cost;
+    const QString trimmed = text.trimmed();
+    if (trimmed.compare(QLatin1String("no cost"), Qt::CaseInsensitive) == 0) {
+        cost.noCost = true;
+        return cost;
+    }
+    for (const QString &token : trimmed.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+        ManaShard shard;
+        if (ManaShard::parse(token, shard)) {
+            cost.shards.append(shard);
+        } else {
+            cost.valid = false;
+            cost.invalidTokens.append(token);
+        }
+    }
+    return cost;
+}
+
+int ManaCost::manaValue() const
+{
+    int total = 0;
+    for (const ManaShard &s : shards) {
+        total += s.manaValue();
+    }
+    return total;
+}
+
+int ManaCost::genericAmount() const
+{
+    int total = 0;
+    for (const ManaShard &s : shards) {
+        if (s.kind == ManaShard::Generic) {
+            total += s.generic;
+        }
+    }
+    return total;
+}
+
+int ManaCost::count(ManaShard::Kind kind) const
+{
+    int n = 0;
+    for (const ManaShard &s : shards) {
+        n += s.kind == kind ? 1 : 0;
+    }
+    return n;
+}
+
+int ManaCost::xCount() const
+{
+    return count(ManaShard::X);
+}
+
+int ManaCost::coloredCount(QChar color) const
+{
+    int n = 0;
+    for (const ManaShard &s : shards) {
+        n += (s.kind == ManaShard::Colored && s.colors.at(0) == color) ? 1 : 0;
+    }
+    return n;
+}
+
+Cost Cost::parse(const QString &text)
+{
+    Cost cost;
+    const QStringList tokens = tokenize(text);
+    cost.empty = tokens.isEmpty();
+    QStringList manaTokens;
+    for (const QString &token : tokens) {
+        const int open = token.indexOf(QLatin1Char('<'));
+        if (open > 0 && token.endsWith(QLatin1Char('>'))) {
+            CostPart part;
+            part.raw = token;
+            part.kind = token.left(open);
+            const QStringList args = token.mid(open + 1, token.size() - open - 2).split(QLatin1Char('/'));
+            part.amountText = args.value(0);
+            part.selector = args.value(1);
+            part.description = args.mid(2).join(QLatin1Char('/'));
+            bool ok = false;
+            const int amount = part.amountText.toInt(&ok);
+            if (ok) {
+                part.amount = amount;
+            }
+            part.amountIsX = part.amountText == QLatin1String("X");
+            cost.parts.append(part);
+        } else if (token == QLatin1String("T")) {
+            cost.tap = true;
+        } else if (token == QLatin1String("Q")) {
+            cost.untap = true;
+        } else {
+            ManaShard shard;
+            if (ManaShard::parse(token, shard)) {
+                manaTokens.append(token);
+            } else {
+                CostPart part;
+                part.raw = token;
+                part.kind = token;
+                cost.parts.append(part);
+                cost.unknownTokens.append(token);
+            }
+        }
+    }
+    cost.mana = ManaCost::parse(manaTokens.join(QLatin1Char(' ')));
+    return cost;
+}
+
+Cost Cost::forSpell(const CardFace &face, const ScriptAbility &ability)
+{
+    if (ability.has(QStringLiteral("Cost"))) {
+        return parse(ability.param(QStringLiteral("Cost")));
+    }
+    Cost cost;
+    cost.mana = ManaCost::parse(face.manaCost);
+    cost.empty = face.manaCost.trimmed().isEmpty();
+    if (!cost.mana.valid) {
+        for (const QString &token : cost.mana.invalidTokens) {
+            CostPart part;
+            part.raw = part.kind = token;
+            cost.parts.append(part);
+            cost.unknownTokens.append(token);
+        }
+    }
+    return cost;
+}
+
+const CostPart *Cost::part(const QString &kind) const
+{
+    for (const CostPart &p : parts) {
+        if (p.kind == kind) {
+            return &p;
+        }
+    }
+    return nullptr;
+}
+
+QStringList Cost::unsupportedReasons() const
+{
+    QStringList reasons;
+    auto add = [&reasons](const QString &r) {
+        if (!reasons.contains(r)) {
+            reasons.append(r);
+        }
+    };
+    for (const ManaShard &s : mana.shards) {
+        switch (s.kind) {
+            case ManaShard::X:
+                add(QStringLiteral("cost:X"));
+                break;
+            case ManaShard::Snow:
+                add(QStringLiteral("cost:Snow"));
+                break;
+            case ManaShard::Phyrexian:
+                add(QStringLiteral("cost:Phyrexian"));
+                break;
+            case ManaShard::TwoBrid:
+                add(QStringLiteral("cost:TwoBrid"));
+                break;
+            case ManaShard::Hybrid:
+                if (s.colors.size() != 2) {
+                    add(QStringLiteral("cost:Hybrid")); // more than two colours: not a printed shard
+                }
+                break;
+            default:
+                break;
+        }
+    }
+    if (untap) {
+        add(QStringLiteral("cost:Q"));
+    }
+    for (const CostPart &p : parts) {
+        if (unknownTokens.contains(p.raw)) {
+            add(QStringLiteral("cost:unknown"));
+        } else if (p.kind == QLatin1String("PayLife") && !p.amountIsX && p.amountText.toInt() > 0) {
+            continue; // v1
+        } else {
+            add(QStringLiteral("cost:") + p.kind);
+        }
+    }
+    return reasons;
+}
+
+} // namespace rules
