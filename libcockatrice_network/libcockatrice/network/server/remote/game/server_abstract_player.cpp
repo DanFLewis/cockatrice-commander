@@ -719,6 +719,7 @@ Server_AbstractPlayer::cmdConcede(const Command_Concede & /*cmd*/, ResponseConta
     }
 
     setConceded(true);
+    game->cancelPromptFor(playerId, ges);
     game->removeArrowsRelatedToPlayer(ges, this);
     game->unattachCards(ges, this);
     game->returnCardsFromPlayer(ges, this);

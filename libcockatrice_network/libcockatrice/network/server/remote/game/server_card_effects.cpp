@@ -407,7 +407,8 @@ CardEffectResolver::CardEffectResolver(Server_Game *_game,
 QString CardEffectResolver::resolve(Server_Card *card,
                                     Server_CardZone *stack,
                                     GameEventStorage &ges,
-                                    ResolveRecord *recordOut)
+                                    ResolveRecord *recordOut,
+                                    PromptCursor *cursor)
 {
     if (card->getFaceDown()) {
         return QStringLiteral("face-down spells are resolved by hand");
@@ -447,8 +448,15 @@ QString CardEffectResolver::resolve(Server_Card *card,
 
     // Plan every step before changing anything.
     const QList<Server_Player *> players = livePlayers(game);
+    Server_Player *chosenPlayer = nullptr;
     auto definedPlayers = [&](const QString &defined) {
         QList<Server_Player *> result;
+        if (defined == QLatin1String("ChosenPlayer")) {
+            if (chosenPlayer) {
+                result.append(chosenPlayer);
+            }
+            return result;
+        }
         for (Server_Player *p : players) {
             const bool you = p == caster;
             if (defined == QLatin1String("Player") || (defined == QLatin1String("You") && you) ||
@@ -459,14 +467,100 @@ QString CardEffectResolver::resolve(Server_Card *card,
         return result;
     };
 
+    // Expand the ability into the links that will run, asking the caster every choice on the way:
+    // optional links (yes/no), Charm modes (their SVar chains are spliced in) and ChoosePlayer.
+    // Answers come from the cursor; a missing one stops here, before anything has changed.
+    PromptCursor noPrompts;
+    PromptCursor &prompts = cursor ? *cursor : noPrompts;
     QList<rules::ScriptAbility> chain;
-    for (rules::ScriptAbility link = face.abilities[spell]; link.isValid() && chain.size() <= 16;) {
-        chain.append(link);
-        const QString sub = link.param(QStringLiteral("SubAbility"));
-        if (sub.isEmpty()) {
-            break;
+    bool halted = false;
+    auto ask = [&](const PromptSpec &spec, QStringList &keys) {
+        if (prompts.ask(spec, keys)) {
+            return true;
         }
-        link = rules::ScriptAbility::parse(face.svars.value(sub));
+        halted = true;
+        if (!cursor && prompts.refusal.isEmpty()) {
+            prompts.refusal = QStringLiteral("this spell needs a choice, which this command can't ask");
+        }
+        return false;
+    };
+    auto expand = [&](auto &&self, const rules::ScriptAbility &link, int depth) -> void {
+        if (halted) {
+            return;
+        }
+        if (depth > 16 || !link.isValid()) {
+            halted = true;
+            prompts.refusal = QStringLiteral("this spell's effect chain can't be read; resolve it by hand");
+            return;
+        }
+        QStringList keys;
+        if (link.api == QLatin1String("Charm")) {
+            const QStringList modes = link.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts);
+            const int most = link.param(QStringLiteral("CharmNum"), QStringLiteral("1")).toInt();
+            const int least = link.param(QStringLiteral("MinCharmNum"), QString::number(most)).toInt();
+            PromptSpec spec;
+            spec.kind = PromptSpec::PickMode;
+            spec.text = QStringLiteral("Choose %1").arg(most == 1 ? QStringLiteral("a mode") : QStringLiteral("modes"));
+            for (const QString &mode : modes) {
+                const QString key = mode.trimmed();
+                const rules::ScriptAbility modeLink = rules::ScriptAbility::parse(face.svars.value(key));
+                spec.options.append({key, modeLink.param(QStringLiteral("SpellDescription"), key)});
+            }
+            spec.max = qMin(most, int(spec.options.size()));
+            spec.min = qMin(least, spec.max);
+            if (!ask(spec, keys)) {
+                return;
+            }
+            for (const PromptOption &o : spec.options) {
+                if (keys.contains(o.key)) {
+                    self(self, rules::ScriptAbility::parse(face.svars.value(o.key)), depth + 1);
+                }
+            }
+        } else if (link.api == QLatin1String("ChoosePlayer")) {
+            PromptSpec spec;
+            spec.kind = PromptSpec::PickPlayer;
+            spec.text = link.param(QStringLiteral("ChoiceTitle"), QStringLiteral("Choose a player"));
+            const bool opponentsOnly = link.param(QStringLiteral("Choices")).trimmed() == QLatin1String("Player.Opponent");
+            for (Server_Player *p : players) {
+                if (!opponentsOnly || p != caster) {
+                    spec.options.append({QStringLiteral("p%1").arg(p->getPlayerId()),
+                                         QString::fromStdString(p->getUserInfo()->name()), p->getPlayerId()});
+                }
+            }
+            if (spec.options.isEmpty()) {
+                halted = true;
+                prompts.refusal = QStringLiteral("there is no player to choose");
+                return;
+            }
+            if (!ask(spec, keys)) {
+                return;
+            }
+            chosenPlayer = findLivePlayer(game, keys.first().mid(1).toInt());
+        } else {
+            bool run = true;
+            if (link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True")) {
+                PromptSpec spec;
+                spec.kind = PromptSpec::Confirm;
+                spec.text = QStringLiteral("Do you want to %1?")
+                                .arg(link.param(QStringLiteral("SpellDescription"), link.api));
+                spec.options = {{QStringLiteral("yes"), QStringLiteral("Yes")}, {QStringLiteral("no"), QStringLiteral("No")}};
+                if (!ask(spec, keys)) {
+                    return;
+                }
+                run = keys.first() == QLatin1String("yes");
+            }
+            if (run) {
+                chain.append(link);
+            }
+        }
+        const QString sub = link.param(QStringLiteral("SubAbility"));
+        if (!sub.isEmpty() && !halted) {
+            self(self, rules::ScriptAbility::parse(face.svars.value(sub)), depth + 1);
+        }
+    };
+    expand(expand, face.abilities[spell], 0);
+    if (halted) {
+        return prompts.refusal; // empty when cursor->needed holds the question to ask
     }
 
     // Targets come from the caster's arrows, and only for one link (checkSupport refuses more).
