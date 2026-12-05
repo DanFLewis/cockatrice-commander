@@ -71,6 +71,7 @@ void registerFixedTokensChecks(EffectRegistry &registry);
 void registerGainControlChecks(EffectRegistry &registry);
 void registerFightChecks(EffectRegistry &registry);
 void registerEffectStaticChecks(EffectRegistry &registry);
+void registerRegenerateChecks(EffectRegistry &registry);
 
 } // namespace rules
 

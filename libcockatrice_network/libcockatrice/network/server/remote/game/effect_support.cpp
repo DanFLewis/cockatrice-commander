@@ -9,6 +9,7 @@
 
 #include <QRegularExpression>
 #include <QSet>
+#include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -508,6 +509,66 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         }
     }
     return verdict;
+}
+
+TriggerEvent damageEvent(const rules::CardScriptLibrary &library,
+                         Server_Card *source,
+                         int sourceController,
+                         Server_Player *victim,
+                         Server_Card *victimCard,
+                         bool combat,
+                         bool sourceAttacking)
+{
+    TriggerEvent event;
+    event.kind = rules::TriggerSpec::Event::DamageDone;
+    event.subject = source;
+    event.name = source->getName();
+    event.activeFace = source->getActiveFace();
+    event.providerId = source->getProviderId();
+    event.faceDown = source->getFaceDown();
+    event.controllerId = sourceController;
+    event.facts = serverrules::factsOf(library, source, true, true);
+    event.facts.attacking = sourceAttacking;
+    event.damagedPlayerId = victim->getPlayerId();
+    event.combatDamage = combat;
+    if (victimCard) {
+        event.damagedCard = victimCard;
+        event.damagedFacts = serverrules::factsOf(library, victimCard, false);
+    } else {
+        event.damageToPlayer = true;
+    }
+    return event;
+}
+
+QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events, GameEventStorage &ges)
+{
+    QList<QPair<int, int>> created;
+    if (events.isEmpty() || !game->getAutomateCardEffects()) {
+        return created;
+    }
+    // A face-down source is not a card the watchers can name.
+    events.erase(std::remove_if(events.begin(), events.end(), [](const TriggerEvent &e) { return e.faceDown; }),
+                 events.end());
+    for (TriggerEvent &event : events) {
+        event.damageBatch = 1; // one simultaneous deal
+    }
+    ::offerTriggers(game, events, ges, &created);
+    return created;
+}
+
+void withdrawOffers(Server_Game *game, const QList<QPair<int, int>> &offers, GameEventStorage &ges)
+{
+    for (const auto &offer : offers) {
+        auto *owner = qobject_cast<Server_Player *>(game->getPlayers().value(offer.first));
+        Server_CardZone *stack = owner ? owner->getZones().value(ZoneNames::STACK) : nullptr;
+        Server_Card *card = stack ? stack->getCard(offer.second) : nullptr;
+        if (!card || !card->isOfferedTrigger()) {
+            continue; // resolved or declined already
+        }
+        CardToMove move;
+        move.set_card_id(card->getId());
+        owner->moveCard(ges, stack, {&move}, owner->getZones().value(ZoneNames::GRAVE), 0, 0);
+    }
 }
 
 } // namespace effectsupport

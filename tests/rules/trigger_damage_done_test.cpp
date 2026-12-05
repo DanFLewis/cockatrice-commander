@@ -25,20 +25,21 @@ CardFacts creature(bool youControl, bool isSource)
 
 } // namespace
 
-TEST(TriggerDamageDone, RegisteredForBothModesAndParsedOnly)
+TEST(TriggerDamageDone, RegisteredForBothModesAndListensForDamage)
 {
     const TriggerMode *mode = TriggerModeRegistry::instance().find("DamageDone");
     ASSERT_NE(mode, nullptr);
     EXPECT_EQ(TriggerModeRegistry::instance().find("DamageDoneOnce"), mode);
-    EXPECT_TRUE(mode->events.isEmpty()) << "the server half arrives with TRIG-S7b";
+    EXPECT_EQ(mode->events.size(), 1);
+    EXPECT_EQ(mode->events[0].event, TriggerSpec::Event::DamageDone);
 }
 
 TEST(TriggerDamageDone, SelfDealsCombatDamageToAPlayer)
 {
     const TriggerSpec spec = specOf("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | "
                                     "CombatDamage$ True | Execute$ TrigDraw | TriggerDescription$ x");
-    EXPECT_FALSE(spec.supported());
-    EXPECT_EQ(spec.unsupported, QStringList{"trigger:DamageDone"}) << "only the gate keeps it manual";
+    EXPECT_TRUE(spec.supported());
+    EXPECT_EQ(spec.unsupported, QStringList()) << "every parameter is understood";
     const DamageDoneSpec &dd = spec.damageDone;
     EXPECT_FALSE(dd.once);
     EXPECT_TRUE(dd.source.selfOnly);
@@ -77,7 +78,7 @@ TEST(TriggerDamageDone, PlayerAndCardTargetAlternatives)
 {
     const TriggerSpec spec =
         specOf("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player,Planeswalker | Execute$ X");
-    EXPECT_EQ(spec.unsupported, QStringList{"trigger:DamageDone"});
+    EXPECT_TRUE(spec.unsupported.isEmpty());
     EXPECT_TRUE(spec.damageDone.target.anyPlayer);
     EXPECT_TRUE(spec.damageDone.target.cards);
     EXPECT_FALSE(spec.damageDone.target.selfOnly);
@@ -92,13 +93,13 @@ TEST(TriggerDamageDone, NonCombatAndOptionalAndZones)
 {
     const TriggerSpec spec = specOf("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Creature | "
                                     "CombatDamage$ False | OptionalDecider$ You | TriggerZones$ Battlefield | Execute$ X");
-    EXPECT_EQ(spec.unsupported, QStringList{"trigger:DamageDone"});
+    EXPECT_TRUE(spec.unsupported.isEmpty());
     EXPECT_EQ(spec.damageDone.combat, DamageDoneSpec::Combat::NonCombat);
     EXPECT_TRUE(spec.damageDone.optional);
     EXPECT_TRUE(spec.optional);
 
     EXPECT_EQ(specOf("Mode$ DamageDone | ValidTarget$ Player | TriggerZones$ Graveyard | Execute$ X").unsupported,
-              (QStringList{"trigger:DamageDone", "trigger-zone:TriggerZones.Graveyard"}));
+              (QStringList{"trigger-zone:TriggerZones.Graveyard"}));
 }
 
 TEST(TriggerDamageDone, OnceVariantIsMarkedAndKeepsItsOwnGate)
@@ -107,42 +108,42 @@ TEST(TriggerDamageDone, OnceVariantIsMarkedAndKeepsItsOwnGate)
                                     "CombatDamage$ True | Execute$ X");
     EXPECT_TRUE(spec.damageDone.once);
     EXPECT_EQ(spec.mode, QStringLiteral("DamageDoneOnce"));
-    EXPECT_EQ(spec.unsupported, QStringList{"trigger:DamageDoneOnce"});
+    EXPECT_TRUE(spec.unsupported.isEmpty());
 }
 
 TEST(TriggerDamageDone, ShapesTheServerCannotJudgeNameTheirReason)
 {
     EXPECT_EQ(specOf("Mode$ DamageDone | ValidSource$ Creature.EquippedBy | ValidTarget$ Player | Execute$ X")
                   .unsupported,
-              (QStringList{"trigger:DamageDone", "trigger-valid:Creature.EquippedBy"}));
+              (QStringList{"trigger-valid:Creature.EquippedBy"}));
     EXPECT_EQ(specOf("Mode$ DamageDone | ValidSource$ Card.YouCtrl,Emblem.YouCtrl | ValidTarget$ Player | Execute$ X")
                   .unsupported,
-              (QStringList{"trigger:DamageDone", "trigger-valid:Card.YouCtrl,Emblem.YouCtrl"}));
+              (QStringList{"trigger-valid:Card.YouCtrl,Emblem.YouCtrl"}));
     EXPECT_EQ(specOf("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player.TriggeredDefendingPlayer | "
                      "Execute$ X")
                   .unsupported,
-              (QStringList{"trigger:DamageDone", "trigger-valid:Player.TriggeredDefendingPlayer"}));
+              (QStringList{"trigger-valid:Player.TriggeredDefendingPlayer"}));
     EXPECT_EQ(specOf("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | DamageAmount$ GE3 | "
                      "Execute$ X")
                   .unsupported,
-              (QStringList{"trigger:DamageDone", "trigger-param:DamageDone.DamageAmount"}));
+              (QStringList{"trigger-param:DamageDone.DamageAmount"}));
     EXPECT_EQ(specOf("Mode$ DamageDoneOnce | ValidTarget$ Player | IsPresent$ Creature | Execute$ X").unsupported,
-              (QStringList{"trigger:DamageDoneOnce", "trigger-param:DamageDoneOnce.IsPresent"}));
+              (QStringList{"trigger-param:DamageDoneOnce.IsPresent"}));
     EXPECT_EQ(specOf("Mode$ DamageDone | ValidTarget$ Player | CombatDamage$ Maybe | Execute$ X").unsupported,
-              (QStringList{"trigger:DamageDone", "trigger-param:DamageDone.CombatDamage"}));
+              (QStringList{"trigger-param:DamageDone.CombatDamage"}));
     EXPECT_EQ(specOf("Mode$ DamageDone | ValidTarget$ Player | OptionalDecider$ Opponent | Execute$ X").unsupported,
-              (QStringList{"trigger:DamageDone", "trigger-param:DamageDone.OptionalDecider"}));
+              (QStringList{"trigger-param:DamageDone.OptionalDecider"}));
 }
 
-TEST(TriggerDamageDone, EveryParsedShapeStaysManual)
+TEST(TriggerDamageDone, EveryParsedShapeListensForDamage)
 {
     for (const char *line :
          {"Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | CombatDamage$ True | Execute$ X",
           "Mode$ DamageDoneOnce | ValidSource$ Creature.YouCtrl | ValidTarget$ Opponent | Execute$ X",
           "Mode$ DamageDone | ValidTarget$ You | Execute$ X"}) {
         const TriggerSpec spec = specOf(QString::fromLatin1(line));
-        EXPECT_FALSE(spec.supported()) << line;
+        EXPECT_TRUE(spec.supported()) << line;
         EXPECT_FALSE(spec.matches(TriggerSpec::Event::Entered)) << line;
-        EXPECT_EQ(spec.event, TriggerSpec::Event::None) << line;
+        EXPECT_TRUE(spec.matches(TriggerSpec::Event::DamageDone)) << line;
     }
 }

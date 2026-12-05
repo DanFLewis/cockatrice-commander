@@ -34,6 +34,14 @@ struct TriggerEvent
     bool defenderIsPlaneswalker = false; ///< a planeswalker was attacked (a player is the default)
     bool defenderIsBattle = false;       ///< something else was attacked (a battle, or a permanent of unknown type)
     bool attackAlone = false;            ///< the only creature declared as an attacker
+    // DamageDone events: the subject is the source of the damage, `facts` its facts when it dealt it and
+    // controllerId its controller. One event per source and damaged thing.
+    bool damageToPlayer = false;     ///< a player was damaged (damagedPlayerId); otherwise a card (damagedCard)
+    int damagedPlayerId = -1;        ///< the damaged player, or the controller of the damaged card
+    QPointer<QObject> damagedCard;   ///< the damaged Server_Card
+    rules::CardFacts damagedFacts;   ///< the damaged card's facts
+    bool combatDamage = false;
+    int damageBatch = 0;             ///< events of one simultaneous damage deal share it (DamageDoneOnce offers once per batch)
 };
 
 /// Turns the events of one command into offered-trigger tokens on the controllers' stacks, in creation order APNAP
