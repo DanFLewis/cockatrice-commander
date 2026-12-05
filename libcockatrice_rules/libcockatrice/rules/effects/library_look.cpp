@@ -50,7 +50,9 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen)
     static const QSet<QString> allowed = {"DigNum", "ChangeNum", "NoReveal", "ChangeValid", "DestinationZone", "Defined"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     checkCount(ability, QStringLiteral("DigNum"), reasons);
-    if (ability.has(QStringLiteral("ChangeNum"))) {
+    // `All` takes every card looked at and `Any` lets the player take any number of them (both bounded by DigNum).
+    const QString changeNum = ability.param(QStringLiteral("ChangeNum")).trimmed();
+    if (ability.has(QStringLiteral("ChangeNum")) && changeNum != QLatin1String("All") && changeNum != QLatin1String("Any")) {
         checkCount(ability, QStringLiteral("ChangeNum"), reasons);
     }
     if (ability.has(QStringLiteral("ChangeValid"))) {

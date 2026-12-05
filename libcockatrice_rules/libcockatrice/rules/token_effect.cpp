@@ -1,5 +1,6 @@
 #include "token_effect.h"
 
+#include "count_expr.h"
 #include "script_support.h"
 
 #include <QHash>
@@ -15,7 +16,7 @@ namespace
 constexpr int kMaxAnnotation = 0xfff;
 } // namespace
 
-TokenEffect TokenEffect::parse(const ScriptAbility &ability)
+TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString, QString> *svars)
 {
     static const QRegularExpression nameRegex{QStringLiteral("^[A-Za-z0-9_]+$")};
     TokenEffect effect;
@@ -46,7 +47,10 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability)
         } else if (key == QLatin1String("TokenAmount")) {
             bool ok = false;
             const int amount = value.toInt(&ok);
-            if (!ok || amount < 1) {
+            const CountExpr expr = ok || !svars ? CountExpr() : CountExpr::parseAmount(value, *svars);
+            if (!ok && expr.isSupported() && !expr.usesTarget()) {
+                effect.amountExpr = value;
+            } else if (!ok || amount < 1) {
                 refuse(QStringLiteral("expr:Token.TokenAmount"));
             } else {
                 effect.amount = amount;
