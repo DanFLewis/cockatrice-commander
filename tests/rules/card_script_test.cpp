@@ -951,3 +951,32 @@ TEST(PtStaticParse, AffectedDefinedSelfIsASelfPump)
         EXPECT_TRUE(checkSupport(cdaFace("1/1", {line}, svars)).vetoed) << line;
     }
 }
+
+TEST(ReplacementClassTest, SelfEnterStateLinesAreSupportedAndOthersAreNot)
+{
+    auto face = [](const QString &r, const QString &svar) {
+        CardFace f;
+        f.replacements.append(ScriptAbility::parse(r));
+        if (!svar.isEmpty()) {
+            f.svars.insert("ETBTapped", svar);
+        }
+        return f;
+    };
+    const QString moved = "Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
+                          "ReplaceWith$ ETBTapped | Description$ CARDNAME enters tapped.";
+    CardFace tapped = face(moved, "DB$ Tap | Defined$ Self | ETB$ True");
+    EXPECT_EQ(classifyReplacement(tapped, tapped.replacements[0]), ReplacementKind::SelfEntersTapped);
+    EXPECT_FALSE(checkSupport(tapped).vetoed);
+    CardFace sub = face(moved, "DB$ Tap | Defined$ Self | ETB$ True | SubAbility$ X");
+    EXPECT_EQ(classifyReplacement(sub, sub.replacements[0]), ReplacementKind::Unsupported);
+    CardFace cond = face(moved, "DB$ Tap | Defined$ Self | ETB$ True | ConditionPresent$ Land.YouCtrl");
+    EXPECT_TRUE(checkSupport(cond).vetoed);
+    CardFace global = face("Event$ Moved | ValidCard$ Creature.OppCtrl | Destination$ Battlefield | ReplaceWith$ ETBTapped",
+                           "DB$ Tap | Defined$ ReplacedCard | ETB$ True");
+    EXPECT_TRUE(checkSupport(global).vetoed);
+    CardFace untap = face("Event$ Untap | ValidCard$ Card.Self | ValidStepTurnToController$ You | Layer$ CantHappen", {});
+    EXPECT_EQ(classifyReplacement(untap, untap.replacements[0]), ReplacementKind::SelfDoesntUntap);
+    CardFace others = face("Event$ Untap | ActiveZones$ Battlefield | ValidCard$ Creature.EnchantedBy | "
+                           "ValidStepTurnToController$ You | Layer$ CantHappen", {});
+    EXPECT_TRUE(checkSupport(others).vetoed);
+}

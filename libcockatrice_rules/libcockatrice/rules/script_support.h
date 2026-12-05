@@ -39,6 +39,18 @@ struct FaceSupport
 
 FaceSupport checkSupport(const CardFace &face);
 
+/// What the server does with an `R:` line.
+enum class ReplacementKind
+{
+    Unsupported,      ///< keeps the whole face manual
+    SelfEntersTapped, ///< `Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ <SVar: DB$ Tap | Defined$ Self | ETB$ True>`
+    SelfDoesntUntap   ///< `Event$ Untap | ValidCard$ Card.Self | ValidStepTurnToController$ You | Layer$ CantHappen`
+};
+
+/// Classifies @p replacement of @p face. Every key must be understood (or ignored); conditions
+/// (`ConditionPresent$`, `ActiveZones$`, ...), sub-abilities and other ReplaceWith bodies are Unsupported.
+ReplacementKind classifyReplacement(const CardFace &face, const ScriptAbility &replacement);
+
 /// True for a Continuous static that adds, removes or sets types (AddType$, RemoveType$, SetType$,
 /// RemoveCardTypes$, AddAllCreatureTypes$ and the like).
 bool changesTypes(const ScriptAbility &ability);

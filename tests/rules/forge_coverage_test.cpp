@@ -61,6 +61,9 @@ TEST(ForgeCoverage, Report)
     QHash<QString, ApiTally> triggerModes; // per Mode$: trigger lines, supported ones, and what blocks them
     QHash<QString, int> triggerParams;     // trigger-param: reasons, each counted once per trigger line
 
+    int rLines = 0, rEntersTapped = 0, rDoesntUntap = 0, rUnsupported = 0;
+    int facesUnvetoedByR = 0;      // vetoed before S1 only by R: lines, no longer vetoed
+    int facesStillVetoedByR = 0;   // still vetoed by an unsupported R: line
     for (const QString &path : library.paths()) {
         const auto script = library.load(path);
         for (const CardFace &face : script->faces) {
@@ -73,6 +76,31 @@ TEST(ForgeCoverage, Report)
             }
             const FaceSupport support = checkSupport(face);
             vetoed += support.vetoed ? 1 : 0;
+            bool hasUnsupportedR = false, hasSupportedR = false;
+            for (const ScriptAbility &r : face.replacements) {
+                ++rLines;
+                switch (classifyReplacement(face, r)) {
+                    case ReplacementKind::SelfEntersTapped:
+                        ++rEntersTapped;
+                        hasSupportedR = true;
+                        break;
+                    case ReplacementKind::SelfDoesntUntap:
+                        ++rDoesntUntap;
+                        hasSupportedR = true;
+                        break;
+                    default:
+                        ++rUnsupported;
+                        hasUnsupportedR = true;
+                }
+            }
+            facesStillVetoedByR += hasUnsupportedR ? 1 : 0;
+            // Un-vetoed: has a supported R: line and nothing else vetoes it (every veto reason from here is an R: one
+            // only when it starts with "replacement:").
+            bool otherVeto = false;
+            for (const QString &reason : support.vetoReasons) {
+                otherVeto = otherVeto || !reason.startsWith(QLatin1String("replacement:"));
+            }
+            facesUnvetoedByR += (hasSupportedR && !hasUnsupportedR && !otherVeto) ? 1 : 0;
             automated += support.anythingAutomated(face) ? 1 : 0;
 
             bool all = !support.vetoed;
@@ -144,6 +172,10 @@ TEST(ForgeCoverage, Report)
       << percent(nothingToDo, faces) << ")\n";
     s << "Faces with abilities, all automated: " << fullyAutomated << " (" << percent(fullyAutomated, faces) << ")\n";
     s << "Faces vetoed by a static or replacement: " << vetoed << " (" << percent(vetoed, faces) << ")\n";
+    s << "Replacements (R: lines): " << rLines << " total, " << rEntersTapped << " self enters tapped, " << rDoesntUntap
+      << " self doesn't untap, " << rUnsupported << " unsupported (conditional, global and the rest)\n";
+    s << "Faces un-vetoed by supported replacements: " << facesUnvetoedByR << "; faces still vetoed by an R: line: "
+      << facesStillVetoedByR << "\n";
     s << "Abilities supported: " << abilitiesSupported << " / " << abilities << " ("
       << percent(abilitiesSupported, abilities) << ")\n";
     s << "Spell abilities (SP$) supported: " << spellsSupported << " / " << spells << " ("

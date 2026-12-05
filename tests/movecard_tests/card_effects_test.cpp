@@ -194,6 +194,24 @@ const char *kScripts[][2] = {
                  "S:Mode$ Continuous | Affected$ Land.YouCtrl | AddType$ Creature\n"},
     {"pumper", "Name:Test Pumper\nManaCost:1 R\nTypes:Creature Beast\nPT:1/1\n"
                "S:Mode$ Continuous | AffectedDefined$ Self | AddPower$ X\nSVar:X:Count$Valid Creature.Other+YouCtrl\n"},
+    {"tapland", "Name:Test Tapland\nTypes:Land\n"
+                "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
+                "ReplaceWith$ ETBTapped | Description$ CARDNAME enters tapped.\n"
+                "SVar:ETBTapped:DB$ Tap | Defined$ Self | ETB$ True\n"},
+    {"tapchime", "Name:Test Tapchime\nTypes:Land\n"
+                 "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
+                 "ReplaceWith$ ETBTapped | Description$ CARDNAME enters tapped.\n"
+                 "SVar:ETBTapped:DB$ Tap | Defined$ Self | ETB$ True\n"
+                 "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                 "Execute$ TrigDraw\nSVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
+    {"checkland", "Name:Test Checkland\nTypes:Land\n"
+                  "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
+                  "ReplaceWith$ LandTapped\n"
+                  "SVar:LandTapped:DB$ Tap | Defined$ Self | ETB$ True | ConditionPresent$ Land.YouCtrl | "
+                  "ConditionCompare$ LT2\n"},
+    {"sloth", "Name:Test Sloth\nManaCost:2\nTypes:Creature Sloth\nPT:3/3\n"
+              "R:Event$ Untap | ValidCard$ Card.Self | ValidStepTurnToController$ You | Layer$ CantHappen | "
+              "Description$ CARDNAME doesn't untap during your untap step.\n"},
     {"maybe", "Name:Test Maybe\nManaCost:B\nTypes:Instant\n"
               "A:SP$ Destroy | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1\n"},
 };
@@ -209,7 +227,7 @@ std::string makeDeck()
                              "Test Mask", "Test Rally", "Test Shifter", "Test Blade", "Test Elf Lord", "Test Warden",
                              "Test Mood", "Test Swarm", "Test Grower", "Test Scholar", "Test Tyrant", "Test Drain",
                              "Test Oddity", "Test Sprawl", "Test Mire", "Test Morpher", "Test Reshaper",
-                             "Test Pumper"}) {
+                             "Test Pumper", "Test Tapland", "Test Tapchime", "Test Checkland", "Test Sloth"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -1260,6 +1278,74 @@ TEST_F(OfferedTriggersTest, HandToBattlefieldOffersOneTokenAndRunsNothing)
     ASSERT_EQ(notices.size(), 1);
     EXPECT_EQ(notices[0].card_id(), tokens[0]->getId());
     EXPECT_EQ(notices[0].card_name(), "Test Chime");
+}
+
+/// Replacement S1: a card's own "enters tapped" and "doesn't untap" apply when it is moved onto the battlefield by hand.
+TEST_F(OfferedTriggersTest, TaplandEntersTappedOnAManualMove)
+{
+    startGame();
+    GameEventStorage ges;
+    enter("Test Tapland", ges);
+    Server_Card *land = zone(players[0], ZoneNames::TABLE)->getCards().last();
+    ASSERT_EQ(land->getName(), "Test Tapland");
+    EXPECT_TRUE(land->getTapped());
+    const auto notices = noticesOf(ges, Event_GameLogNotice::ENTERED_TAPPED);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices[0].card_id(), land->getId());
+    EXPECT_EQ(notices[0].card_name(), "Test Tapland");
+}
+
+TEST_F(OfferedTriggersTest, PlainLandAndConditionalLandStayUntapped)
+{
+    startGame();
+    GameEventStorage ges;
+    enter("Test Mire", ges);
+    enter("Test Checkland", ges);
+    for (Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        EXPECT_FALSE(card->getTapped()) << card->getName().toStdString();
+    }
+    EXPECT_TRUE(noticesOf(ges, Event_GameLogNotice::ENTERED_TAPPED).isEmpty());
+}
+
+TEST_F(OfferedTriggersTest, NoReplacementWithoutTheFlag)
+{
+    startGame(false);
+    GameEventStorage ges;
+    enter("Test Tapland", ges);
+    EXPECT_FALSE(zone(players[0], ZoneNames::TABLE)->getCards().last()->getTapped());
+}
+
+TEST_F(OfferedTriggersTest, EntersTappedHappensBeforeTheTriggerIsOffered)
+{
+    startGame();
+    GameEventStorage ges;
+    const QList<Server_Card *> tokens = enter("Test Tapchime", ges);
+    ASSERT_EQ(tokens.size(), 1);
+    ASSERT_NE(tokens[0]->getOfferedTriggerSource(), nullptr);
+    EXPECT_TRUE(tokens[0]->getOfferedTriggerSource()->getTapped());
+    int tappedAt = -1, offeredAt = -1, i = 0;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext)) {
+            const auto type = event.GetExtension(Event_GameLogNotice::ext).notice_type();
+            tappedAt = type == Event_GameLogNotice::ENTERED_TAPPED ? i : tappedAt;
+            offeredAt = type == Event_GameLogNotice::TRIGGER_OFFERED ? i : offeredAt;
+        }
+        ++i;
+    }
+    EXPECT_GE(tappedAt, 0);
+    EXPECT_GT(offeredAt, tappedAt);
+}
+
+TEST_F(OfferedTriggersTest, DoesntUntapIsSetWhenTheCardEnters)
+{
+    startGame();
+    GameEventStorage ges;
+    enter("Test Sloth", ges);
+    Server_Card *sloth = zone(players[0], ZoneNames::TABLE)->getCards().last();
+    ASSERT_EQ(sloth->getName(), "Test Sloth");
+    EXPECT_TRUE(sloth->getDoesntUntap());
+    EXPECT_FALSE(sloth->getTapped());
 }
 
 TEST_F(OfferedTriggersTest, StackAndGraveyardEntriesOfferToo)

@@ -35,6 +35,9 @@ message Event_GameLogNotice {
         // Automated card effects: card_name has a trigger waiting; card_id is the token on the controller's stack.
         // Resolve the token to run it, or move it away to decline.
         TRIGGER_OFFERED = 14;
+        // Automated card effects: card_id (in zone_name, the battlefield) entered tapped because its own replacement
+        // effect says so; card_name is the card.
+        ENTERED_TAPPED = 43;
     }
 
     extend GameEvent {

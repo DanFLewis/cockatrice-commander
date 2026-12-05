@@ -333,6 +333,53 @@ bool isIgnoredParam(const QString &key)
            ignored.contains(key);
 }
 
+namespace
+{
+bool onlyKeys(const ScriptAbility &a, const QSet<QString> &allowed)
+{
+    for (const auto &[key, value] : a.params) {
+        if (!allowed.contains(key) && !isIgnoredParam(key)) {
+            return false;
+        }
+    }
+    return true;
+}
+} // namespace
+
+ReplacementKind classifyReplacement(const CardFace &face, const ScriptAbility &r)
+{
+    if (!r.isValid() || r.kind != QLatin1String("Event") || r.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self")) {
+        return ReplacementKind::Unsupported;
+    }
+    if (r.api == QLatin1String("Untap")) {
+        static const QSet<QString> keys = {"ValidCard", "ValidStepTurnToController", "Layer"};
+        if (onlyKeys(r, keys) && r.param(QStringLiteral("ValidStepTurnToController")).trimmed() == QLatin1String("You") &&
+            r.param(QStringLiteral("Layer")).trimmed() == QLatin1String("CantHappen")) {
+            return ReplacementKind::SelfDoesntUntap;
+        }
+        return ReplacementKind::Unsupported;
+    }
+    if (r.api != QLatin1String("Moved")) {
+        return ReplacementKind::Unsupported;
+    }
+    static const QSet<QString> keys = {"ValidCard", "Destination", "ReplacementResult", "ReplaceWith"};
+    const QString result = r.param(QStringLiteral("ReplacementResult"), QStringLiteral("Updated")).trimmed();
+    const QString body = face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed());
+    if (!onlyKeys(r, keys) || r.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield") ||
+        result != QLatin1String("Updated") || body.isEmpty()) {
+        return ReplacementKind::Unsupported;
+    }
+    const ScriptAbility tap = ScriptAbility::parse(body);
+    static const QSet<QString> tapKeys = {"Defined", "ETB"};
+    const QString defined = tap.param(QStringLiteral("Defined"), QStringLiteral("Self")).trimmed();
+    if (tap.isValid() && tap.kind == QLatin1String("DB") && tap.api == QLatin1String("Tap") && onlyKeys(tap, tapKeys) &&
+        tap.param(QStringLiteral("ETB")).trimmed() == QLatin1String("True") &&
+        (defined == QLatin1String("Self") || defined == QLatin1String("ReplacedCard"))) {
+        return ReplacementKind::SelfEntersTapped;
+    }
+    return ReplacementKind::Unsupported;
+}
+
 FaceSupport checkSupport(const CardFace &face)
 {
     FaceSupport result;
@@ -351,6 +398,9 @@ FaceSupport checkSupport(const CardFace &face)
         }
     }
     for (const ScriptAbility &r : face.replacements) {
+        if (classifyReplacement(face, r) != ReplacementKind::Unsupported) {
+            continue; // applied by Server_Game::applyEnterReplacements
+        }
         result.vetoReasons.append(QStringLiteral("replacement:") + (r.isValid() ? r.api : QStringLiteral("?")));
     }
     result.vetoed = !result.vetoReasons.isEmpty();

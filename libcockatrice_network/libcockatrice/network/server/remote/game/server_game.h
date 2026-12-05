@@ -266,6 +266,9 @@ public:
     {
         enteredCards.clear();
     }
+    /// Applies the self enter-state replacements (enters tapped, doesn't untap) of the remembered cards. Run before
+    /// offerTriggers so the offers see the final state; it leaves the remembered cards for offerTriggers.
+    void applyEnterReplacements(GameEventStorage &ges);
     /// Puts a token on the controller's stack for each supported self-enters trigger of the remembered cards,
     /// then forgets them. Nothing runs until the controller resolves the token.
     void offerTriggers(GameEventStorage &ges);
