@@ -43,6 +43,8 @@
 #include <libcockatrice/protocol/pb/command_set_playmat.pb.h>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/command_set_sideboard_lock.pb.h>
 #include <libcockatrice/protocol/pb/command_set_sideboard_plan.pb.h>
@@ -1065,6 +1067,62 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve & /*cmd*/, ResponseConta
     event.set_notice_type(Event_GameLogNotice::RESOLVE_UNDONE);
     ges.enqueueGameEvent(event, playerId);
     return Response::RespOk;
+}
+
+Response::ResponseCode
+Server_Player::cmdDeclareAttacker(const Command_DeclareAttacker &cmd, ResponseContainer & /*rc*/, GameEventStorage &ges)
+{
+    if (!game->getAutomateCardEffects()) {
+        return Response::RespFunctionNotAllowed;
+    }
+    if (!game->getGameStarted()) {
+        return Response::RespGameNotStarted;
+    }
+    if (conceded) {
+        return Response::RespContextError;
+    }
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return Response::RespFunctionNotAllowed;
+    }
+    QString cardName;
+    const QString reason = combat::declareAttacker(game, this, *library, cmd, ges, cardName);
+    if (reason.isEmpty()) {
+        return Response::RespOk;
+    }
+    Event_GameLogNotice event;
+    event.set_notice_type(Event_GameLogNotice::COMBAT_REFUSED);
+    event.set_card_name(cardName.toStdString());
+    event.set_reason(reason.toStdString());
+    ges.enqueueGameEvent(event, playerId);
+    return Response::RespContextError;
+}
+
+Response::ResponseCode
+Server_Player::cmdConfirmCombat(const Command_ConfirmCombat &cmd, ResponseContainer & /*rc*/, GameEventStorage &ges)
+{
+    if (!game->getAutomateCardEffects()) {
+        return Response::RespFunctionNotAllowed;
+    }
+    if (!game->getGameStarted()) {
+        return Response::RespGameNotStarted;
+    }
+    if (conceded) {
+        return Response::RespContextError;
+    }
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return Response::RespFunctionNotAllowed;
+    }
+    const QString reason = combat::confirmCombat(game, this, *library, cmd, ges);
+    if (reason.isEmpty()) {
+        return Response::RespOk;
+    }
+    Event_GameLogNotice event;
+    event.set_notice_type(Event_GameLogNotice::COMBAT_REFUSED);
+    event.set_reason(reason.toStdString());
+    ges.enqueueGameEvent(event, playerId);
+    return Response::RespContextError;
 }
 
 void Server_Player::getPlayerProperties(ServerInfo_PlayerProperties &result)

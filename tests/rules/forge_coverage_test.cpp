@@ -229,7 +229,7 @@ TEST(ForgeCoverage, Report)
       << percent(spellsSupported, spells) << ")\n";
     s << "(Upper bound: ValidTgts$ values are not checked yet; ValidCards$ is.)\n";
     s << "\nWhitelisted APIs (A: chains that use them; supported; top blockers):\n";
-    for (const char *api : {"Draw", "GainLife", "LoseLife", "DestroyAll", "Destroy", "ChangeZone", "DealDamage"}) {
+    for (const char *api : {"Draw", "GainLife", "LoseLife", "DestroyAll", "Destroy", "ChangeZone", "DealDamage", "Token"}) {
         const ApiTally t = apiTally.value(QString::fromLatin1(api));
         s << "  " << api << ": " << t.supported << " / " << t.chains << " (" << percent(t.supported, t.chains) << ")";
         const auto top = ranked(t.reasons);

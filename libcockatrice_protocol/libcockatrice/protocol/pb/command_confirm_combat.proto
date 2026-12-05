@@ -1,0 +1,19 @@
+syntax = "proto2";
+import "game_commands.proto";
+
+// Automated card effects: lock the declaration of a combat step. Confirming the attackers taps
+// every attacker without vigilance; unconfirming untaps the creatures that confirming tapped.
+message Command_ConfirmCombat {
+    extend GameCommand {
+        optional Command_ConfirmCombat ext = 1312;
+    }
+
+    enum Step {
+        ATTACKERS = 0;
+        BLOCKERS = 1;
+    }
+
+    optional Step step = 1 [default = ATTACKERS];
+    // Undo an earlier confirmation
+    optional bool unconfirm = 2;
+}

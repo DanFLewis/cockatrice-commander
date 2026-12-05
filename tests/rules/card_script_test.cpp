@@ -1,12 +1,15 @@
 // Fixtures are made-up cards written in Forge's script syntax. Forge's own scripts are GPL-3
 // and are never copied into this repository.
 
+#include <QFile>
+#include <QTemporaryDir>
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/pt_static.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/target_spec.h>
+#include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 
@@ -286,7 +289,7 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
               QStringList{"trigger-param:ChangesZone.OptionalDecider"});
     EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ Nope"),
               QStringList{"svar-missing:Nope"});
-    EXPECT_EQ(reasons(kSelfEtb, "DB$ Token | TokenScript$ w_1_1_soldier"), QStringList{"api:Token"});
+    EXPECT_EQ(reasons(kSelfEtb, "DB$ Dig | DigNum$ 3"), QStringList{"api:Dig"});
     EXPECT_EQ(reasons(kSelfEtb, "DB$ Destroy | ValidTgts$ Creature | SubAbility$ TrigDraw2"),
               QStringList{"svar-missing:TrigDraw2"});
 }
@@ -465,6 +468,115 @@ TEST(TargetSpec, SplitsPlayersFromCards)
 
     EXPECT_EQ(TargetSpec::parse("Player.Other").unsupported, QStringList{"Player.Other"});
     EXPECT_EQ(TargetSpec::parse("Creature.cmcLE3").unsupported, QStringList{"cmcLE3"});
+}
+
+namespace
+{
+const char *kSoldier = "Name:Test Soldier Token\nManaCost:no cost\nColors:white\nTypes:Creature Soldier\nPT:1/1\nOracle:\n";
+const char *kRainbow = "Name:Test Rainbow Token\nManaCost:no cost\nColors:red,green\nTypes:Creature Spirit\nPT:2/2\n"
+                       "K:Flying\nK:Haste\nOracle:Quick and high.\n";
+const char *kRock = "Name:Test Rock\nManaCost:no cost\nTypes:Artifact Rock\nOracle:Just a rock.\n";
+const char *kHamlet = "Name:Test Hamlet\nManaCost:no cost\nColors:green\nTypes:Land Forest\nOracle:\n";
+} // namespace
+
+TEST(TokenEffectParse, SingleScriptDefaultsToOneUntapped)
+{
+    const TokenEffect effect = TokenEffect::parse(ScriptAbility::parse("SP$ Token | TokenScript$ w_1_1_test | Cost$ 1 W"));
+    EXPECT_TRUE(effect.unsupported.isEmpty());
+    EXPECT_EQ(effect.scripts, QStringList{"w_1_1_test"});
+    EXPECT_EQ(effect.amount, 1);
+    EXPECT_FALSE(effect.tapped);
+}
+
+TEST(TokenEffectParse, ListAmountAndTapped)
+{
+    const TokenEffect effect = TokenEffect::parse(ScriptAbility::parse(
+        "DB$ Token | TokenScript$ a_1_1_x, b_2_2_y | TokenAmount$ 3 | TokenOwner$ You | TokenTapped$ True | AILogic$ Z"));
+    EXPECT_TRUE(effect.unsupported.isEmpty());
+    EXPECT_EQ(effect.scripts, (QStringList{"a_1_1_x", "b_2_2_y"}));
+    EXPECT_EQ(effect.amount, 3);
+    EXPECT_TRUE(effect.tapped);
+}
+
+TEST(TokenEffectParse, UnsupportedPartsAreNamed)
+{
+    auto reasons = [](const char *text) { return TokenEffect::parse(ScriptAbility::parse(text)).unsupported; };
+    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | RememberTokens$ True"), QStringList{"token-param:RememberTokens"});
+    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenOwner$ Opponent"), QStringList{"token-owner:Opponent"});
+    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenAmount$ X"), QStringList{"expr:Token.TokenAmount"});
+    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenAmount$ 0"), QStringList{"expr:Token.TokenAmount"});
+    EXPECT_EQ(reasons("SP$ Token | TokenAmount$ 2"), QStringList{"token-script:"});
+    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a b!"), QStringList{"token-script:a b!"});
+    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenPower$ 3 | TokenToughness$ 3"),
+              (QStringList{"token-param:TokenPower", "token-param:TokenToughness"}));
+}
+
+TEST(ScriptSupport, TokenSpellIsSupportedAloneAndAfterDraw)
+{
+    CardFace face;
+    face.abilities.append(ScriptAbility::parse("SP$ Token | TokenScript$ w_1_1_test | TokenAmount$ 2"));
+    face.abilities.append(ScriptAbility::parse("SP$ Draw | NumCards$ 1 | SubAbility$ DBToken"));
+    face.abilities.append(ScriptAbility::parse("SP$ Draw | NumCards$ 1 | SubAbility$ DBBad"));
+    face.svars.insert("DBToken", "DB$ Token | TokenScript$ w_1_1_test");
+    face.svars.insert("DBBad", "DB$ Token | TokenScript$ w_1_1_test | TokenAttacking$ True");
+    const FaceSupport s = checkSupport(face);
+    EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(", ").toStdString();
+    EXPECT_TRUE(s.abilities[1].supported) << s.abilities[1].reasons.join(", ").toStdString();
+    EXPECT_EQ(s.abilities[2].reasons, QStringList{"token-param:TokenAttacking"});
+}
+
+TEST(TokenAppearance, ColorsPtAnnotationAndRow)
+{
+    const CardScript soldier = CardScript::parse(kSoldier);
+    TokenAppearance look = tokenAppearance(soldier.faces[0]);
+    EXPECT_EQ(look.name, "Test Soldier Token");
+    EXPECT_EQ(look.color, "w");
+    EXPECT_EQ(look.pt, "1/1");
+    EXPECT_TRUE(look.annotation.isEmpty());
+    EXPECT_EQ(look.row, 2);
+
+    look = tokenAppearance(CardScript::parse(kRainbow).faces[0]);
+    EXPECT_EQ(look.color, "m");
+    EXPECT_EQ(look.annotation, "Flying, Haste\nQuick and high.");
+
+    look = tokenAppearance(CardScript::parse(kRock).faces[0]);
+    EXPECT_TRUE(look.color.isEmpty());
+    EXPECT_TRUE(look.pt.isEmpty());
+    EXPECT_EQ(look.row, 1);
+    EXPECT_EQ(look.annotation, "Just a rock.");
+
+    EXPECT_EQ(tokenAppearance(CardScript::parse(kHamlet).faces[0]).row, 0);
+}
+
+TEST(CardScriptLibrary, FindsTokensByFileNameNotName)
+{
+    CardScriptLibrary library;
+    library.addTokenScript("w_1_1_soldier", kSoldier);
+    library.addTokenScript("W_1_1_Soldier_Alt", kSoldier); // same Name:, different file
+    EXPECT_EQ(library.tokenCount(), 2);
+    ASSERT_TRUE(library.findToken("W_1_1_SOLDIER"));
+    EXPECT_EQ(library.findToken("w_1_1_soldier")->faces[0].name, "Test Soldier Token");
+    EXPECT_TRUE(library.findToken("w_1_1_soldier_alt"));
+    EXPECT_FALSE(library.findToken("Test Soldier Token"));
+    EXPECT_FALSE(library.findToken("nothing"));
+    EXPECT_FALSE(library.find("Test Soldier Token")); // tokens are not cards
+}
+
+TEST(CardScriptLibrary, IndexTokensReadsAFolder)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    for (const char *name : {"x_1_1_one.txt", "y_2_2_two.txt"}) {
+        QFile file(dir.filePath(name));
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+        file.write(kSoldier);
+    }
+    CardScriptLibrary library;
+    EXPECT_EQ(library.indexTokens(dir.path()), 2);
+    EXPECT_TRUE(library.findToken("x_1_1_one"));
+    EXPECT_TRUE(library.findToken("Y_2_2_TWO"));
+    EXPECT_FALSE(library.findToken("z"));
+    EXPECT_EQ(library.indexTokens(dir.filePath("missing")), 0);
 }
 
 TEST(ValidSelector, UnknownPropertyIsUnknownNotIgnored)

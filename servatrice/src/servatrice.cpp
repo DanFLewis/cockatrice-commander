@@ -37,6 +37,7 @@
 
 #include <QDateTime>
 #include <QDebug>
+#include <QDir>
 #include <QFile>
 #include <QIODevice>
 #include <QLoggingCategory>
@@ -335,6 +336,16 @@ bool Servatrice::initServer()
     if (!cardsFolder.isEmpty()) {
         auto library = std::make_unique<rules::CardScriptLibrary>();
         const int scripts = library->index(cardsFolder);
+        // Token scripts sit beside the cardsfolder in a Forge checkout (forge-gui/res/tokenscripts).
+        QString tokensFolder = settingsCache->value("game/forge_tokenscripts").toString();
+        if (tokensFolder.isEmpty()) {
+            tokensFolder = QDir::cleanPath(QDir(cardsFolder).absoluteFilePath(QStringLiteral("../tokenscripts")));
+        }
+        if (library->indexTokens(tokensFolder) > 0) {
+            qDebug() << "Forge token scripts:" << library->tokenCount() << "from" << tokensFolder;
+        } else {
+            qWarning() << "No Forge token scripts found, spells that create tokens stay manual:" << tokensFolder;
+        }
         if (scripts > 0) {
             qDebug() << "Forge card scripts:" << scripts << "from" << cardsFolder;
             cardScripts = std::move(library);

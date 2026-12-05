@@ -6,6 +6,7 @@ set(HEADERS
     game/server_arrowtarget.h
     game/server_card.h
     game/server_card_effects.h
+    game/server_combat.h
     game/server_cardzone.h
     game/server_counter.h
     game/game_config.h
@@ -39,6 +40,7 @@ add_library(
   game/server_arrowtarget.cpp
   game/server_card.cpp
   game/server_card_effects.cpp
+  game/server_combat.cpp
   game/server_cardzone.cpp
   game/server_counter.cpp
   game/server_game.cpp
