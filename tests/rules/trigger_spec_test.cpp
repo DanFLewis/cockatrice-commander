@@ -86,9 +86,9 @@ TriggerSpec phaseSpec(const QString &extra)
 
 TEST(TriggerSpecPhase, SupportedShapesMatchThePhaseEvent)
 {
-    for (const QString &p : {"Phase$ Upkeep | ValidPlayer$ You", "Phase$ Upkeep | ValidPlayer$ Player",
-                             "Phase$ End of Turn | ValidPlayer$ Opponent", "Phase$ BeginCombat",
-                             "Phase$ Upkeep | ValidPlayer$ You | OptionalDecider$ You"}) {
+    for (const QString &p : QStringList{"Phase$ Upkeep | ValidPlayer$ You", "Phase$ Upkeep | ValidPlayer$ Player",
+                                        "Phase$ End of Turn | ValidPlayer$ Opponent", "Phase$ BeginCombat",
+                                        "Phase$ Upkeep | ValidPlayer$ You | OptionalDecider$ You"}) {
         const TriggerSpec s = phaseSpec(p);
         EXPECT_TRUE(s.supported()) << p.toStdString();
         EXPECT_TRUE(s.phaseReady) << p.toStdString();
@@ -146,7 +146,7 @@ TEST(TriggerSpecPhase, PhaseNamesMapToNumbers)
 
 TEST(TriggerSpecPhase, UntapAndCleanupAreNotReady)
 {
-    for (const QString &name : {"Untap", "Cleanup"}) {
+    for (const QString &name : QStringList{"Untap", "Cleanup"}) {
         const TriggerSpec s = phaseSpec("Phase$ " + name);
         EXPECT_EQ(s.phase, -1);
         EXPECT_FALSE(s.phaseReady);

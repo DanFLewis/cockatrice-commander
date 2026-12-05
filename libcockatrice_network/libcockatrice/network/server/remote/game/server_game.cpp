@@ -19,6 +19,8 @@
  ***************************************************************************/
 #include "server_game.h"
 
+#include <algorithm>
+
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
@@ -1416,9 +1418,18 @@ void Server_Game::exileUnearthed()
 
 void Server_Game::clearEotBuffsAtTurnEnd()
 {
+    // ANIM-S2: a permanent animation stays until its permanent leaves the battlefield.
+    const auto dropExpired = [this]() {
+        const int before = eotBuffs.size();
+        eotBuffs.erase(std::remove_if(eotBuffs.begin(), eotBuffs.end(), [](const EndOfTurnBuff &b) { return !b.permanent; }),
+                       eotBuffs.end());
+        return before - int(eotBuffs.size());
+    };
     if (automateCardEffects && !eotBuffs.isEmpty()) {
-        const int expired = eotBuffs.size();
-        eotBuffs.clear();
+        const int expired = dropExpired();
+        if (expired == 0) {
+            return;
+        }
         GameEventStorage ges;
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::EOT_BUFFS_CLEARED);
@@ -1428,7 +1439,7 @@ void Server_Game::clearEotBuffsAtTurnEnd()
         applyAdvisorySbas(ges);
         ges.sendToGame(this);
     } else {
-        eotBuffs.clear();
+        dropExpired();
     }
 }
 

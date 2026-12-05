@@ -1367,7 +1367,8 @@ TEST(ScriptSupport, CounterEffectsAcceptIntegerCountsAndRefuseThePlayerAndExpres
     EXPECT_TRUE(reasons("SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ X")
                     .contains("expr:PutCounter.CounterNum"));
     EXPECT_TRUE(reasons("SP$ PutCounter | ValidTgts$ Creature | CounterNum$ 1").contains("counter:PutCounter.type"));
-    EXPECT_TRUE(reasons("SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ Any").contains("counter:RemoveCounter.type"));
+    EXPECT_TRUE(reasons("SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ Any").isEmpty());
+    EXPECT_TRUE(reasons("SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ All").contains("counter:RemoveCounter.type"));
     EXPECT_TRUE(reasons("SP$ PutCounter | CounterType$ P1P1").contains("targets:none"));
     EXPECT_TRUE(reasons("SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | Placer$ You")
                     .contains("param:PutCounter.Placer"));
