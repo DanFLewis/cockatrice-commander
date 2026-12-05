@@ -45,6 +45,7 @@ add_library(
   game/effect_support.cpp
   game/effects/attach_handler.cpp
   game/effects/tap_untap_handler.cpp
+  game/effects/tap_untap_all_handler.cpp
   game/server_abstract_participant.cpp
   game/server_abstract_player.cpp
   game/server_arrow.cpp
