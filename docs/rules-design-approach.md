@@ -114,6 +114,9 @@ Client code that predates this rule and keys on card names (enchantress payoffs,
 Terra transform, Saga and land-search tables) is being moved into those layers. A card's client logic is
 removed once the server covers it.
 
+A game with automation off automates nothing, from the server or the client. Client helpers for
+specific cards don't run there either, so such a game plays like stock Cockatrice.
+
 ## Client (webatrice) choices
 
 - Highlight legal targets only while a player is aiming and while they hover a spell on the shared
