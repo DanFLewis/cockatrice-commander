@@ -1765,6 +1765,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
 
     // The spell itself goes from the stack to the graveyard (offered triggers are ability tokens, not spells).
     effectsupport::MoveVerdict spellVerdict;
+    bool flashbackExile = false;
     if (!card->isOfferedTrigger()) {
         spellVerdict = moveVerdict(library, players, card, caster, caster, QStringLiteral("Stack"),
                                    spellPlaced ? QStringLiteral("Battlefield") : QStringLiteral("Graveyard"));
@@ -1773,6 +1774,15 @@ QString CardEffectResolver::resolve(Server_Card *card,
                                           : spellVerdict.zone == QLatin1String(ZoneNames::DECK) ? spellVerdict.redirector
                                                                                                 : nullptr) {
             return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
+        }
+        // ALT-S2: a spell cast from the graveyard with Flashback is exiled instead of going to the graveyard. A
+        // redirect to exile that already applies stays the one that is announced.
+        if (!spellPlaced && card->getCastFromZone() == QLatin1String(ZoneNames::GRAVE) && !card->getFaceDown() &&
+            rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::Flashback).kind != rules::AltCastSpec::None &&
+            !(spellVerdict.redirector && spellVerdict.zone == QLatin1String(ZoneNames::EXILE))) {
+            spellVerdict.redirector = nullptr;
+            spellVerdict.zone = ZoneNames::EXILE;
+            flashbackExile = true;
         }
     }
 
@@ -1785,7 +1795,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     record.originalStackIndex = qMax(0, stack->getCards().indexOf(card));
     record.globalStackIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
     record.spellSnapshot = snapshotCard(card, caster->getPlayerId(), caster->getPlayerId(), ZoneNames::GRAVE, 0);
-    if (spellVerdict.redirector) {
+    if (spellVerdict.redirector || flashbackExile) {
         record.spellZone = spellVerdict.zone;
     }
 
@@ -2133,7 +2143,19 @@ QString CardEffectResolver::resolve(Server_Card *card,
     }
 
     if (!spellPlaced) {
-        if (spellVerdict.redirector) {
+        if (flashbackExile) {
+            const QString name = nameOf(card);
+            moveCards(ges, caster, stack, {card}, caster->getZones().value(ZoneNames::EXILE), 0);
+            const int spellId = card->getId();
+            record.spellMovedCardId = spellId;
+            Event_GameLogNotice exiled;
+            exiled.set_notice_type(Event_GameLogNotice::ALT_CAST_EXILED);
+            exiled.set_card_id(spellId);
+            exiled.set_card_name(name.toStdString());
+            exiled.set_zone_name(ZoneNames::EXILE);
+            exiled.set_reason("flashback");
+            ges.enqueueGameEvent(exiled, caster->getPlayerId());
+        } else if (spellVerdict.redirector) {
             // A replacement sends the resolved spell to another zone; undo takes it back from there.
             const QString name = nameOf(card);
             moveCards(ges, caster, stack, {card}, caster->getZones().value(spellVerdict.zone), 0);
