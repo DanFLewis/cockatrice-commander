@@ -8,23 +8,57 @@
 #include "server_player.h"
 #include "server_rules_support.h"
 
+#include <QHash>
 #include <QSet>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace
 {
 
+/// One card's triggers, checked once per offerTriggers() call however many events and copies there are.
+struct Prepared
+{
+    const rules::CardFace *face = nullptr;
+    QList<rules::TriggerSpec> specs; ///< parallel to face->triggers; empty when the face is vetoed or has no script
+};
+
+/// A card that may have a trigger set off: a face-up permanent on a battlefield, or one that left it during this
+/// command (its last-known self, which is what "when a creature dies" sees: Blood Artist in a wipe).
+struct Watcher
+{
+    QPointer<Server_Card> card; ///< null for a leaver
+    int leaverEvent = -1;       ///< index into the events for a leaver
+    QString name;
+    QString providerId;
+    QString activeFace; ///< the face of a transforming or modal card that was up
+    Server_Player *controller = nullptr;
+};
+
 struct Candidate
 {
     int event;
+    int watcher;
     int trigger;
     int rank; ///< seat distance from the active player
-    Server_Player *controller;
 };
+
+QString annotationFor(const rules::ScriptAbility &trigger, const QString &name, rules::TriggerSpec::Event kind)
+{
+    QString text = trigger.param(QStringLiteral("TriggerDescription")).trimmed();
+    text.replace(QLatin1String("CARDNAME"), name);
+    text.replace(QLatin1String("NICKNAME"), name);
+    if (text.isEmpty()) {
+        text = kind == rules::TriggerSpec::Event::Dies ? QStringLiteral("When a permanent dies.")
+                                                        : QStringLiteral("When a permanent enters.");
+    }
+    text = QStringLiteral("Trigger: %1 Resolve to run it, or move it away to decline.").arg(text);
+    return text.left(MAX_TEXT_LENGTH);
+}
 
 } // namespace
 
@@ -49,56 +83,109 @@ void offerTriggers(Server_Game *game, const QList<TriggerEvent> &events, GameEve
         return int((seat - active + seats.size()) % seats.size());
     };
 
-    QList<Candidate> candidates;
-    for (int e = 0; e < events.size(); ++e) {
-        const TriggerEvent &event = events[e];
-        auto *card = qobject_cast<Server_Card *>(event.subject.data());
-        Server_Player *controller = nullptr;
-        if (event.kind == rules::TriggerSpec::Event::Entered) {
-            // Still on its mover's battlefield, face up, and not itself an offer.
-            Server_CardZone *table = card ? card->getZone() : nullptr;
-            controller = table ? qobject_cast<Server_Player *>(table->getPlayer()) : nullptr;
-            if (!controller || table->getName() != QLatin1String(ZoneNames::TABLE) || card->getFaceDown() ||
-                card->isOfferedTrigger()) {
-                continue;
-            }
-        } else if (event.kind == rules::TriggerSpec::Event::Dies) {
-            // The card has already left; what it was is in the event.
-            controller = qobject_cast<Server_Player *>(game->getPlayers().value(event.controllerId));
-            if (event.faceDown) {
-                continue;
-            }
-        } else {
-            continue;
+    QHash<QString, Prepared> prepared;
+    auto prepare = [&](const QString &name, const QString &activeFace) -> const Prepared & {
+        const QString key = name + QLatin1Char('') + activeFace;
+        auto it = prepared.find(key);
+        if (it != prepared.end()) {
+            return it.value();
         }
-        if (!controller || controller->getConceded()) {
-            continue;
-        }
-        auto lookup = library->find(event.name);
-        if (lookup && !event.activeFace.isEmpty()) {
+        Prepared entry;
+        auto lookup = library->find(name);
+        if (lookup && !activeFace.isEmpty()) {
             for (int f = 0; f < lookup.script->faces.size(); ++f) {
-                if (lookup.script->faces[f].name == event.activeFace) {
+                if (lookup.script->faces[f].name == activeFace) {
                     lookup.face = f;
                     break;
                 }
             }
         }
-        if (!lookup || lookup.face < 0) {
-            continue; // no script, or a split card, where the server doesn't know which half it was
+        // No script, or a split card, where the server doesn't know which half it was.
+        if (lookup && lookup.face >= 0) {
+            const rules::CardFace &face = lookup.script->faces[lookup.face];
+            const rules::FaceSupport support = rules::checkSupport(face);
+            if (!support.vetoed) {
+                entry.face = &face;
+                for (int i = 0; i < face.triggers.size(); ++i) {
+                    const QString source = QStringLiteral("T:%1").arg(i);
+                    bool supported = false;
+                    for (const rules::AbilitySupport &a : support.abilities) {
+                        supported = supported || (a.source == source && a.supported);
+                    }
+                    rules::TriggerSpec spec = rules::TriggerSpec::parse(face.triggers[i]);
+                    if (!supported) {
+                        spec.unsupported.append(QStringLiteral("chain")); // never matches
+                    }
+                    entry.specs.append(spec);
+                }
+            }
         }
-        const rules::CardFace &face = lookup.script->faces[lookup.face];
-        const rules::FaceSupport support = rules::checkSupport(face);
-        if (support.vetoed || !controller->getZones().value(ZoneNames::STACK)) {
+        return prepared.insert(key, entry).value();
+    };
+
+    // Every candidate watcher: face-up, scripted permanents of players still in the game, then the cards that left
+    // in this command. Offers are ordered by seat afterwards, so only the order within one player matters.
+    QList<Watcher> watchers;
+    for (Server_AbstractPlayer *abstractPlayer : game->getPlayers()) {
+        auto *player = qobject_cast<Server_Player *>(abstractPlayer);
+        Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+        if (!table || player->getConceded()) {
             continue;
         }
-        for (int i = 0; i < face.triggers.size(); ++i) {
-            const QString source = QStringLiteral("T:%1").arg(i);
-            bool supported = false;
-            for (const rules::AbilitySupport &a : support.abilities) {
-                supported = supported || (a.source == source && a.supported);
+        for (Server_Card *card : table->getCards()) {
+            if (!card->getFaceDown() && !card->isOfferedTrigger()) {
+                watchers.append({card, -1, card->getName(), card->getProviderId(), card->getActiveFace(), player});
             }
-            if (supported && rules::TriggerSpec::parse(face.triggers[i]).matches(event.kind)) {
-                candidates.append({e, i, rankOf(controller->getPlayerId()), controller});
+        }
+    }
+    const int tableWatchers = watchers.size();
+    for (int e = 0; e < events.size(); ++e) {
+        const TriggerEvent &event = events[e];
+        if (event.kind != rules::TriggerSpec::Event::Dies || event.faceDown) {
+            continue;
+        }
+        auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(event.controllerId));
+        if (player && !player->getConceded()) {
+            watchers.append({nullptr, e, event.name, event.providerId, event.activeFace, player});
+        }
+    }
+
+    QList<Candidate> candidates;
+    for (int e = 0; e < events.size(); ++e) {
+        const TriggerEvent &event = events[e];
+        auto *subject = qobject_cast<Server_Card *>(event.subject.data());
+        int subjectController = event.controllerId;
+        rules::CardFacts subjectFacts = event.facts;
+        if (event.kind == rules::TriggerSpec::Event::Entered) {
+            // Still on its mover's battlefield, and not itself an offer.
+            Server_CardZone *table = subject ? subject->getZone() : nullptr;
+            Server_Player *owner = table ? qobject_cast<Server_Player *>(table->getPlayer()) : nullptr;
+            if (!owner || table->getName() != QLatin1String(ZoneNames::TABLE) || subject->isOfferedTrigger()) {
+                continue;
+            }
+            subjectController = owner->getPlayerId();
+            subjectFacts = serverrules::factsOf(*library, subject, true);
+        } else if (event.kind != rules::TriggerSpec::Event::Dies) {
+            continue;
+        }
+        const int count = event.kind == rules::TriggerSpec::Event::Dies ? watchers.size() : tableWatchers;
+        for (int w = 0; w < count; ++w) {
+            const Watcher &watcher = watchers[w];
+            const bool isSource = watcher.card ? (subject && watcher.card.data() == subject) : watcher.leaverEvent == e;
+            const Prepared &prep = prepare(watcher.name, watcher.activeFace);
+            if (!prep.face) {
+                continue;
+            }
+            rules::CardFacts facts = subjectFacts;
+            facts.youControl = subjectController == watcher.controller->getPlayerId();
+            facts.isSource = isSource;
+            for (int i = 0; i < prep.specs.size(); ++i) {
+                const rules::TriggerSpec &spec = prep.specs[i];
+                // Only a clear yes offers; an unknown type or a selector the facts can't answer does not.
+                if (spec.matches(event.kind) && spec.validCard.matches(facts) == rules::Match::Yes &&
+                    watcher.controller->getZones().value(ZoneNames::STACK)) {
+                    candidates.append({e, w, i, rankOf(watcher.controller->getPlayerId())});
+                }
             }
         }
     }
@@ -112,30 +199,30 @@ void offerTriggers(Server_Game *game, const QList<TriggerEvent> &events, GameEve
     Server_Player *firstCapped = nullptr;
     for (const Candidate &c : candidates) {
         const TriggerEvent &event = events[c.event];
-        Server_CardZone *stack = c.controller->getZones().value(ZoneNames::STACK);
+        const Watcher &watcher = watchers[c.watcher];
+        Server_Player *controller = watcher.controller;
+        Server_CardZone *stack = controller->getZones().value(ZoneNames::STACK);
         int pending = 0;
         for (const Server_Card *card : stack->getCards()) {
             pending += card->isOfferedTrigger() ? 1 : 0;
         }
         if (created >= capPerCommand || pending >= capPerPlayer) {
             ++omitted;
-            firstCapped = firstCapped ? firstCapped : c.controller;
+            firstCapped = firstCapped ? firstCapped : controller;
             continue;
         }
-        const bool dies = event.kind == rules::TriggerSpec::Event::Dies;
-        Server_Card *offer = c.controller->createTokenCard(
-            stack, {event.name, event.providerId}, stack->getCards().size(), 0,
-            dies ? QStringLiteral("Trigger: when this dies. Resolve to run it, or move it away to decline.")
-                 : QStringLiteral("Trigger: when this enters. Resolve to run it, or move it away to decline."),
-            true, ges);
-        // A card that died is no longer a permanent to act on; the resolver finds its face by the token's name.
-        offer->setOfferedTrigger(c.trigger, dies ? nullptr : qobject_cast<Server_Card *>(event.subject.data()));
+        const rules::CardFace *face = prepare(watcher.name, watcher.activeFace).face;
+        Server_Card *offer = controller->createTokenCard(
+            stack, {watcher.name, watcher.providerId}, stack->getCards().size(), 0,
+            annotationFor(face->triggers[c.trigger], watcher.name, event.kind), true, ges);
+        // A card that left is no longer a permanent to act on; the resolver finds its face by the token's name.
+        offer->setOfferedTrigger(c.trigger, watcher.card.data());
         ++created;
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::TRIGGER_OFFERED);
         notice.set_card_id(offer->getId());
-        notice.set_card_name(event.name.toStdString());
-        ges.enqueueGameEvent(notice, c.controller->getPlayerId());
+        notice.set_card_name(watcher.name.toStdString());
+        ges.enqueueGameEvent(notice, controller->getPlayerId());
     }
     if (omitted > 0) {
         Event_GameLogNotice notice;
