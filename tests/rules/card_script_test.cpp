@@ -226,6 +226,23 @@ TEST(ReplacementSpec, ClassifiesEventKindsAndSelfOnly)
     EXPECT_FALSE(damage.selfOnly);
     EXPECT_EQ(damage.reason(), QStringLiteral("replacement:DamageDone.Prevent"));
 
+    EXPECT_TRUE(ReplacementSpec::parse(face, ScriptAbility::parse("Event$ Moved | ValidCard$ Card.Self+kicked"))
+                    .selfOnly);
+    EXPECT_FALSE(ReplacementSpec::parse(face, ScriptAbility::parse("Event$ Moved | ValidCard$ Card.nonToken"))
+                     .selfOnly);
+
+    const ReplacementSpec etb = ReplacementSpec::parse(
+        face, ScriptAbility::parse("Event$ Moved | ValidCard$ Creature.OppCtrl | Destination$ Battlefield"));
+    EXPECT_FALSE(etb.matchesMove("Battlefield", "Graveyard"));
+    EXPECT_FALSE(etb.matchesMove("Stack", "Graveyard"));
+    EXPECT_TRUE(etb.matchesMove("Hand", "Battlefield"));
+    const ReplacementSpec any = ReplacementSpec::parse(face, ScriptAbility::parse("Event$ Moved | ValidCard$ Card"));
+    EXPECT_TRUE(any.matchesMove("Battlefield", "Exile"));
+    const ReplacementSpec dies = ReplacementSpec::parse(
+        face, ScriptAbility::parse("Event$ Moved | Origin$ Battlefield | Destination$ Graveyard"));
+    EXPECT_TRUE(dies.matchesMove("Battlefield", "Graveyard"));
+    EXPECT_FALSE(dies.matchesMove("Stack", "Graveyard"));
+
     EXPECT_EQ(ReplacementSpec::parse(face, ScriptAbility::parse("Event$ GainLife")).events,
               int(ReplacementSpec::LifeGainEvent));
     EXPECT_EQ(ReplacementSpec::parse(face, ScriptAbility::parse("Event$ DrawCards")).events,

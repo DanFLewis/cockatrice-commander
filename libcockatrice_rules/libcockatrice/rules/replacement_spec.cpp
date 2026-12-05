@@ -39,7 +39,20 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &, const ScriptAbility &li
     const QString subject = line.param(line.api == QLatin1String("DamageDone") ? QStringLiteral("ValidTarget")
                                                                                : QStringLiteral("ValidCard"))
                                 .trimmed();
-    spec.selfOnly = subject == QLatin1String("Card.Self");
+    spec.validCard = subject;
+    // `Card.Self+kicked` and the like still only concern the card carrying the line.
+    spec.selfOnly = subject == QLatin1String("Card.Self") || subject.startsWith(QLatin1String("Card.Self+"));
+    if (line.api == QLatin1String("Moved")) {
+        auto zones = [&](const QString &key) {
+            QStringList list;
+            for (const QString &z : line.param(key).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                list.append(z.trimmed());
+            }
+            return list;
+        };
+        spec.origins = zones(QStringLiteral("Origin"));
+        spec.destinations = zones(QStringLiteral("Destination"));
+    }
 
     // Nothing is applied yet, so every line is Unsupported; the label says what would be needed.
     const QString with = line.param(QStringLiteral("ReplaceWith")).trimmed();
@@ -49,6 +62,17 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &, const ScriptAbility &li
         spec.label += QStringLiteral(".Prevent");
     }
     return spec;
+}
+
+bool ReplacementSpec::matchesMove(const QString &origin, const QString &destination) const
+{
+    if (event != QLatin1String("Moved")) {
+        return true;
+    }
+    auto ok = [](const QStringList &wanted, const QString &actual) {
+        return wanted.isEmpty() || actual.isEmpty() || wanted.contains(actual) || wanted.contains(QStringLiteral("Any"));
+    };
+    return ok(origins, origin) && ok(destinations, destination);
 }
 
 } // namespace rules

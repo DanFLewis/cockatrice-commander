@@ -44,6 +44,14 @@ struct ReplacementSpec
     int events = 0; ///< EventKind bits the line reacts to; 0 for events the server never causes.
     /// The line only concerns the card carrying it (`ValidCard$ Card.Self`, `ValidTarget$ Card.Self`).
     bool selfOnly = false;
+    /// `Event$ Moved` zone filters (Forge names, `Battlefield`, `Graveyard`, ...); empty means any.
+    QStringList origins;
+    QStringList destinations;
+    QString validCard; ///< ValidCard$ (Moved) or ValidTarget$ (DamageDone), verbatim.
+
+    /// False when a Moved line names zones that this move (Forge zone names; empty = unspecified)
+    /// can't match. Other events always match.
+    [[nodiscard]] bool matchesMove(const QString &origin, const QString &destination) const;
     /// Short `Event[.detail]` label for the coverage report; reasons are `replacement:` plus this.
     QString label;
 

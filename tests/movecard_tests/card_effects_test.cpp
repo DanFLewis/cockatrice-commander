@@ -125,6 +125,11 @@ const char *kScripts[][2] = {
              "R:Event$ Counter | ActiveZones$ Battlefield | ValidSA$ Spell | ReplaceWith$ Nothing\n"},
     {"shade", "Name:Test Shade\nManaCost:B\nTypes:Enchantment\n"
               "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Graveyard | ReplaceWith$ Elsewhere\n"},
+    {"tide", "Name:Test Tide\nManaCost:2 U\nTypes:Enchantment\n"
+             "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Creature.OppCtrl | Destination$ Battlefield | "
+             "ReplaceWith$ ETBTapped\n"},
+    {"dryad", "Name:Test Dryad Land\nTypes:Land Creature\nPT:1/1\n"
+              "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ ETBTapped\n"},
     {"maybe", "Name:Test Maybe\nManaCost:B\nTypes:Instant\n"
               "A:SP$ Destroy | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1\n"},
 };
@@ -134,7 +139,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Insight", "Test Bargain", "Test Purge", "Test Bolt", "Test Bear", "Test Bear",
                              "Test Golem", "Test Sword", "Mystery Card", "Test Smite", "Test Banish", "Test Recall",
-                             "Test Bury", "Test Tuck", "Test Jab", "Test Ward Bear", "Test Mantle", "Test Limbo", "Test Hush", "Test Shade", "Test Maybe"}) {
+                             "Test Bury", "Test Tuck", "Test Jab", "Test Ward Bear", "Test Mantle", "Test Limbo", "Test Hush", "Test Shade", "Test Tide", "Test Dryad Land", "Test Maybe"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -791,6 +796,19 @@ TEST_F(CardEffectsTest, InertReplacementAndOtherCardsSelfReplacementDoNotBlock)
     EXPECT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
     EXPECT_EQ(count(players[2], ZoneNames::TABLE, "Test Shade"), 1);
+}
+
+TEST_F(CardEffectsTest, EntersReplacementsDoNotBlockMovesOutOfPlay)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Dryad Land", ZoneNames::TABLE);
+    put(players[2], "Test Tide", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Purge", ZoneNames::STACK);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Dryad Land"), 1);
 }
 
 TEST_F(CardEffectsTest, OptionalTargetWithoutAnArrowIsRefused)
