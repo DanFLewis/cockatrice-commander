@@ -1452,6 +1452,12 @@ Server_AbstractPlayer::cmdCreateArrow(const Command_CreateArrow &cmd, ResponseCo
     auto arrow = new Server_Arrow(game->generateArrowId(), startCard, targetItem, cmd.arrow_color(), currentPhase,
                                   deletionPhase);
     addArrow(arrow);
+    // Automated card effects: an arrow from a spell or ability on a stack to a permanent is that permanent becoming
+    // a target; offered once the command is done. Arrows from permanents are just pointers and note nothing.
+    if (game->getAutomateCardEffects() && !playerTarget && startZone->getName() == ZoneNames::STACK &&
+        targetZone->getName() == ZoneNames::TABLE && !startCard->isOfferedTrigger() && !targetCard->isOfferedTrigger()) {
+        game->noteCardEvent(rules::TriggerSpec::Event::BecomesTarget, targetCard, startPlayer->getPlayerId());
+    }
 
     Event_CreateArrow event;
     ServerInfo_Arrow *arrowInfo = event.mutable_arrow_info();
@@ -1503,8 +1509,20 @@ Server_AbstractPlayer::cmdSetCardAttr(const Command_SetCardAttr &cmd, ResponseCo
 
     const QString zoneName = nameFromStdString(cmd.zone());
     const QString value = nameFromStdString(cmd.attr_value());
+    // Automated card effects: tapping an untapped permanent by hand may set off "whenever this becomes tapped".
+    Server_Card *tappedCard = nullptr;
+    if (game->getAutomateCardEffects() && cmd.attribute() == AttrTapped && cmd.card_id() != -1 &&
+        zoneName == ZoneNames::TABLE && value == QLatin1String("1")) {
+        if (Server_CardZone *table = zones.value(zoneName)) {
+            Server_Card *card = table->getCard(cmd.card_id());
+            tappedCard = card && !card->getTapped() && !card->getFaceDown() && !card->isOfferedTrigger() ? card : nullptr;
+        }
+    }
     const Response::ResponseCode response =
         setCardAttrHelper(ges, playerId, zoneName, cmd.card_id(), cmd.attribute(), value);
+    if (response == Response::RespOk && tappedCard && tappedCard->getTapped()) {
+        game->noteCardEvent(rules::TriggerSpec::Event::Taps, tappedCard);
+    }
     if (response == Response::RespOk && cmd.attribute() == AttrPT) {
         markPtOverride(zoneName, cmd.card_id(), value);
     }

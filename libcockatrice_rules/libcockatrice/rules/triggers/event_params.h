@@ -1,0 +1,68 @@
+#ifndef COCKATRICE_RULES_TRIGGERS_EVENT_PARAMS_H
+#define COCKATRICE_RULES_TRIGGERS_EVENT_PARAMS_H
+
+// Parameter handling the event trigger modes (Drawn, Taps, LifeGained, BecomesTarget) share.
+
+#include "../script_support.h"
+#include "../trigger_spec.h"
+
+#include <QRegularExpression>
+#include <QSet>
+
+namespace rules
+{
+namespace eventparams
+{
+
+/// Reads a Forge player expression into a filter; false when it names more than You, Opponent or any player.
+inline bool playerFilter(const QString &text, TriggerSpec::PlayerFilter &out)
+{
+    const QString who = text.trimmed();
+    if (who.isEmpty() || who == QLatin1String("Player")) {
+        out = TriggerSpec::PlayerFilter::Any;
+    } else if (who == QLatin1String("You")) {
+        out = TriggerSpec::PlayerFilter::You;
+    } else if (who == QLatin1String("Opponent") || who == QLatin1String("Player.Opponent")) {
+        out = TriggerSpec::PlayerFilter::Opponent;
+    } else {
+        return false;
+    }
+    return true;
+}
+
+/// Every parameter outside @p known keeps a `trigger-param:<mode>.<key>` reason; "Secondary" is bookkeeping.
+/// OptionalDecider$ You is declining the offered token, anything else needs a prompt. TriggerZones$ must be the
+/// battlefield (or absent).
+inline void checkParams(const ScriptAbility &trigger, TriggerSpec &spec, const QString &mode, const QSet<QString> &known)
+{
+    for (const auto &param : trigger.params) {
+        const QString &key = param.first;
+        if (isIgnoredParam(key) || key == QLatin1String("Secondary")) {
+            continue;
+        }
+        const bool badDecider =
+            key == QLatin1String("OptionalDecider") && param.second.trimmed() != QLatin1String("You");
+        const bool badZones = key == QLatin1String("TriggerZones") && !param.second.trimmed().isEmpty() &&
+                              param.second.trimmed() != QLatin1String("Battlefield");
+        if (!known.contains(key) || badDecider || badZones) {
+            spec.unsupported.append(QStringLiteral("trigger-param:") + mode + QLatin1Char('.') + key);
+        }
+    }
+}
+
+/// A card selector the server can judge: supported, and not about the trigger's own attachments.
+inline ValidSelector cardSelector(const QString &text, TriggerSpec &spec, const QString &key)
+{
+    static const QRegularExpression attachment(QStringLiteral("EquippedBy|EnchantedBy|AttachedBy|FortifiedBy"));
+    const ValidSelector selector = ValidSelector::parse(text.trimmed());
+    if (text.trimmed().isEmpty() || !selector.isSupported() || attachment.match(text).hasMatch()) {
+        spec.unsupported.append(QStringLiteral("trigger-valid:") + key + QLatin1Char('.') +
+                                (text.trimmed().isEmpty() ? QStringLiteral("(none)") : text.trimmed()));
+    }
+    return selector;
+}
+
+} // namespace eventparams
+} // namespace rules
+
+#endif
