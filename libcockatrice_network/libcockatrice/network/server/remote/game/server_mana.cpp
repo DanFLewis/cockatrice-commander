@@ -486,7 +486,7 @@ QString ManaTapper::undo(Server_Game * /*game*/, Server_Player *player, const Ma
     } else {
         // A payment is undone only while its spell is still on the stack it was paid on.
         Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
-        Server_Card *spell = stack ? stack->getCard(record.cardId) : nullptr;
+        const Server_Card *spell = stack ? stack->getCard(record.cardId) : nullptr;
         if (!spell || (!record.cardName.isEmpty() && spell->getName() != record.cardName)) {
             return QStringLiteral("the spell is no longer on the stack");
         }
@@ -777,7 +777,12 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
         }
     }
-    if (request.hasX && request.x >= 0 && costProblems.isEmpty() && cost.mana.xCount() > 0) {
+    constexpr int kMaxX = 1000000;
+    if (request.hasX && costProblems.isEmpty() && cost.mana.xCount() > 0) {
+        const int maxX = kMaxX / cost.mana.xCount();
+        if (request.x < 0 || request.x > maxX) {
+            return refusedPayment(result, QStringLiteral("X must be between 0 and %1").arg(maxX));
+        }
         // X-PAID: the payer chose X, so each X in the cost is generic mana of that amount.
         cost = cost.withX(request.x);
         result.xCharged = true;
