@@ -270,7 +270,14 @@ face is read).
   Chosen`, `Amount$ X`, `SubAbility$`, conditions, extra cost parts, face-down or split cards, and any board
   holding a face-up `ManaConvert` static or a `Continuous` static that changes land types or abilities (Blood
   Moon, Urborg). `RestrictValid$` mana is added unrestricted and flagged `restriction_not_tracked`. Costs are
-  still not paid or checked, the pool never empties, and there is no priority or combat model.
+  paid only through `Command_PayCost` (below), the pool never empties, and there is no priority or combat model.
+- Paying costs: `Command_PayCost` pays the cost of a spell on the sender's stack with `rules::planPayment`. It
+  can tap listed sources first (all checked before anything changes), auto-pays only a forced plan, and makes
+  a chosen `payment` as given, reporting mismatches as issues; preview changes nothing. Commander tax comes
+  from cast info recorded when a commander moves from the command zone onto a stack. Taps, mana and life
+  undo as one `Command_UndoMana` step while the spell is still on the stack. Cost statics (`ReduceCost`,
+  `RaiseCost`, `SetCost`) and cost keywords are detected, not computed: they turn auto-pay off. X, Phyrexian,
+  twobrid, sacrifice and other v2 costs are paid by hand. No `AttrCostPaid` card field yet.
 - Damage: no combat damage, no prevention shields, and granted keywords (indestructible, deathtouch,
   regeneration) are not seen. Lethal damage from a later toughness drop is only highlighted by
   clients, never acted on. The loyalty rule for planeswalkers and battles is a heuristic: a target with
