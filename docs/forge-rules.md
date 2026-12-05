@@ -212,6 +212,14 @@ What slice S1 does:
 - `Command_ConfirmCombat` (1312, attackers) locks the declaration and taps every attacker without `Vigilance`
   (remembering which ones it tapped); `unconfirm` untaps those again. Declaring or removing is refused while
   the attackers are confirmed.
+- `Command_DeclareBlocker` (1311, slice S2) puts one creature of the attacked player in front of an attacker, or
+  takes it out of combat (`remove`). One attacker takes any number of blockers; a creature blocks one attacker
+  (declaring it again moves the block). Checked: the declare blockers step (phase 6), the sender is the attacked
+  player, the creature is untapped and (when known) a creature, and a flying attacker needs a flying or reach
+  blocker; `force` skips these. `Command_ConfirmCombat` with `step = BLOCKERS` (any attacked player; needs the
+  attackers confirmed) checks menace (at least two blockers; `force` skips it), `unconfirm` reopens the blocks
+  until damage. `ServerInfo_Combat.issue` lists what is not checked (other evasion such as shadow, fear,
+  landwalk; can't-attack and can't-block statics), named after the card; it never blocks anything.
 - `Event_CombatChanged` (2030) carries the whole combat after every change. `Event_GameStateChanged.combat`
   (field 20) carries it on join and reconnect, so a resuming player or spectator sees the same combat.
 - Pruning: a creature that leaves the battlefield or changes controller, an attacked permanent that leaves,

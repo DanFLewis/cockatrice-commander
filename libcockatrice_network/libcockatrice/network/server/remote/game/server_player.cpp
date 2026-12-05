@@ -48,6 +48,7 @@
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/command_set_sideboard_lock.pb.h>
 #include <libcockatrice/protocol/pb/command_set_sideboard_plan.pb.h>
@@ -1211,6 +1212,35 @@ Server_Player::cmdDeclareAttacker(const Command_DeclareAttacker &cmd, ResponseCo
     }
     QString cardName;
     const QString reason = combat::declareAttacker(game, this, *library, cmd, ges, cardName);
+    if (reason.isEmpty()) {
+        return Response::RespOk;
+    }
+    Event_GameLogNotice event;
+    event.set_notice_type(Event_GameLogNotice::COMBAT_REFUSED);
+    event.set_card_name(cardName.toStdString());
+    event.set_reason(reason.toStdString());
+    ges.enqueueGameEvent(event, playerId);
+    return Response::RespContextError;
+}
+
+Response::ResponseCode
+Server_Player::cmdDeclareBlocker(const Command_DeclareBlocker &cmd, ResponseContainer & /*rc*/, GameEventStorage &ges)
+{
+    if (!game->getAutomateCardEffects()) {
+        return Response::RespFunctionNotAllowed;
+    }
+    if (!game->getGameStarted()) {
+        return Response::RespGameNotStarted;
+    }
+    if (conceded) {
+        return Response::RespContextError;
+    }
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return Response::RespFunctionNotAllowed;
+    }
+    QString cardName;
+    const QString reason = combat::declareBlocker(game, this, *library, cmd, ges, cardName);
     if (reason.isEmpty()) {
         return Response::RespOk;
     }
