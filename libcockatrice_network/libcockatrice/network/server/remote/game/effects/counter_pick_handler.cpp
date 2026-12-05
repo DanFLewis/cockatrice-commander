@@ -1,0 +1,273 @@
+// RemoveCounter (CounterType$ Any) and MoveCounter: the resolve side. The support side is
+// libcockatrice/rules/effects/counter_pick.cpp. The caster picks which kind of counter goes, one counter at a time,
+// through a PickMode prompt listing the kinds actually on the card; a kind with only one choice, or a count that
+// takes every counter, asks nothing. Only named counters are offered (an old client's plain counter has no kind).
+// A source that lacks the counters refuses the whole resolve. Generic over every card: it never reads a card name.
+// Undo is the resolver's own CardCounter step, so one undo reverses both ends of a move.
+
+#include "../effect_handler.h"
+#include "../effect_support.h"
+#include "../server_card.h"
+#include "../server_cardzone.h"
+#include "../server_player.h"
+
+#include <QMap>
+#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/utility/zone_names.h>
+
+using effecthandlers::nameOf;
+
+namespace
+{
+
+const QString kFamily = QStringLiteral("CounterPick");
+
+/// The named counters on @p card, kind to count (only counts above zero).
+QMap<QString, int> namedCounters(const Server_Card *card)
+{
+    QMap<QString, int> result;
+    const QMap<int, QString> types = card->getCounterTypes();
+    for (auto it = types.cbegin(); it != types.cend(); ++it) {
+        if (const int count = card->getCounter(it.key()); count > 0) {
+            result.insert(it.value(), count);
+        }
+    }
+    return result;
+}
+
+/// Changes one kind of counter on a permanent by @p delta and records the change for undo.
+bool changeCounter(Server_AbstractPlayer *controller,
+                   Server_Card *card,
+                   const QString &type,
+                   int delta,
+                   GameEventStorage &ges,
+                   QList<ResolveUndoStep> &undoSteps)
+{
+    Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+    if (!table || table->getCard(card->getId()) != card) {
+        return false;
+    }
+    const int counterId = card->counterIdForType(type);
+    const int before = card->getCounter(counterId);
+    Command_SetCardCounter cmd;
+    cmd.set_zone(ZoneNames::TABLE);
+    cmd.set_card_id(card->getId());
+    cmd.set_counter_type(type.toStdString());
+    cmd.set_counter_value(qMax(0, before + delta));
+    ResponseContainer rc(0);
+    controller->cmdSetCardCounter(cmd, rc, ges);
+    const int change = card->getCounter(counterId) - before;
+    if (change != 0) {
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::CardCounter;
+        undoStep.playerId = controller->getPlayerId();
+        undoStep.cardId = card->getId();
+        undoStep.counterId = counterId;
+        undoStep.counterType = Server_Card::normalizeCounterType(type);
+        undoStep.delta = change;
+        undoSteps.append(undoStep);
+    }
+    return true;
+}
+
+/// Takes counters of the planned kinds off @p from and, for a move, puts them on @p to.
+class CounterPickEffect : public PlannedEffect
+{
+public:
+    CounterPickEffect(Server_AbstractPlayer *_fromController,
+                      Server_Card *_from,
+                      Server_AbstractPlayer *_toController,
+                      Server_Card *_to,
+                      QMap<QString, int> _kinds)
+        : fromController(_fromController), from(_from), toController(_toController), to(_to), kinds(std::move(_kinds))
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        for (auto it = kinds.cbegin(); it != kinds.cend(); ++it) {
+            if (!changeCounter(fromController, from, it.key(), -it.value(), ges, undoSteps)) {
+                return;
+            }
+            if (to) {
+                changeCounter(toController, to, it.key(), it.value(), ges, undoSteps);
+            }
+        }
+    }
+
+private:
+    Server_AbstractPlayer *fromController;
+    Server_Card *from;
+    Server_AbstractPlayer *toController;
+    Server_Card *to;
+    QMap<QString, int> kinds;
+};
+
+struct Permanent
+{
+    Server_Card *card = nullptr;
+    Server_AbstractPlayer *controller = nullptr;
+};
+
+class CounterPickHandler : public EffectHandler
+{
+public:
+    QString family() const override
+    {
+        return kFamily;
+    }
+
+    QStringList apis() const override
+    {
+        return {QStringLiteral("RemoveCounter"), QStringLiteral("MoveCounter")};
+    }
+
+    bool handles(const rules::ScriptAbility &link) const override
+    {
+        return link.api == QLatin1String("MoveCounter") ||
+               link.param(QStringLiteral("CounterType")).trimmed() == QLatin1String("Any");
+    }
+
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        const bool move = link.api == QLatin1String("MoveCounter");
+        int count = 0;
+        if (!effectsupport::amountOf(link, QStringLiteral("CounterNum"), ctx, &count, QStringLiteral("1")) ||
+            count <= 0) {
+            return QStringLiteral("this effect has no counter amount the server can read");
+        }
+        // The effect's own permanent, and the target.
+        Permanent self;
+        if (ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
+            ctx.sourcePermanent->getZone()->getName() == ZoneNames::TABLE) {
+            self.card = ctx.sourcePermanent;
+            self.controller = ctx.sourcePermanent->getZone()->getPlayer();
+        }
+        Permanent target;
+        if (ctx.targeted) {
+            if (!ctx.targetCard || !ctx.targetController || ctx.targetZone != ZoneNames::TABLE) {
+                return QStringLiteral("this effect needs a permanent as its target");
+            }
+            target = {ctx.targetCard, ctx.targetController};
+        }
+        Permanent from;
+        Permanent to;
+        if (move) {
+            const bool sourceSelf = link.param(QStringLiteral("Source")).trimmed() == QLatin1String("Self");
+            if (!target.card || !self.card) {
+                return QStringLiteral("this move needs its own permanent on the battlefield and one target; do it by hand");
+            }
+            from = sourceSelf ? self : target;
+            to = sourceSelf ? target : self;
+            if (from.card == to.card) {
+                return QStringLiteral("%1 can't move counters onto itself").arg(nameOf(from.card));
+            }
+        } else {
+            from = target.card ? target : self;
+            if (!from.card) {
+                return QStringLiteral("the permanent to take counters from is not on the battlefield; do it by hand");
+            }
+        }
+        for (const Permanent &p : {from, to}) {
+            if (p.card && ctx.isLeaving && ctx.isLeaving(p.card)) {
+                return QStringLiteral("%1 is leaving the battlefield; move its counters by hand").arg(nameOf(p.card));
+            }
+        }
+
+        QMap<QString, int> available = namedCounters(from.card);
+        const QString wanted = link.param(QStringLiteral("CounterType")).trimmed();
+        QMap<QString, int> kinds; // what to take, kind to count
+        if (wanted == QLatin1String("Any")) {
+            int total = 0;
+            for (int n : available) {
+                total += n;
+            }
+            if (total < count) {
+                return QStringLiteral("%1 has %2 counter(s) of a named kind, not %3; do it by hand")
+                    .arg(nameOf(from.card))
+                    .arg(total)
+                    .arg(count);
+            }
+            for (int taken = 0; taken < count; ++taken) {
+                QString kind;
+                int left = 0;
+                for (int n : available) {
+                    left += n;
+                }
+                if (left == count - taken) {
+                    // Every counter left goes: nothing to choose.
+                    for (auto it = available.cbegin(); it != available.cend(); ++it) {
+                        kinds[it.key()] += it.value();
+                    }
+                    break;
+                }
+                if (available.size() == 1) {
+                    kind = available.firstKey();
+                } else {
+                    PromptSpec spec;
+                    spec.kind = PromptSpec::PickMode;
+                    spec.min = 1;
+                    spec.max = 1;
+                    spec.text = QStringLiteral("Choose a kind of counter to %1 %2 (%3 of %4)")
+                                    .arg(move ? QStringLiteral("move from") : QStringLiteral("remove from"),
+                                         nameOf(from.card))
+                                    .arg(taken + 1)
+                                    .arg(count);
+                    for (auto it = available.cbegin(); it != available.cend(); ++it) {
+                        PromptOption option;
+                        option.key = it.key();
+                        option.label = QStringLiteral("%1 (%2)").arg(it.key()).arg(it.value());
+                        spec.options.append(option);
+                    }
+                    QStringList keys;
+                    if (!ctx.ask || !ctx.ask(spec, keys)) {
+                        return {}; // asked: the resolver reports the question
+                    }
+                    kind = keys.value(0);
+                }
+                kinds[kind] += 1;
+                if (--available[kind] <= 0) {
+                    available.remove(kind);
+                }
+            }
+        } else {
+            const QString type = Server_Card::normalizeCounterType(wanted);
+            if (available.value(type) < count) {
+                return QStringLiteral("%1 has %2 %3 counter(s), not %4; do it by hand")
+                    .arg(nameOf(from.card))
+                    .arg(available.value(type))
+                    .arg(type)
+                    .arg(count);
+            }
+            kinds[type] = count;
+        }
+        if (to.card) {
+            for (auto it = kinds.cbegin(); it != kinds.cend(); ++it) {
+                if (to.card->counterIdForType(it.key()) < 0) {
+                    return QStringLiteral("%1 can't hold another kind of counter (%2); do it by hand")
+                        .arg(nameOf(to.card), it.key());
+                }
+            }
+        }
+        out.effects.append(std::make_shared<CounterPickEffect>(from.controller, from.card, to.controller, to.card, kinds));
+        return {};
+    }
+
+    // The counter changes are recorded as the resolver's own CardCounter steps, so no Handler step ever reaches us.
+    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
+    {
+        return {};
+    }
+
+    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
+    {
+    }
+};
+
+} // namespace
+
+std::shared_ptr<const EffectHandler> effecthandlers::makeCounterPickHandler()
+{
+    return std::make_shared<CounterPickHandler>();
+}

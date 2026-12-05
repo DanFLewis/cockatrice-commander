@@ -111,7 +111,7 @@ const QSet<QString> &supportedDefinedPlayers()
 bool isCounterApi(const QString &api)
 {
     return api == QLatin1String("PutCounter") || api == QLatin1String("RemoveCounter") ||
-           api == QLatin1String("PutCounterAll");
+           api == QLatin1String("PutCounterAll") || api == QLatin1String("MoveCounter");
 }
 
 /// Amount parameters the server can compute from the board when the effect resolves (X SVars, `Count$...`,
@@ -591,7 +591,11 @@ QStringList checkAbilityLink(const ScriptAbility &ability, bool playerChosen, co
         reasons.append(QStringLiteral("unparsed"));
         return reasons;
     }
-    if (const EffectCheck *registered = EffectRegistry::instance().find(ability.api)) {
+    const EffectCheck *registered = EffectRegistry::instance().find(ability.api);
+    if (registered && registered->applies && !registered->applies(ability)) {
+        registered = nullptr; // the family covers only part of this API; the built-in table has the rest
+    }
+    if (registered) {
         reasons.append(registered->checkWithSvars ? registered->checkWithSvars(ability, playerChosen, svars)
                                                   : registered->check(ability, playerChosen));
         return reasons;
