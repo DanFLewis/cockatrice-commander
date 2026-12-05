@@ -1588,8 +1588,11 @@ TEST(ReplacementClassTest, SelfEnterStateLinesAreSupportedAndOthersAreNot)
     EXPECT_EQ(ReplacementSpec::parse(unless, unless.replacements[0]).kind, ReplacementSpec::SelfEntersTapped);
     EXPECT_FALSE(checkSupport(unless).vetoed);
     CardFace reveal = face(moved, "DB$ Tap | Defined$ Self | ETB$ True | UnlessCost$ Reveal<1/Island> | UnlessPayer$ You");
-    EXPECT_EQ(ReplacementSpec::parse(reveal, reveal.replacements[0]).kind, ReplacementSpec::Unsupported);
-    EXPECT_TRUE(checkSupport(reveal).vetoed);
+    EXPECT_EQ(ReplacementSpec::parse(reveal, reveal.replacements[0]).kind, ReplacementSpec::SelfEntersTapped);
+    EXPECT_FALSE(checkSupport(reveal).vetoed);
+    CardFace behold = face(moved, "DB$ Tap | Defined$ Self | ETB$ True | UnlessCost$ Behold<1/Jace> | UnlessPayer$ You");
+    EXPECT_EQ(ReplacementSpec::parse(behold, behold.replacements[0]).kind, ReplacementSpec::Unsupported);
+    EXPECT_TRUE(checkSupport(behold).vetoed);
     EXPECT_TRUE(ReplacementSpec::parse(tapped, tapped.replacements[0]).isApplied());
     CardFace global = face("Event$ Moved | ValidCard$ Creature.OppCtrl | Destination$ Battlefield | ReplaceWith$ ETBTapped",
                            "DB$ Tap | Defined$ ReplacedCard | ETB$ True");
