@@ -48,7 +48,7 @@ void registerSpellCastTrigger(TriggerModeRegistry &registry)
 {
     TriggerMode mode;
     mode.name = QStringLiteral("SpellCast");
-    mode.apis = {QStringLiteral("SpellCast")};
+    mode.apis = {QStringLiteral("SpellCast"), QStringLiteral("SpellCastOrCopy")};
     mode.parse = parseSpellCast;
     mode.checksChain = true;
 
