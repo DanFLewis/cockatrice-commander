@@ -469,8 +469,10 @@ void offerTriggers(Server_Game *game,
                     .arg(watcher.name)
                     .left(MAX_TEXT_LENGTH);
             Server_Card *offer = controller->createTokenCard(stack, {watcher.name, watcher.providerId},
-                                                             stack->getCards().size(), 0, text, true, ges);
-            offer->setOfferedTrigger(rules::kWardOfferBase + c.ward, watcher.card.data());
+                                                             stack->getCards().size(), 0, text, true, ges, false,
+                                                             QString(), QString(),
+                                                             AbilityTokenMark{watcher.card.data(), -1,
+                                                                              rules::kWardOfferBase + c.ward});
             offer->setOfferedEventPlayer(event.sourceControllerId);
             offer->setOfferedEventCard(qobject_cast<Server_Card *>(event.sourceCard.data()));
             ++created;
@@ -496,14 +498,16 @@ void offerTriggers(Server_Game *game,
                                                          granted ? CardRef{watcher.grantName, watcher.grantProviderId}
                                                                  : CardRef{watcher.name, watcher.providerId},
                                                          stack->getCards().size(), 0,
-                                                         annotationFor(line, watcher.name, event.kind), true, ges);
+                                                         annotationFor(line, watcher.name, event.kind), true, ges,
+                                                         false, QString(), QString(),
+                                                         AbilityTokenMark{fromEffect ? nullptr : watcher.card.data(), -1,
+                                                                          fromEffect ? rules::effectTriggerOfferIndex(
+                                                                                           watcher.effectId, c.trigger)
+                                                                          : granted  ? rules::kGrantedTriggerOffer
+                                                                                     : c.trigger});
         // A card that left is no longer a permanent to act on; the resolver finds its face by the token's name.
         // An effect's offer names the effect (the resolver finds its trigger line through the game's effect list) and
         // has no source permanent.
-        offer->setOfferedTrigger(fromEffect ? rules::effectTriggerOfferIndex(watcher.effectId, c.trigger)
-                                 : granted  ? rules::kGrantedTriggerOffer
-                                            : c.trigger,
-                                 fromEffect ? nullptr : watcher.card.data());
         if (granted) {
             offer->setOfferedTriggerSvar(grantSvar);
         }
@@ -511,6 +515,9 @@ void offerTriggers(Server_Game *game,
         offer->setOfferedEventCmc(event.eventCmc);
         offer->setOfferedEventOwner(event.ownerId);
         offer->setOfferedEventAmount(event.eventAmount);
+        if (event.kind == rules::TriggerSpec::Event::Entered) {
+            offer->setOfferedEventCard(qobject_cast<Server_Card *>(event.subject.data())); // Defined$ TriggeredCard
+        }
         ++created;
         if (fromEffect) {
             game->markEffectStaticFired(watcher.effectId); // a delayed trigger fires once (an ordinary effect trigger ignores this)

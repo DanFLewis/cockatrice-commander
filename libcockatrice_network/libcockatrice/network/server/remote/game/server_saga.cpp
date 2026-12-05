@@ -74,8 +74,8 @@ struct Batch
         }
         Server_Card *token = controller->createTokenCard(stack, {saga->getName(), saga->getProviderId()},
                                                          stack->getCards().size(), 0, annotation.left(MAX_TEXT_LENGTH),
-                                                         true, *ges);
-        token->setOfferedTrigger(index, saga);
+                                                         true, *ges, false, QString(), QString(),
+                                                         AbilityTokenMark{saga, -1, index});
         ++created;
         if (made) {
             made->append({controller->getPlayerId(), token->getId()});

@@ -55,6 +55,7 @@ struct ResolveSnapshotCard
     bool tapped = false;
     bool attacking = false;
     bool doesntUntap = false;
+    bool summoningSick = false;
     int damage = 0; ///< damage marked before the resolve
     QString color;
     QString pt;
