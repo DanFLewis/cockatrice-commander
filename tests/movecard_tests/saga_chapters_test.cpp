@@ -41,6 +41,10 @@
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_destroy_card.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
+#include <fstream>
+#include <sstream>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
@@ -55,6 +59,9 @@
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/triggers/chapter.h>
+
+static const char *const kBindingPath =
+    "C:/Users/Dan/projects/forge-cards/forge-gui/res/cardsfolder/b/binding_the_old_gods.txt";
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -97,9 +104,18 @@ public:
             if (event.HasExtension(Event_GameLogNotice::ext)) {
                 notices.append(event.GetExtension(Event_GameLogNotice::ext).notice_type());
             }
+            if (event.HasExtension(Event_DestroyCard::ext)) {
+                const auto &destroyed = event.GetExtension(Event_DestroyCard::ext);
+                destroys.append({int(destroyed.card_id()), destroyed.ability_token()});
+            }
+            if (event.HasExtension(Event_SetCardCounter::ext)) {
+                counterEvents.append(event.GetExtension(Event_SetCardCounter::ext).counter_id());
+            }
         }
     }
     QList<int> notices;
+    QList<QPair<int, bool>> destroys; ///< Event_DestroyCard: card id, ability_token
+    QList<int> counterEvents;         ///< counter ids of Event_SetCardCounter
     void sendProtocolItem(const RoomEvent &) override
     {
     }
@@ -181,7 +197,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Saga", "Test Saga", "Test Short Saga", "Test Ahead Saga", "Test Bogus Saga",
-                             "Test Plain", "Test Turning Saga", "Test Exiling Saga", "Test Hollow Saga", "Test Chapter Watcher", "Test Chapter Trigger Watcher", "Test Fetch"}) {
+                             "Test Plain", "Test Turning Saga", "Test Exiling Saga", "Test Hollow Saga", "Test Chapter Watcher", "Test Chapter Trigger Watcher", "Test Fetch", "Binding the Old Gods"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -201,12 +217,21 @@ protected:
     Server_Game *game = nullptr;
     Server_Player *players[2] = {};
     ResponseContainer rc{0};
+    bool bindingLoaded = false;
 
     void SetUp() override
     {
         rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
+        }
+        // The real Forge script, read at runtime and never copied (its backslashes are part of the text).
+        std::ifstream file(kBindingPath, std::ios::binary);
+        if (file) {
+            std::stringstream text;
+            text << file.rdbuf();
+            server.library.addScript("binding_the_old_gods", QString::fromUtf8(text.str().c_str()));
+            bindingLoaded = true;
         }
         for (int i = 0; i < 2; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -763,3 +788,199 @@ TEST_F(SagaChaptersTest, ALastChapterOfASagaWithNoBackFaceIsRefusedAndMovesNothi
 }
 
 } // namespace
+
+// OFFER-TARGET (webatrice #129): Binding the Old Gods, automation on.
+class OfferTargetTest : public SagaChaptersTest
+{
+protected:
+    /// Binding the Old Gods enters, its lore offer resolves, and chapter I's offer is on the stack.
+    Server_Card *chapterOne(Server_Card **saga = nullptr)
+    {
+        Server_Card *binding = enter(players[0], "Binding the Old Gods");
+        EXPECT_NE(binding, nullptr);
+        if (!binding) {
+            return nullptr;
+        }
+        if (saga) {
+            *saga = binding;
+        }
+        const QList<Server_Card *> lorePending = offers(players[0]);
+        EXPECT_EQ(lorePending.size(), 1);
+        if (lorePending.size() != 1) {
+            return nullptr;
+        }
+        EXPECT_EQ(resolve(players[0], lorePending[0]), Response::RespOk);
+        for (Server_Card *token : offers(players[0])) {
+            if (token->getOfferedTrigger() == rules::kChapterOfferBase) {
+                return token;
+            }
+        }
+        ADD_FAILURE() << "no chapter I offer";
+        return nullptr;
+    }
+
+    static bool inZone(Server_Player *player, const char *name, const Server_Card *card)
+    {
+        return zone(player, name)->getCards().contains(const_cast<Server_Card *>(card));
+    }
+
+    int optionFor(const Server_Card *card) const
+    {
+        for (int i = 0; i < lastPrompt.options_size(); ++i) {
+            if (lastPrompt.options(i).card_id() == card->getId()) {
+                return i;
+            }
+        }
+        return -1;
+    }
+};
+
+TEST_F(OfferTargetTest, TheLoreOfferAddsTheCounterAndItsTokenLeavesWithoutADestroyLog)
+{
+    if (!bindingLoaded) {
+        GTEST_SKIP() << "Forge cardsfolder not available";
+    }
+    startGame();
+    Server_Card *binding = enter(players[0], "Binding the Old Gods");
+    ASSERT_NE(binding, nullptr);
+    ASSERT_EQ(lore(binding), 0);
+    const QList<Server_Card *> pending = offers(players[0]);
+    ASSERT_EQ(pending.size(), 1);
+    ASSERT_EQ(pending[0]->getOfferedTrigger(), rules::kLoreOffer);
+    const int tokenId = pending[0]->getId();
+    ASSERT_EQ(resolve(players[0], pending[0]), Response::RespOk);
+    EXPECT_EQ(lore(binding), 1); // 714.3a: the lore counter goes on when the offer resolves
+    EXPECT_FALSE(uis[0]->counterEvents.isEmpty());
+    bool found = false;
+    for (const auto &destroyed : uis[0]->destroys) {
+        if (destroyed.first == tokenId) {
+            found = true;
+            EXPECT_TRUE(destroyed.second) << "the offer token's removal must say it was an ability";
+        }
+    }
+    EXPECT_TRUE(found);
+}
+
+TEST_F(OfferTargetTest, ATargetedChapterWithNoArrowAsksForTheTargetAndDestroysThePick)
+{
+    if (!bindingLoaded) {
+        GTEST_SKIP() << "Forge cardsfolder not available";
+    }
+    startGame();
+    Server_Card *theirs = put(players[1], "Test Plain", ZoneNames::TABLE);
+    Server_Card *theirLand = put(players[1], "Forest", ZoneNames::TABLE);
+    Server_Card *mine = put(players[0], "Test Plain", ZoneNames::TABLE);
+    ASSERT_TRUE(theirs && theirLand && mine);
+    Server_Card *binding = nullptr;
+    Server_Card *chapter = chapterOne(&binding);
+    ASSERT_NE(chapter, nullptr);
+    EXPECT_EQ(lore(binding), 1);
+
+    int options = 0;
+    const unsigned id = resolveAsking(players[0], chapter, &options);
+    ASSERT_NE(id, 0u) << "a targeted offer with no arrow must ask";
+    EXPECT_EQ(lastPrompt.kind(), ServerInfo_Prompt::PICK_CARDS);
+    EXPECT_EQ(lastPrompt.min(), 1u);
+    EXPECT_EQ(lastPrompt.max(), 1u);
+    EXPECT_EQ(options, 1); // only the opponent's nonland permanent is legal
+    const int pick = optionFor(theirs);
+    ASSERT_GE(pick, 0);
+    EXPECT_TRUE(inZone(players[1], ZoneNames::TABLE, theirs)); // nothing happened before the answer
+    ASSERT_EQ(answer(players[0], id, unsigned(pick)), Response::RespOk);
+    EXPECT_FALSE(inZone(players[1], ZoneNames::TABLE, theirs));
+    EXPECT_TRUE(inZone(players[0], ZoneNames::TABLE, mine));
+    EXPECT_TRUE(inZone(players[0], ZoneNames::TABLE, binding)); // the Saga itself is never destroyed
+    for (const Server_Card *token : offers(players[0])) {
+        EXPECT_NE(token->getOfferedTrigger(), rules::kChapterOfferBase); // chapter I left the stack
+    }
+    for (const auto &destroyed : uis[0]->destroys) {
+        EXPECT_TRUE(destroyed.second) << "only ability tokens were removed";
+    }
+}
+
+TEST_F(OfferTargetTest, AnArrowToALegalTargetWinsWithNoPrompt)
+{
+    if (!bindingLoaded) {
+        GTEST_SKIP() << "Forge cardsfolder not available";
+    }
+    startGame();
+    Server_Card *theirs = put(players[1], "Test Plain", ZoneNames::TABLE);
+    ASSERT_NE(theirs, nullptr);
+    Server_Card *chapter = chapterOne();
+    ASSERT_NE(chapter, nullptr);
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_CreateArrow::ext);
+    cmd->set_start_player_id(players[0]->getPlayerId());
+    cmd->set_start_zone(ZoneNames::STACK);
+    cmd->set_start_card_id(chapter->getId());
+    cmd->set_target_player_id(players[1]->getPlayerId());
+    cmd->set_target_zone(ZoneNames::TABLE);
+    cmd->set_target_card_id(theirs->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+    ges.sendToGame(game);
+    EXPECT_EQ(resolveAsking(players[0], chapter), 0u);
+    EXPECT_FALSE(inZone(players[1], ZoneNames::TABLE, theirs));
+}
+
+TEST_F(OfferTargetTest, NoLegalTargetRemovesTheOfferWithALogLineAndDestroysNothing)
+{
+    if (!bindingLoaded) {
+        GTEST_SKIP() << "Forge cardsfolder not available";
+    }
+    startGame();
+    Server_Card *theirLand = put(players[1], "Forest", ZoneNames::TABLE);
+    Server_Card *mine = put(players[0], "Test Plain", ZoneNames::TABLE);
+    ASSERT_TRUE(theirLand && mine);
+    Server_Card *binding = nullptr;
+    Server_Card *chapter = chapterOne(&binding);
+    ASSERT_NE(chapter, nullptr);
+    EXPECT_EQ(resolveAsking(players[0], chapter), 0u);
+    EXPECT_TRUE(inZone(players[1], ZoneNames::TABLE, theirLand));
+    EXPECT_TRUE(inZone(players[0], ZoneNames::TABLE, mine));
+    EXPECT_TRUE(inZone(players[0], ZoneNames::TABLE, binding));
+    EXPECT_EQ(noticeCount(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED), 1);
+    for (const Server_Card *token : offers(players[0])) {
+        EXPECT_NE(token->getOfferedTrigger(), rules::kChapterOfferBase);
+    }
+}
+
+TEST_F(OfferTargetTest, CancellingTheTargetPickDeclinesTheChapterAndDestroysNothing)
+{
+    if (!bindingLoaded) {
+        GTEST_SKIP() << "Forge cardsfolder not available";
+    }
+    startGame();
+    Server_Card *theirs = put(players[1], "Test Plain", ZoneNames::TABLE);
+    ASSERT_NE(theirs, nullptr);
+    Server_Card *chapter = chapterOne();
+    ASSERT_NE(chapter, nullptr);
+    const unsigned id = resolveAsking(players[0], chapter);
+    ASSERT_NE(id, 0u);
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
+    cmd->set_prompt_id(id);
+    cmd->set_cancel(true);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+    ges.sendToGame(game);
+    EXPECT_TRUE(inZone(players[1], ZoneNames::TABLE, theirs));
+    for (const Server_Card *token : offers(players[0])) {
+        EXPECT_NE(token->getOfferedTrigger(), rules::kChapterOfferBase);
+    }
+}
+
+TEST_F(OfferTargetTest, WithAutomationOffNoTargetIsAskedAndNothingIsOffered)
+{
+    if (!bindingLoaded) {
+        GTEST_SKIP() << "Forge cardsfolder not available";
+    }
+    startGame(false);
+    Server_Card *theirs = put(players[1], "Test Plain", ZoneNames::TABLE);
+    ASSERT_NE(theirs, nullptr);
+    Server_Card *binding = enter(players[0], "Binding the Old Gods");
+    ASSERT_NE(binding, nullptr);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    EXPECT_TRUE(inZone(players[1], ZoneNames::TABLE, theirs));
+    EXPECT_EQ(lore(binding), 0);
+}
