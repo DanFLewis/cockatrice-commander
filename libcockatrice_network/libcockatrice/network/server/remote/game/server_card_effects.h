@@ -160,6 +160,10 @@ struct ResolveRecord
     bool spellWasToken = false;
     /// A handler put the spell on the battlefield itself (EffectPlan::placesSpell), so it is not in the graveyard.
     bool spellPlaced = false;
+    /// Where the resolved spell went when a graveyard redirect sent it elsewhere (empty: the graveyard), and its
+    /// card id there.
+    QString spellZone;
+    int spellMovedCardId = -1;
     int originalStackIndex = 0;
     int globalStackIndex = -1; ///< slot in the game-wide stack order, bottom to top; -1 if unknown
     ResolveSnapshotCard spellSnapshot;

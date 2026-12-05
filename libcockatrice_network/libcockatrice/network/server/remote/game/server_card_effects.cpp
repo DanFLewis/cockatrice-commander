@@ -1427,10 +1427,14 @@ QString CardEffectResolver::resolve(Server_Card *card,
     }
 
     // The spell itself goes from the stack to the graveyard (offered triggers are ability tokens, not spells).
+    effectsupport::MoveVerdict spellVerdict;
     if (!card->isOfferedTrigger()) {
-        if (const Server_Card *replacer =
-                blockingReplacer(library, players, rules::ReplacementSpec::MoveEvent, card, QStringLiteral("Stack"),
-                                 spellPlaced ? QStringLiteral("Battlefield") : QStringLiteral("Graveyard"))) {
+        spellVerdict = moveVerdict(library, players, card, caster, caster, QStringLiteral("Stack"),
+                                   spellPlaced ? QStringLiteral("Battlefield") : QStringLiteral("Graveyard"));
+        // A redirect to the library would give the spell a new id undo can't find: that one stays manual.
+        if (const Server_Card *replacer = spellVerdict.blocker ? spellVerdict.blocker
+                                          : spellVerdict.zone == QLatin1String(ZoneNames::DECK) ? spellVerdict.redirector
+                                                                                                : nullptr) {
             return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
         }
     }
@@ -1444,6 +1448,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
     record.originalStackIndex = qMax(0, stack->getCards().indexOf(card));
     record.globalStackIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
     record.spellSnapshot = snapshotCard(card, caster->getPlayerId(), caster->getPlayerId(), ZoneNames::GRAVE, 0);
+    if (spellVerdict.redirector) {
+        record.spellZone = spellVerdict.zone;
+    }
 
     QMap<const Server_Card *, int> dealt; // damage actually marked by this resolve, per card
     QList<Event_GameLogNotice> notices;
@@ -1758,9 +1765,19 @@ QString CardEffectResolver::resolve(Server_Card *card,
     }
 
     if (!spellPlaced) {
-        CardToMove spellMove;
-        spellMove.set_card_id(card->getId());
-        caster->moveCard(ges, stack, {&spellMove}, caster->getZones().value(ZoneNames::GRAVE), 0, 0);
+        if (spellVerdict.redirector) {
+            // A replacement sends the resolved spell to another zone; undo takes it back from there.
+            const QString name = nameOf(card);
+            moveCards(ges, caster, stack, {card}, caster->getZones().value(spellVerdict.zone), 0);
+            record.spellMovedCardId = card->getId();
+            QList<ResolveSnapshotCard> named{record.spellSnapshot};
+            named.first().name = name;
+            ges.enqueueGameEvent(redirectNotice(spellVerdict.redirector, spellVerdict.zone, named), caster->getPlayerId());
+        } else {
+            CardToMove spellMove;
+            spellMove.set_card_id(card->getId());
+            caster->moveCard(ges, stack, {&spellMove}, caster->getZones().value(ZoneNames::GRAVE), 0, 0);
+        }
     }
 
     if (recordOut) {
@@ -1962,13 +1979,19 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         return QStringLiteral("the caster is no longer in the game");
     }
     Server_CardZone *casterStack = caster->getZones().value(ZoneNames::STACK);
-    Server_CardZone *casterGrave = caster->getZones().value(ZoneNames::GRAVE);
+    // Where the spell went: the graveyard, or the zone a replacement sent it to.
+    Server_CardZone *casterGrave =
+        caster->getZones().value(record.spellZone.isEmpty() ? QString::fromLatin1(ZoneNames::GRAVE) : record.spellZone);
+    const int spellNowId = record.spellMovedCardId >= 0 ? record.spellMovedCardId : record.spellCardId;
     if (!casterStack || !casterGrave) {
         return QStringLiteral("caster zones are unavailable");
     }
-    if (!record.noSpell && !record.spellPlaced && !record.spellWasToken && !casterGrave->getCard(record.spellCardId)) {
-        return QStringLiteral("%1 is no longer in the graveyard")
-            .arg(record.spellName.isEmpty() ? QStringLiteral("the resolved spell") : record.spellName);
+    if (!record.noSpell && !record.spellPlaced && !record.spellWasToken && !casterGrave->getCard(spellNowId)) {
+        return QStringLiteral("%1 is no longer in the %2")
+            .arg(record.spellName.isEmpty() ? QStringLiteral("the resolved spell") : record.spellName,
+                 record.spellZone.isEmpty() || record.spellZone == QLatin1String(ZoneNames::GRAVE)
+                     ? QStringLiteral("graveyard")
+                     : record.spellZone);
     }
 
     for (const ResolveUndoStep &step : record.steps) {
@@ -2134,7 +2157,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         }
     } else {
         CardToMove spellReturn;
-        spellReturn.set_card_id(record.spellCardId);
+        spellReturn.set_card_id(spellNowId);
         spellReturn.set_face_down(record.spellSnapshot.faceDown);
         const int stackPos = qMin(record.originalStackIndex, casterStack->getCards().size());
         caster->moveCard(ges, casterGrave, {&spellReturn}, casterStack, stackPos, 0, false);
