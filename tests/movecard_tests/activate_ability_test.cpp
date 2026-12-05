@@ -438,10 +438,10 @@ TEST_F(ActivateTest, AnAbilityTokenIsMarkedAsAnAbilityNotACopyOfItsSource)
     EXPECT_FALSE(sourceInfo.has_ability_index());
 }
 
-TEST_F(ActivateTest, TokenThenCountedPumpIsRefusedWholeNotHalfDone)
+TEST_F(ActivateTest, TokenThenCountedPumpCountsTheNewToken)
 {
-    // The +X is counted while planning, before the Heartwood exists, so it would read 0 and silently do nothing.
-    // The resolve says so and leaves everything alone (webatrice #120: the ability "did nothing").
+    // The +X is counted over the board as the earlier link will leave it: the new Heartwood is an artifact you
+    // control, so X is 1 (webatrice #120: the ability "did nothing").
     startGame();
     Server_Card *elder = put(players[0], QStringLiteral("Test Elder"));
     ASSERT_NE(elder, nullptr);
@@ -452,13 +452,12 @@ TEST_F(ActivateTest, TokenThenCountedPumpIsRefusedWholeNotHalfDone)
     const int tableBefore = zone(players[0], ZoneNames::TABLE)->getCards().size();
 
     GameEventStorage ges2;
-    resolve(token, ges2);
-    const auto refused = noticesOf(ges2, Event_GameLogNotice::RESOLVE_REFUSED);
-    ASSERT_EQ(refused.size(), 1);
-    EXPECT_NE(QString::fromStdString(refused[0].reason()).indexOf(QStringLiteral("creates tokens")), -1)
-        << refused[0].reason();
-    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), tableBefore);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    ASSERT_EQ(resolve(token, ges2), Response::RespOk);
+    EXPECT_TRUE(noticesOf(ges2, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), tableBefore + 1);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs().first().addPower, 1);
+    EXPECT_EQ(game->getEotBuffs().first().targetCardId, elder->getId());
 }
 
 TEST_F(ActivateTest, UndoingAResolveBringsTheAbilityTokenBackMarked)

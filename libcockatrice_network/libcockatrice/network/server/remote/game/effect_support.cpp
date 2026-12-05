@@ -36,6 +36,40 @@ namespace effectsupport
 
 static const QMap<QString, QString> *svarsOf(const EffectPlanContext &ctx);
 
+rules::CardFacts plannedTokenFacts(const rules::CardScriptLibrary &library,
+                                   const QString &script,
+                                   bool youControl,
+                                   bool tapped)
+{
+    rules::CardFacts facts;
+    facts.tapped = tapped;
+    facts.youControl = youControl;
+    facts.commanderKnown = true;
+    facts.countersKnown = true;
+    facts.tokenKnown = true;
+    facts.isToken = true;
+    facts.cmcKnown = true; // a token has no mana cost
+    const std::shared_ptr<const rules::CardScript> token = library.findToken(script);
+    if (!token || token->faces.isEmpty()) {
+        return facts;
+    }
+    const rules::CardFace &face = token->faces.first();
+    facts.typesKnown = true;
+    facts.types = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    facts.keywordsKnown = true;
+    facts.keywords = face.keywords;
+    if (int p = 0, t = 0; face.basePowerToughness(p, t)) {
+        facts.powerKnown = true;
+        facts.power = p;
+        facts.toughness = t;
+    }
+    for (const QString &keyword : face.keywords) {
+        facts.changeling = facts.changeling || (keyword.trimmed() == QLatin1String("Changeling") &&
+                                                facts.types.contains(QStringLiteral("Creature")));
+    }
+    return facts;
+}
+
 QString planTokens(const rules::CardScriptLibrary &library,
                    const rules::ScriptAbility &link,
                    TokenPlan &plan,
@@ -88,6 +122,14 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
     }
     const Server_Card *source = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
     rules::BoardView board;
+    // Tokens earlier links of this resolve will make count as permanents for a later amount (Token, then a pump
+    // counted from the board).
+    if (ctx.plannedTokenFacts) {
+        for (rules::CardFacts facts : *ctx.plannedTokenFacts) {
+            facts.typesMutable = typesMutable;
+            board.battlefield.append(facts);
+        }
+    }
     for (const Server_Player *player : ctx.players) {
         const bool mine = player == ctx.caster;
         if (const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE)) {
