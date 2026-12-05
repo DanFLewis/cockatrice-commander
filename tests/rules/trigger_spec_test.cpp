@@ -201,6 +201,24 @@ TEST(TriggerSpecPhase, CheckSupportChecksTheExecuteChain)
     EXPECT_FALSE(triggered[0].supported) << "the player whose upkeep it is can't be named yet";
 }
 
+TEST(TriggerSpecBlocks, BlockModesParseTheirEventsAndFilters)
+{
+    const TriggerSpec blocked = specOf("Mode$ AttackerBlocked | ValidCard$ Card.Self | ValidBlocker$ Creature | Execute$ X");
+    EXPECT_TRUE(blocked.supported());
+    EXPECT_EQ(blocked.event, TriggerSpec::Event::AttackerBlocked);
+    EXPECT_TRUE(blocked.selfOnly);
+    const TriggerSpec pair = specOf("Mode$ AttackerBlockedByCreature | ValidCard$ Creature | ValidBlocker$ Card.Self | Execute$ X");
+    EXPECT_TRUE(pair.supported());
+    EXPECT_EQ(pair.event, TriggerSpec::Event::AttackerBlockedByCreature);
+    const TriggerSpec unblocked = specOf("Mode$ AttackerUnblocked | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ X");
+    EXPECT_TRUE(unblocked.supported());
+    EXPECT_EQ(unblocked.event, TriggerSpec::Event::AttackerUnblocked);
+    EXPECT_TRUE(specOf("Mode$ AttackerUnblocked | ValidCard$ Card.Self | ValidDefender$ Player | Execute$ X")
+                    .unsupported.contains("trigger-param:AttackerUnblocked.ValidDefender"));
+    EXPECT_TRUE(specOf("Mode$ AttackerBlocked | ValidCard$ Card.Self | ValidBlockerAmount$ GE2 | Execute$ X")
+                    .unsupported.contains("trigger-param:AttackerBlocked.ValidBlockerAmount"));
+}
+
 TEST(TriggerModeTable, ListsEachModeAndEventOnce)
 {
     QSet<QString> names, apis;
@@ -219,14 +237,21 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
             events.insert(int(rule.event));
         }
     }
-    EXPECT_EQ(names, (QSet<QString>{"ChangesZone", "Phase", "Attacks", "SpellCast", "DamageDone", "Drawn", "Taps",
-                                     "LifeGained", "BecomesTarget", "ChangesZoneAll", "FinalChapter"}));
-    EXPECT_EQ(apis, (QSet<QString>{"ChangesZone", "Phase", "Attacks", "AttackersDeclared", "SpellCast", "DamageDone",
+    EXPECT_EQ(names, (QSet<QString>{"ChangesZone", "Phase", "Attacks", "AttackersDeclared", "AttackerBlocked",
+                                     "AttackerBlockedByCreature", "AttackerUnblocked", "SpellCast", "DamageDone",
+                                     "Drawn", "Taps", "LifeGained", "BecomesTarget", "ChangesZoneAll",
+                                     "FinalChapter"}));
+    EXPECT_EQ(apis, (QSet<QString>{"ChangesZone", "Phase", "Attacks", "AttackersDeclared", "AttackerBlocked",
+                                    "AttackerBlockedByCreature", "AttackerUnblocked", "SpellCast", "DamageDone",
                                     "DamageDoneOnce", "Drawn", "Taps", "LifeGained", "BecomesTarget", "ChangesZoneAll",
                                     "AbilityResolves", "AbilityTriggered"}));
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Entered), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Dies), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Phase), nullptr);
+    EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::AttackersDeclared), nullptr);
+    EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::AttackerBlocked), nullptr);
+    EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::AttackerBlockedByCreature), nullptr);
+    EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::AttackerUnblocked), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Drawn), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Taps), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::LifeGained), nullptr);

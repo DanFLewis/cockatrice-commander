@@ -23,7 +23,11 @@ struct TriggerSpec
         Entered, ///< a card entered the battlefield
         Dies,    ///< a card went from the battlefield to a graveyard
         Phase,   ///< a turn phase or step began
-        Attacks, ///< a creature was declared as an attacker (Mode$ Attacks; AttackersDeclared stays manual)
+        Attacks, ///< a creature was declared as an attacker (Mode$ Attacks)
+        AttackersDeclared, ///< the attackers were confirmed (once per declaration; triggers/attackers_declared.cpp)
+        AttackerBlocked, ///< an attacker became blocked (once per attacker; triggers/attacker_blocked.cpp)
+        AttackerBlockedByCreature, ///< one blocker was declared for an attacker (triggers/attacker_blocked_by_creature.cpp)
+        AttackerUnblocked, ///< an attacker was left unblocked (triggers/attacker_unblocked.cpp)
         SpellCast, ///< a card was cast from a hand or command zone (trigger_spellcast.h)
         DamageDone, ///< a card dealt damage to a player or a permanent (triggers/damage_done.h)
         Drawn,     ///< a player drew a card (the card is never named; triggers/drawn.cpp)
@@ -48,6 +52,7 @@ struct TriggerSpec
     bool phaseReady = false;
     bool selfOnly = false; ///< `ValidCard$ Card.Self` exactly: only the card itself can set it off
     ValidSelector validCard; ///< `ValidCard$`, judged against the card that entered or died
+    ValidSelector validBlocker; ///< AttackerBlocked / AttackerBlockedByCreature: `ValidBlocker$`, judged against the blocker
     SpellFilter spellFilter; ///< SpellCast triggers: `ValidCard$`, judged against the spell (colours included)
     PlayerFilter activator = PlayerFilter::Any; ///< SpellCast triggers: `ValidActivatingPlayer$`, who cast it
     /// SpellCast triggers: `PlayerTurn$ True` (only on your turn) or `OpponentTurn$ True`; the server compares with activePlayer.

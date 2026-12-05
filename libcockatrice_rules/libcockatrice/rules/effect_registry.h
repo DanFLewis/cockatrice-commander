@@ -59,6 +59,9 @@ private:
 /// lists the API's own parameters; Cost$, SubAbility$, Optional$ and OptionalDecider$ are always allowed.
 QStringList checkLinkParams(const ScriptAbility &ability, const QSet<QString> &allowed, bool playerChosen);
 
+/// Why a trigger line (the value of an SVar a `Triggers$` list names, or a `T:` line) can't be offered and run on
+/// @p face, whose `svars` hold its Execute$ chain. Empty when it can. Used by the Effect-with-triggers check (FX-S3).
+QStringList checkTriggerLine(const CardFace &face, const ScriptAbility &trigger);
 /// The reasons an untargeted `ChangeZone` out of the caster's own library (a search) can't be automated
 /// (effects/library_search.cpp, SEARCH-S3). Empty when the server can resolve it.
 QStringList checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen);

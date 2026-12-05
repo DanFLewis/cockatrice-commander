@@ -1,5 +1,5 @@
 // Mode$ Attacks: a creature declared as an attacker when the attackers are confirmed (trigger_attacks.h).
-// Mode$ AttackersDeclared (once per declaration) is parsed but stays manual behind `trigger:AttackersDeclared`.
+// Mode$ AttackersDeclared (once per declaration) is triggers/attackers_declared.cpp.
 
 #include "../trigger_mode.h"
 
@@ -11,9 +11,6 @@ namespace
 
 void parseAttacks(const ScriptAbility &trigger, TriggerSpec &spec)
 {
-    if (trigger.api == QLatin1String("AttackersDeclared")) {
-        spec.unsupported.append(QStringLiteral("trigger:") + trigger.api);
-    }
     spec.event = TriggerSpec::Event::Attacks;
     spec.attacks = AttacksSpec::parse(trigger);
     spec.selfOnly = spec.attacks.selfOnly;
@@ -47,7 +44,7 @@ void registerAttacksTrigger(TriggerModeRegistry &registry)
 {
     TriggerMode mode;
     mode.name = QStringLiteral("Attacks");
-    mode.apis = {QStringLiteral("Attacks"), QStringLiteral("AttackersDeclared")};
+    mode.apis = {QStringLiteral("Attacks")};
     mode.parse = parseAttacks;
     mode.checksChain = true;
 
