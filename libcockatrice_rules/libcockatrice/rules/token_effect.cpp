@@ -1,6 +1,7 @@
 #include "token_effect.h"
 
 #include "count_expr.h"
+#include "repeat_each.h"
 #include "script_support.h"
 
 #include <QHash>
@@ -64,6 +65,29 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
         } else if (key == QLatin1String("TokenTapped")) {
             if (value == QLatin1String("True")) {
                 effect.tapped = true;
+            } else if (value != QLatin1String("False")) {
+                refuse(QStringLiteral("token-param:") + key);
+            }
+        } else if (key == QLatin1String("TokenAttacking")) {
+            QString mode = value;
+            if (const qsizetype amp = mode.indexOf(QLatin1String(" & Valid Planeswalker")); amp >= 0) {
+                effect.attackPlaneswalkers = true;
+                mode = mode.left(amp).trimmed();
+            }
+            if (mode.endsWith(QLatin1String("&PW"))) {
+                effect.attackPlaneswalkers = true;
+                mode.chop(3);
+            }
+            if (mode == QLatin1String("True") && !effect.attackPlaneswalkers) {
+                effect.attacking = TokenEffect::Attacking::Source;
+            } else if (mode == QLatin1String("TriggeredAttackedTarget") && !effect.attackPlaneswalkers) {
+                effect.attacking = TokenEffect::Attacking::TriggeredTarget;
+            } else if (mode == QLatin1String("TriggeredDefender") && !effect.attackPlaneswalkers) {
+                effect.attacking = TokenEffect::Attacking::TriggeredDefender;
+            } else if (isRememberedPlayer(mode)) {
+                // Only a RepeatEach gives "Remembered" a player; RepeatEachPlan::parse rewrites the value.
+                effect.attacking = TokenEffect::Attacking::Player;
+                effect.attackPlayerId = rememberedPlayerId(mode);
             } else if (value != QLatin1String("False")) {
                 refuse(QStringLiteral("token-param:") + key);
             }

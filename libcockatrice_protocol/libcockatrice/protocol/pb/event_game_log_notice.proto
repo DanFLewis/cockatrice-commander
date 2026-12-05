@@ -145,6 +145,9 @@ message Event_GameLogNotice {
         // it; card_id/card_name name the card found (-1 when none matched) and reason says where everything went.
         // The revealed cards are public, since the script reveals them. Undo puts them all back on top, in order.
         DIG_UNTIL = 62;
+        // Automated card effects (TOKEN-ATTACKING): card_id/card_name is a token that entered the battlefield
+        // attacking (rule 508.4) and reason names the player or planeswalker it attacks. Undo removes the token.
+        ENTERED_ATTACKING = 63;
     }
 
     extend GameEvent {

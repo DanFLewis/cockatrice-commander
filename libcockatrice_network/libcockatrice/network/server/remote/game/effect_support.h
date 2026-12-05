@@ -5,6 +5,8 @@
 #include "server_card_effects.h"
 #include "server_trigger_offers.h"
 
+#include <libcockatrice/rules/token_effect.h>
+
 #include <QList>
 #include <QPair>
 #include <QString>
@@ -39,6 +41,9 @@ struct TokenPlan
     QList<QPair<QString, int>> tokens; ///< token script names and how many of each
     bool tapped = false;               ///< they enter tapped
     bool ownerIsTargetedController = false; ///< TokenOwner$ TargetedController
+    rules::TokenEffect::Attacking attacking = rules::TokenEffect::Attacking::None; ///< TokenAttacking$
+    int attackPlayerId = -1;
+    bool attackPlaneswalkers = false;
     int total = 0;
 };
 

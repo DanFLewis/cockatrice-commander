@@ -119,6 +119,10 @@ struct Step
     /** CreateTokens: token script names and how many of each, and whether they enter tapped */
     QList<std::pair<QString, int>> tokens = {};
     bool tapped = false;
+    /// CreateTokens: TOKEN-ATTACKING: the tokens join the combat attacking this player (and planeswalker/battle, or -1)
+    bool attackIn = false;
+    int attackPlayerId = -1;
+    int attackCardId = -1;
     /// Pump: the until-end-of-turn buffs to add
     QList<EndOfTurnBuff> buffs = {};
     /// Handler: an effect planned by a registered EffectHandler
@@ -2510,6 +2514,97 @@ QString CardEffectResolver::resolve(Server_Card *card,
             Step step{Step::CreateTokens, {}, 0};
             step.controller = tokenOwner;
             step.tapped = tokenPlan.tapped;
+            if (tokenPlan.attacking != rules::TokenEffect::Attacking::None && tokenPlan.total > 0 &&
+                game->getActivePlayer() == tokenOwner->getPlayerId() &&
+                game->getActivePhase() >= combat::FIRST_PHASE && game->getActivePhase() <= combat::LAST_PHASE &&
+                game->getCombat().isActive()) {
+                // TOKEN-ATTACKING (rule 508.4): made during combat, the tokens join it attacking, never declared.
+                using Attacking = rules::TokenEffect::Attacking;
+                const CombatState &combatNow = game->getCombat();
+                auto attackOf = [&](const Server_Card *attacker) -> const CombatAttack * {
+                    auto *zone = attacker ? attacker->getZone() : nullptr;
+                    auto *ctrl = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+                    return ctrl ? combatNow.findAttack(ctrl->getPlayerId(), attacker->getId()) : nullptr;
+                };
+                int defPlayer = -1;
+                int defCard = -1;
+                if (tokenPlan.attacking == Attacking::Player) {
+                    Server_Player *rememberedPlayer = findLivePlayer(game, tokenPlan.attackPlayerId);
+                    if (!rememberedPlayer || rememberedPlayer == tokenOwner) {
+                        return QStringLiteral("the player these tokens attack is no longer in the game; put them into combat by hand");
+                    }
+                    defPlayer = rememberedPlayer->getPlayerId();
+                    if (tokenPlan.attackPlaneswalkers) {
+                        PromptSpec spec;
+                        spec.kind = PromptSpec::PickMode;
+                        spec.text = QStringLiteral("Attack the player or a planeswalker they control");
+                        spec.options.append(
+                            {QStringLiteral("p"), QString::fromStdString(rememberedPlayer->getUserInfo()->name())});
+                        if (Server_CardZone *theirTable = rememberedPlayer->getZones().value(ZoneNames::TABLE)) {
+                            for (Server_Card *c : theirTable->getCards()) {
+                                const rules::CardFacts facts = serverrules::factsOf(library, c, false);
+                                if (facts.typesKnown && facts.types.contains(QStringLiteral("Planeswalker"))) {
+                                    spec.options.append({QStringLiteral("c%1").arg(c->getId()), c->getName()});
+                                }
+                            }
+                        }
+                        if (spec.options.size() > 1) {
+                            spec.max = 1;
+                            spec.min = 1;
+                            QStringList keys;
+                            if (!ask(spec, keys)) {
+                                return prompts.refusal;
+                            }
+                            if (!keys.isEmpty() && keys.first().startsWith(QLatin1Char('c'))) {
+                                defCard = keys.first().mid(1).toInt();
+                            }
+                        }
+                    }
+                } else if (tokenPlan.attacking == Attacking::Source) {
+                    const CombatAttack *source = attackOf(sourcePermanent ? sourcePermanent : card);
+                    if (source) {
+                        defPlayer = source->defenderPlayerId;
+                        defCard = source->defenderCardId;
+                    } else {
+                        QList<Server_Player *> opponents;
+                        for (Server_Player *p : players) {
+                            if (p != tokenOwner) {
+                                opponents.append(p);
+                            }
+                        }
+                        if (opponents.size() == 1) {
+                            defPlayer = opponents.first()->getPlayerId();
+                        } else if (opponents.size() > 1) {
+                            PromptSpec spec;
+                            spec.kind = PromptSpec::PickPlayer;
+                            spec.text = QStringLiteral("Choose the player the tokens attack");
+                            for (Server_Player *p : opponents) {
+                                spec.options.append({QStringLiteral("p%1").arg(p->getPlayerId()),
+                                                     QString::fromStdString(p->getUserInfo()->name()), p->getPlayerId()});
+                            }
+                            QStringList keys;
+                            if (!ask(spec, keys)) {
+                                return prompts.refusal;
+                            }
+                            if (!keys.isEmpty()) {
+                                defPlayer = keys.first().mid(1).toInt();
+                            }
+                        }
+                    }
+                } else {
+                    const CombatAttack *triggered = attackOf(card->getOfferedEventCard());
+                    if (!triggered) {
+                        return QStringLiteral("the attacker these tokens follow is no longer attacking; put them into combat by hand");
+                    }
+                    defPlayer = triggered->defenderPlayerId;
+                    defCard = tokenPlan.attacking == Attacking::TriggeredTarget ? triggered->defenderCardId : -1;
+                }
+                if (defPlayer >= 0 && findLivePlayer(game, defPlayer)) {
+                    step.attackIn = true;
+                    step.attackPlayerId = defPlayer;
+                    step.attackCardId = defCard;
+                }
+            }
             step.tokens = tokenPlan.tokens;
             steps.append(step);
             ++supportedEffects;
@@ -3085,6 +3180,18 @@ QString CardEffectResolver::resolve(Server_Card *card,
                                                      AttrTapped, QStringLiteral("1"));
                         }
                         undoStep.createdTokenIds.append(token->getId());
+                        if (step.attackIn) {
+                            const QString defenderName = combat::enterAttacking(
+                                game, ges, owner, token, step.attackPlayerId, step.attackCardId);
+                            if (!defenderName.isEmpty()) {
+                                Event_GameLogNotice notice;
+                                notice.set_notice_type(Event_GameLogNotice::ENTERED_ATTACKING);
+                                notice.set_card_id(token->getId());
+                                notice.set_card_name(token->getName().toStdString());
+                                notice.set_reason(defenderName.toStdString());
+                                notices.append(notice);
+                            }
+                        }
                     }
                 }
                 if (!undoStep.createdTokenIds.isEmpty()) {
