@@ -73,6 +73,7 @@ set(PROTO_FILES
     command_prompt_response.proto
     command_resolve_card.proto
     command_query_valid_targets.proto
+    command_activate_ability.proto
     command_tap_for_mana.proto
     command_undo_mana.proto
     command_set_phase_stops.proto

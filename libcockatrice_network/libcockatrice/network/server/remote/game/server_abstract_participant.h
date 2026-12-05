@@ -58,6 +58,7 @@ class Command_PromptResponse;
 class Command_QueryValidTargets;
 class Command_QueryCardSupport;
 class Command_UndoResolve;
+class Command_ActivateAbility;
 class Command_TapForMana;
 class Command_UndoMana;
 class Command_SetPhaseStops;
@@ -164,6 +165,8 @@ public:
     cmdConfirmCombat(const Command_ConfirmCombat &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdDeclareBlocker(const Command_DeclareBlocker &cmd, ResponseContainer &rc, GameEventStorage &ges);
+    virtual Response::ResponseCode
+    cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode

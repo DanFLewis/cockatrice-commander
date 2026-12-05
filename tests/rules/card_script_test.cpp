@@ -399,8 +399,7 @@ TEST(ScriptSupport, SelfDiesTriggerIsSupportedAndSpecSaysWhichEvent)
     EXPECT_TRUE(spec.selfOnly);
     EXPECT_TRUE(spec.unsupported.isEmpty());
     EXPECT_FALSE(TriggerSpec::parse(ScriptAbility::parse(kSelfEtb)).matches(TriggerSpec::Event::Dies));
-    EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse("Mode$ Attacks | ValidCard$ Card.Self")).unsupported,
-              QStringList{"trigger:Attacks"});
+    EXPECT_TRUE(TriggerSpec::parse(ScriptAbility::parse("Mode$ Attacks | ValidCard$ Card.Self")).unsupported.isEmpty());
 }
 
 TEST(ScriptSupport, OriginMayBeAbsentAndOptionalDeciderYouIsSupported)
@@ -419,7 +418,7 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
     auto reasons = [](const QString &line, const QString &svar = "DB$ Draw | NumCards$ 1") {
         return supportForTrigger(line, svar).abilities[0].reasons;
     };
-    EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | Execute$ TrigDraw"), QStringList{"trigger:Attacks"});
+    EXPECT_EQ(reasons("Mode$ AttackersDeclared | Execute$ TrigDraw"), QStringList{"trigger:AttackersDeclared"});
     EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.Green | "
                       "Execute$ TrigDraw"),
               QStringList{"trigger-valid:Creature.Green"});

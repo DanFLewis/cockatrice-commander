@@ -63,8 +63,18 @@ private:
     QSet<QPair<int, int>> dealtFirstStrike_;
     QSet<QPair<int, int>> tappedByDeclare_;
     QList<CombatIssue> issues_;
+    QList<QPair<int, int>> attackOffers_;
 
 public:
+    /// The trigger tokens (player id, card id) confirming the attackers offered; unconfirming removes them.
+    const QList<QPair<int, int>> &getAttackOffers() const
+    {
+        return attackOffers_;
+    }
+    void setAttackOffers(const QList<QPair<int, int>> &offers)
+    {
+        attackOffers_ = offers;
+    }
     bool isActive() const
     {
         return !attacks.isEmpty() || attackersConfirmed_ || blockersConfirmed_;

@@ -6,6 +6,7 @@
 #include "server_player.h"
 #include "server_rules_support.h"
 
+#include <optional>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/keyword_grant.h>
@@ -17,7 +18,9 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     if (!game || !card || card->getFaceDown()) {
         return result;
     }
-    for (const Server_Player *player : serverrules::livePlayers(game)) {
+    const QList<Server_Player *> players = serverrules::livePlayers(game);
+    std::optional<bool> typesMutable; // only worked out when a gated grant needs a board
+    for (const Server_Player *player : players) {
         const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
         if (!table) {
             continue;
@@ -28,14 +31,32 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                 continue;
             }
             const bool youControl = card->getZone() && card->getZone()->getPlayer() == player;
+            std::optional<rules::BoardView> board;
             for (const rules::ScriptAbility &ability : face->statics) {
-                const rules::KeywordGrant grant = rules::KeywordGrant::parse(ability);
+                const rules::KeywordGrant grant = rules::KeywordGrant::parse(ability, face->svars);
                 if (!grant.present) {
                     continue;
                 }
                 if (!grant.supported()) {
                     result.unknown = true;
                     continue;
+                }
+                if (grant.condition.conditional) {
+                    // Read from the board on every call: a gate that fails grants nothing, one that can't be
+                    // decided leaves the list incomplete.
+                    if (!board) {
+                        if (!typesMutable) {
+                            typesMutable = serverrules::anyTypeChangingStatic(players, library);
+                        }
+                        board = serverrules::buildBoard(players, library, player, source, *typesMutable);
+                    }
+                    const rules::Match gate = grant.condition.evaluate(grant.condition.measure(*board, face->svars));
+                    if (gate == rules::Match::Unknown) {
+                        result.unknown = true;
+                    }
+                    if (gate != rules::Match::Yes) {
+                        continue;
+                    }
                 }
                 const rules::CardFacts facts =
                     serverrules::factsOf(library, card, youControl, source == card, source->getParentCard() == card);

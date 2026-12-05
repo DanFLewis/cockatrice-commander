@@ -1,12 +1,15 @@
 #include "server_rules_support.h"
 
 #include "server_card.h"
+#include "server_cardzone.h"
 #include "server_game.h"
 #include "server_player.h"
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cost.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/utility/zone_names.h>
 #include <QHash>
 #include <QSet>
 
@@ -69,6 +72,16 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     facts.attacking = card->getAttacking();
     facts.commanderKnown = true;
     facts.isCommander = card->isCommander();
+    for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {
+        const QString type = card->getCounterType(it.key()); // only counters registered by name
+        if (type.isEmpty() || it.value() <= 0) {
+            continue;
+        }
+        const QString forge = type == QLatin1String("+1/+1")   ? QStringLiteral("P1P1")
+                              : type == QLatin1String("-1/-1") ? QStringLiteral("M1M1")
+                                                               : type.toUpper();
+        facts.counters[forge] += it.value();
+    }
     if (int p = 0, t = 0; rules::parsePT(card->getPT(), p, t)) {
         facts.powerKnown = true;
         facts.power = p;
@@ -169,6 +182,70 @@ bool basePtOf(const rules::CardScriptLibrary &library, const Server_Card *card, 
         return face->basePowerToughness(power, toughness); // the script wins over the client's value
     }
     return rules::parsePT(card->getBasePT(), power, toughness);
+}
+
+/// What counts can see from @p source's side of the table. Face-down permanents carry no types.
+rules::BoardView buildBoard(const QList<Server_Player *> &players,
+                            const rules::CardScriptLibrary &library,
+                            const Server_Player *controller,
+                            const Server_Card *source,
+                            bool typesMutable)
+{
+    rules::BoardView board;
+    for (const Server_Player *player : players) {
+        const bool mine = player == controller;
+        if (const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE)) {
+            for (const Server_Card *card : table->getCards()) {
+                rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == source);
+                if (card->getFaceDown()) {
+                    facts.typesKnown = false;
+                    facts.types.clear();
+                }
+                facts.typesMutable = typesMutable;
+                board.battlefield.append(facts);
+            }
+        }
+        if (const Server_CardZone *grave = player->getZones().value(ZoneNames::GRAVE)) {
+            for (const Server_Card *card : grave->getCards()) {
+                rules::CardFacts facts = serverrules::factsOf(library, card, mine);
+                facts.ownerKnown = true; // a graveyard belongs to its owner
+                facts.youOwn = mine;
+                (mine ? board.yourGraveyard : board.oppGraveyards).append(facts);
+            }
+        }
+        const Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
+        const int handSize = hand ? hand->getCards().size() : 0;
+        if (mine) {
+            board.yourHandSize = handSize;
+        } else {
+            board.oppHandSizes.append(handSize);
+        }
+    }
+    return board;
+}
+
+/// True when any face-up permanent has a that adds, removes or sets types. Then no type test
+/// on a battlefield card can be trusted, and what relies on one is left manual.
+bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::CardScriptLibrary &library)
+{
+    for (const Server_Player *player : players) {
+        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        if (!table) {
+            continue;
+        }
+        for (const Server_Card *card : table->getCards()) {
+            const rules::CardFace *face = card->getFaceDown() ? nullptr : serverrules::faceOf(library, card);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &ability : face->statics) {
+                if (rules::changesTypes(ability)) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
 }
 
 } // namespace serverrules
