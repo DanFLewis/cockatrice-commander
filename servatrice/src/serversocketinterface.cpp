@@ -224,6 +224,7 @@ bool AbstractServerSocketInterface::initSession()
         identEvent.set_server_options(Event_ServerIdentification::SupportsPasswordHash);
         identEvent.set_supports_challenge_response(true);
     }
+    identEvent.set_supports_card_effect_automation(servatrice->getCardScriptLibrary() != nullptr);
     SessionEvent *identSe = prepareSessionEvent(identEvent);
     sendProtocolItem(*identSe);
     delete identSe;

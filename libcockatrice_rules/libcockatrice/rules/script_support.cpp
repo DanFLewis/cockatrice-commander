@@ -164,13 +164,7 @@ void checkChain(const CardFace &face, const ScriptAbility &ability, QStringList 
         reasons.append(QStringLiteral("unparsed"));
         return;
     }
-    const auto api = supportedApis().constFind(ability.api);
-    if (api == supportedApis().constEnd()) {
-        reasons.append(QStringLiteral("api:") + ability.api);
-    } else {
-        checkParams(ability, api.value(), reasons);
-        checkTargets(ability, reasons);
-    }
+    reasons.append(checkAbilityLink(ability));
     if (ability.has(QStringLiteral("ValidTgts")) && ++targeted == 2) {
         reasons.append(QStringLiteral("targets:many"));
     }
@@ -277,6 +271,22 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
 
 } // namespace
 
+QStringList checkAbilityLink(const ScriptAbility &ability)
+{
+    QStringList reasons;
+    if (!ability.isValid()) {
+        reasons.append(QStringLiteral("unparsed"));
+        return reasons;
+    }
+    const auto api = supportedApis().constFind(ability.api);
+    if (api == supportedApis().constEnd()) {
+        reasons.append(QStringLiteral("api:") + ability.api);
+    } else {
+        checkParams(ability, api.value(), reasons);
+        checkTargets(ability, reasons);
+    }
+    return reasons;
+}
 bool changesTypes(const ScriptAbility &ability)
 {
     if (!ability.isValid() || ability.api != QLatin1String("Continuous")) {

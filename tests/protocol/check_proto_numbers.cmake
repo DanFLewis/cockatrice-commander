@@ -1,0 +1,62 @@
+# Fails when two `extend` fields share a number within one extendee, or when an enum
+# reuses a value number. Run as: cmake -DPROTO_DIR=<dir> -P check_proto_numbers.cmake
+# See docs/proto-registry.md for the numbers currently in use.
+if(NOT PROTO_DIR)
+  message(FATAL_ERROR "PROTO_DIR not set")
+endif()
+
+file(GLOB_RECURSE _protos "${PROTO_DIR}/*.proto")
+list(LENGTH _protos _count)
+if(_count EQUAL 0)
+  message(FATAL_ERROR "no .proto files under ${PROTO_DIR}")
+endif()
+
+set(_errors "")
+
+foreach(_file ${_protos})
+  file(READ "${_file}" _text)
+  get_filename_component(_name "${_file}" NAME)
+  string(REGEX REPLACE "//[^\n]*" "" _text "${_text}")
+  # Semicolons and bracketed options would split the text as a CMake list.
+  string(REPLACE ";" " " _text "${_text}")
+  string(REGEX REPLACE "\\[[^]]*\\]" "" _text "${_text}")
+
+  # extend <Extendee> { ... = <number> }: numbers are unique per extendee across all files.
+  string(REGEX MATCHALL "extend[ \t\r\n]+[A-Za-z_.]+[ \t\r\n]*{[^}]*}" _extends "${_text}")
+  foreach(_block ${_extends})
+    string(REGEX MATCH "^extend[ \t\r\n]+([A-Za-z_.]+)" _m "${_block}")
+    set(_extendee "${CMAKE_MATCH_1}")
+    string(REGEX MATCHALL "=[ \t]*[0-9]+" _nums "${_block}")
+    foreach(_n ${_nums})
+      string(REGEX REPLACE "[^0-9]" "" _n "${_n}")
+      if(DEFINED _owner_${_extendee}_${_n})
+        string(APPEND _errors "  extend ${_extendee} number ${_n} used in ${_owner_${_extendee}_${_n}} and ${_name}\n")
+      else()
+        set(_owner_${_extendee}_${_n} "${_name}")
+      endif()
+    endforeach()
+  endforeach()
+
+  # enum <Name> { VALUE = <number> }: values are unique inside one enum.
+  string(REGEX MATCHALL "enum[ \t\r\n]+[A-Za-z_0-9]+[ \t\r\n]*{[^}]*}" _enums "${_text}")
+  foreach(_block ${_enums})
+    string(REGEX MATCH "^enum[ \t\r\n]+([A-Za-z_0-9]+)" _m "${_block}")
+    set(_enum "${CMAKE_MATCH_1}")
+    string(REGEX MATCHALL "[A-Za-z_0-9]+[ \t]*=[ \t]*-?[0-9]+" _vals "${_block}")
+    set(_enum_seen "")
+    foreach(_v ${_vals})
+      string(REGEX MATCH "^([A-Za-z_0-9]+)[ \t]*=[ \t]*(-?[0-9]+)$" _m "${_v}")
+      set(_vname "${CMAKE_MATCH_1}")
+      set(_n "${CMAKE_MATCH_2}")
+      if("${_n}" IN_LIST _enum_seen)
+        string(APPEND _errors "  enum ${_enum} (${_name}) number ${_n} used twice, again by ${_vname}\n")
+      endif()
+      list(APPEND _enum_seen "${_n}")
+    endforeach()
+  endforeach()
+endforeach()
+
+if(_errors)
+  message(FATAL_ERROR "Duplicate protocol numbers:\n${_errors}")
+endif()
+message(STATUS "proto numbers OK (${_count} files)")
