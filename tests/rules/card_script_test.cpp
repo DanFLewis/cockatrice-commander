@@ -5,6 +5,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 
 using namespace rules;
@@ -226,6 +227,41 @@ TEST(ScriptSupport, DefinedPlayersAndValidCardsAreChecked)
     EXPECT_EQ(s.abilities[2].reasons, QStringList{"valid:cmcLE3"});
 }
 
+TEST(ScriptSupport, SingleTargetEffectsAreChecked)
+{
+    CardFace face;
+    const char *lines[] = {
+        "SP$ Destroy | NoRegen$ True",
+        "SP$ Destroy | ValidTgts$ Creature | SubAbility$ DBBounce",
+        "SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature",
+        "SP$ Destroy | ValidTgts$ Creature.cmcLE3",
+        "SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2",
+        "SP$ ChangeZone | Origin$ Battlefield | Destination$ Library | LibraryPosition$ 2 | ValidTgts$ Creature",
+        "SP$ ChangeZone | Origin$ Battlefield | Destination$ Library | LibraryPosition$ -1 | ValidTgts$ Creature",
+        "SP$ Destroy | ValidTgts$ Creature,Player",
+        "SP$ LoseLife | ValidTgts$ Creature | LifeAmount$ 2",
+        "SP$ DealDamage | ValidTgts$ Opponent | NumDmg$ 2 | NoPrevention$ True",
+        "SP$ DealDamage | ValidTgts$ Opponent",
+    };
+    for (const char *line : lines) {
+        face.abilities.append(ScriptAbility::parse(line));
+    }
+    face.svars.insert("DBBounce", "DB$ ChangeZone | Origin$ Battlefield | Destination$ Hand | ValidTgts$ Creature");
+    const FaceSupport s = checkSupport(face);
+    EXPECT_EQ(s.abilities[0].reasons, QStringList{"targets:none"});
+    EXPECT_EQ(s.abilities[1].reasons, QStringList{"targets:many"}) << "arrows give one target per spell";
+    EXPECT_EQ(s.abilities[2].reasons,
+              (QStringList{"zone:ChangeZone.Origin.Graveyard", "zone:ChangeZone.Destination.Battlefield"}));
+    EXPECT_EQ(s.abilities[3].reasons, QStringList{"valid:cmcLE3"});
+    EXPECT_EQ(s.abilities[4].reasons, QStringList{"damage:cards-only"});
+    EXPECT_EQ(s.abilities[5].reasons, QStringList{"expr:ChangeZone.LibraryPosition"});
+    EXPECT_TRUE(s.abilities[6].supported) << s.abilities[6].reasons.join(", ").toStdString();
+    EXPECT_EQ(s.abilities[7].reasons, QStringList{"valid:Player"});
+    EXPECT_EQ(s.abilities[8].reasons, QStringList{"valid:Creature"});
+    EXPECT_TRUE(s.abilities[9].supported) << s.abilities[9].reasons.join(", ").toStdString();
+    EXPECT_EQ(s.abilities[10].reasons, QStringList{"expr:DealDamage.NumDmg"}) << "no damage amount";
+}
+
 namespace
 {
 CardFacts known(const QStringList &types, bool youControl = true)
@@ -277,4 +313,37 @@ TEST(ValidSelector, ReportsWhatItCannotEvaluate)
     EXPECT_EQ(ValidSelector::parse("Creature.powerGE3").unsupported, QStringList{"powerGE3"});
     EXPECT_EQ(ValidSelector::parse("Creature.Green").unsupported, QStringList{"Green"});
     EXPECT_FALSE(ValidSelector::parse("Player").isSupported());
+}
+
+TEST(TargetSpec, SplitsPlayersFromCards)
+{
+    const TargetSpec player = TargetSpec::parse("Player");
+    EXPECT_EQ(player.players, TargetSpec::Any);
+    EXPECT_FALSE(player.hasCards);
+    EXPECT_TRUE(player.isSupported());
+
+    EXPECT_EQ(TargetSpec::parse("Opponent").players, TargetSpec::OpponentsOnly);
+    EXPECT_EQ(TargetSpec::parse("Player.Opponent").players, TargetSpec::OpponentsOnly);
+
+    const TargetSpec any = TargetSpec::parse("Any");
+    EXPECT_EQ(any.players, TargetSpec::Any);
+    EXPECT_TRUE(any.hasCards);
+    EXPECT_TRUE(any.isSupported());
+    EXPECT_EQ(any.cards.matches(known({"Creature", "Bear"})), Match::Yes);
+    EXPECT_EQ(any.cards.matches(known({"Legendary", "Planeswalker"})), Match::Yes);
+    EXPECT_EQ(any.cards.matches(known({"Land"})), Match::No);
+
+    const TargetSpec mixed = TargetSpec::parse("Creature,Player");
+    EXPECT_EQ(mixed.players, TargetSpec::Any);
+    EXPECT_TRUE(mixed.hasCards);
+    EXPECT_EQ(mixed.cardTerms, QStringList{"Creature"});
+    EXPECT_TRUE(mixed.isSupported());
+
+    const TargetSpec cards = TargetSpec::parse("Creature.OppCtrl");
+    EXPECT_EQ(cards.players, TargetSpec::None);
+    EXPECT_EQ(cards.cards.matches(known({"Creature"}, false)), Match::Yes);
+    EXPECT_EQ(cards.cards.matches(known({"Creature"}, true)), Match::No);
+
+    EXPECT_EQ(TargetSpec::parse("Player.Other").unsupported, QStringList{"Player.Other"});
+    EXPECT_EQ(TargetSpec::parse("Creature.cmcLE3").unsupported, QStringList{"cmcLE3"});
 }
