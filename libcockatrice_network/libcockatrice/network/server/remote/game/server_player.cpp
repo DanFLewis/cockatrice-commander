@@ -1866,6 +1866,7 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
     request.hasKicks = cmd.has_kicks();
     request.kicks = cmd.kicks();
     request.buyback = cmd.buyback();
+    request.altCost = cmd.alt_cost();
     for (const Command_PayCost::Source &source : cmd.sources()) {
         CostPayRequest::Tap tap;
         tap.cardId = source.card_id();
@@ -1926,6 +1927,9 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
     }
     if (result.buybackCharged) {
         re->set_buyback_paid(true);
+    }
+    if (result.altCharged) {
+        re->set_alt_cost_paid(true);
     }
     fillManaPool(re->mutable_pool(), result.pool);
     fillManaPool(re->mutable_spend(), result.spend.spend);

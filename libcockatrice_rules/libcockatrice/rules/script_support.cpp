@@ -691,6 +691,19 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         }
         return;
     }
+    // ALT-COST: an alternative cost the payer picks in Command_PayCost (alt_cost); one it can read is supported, one it
+    // can't stays manual with the part that is unreadable. The Activated.* forms (Unearth) are not this.
+    if (ability.api == QLatin1String("AlternativeCost") && ability.kind == QLatin1String("Mode") &&
+        ability.param(QStringLiteral("ValidSA")).trimmed().startsWith(QLatin1String("Spell"))) {
+        const AlternativeCostStatic alt = AlternativeCostStatic::parse(ability, face.svars);
+        if (alt.isSupported()) {
+            return;
+        }
+        for (const QString &reason : alt.reasons) {
+            reasons.append(QStringLiteral("static:AlternativeCost:") + reason);
+        }
+        return;
+    }
     if (ability.api != QLatin1String("Continuous")) {
         reasons.append(QStringLiteral("static:") + ability.api);
         return;

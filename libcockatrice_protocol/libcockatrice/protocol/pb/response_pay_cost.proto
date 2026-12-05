@@ -49,5 +49,6 @@ message Response_PayCost {
     repeated Adjustment adjustments = 14;     // modifiers applied to get `cost`, in board order
     optional sint32 kicks_paid = 16;          // the kicks charged in `cost`; a Paid response recorded them on the spell
     optional bool buyback_paid = 17;          // the Buyback cost is in `cost`; the spell returns to hand when it resolves
+    optional bool alt_cost_paid = 18;         // `cost` is the spell's alternative cost, not its mana cost
     optional sint32 x_paid = 15;              // the X charged in `cost` (set when the request carried x and the cost has X); a Paid response recorded it on the spell
 }

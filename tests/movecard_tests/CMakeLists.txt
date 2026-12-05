@@ -520,6 +520,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  alt_cost_test
+  SOURCES
+  alt_cost_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   commander_pairing_notice_test
   SOURCES
   commander_pairing_notice_test.cpp
