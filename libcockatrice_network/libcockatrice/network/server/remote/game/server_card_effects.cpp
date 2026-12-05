@@ -16,6 +16,7 @@
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
@@ -44,13 +45,16 @@ struct Step
         Draw,
         Life,
         LeaveBattlefield,
+        Mill,
+        Tap,
+        Designation,
         Damage,
         CardCounter,
         CreateTokens,
     } kind;
     QList<Server_Player *> players = {};
     int amount = 0;
-    /// Damage, CardCounter: the permanent, whose battlefield it is on, and (CardCounter) which counter
+    /// Damage, CardCounter, Tap: the permanent, whose battlefield it is on, and (CardCounter) which counter
     Server_Card *card = nullptr;
     Server_Player *controller = nullptr;
     int counterId = 0;
@@ -59,6 +63,10 @@ struct Step
     /// LeaveBattlefield: the owner's zone the cards go to, and where in it (-1 is the bottom)
     QString destination = ZoneNames::GRAVE;
     int x = 0;
+    /// Tap: whether the permanent ends up tapped (amount unused)
+    bool tap = false;
+    /// Designation: a Command_SetDesignation::Designation value
+    int designation = 0;
     /** CreateTokens: token script names and how many of each, and whether they enter tapped */
     QList<std::pair<QString, int>> tokens = {};
     bool tapped = false;
@@ -884,6 +892,40 @@ QString CardEffectResolver::resolve(Server_Card *card,
         if (api == QLatin1String("Draw") && !targeted) {
             steps.append({Step::Draw, definedPlayers(defined), link.param(QStringLiteral("NumCards"), "1").toInt()});
             ++supportedEffects;
+        } else if (api == QLatin1String("Mill")) {
+            if (targeted && !target.player) {
+                return QStringLiteral("this spell targets a player, not a card");
+            }
+            bool ok = false;
+            const int amount = link.param(QStringLiteral("NumCards")).toInt(&ok);
+            if (!ok || amount < 0) {
+                return QStringLiteral("this spell has no mill amount the server can read");
+            }
+            steps.append({Step::Mill, targeted ? QList<Server_Player *>{target.player} : definedPlayers(defined), amount});
+            ++supportedEffects;
+        } else if (api == QLatin1String("BecomeMonarch") || api == QLatin1String("TakeInitiative")) {
+            if (!game->getCommanderRules()) {
+                return QStringLiteral("%1 needs Commander rules, which this game does not use").arg(api);
+            }
+            const QList<Server_Player *> holders = definedPlayers(defined);
+            if (holders.size() != 1) {
+                return QStringLiteral("%1 must name exactly one player; resolve it by hand").arg(api);
+            }
+            Step step{Step::Designation, holders, 0};
+            step.designation = api == QLatin1String("BecomeMonarch") ? int(Command_SetDesignation::MONARCH)
+                                                                      : int(Command_SetDesignation::INITIATIVE);
+            steps.append(step);
+            ++supportedEffects;
+        } else if ((api == QLatin1String("Tap") || api == QLatin1String("Untap")) && targeted) {
+            if (!target.card) {
+                return QStringLiteral("this spell targets a card, not a player");
+            }
+            Step step{Step::Tap, {}, 0};
+            step.card = target.card;
+            step.controller = target.controller;
+            step.tap = api == QLatin1String("Tap");
+            steps.append(step);
+            ++supportedEffects;
         } else if (api == QLatin1String("GainLife") || api == QLatin1String("LoseLife")) {
             if (targeted && !target.player) {
                 return QStringLiteral("this spell targets a player, not a card");
@@ -1176,6 +1218,57 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     }
                 }
                 break;
+            case Step::Mill:
+                for (Server_Player *p : step.players) {
+                    Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
+                    Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE);
+                    if (!deck || !grave) {
+                        continue;
+                    }
+                    const int n = qMin(step.amount, static_cast<int>(deck->getCards().size()));
+                    ResolveUndoStep undoStep;
+                    undoStep.kind = ResolveUndoStep::Mill;
+                    undoStep.playerId = p->getPlayerId();
+                    for (int i = 0; i < n; ++i) {
+                        const int topId = deck->getCards().at(0)->getId();
+                        CardToMove top;
+                        top.set_card_id(0); // the library is addressed by position, not card id
+                        if (p->moveCard(ges, deck, {&top}, grave, 0, 0) != Response::RespOk) {
+                            break; // record only the cards that actually moved
+                        }
+                        undoStep.milledCardIds.append(topId);
+                    }
+                    if (!undoStep.milledCardIds.isEmpty()) {
+                        record.steps.append(undoStep);
+                    }
+                }
+                break;
+            case Step::Tap:
+                if (step.card->getTapped() != step.tap) {
+                    ResolveUndoStep undoStep;
+                    undoStep.kind = ResolveUndoStep::Tap;
+                    undoStep.playerId = step.controller->getPlayerId();
+                    undoStep.cardId = step.card->getId();
+                    undoStep.tappedBefore = step.card->getTapped();
+                    step.controller->setCardAttrHelper(ges, undoStep.playerId, ZoneNames::TABLE, undoStep.cardId,
+                                                       AttrTapped, step.tap ? QStringLiteral("1") : QStringLiteral("0"));
+                    record.steps.append(undoStep);
+                }
+                break;
+            case Step::Designation: {
+                Server_Player *holder = step.players.first();
+                const int previous = game->getDesignationHolder(step.designation);
+                if (previous != holder->getPlayerId()) {
+                    ResolveUndoStep undoStep;
+                    undoStep.kind = ResolveUndoStep::Designation;
+                    undoStep.playerId = holder->getPlayerId();
+                    undoStep.designation = step.designation;
+                    undoStep.previousHolder = previous;
+                    game->setDesignationHolder(step.designation, holder->getPlayerId(), ges);
+                    record.steps.append(undoStep);
+                }
+                break;
+            }
             case Step::CreateTokens: {
                 Server_CardZone *table = caster->getZones().value(ZoneNames::TABLE);
                 ResolveUndoStep undoStep;
@@ -1432,6 +1525,23 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 }
                 break;
             }
+            case ResolveUndoStep::Mill: {
+                Server_Player *p = findLivePlayer(game, step.playerId);
+                if (!p) {
+                    return QStringLiteral("an affected player is no longer in the game");
+                }
+                Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE);
+                if (!grave || !p->getZones().value(ZoneNames::DECK)) {
+                    return QStringLiteral("%1's zones are unavailable").arg(p->getPlayerName());
+                }
+                for (int cardId : step.milledCardIds) {
+                    if (!grave->getCard(cardId)) {
+                        return QStringLiteral("a card milled from %1's library is no longer in their graveyard")
+                            .arg(p->getPlayerName());
+                    }
+                }
+                break;
+            }
             case ResolveUndoStep::Damage:
                 break; // damage that is gone (turn change, card moved by hand) is skipped, not a refusal
             case ResolveUndoStep::CardCounter: {
@@ -1453,6 +1563,27 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                         return QStringLiteral("a token created by %1 has moved or is gone")
                             .arg(record.spellName.isEmpty() ? QStringLiteral("the resolved spell") : record.spellName);
                     }
+                }
+                break;
+            }
+            case ResolveUndoStep::Tap: {
+                Server_Player *p = findLivePlayer(game, step.playerId);
+                Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+                const Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr;
+                if (!permanent) {
+                    return QStringLiteral("a tapped or untapped permanent is no longer on the battlefield");
+                }
+                if (permanent->getTapped() == step.tappedBefore) {
+                    return QStringLiteral("%1 has been tapped or untapped since the resolve").arg(nameOf(permanent));
+                }
+                break;
+            }
+            case ResolveUndoStep::Designation: {
+                if (game->getDesignationHolder(step.designation) != step.playerId) {
+                    return QStringLiteral("the monarch or initiative has changed hands since the resolve");
+                }
+                if (step.previousHolder != -1 && !findLivePlayer(game, step.previousHolder)) {
+                    return QStringLiteral("the previous holder is no longer in the game");
                 }
                 break;
             }
@@ -1621,6 +1752,27 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 p->changeLife(-step.lifeDelta, ges);
                 break;
             }
+            case ResolveUndoStep::Mill: {
+                Server_Player *p = findLivePlayer(game, step.playerId);
+                Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE);
+                Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
+                // Last milled goes back first, so the first milled card ends up on top again.
+                for (int k = step.milledCardIds.size() - 1; k >= 0; --k) {
+                    CardToMove ret;
+                    ret.set_card_id(step.milledCardIds.at(k));
+                    p->moveCard(ges, grave, {&ret}, deck, 0, 0, false);
+                }
+                break;
+            }
+            case ResolveUndoStep::Tap: {
+                Server_Player *p = findLivePlayer(game, step.playerId);
+                p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrTapped,
+                                     step.tappedBefore ? QStringLiteral("1") : QStringLiteral("0"));
+                break;
+            }
+            case ResolveUndoStep::Designation:
+                game->setDesignationHolder(step.designation, step.previousHolder, ges);
+                break;
             case ResolveUndoStep::Damage: {
                 Server_Player *p = findLivePlayer(game, step.playerId);
                 Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;

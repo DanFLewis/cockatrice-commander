@@ -184,6 +184,13 @@ cardsfolder.
    *(done; [forge-coverage.md](forge-coverage.md) ranks reasons by sole-blocker count, for spells,
    abilities and triggers, and by effect API. A dated snapshot, counts only; regenerate with
    `FORGE_COVERAGE_OUT`.)*
+   - 8a: simple effects *(done)*. `Mill` (integer `NumCards$`, `Defined$` or one targeted player),
+     `BecomeMonarch` and `TakeInitiative` (reuse the server's monarch/initiative holder, so they need
+     Commander rules and a `Defined$` that names exactly one player), and `Tap`/`Untap` of the one
+     arrow-targeted permanent. A tap or untap that changes nothing is a no-op. Undo: milled cards go
+     back on top of the library in order, tap state is restored, and the previous monarch/initiative
+     holder gets the designation back. Each undo is refused if the milled card left the graveyard,
+     the permanent's tapped state changed, or the designation moved on since the resolve.
 
 ## Combat
 
@@ -229,6 +236,9 @@ face is read).
   zero or several kinds of counter is refused. Regeneration is unsupported (`NoRegen` is ignored).
 - Choices and prompts: Optional, Charm and ChoosePlayer only (step 4, slice S1); Discard, Sacrifice,
   Scry, Surveil, Dig, ChooseType/Color and divided damage are not built yet.
+- Mill only mills into the graveyard (`Destination$` is refused) and reads only an integer amount.
+  `TakeInitiative` does not venture into the Undercity, and the end-step monarch draw stays the
+  server's existing hook. `Tap`/`Untap` take one arrow target; `Defined$ Self`-style forms are refused.
 - Hidden information: peeks and library searches are unsupported until reviewed.
 - Undo: `Command_UndoResolve` undoes the most recent resolved spell or trigger as a single atomic unit
   (restoring the spell to the stack, reversing draws in library order, reversing life and player
