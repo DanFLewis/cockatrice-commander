@@ -268,6 +268,18 @@ const char *kScripts[][2] = {
                  "S:Mode$ Continuous | Affected$ Land.YouCtrl | AddType$ Creature\n"},
     {"pumper", "Name:Test Pumper\nManaCost:1 R\nTypes:Creature Beast\nPT:1/1\n"
                "S:Mode$ Continuous | AffectedDefined$ Self | AddPower$ X\nSVar:X:Count$Valid Creature.Other+YouCtrl\n"},
+    {"ashen", "Name:Test Ashen\nManaCost:1 R\nTypes:Creature Elemental\nPT:1/1\n"
+              "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Graveyard | ReplaceWith$ Exiled\n"
+              "SVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
+    {"voidstone", "Name:Test Voidstone\nManaCost:2\nTypes:Enchantment\n"
+                  "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card | Destination$ Graveyard | "
+                  "ReplaceWith$ Exiled\nSVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
+    {"oppvoid", "Name:Test Oppvoid\nManaCost:2\nTypes:Enchantment\n"
+                "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card.OppOwn | Destination$ Graveyard | "
+                "ReplaceWith$ Exiled\nSVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
+    {"anchor", "Name:Test Anchor\nManaCost:1\nTypes:Creature Spirit\nPT:1/1\n"
+               "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Graveyard | ReplaceWith$ Exiled | Optional$ True\n"
+               "SVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
     {"limbo", "Name:Test Limbo\nManaCost:3 W\nTypes:Enchantment\n"
               "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card | Destination$ Graveyard | "
               "ReplaceWith$ Elsewhere\n"},
@@ -382,7 +394,7 @@ std::string makeDeck()
                              "Test Mood", "Test Swarm", "Test Grower", "Test Scholar", "Test Tyrant", "Test Drain",
                              "Test Oddity", "Test Sprawl", "Test Mire", "Test Morpher", "Test Reshaper",
                              "Test Growth", "Test Wither", "Test Oilrain", "Test Toxin",
-                             "Test Pumper", "Test Limbo", "Test Hush", "Test Shade", "Test Tide",
+                             "Test Pumper", "Test Ashen", "Test Voidstone", "Test Oppvoid", "Test Anchor", "Test Limbo", "Test Hush", "Test Shade", "Test Tide",
                              "Test Dryad Land", "Test Tapland", "Test Tapchime", "Test Checkland", "Test Sloth",
                              "Test Mind Rot", "Test Rummage", "Test Loot", "Test Sneer", "Test Cull", "Test Churner",
                              "Test Edict", "Test Mandate", "Test Counterspell", "Test Negate", "Test Denial",
@@ -1666,6 +1678,82 @@ TEST_F(CardEffectsTest, UnsupportedMoveReplacementRefusesWipesAndTheSpellsOwnMov
     EXPECT_TRUE(refusalOf(ges).contains("Test Limbo")) << refusalOf(ges).toStdString();
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
     EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Purge"), 1);
+}
+
+TEST_F(CardEffectsTest, SelfDiesRedirectSendsTheCardToExileAndUndoBringsItBack)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Ashen", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Purge", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Ashen"), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Ashen"), 1);
+    const auto notices = noticesOf(ges, Event_GameLogNotice::GRAVEYARD_REDIRECTED);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices[0].value(), 1);
+    EXPECT_EQ(notices[0].zone_name(), ZoneNames::EXILE);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Ashen"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Ashen"), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
+TEST_F(CardEffectsTest, GlobalGraveyardRedirectExilesCreaturesAndTheSpell)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[2], "Test Voidstone", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Purge", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Purge"), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, "Test Purge"), 1);
+    EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::GRAVEYARD_REDIRECTED).size(), 2);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Purge"), 1);
+}
+
+TEST_F(CardEffectsTest, OpponentOnlyRedirectLeavesTheReplacersOwnCardsAlone)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[2], "Test Oppvoid", ZoneNames::TABLE);
+    put(players[2], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Purge", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[2], ZoneNames::GRAVE, "Test Bear"), 1);
+}
+
+TEST_F(CardEffectsTest, TwoRedirectsKeepTheRefusal)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Voidstone", ZoneNames::TABLE);
+    put(players[2], "Test Voidstone", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Purge", ZoneNames::STACK);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
+TEST_F(CardEffectsTest, OptionalRedirectKeepsTheRefusal)
+{
+    startGame();
+    put(players[1], "Test Anchor", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Purge", ZoneNames::STACK);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Anchor"), 1);
 }
 
 TEST_F(CardEffectsTest, InertReplacementAndOtherCardsSelfReplacementDoNotBlock)
