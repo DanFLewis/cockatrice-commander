@@ -98,6 +98,31 @@ const Server_Card *blockingReplacer(const rules::CardScriptLibrary &library,
                                     const QString &origin = {},
                                     const QString &destination = {});
 
+/// What the replacement layer says about one automated move of @p affected.
+struct MoveVerdict
+{
+    /// A replacer the server can't apply (or can't decide: two redirects, a selector it can't answer): the move
+    /// is refused and left to the player. Null when the move may go ahead.
+    const Server_Card *blocker = nullptr;
+    /// The permanent whose graveyard redirect applies, with the owner's zone (`ZoneNames`) the card goes to
+    /// instead and, for the library, where (0 top, -1 bottom). Null when the move is not redirected.
+    const Server_Card *redirector = nullptr;
+    QString zone;
+    int libraryPosition = 0;
+};
+
+/// The verdict for an automated move of @p affected from @p origin to @p destination (Forge zone names), judged
+/// as seen from the live board per call. Only moves to the graveyard are redirected (self "would die" and global
+/// graveyard-to-exile lines); one applicable redirect applies, conditional, optional and two-replacer cases refuse
+/// through `blocker`. Manual moves never call this.
+MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
+                        const QList<Server_Player *> &players,
+                        const Server_Card *affected,
+                        const Server_Player *affectedController,
+                        const Server_Player *affectedOwner,
+                        const QString &origin,
+                        const QString &destination);
+
 } // namespace effectsupport
 
 #endif
