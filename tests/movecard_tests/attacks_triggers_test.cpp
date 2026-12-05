@@ -453,14 +453,13 @@ TEST_F(AttacksTriggersTest, AResolvedOfferIsNotTouchedByUnconfirming)
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 
-TEST_F(AttacksTriggersTest, UnsupportedTriggersAndAttackersDeclaredOfferNothing)
+TEST_F(AttacksTriggersTest, UnsupportedTriggersOfferNothing)
 {
     startGame();
-    place(players[0], "Test Banner", ZoneNames::TABLE);
     game->setActivePhase(kDeclareAttackers);
     attacker("Test Odd Scout");
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
-    EXPECT_TRUE(offers(players[0]).isEmpty()) << "an unknown parameter and the batch mode stay manual";
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "an unknown parameter stays manual (AttackersDeclared: combat_triggers_test)";
 }
 
 TEST_F(AttacksTriggersTest, NothingIsDeclaredWithoutDeclaringAttackers)
