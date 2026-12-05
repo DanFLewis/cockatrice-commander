@@ -1,0 +1,23 @@
+syntax = "proto2";
+import "game_commands.proto";
+
+// Automated card effects: declare one creature as a blocker of an attacker, or take it out of combat.
+// Declaring a creature that already blocks moves the block to the new attacker. Any number of
+// creatures can block one attacker; one creature blocks only one attacker. The server checks the
+// declaration (declare blockers step, the attacked player, untapped creature, flying/reach) and
+// refuses with a COMBAT_REFUSED notice, changing nothing, unless force is set.
+message Command_DeclareBlocker {
+    extend GameCommand {
+        optional Command_DeclareBlocker ext = 1311;
+    }
+
+    // The blocking creature, on the sender's battlefield
+    optional sint32 card_id = 1 [default = -1];
+    // The attacking creature and the player who controls it
+    optional sint32 attacker_player_id = 2 [default = -1];
+    optional sint32 attacker_card_id = 3 [default = -1];
+    // Take the creature out of combat instead of declaring it
+    optional bool remove = 4;
+    // Declare even though a check failed ("Declare anyway")
+    optional bool force = 5;
+}

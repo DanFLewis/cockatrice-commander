@@ -8,6 +8,7 @@
 
 class Command_ConfirmCombat;
 class Command_DeclareAttacker;
+class Command_DeclareBlocker;
 class GameEventStorage;
 class Server_Game;
 class Server_Player;
@@ -17,6 +18,11 @@ namespace rules
 {
 class CardScriptLibrary;
 }
+class Server_Card;
+
+/// The keywords (K: lines) of the card's own face. Granted keywords and script-less tokens are unseen,
+/// as are those of face-down cards. The seam the trigger/static plans plug into later.
+QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Server_Card *card);
 
 /// One attacking creature and what it attacks. Ids only: the cards stay in the players' zones, so the
 /// state can't drift from the board (docs/forge-rules.md, "Drift").
@@ -29,6 +35,14 @@ struct CombatAttack
     QList<QPair<int, int>> blockers; ///< (player id, card id), in declaration order
 };
 
+/// Something combat can't check, named after the card it concerns (shown to the players, never enforced).
+struct CombatIssue
+{
+    int playerId = -1;
+    int cardId = -1;
+    QString reason;
+};
+
 /// The combat of the current turn. Pure bookkeeping: it never touches cards and never refuses
 /// anything. The commands in the combat namespace do the checking and keep the board in step.
 class CombatState
@@ -39,6 +53,7 @@ private:
     bool blockersConfirmed_ = false;
     int damageStep_ = 0;
     QSet<QPair<int, int>> tappedByDeclare_;
+    QList<CombatIssue> issues_;
 
 public:
     bool isActive() const
@@ -72,6 +87,25 @@ public:
     {
         attackersConfirmed_ = confirmed;
     }
+    void setBlockersConfirmed(bool confirmed)
+    {
+        blockersConfirmed_ = confirmed;
+    }
+    const QList<CombatIssue> &getIssues() const
+    {
+        return issues_;
+    }
+    void setIssues(const QList<CombatIssue> &issues)
+    {
+        issues_ = issues;
+    }
+    /// The attack the blocker blocks, or nullptr.
+    const CombatAttack *findBlockedAttack(int blockerPlayerId, int blockerCardId) const;
+    /// Makes the creature a blocker of the attack, moving it from the attack it blocked before.
+    /// Returns false when the attack doesn't exist.
+    bool setBlocker(int attackerPlayerId, int attackerCardId, int blockerPlayerId, int blockerCardId);
+    /// Returns whether the creature was blocking.
+    bool removeBlocker(int blockerPlayerId, int blockerCardId);
     void addTappedByDeclare(int playerId, int cardId)
     {
         tappedByDeclare_.insert({playerId, cardId});
@@ -98,6 +132,7 @@ namespace combat
 constexpr int FIRST_PHASE = 5;
 constexpr int LAST_PHASE = 8;
 constexpr int DECLARE_ATTACKERS_PHASE = 5;
+constexpr int DECLARE_BLOCKERS_PHASE = 6;
 
 /// Both return the reason the command was refused, or an empty string when it ran. A refusal changes
 /// nothing. @p cardName is set to the creature's name for the notice.
@@ -107,6 +142,12 @@ QString declareAttacker(Server_Game *game,
                         const Command_DeclareAttacker &cmd,
                         GameEventStorage &ges,
                         QString &cardName);
+QString declareBlocker(Server_Game *game,
+                       Server_Player *player,
+                       const rules::CardScriptLibrary &library,
+                       const Command_DeclareBlocker &cmd,
+                       GameEventStorage &ges,
+                       QString &cardName);
 QString confirmCombat(Server_Game *game,
                       Server_Player *player,
                       const rules::CardScriptLibrary &library,

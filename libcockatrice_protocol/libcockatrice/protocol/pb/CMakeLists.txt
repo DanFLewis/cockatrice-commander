@@ -75,6 +75,7 @@ set(PROTO_FILES
     command_query_valid_targets.proto
     command_undo_resolve.proto
     command_declare_attacker.proto
+    command_declare_blocker.proto
     command_confirm_combat.proto
     command_set_player_order.proto
     command_set_playmat.proto
