@@ -316,7 +316,12 @@ TEST_F(CopyTest, ExceptionsAndTokenSourcesStayManual)
     EXPECT_NE(resolve(players[1], fancy, ges), Response::RespOk);
     EXPECT_TRUE(players[1]->getZones().value(ZoneNames::TABLE)->getCards().isEmpty());
 
-    // A copy of a copy is refused, a face-down permanent is refused.
+}
+
+TEST_F(CopyTest, ACopyOfACopyStaysManual)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     bear->setCopyOf("Test Shell");
     Server_Card *spell = put(players[1], "Test Duplicate", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[1], spell, bear), Response::RespOk);
