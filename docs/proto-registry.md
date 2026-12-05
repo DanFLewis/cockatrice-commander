@@ -48,6 +48,7 @@ line there when you reserve one.
 | | 41 | `SPELL_COUNTERED` |
 | | 43 | `ENTERED_TAPPED` |
 | | 44-47 | `MANA_ADDED`, `MANA_REFUSED`, `MANA_UNDONE`, `UNDO_MANA_FAILED` |
+| | 48 | `COMMANDER_PAIRING` |
 | | 49 | `COST_PAID` |
 | `CardAttribute` | 1-8 | `AttrTapped` through `AttrDamage` |
 | | 10 | `AttrActiveFace` |
