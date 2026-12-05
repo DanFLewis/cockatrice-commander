@@ -125,6 +125,8 @@ const char *kScripts[][2] = {
     {"banner", "Name:Test Banner\nManaCost:2 W\nTypes:Enchantment\n"
                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Lifelink\n"},
     {"golem", "Name:Test Golem\nManaCost:3\nTypes:Artifact Creature Golem\nPT:3/3\nK:Indestructible\n"},
+    {"hush", "Name:Test Hush\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | ReplacementEffects$ Stop | Duration$ EOT\n"
+             "SVar:Stop:Event$ DamageDone | Prevent$ True | IsCombat$ True | ActiveZones$ Command | Description$ Prevent all combat damage.\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -132,7 +134,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Bear", "Test Wall", "Test Knight", "Test Walker", "Test Flyer", "Test Spider", "Test Ogre", "Test Shade",
-                              "Test Fog Bank", "Test Striker", "Test Duelist", "Test Vampire", "Test Plague Rat", "Test Toxic", "Test Star", "Test Prevention",
+                              "Test Fog Bank", "Test Striker", "Test Duelist", "Test Vampire", "Test Plague Rat", "Test Toxic", "Test Star", "Test Prevention", "Test Hush",
                               "Test Trampler", "Test Assassin", "Test Golem", "Test Banner"}) {
         deck.addCard(name, "main");
     }
@@ -420,6 +422,29 @@ TEST_F(CombatDamageTest, UnblockedAttackersHitThePlayerAndMoveToCombatDamage)
     EXPECT_EQ(dealRaw(players[0], again, rc2), Response::RespContextError);
     EXPECT_EQ(noticesOf(again, Event_GameLogNotice::COMBAT_REFUSED).size(), 1);
     EXPECT_EQ(players[1]->getLifeTotal(), 35);
+}
+
+TEST_F(CombatDamageTest, ACombatPreventingEffectStopsAllCombatDamage)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *ogre = put(players[0], "Test Ogre");
+    Server_Card *hush = put(players[0], "Test Hush");
+    EffectStatic effect;
+    effect.controllerId = players[1]->getPlayerId();
+    effect.sourcePlayerId = players[0]->getPlayerId();
+    effect.sourceCardId = hush->getId();
+    effect.replacements = {"Stop"};
+    game->addEffectStatic(effect);
+    attackAndAdvance({bear, ogre});
+    GameEventStorage c;
+    ASSERT_EQ(confirmBlocks(players[1], c), Response::RespOk);
+    GameEventStorage ges;
+    ResponseContainer rc(0);
+    ASSERT_EQ(dealRaw(players[0], ges, rc), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_EQ(game->getCombat().getDamageStep(), 2);
+    EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::DAMAGE_PREVENTED).size(), 2);
 }
 
 TEST_F(CombatDamageTest, PreviewChangesNothingAndAnswersWithThePlan)

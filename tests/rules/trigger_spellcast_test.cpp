@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/trigger_mode.h>
 #include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/rules/trigger_spellcast.h>
 
@@ -88,6 +89,10 @@ TEST(TriggerSpellCast, ActivatingPlayerAndOptional)
     EXPECT_EQ(opp.unsupported, QStringList{});
     EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ Player | Execute$ X").activator,
               TriggerSpec::PlayerFilter::Any);
+    const TriggerSpec playerOpp =
+        specOf("Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ Player.Opponent | Execute$ X");
+    EXPECT_EQ(playerOpp.activator, TriggerSpec::PlayerFilter::Opponent);
+    EXPECT_EQ(playerOpp.unsupported, QStringList{});
     EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ Player.Other | Execute$ X").unsupported,
               (QStringList{"trigger-param:SpellCast.ValidActivatingPlayer"}));
     EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | OptionalDecider$ Opponent | Execute$ X").unsupported,
@@ -107,14 +112,67 @@ TEST(TriggerSpellCast, TurnFilters)
               (QStringList{"trigger-param:SpellCast.Turn"}));
 }
 
+TEST(TriggerSpellCast, OmittedValidCardMatchesAnySpell)
+{
+    const TriggerSpec s =
+        specOf("Mode$ SpellCast | ValidActivatingPlayer$ Opponent | TriggerZones$ Battlefield | Execute$ X");
+    EXPECT_EQ(s.unsupported, QStringList{});
+    EXPECT_TRUE(s.supported());
+    EXPECT_FALSE(s.selfOnly);
+    EXPECT_EQ(s.spellFilter.matches(spell({"Instant"}, {"Blue"}, false)), Match::Yes);
+    EXPECT_EQ(s.spellFilter.matches(spell({"Creature"}, {"Green"}, true)), Match::Yes);
+}
+
+TEST(TriggerSpellCast, ActivatorThisTurnCastParsesAndMatches)
+{
+    const TriggerSpec eq2 = specOf("Mode$ SpellCast | ValidCard$ Card.YouCtrl | ValidActivatingPlayer$ You | "
+                                   "ActivatorThisTurnCast$ EQ2 | TriggerZones$ Battlefield | Execute$ X");
+    EXPECT_EQ(eq2.unsupported, QStringList{});
+    EXPECT_TRUE(eq2.hasCastCount);
+    EXPECT_EQ(eq2.castCountCompare.op, ConditionCompare::EQ);
+    EXPECT_EQ(eq2.castCountCompare.value, 2);
+
+    const TriggerSpec gt1 = specOf("Mode$ SpellCast | ValidCard$ Instant | ValidActivatingPlayer$ Opponent | "
+                                   "ActivatorThisTurnCast$ GT1 | TriggerZones$ Battlefield | Execute$ X");
+    EXPECT_EQ(gt1.unsupported, QStringList{});
+    EXPECT_TRUE(gt1.hasCastCount);
+    EXPECT_EQ(gt1.castCountCompare.op, ConditionCompare::GT);
+    EXPECT_EQ(gt1.castCountCompare.value, 1);
+
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::SpellCast);
+    ASSERT_NE(rule, nullptr);
+
+    const SpellFacts bear = spell({"Creature"}, {"Green"}, true);
+    const SpellFacts bolt = spell({"Instant"}, {"Red"}, true);
+    SpellFacts unscripted;
+    unscripted.card.youControl = true;
+
+    TriggerContext ctx;
+    ctx.casterIsController = true;
+    ctx.spell = bolt;
+    ctx.castHistory = {bolt};
+    EXPECT_FALSE(rule->matches(eq2, ctx));
+    ctx.castHistory = {bear, bolt};
+    EXPECT_TRUE(rule->matches(eq2, ctx));
+    ctx.castHistory = {bear, bolt, bolt};
+    EXPECT_FALSE(rule->matches(eq2, ctx));
+
+    // Typed filter only counts matching spells, and stays manual if an earlier spell's types are unknown.
+    const TriggerSpec firstInstant = specOf("Mode$ SpellCast | ValidCard$ Instant | ValidActivatingPlayer$ You | "
+                                            "ActivatorThisTurnCast$ EQ1 | TriggerZones$ Battlefield | Execute$ X");
+    ctx.castHistory = {bear, bolt};
+    EXPECT_TRUE(rule->matches(firstInstant, ctx)) << "an earlier creature does not consume the first instant";
+    ctx.castHistory = {unscripted, bolt};
+    EXPECT_FALSE(rule->matches(firstInstant, ctx)) << "unknown earlier spell keeps typed count manual";
+}
+
 TEST(TriggerSpellCast, UnsupportedShapesNameTheirReason)
 {
     EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card.wasCastFromExile | Execute$ X").unsupported,
               (QStringList{"trigger-valid:Card.wasCastFromExile"}));
-    EXPECT_EQ(specOf("Mode$ SpellCast | Execute$ X").unsupported, (QStringList{"trigger-valid:(none)"}));
     EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | TriggerZones$ Graveyard | Execute$ X").unsupported,
               (QStringList{"trigger-zone:TriggerZones.Graveyard"}));
-    EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | ActivatorThisTurnCast$ EQ1 | Execute$ X").unsupported,
+    EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | ActivatorThisTurnCast$ EQX | Execute$ X").unsupported,
               (QStringList{"trigger-param:SpellCast.ActivatorThisTurnCast"}));
     EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | TargetsValid$ Creature | Execute$ X").unsupported,
               (QStringList{"trigger-param:SpellCast.TargetsValid"}));

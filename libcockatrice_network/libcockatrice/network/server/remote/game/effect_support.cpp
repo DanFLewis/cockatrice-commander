@@ -504,7 +504,8 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
              serverrules::effectReplacementSources(players.first()->getGame(), library)) {
             for (const rules::ScriptAbility &r : source.lines) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*source.face, r);
-                const bool blocks = spec.kind == rules::ReplacementSpec::Unsupported ||
+                // FX-PREVENT: an effect's supported prevention line is applied by effectPreventsDamage, so it never blocks.
+                const bool blocks = (spec.kind == rules::ReplacementSpec::Unsupported && !spec.prevention.supported()) ||
                                     (redirectsBlock && spec.kind == rules::ReplacementSpec::GraveyardRedirect);
                 if (blocks && (spec.events & events) && !spec.selfOnly && spec.matchesMove(origin, destination)) {
                     return source.card;

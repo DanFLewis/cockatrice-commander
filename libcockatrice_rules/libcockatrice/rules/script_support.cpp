@@ -5,6 +5,7 @@
 #include "alt_cast_spec.h"
 #include "attach_spec.h"
 #include "choose_spec.h"
+#include "cost_modifier.h"
 #include "count_expr.h"
 #include "combat_restriction.h"
 #include "defined_spec.h"
@@ -506,8 +507,8 @@ void checkChain(const CardFace &face,
             flow.remembers = true;
         }
     }
-    if (ability.has(QStringLiteral("ValidTgts")) && ++targeted == 2) {
-        reasons.append(QStringLiteral("targets:links")); // arrows are not tied to a link: one targeted link per spell
+    if (ability.has(QStringLiteral("ValidTgts"))) {
+        ++targeted; // TGT-LINKS: each targeted link gets its own arrows (split by order or by a pick)
     }
 
     const QString sub = ability.param(QStringLiteral("SubAbility"));
@@ -544,6 +545,26 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
     if (CombatRestriction::parse(ability).isSupported()) {
         return;
     }
+    // COST-S1: ReduceCost / RaiseCost are priced by the server when it plans a payment (CostPayer); one it can
+    // read is supported, one it can't stays manual with the part that is unreadable.
+    if (CostModifier::isCostModifier(ability)) {
+        const CostModifier mod = CostModifier::parse(ability, face.svars);
+        QStringList why = mod.reasons;
+        if (mod.activator == CostModifier::Activator::Other) {
+            why.append(QStringLiteral("activator:") + mod.activatorText);
+        }
+        if (mod.applies == CostModifier::Applies::Spell && !mod.validSpell.isEmpty()) {
+            why.append(QStringLiteral("validSpell:") + mod.validSpell);
+        }
+        why.removeDuplicates();
+        if (why.isEmpty()) {
+            return;
+        }
+        for (const QString &reason : why) {
+            reasons.append(QStringLiteral("static:") + ability.api + QLatin1Char(':') + reason);
+        }
+        return;
+    }
     if (ability.api != QLatin1String("Continuous")) {
         reasons.append(QStringLiteral("static:") + ability.api);
         return;
@@ -574,6 +595,11 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         }
     }
     static const QSet<QString> allowed = {"Affected", "AffectedZone", "AddPower", "AddToughness"};
+    // The generic AffectedDefined / AddKeyword reasons only stand when nothing more specific explains the refusal:
+    // a readable AffectedDefined or a keyword grant that fails for another key is that key's problem.
+    const qsizetype reasonsBefore = reasons.size();
+    bool genericAffectedDefined = false;
+    bool genericAddKeyword = false;
     static const QSet<QString> cdaKeys = {"CharacteristicDefining", "EffectZone", "SetPower", "SetToughness"};
     for (const auto &[key, value] : ability.params) {
         if (isIgnoredParam(key)) {
@@ -590,10 +616,15 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
                                key == QLatin1String("EffectZone"))) {
             continue; // KeywordGrant has checked these
         } else if (key == QLatin1String("AffectedDefined")) {
-            // Self, Enchanted or Equipped (PtStatic reads them) on a static that adds to P/T.
+            // Self, Enchanted, Equipped or AttachedBy Self (PtStatic reads them) on a static that adds to P/T.
             if (pt.kind != PtStatic::Additive || pt.defining) {
-                reasons.append(QStringLiteral("static-param:Continuous.AffectedDefined"));
+                QStringList why;
+                continuousAffectedSelector(ability, why);
+                reasons.append(why);
+                genericAffectedDefined = why.isEmpty();
             }
+        } else if (key == QLatin1String("AddKeyword")) {
+            genericAddKeyword = true; // a refused grant: grant.unsupported or the other keys say why
         } else if (key == QLatin1String("AffectedZone")) {
             if (value.trimmed() != QLatin1String("Battlefield")) {
                 reasons.append(QStringLiteral("zone:Continuous.AffectedZone.") + value.trimmed());
@@ -617,6 +648,14 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         }
     }
     reasons.append(pt.reasons);
+    if (reasons.size() == reasonsBefore) {
+        if (genericAffectedDefined) {
+            reasons.append(QStringLiteral("static-param:Continuous.AffectedDefined"));
+        }
+        if (genericAddKeyword) {
+            reasons.append(QStringLiteral("static-param:Continuous.AddKeyword"));
+        }
+    }
     // A P/T static with no Affected$ can't say which cards it changes, unless it defines its own card.
     if (pt.kind != PtStatic::None && !pt.defining && !ability.has(QStringLiteral("Affected")) &&
         !ability.has(QStringLiteral("AffectedDefined"))) {
