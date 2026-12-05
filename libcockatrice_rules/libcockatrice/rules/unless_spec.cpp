@@ -1,0 +1,63 @@
+#include "unless_spec.h"
+
+namespace rules
+{
+
+namespace
+{
+bool isUnlessKey(const QString &key)
+{
+    return key == QLatin1String("UnlessCost") || key == QLatin1String("UnlessPayer") ||
+           key == QLatin1String("UnlessSwitched");
+}
+} // namespace
+
+UnlessSpec UnlessSpec::parse(const ScriptAbility &link)
+{
+    UnlessSpec spec;
+    if (!link.isValid() || !link.has(QStringLiteral("UnlessCost"))) {
+        return spec;
+    }
+    if (link.api == QLatin1String("Counter")) {
+        return spec; // counter-unless-pays has the countered spell's controller as payer: not read here
+    }
+    spec.present = true;
+    const QString costText = link.param(QStringLiteral("UnlessCost")).trimmed();
+    spec.cost = Cost::parse(costText);
+    // Mana only: no tap, no life, sacrifice or discard parts, no X.
+    if (spec.cost.empty || spec.cost.mana.isEmpty() || spec.cost.mana.noCost || spec.cost.tap || spec.cost.untap ||
+        !spec.cost.parts.isEmpty() || !spec.cost.unknownTokens.isEmpty() || !spec.cost.isSupported()) {
+        spec.unsupported.append(QStringLiteral("unless:cost:") + costText);
+    }
+    const QString payer = link.param(QStringLiteral("UnlessPayer"), QStringLiteral("You")).trimmed();
+    if (payer == QLatin1String("You")) {
+        spec.payer = Payer::You;
+    } else if (payer == QLatin1String("TriggeredCardController") || payer == QLatin1String("TriggeredPlayer")) {
+        spec.payer = Payer::Triggering;
+    } else {
+        spec.unsupported.append(QStringLiteral("unless:payer:") + payer);
+    }
+    if (link.has(QStringLiteral("UnlessSwitched"))) {
+        const QString switched = link.param(QStringLiteral("UnlessSwitched")).trimmed();
+        if (switched == QLatin1String("True")) {
+            spec.switched = true;
+        } else if (switched != QLatin1String("False")) {
+            spec.unsupported.append(QStringLiteral("unless:switched:") + switched);
+        }
+    }
+    return spec;
+}
+
+ScriptAbility UnlessSpec::stripped(const ScriptAbility &link)
+{
+    ScriptAbility result = link;
+    result.params.clear();
+    for (const auto &pair : link.params) {
+        if (!isUnlessKey(pair.first)) {
+            result.params.append(pair);
+        }
+    }
+    return result;
+}
+
+} // namespace rules

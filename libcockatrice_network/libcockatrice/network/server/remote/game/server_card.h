@@ -69,6 +69,9 @@ private:
     // Name of the card this permanent is a copy of (COPY-S1b), empty when it is not a copy. faceOf reads that card's
     // script instead of the card's own name. Cleared by resetState().
     QString copyOf;
+    // ETB-COPY: the server dealt with this card's "enters as a copy" replacement (applied it, or the player declined,
+    // or there was nothing to copy), so its printed 0/0 is not a surprise. Cleared by resetState().
+    bool etbReplacementApplied = false;
     QString chosenType;
     QString chosenColor;
     // Commander format: set when the card is designated a commander. Survives zone changes
@@ -82,6 +85,9 @@ private:
     // its source card's triggers. offeredTrigger indexes the source face's triggers, or is -1 for any other card.
     int offeredTrigger = -1;
     QPointer<Server_ArrowTarget> offeredTriggerSource; // a Server_Card; QPointer needs the complete base type
+    // The player the trigger event was about (TriggerEvent::controllerId: who drew, gained life, ...), or -1.
+    // Read by UnlessPayer$ TriggeredCardController (PROMPT-S6).
+    int offeredEventPlayer = -1;
     // An ability token (Command_ActivateAbility): the index of the `A:` line on the source face, or -1. It
     // shares offeredTriggerSource with a trigger offer, and a token is one or the other.
     int offeredAbility = -1;
@@ -338,6 +344,14 @@ public:
     {
         copyOf = value;
     }
+    bool getEtbReplacementApplied() const
+    {
+        return etbReplacementApplied;
+    }
+    void setEtbReplacementApplied(bool value)
+    {
+        etbReplacementApplied = value;
+    }
     const QString &getTokenScript() const
     {
         return tokenScript;
@@ -378,6 +392,14 @@ public:
     Server_Card *getOfferedTriggerSource() const
     {
         return static_cast<Server_Card *>(offeredTriggerSource.data());
+    }
+    int getOfferedEventPlayer() const
+    {
+        return offeredEventPlayer;
+    }
+    void setOfferedEventPlayer(int playerId)
+    {
+        offeredEventPlayer = playerId;
     }
     void setOfferedTrigger(int index, Server_Card *source)
     {

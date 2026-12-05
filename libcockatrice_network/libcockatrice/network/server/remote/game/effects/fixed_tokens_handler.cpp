@@ -102,8 +102,12 @@ public:
                 .arg(QString::fromLatin1(maker->tokenScript))
                 .arg(amount));
         effectsupport::TokenPlan tokenPlan;
+        tokenPlan.total = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
         if (const QString reason = effectsupport::planTokens(*ctx.library, token, tokenPlan); !reason.isEmpty()) {
             return reason;
+        }
+        if (ctx.tokensPlanned) {
+            *ctx.tokensPlanned = tokenPlan.total;
         }
         QList<FixedTokensEffect::Batch> batches;
         for (const auto &[script, count] : tokenPlan.tokens) {

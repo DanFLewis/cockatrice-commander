@@ -1,4 +1,5 @@
 #include "server_sba.h"
+#include <libcockatrice/rules/copy_spec.h>
 
 #include "server_card.h"
 #include "server_cardzone.h"
@@ -282,17 +283,26 @@ QString ptUntrustedReason(const rules::CardScriptLibrary &library, const Server_
     if (!rules::parsePT(face->pt, power, toughness)) {
         return QStringLiteral("its printed power and toughness are not plain numbers");
     }
+    // An enters-as-a-copy the server read and dealt with (applied, declined or nothing to copy) is modelled.
+    const rules::EtbCopySpec etbCopy = rules::EtbCopySpec::parse(*face);
+    const bool etbCopyDone = card->getEtbReplacementApplied() && etbCopy.isReadable();
     for (const QString &keyword : face->keywords) {
         const QString lower = keyword.trimmed().toLower();
         for (const QString &prefix : unmodelledPtKeywords()) {
             if (lower.startsWith(prefix)) {
+                if (etbCopyDone && lower.startsWith(QLatin1String("etbreplacement:copy"))) {
+                    continue;
+                }
                 return QStringLiteral("it has an ability the server does not apply (%1)").arg(keyword.section(QLatin1Char(':'), 0, 0));
             }
         }
     }
     bool suspicious = false;
-    for (const QString &value : face->svars) {
-        suspicious = suspicious || mentionsUnmodelledPt(value);
+    for (auto it = face->svars.cbegin(); it != face->svars.cend(); ++it) {
+        if (etbCopyDone && it.key() == etbCopy.svar) {
+            continue;
+        }
+        suspicious = suspicious || mentionsUnmodelledPt(it.value());
     }
     for (const auto *list : {&face->abilities, &face->triggers, &face->statics, &face->replacements}) {
         for (const rules::ScriptAbility &ability : *list) {

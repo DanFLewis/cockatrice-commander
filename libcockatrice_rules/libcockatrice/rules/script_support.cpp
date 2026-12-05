@@ -15,6 +15,7 @@
 #include "token_effect.h"
 #include "trigger_mode.h"
 #include "trigger_spec.h"
+#include "unless_spec.h"
 #include "valid_selector.h"
 
 #include <QHash>
@@ -145,7 +146,7 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
                  const QMap<QString, QString> *svars = nullptr)
 {
     if (ability.api == QLatin1String("Token")) {
-        reasons.append(TokenEffect::parse(ability).unsupported);
+        reasons.append(TokenEffect::parse(ability, svars).unsupported);
         return;
     }
     for (const auto &[key, value] : ability.params) {
@@ -590,13 +591,20 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
 
 } // namespace
 
-QStringList checkAbilityLink(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen, const QMap<QString, QString> *svars)
 {
     QStringList reasons;
-    if (!ability.isValid()) {
+    if (!withUnless.isValid()) {
         reasons.append(QStringLiteral("unparsed"));
         return reasons;
     }
+    // UnlessCost$ (PROMPT-S6) is a prompt in front of the effect: the effect is judged without it.
+    const UnlessSpec unless = UnlessSpec::parse(withUnless);
+    if (unless.present && !unless.isSupported()) {
+        reasons.append(unless.unsupported);
+        return reasons;
+    }
+    const ScriptAbility ability = unless.present ? UnlessSpec::stripped(withUnless) : withUnless;
     const EffectCheck *registered = EffectRegistry::instance().find(ability.api);
     if (registered && registered->applies && !registered->applies(ability)) {
         registered = nullptr; // the family covers only part of this API; the built-in table has the rest

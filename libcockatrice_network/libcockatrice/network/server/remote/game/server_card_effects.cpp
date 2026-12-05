@@ -5,8 +5,10 @@
 #include "server_arrow.h"
 #include "server_card.h"
 #include "server_combat.h"
+#include "server_counter.h"
 #include "server_cardzone.h"
 #include "server_game.h"
+#include "server_mana.h"
 #include "server_player.h"
 #include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include "server_response_containers.h"
@@ -36,6 +38,7 @@
 #include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/triggers/chapter.h>
 #include <libcockatrice/rules/token_effect.h>
+#include <libcockatrice/rules/unless_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <tuple>
@@ -110,6 +113,67 @@ struct Step
     /// DamageDone triggers watch it
     bool dealsDamage = false;
 };
+
+/// The mana a payer chose to pay for an UnlessCost$ link (PROMPT-S6), taken from their pool when the resolve runs.
+/// Undone through the resolver's own Counter steps.
+class UnlessPaymentEffect : public PlannedEffect
+{
+public:
+    UnlessPaymentEffect(Server_Player *_payer, rules::ManaPool _spend) : payer(_payer), spend(_spend)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+            const int amount = spend.at(i);
+            const int id = ManaTapper::counterIdFor(payer, rules::ManaPool::letter(i));
+            if (amount <= 0 || id < 0) {
+                continue;
+            }
+            const Server_Counter *counter = payer->getCounters().value(id, nullptr);
+            const int before = counter ? counter->getCount() : 0;
+            payer->changeCounter(id, -amount, ges);
+            const int change = (counter ? counter->getCount() : 0) - before;
+            if (change != 0) {
+                ResolveUndoStep step;
+                step.kind = ResolveUndoStep::Counter;
+                step.playerId = payer->getPlayerId();
+                step.counterId = id;
+                step.delta = change;
+                undoSteps.append(step);
+            }
+        }
+    }
+
+private:
+    Server_Player *payer;
+    rules::ManaPool spend;
+};
+
+/// What an accepted UnlessCost$ takes from @p pool, or an empty pool when the server can't choose (a colour choice,
+/// a short pool): the payer then pays by hand and nothing is deducted.
+rules::ManaPool unlessPayment(const rules::Cost &cost, const rules::ManaPool &pool)
+{
+    const rules::PaymentPlan plan = rules::planPayment(cost, pool, 0);
+    if (plan.status == rules::PaymentPlan::Forced) {
+        return plan.payment.spend;
+    }
+    if (plan.status == rules::PaymentPlan::NeedsChoice && cost.mana.genericAmount() == cost.mana.manaValue() &&
+        cost.mana.genericAmount() <= pool.total()) {
+        // Generic mana only: any mana pays it, colourless first.
+        rules::ManaPool spend;
+        int left = cost.mana.genericAmount();
+        const int order[] = {5, 0, 1, 2, 3, 4};
+        for (int i : order) {
+            const int take = qMin(left, pool.at(i));
+            spend.at(i) = take;
+            left -= take;
+        }
+        return spend;
+    }
+    return {};
+}
 
 /// The one target an arrow from the spell points at.
 struct Target
@@ -765,6 +829,8 @@ QString CardEffectResolver::resolve(Server_Card *card,
     bool halted = false;
     bool playerWasChosen = false;
     bool choiceResolvedToNoOp = false;
+    QList<std::pair<Server_Player *, rules::ManaPool>> unlessPayments; // UnlessCost$ payments, in plan order
+    QMap<int, rules::ManaPool> unlessPoolLeft; // payer id -> pool after the payments planned so far
     auto ask = [&](const PromptSpec &spec, QStringList &keys) {
         if (prompts.ask(spec, keys)) {
             return true;
@@ -861,8 +927,53 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     choiceResolvedToNoOp = true;
                 }
             }
+            rules::ScriptAbility toRun = link;
+            const rules::UnlessSpec unless = rules::UnlessSpec::parse(link);
+            if (run && linkCheck.isEmpty() && unless.isSupported()) {
+                // UnlessCost$ (PROMPT-S6): the payer may pay; the effect then does not happen (UnlessSwitched$: it
+                // happens only if they do). A payer who has left the game never pays.
+                toRun = rules::UnlessSpec::stripped(link);
+                Server_Player *payer = caster;
+                if (unless.payer == rules::UnlessSpec::Payer::Triggering) {
+                    payer = card->getOfferedEventPlayer() >= 0 ? findLivePlayer(game, card->getOfferedEventPlayer())
+                                                               : nullptr;
+                }
+                bool paid = false;
+                if (payer && !payer->getConceded()) {
+                    const QString costText = link.param(QStringLiteral("UnlessCost")).trimmed();
+                    PromptSpec spec;
+                    spec.kind = PromptSpec::UnlessPay;
+                    spec.responderId = payer->getPlayerId();
+                    spec.text = unless.switched
+                                    ? QStringLiteral("Pay %1 to get the effect of %2?").arg(costText, nameOf(card))
+                                    : QStringLiteral("Pay %1, or the effect of %2 happens?").arg(costText, nameOf(card));
+                    spec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(costText)},
+                                    {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
+                    if (!ask(spec, keys)) {
+                        return;
+                    }
+                    paid = keys.first() == QLatin1String("pay");
+                    if (paid) {
+                        if (!unlessPoolLeft.contains(payer->getPlayerId())) {
+                            unlessPoolLeft.insert(payer->getPlayerId(), CostPayer::poolOf(payer));
+                        }
+                        rules::ManaPool &pool = unlessPoolLeft[payer->getPlayerId()];
+                        const rules::ManaPool spend = unlessPayment(unless.cost, pool);
+                        if (!spend.isEmpty()) {
+                            for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+                                pool.at(i) -= spend.at(i);
+                            }
+                            unlessPayments.append({payer, spend});
+                        }
+                    }
+                }
+                run = unless.switched ? paid : !paid;
+                if (!run) {
+                    choiceResolvedToNoOp = true;
+                }
+            }
             if (run) {
-                chain.append(link);
+                chain.append(toRun);
             }
         }
         const QString sub = link.param(QStringLiteral("SubAbility"));
@@ -1101,7 +1212,13 @@ QString CardEffectResolver::resolve(Server_Card *card,
     handlerContext.ask = [&](const PromptSpec &spec, QStringList &keys) { return ask(spec, keys); };
     RememberedCards remembered; // planning-time only: never stored past this resolve
     handlerContext.remembered = &remembered;
+    handlerContext.tokensPlanned = &tokensPlanned;
     QHash<const Server_Player *, int> milledSoFar; // cards earlier Mill links of this plan take off each library
+    for (const auto &payment : unlessPayments) {
+        Step step{Step::Handler, {}, 0};
+        step.effect = std::make_shared<UnlessPaymentEffect>(payment.first, payment.second);
+        steps.append(step);
+    }
     for (const rules::ScriptAbility &link : supportedLinks) {
         const QString api = link.api;
         const rules::EffectCheck *registeredCheck = rules::EffectRegistry::instance().find(api);
@@ -1559,7 +1676,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
         } else if (api == QLatin1String("Token") && !targeted) {
             effectsupport::TokenPlan tokenPlan;
             tokenPlan.total = tokensPlanned;
-            if (const QString reason = effectsupport::planTokens(library, link, tokenPlan); !reason.isEmpty()) {
+            if (const QString reason = effectsupport::planTokens(library, link, tokenPlan, &handlerContext); !reason.isEmpty()) {
                 return reason;
             }
             tokensPlanned = tokenPlan.total;
