@@ -27,6 +27,7 @@ line there when you reserve one.
 | | 2040 | `Event_StackChanged` |
 | `Event_GameLogNotice.NoticeType` | 1-14 | `UNDO_DRAW_FAILED` through `TRIGGER_OFFERED` |
 | | 21 | `COMBAT_REFUSED` |
+| | 35 | `TRIGGER_FLOOD_CAPPED` |
 | `CardAttribute` | 1-7 | `AttrTapped` through `AttrDoesntUntap` |
 
 The older core ranges (1000-1036 for game commands and so on) are not repeated here; the test covers them.

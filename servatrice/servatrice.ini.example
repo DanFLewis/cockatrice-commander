@@ -396,6 +396,12 @@ forge_cardsfolder=
 ; forge_cardsfolder. Add it to a sparse checkout with: git sparse-checkout add forge-gui/res/tokenscripts
 ;forge_tokenscripts=
 
+; Flood caps for offered card triggers in "Automate card effects" games. A command offers at most
+; trigger_cap_per_command triggers, and a player never has more than trigger_cap_per_player pending offers. Triggers
+; over the cap are not offered and the game log says how many were left to resolve by hand.
+;trigger_cap_per_command=25
+;trigger_cap_per_player=50
+
 ; Allow users to create a new game and join it as a judge. The host will be able to execute any action on
 ; the cards of every player. This is needed in order to support some games (eg. Werewolf).
 ; Default off to prevent abuse on servers that are mostly running other games.
