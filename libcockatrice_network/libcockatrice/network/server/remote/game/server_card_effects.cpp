@@ -1179,14 +1179,16 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 // REPEAT-CARDS: the chain once for each card, its controller standing in for RememberedController.
                 QList<std::pair<Server_Card *, Server_Player *>> eachCard;
                 if (plan.over == rules::RepeatEachPlan::Over::DefinedCards) {
-                    Server_Card *self = sourcePermanent ? sourcePermanent : card;
-                    Server_Player *owner = self->getZone() ? dynamic_cast<Server_Player *>(self->getZone()->getPlayer()) : nullptr;
+                    Server_Card *selfCard = sourcePermanent ? sourcePermanent : card;
+                    Server_Player *owner =
+                        selfCard->getZone() ? dynamic_cast<Server_Player *>(selfCard->getZone()->getPlayer()) : nullptr;
                     if (!owner) {
                         halted = true;
-                        prompts.refusal = QStringLiteral("%1 has no controller to repeat for; resolve it by hand").arg(nameOf(self));
+                        prompts.refusal =
+                            QStringLiteral("%1 has no controller to repeat for; resolve it by hand").arg(nameOf(selfCard));
                         return;
                     }
-                    eachCard.append({self, owner});
+                    eachCard.append({selfCard, owner});
                 } else {
                     const rules::ValidSelector selector = rules::ValidSelector::parse(plan.cardsValid);
                     for (Server_Player *p : players) {
@@ -1279,34 +1281,34 @@ QString CardEffectResolver::resolve(Server_Card *card,
                         }
                     }
                 }
-                return;
-            }
-            QList<Server_Player *> each;
-            for (Server_Player *p : players) {
-                if (plan.who == rules::RepeatEachPlan::Who::Players || p != caster) {
-                    each.append(p);
-                }
-            }
-            if (each.size() * plan.chain.size() > 64) {
-                halted = true;
-                prompts.refusal = QStringLiteral("this repeats too many effects to plan; resolve it by hand");
-                return;
-            }
-            for (Server_Player *p : each) {
-                const auto stat = [p](const QString &name) {
-                    if (name == QLatin1String("LifeTotal")) {
-                        return p->getLifeTotal();
+            } else {
+                QList<Server_Player *> each;
+                for (Server_Player *p : players) {
+                    if (plan.who == rules::RepeatEachPlan::Who::Players || p != caster) {
+                        each.append(p);
                     }
-                    const char *zoneName = name == QLatin1String("CardsInHand")      ? ZoneNames::HAND
-                                           : name == QLatin1String("CardsInLibrary") ? ZoneNames::DECK
-                                                                                      : ZoneNames::GRAVE;
-                    const Server_CardZone *zone = p->getZones().value(zoneName);
-                    return zone ? int(zone->getCards().size()) : 0;
-                };
-                for (const rules::ScriptAbility &each_link : plan.instantiate(p->getPlayerId(), stat)) {
-                    self(self, each_link, depth + 1);
-                    if (halted) {
-                        return;
+                }
+                if (each.size() * plan.chain.size() > 64) {
+                    halted = true;
+                    prompts.refusal = QStringLiteral("this repeats too many effects to plan; resolve it by hand");
+                    return;
+                }
+                for (Server_Player *p : each) {
+                    const auto stat = [p](const QString &name) {
+                        if (name == QLatin1String("LifeTotal")) {
+                            return p->getLifeTotal();
+                        }
+                        const char *zoneName = name == QLatin1String("CardsInHand")      ? ZoneNames::HAND
+                                               : name == QLatin1String("CardsInLibrary") ? ZoneNames::DECK
+                                                                                          : ZoneNames::GRAVE;
+                        const Server_CardZone *zone = p->getZones().value(zoneName);
+                        return zone ? int(zone->getCards().size()) : 0;
+                    };
+                    for (const rules::ScriptAbility &each_link : plan.instantiate(p->getPlayerId(), stat)) {
+                        self(self, each_link, depth + 1);
+                        if (halted) {
+                            return;
+                        }
                     }
                 }
             }

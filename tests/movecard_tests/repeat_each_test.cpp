@@ -331,8 +331,6 @@ protected:
     }
 };
 
-} // namespace
-
 #define CAST(spell, name, p) Server_Card *spell = put(p, name, ZoneNames::STACK); ASSERT_NE(spell, nullptr)
 
 TEST_F(RepeatEachTest, EachOpponentLosesLife)
@@ -537,3 +535,5 @@ TEST_F(RepeatEachTest, CardStateShapesStayManual)
         EXPECT_EQ(players[1]->getLifeTotal(), 40) << name;
     }
 }
+
+} // namespace
