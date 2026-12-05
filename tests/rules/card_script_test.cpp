@@ -523,6 +523,10 @@ TEST(TargetSpec, SplitsPlayersFromCards)
     EXPECT_EQ(cards.cards.matches(known({"Creature"}, false)), Match::Yes);
     EXPECT_EQ(cards.cards.matches(known({"Creature"}, true)), Match::No);
 
+    const TargetSpec anyUnsupported = TargetSpec::parse("Any,Creature.cmcLE3");
+    EXPECT_FALSE(anyUnsupported.isSupported());
+    EXPECT_EQ(anyUnsupported.unsupported, QStringList{"cmcLE3"});
+
     EXPECT_EQ(TargetSpec::parse("Player.Other").unsupported, QStringList{"Player.Other"});
     EXPECT_EQ(TargetSpec::parse("Creature.cmcLE3").unsupported, QStringList{"cmcLE3"});
 }

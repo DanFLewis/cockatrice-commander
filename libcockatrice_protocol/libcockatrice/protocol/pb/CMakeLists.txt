@@ -72,6 +72,7 @@ set(PROTO_FILES
     command_set_designation.proto
     command_prompt_response.proto
     command_resolve_card.proto
+    command_query_valid_targets.proto
     command_undo_resolve.proto
     command_declare_attacker.proto
     command_confirm_combat.proto
@@ -170,6 +171,7 @@ set(PROTO_FILES
     response_deck_sync_status.proto
     response_deck_upload.proto
     response_dump_zone.proto
+    response_valid_targets.proto
     response_forgotpasswordrequest.proto
     response_get_admin_notes.proto
     response_get_games_of_user.proto

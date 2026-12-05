@@ -12,6 +12,7 @@ class Server_Card;
 class Server_CardZone;
 class Server_Game;
 class Server_Player;
+class Response_ValidTargets;
 
 namespace rules
 {
@@ -141,6 +142,10 @@ public:
                     ResolveRecord *recordOut = nullptr,
                     QString *warningOut = nullptr,
                     PromptCursor *cursor = nullptr);
+
+    /// Fills @p out with the battlefield cards and players the spell @p spell (on the caster's stack
+    /// or in their hand) could legally target, using the same checks as resolve(). Changes nothing.
+    void validTargets(const Server_Card *spell, Response_ValidTargets &out) const;
 
     /// Undoes @p record as a single unit. Checks all preconditions before mutating anything;
     /// returns an empty string on success, or the reason nothing happened.
