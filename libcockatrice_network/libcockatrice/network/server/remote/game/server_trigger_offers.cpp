@@ -4,6 +4,7 @@
 #include "../server_room.h"
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_effect_statics.h"
 #include "server_game.h"
 #include "server_player.h"
 #include "server_rules_support.h"
@@ -13,6 +14,8 @@
 #include <algorithm>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/trigger_mode.h>
@@ -40,6 +43,10 @@ struct Watcher
     QString activeFace; ///< the face of a transforming or modal card that was up
     Server_Player *controller = nullptr;
     int leaverCard = -1; ///< ChangesZoneAll leaver: index into the event's batch
+    // FX-S3: a watcher that stands for a resolved Effect with triggers (no card of its own; the name is its source's).
+    int effectId = -1;
+    QStringList effectSvars; ///< the trigger SVars of the source face, parallel to effectPrep.specs
+    Prepared effectPrep;
 };
 
 struct Candidate
@@ -144,6 +151,26 @@ void offerTriggers(Server_Game *game,
             }
         }
     }
+    // The Effects with triggers still running (FX-S3): each is a watcher whose triggers come from SVars.
+    for (const serverrules::EffectTriggerSource &source : serverrules::effectTriggerSources(game, *library)) {
+        if (source.controller->getConceded()) {
+            continue;
+        }
+        Watcher watcher{nullptr, -1, source.card->getName(), source.card->getProviderId(), source.card->getActiveFace(),
+                        source.controller};
+        watcher.effectId = source.effectId;
+        watcher.effectSvars = source.triggers;
+        watcher.effectPrep.face = source.face;
+        for (const QString &name : source.triggers) {
+            const rules::ScriptAbility line = rules::effectTriggerLine(source.face->svars.value(name));
+            rules::TriggerSpec spec = rules::TriggerSpec::parse(line);
+            if (!rules::checkTriggerLine(*source.face, line).isEmpty()) {
+                spec.unsupported.append(QStringLiteral("chain")); // never matches
+            }
+            watcher.effectPrep.specs.append(spec);
+        }
+        watchers.append(watcher);
+    }
     const int tableWatchers = watchers.size();
     for (int e = 0; e < events.size(); ++e) {
         const TriggerEvent &event = events[e];
@@ -214,7 +241,7 @@ void offerTriggers(Server_Game *game,
                     rule->subjectIsBatch) {
                 continue;
             }
-            const Prepared &prep = prepare(watcher.name, watcher.activeFace);
+            const Prepared &prep = watcher.effectId >= 0 ? watcher.effectPrep : prepare(watcher.name, watcher.activeFace);
             if (!prep.face) {
                 continue;
             }
@@ -247,7 +274,10 @@ void offerTriggers(Server_Game *game,
                 // No card moved: there is no subject to judge, only whose turn it is.
                 context.controllerIsTurnPlayer = watcher.controller->getPlayerId() == event.turnPlayerId;
             } else {
-                const bool isSource = watcher.card ? (subject && watcher.card.data() == subject) : watcher.leaverEvent == e;
+                const bool isSource = watcher.effectId >= 0
+                                          ? false // an effect is not a permanent: nothing is its "Self"
+                                      : watcher.card ? (subject && watcher.card.data() == subject)
+                                                     : watcher.leaverEvent == e;
                 context.facts = subjectFacts;
                 context.facts.youControl = subjectController == watcher.controller->getPlayerId();
                 context.facts.isSource = isSource;
@@ -329,12 +359,19 @@ void offerTriggers(Server_Game *game,
             firstCapped = firstCapped ? firstCapped : controller;
             continue;
         }
-        const rules::CardFace *face = prepare(watcher.name, watcher.activeFace).face;
-        Server_Card *offer = controller->createTokenCard(
-            stack, {watcher.name, watcher.providerId}, stack->getCards().size(), 0,
-            annotationFor(face->triggers[c.trigger], watcher.name, event.kind), true, ges);
+        const bool fromEffect = watcher.effectId >= 0;
+        const rules::CardFace *face = fromEffect ? watcher.effectPrep.face : prepare(watcher.name, watcher.activeFace).face;
+        const rules::ScriptAbility line =
+            fromEffect ? rules::effectTriggerLine(face->svars.value(watcher.effectSvars.value(c.trigger)))
+                       : face->triggers[c.trigger];
+        Server_Card *offer = controller->createTokenCard(stack, {watcher.name, watcher.providerId},
+                                                         stack->getCards().size(), 0,
+                                                         annotationFor(line, watcher.name, event.kind), true, ges);
         // A card that left is no longer a permanent to act on; the resolver finds its face by the token's name.
-        offer->setOfferedTrigger(c.trigger, watcher.card.data());
+        // An effect's offer names the effect (the resolver finds its trigger line through the game's effect list) and
+        // has no source permanent.
+        offer->setOfferedTrigger(fromEffect ? rules::effectTriggerOfferIndex(watcher.effectId, c.trigger) : c.trigger,
+                                 fromEffect ? nullptr : watcher.card.data());
         ++created;
         if (createdOut) {
             createdOut->append({controller->getPlayerId(), offer->getId()});

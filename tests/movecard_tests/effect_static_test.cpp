@@ -95,13 +95,22 @@ const char *kScripts[][2] = {
     {"gust", "Name:Test Gust\nManaCost:1 G\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Wings\nSVar:Wings:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Trample\n"},
     {"smoke", "Name:Test Smoke\nManaCost:1 R\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ NoBlock\nSVar:NoBlock:Mode$ CantBlockBy | ValidAttacker$ Creature.YouCtrl\n"},
     {"junk", "Name:Test Junk\nManaCost:1 R\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Hand | Duration$ Permanent\nSVar:Hand:Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited\n"},
+    // FX-S3: an Effect with a trigger, until end of turn (Vow) and for good (Seal, an emblem).
+    {"vow", "Name:Test Vow\nManaCost:1 W\nTypes:Sorcery\nA:SP$ Effect | Triggers$ Upkeep | Duration$ EOT\n"
+            "SVar:Upkeep:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Command | Execute$ Heal | "
+            "TriggerDescription$ At the beginning of your upkeep, you gain 2 life.\nSVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
+    {"seal", "Name:Test Seal\nManaCost:3 W\nTypes:Sorcery\nA:SP$ Effect | Name$ Test Seal Emblem | Triggers$ Upkeep | Duration$ Permanent\n"
+             "SVar:Upkeep:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Command | Execute$ Heal | "
+             "TriggerDescription$ At the beginning of your upkeep, you gain 2 life.\nSVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
+    {"odd", "Name:Test Odd\nManaCost:1 W\nTypes:Sorcery\nA:SP$ Effect | Triggers$ Odd | Duration$ EOT\n"
+            "SVar:Odd:Mode$ Exploited | ValidCard$ Creature.YouCtrl | TriggerZones$ Command | Execute$ Heal\nSVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Rally", "Test Rally", "Test Rally", "Test Smoke", "Test Junk", "Test Gust"}) {
+    for (const char *name : {"Test Rally", "Test Rally", "Test Rally", "Test Vow", "Test Seal", "Test Odd", "Test Smoke", "Test Junk", "Test Gust"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -276,6 +285,123 @@ TEST_F(EffectStaticTest, SupportCheck)
     EXPECT_FALSE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump | RememberObjects$ Targeted"), svars).supported());
     EXPECT_FALSE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Hand"), svars).supported());
     EXPECT_FALSE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Missing"), svars).supported());
+}
+
+TEST_F(EffectStaticTest, TriggersSupportCheck)
+{
+    using rules::ScriptAbility;
+    using rules::EffectStaticSpec;
+    const QMap<QString, QString> svars = {
+        {"Pump", "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1"},
+        {"Hand", "Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited"},
+        {"Up", "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Command | Execute$ Heal"},
+        {"Bad", "Mode$ Exploited | ValidCard$ Creature.YouCtrl | TriggerZones$ Command | Execute$ Heal"},
+        {"Elsewhere", "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Graveyard | Execute$ Heal"},
+        {"NoChain", "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Command | Execute$ Missing"},
+        {"Heal", "DB$ GainLife | Defined$ You | LifeAmount$ 2"},
+    };
+    auto parse = [&](const char *text) { return EffectStaticSpec::parse(ScriptAbility::parse(text), svars); };
+    const EffectStaticSpec plain = parse("SP$ Effect | Triggers$ Up");
+    EXPECT_TRUE(plain.supported()) << plain.reasons.join(",").toStdString().c_str();
+    EXPECT_EQ(plain.triggers, QStringList{"Up"});
+    EXPECT_FALSE(plain.permanent);
+    const EffectStaticSpec emblem = parse("SP$ Effect | Name$ Emblem | Triggers$ Up | Duration$ Permanent");
+    EXPECT_TRUE(emblem.supported());
+    EXPECT_TRUE(emblem.permanent);
+    EXPECT_TRUE(parse("SP$ Effect | StaticAbilities$ Pump | Triggers$ Up").supported());
+    EXPECT_FALSE(parse("SP$ Effect | StaticAbilities$ Hand | Triggers$ Up").supported());
+    EXPECT_FALSE(parse("SP$ Effect | StaticAbilities$ Pump | Duration$ Permanent").supported()); // a permanent static alone stays manual
+    EXPECT_FALSE(parse("SP$ Effect | Triggers$ Bad").supported());
+    EXPECT_FALSE(parse("SP$ Effect | Triggers$ Elsewhere").supported());
+    EXPECT_FALSE(parse("SP$ Effect | Triggers$ NoChain").supported());
+    EXPECT_FALSE(parse("SP$ Effect | Triggers$ Up | RememberObjects$ Targeted").supported());
+    EXPECT_FALSE(parse("SP$ Effect | Triggers$ Up,Bad").supported());
+}
+
+TEST_F(EffectStaticTest, EffectTriggerIsOfferedWhileItLastsAndStopsWhenTheTurnEnds)
+{
+    startGame();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Vow", ZoneNames::STACK), ges), Response::RespOk)
+        << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_FALSE(serverrules::effectDescriptions(game, server.library).isEmpty());
+
+    game->setActivePhase(1);
+    QList<Server_Card *> offers;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedTrigger()) {
+            offers.append(card);
+        }
+    }
+    ASSERT_EQ(offers.size(), 1);
+    EXPECT_EQ(offers[0]->getName(), "Test Vow");
+    EXPECT_TRUE(rules::isEffectTriggerOffer(offers[0]->getOfferedTrigger()));
+    EXPECT_EQ(offers[0]->getOfferedTriggerSource(), nullptr);
+    EXPECT_TRUE(players[1]->getZones().value(ZoneNames::STACK)->getCards().isEmpty());
+
+    const int before = life(players[0]);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], offers[0], ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    EXPECT_EQ(life(players[0]), before + 2);
+
+    // The turn ends: the effect is gone and the next upkeep of the same player offers nothing.
+    game->setActivePlayer(1);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+    game->setActivePlayer(0);
+    game->setActivePhase(1);
+    for (const Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        EXPECT_FALSE(card->isOfferedTrigger()) << "an ended effect offered a trigger";
+    }
+}
+
+TEST_F(EffectStaticTest, AnOfferLeftOnTheStackAfterTheEffectEndedIsRefused)
+{
+    startGame();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Vow", ZoneNames::STACK), ges), Response::RespOk);
+    game->setActivePhase(1);
+    Server_Card *offer = nullptr;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        offer = card->isOfferedTrigger() ? card : offer;
+    }
+    ASSERT_NE(offer, nullptr);
+    game->setActivePlayer(1);
+    const int before = life(players[0]);
+    GameEventStorage ges2;
+    EXPECT_NE(resolve(players[0], offer, ges2), Response::RespOk);
+    EXPECT_NE(refusalOf(ges2).indexOf("ended"), -1) << refusalOf(ges2).toStdString();
+    EXPECT_EQ(life(players[0]), before);
+}
+
+TEST_F(EffectStaticTest, EmblemKeepsOfferingAndUndoTakesItBack)
+{
+    startGame();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Seal", ZoneNames::STACK), ges), Response::RespOk)
+        << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_TRUE(game->getEffectStatics()[0].permanent);
+    game->setActivePlayer(1);
+    game->setActivePlayer(0);
+    EXPECT_EQ(game->getEffectStatics().size(), 1) << "an emblem outlasts the turn";
+    game->setActivePhase(1);
+    int offers = 0;
+    for (const Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        offers += card->isOfferedTrigger() ? 1 : 0;
+    }
+    EXPECT_EQ(offers, 1);
+    EXPECT_EQ(game->getEffectStatics().size(), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(EffectStaticTest, UnsupportedTriggerModeIsRefused)
+{
+    startGame();
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], put(players[0], "Test Odd", ZoneNames::STACK), ges), Response::RespOk);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 
 TEST_F(EffectStaticTest, PumpsMyCreaturesUntilTheTurnEndsAndUndoTakesItBack)

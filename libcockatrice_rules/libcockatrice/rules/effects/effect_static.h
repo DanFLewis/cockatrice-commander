@@ -10,21 +10,54 @@
 namespace rules
 {
 
-/// What an `Effect` link adds, as far as the server can run it: one static ability held until end of turn.
+/// The index an offered trigger token carries when it stands for a trigger of a resolved Effect (FX-S3) rather than
+/// a `T:` line or a Saga chapter: `kEffectTriggerOfferBase + effectId * kEffectTriggerStride + ordinal`, where the
+/// ordinal is the trigger's place in the effect's `Triggers$` list. Above every Saga chapter index.
+constexpr int kEffectTriggerOfferBase = 100000;
+constexpr int kEffectTriggerStride = 32; ///< also the cap on triggers one Effect may name
+
+[[nodiscard]] inline bool isEffectTriggerOffer(int offeredIndex)
+{
+    return offeredIndex >= kEffectTriggerOfferBase;
+}
+[[nodiscard]] inline int effectTriggerOfferIndex(int effectId, int ordinal)
+{
+    return kEffectTriggerOfferBase + effectId * kEffectTriggerStride + ordinal;
+}
+[[nodiscard]] inline int effectIdOfOffer(int offeredIndex)
+{
+    return (offeredIndex - kEffectTriggerOfferBase) / kEffectTriggerStride;
+}
+[[nodiscard]] inline int effectOrdinalOfOffer(int offeredIndex)
+{
+    return (offeredIndex - kEffectTriggerOfferBase) % kEffectTriggerStride;
+}
+
+/// Parses the trigger line in an SVar an Effect's `Triggers$` names. An effect's triggers sit in the command zone
+/// in Forge (`TriggerZones$ Command`); the server has no such zone, so that one parameter is dropped and the trigger
+/// is judged like a watcher on a battlefield. Any other zone is kept and keeps the trigger manual.
+[[nodiscard]] ScriptAbility effectTriggerLine(const QString &svarValue);
+
+/// What an `Effect` link adds, as far as the server can run it: one static ability and/or triggers, held until end
+/// of turn or (with triggers, `Duration$ Permanent`: an emblem) for the rest of the game.
 struct EffectStaticSpec
 {
-    QString svar;          ///< the SVar `StaticAbilities$` names
+    QString svar;          ///< the SVar `StaticAbilities$` names, empty for an effect that only has triggers
     ScriptAbility ability; ///< that SVar's static line, parsed
+    QStringList triggers;  ///< the SVars `Triggers$` names, each a `Mode$` trigger line the server can offer
+    bool permanent = false; ///< `Duration$ Permanent`: lasts for the rest of the game (only with triggers)
     QStringList reasons;   ///< why the link can't be run; empty when it can
 
     [[nodiscard]] bool supported() const
     {
-        return reasons.isEmpty() && !svar.isEmpty();
+        return reasons.isEmpty() && (!svar.isEmpty() || !triggers.isEmpty());
     }
 
-    /// Reads @p link (`DB$ Effect | StaticAbilities$ Name`) against the face's @p svars. Supported: no `Duration$` or an
-    /// end-of-turn one, one named static that a P/T, keyword or combat-restriction compute can evaluate, and no
-    /// triggers, replacements or remembered cards. Reasons are stable keys (`param:Effect.Triggers`, `static:...`).
+    /// Reads @p link (`DB$ Effect | StaticAbilities$ Name | Triggers$ A,B`) against the face's @p svars. Supported:
+    /// no `Duration$` or an end-of-turn one (`Permanent` too when there are triggers), at most one named static that a
+    /// P/T, keyword or combat-restriction compute can evaluate, triggers whose mode and Execute chain the server
+    /// can run, and no replacements or remembered cards. Reasons are stable keys (`param:Effect.X`, `static:...`,
+    /// `trigger:...`).
     static EffectStaticSpec parse(const ScriptAbility &link, const QMap<QString, QString> &svars);
 };
 
