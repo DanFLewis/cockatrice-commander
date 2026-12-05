@@ -61,6 +61,7 @@ void registerAttachChecks(EffectRegistry &registry);
 void registerZoneChecks(EffectRegistry &registry);
 void registerLibraryLookChecks(EffectRegistry &registry);
 void registerSetStateChecks(EffectRegistry &registry);
+void registerZoneChecks(EffectRegistry &registry);
 void registerZoneAllChecks(EffectRegistry &registry);
 void registerFixedTokensChecks(EffectRegistry &registry);
 
