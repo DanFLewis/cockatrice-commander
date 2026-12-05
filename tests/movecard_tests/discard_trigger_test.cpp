@@ -227,7 +227,7 @@ protected:
         for (const char *from : {ZoneNames::DECK, ZoneNames::HAND}) {
             const QList<Server_Card *> cards = zone(player, from)->getCards();
             for (int index = 0; index < cards.size(); ++index) {
-                if (cards[index]->getName() != name || from == to) {
+                if (cards[index]->getName() != name || qstrcmp(from, to) == 0) {
                     continue;
                 }
                 const QList<Server_Card *> before = zone(player, to)->getCards();
@@ -303,8 +303,6 @@ protected:
     }
 };
 
-} // namespace
-
 TEST_F(DiscardTriggerTest, CyclingOffersByDiscarderAndCard)
 {
     startGame();
@@ -379,3 +377,5 @@ TEST_F(DiscardTriggerTest, AutomationOffOffersNothing)
     cycleCmd(players[0], cycler);
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }
+
+} // namespace
