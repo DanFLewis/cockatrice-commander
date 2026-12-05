@@ -25,7 +25,6 @@ namespace
 const QString kFamily = QStringLiteral("Regenerate");
 const QString kMode = QStringLiteral("mode");
 const QString kGrant = QStringLiteral("grant");
-const QString kConsume = QStringLiteral("consume");
 
 /// Puts a regeneration shield on one permanent until end of turn.
 class GrantShieldEffect : public PlannedEffect
