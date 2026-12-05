@@ -62,7 +62,7 @@ ScriptAbility ScriptAbility::parse(const QString &text)
     return result;
 }
 
-bool CardFace::basePowerToughness(int &power, int &toughness) const
+bool parsePT(const QString &pt, int &power, int &toughness)
 {
     const int slash = pt.indexOf(QLatin1Char('/'));
     if (slash < 0) {
@@ -78,6 +78,32 @@ bool CardFace::basePowerToughness(int &power, int &toughness) const
     power = p;
     toughness = t;
     return true;
+}
+
+bool splitPT(const QString &pt, QString &power, QString &toughness)
+{
+    const QStringList sides = pt.split(QLatin1Char('/'));
+    if (sides.size() != 2) {
+        return false;
+    }
+    power = sides[0].trimmed();
+    toughness = sides[1].trimmed();
+    return true;
+}
+
+bool parsePTSide(const QString &side, int &value)
+{
+    bool ok = false;
+    const int parsed = side.trimmed().toInt(&ok);
+    if (ok) {
+        value = parsed;
+    }
+    return ok;
+}
+
+bool CardFace::basePowerToughness(int &power, int &toughness) const
+{
+    return parsePT(pt, power, toughness);
 }
 
 QString CardScript::cockatriceName() const

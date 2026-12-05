@@ -11,6 +11,7 @@
 #include <iostream>
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/script_support.h>
 
 using namespace rules;
@@ -76,12 +77,18 @@ TEST(ForgeCoverage, Report)
     // Faces whose ONLY blocker is that reason, split by where it comes from.
     QHash<QString, int> soleSpell, soleAbility, soleStatic;
     int soleFaces = 0, multiFaces = 0;
+    // Cost parsing (plan-mana-costs.md S1): face ManaCost and every A: Cost$.
+    int manaCosts = 0, manaCostsParsed = 0, abilityCosts = 0, abilityCostsParsed = 0, costsV1 = 0;
+    QHash<QString, int> costReasons;
     struct ApiTally
     {
         int chains = 0, supported = 0;
         QHash<QString, int> reasons;
     };
     QHash<QString, ApiTally> apiTally; // chains using each API, and what blocks them
+    int triggers = 0, triggersSupported = 0;
+    QHash<QString, ApiTally> triggerModes; // per Mode$: trigger lines, supported ones, and what blocks them
+    QHash<QString, int> triggerParams;     // trigger-param: reasons, each counted once per trigger line
 
     for (const QString &path : library.paths()) {
         const auto script = library.load(path);
@@ -92,6 +99,23 @@ TEST(ForgeCoverage, Report)
             }
             for (const QString &key : face.unknownKeys) {
                 unknownKeys[key]++;
+            }
+            if (!face.name.isEmpty() && !face.manaCost.isEmpty()) {
+                ++manaCosts;
+                const ManaCost c = ManaCost::parse(face.manaCost);
+                manaCostsParsed += c.valid ? 1 : 0;
+            }
+            for (const ScriptAbility &ab : face.abilities) {
+                if (!ab.has(QStringLiteral("Cost"))) {
+                    continue;
+                }
+                ++abilityCosts;
+                const Cost c = Cost::parse(ab.param(QStringLiteral("Cost")));
+                abilityCostsParsed += (c.unknownTokens.isEmpty() && c.mana.valid) ? 1 : 0;
+                costsV1 += c.isSupported() ? 1 : 0;
+                for (const QString &r : c.unsupportedReasons()) {
+                    costReasons[r]++;
+                }
             }
             const FaceSupport support = checkSupport(face);
             vetoed += support.vetoed ? 1 : 0;
@@ -112,6 +136,19 @@ TEST(ForgeCoverage, Report)
                 }
                 for (const QString &r : a.reasons) {
                     seen.insert(r);
+                }
+                if (a.source.startsWith(QLatin1String("T:"))) {
+                    ++triggers;
+                    triggersSupported += a.supported ? 1 : 0;
+                    ApiTally &m = triggerModes[a.api];
+                    ++m.chains;
+                    m.supported += a.supported ? 1 : 0;
+                    for (const QString &r : a.reasons) {
+                        m.reasons[r]++;
+                        if (r.startsWith(QLatin1String("trigger-param:"))) {
+                            triggerParams[r]++;
+                        }
+                    }
                 }
                 // Per-API tally for the step 2 gate: every API the A: chain uses.
                 if (a.source.startsWith(QLatin1String("A:"))) {
@@ -191,6 +228,31 @@ TEST(ForgeCoverage, Report)
             s << (i == 0 ? "  -- " : ", ") << top[i].first << " " << top[i].second;
         }
         s << "\n";
+    }
+    s << "\nTriggers (T: lines; offered to the controller as stack tokens): " << triggersSupported << " / " << triggers
+      << " supported (" << percent(triggersSupported, triggers) << ")\n";
+    {
+        QList<std::pair<QString, int>> modes;
+        for (auto it = triggerModes.cbegin(); it != triggerModes.cend(); ++it) {
+            modes.append({it.key(), it.value().chains});
+        }
+        std::sort(modes.begin(), modes.end(), [](const auto &x, const auto &y) { return x.second > y.second; });
+        for (int i = 0; i < std::min<qsizetype>(modes.size(), 8); ++i) {
+            const ApiTally &m = triggerModes[modes[i].first];
+            s << "  " << modes[i].first << ": " << m.supported << " / " << m.chains << "\n";
+        }
+    }
+    s << "Top trigger-param blockers:\n";
+    const auto topParams = ranked(triggerParams);
+    for (int i = 0; i < std::min<qsizetype>(topParams.size(), 6); ++i) {
+        s << "  " << topParams[i].second << "\t" << topParams[i].first << "\n";
+    }
+    s << "\nCost parsing: " << manaCostsParsed << " / " << manaCosts << " face ManaCost: lines parse ("
+      << percent(manaCostsParsed, manaCosts) << "), " << abilityCostsParsed << " / " << abilityCosts
+      << " A: Cost$ values parse (" << percent(abilityCostsParsed, abilityCosts) << "); " << costsV1
+      << " ability costs payable by v1\n";
+    for (const auto &[reason, count] : ranked(costReasons)) {
+        s << "  " << count << "\t" << reason << "\n";
     }
     s << "\nBlocking reasons, by number of faces they appear on:\n";
     const auto list = ranked(reasons);
