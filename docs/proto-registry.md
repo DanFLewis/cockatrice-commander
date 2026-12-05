@@ -86,3 +86,5 @@ extendee, so the same number may appear under different extendees.
 1. Read `cockatrice-plans/proto-numbers.md` and pick a number nobody has reserved.
 2. Reserve it there, then add it to the table above in the same change that introduces the `.proto` line.
 3. Run `ctest -R proto_numbers_test`.
+
+- PROMPT-S5 (divided-damage): no global numbers. Reuses ServerInfo_Prompt.Kind DIVIDE = 5; message-local ServerInfo_Prompt.Option field 7 `suggested`.
