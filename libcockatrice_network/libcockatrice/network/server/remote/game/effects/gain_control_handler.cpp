@@ -17,6 +17,7 @@
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_card.h"
+#include "../defined_resolver.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
 #include "../server_player.h"
@@ -25,6 +26,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/control_spec.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -229,20 +231,37 @@ public:
             return QStringLiteral("this change of control is done by hand");
         }
         const rules::ControlSpec spec = rules::ControlSpec::parse(link);
-        if (!ctx.targeted || !ctx.targetCard || !ctx.targetController || ctx.targetZone != ZoneNames::TABLE) {
-            return QStringLiteral("this effect needs a permanent as its target");
+        QList<EffectTarget> subjects;
+        if (spec.validTgts.isEmpty()) {
+            // TARGETS-NONE-2: Defined$ Self / Targeted / Enchanted / Equipped / Remembered.
+            if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(spec.defined), ctx,
+                                                                      ZoneNames::TABLE, subjects);
+                !reason.isEmpty()) {
+                return reason;
+            }
+        } else {
+            if (!ctx.targeted || !ctx.targetCard || !ctx.targetController || ctx.targetZone != ZoneNames::TABLE) {
+                return QStringLiteral("this effect needs a permanent as its target");
+            }
+            subjects.append({nullptr, ctx.targetCard, ctx.targetController});
         }
-        Server_Card *card = ctx.targetCard;
-        if (!ctx.caster || (ctx.isLeaving && ctx.isLeaving(card))) {
-            return QStringLiteral("%1 is leaving the battlefield; take it by hand").arg(nameOf(card));
+        QList<std::shared_ptr<PlannedEffect>> planned;
+        for (const EffectTarget &subject : subjects) {
+            Server_Card *card = subject.card;
+            if (!ctx.caster || (ctx.isLeaving && ctx.isLeaving(card))) {
+                return QStringLiteral("%1 is leaving the battlefield; take it by hand").arg(nameOf(card));
+            }
+            if (card->getParentCard() || card->isOfferedTrigger()) {
+                return QStringLiteral("%1 is attached to another permanent; take it by hand").arg(nameOf(card));
+            }
+            planned.append(std::make_shared<GainControlEffect>(
+                ctx.game, ctx.caster, subject.controller, card, spec.untap,
+                spec.duration == rules::ControlSpec::Duration::UntilEndOfTurn, spec.addKeywords,
+                ctx.spell ? ctx.spell->getName() : QString()));
         }
-        if (card->getParentCard() || card->isOfferedTrigger()) {
-            return QStringLiteral("%1 is attached to another permanent; take it by hand").arg(nameOf(card));
+        for (const auto &effect : planned) {
+            out.effects.append(effect);
         }
-        out.effects.append(std::make_shared<GainControlEffect>(
-            ctx.game, ctx.caster, ctx.targetController, card, spec.untap,
-            spec.duration == rules::ControlSpec::Duration::UntilEndOfTurn, spec.addKeywords,
-            ctx.spell ? ctx.spell->getName() : QString()));
         return {};
     }
 

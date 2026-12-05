@@ -115,7 +115,8 @@ bool takesSeveralTargets(const QString &api)
 /// The effects whose `Defined$` names cards (DefinedSpec) rather than players.
 bool takesDefinedCards(const QString &api)
 {
-    return api == QLatin1String("Pump") || api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone");
+    return api == QLatin1String("Pump") || api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone") ||
+           api == QLatin1String("Fight") || api == QLatin1String("GainControl") || api == QLatin1String("SetState");
 }
 
 /// `Valid <selector>` forms of Defined$ for the effects that act on any number of permanents.
@@ -304,7 +305,7 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         if (key == QLatin1String("Defined") && allowed.contains(key) && takesDefinedCards(ability.api)) {
             // DEFINED-S1: the subject is a card the server finds from the form (defined_spec.h).
             reasons.append(DefinedSpec::parse(value).reasons(ability.api, definedAllowsValid(ability.api)));
-            if (ability.has(QStringLiteral("ValidTgts"))) {
+            if (ability.has(QStringLiteral("ValidTgts")) && ability.api != QLatin1String("Fight")) {
                 reasons.append(QStringLiteral("defined:%1.with-ValidTgts").arg(ability.api));
             }
             continue;

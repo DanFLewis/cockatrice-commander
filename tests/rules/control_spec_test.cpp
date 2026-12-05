@@ -122,8 +122,8 @@ TEST(ControlSpecGain, UnsupportedValuesGetReasons)
     const ControlSpec dur = ability(QStringLiteral("SP$ GainControl | ValidTgts$ Creature | LoseControl$ EndOfCombat"));
     EXPECT_FALSE(dur.isSupported());
     EXPECT_TRUE(dur.reasons.contains("loseControl:EndOfCombat"));
-    const ControlSpec remembered = ability(QStringLiteral("DB$ GainControl | Defined$ Remembered"));
-    EXPECT_TRUE(remembered.reasons.contains("defined:Remembered"));
+    const ControlSpec remembered = ability(QStringLiteral("DB$ GainControl | Defined$ ChosenCard"));
+    EXPECT_TRUE(remembered.reasons.contains("defined:ChosenCard"));
     const ControlSpec cmc = ability(QStringLiteral("SP$ GainControl | ValidTgts$ Creature.cmcLEX"));
     EXPECT_FALSE(cmc.isSupported());
     EXPECT_FALSE(cmc.reasons.filter("valid:").isEmpty());
