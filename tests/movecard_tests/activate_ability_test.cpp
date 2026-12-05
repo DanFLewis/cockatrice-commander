@@ -107,6 +107,17 @@ const char *kScripts[][2] = {
              "A:AB$ Draw | Cost$ 1 T | NumCards$ 1 | SpellDescription$ Draw a card.\n"
              "A:AB$ Bogus | Cost$ T | SpellDescription$ Does something unknown.\n"
              "A:AB$ GainLife | Cost$ 5 | LifeAmount$ 3\n"},
+    {"walker", "Name:Test Walker
+ManaCost:2 U
+Types:Legendary Planeswalker Test
+Loyalty:4
+"
+               "A:AB$ Draw | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | NumCards$ 1
+"
+               "A:AB$ GainLife | Cost$ SubCounter<5/LOYALTY> | Planeswalker$ True | Ultimate$ True | LifeAmount$ 3
+"
+               "A:AB$ GainLife | Cost$ SubCounter<2/LOYALTY> | Planeswalker$ True | LifeAmount$ 1
+"},
     {"charm", "Name:Test Charm\nManaCost:1\nTypes:Instant\nA:SP$ Draw | Cost$ 1 | NumCards$ 1\n"},
     {"moon", "Name:Test Moon\nManaCost:2 R\nTypes:Enchantment\n"
              "S:Mode$ Continuous | Affected$ Land.nonBasic | RemoveAllAbilities$ True | AddType$ Mountain\n"
@@ -116,7 +127,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Seer", "Test Charm", "Test Moon"}) {
+    for (const char *name : {"Test Seer", "Test Charm", "Test Moon", "Test Walker"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -538,4 +549,89 @@ TEST_F(ActivateTest, AbilityListSkipsSpellsAndIsAnsweredWithAutomationOff)
     Response_CardSupport seerInfo;
     ASSERT_TRUE(serverrules::describeCardSupport(&server.library, QStringLiteral("Test Seer"), QString(), seerInfo));
     EXPECT_EQ(seerInfo.abilities_size(), 4);
+}
+
+class LoyaltyTest : public ActivateTest
+{
+protected:
+    static int loyaltyOf(const Server_Card *card)
+    {
+        return card->getCounters().value(card->counterIdForType(QStringLiteral("loyalty")), 0);
+    }
+
+    Server_Card *walker()
+    {
+        Server_Card *card = put(players[0], QStringLiteral("Test Walker"));
+        GameEventStorage ges;
+        game->applyEnterReplacements(ges);
+        return card;
+    }
+
+    Response::ResponseCode payToken(GameEventStorage &ges)
+    {
+        Command_PayCost pay;
+        pay.set_card_id(stackTop()->getId());
+        ResponseContainer rc(0);
+        return players[0]->cmdPayCost(pay, rc, ges);
+    }
+};
+
+TEST_F(LoyaltyTest, EntersWithPrintedLoyaltyAndAbilitiesAreSupported)
+{
+    startGame();
+    Server_Card *card = walker();
+    EXPECT_EQ(loyaltyOf(card), 4);
+    Response_CardSupport info;
+    ASSERT_TRUE(serverrules::describeCardSupport(&server.library, QStringLiteral("Test Walker"), QString(), info));
+    EXPECT_EQ(info.abilities_size(), 3);
+}
+
+TEST_F(LoyaltyTest, PlusCostAddsCountersAndSecondActivationIsRefused)
+{
+    startGame();
+    Server_Card *card = walker();
+    GameEventStorage ges;
+    ASSERT_EQ(activate(card, 0, ges, true), Response::RespOk);
+    EXPECT_EQ(loyaltyOf(card), 5);
+    GameEventStorage ges2;
+    EXPECT_NE(activate(card, 2, ges2, true), Response::RespOk);
+    EXPECT_FALSE(reasonOf(ges2, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
+    EXPECT_EQ(loyaltyOf(card), 5);
+}
+
+TEST_F(LoyaltyTest, MinusCostUltimateAndUndo)
+{
+    startGame();
+    Server_Card *card = walker();
+    GameEventStorage ges;
+    ASSERT_EQ(activate(card, 2, ges, true), Response::RespOk);
+    EXPECT_EQ(loyaltyOf(card), 2);
+    GameEventStorage ges2;
+    ASSERT_EQ(undoMana(players[0], ges2), Response::RespOk);
+    EXPECT_EQ(loyaltyOf(card), 4);
+    // The undo gives the turn's activation back.
+    GameEventStorage ges3;
+    ASSERT_EQ(activate(card, 0, ges3, true), Response::RespOk);
+    EXPECT_EQ(loyaltyOf(card), 5);
+}
+
+TEST_F(LoyaltyTest, NotEnoughLoyaltyIsNotPaid)
+{
+    startGame();
+    Server_Card *card = walker();
+    GameEventStorage ges;
+    ASSERT_EQ(activate(card, 1, ges, true), Response::RespOk); // -5 with 4 loyalty
+    EXPECT_EQ(loyaltyOf(card), 4);
+    EXPECT_TRUE(reasonOf(ges, Event_GameLogNotice::ABILITY_ACTIVATED).contains(QStringLiteral("loyalty")));
+}
+
+TEST_F(LoyaltyTest, ZeroLoyaltyAdvisory)
+{
+    startGame();
+    Server_Card *card = walker();
+    card->setCounterByType(QStringLiteral("loyalty"), 2);
+    GameEventStorage ges;
+    ASSERT_EQ(activate(card, 2, ges, true), Response::RespOk);
+    EXPECT_EQ(loyaltyOf(card), 0);
+    EXPECT_TRUE(reasonOf(ges, Event_GameLogNotice::ABILITY_ACTIVATED).contains(QStringLiteral("graveyard")));
 }
