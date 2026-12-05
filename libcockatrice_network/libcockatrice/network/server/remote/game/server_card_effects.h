@@ -15,12 +15,14 @@ class CardScriptLibrary;
 }
 
 /**
- * Runs a spell's Forge script on the server (docs/forge-rules.md, build order step 3).
+ * Runs a spell's Forge script on the server (docs/forge-rules.md, build order steps 3 and 5).
  *
  * Supported today: spells with exactly one spell ability whose chain uses only Draw, GainLife,
- * LoseLife, DestroyAll and Cleanup, with no targets and no choices. Everything is checked before
- * anything changes, so a refused resolve leaves the game as it was. Effects run through the
- * ordinary primitives (draw, set counter, move card), so clients see normal events.
+ * LoseLife, DestroyAll, Destroy, ChangeZone (battlefield to graveyard, exile, hand or library),
+ * DealDamage to a player and Cleanup, with no choices. At most one link may have a target, which
+ * comes from the one arrow the caster drew from the spell. Everything is checked before anything
+ * changes, so a refused resolve leaves the game as it was. Effects run through the ordinary
+ * primitives (draw, set counter, move card), so clients see normal events.
  */
 class CardEffectResolver
 {
