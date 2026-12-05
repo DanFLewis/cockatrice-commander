@@ -1,0 +1,132 @@
+// Investigate and other fixed-token APIs: the resolve side. The support side is
+// libcockatrice/rules/effects/fixed_tokens.cpp. Each API is read as the Token link it stands for and planned by
+// the same token planner (effectsupport::planTokens), so the missing-script reason and the 100 token cap are the
+// Token effect's own. The undo step is the existing CreateTokens one, undone by the resolver.
+
+#include "../effect_handler.h"
+#include "../effect_support.h"
+#include "../server_card.h"
+#include "../server_cardzone.h"
+#include "../server_player.h"
+#include "../../server_response_containers.h"
+
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effects/fixed_tokens.h>
+#include <libcockatrice/rules/token_effect.h>
+#include <libcockatrice/utility/zone_names.h>
+
+namespace
+{
+
+const QString kFamily = QStringLiteral("FixedTokens");
+
+/// Creates the tokens planned for the caster. Appearances are read at plan time so execute() needs no library.
+class FixedTokensEffect : public PlannedEffect
+{
+public:
+    struct Batch
+    {
+        QString script;
+        rules::TokenAppearance look;
+        int amount;
+    };
+
+    FixedTokensEffect(Server_Player *_caster, QList<Batch> _batches, bool _tapped)
+        : caster(_caster), batches(std::move(_batches)), tapped(_tapped)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *table = caster->getZones().value(ZoneNames::TABLE);
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::CreateTokens;
+        undoStep.playerId = caster->getPlayerId();
+        for (const Batch &batch : batches) {
+            for (int i = 0; i < batch.amount; ++i) {
+                const rules::TokenAppearance &look = batch.look;
+                const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
+                Server_Card *token = caster->createTokenCard(table, {look.name, QString()}, x, look.row,
+                                                             look.annotation, true, ges, false, look.color, look.pt);
+                token->setTokenScript(batch.script);
+                if (tapped) {
+                    caster->setCardAttrHelper(ges, caster->getPlayerId(), ZoneNames::TABLE, token->getId(), AttrTapped,
+                                              QStringLiteral("1"));
+                }
+                undoStep.createdTokenIds.append(token->getId());
+            }
+        }
+        if (!undoStep.createdTokenIds.isEmpty()) {
+            undoSteps.append(undoStep);
+        }
+    }
+
+private:
+    Server_Player *caster;
+    QList<Batch> batches;
+    bool tapped;
+};
+
+class FixedTokensHandler : public EffectHandler
+{
+public:
+    QString family() const override
+    {
+        return kFamily;
+    }
+
+    QStringList apis() const override
+    {
+        return {QStringLiteral("Investigate")};
+    }
+
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        const rules::FixedTokenMaker *maker = rules::fixedTokenMaker(link.api);
+        if (!maker || ctx.targeted) {
+            return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
+        }
+        const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+        if (!defined.isEmpty() && defined != QLatin1String("You")) {
+            return QStringLiteral("%1 for %2 is not resolved by the server yet").arg(link.api, defined);
+        }
+        int amount = 1;
+        if (link.has(QString::fromLatin1(maker->amountParam)) &&
+            !effectsupport::amountOf(link, QString::fromLatin1(maker->amountParam), ctx, &amount, QStringLiteral("1"))) {
+            return QStringLiteral("%1 with a computed amount is not resolved by the server yet").arg(link.api);
+        }
+        const rules::ScriptAbility token = rules::ScriptAbility::parse(
+            QStringLiteral("DB$ Token | TokenScript$ %1 | TokenAmount$ %2")
+                .arg(QString::fromLatin1(maker->tokenScript))
+                .arg(amount));
+        effectsupport::TokenPlan tokenPlan;
+        if (const QString reason = effectsupport::planTokens(*ctx.library, token, tokenPlan); !reason.isEmpty()) {
+            return reason;
+        }
+        QList<FixedTokensEffect::Batch> batches;
+        for (const auto &[script, count] : tokenPlan.tokens) {
+            batches.append({script, rules::tokenAppearance(ctx.library->findToken(script)->faces[0]), count});
+        }
+        out.effects.append(std::make_shared<FixedTokensEffect>(ctx.caster, batches, tokenPlan.tapped));
+        return {};
+    }
+
+    // The tokens are recorded as an ordinary CreateTokens step, which the resolver undoes itself.
+    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
+    {
+        return {};
+    }
+
+    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
+    {
+    }
+};
+
+} // namespace
+
+std::shared_ptr<const EffectHandler> effecthandlers::makeFixedTokensHandler()
+{
+    return std::make_shared<FixedTokensHandler>();
+}
