@@ -56,6 +56,14 @@ message Event_GameLogNotice {
         // Automated card effects: card_id (in zone_name, the battlefield) entered tapped because its own replacement
         // effect says so; card_name is the card.
         ENTERED_TAPPED = 43;
+        // Automated card effects: card_name was tapped for mana; value is how many mana were added and reason lists them
+        MANA_ADDED = 44;
+        // Automated card effects: card_name was not tapped for mana; reason says why and nothing changed
+        MANA_REFUSED = 45;
+        // Automated card effects: the most recent tap of card_name for mana was undone
+        MANA_UNDONE = 46;
+        // Automated card effects: undo mana could not be performed; reason says why and nothing changed
+        UNDO_MANA_FAILED = 47;
     }
 
     extend GameEvent {

@@ -47,6 +47,9 @@
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/response_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -389,6 +392,7 @@ void Server_Player::clearZones()
     }
     Server_AbstractPlayer::clearZones();
     commanders.clear();
+    manaHistory.clear();
     commanderTaxCounters.clear();
     commanderDamageCounters.clear();
     detachedCommanderDamage.clear();
@@ -1195,6 +1199,105 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve & /*cmd*/, ResponseConta
 
     game->popResolveRecord();
     event.set_notice_type(Event_GameLogNotice::RESOLVE_UNDONE);
+    ges.enqueueGameEvent(event, playerId);
+    return Response::RespOk;
+}
+
+Response::ResponseCode
+Server_Player::cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &rc, GameEventStorage &ges)
+{
+    if (!game->getAutomateCardEffects()) {
+        return Response::RespFunctionNotAllowed;
+    }
+    if (!game->getGameStarted()) {
+        return Response::RespGameNotStarted;
+    }
+    if (conceded) {
+        return Response::RespContextError;
+    }
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return Response::RespFunctionNotAllowed;
+    }
+    Server_CardZone *table = zones.value(ZoneNames::TABLE);
+    Server_Card *card = table ? table->getCard(cmd.card_id()) : nullptr;
+    if (!card) {
+        return Response::RespNameNotFound;
+    }
+
+    QStringList choice;
+    for (const std::string &pick : cmd.choice()) {
+        choice << QString::fromStdString(pick);
+    }
+    const QString cardName = card->getFaceDown() ? QString() : card->getName();
+    const ManaTapResult result = ManaTapper(game, this, *library).tap(card, cmd.ability_index(), choice, ges);
+
+    auto *re = new Response_TapForMana;
+    re->set_ability_index(result.abilityIndex);
+    re->set_amount(result.amount);
+    re->set_restriction_not_tracked(result.restricted);
+    for (const QString &option : result.options) {
+        re->add_options(option.toStdString());
+    }
+    Event_GameLogNotice event;
+    event.set_card_name(cardName.toStdString());
+    switch (result.status) {
+        case ManaTapResult::NeedsChoice:
+            re->set_needs_choice(true);
+            rc.setResponseExtension(re);
+            return Response::RespOk;
+        case ManaTapResult::Refused:
+            re->set_reason(result.reason.toStdString());
+            rc.setResponseExtension(re);
+            event.set_notice_type(Event_GameLogNotice::MANA_REFUSED);
+            event.set_reason(result.reason.toStdString());
+            ges.enqueueGameEvent(event, playerId);
+            return result.unsupported ? Response::RespFunctionNotAllowed : Response::RespContextError;
+        case ManaTapResult::Done:
+            break;
+    }
+    manaHistory.append(result.record);
+    while (manaHistory.size() > MAX_MANA_HISTORY) {
+        manaHistory.removeFirst();
+    }
+    rc.setResponseExtension(re);
+    event.set_notice_type(Event_GameLogNotice::MANA_ADDED);
+    event.set_value(result.amount);
+    event.set_reason(result.produced.toStdString());
+    ges.enqueueGameEvent(event, playerId);
+    return Response::RespOk;
+}
+
+Response::ResponseCode
+Server_Player::cmdUndoMana(const Command_UndoMana & /*cmd*/, ResponseContainer & /*rc*/, GameEventStorage &ges)
+{
+    if (!game->getAutomateCardEffects()) {
+        return Response::RespFunctionNotAllowed;
+    }
+    if (!game->getGameStarted()) {
+        return Response::RespGameNotStarted;
+    }
+    if (conceded) {
+        return Response::RespContextError;
+    }
+    Event_GameLogNotice event;
+    if (manaHistory.isEmpty()) {
+        event.set_notice_type(Event_GameLogNotice::UNDO_MANA_FAILED);
+        event.set_reason("there is no mana to undo");
+        ges.enqueueGameEvent(event, playerId);
+        return Response::RespContextError;
+    }
+    const ManaRecord record = manaHistory.last();
+    const QString reason = ManaTapper::undo(game, this, record, ges);
+    event.set_card_name(record.cardName.toStdString());
+    if (!reason.isEmpty()) {
+        event.set_notice_type(Event_GameLogNotice::UNDO_MANA_FAILED);
+        event.set_reason(reason.toStdString());
+        ges.enqueueGameEvent(event, playerId);
+        return Response::RespContextError;
+    }
+    manaHistory.removeLast();
+    event.set_notice_type(Event_GameLogNotice::MANA_UNDONE);
     ges.enqueueGameEvent(event, playerId);
     return Response::RespOk;
 }

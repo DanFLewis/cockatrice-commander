@@ -57,6 +57,8 @@ class Command_ResolveCard;
 class Command_PromptResponse;
 class Command_QueryValidTargets;
 class Command_UndoResolve;
+class Command_TapForMana;
+class Command_UndoMana;
 class Command_DeclareAttacker;
 class Command_DeclareBlocker;
 class Command_ConfirmCombat;
@@ -156,6 +158,10 @@ public:
     cmdConfirmCombat(const Command_ConfirmCombat &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdDeclareBlocker(const Command_DeclareBlocker &cmd, ResponseContainer &rc, GameEventStorage &ges);
+    virtual Response::ResponseCode
+    cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &rc, GameEventStorage &ges);
+    virtual Response::ResponseCode
+    cmdUndoMana(const Command_UndoMana &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdSetPlaymat(const Command_SetPlaymat &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode cmdGameSay(const Command_GameSay &cmd, ResponseContainer &rc, GameEventStorage &ges);
