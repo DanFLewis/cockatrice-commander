@@ -45,10 +45,13 @@ add_library(
   game/effect_handler.cpp
   game/effect_support.cpp
   game/effects/attach_handler.cpp
+  game/effects/library_look_handler.cpp
   game/effects/fixed_tokens_handler.cpp
+  game/effects/set_state_handler.cpp
   game/effects/tap_untap_handler.cpp
   game/effects/tap_untap_all_handler.cpp
   game/effects/zone_handler.cpp
+  game/effects/zone_all_handler.cpp
   game/server_abstract_participant.cpp
   game/server_abstract_player.cpp
   game/server_arrow.cpp

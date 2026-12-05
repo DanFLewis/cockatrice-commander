@@ -189,6 +189,11 @@ public:
         return {ZoneNames::TABLE, ZoneNames::GRAVE};
     }
 
+    bool multipleTargets() const override
+    {
+        return true;
+    }
+
     bool legalTargets(const rules::ScriptAbility &link,
                       const EffectPlanContext &ctx,
                       const Server_Card *spell,
@@ -207,8 +212,12 @@ public:
                 if (card == spell) {
                     continue;
                 }
-                const rules::Match m = spec.cards.matches(
-                    serverrules::factsOf(*ctx.library, card, player == ctx.caster, false));
+                rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, player == ctx.caster, false);
+                if (origin == QLatin1String(ZoneNames::GRAVE)) {
+                    facts.ownerKnown = true; // a graveyard is its owner's
+                    facts.youOwn = player == ctx.caster;
+                }
+                const rules::Match m = spec.cards.matches(facts);
                 if (m == rules::Match::No) {
                     continue;
                 }
@@ -252,20 +261,31 @@ public:
         if (!ctx.targeted) {
             return QStringLiteral("a ChangeZone without a target is not resolved by the server yet");
         }
-        if (!ctx.targetCard) {
-            return QStringLiteral("this spell targets a card, not a player");
-        }
-        Server_Card *card = ctx.targetCard;
         // Forge's library positions: 0 is the top, -1 the bottom.
         const int x = spec.hasLibraryPosition && spec.libraryPosition == -1 ? -1 : 0;
-        if (origin == QLatin1String(ZoneNames::TABLE)) {
-            return planFromBattlefield(ctx, card, destination, x, out);
+        const QList<EffectTarget> targets =
+            !ctx.targets.isEmpty() ? ctx.targets
+                                   : QList<EffectTarget>{{ctx.targetPlayer, ctx.targetCard, ctx.targetController}};
+        for (const EffectTarget &each : targets) {
+            if (!each.card) {
+                return QStringLiteral("this spell targets a card, not a player");
+            }
+            if (origin == QLatin1String(ZoneNames::TABLE)) {
+                if (const QString reason = planFromBattlefield(ctx, each.card, each.controller, destination, x, out);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+            } else if (origin == QLatin1String(ZoneNames::GRAVE)) {
+                if (const QString reason = planFromGraveyard(ctx, each.card, each.controller, destination, x, out);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+            } else {
+                return QStringLiteral("ChangeZone from %1 is not resolved by the server yet")
+                    .arg(link.param(QStringLiteral("Origin")));
+            }
         }
-        if (origin == QLatin1String(ZoneNames::GRAVE)) {
-            return planFromGraveyard(ctx, card, destination, x, out);
-        }
-        return QStringLiteral("ChangeZone from %1 is not resolved by the server yet")
-            .arg(link.param(QStringLiteral("Origin")));
+        return {};
     }
 
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
@@ -322,11 +342,12 @@ private:
 
     static QString planFromBattlefield(const EffectPlanContext &ctx,
                                        Server_Card *card,
+                                       Server_Player *controller,
                                        const QString &destination,
                                        int x,
                                        EffectPlan &out)
     {
-        if (ctx.targetZone != QLatin1String(ZoneNames::TABLE) || !ctx.targetController) {
+        if (!card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE) || !controller) {
             return QStringLiteral("%1 is not on the battlefield").arg(nameOf(card));
         }
         if (ctx.isLeaving && ctx.isLeaving(card)) {
@@ -342,25 +363,26 @@ private:
             return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
         }
         Server_Player *owner = nullptr;
-        if (const QString reason = findOwner(ctx.game, card, ctx.targetController, owner); !reason.isEmpty()) {
+        if (const QString reason = findOwner(ctx.game, card, controller, owner); !reason.isEmpty()) {
             return reason;
         }
         if (ctx.markLeaving) {
             ctx.markLeaving(card);
         }
-        out.effects.append(std::make_shared<LeaveBattlefieldEffect>(card, ctx.targetController, owner, destination, x));
+        out.effects.append(std::make_shared<LeaveBattlefieldEffect>(card, controller, owner, destination, x));
         return {};
     }
 
     static QString planFromGraveyard(const EffectPlanContext &ctx,
                                      Server_Card *card,
+                                     Server_Player *owner,
                                      const QString &destination,
                                      int x,
                                      EffectPlan &out)
     {
-        Server_Player *owner = ctx.targetController;
         Server_CardZone *grave = owner ? owner->getZones().value(ZoneNames::GRAVE) : nullptr;
-        if (ctx.targetZone != QLatin1String(ZoneNames::GRAVE) || !grave || grave->getCard(card->getId()) != card) {
+        if (!card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::GRAVE) || !grave ||
+            grave->getCard(card->getId()) != card) {
             return QStringLiteral("%1 is not in a graveyard").arg(nameOf(card));
         }
         if (destination == QLatin1String(ZoneNames::GRAVE) || destination.isEmpty()) {
