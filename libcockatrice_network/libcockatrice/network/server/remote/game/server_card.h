@@ -86,8 +86,12 @@ private:
     int offeredTrigger = -1;
     QPointer<Server_ArrowTarget> offeredTriggerSource; // a Server_Card; QPointer needs the complete base type
     // The player the trigger event was about (TriggerEvent::controllerId: who drew, gained life, ...), or -1.
-    // Read by UnlessPayer$ TriggeredCardController (PROMPT-S6).
+    // Read by UnlessPayer$ TriggeredCardController (PROMPT-S6) and Defined$ TriggeredPlayer / TriggeredCardController.
     int offeredEventPlayer = -1;
+    // The owner of the card the trigger event was about (Defined$ TriggeredCardOwner), or -1 when unknown.
+    int offeredEventOwner = -1;
+    // Numeric magnitude of the trigger event (e.g. life gained or lost for TriggerCount$LifeAmount), or -1 when absent.
+    int offeredEventAmount = -1;
     // The spell a BecomesTarget event was about (a Ward offer counters it unless its controller pays).
     QPointer<Server_ArrowTarget> offeredEventCard;
     // An ability token (Command_ActivateAbility): the index of the `A:` line on the source face, or -1. It
@@ -431,6 +435,22 @@ public:
     void setOfferedEventPlayer(int playerId)
     {
         offeredEventPlayer = playerId;
+    }
+    int getOfferedEventOwner() const
+    {
+        return offeredEventOwner;
+    }
+    void setOfferedEventOwner(int playerId)
+    {
+        offeredEventOwner = playerId;
+    }
+    int getOfferedEventAmount() const
+    {
+        return offeredEventAmount;
+    }
+    void setOfferedEventAmount(int amount)
+    {
+        offeredEventAmount = amount;
     }
     Server_Card *getOfferedEventCard() const
     {

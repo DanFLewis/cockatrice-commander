@@ -137,7 +137,8 @@ ValidSelector ValidSelector::parse(const QString &text)
 {
     static const QSet<QString> props = {"YouCtrl", "OppCtrl", "YouDontCtrl", "Other",
                                         "Self",    "tapped",  "untapped", "EquippedBy",
-                                        "EnchantedBy", "AttachedBy", "YouOwn", "OppOwn", "attacking", "blocking", "nonToken",
+                                        "EnchantedBy", "AttachedBy", "YouOwn", "OppOwn", "attacking", "blocking",
+                                        "nonToken", "!token", "token",
                                         "IsCommander", "IsNotCommander", "ChosenType", "IsRemembered", "!IsRemembered"};
     ValidSelector selector;
     for (const QString &alternative : text.trimmed().split(QLatin1Char(','))) {
@@ -210,8 +211,10 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
             m = !card.rememberedKnown ? Match::Unknown : card.isRemembered ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("!IsRemembered")) {
             m = !card.rememberedKnown ? Match::Unknown : card.isRemembered ? Match::No : Match::Yes;
-        } else if (prop == QLatin1String("nonToken")) {
+        } else if (prop == QLatin1String("nonToken") || prop == QLatin1String("!token")) {
             m = !card.tokenKnown ? Match::Unknown : card.isToken ? Match::No : Match::Yes;
+        } else if (prop == QLatin1String("token")) {
+            m = !card.tokenKnown ? Match::Unknown : card.isToken ? Match::Yes : Match::No;
         } else if (QString stat, keyword; true) {
             bool flag = false;
             int number = 0;

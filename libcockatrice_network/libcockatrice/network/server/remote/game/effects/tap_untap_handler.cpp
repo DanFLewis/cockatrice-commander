@@ -3,6 +3,7 @@
 #include "../effect_handler.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_game.h"
 #include "../server_player.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
@@ -39,6 +40,9 @@ public:
         undoStep.tappedBefore = card->getTapped();
         controller->setCardAttrHelper(ges, undoStep.playerId, ZoneNames::TABLE, undoStep.cardId, AttrTapped,
                                       tap ? QStringLiteral("1") : QStringLiteral("0"));
+        if (!tap && !card->getTapped() && !card->getFaceDown() && !card->isOfferedTrigger()) {
+            controller->getGame()->noteCardEvent(rules::TriggerSpec::Event::Untaps, card);
+        }
         undoSteps.append(undoStep);
     }
 

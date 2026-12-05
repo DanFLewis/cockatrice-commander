@@ -129,6 +129,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
     if (ctx.spell && ctx.spell->getTimesKicked() >= 0) {
         board.timesKicked = ctx.spell->getTimesKicked(); // recorded by CostPayer; a manual cast leaves it unknown
     }
+    if (ctx.spell && ctx.spell->getOfferedEventAmount() >= 0) {
+        board.triggerLifeAmount = ctx.spell->getOfferedEventAmount();
+    }
     if (ctx.caster) {
         if (const Server_Counter *life = ctx.caster->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
             board.yourLife = life->getCount();

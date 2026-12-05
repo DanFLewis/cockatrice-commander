@@ -43,6 +43,7 @@ struct CountExpr::Node
         XPaid,
         TimesKicked,
         Kicked,
+        TriggerLifeAmount,
         Compare,
     };
     struct Op
@@ -224,6 +225,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = *board.timesKicked > 0 ? node.number : node.number2;
             }
             break;
+        case Node::TriggerLifeAmount:
+            value = board.triggerLifeAmount;
+            break;
         case Node::Compare: {
             const std::optional<int> tested = evaluateNode(*node.ref, board);
             if (!tested) {
@@ -354,6 +358,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (head == QLatin1String("Targeted$CardPower")) {
         node->kind = Node::TargetPower;
+        return node;
+    }
+    if (head == QLatin1String("TriggerCount$LifeAmount")) {
+        node->kind = Node::TriggerLifeAmount;
         return node;
     }
     if (head.startsWith(QLatin1String("SVar$"))) {
@@ -538,6 +546,7 @@ CountExpr CountExpr::parseAmount(const QString &text, const QMap<QString, QStrin
         trimmed = trimmed.mid(1).trimmed();
     }
     const bool inlineExpr = trimmed.startsWith(QLatin1String("Count$")) || trimmed.startsWith(QLatin1String("Targeted$")) ||
+                            trimmed.startsWith(QLatin1String("TriggerCount$")) ||
                             trimmed.startsWith(QLatin1String("Number$")) || trimmed.startsWith(QLatin1String("SVar$"));
     CountExpr expr = parse(inlineExpr ? trimmed : QStringLiteral("SVar$") + trimmed, svars);
     if (negate && expr.root) {
@@ -570,11 +579,31 @@ bool nodeUsesTarget(const Node &node)
     }
     return false;
 }
+bool nodeUsesTriggerLifeAmount(const Node &node)
+{
+    if (node.kind == Node::TriggerLifeAmount) {
+        return true;
+    }
+    if (node.ref && nodeUsesTriggerLifeAmount(*node.ref)) {
+        return true;
+    }
+    for (const Node::Op &op : node.ops) {
+        if (op.operand && nodeUsesTriggerLifeAmount(*op.operand)) {
+            return true;
+        }
+    }
+    return false;
+}
 } // namespace
 
 bool CountExpr::usesTarget() const
 {
     return root && nodeUsesTarget(*root);
+}
+
+bool CountExpr::usesTriggerLifeAmount() const
+{
+    return root && nodeUsesTriggerLifeAmount(*root);
 }
 
 std::optional<int> CountExpr::evaluate(const BoardView &board) const

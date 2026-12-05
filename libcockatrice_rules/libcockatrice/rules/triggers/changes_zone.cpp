@@ -1,7 +1,9 @@
-// Mode$ ChangesZone: a card entering the battlefield (Entered) or going from the battlefield to a graveyard (Dies).
+// Mode$ ChangesZone: a card entering the battlefield (Entered), going from the battlefield to a graveyard (Dies), or
+// moving between any other zones the server tracks (ZoneChanged).
 
 #include "../script_support.h"
 #include "../trigger_mode.h"
+#include "event_params.h"
 
 #include <QRegularExpression>
 #include <QSet>
@@ -26,21 +28,16 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
     }
     const QString destination = trigger.param(QStringLiteral("Destination")).trimmed();
     const QString origin = trigger.param(QStringLiteral("Origin"), QStringLiteral("Any")).trimmed();
-    if (destination == QLatin1String("Battlefield")) {
+    if (destination == QLatin1String("Battlefield") && origin == QLatin1String("Any")) {
         spec.event = TriggerSpec::Event::Entered;
-        if (origin != QLatin1String("Any")) {
-            spec.unsupported.append(QStringLiteral("trigger-zone:Origin.") + origin);
-        }
     } else if (destination == QLatin1String("Graveyard") && origin == QLatin1String("Battlefield")) {
         spec.event = TriggerSpec::Event::Dies;
-    } else if (destination == QLatin1String("Graveyard")) {
-        spec.unsupported.append(QStringLiteral("trigger-zone:Origin.") + origin);
+    } else if (destination.isEmpty() && !trigger.has(QStringLiteral("Origin"))) {
+        spec.unsupported.append(QStringLiteral("trigger-zone:Destination.(none)"));
     } else {
-        spec.unsupported.append(QStringLiteral("trigger-zone:Destination.") +
-                                (destination.isEmpty() ? QStringLiteral("(none)") : destination));
-        if (origin != QLatin1String("Any")) {
-            spec.unsupported.append(QStringLiteral("trigger-zone:Origin.") + origin);
-        }
+        spec.event = TriggerSpec::Event::ZoneChanged;
+        eventparams::parseZones(origin, QStringLiteral("Origin"), spec.originZones, spec);
+        eventparams::parseZones(destination, QStringLiteral("Destination"), spec.destinationZones, spec);
     }
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
     spec.selfOnly = valid == QLatin1String("Card.Self");
@@ -67,6 +64,15 @@ bool movedCardMatches(const TriggerSpec &spec, const TriggerContext &context)
     return spec.validCard.matches(context.facts) == Match::Yes;
 }
 
+bool zoneChangedMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    if ((!spec.originZones.isEmpty() && !spec.originZones.contains(context.originZone)) ||
+        (!spec.destinationZones.isEmpty() && !spec.destinationZones.contains(context.destinationZone))) {
+        return false;
+    }
+    return spec.validCard.matches(context.facts) == Match::Yes;
+}
+
 } // namespace
 
 void registerChangesZoneTrigger(TriggerModeRegistry &registry)
@@ -90,6 +96,13 @@ void registerChangesZoneTrigger(TriggerModeRegistry &registry)
     dies.watchesLeavers = true;
     dies.defaultText = QStringLiteral("When a permanent dies.");
     mode.events.append(dies);
+
+    TriggerEventRule zoneChanged;
+    zoneChanged.event = TriggerSpec::Event::ZoneChanged;
+    zoneChanged.matches = zoneChangedMatches;
+    zoneChanged.watchesLeavers = true;
+    zoneChanged.defaultText = QStringLiteral("When a card changes zones.");
+    mode.events.append(zoneChanged);
 
     registry.add(mode);
 }

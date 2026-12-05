@@ -127,6 +127,55 @@ const QSet<QString> &supportedDefinedPlayers()
     return defined;
 }
 
+bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
+{
+    if (supportedDefinedPlayers().contains(who)) {
+        return true;
+    }
+    return (who == QLatin1String("TriggeredPlayer") && scope.hasTriggeredPlayer) ||
+           (who == QLatin1String("TriggeredCardController") && scope.hasTriggeredCardController) ||
+           (who == QLatin1String("TriggeredCardOwner") && scope.hasTriggeredCardOwner);
+}
+
+TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
+{
+    TriggerScope scope;
+    switch (event) {
+        case TriggerSpec::Event::Drawn:
+            scope.hasTriggeredPlayer = true;
+            break;
+        case TriggerSpec::Event::LifeGained:
+        case TriggerSpec::Event::LifeLost:
+            scope.hasTriggeredPlayer = true;
+            scope.hasLifeAmount = true;
+            break;
+        case TriggerSpec::Event::Discarded:
+        case TriggerSpec::Event::Cycled:
+            scope.hasTriggeredPlayer = true;
+            scope.hasTriggeredCardOwner = true;
+            break;
+        case TriggerSpec::Event::Entered:
+        case TriggerSpec::Event::Attacks:
+        case TriggerSpec::Event::AttackerBlocked:
+        case TriggerSpec::Event::AttackerBlockedByCreature:
+        case TriggerSpec::Event::AttackerUnblocked:
+        case TriggerSpec::Event::Taps:
+        case TriggerSpec::Event::Untaps:
+        case TriggerSpec::Event::BecomesTarget:
+        case TriggerSpec::Event::DamageDone:
+            scope.hasTriggeredCardController = true;
+            break;
+        case TriggerSpec::Event::Dies:
+        case TriggerSpec::Event::ZoneChanged:
+            scope.hasTriggeredCardController = true;
+            scope.hasTriggeredCardOwner = true;
+            break;
+        default:
+            break;
+    }
+    return scope;
+}
+
 bool isCounterApi(const QString &api)
 {
     return api == QLatin1String("PutCounter") || api == QLatin1String("RemoveCounter") ||
@@ -143,7 +192,7 @@ const QSet<QString> &computedAmountParams()
 
 /// True when the non-integer amount @p value of @p key is one the server computes at resolve time.
 bool amountIsComputable(const ScriptAbility &ability, const QString &key, const QString &value,
-                        const QMap<QString, QString> *svars)
+                        const QMap<QString, QString> *svars, const TriggerScope &triggerScope)
 {
     if (!svars || !computedAmountParams().contains(key)) {
         return false;
@@ -152,15 +201,23 @@ bool amountIsComputable(const ScriptAbility &ability, const QString &key, const 
     if (!expr.isSupported()) {
         return false;
     }
+    if (expr.usesTriggerLifeAmount() && !triggerScope.hasLifeAmount) {
+        return false;
+    }
     // A count of the target needs an arrow to a card, which only a targeted link has.
     return !expr.usesTarget() || ability.has(QStringLiteral("ValidTgts"));
 }
 
 void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QStringList &reasons, bool playerChosen,
-                 const QMap<QString, QString> *svars = nullptr)
+                 const QMap<QString, QString> *svars = nullptr, const TriggerScope &triggerScope = {})
 {
     if (ability.api == QLatin1String("Token")) {
-        reasons.append(TokenEffect::parse(ability, svars).unsupported);
+        const TokenEffect token = TokenEffect::parse(ability, svars);
+        reasons.append(token.unsupported);
+        if (!token.amountExpr.isEmpty() && svars &&
+            CountExpr::parseAmount(token.amountExpr, *svars).usesTriggerLifeAmount() && !triggerScope.hasLifeAmount) {
+            reasons.append(QStringLiteral("expr:Token.TokenAmount"));
+        }
         return;
     }
     for (const auto &[key, value] : ability.params) {
@@ -228,12 +285,12 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             continue;
         }
         if (key == QLatin1String("Defined") && allowed.contains(key) &&
-            !supportedDefinedPlayers().contains(value.trimmed())) {
+            !definedPlayerSupported(value.trimmed(), triggerScope)) {
             reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
             continue;
         }
         if (key == QLatin1String("ValidPlayers") && allowed.contains(key)) {
-            if (!supportedDefinedPlayers().contains(value.trimmed())) {
+            if (!definedPlayerSupported(value.trimmed(), triggerScope)) {
                 reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
             }
             continue;
@@ -276,7 +333,7 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         } else if (!allowed.contains(key) && !commonParams().contains(key)) {
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
         } else if (numericParams().contains(key) && !isInteger(value) &&
-                   !amountIsComputable(ability, key, value, svars)) {
+                   !amountIsComputable(ability, key, value, svars, triggerScope)) {
             reasons.append(QStringLiteral("expr:%1.%2").arg(ability.api, key));
         }
     }
@@ -398,7 +455,8 @@ void checkChain(const CardFace &face,
                 int &targeted,
                 bool &playerChosen,
                 ChainFlow &flow,
-                int depth = 0)
+                int depth = 0,
+                const TriggerScope &triggerScope = {})
 {
     if (depth > 16) {
         reasons.append(QStringLiteral("chain:too-deep"));
@@ -408,7 +466,7 @@ void checkChain(const CardFace &face,
         reasons.append(QStringLiteral("unparsed"));
         return;
     }
-    reasons.append(checkAbilityLink(ability, playerChosen, &face.svars));
+    reasons.append(checkAbilityLink(ability, playerChosen, &face.svars, triggerScope));
     if (ability.api == QLatin1String("ChoosePlayer")) {
         playerChosen = true;
     }
@@ -454,7 +512,7 @@ void checkChain(const CardFace &face,
             bool modeChosen = playerChosen;
             ChainFlow modeFlow = flow;
             checkChain(face, ScriptAbility::parse(face.svars.value(name)), reasons, modeTargeted, modeChosen,
-                       modeFlow, depth + 1);
+                       modeFlow, depth + 1, triggerScope);
             if (flow.hand.isEmpty()) {
                 flow.hand = modeFlow.hand;
             }
@@ -491,7 +549,8 @@ void checkChain(const CardFace &face,
         reasons.append(QStringLiteral("svar-missing:") + sub);
         return;
     }
-    checkChain(face, ScriptAbility::parse(face.svars.value(sub)), reasons, targeted, playerChosen, flow, depth + 1);
+    checkChain(face, ScriptAbility::parse(face.svars.value(sub)), reasons, targeted, playerChosen, flow, depth + 1,
+               triggerScope);
 }
 
 /// Keywords a static may grant while the server can still run the card: the ones combat reads, plus the
@@ -629,12 +688,19 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
     int targeted = 0;
     bool playerChosen = false;
     ChainFlow flow;
-    checkChain(face, ScriptAbility::parse(face.svars.value(execute)), reasons, targeted, playerChosen, flow);
+    checkChain(face, ScriptAbility::parse(face.svars.value(execute)), reasons, targeted, playerChosen, flow, 0,
+               triggerScopeForEvent(spec.event));
 }
 
 } // namespace
 
-QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen, const QMap<QString, QString> *svars)
+TriggerScope triggerScopeFor(const ScriptAbility &trigger)
+{
+    return triggerScopeForEvent(TriggerSpec::parse(trigger).event);
+}
+
+QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen, const QMap<QString, QString> *svars,
+                             const TriggerScope &triggerScope)
 {
     QStringList reasons;
     if (!withUnless.isValid()) {
@@ -663,7 +729,7 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen,
     if (api == supportedApis().constEnd()) {
         reasons.append(QStringLiteral("api:") + ability.api);
     } else {
-        checkParams(ability, api.value(), reasons, playerChosen, svars);
+        checkParams(ability, api.value(), reasons, playerChosen, svars, triggerScope);
         checkTargets(ability, reasons);
     }
     return reasons;

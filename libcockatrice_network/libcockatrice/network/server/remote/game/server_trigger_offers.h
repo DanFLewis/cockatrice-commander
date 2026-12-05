@@ -37,13 +37,15 @@ struct TriggerEvent
     QString providerId;
     bool faceDown = false;
     bool token = false;      ///< destroyed instead of moved (a created token)
-    int controllerId = -1;   ///< the battlefield the card entered or left; for Drawn and LifeGained, the player
+    int controllerId = -1;   ///< the battlefield the card entered or left; for Drawn, LifeGained, LifeLost, the player
+    int ownerId = -1;        ///< the owner of the card when known (ChangesZone, Dies, Discarded, Cycled); -1 unknown
+    int eventAmount = -1;    ///< LifeGained / LifeLost: positive amount of life changed; -1 when not applicable
     rules::CardFacts facts;  ///< last-known facts (for watchers, later slices)
     rules::SpellFacts spell; ///< SpellCast events: the spell as cast; controllerId is the caster
     int phase = -1;          ///< Phase events: the Cockatrice phase number that began
     QList<ZoneBatchCard> batch; ///< ChangesZoneAll events: every card moved together
-    QString originZone;         ///< ChangesZoneAll events: the zone name the batch left
-    QString destinationZone;    ///< ChangesZoneAll events: the zone name it arrived in
+    QString originZone;         ///< ChangesZone (ZoneChanged) / ChangesZoneAll events: the zone name left
+    QString destinationZone;    ///< ChangesZone (ZoneChanged) / ChangesZoneAll events: the zone name arrived in
     int sourceControllerId = -1; ///< BecomesTarget events: who controls the spell or ability that targets; -1 unknown
     QPointer<QObject> sourceCard; ///< BecomesTarget events: the spell on a stack that targets (a Server_Card), when known
     int turnPlayerId = -1;   ///< Phase and SpellCast events: whose turn it is ("your upkeep")

@@ -3,6 +3,7 @@
 #include "../effect_handler.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_game.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "../../server_response_containers.h"
@@ -50,12 +51,15 @@ public:
         QVariantList changed;
         for (const Entry &entry : entries) {
             Server_CardZone *table = entry.controller->getZones().value(ZoneNames::TABLE);
-            const Server_Card *card = table ? table->getCard(entry.cardId) : nullptr;
+            Server_Card *card = table ? table->getCard(entry.cardId) : nullptr;
             if (!card || card->getTapped() == tap) {
                 continue; // it left, or something earlier in the chain already did this: skip, never refuse
             }
             entry.controller->setCardAttrHelper(ges, entry.controller->getPlayerId(), ZoneNames::TABLE, entry.cardId,
                                                 AttrTapped, flag(tap));
+            if (!tap && !card->getTapped() && !card->getFaceDown() && !card->isOfferedTrigger()) {
+                entry.controller->getGame()->noteCardEvent(rules::TriggerSpec::Event::Untaps, card);
+            }
             changed << entry.controller->getPlayerId() << entry.cardId;
         }
         if (omitted > 0) {
