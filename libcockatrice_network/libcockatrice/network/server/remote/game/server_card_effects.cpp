@@ -684,15 +684,21 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 for (Server_Player *p : step.players) {
                     Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
                     Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE);
+                    if (!deck || !grave) {
+                        continue;
+                    }
                     const int n = qMin(step.amount, deck->getCards().size());
                     ResolveUndoStep undoStep;
                     undoStep.kind = ResolveUndoStep::Mill;
                     undoStep.playerId = p->getPlayerId();
                     for (int i = 0; i < n; ++i) {
-                        undoStep.milledCardIds.append(deck->getCards().at(0)->getId());
+                        const int topId = deck->getCards().at(0)->getId();
                         CardToMove top;
-                        top.set_card_id(0); // the library is addressed by position
-                        p->moveCard(ges, deck, {&top}, grave, 0, 0);
+                        top.set_card_id(0); // the library is addressed by position, not card id
+                        if (p->moveCard(ges, deck, {&top}, grave, 0, 0) != Response::RespOk) {
+                            break; // record only the cards that actually moved
+                        }
+                        undoStep.milledCardIds.append(topId);
                     }
                     if (!undoStep.milledCardIds.isEmpty()) {
                         record.steps.append(undoStep);
