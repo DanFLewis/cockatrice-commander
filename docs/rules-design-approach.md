@@ -3,15 +3,18 @@
 This file records the principles behind the Commander rules automation in Servatrice and webatrice, so
 that each new slice is designed the same way. [forge-rules.md](forge-rules.md) covers how the Forge
 script interpreter works, along with each subsystem's decisions. [proto-registry.md](proto-registry.md)
-lists the reserved protocol numbers. When a slice raises a question this file doesn't answer, settle it
-with the person who owns the project and add the answer here.
+lists the protocol numbers in use on `commander-rules` (and points to the shared reservation file for
+in-flight branches). When a slice raises a question this file doesn't answer, settle it with the person
+who owns the project and add the answer here.
 
 ## Scope
 
 - Commander comes first, and Commander games here always have three or more players. Nothing needs to
   handle two-player Commander. Other formats get rules support only when it falls out of the Commander work.
-- Automation is opt-in per game ("Automate card effects"), independent of the Commander rules flag. A
-  game with it off behaves like stock Cockatrice.
+- Automation is opt-in per game ("Automate card effects"), independent of the Commander rules flag
+  (Commander-specific designations like `BecomeMonarch` and `TakeInitiative` require both). A game with
+  automation off behaves like stock Cockatrice, aside from tracking global `stack_order` (`Event_StackChanged`)
+  for shared-stack display.
 
 ## Principles
 
@@ -25,41 +28,57 @@ the automation adapts (see principle 3).
 ### 2. Advise, don't block
 
 When the server can check a rule, it reports a problem as an *issue* or a notice and lets the player
-proceed anyway. Where a command can be refused (declaring an attacker that can't attack, blocking without
-enough blockers for menace), it carries a `force` flag that the client shows as "Declare anyway". A
-refusal without a `force` path is kept for cases where the server can't compute a correct result at all,
-such as an unparsable P/T or an unsupported replacement effect. Then the step stays manual.
+proceed anyway. Where a combat or advisory legality command can be refused (declaring an attacker that
+can't attack, blocking without enough blockers for menace), it carries a `force` flag that the client
+shows as "Declare anyway". Refusals without a `force` path are kept for cases where the server can't
+compute a valid result (such as an unparsable P/T, an unsupported replacement effect, or a
+`Command_ResolveCard` refusal for illegal/missing targets) or where the state structurally can't hold
+the request (such as attacking a conceded or non-existent defender, or editing confirmed attackers before
+unconfirming). Then the step stays manual.
 
 Some state is tracked and never enforced: the global stack order, priority, and state-based actions,
 which are reported as advisory notices. No command is refused because of them.
 
 ### 3. No shadow state
 
-The server derives rules state from the live board after every command. It does not keep a separate
-model of the game that manual actions could put out of sync. Static P/T bonuses, granted keywords and
-similar values are recomputed each time. Values a player set by hand (a P/T override) are sticky until
-the player clears them, and recomputes leave them alone.
+The server derives continuous rules state from the live board after every command. It does not keep a
+separate shadow model of the game that manual actions could put out of sync. Layer 7a CDAs, additive
+static P/T bonuses, named `+1/+1`/`-1/-1` counters, end-of-turn buffs, and (as they land) static keyword
+grants are recomputed each time. Ephemeral tracking state that cannot be inferred from card fields alone
+(`CombatState`, global `stack_order`, `eotBuffs`, pending prompts, undo histories) stores IDs only and is
+pruned or cleared automatically on zone changes, manual overrides, phase or turn changes, and
+leave/concede. Values a player set by hand (a P/T override) are sticky until the player clears them, and
+recomputes leave them alone.
 
 ### 4. When unsure, leave it manual
 
 A wrong number is worse than no number. If the interpreter does not fully understand an ability, or a
 card is affected by something outside what's supported (copy effects, face-down cards, layers beyond
-additive P/T, selectors that need hidden information), that card or ability stays manual and the
-players handle it. Coverage is judged per ability chain: an ability is automated only when every step of
-its chain is supported. docs/forge-coverage.md tracks the counts and the reasons cards stay manual.
+Layer 7a CDAs, additive P/T, named `+1/+1`/`-1/-1` counters, and EOT buffs, or selectors that need hidden
+information), that card or ability stays manual and the players handle it. Coverage is judged per ability
+chain. Triggers, statics, and replacements stay manual unless the whole chain is supported. For spells,
+when a `SubAbility$` chain has at least one supported non-`Cleanup` link alongside unsupported links (or
+a spell-level static/replacement), `Command_ResolveCard` runs the supported parts, records them for undo,
+and emits `CARD_PARTIALLY_RESOLVED` listing what to finish by hand; spells with zero supported links are
+refused (`RESOLVE_REFUSED`). [forge-coverage.md](forge-coverage.md) tracks the counts and the reasons
+cards stay manual.
 
 ### 5. Every automated action can be undone as a unit
 
-Each resolve, combat damage step, mana payment or trigger batch emits ordinary game events and records
-enough to undo itself as one step. An undo is refused when the board has moved on in a way that makes
-it unsafe, for example when a milled card has already left the graveyard. New effect handlers supply
-`plan`, `execute` and `undo` together.
+Each resolved spell or trigger, combat damage step, or mana tap/payment emits ordinary game events and
+records enough to undo itself as one step (offered trigger tokens are declined individually by moving
+them off the stack; each resolved trigger undoes individually via `Command_UndoResolve`). An undo is
+refused when the board has moved on in a way that makes it unsafe, for example when a milled card has
+already left the graveyard. New effect handlers supply planning, execution, and undo together, checking
+all preconditions before mutating the board.
 
 ### 6. Effects run on explicit commands
 
 Effects run when a player asks for them: resolve, confirm combat, deal damage, tap for mana. Moving a
-card by hand does not run its effect. The one exception is enter-the-battlefield replacements such as
-"enters tapped", which apply to manual moves too, because skipping them would leave the board wrong.
+card by hand never resolves a spell or trigger effect. On a manual move, the server only applies
+enter-state replacements (`SelfEntersTapped` / `SelfDoesntUntap`, because skipping them would leave the
+board wrong), offers matching triggers as stack tokens (never auto-running them), and recomputes
+continuous statics.
 
 ### 7. Hidden information stays hidden
 
@@ -69,9 +88,11 @@ physical table.
 
 ### 8. Bounded output
 
-Automation must not flood a game. Trigger offers are capped at about 25 per command and 50 pending per
-player, both configurable. Triggers past the cap are dropped and a notice tells players to resolve them
-by hand. New features that can fan out (mass effects, repeat-each, copies) need a similar cap.
+Automation must not flood a game. Trigger offers are capped at 25 per command
+(`game/trigger_cap_per_command`) and 50 pending per player (`game/trigger_cap_per_player`), both
+configurable; token creation is likewise capped at 100 tokens per resolve. Triggers past the cap are
+dropped and a notice (`TRIGGER_FLOOD_CAPPED`) tells players to resolve them by hand. New features that
+can fan out (mass effects, repeat-each, copies) need a similar cap.
 
 ### 9. Forge scripts are read at runtime
 
@@ -85,9 +106,12 @@ syntax.
   stack. Nothing lights up just because a spell is on the stack.
 - Server issues are shown next to the action they're about, with the `force` option where the server
   offers one. They aren't modal errors.
-- Rules controls (prompts, combat, priority, undo) sit in docked bars and do not cover the battlefield.
-- Automated arrows and state (combat, damage, offered triggers) come from the server snapshot, so a
-  reconnect restores them. The client doesn't build its own copy.
+- Rules status and action controls (prompt waiting banner, combat, priority, undo) sit in docked bars and
+  do not cover the battlefield; interactive prompt pickers (`ServerPromptDialog`) open in a non-modal
+  floating panel for the responding player only.
+- Server-backed automated arrows and state (combat, damage, offered triggers) come from the server
+  snapshot, so a reconnect restores them. The client doesn't maintain a parallel copy of server-owned
+  state.
 - The desktop client ignores prompts, so a prompt always has a timeout and a manual fallback.
 
 ## Slices and PRs
@@ -95,10 +119,11 @@ syntax.
 - Each step is one PR, cut from `commander-rules` (server) or `main` (webatrice). No stacked branches.
 - A new rules family usually lands as a parser slice first (a spec type, its own test file, no server
   changes), then a server slice that uses it, then a webatrice slice for the UI.
-- Reserve protocol numbers in [proto-registry.md](proto-registry.md) before using them.
-  `proto_numbers_test` fails on collisions.
-- Each slice runs the tests for what it adds or changes. Breakage elsewhere is fixed on the base branch
-  after merges.
+- Reserve protocol numbers in `cockatrice-plans/proto-numbers.md` before coding, then add them to
+  [proto-registry.md](proto-registry.md) in the PR that introduces the `.proto` change.
+  `proto_numbers_test` scans `.proto` files and fails on collisions.
+- Each slice runs the tests for what it adds or changes (plus `proto_numbers_test` when `.proto` files
+  change). Breakage elsewhere is fixed on the base branch after merges.
 
 ## Checklist for a new slice
 
