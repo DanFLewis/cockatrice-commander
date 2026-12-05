@@ -1537,6 +1537,303 @@ TEST_F(OfferedTriggersTest, TokenIsNotCountedByAWipeAndSurvivesTheSourceLeaving)
     EXPECT_EQ(handSize(players[0]), handBefore + 1) << "the trigger resolves without its source";
 }
 
+/// A creature with thirty dies triggers, to run into the flood caps.
+static std::string swarmlingScript()
+{
+    std::string text = "Name:Test Swarmling\nManaCost:B\nTypes:Creature Insect\nPT:1/1\n";
+    for (int i = 0; i < 30; ++i) {
+        text += "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
+                "Execute$ TrigDraw\n";
+    }
+    return text + "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n";
+}
+
+/// Self dies triggers (trigger-types slice 1). Has its own scripts and deck so the shared fixture stays as it was.
+class DiesTriggersTest : public OfferedTriggersTest
+{
+protected:
+    std::string swarmling = swarmlingScript();
+
+    void SetUp() override
+    {
+        OfferedTriggersTest::SetUp();
+        server.library.addScript("dirge",
+                                 "Name:Test Dirge\nManaCost:1 B\nTypes:Creature Zombie\nPT:1/1\n"
+                                 "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | "
+                                 "ValidCard$ Card.Self | Execute$ TrigDraw | TriggerDescription$ When this dies, "
+                                 "draw a card.\nSVar:TrigDraw:DB$ Draw | NumCards$ 1\n");
+        server.library.addScript("swarmling", QString::fromStdString(swarmling));
+    }
+
+    /// Like startGame, with two Test Dirge and two Test Swarmling added to the shared deck.
+    void startGame(bool automate = true)
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 3,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = automate};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        DeckList deck;
+        deck.loadFromString_Native(QString::fromStdString(makeDeck()));
+        for (const char *name : {"Test Dirge", "Test Dirge", "Test Swarmling", "Test Swarmling"}) {
+            deck.addCard(name, "main");
+        }
+        const std::string deckText = deck.writeToString_Native().toStdString();
+        for (int i = 0; i < 3; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(deckText);
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    /// Puts a Test Dirge on @p player's battlefield; it was not moved there by a gated command, so no offer yet.
+    Server_Card *dirgeOnTable(Server_Player *player)
+    {
+        Server_Card *card = put(player, "Test Dirge", ZoneNames::TABLE);
+        EXPECT_NE(card, nullptr);
+        return card;
+    }
+};
+
+TEST_F(DiesTriggersTest, ManualMoveToTheGraveyardOffersOnTheControllersStack)
+{
+    startGame();
+    Server_Card *dirge = dirgeOnTable(players[0]);
+    const int handBefore = handSize(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(moveOne(players[0], dirge, ZoneNames::TABLE, ZoneNames::GRAVE, ges), Response::RespOk);
+    const QList<Server_Card *> tokens = offers(players[0]);
+    ASSERT_EQ(tokens.size(), 1);
+    EXPECT_EQ(tokens[0]->getName(), "Test Dirge");
+    EXPECT_EQ(tokens[0]->getOfferedTrigger(), 0);
+    EXPECT_EQ(tokens[0]->getOfferedTriggerSource(), nullptr) << "the card is no longer a permanent";
+    EXPECT_EQ(handSize(players[0]), handBefore) << "the offer did not draw";
+    const auto notices = noticesOf(ges, Event_GameLogNotice::TRIGGER_OFFERED);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices[0].card_id(), tokens[0]->getId());
+    EXPECT_EQ(offerCount(players[1]), 0);
+
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(players[0], tokens[0], resolveGes), Response::RespOk) << refusalOf(resolveGes).toStdString();
+    EXPECT_EQ(handSize(players[0]), handBefore + 1);
+    EXPECT_EQ(offerCount(players[0]), 0);
+}
+
+TEST_F(DiesTriggersTest, ACardOnAnotherPlayersBattlefieldOffersToItsCurrentController)
+{
+    startGame();
+    Server_Card *dirge = dirgeOnTable(players[0]);
+    steal(players[0], dirge, players[1]);
+    ASSERT_EQ(offerCount(players[1]), 0) << "changing battlefields is not entering by its own move";
+    Server_Card *stolen = zone(players[1], ZoneNames::TABLE)->getCards().last();
+    GameEventStorage ges;
+    ASSERT_EQ(moveOne(players[1], stolen, ZoneNames::TABLE, ZoneNames::GRAVE, ges), Response::RespOk);
+    EXPECT_EQ(offerCount(players[1]), 1);
+    EXPECT_EQ(offerCount(players[0]), 0);
+}
+
+TEST_F(DiesTriggersTest, OtherDestinationsAndFaceDownCardsOfferNothing)
+{
+    startGame();
+    for (const char *to : {ZoneNames::EXILE, ZoneNames::HAND}) {
+        Server_Card *dirge = dirgeOnTable(players[0]);
+        GameEventStorage ges;
+        ASSERT_EQ(moveOne(players[0], dirge, ZoneNames::TABLE, to, ges), Response::RespOk) << to;
+        EXPECT_EQ(offerCount(players[0]), 0) << to;
+    }
+    // Table to table is not dying either.
+    Server_Card *dirge = dirgeOnTable(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(moveOne(players[0], dirge, ZoneNames::TABLE, ZoneNames::TABLE, ges), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]), 0);
+
+    // Face-down permanents have no self triggers.
+    Server_Card *down = dirge;
+    GameCommand flip;
+    auto *flipCmd = flip.MutableExtension(Command_FlipCard::ext);
+    flipCmd->set_zone(ZoneNames::TABLE);
+    flipCmd->set_card_id(down->getId());
+    flipCmd->set_face_down(true);
+    GameEventStorage flipGes;
+    ASSERT_EQ(run(players[0], flip, flipGes), Response::RespOk);
+    ASSERT_TRUE(down->getFaceDown());
+    GameEventStorage ges2;
+    ASSERT_EQ(moveOne(players[0], down, ZoneNames::TABLE, ZoneNames::GRAVE, ges2), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]), 0);
+}
+
+TEST_F(DiesTriggersTest, NoOfferWithoutTheFlagOrForUnscriptedCards)
+{
+    startGame(false);
+    Server_Card *dirge = dirgeOnTable(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(moveOne(players[0], dirge, ZoneNames::TABLE, ZoneNames::GRAVE, ges), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]), 0);
+    EXPECT_TRUE(noticesOf(ges, Event_GameLogNotice::TRIGGER_OFFERED).isEmpty());
+}
+
+TEST_F(DiesTriggersTest, NoOfferForUnscriptedOrTriggerlessCards)
+{
+    startGame();
+    for (const char *name : {"Mystery Card", "Test Bear"}) {
+        Server_Card *card = put(players[0], name, ZoneNames::TABLE);
+        ASSERT_NE(card, nullptr) << name;
+        GameEventStorage ges;
+        ASSERT_EQ(moveOne(players[0], card, ZoneNames::TABLE, ZoneNames::GRAVE, ges), Response::RespOk) << name;
+        EXPECT_EQ(offerCount(players[0]), 0) << name;
+    }
+}
+
+TEST_F(DiesTriggersTest, ATokenWithAScriptedNameOffersAndAnUnscriptedOneDoesNot)
+{
+    startGame();
+    for (const char *name : {"Test Dirge", "Goblin"}) {
+        const int offersBefore = offerCount(players[0]);
+        Command_CreateToken create;
+        create.set_zone(ZoneNames::TABLE);
+        create.set_card_name(name);
+        create.set_pt("1/1");
+        create.set_destroy_on_zone_change(true);
+        ResponseContainer rc(0);
+        GameEventStorage createGes;
+        ASSERT_EQ(players[0]->cmdCreateToken(create, rc, createGes), Response::RespOk);
+        Server_Card *token = zone(players[0], ZoneNames::TABLE)->getCards().last();
+        ASSERT_EQ(token->getName(), name);
+        GameEventStorage ges;
+        ASSERT_EQ(moveOne(players[0], token, ZoneNames::TABLE, ZoneNames::GRAVE, ges), Response::RespOk);
+        EXPECT_EQ(count(players[0], ZoneNames::GRAVE, name), 0) << "a token ceases to exist";
+        EXPECT_EQ(offerCount(players[0]) - offersBefore, qstrcmp(name, "Test Dirge") == 0 ? 1 : 0) << name;
+    }
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(players[0], offers(players[0]).first(), resolveGes), Response::RespOk)
+        << refusalOf(resolveGes).toStdString();
+}
+
+TEST_F(DiesTriggersTest, SimultaneousDeathsOfferOnceEachAndOnlyForThoseWithTriggers)
+{
+    startGame();
+    const QList<Server_Card *> dirges = handCards(players[0], "Test Dirge", 2);
+    ASSERT_EQ(dirges.size(), 2);
+    GameEventStorage enterGes;
+    ASSERT_EQ(move(players[0], players[0], ZoneNames::HAND, dirges, players[0], ZoneNames::TABLE, enterGes),
+              Response::RespOk);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    for (Server_Card *offer : offers(players[0])) {
+        GameEventStorage away;
+        ASSERT_EQ(moveOne(players[0], offer, ZoneNames::STACK, ZoneNames::HAND, away), Response::RespOk);
+    }
+    ASSERT_EQ(offerCount(players[0]), 0);
+
+    QList<Server_Card *> all = zone(players[0], ZoneNames::TABLE)->getCards();
+    GameEventStorage ges;
+    ASSERT_EQ(move(players[0], players[0], ZoneNames::TABLE, all, players[0], ZoneNames::GRAVE, ges),
+              Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]), 2);
+    EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::TRIGGER_OFFERED).size(), 2);
+}
+
+TEST_F(DiesTriggersTest, AResolverDestroyDoesNotOfferYet)
+{
+    startGame();
+    dirgeOnTable(players[0]);
+    Server_Card *purge = put(players[1], "Test Purge", ZoneNames::STACK);
+    GameEventStorage purgeGes;
+    ASSERT_EQ(resolve(players[1], purge, purgeGes), Response::RespOk) << refusalOf(purgeGes).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Dirge"), 1);
+    EXPECT_EQ(offerCount(players[0]), 0);
+}
+
+TEST_F(DiesTriggersTest, UndoingAResolvedDiesOfferBringsTheTokenBackWithNoSource)
+{
+    startGame();
+    Server_Card *dirge = dirgeOnTable(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(moveOne(players[0], dirge, ZoneNames::TABLE, ZoneNames::GRAVE, ges), Response::RespOk);
+    const QList<Server_Card *> tokens = offers(players[0]);
+    ASSERT_EQ(tokens.size(), 1);
+    const int handBefore = handSize(players[0]);
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(players[0], tokens[0], resolveGes), Response::RespOk) << refusalOf(resolveGes).toStdString();
+    ASSERT_EQ(handSize(players[0]), handBefore + 1);
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(handSize(players[0]), handBefore);
+    const QList<Server_Card *> back = offers(players[0]);
+    ASSERT_EQ(back.size(), 1);
+    EXPECT_EQ(back[0]->getOfferedTrigger(), 0);
+    EXPECT_EQ(back[0]->getOfferedTriggerSource(), nullptr);
+    EXPECT_TRUE(noticesOf(undoGes, Event_GameLogNotice::TRIGGER_OFFERED).isEmpty()) << "undo never offers";
+
+    GameEventStorage again;
+    ASSERT_EQ(resolve(players[0], back[0], again), Response::RespOk) << refusalOf(again).toStdString();
+    EXPECT_EQ(handSize(players[0]), handBefore + 1);
+}
+
+TEST_F(DiesTriggersTest, FloodCapsLimitOffersPerCommandAndPerPlayerAndSaySo)
+{
+    startGame();
+    QList<Server_Card *> swarmlings = handCards(players[0], "Test Swarmling", 2);
+    ASSERT_EQ(swarmlings.size(), 2);
+    GameEventStorage enterGes;
+    ASSERT_EQ(move(players[0], players[0], ZoneNames::HAND, swarmlings, players[0], ZoneNames::TABLE, enterGes),
+              Response::RespOk);
+    EXPECT_TRUE(noticesOf(enterGes, Event_GameLogNotice::TRIGGER_FLOOD_CAPPED).isEmpty());
+
+    GameEventStorage first;
+    ASSERT_EQ(moveOne(players[0], swarmlings[0], ZoneNames::TABLE, ZoneNames::GRAVE, first), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]), 25) << "25 per command";
+    EXPECT_EQ(noticesOf(first, Event_GameLogNotice::TRIGGER_OFFERED).size(), 25);
+    const auto capped = noticesOf(first, Event_GameLogNotice::TRIGGER_FLOOD_CAPPED);
+    ASSERT_EQ(capped.size(), 1) << "once per command";
+    EXPECT_EQ(capped[0].value(), 5);
+    EXPECT_EQ(capped[0].reason(), "5 additional triggers omitted; resolve manually");
+
+    GameEventStorage second;
+    ASSERT_EQ(moveOne(players[0], swarmlings[1], ZoneNames::TABLE, ZoneNames::GRAVE, second), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]), 50);
+
+    // 50 pending: nothing more is offered, but the card still moves.
+    Server_Card *dirge = dirgeOnTable(players[0]);
+    GameEventStorage third;
+    ASSERT_EQ(moveOne(players[0], dirge, ZoneNames::TABLE, ZoneNames::GRAVE, third), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]), 50);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Dirge"), 1);
+    const auto cappedAgain = noticesOf(third, Event_GameLogNotice::TRIGGER_FLOOD_CAPPED);
+    ASSERT_EQ(cappedAgain.size(), 1);
+    EXPECT_EQ(cappedAgain[0].value(), 1);
+
+    // Resolving one makes room again.
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(players[0], offers(players[0]).first(), resolveGes), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]), 49);
+}
+
 /// Automated P/T (docs/forge-rules.md, build order step 6). Commands go through processGameCommand, as
 /// they do from a client, so the recompute after each command runs.
 class PtStaticsTest : public CardEffectsTest

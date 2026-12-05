@@ -423,6 +423,24 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
     Server_Card *card = cardStruct.card;
     int originalPosition = cardStruct.position;
 
+    // Automated card effects: a permanent going from a battlefield to a graveyard dies. Noted before the card is
+    // removed, while it is still what it was; a token is destroyed below and the later hooks never see it.
+    if (game->getAutomateCardEffects() && startzone->getName() == ZoneNames::TABLE &&
+        targetzone->getName() == ZoneNames::GRAVE && !card->isOfferedTrigger()) {
+        TriggerEvent event;
+        event.kind = rules::TriggerSpec::Event::Dies;
+        event.subject = card;
+        event.name = card->getName();
+        event.providerId = card->getProviderId();
+        event.faceDown = card->getFaceDown();
+        event.token = card->getDestroyOnZoneChange();
+        event.controllerId = startzone->getPlayer()->getPlayerId();
+        if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
+            event.facts = serverrules::factsOf(*library, card, true, true);
+        }
+        game->noteTriggerEvent(event);
+    }
+
     bool sourceBeingLookedAt;
     int position = startzone->removeCard(card, sourceBeingLookedAt);
 
