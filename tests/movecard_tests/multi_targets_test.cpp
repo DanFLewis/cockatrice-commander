@@ -92,17 +92,8 @@ const char *kScripts[][2] = {
     {"split", "Name:Test Split\nManaCost:2 R\nTypes:Instant\nA:SP$ DealDamage | Defined$ You | TargetMax$ 2 | NumDmg$ 2 | DividedAsYouChoose$ 2\n"},
     {"xtargets", "Name:Test X Targets\nManaCost:2 R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | TargetMax$ X | NumDmg$ 2\n"},
     {"tapper", "Name:Test Tapper\nManaCost:2 U\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | TargetMax$ 2 | NumAtt$ 1\n"},
-    {"samectl", "Name:Test Same Controller
-ManaCost:2 B
-Types:Instant
-A:SP$ Destroy | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | TargetsWithSameController$ True
-"},
-    {"countx", "Name:Test Count X
-ManaCost:2 U
-Types:Instant
-A:SP$ Pump | ValidTgts$ Creature | TargetMax$ X | NumAtt$ 1
-SVar:X:Count$Valid Creature.YouCtrl
-"},
+    {"samectl", "Name:Test Same Controller\nManaCost:2 B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | TargetsWithSameController$ True\n"},
+    {"countx", "Name:Test Count X\nManaCost:2 U\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | TargetMax$ X | NumAtt$ 1\nSVar:X:Count$Valid Creature.YouCtrl\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
 };
