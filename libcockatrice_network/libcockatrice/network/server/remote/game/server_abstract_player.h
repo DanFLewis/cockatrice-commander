@@ -6,6 +6,7 @@
 
 #include <QMap>
 #include <QString>
+#include <libcockatrice/utility/card_ref.h>
 #include <qtmetamacros.h>
 
 class CardToMove;
@@ -101,6 +102,19 @@ public:
     }
 
     int newCardId();
+
+    /// Creates a token in @p zone and sends the events for it. Returns the token. Color and P/T are ignored
+    /// for a face-down token.
+    Server_Card *createTokenCard(Server_CardZone *zone,
+                                 const CardRef &cardRef,
+                                 int xCoord,
+                                 int yCoord,
+                                 const QString &annotation,
+                                 bool destroyOnZoneChange,
+                                 GameEventStorage &ges,
+                                 bool faceDown = false,
+                                 const QString &color = QString(),
+                                 const QString &pt = QString());
 
     void addZone(Server_CardZone *zone);
     void addArrow(Server_Arrow *arrow);

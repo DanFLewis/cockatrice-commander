@@ -120,6 +120,14 @@ const char *kScripts[][2] = {
                "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player | Prevent$ True\n"},
     {"maybe", "Name:Test Maybe\nManaCost:B\nTypes:Instant\n"
               "A:SP$ Destroy | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1\n"},
+    {"muster", "Name:Test Muster\nManaCost:2 W\nTypes:Sorcery\nA:SP$ Token | TokenScript$ w_1_1_test | TokenAmount$ 3\n"},
+    {"pair", "Name:Test Pair\nManaCost:3\nTypes:Sorcery\n"
+             "A:SP$ Token | TokenScript$ w_1_1_test, c_a_rock_test | TokenAmount$ 2 | TokenTapped$ True\n"},
+    {"study", "Name:Test Study\nManaCost:1 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1 | SubAbility$ DBMake\n"
+              "SVar:DBMake:DB$ Token | TokenScript$ w_1_1_test\n"},
+    {"ghost", "Name:Test Ghost\nManaCost:1 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1 | SubAbility$ DBMake\n"
+              "SVar:DBMake:DB$ Token | TokenScript$ no_such_script\n"},
+    {"horde", "Name:Test Horde\nManaCost:9\nTypes:Sorcery\nA:SP$ Token | TokenScript$ w_1_1_test | TokenAmount$ 101\n"},
 };
 
 std::string makeDeck()
@@ -127,7 +135,8 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Insight", "Test Bargain", "Test Purge", "Test Bolt", "Test Bear", "Test Bear",
                              "Test Golem", "Test Sword", "Mystery Card", "Test Smite", "Test Banish", "Test Recall",
-                             "Test Bury", "Test Tuck", "Test Jab", "Test Ward Bear", "Test Mantle", "Test Maybe"}) {
+                             "Test Bury", "Test Tuck", "Test Jab", "Test Ward Bear", "Test Mantle", "Test Maybe", "Test Muster", "Test Pair", "Test Study",
+                             "Test Ghost", "Test Horde"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -1034,6 +1043,173 @@ TEST_F(CardEffectsTest, UndoTargetedDamageRestoresLife)
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     EXPECT_EQ(life(players[1]), 40);
     EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Bolt"), 1);
+}
+
+class TokenEffectsTest : public CardEffectsTest
+{
+protected:
+    void addTokens()
+    {
+        server.library.addTokenScript("w_1_1_test",
+                                      "Name:Test Soldier Token\nColors:white\nTypes:Creature Soldier\nPT:1/1\nK:Vigilance\nOracle:\n");
+        server.library.addTokenScript("c_a_rock_test",
+                                      "Name:Test Rock Token\nTypes:Artifact Rock\nOracle:A plain rock.\n");
+    }
+
+    Response::ResponseCode cast(const QString &name, GameEventStorage &ges, Server_Card **spellOut = nullptr)
+    {
+        Server_Card *spell = put(players[0], name, ZoneNames::STACK);
+        if (spellOut) {
+            *spellOut = spell;
+        }
+        return resolve(players[0], spell, ges);
+    }
+
+    static QList<Server_Card *> tokensOn(Server_Player *player, const QString &name)
+    {
+        QList<Server_Card *> result;
+        for (Server_Card *card : zone(player, ZoneNames::TABLE)->getCards()) {
+            if (card->getName() == name) {
+                result.append(card);
+            }
+        }
+        return result;
+    }
+};
+
+TEST_F(TokenEffectsTest, CreatesTypedFaceUpTokensAndSpellGoesToGraveyard)
+{
+    addTokens();
+    startGame();
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Muster", ges), Response::RespOk);
+    const auto tokens = tokensOn(players[0], "Test Soldier Token");
+    ASSERT_EQ(tokens.size(), 3);
+    for (const Server_Card *token : tokens) {
+        EXPECT_EQ(token->getColor(), "w");
+        EXPECT_EQ(token->getPT(), "1/1");
+        EXPECT_EQ(token->getAnnotation(), "Vigilance");
+        EXPECT_FALSE(token->getFaceDown());
+        EXPECT_FALSE(token->getTapped());
+        EXPECT_TRUE(token->getDestroyOnZoneChange());
+        EXPECT_EQ(token->getY(), 2);
+        EXPECT_EQ(token->getTokenScript(), "w_1_1_test");
+    }
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Muster"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK), 0);
+}
+
+TEST_F(TokenEffectsTest, ScriptListMakesEachAmountTappedInTheRightRows)
+{
+    addTokens();
+    startGame();
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Pair", ges), Response::RespOk);
+    const auto soldiers = tokensOn(players[0], "Test Soldier Token");
+    const auto rocks = tokensOn(players[0], "Test Rock Token");
+    ASSERT_EQ(soldiers.size(), 2);
+    ASSERT_EQ(rocks.size(), 2);
+    for (const Server_Card *token : soldiers + rocks) {
+        EXPECT_TRUE(token->getTapped());
+    }
+    EXPECT_EQ(soldiers.first()->getY(), 2);
+    EXPECT_EQ(rocks.first()->getY(), 1);
+    EXPECT_TRUE(rocks.first()->getColor().isEmpty());
+    EXPECT_EQ(rocks.first()->getAnnotation(), "A plain rock.");
+}
+
+TEST_F(TokenEffectsTest, DrawThenTokenChainWorks)
+{
+    addTokens();
+    startGame();
+    Server_Card *spell = put(players[0], "Test Study", ZoneNames::STACK);
+    const int hand = count(players[0], ZoneNames::HAND);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand + 1);
+    EXPECT_EQ(tokensOn(players[0], "Test Soldier Token").size(), 1);
+}
+
+TEST_F(TokenEffectsTest, RefusalsChangeNothing)
+{
+    addTokens();
+    startGame();
+    Server_Card *ghost = put(players[0], "Test Ghost", ZoneNames::STACK);
+    const int hand = count(players[0], ZoneNames::HAND);
+    GameEventStorage ghostGes;
+    EXPECT_EQ(resolve(players[0], ghost, ghostGes), Response::RespContextError);
+    EXPECT_NE(refusalOf(ghostGes).indexOf("no token script 'no_such_script'"), -1);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Ghost"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand); // nothing drawn
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE), 0);
+
+    GameEventStorage hordeGes;
+    EXPECT_EQ(cast("Test Horde", hordeGes), Response::RespContextError);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Horde"), 1);
+}
+
+TEST_F(TokenEffectsTest, NoTokenScriptsRefuses)
+{
+    startGame(); // addTokens() never called
+    GameEventStorage ges;
+    EXPECT_EQ(cast("Test Muster", ges), Response::RespContextError);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Muster"), 1);
+}
+
+TEST_F(TokenEffectsTest, UndoRemovesTokensAndReturnsSpell)
+{
+    addTokens();
+    startGame();
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Muster", ges), Response::RespOk);
+    // Counters and tapping do not stop an undo.
+    Server_Card *first = tokensOn(players[0], "Test Soldier Token").first();
+    GameEventStorage setup;
+    players[0]->setCardAttrHelper(setup, players[0]->getPlayerId(), ZoneNames::TABLE, first->getId(), AttrTapped,
+                                  QStringLiteral("1"));
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(tokensOn(players[0], "Test Soldier Token").size(), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Muster"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Muster"), 0);
+}
+
+TEST_F(TokenEffectsTest, UndoRefusedWhenATokenIsGone)
+{
+    addTokens();
+    startGame();
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Muster", ges), Response::RespOk);
+    CardToMove move;
+    move.set_card_id(tokensOn(players[0], "Test Soldier Token").first()->getId());
+    GameEventStorage moveGes;
+    ASSERT_EQ(players[0]->moveCard(moveGes, zone(players[0], ZoneNames::TABLE), {&move},
+                                   zone(players[0], ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    GameEventStorage undoGes;
+    EXPECT_EQ(undoResolve(players[0], undoGes), Response::RespContextError);
+    EXPECT_EQ(tokensOn(players[0], "Test Soldier Token").size(), 2);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Muster"), 1);
+    EXPECT_EQ(noticesOf(undoGes, Event_GameLogNotice::UNDO_RESOLVE_FAILED).size(), 1);
+}
+
+TEST_F(TokenEffectsTest, CreatedTokensAreTypedForDestroyAllAndUndoKeepsThemTyped)
+{
+    addTokens();
+    startGame();
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Muster", ges), Response::RespOk);
+    Server_Card *purge = put(players[1], "Test Purge", ZoneNames::STACK);
+    GameEventStorage purgeGes;
+    ASSERT_EQ(resolve(players[1], purge, purgeGes), Response::RespOk);
+    EXPECT_EQ(tokensOn(players[0], "Test Soldier Token").size(), 0);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[1], undoGes), Response::RespOk);
+    const auto back = tokensOn(players[0], "Test Soldier Token");
+    ASSERT_EQ(back.size(), 3);
+    EXPECT_EQ(back.first()->getTokenScript(), "w_1_1_test");
 }
 
 } // namespace

@@ -38,6 +38,7 @@ struct ResolveSnapshotCard
     QString pt;
     QString annotation;
     QMap<int, int> counters;
+    QString tokenScript; ///< token script the token was made from, so it stays typed
     int attachPlayerId = -1;
     QString attachZone;
     int attachCardId = -1;
@@ -60,12 +61,14 @@ struct ResolveUndoStep
         Draw,
         Life,
         LeaveBattlefield,
+        CreateTokens,
     } kind = Draw;
     int playerId = -1;
     int lifeDelta = 0;
     QList<int> drawnCardIds;
     QList<ResolveSnapshotCard> leftBattlefield;
     QList<ResolveDetachedAttachment> detachedAttachments;
+    QList<int> createdTokenIds; ///< CreateTokens: ids on the caster's battlefield
 };
 
 /// Complete record of a single resolved spell so Command_UndoResolve can reverse it as a unit.

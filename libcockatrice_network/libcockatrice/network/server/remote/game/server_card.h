@@ -51,6 +51,7 @@ private:
     QString ptString;
     QString annotation;
     bool destroyOnZoneChange;
+    QString tokenScript; ///< Token script file name this card was made from (server-only); empty otherwise.
     bool doesntUntap;
     // Commander format: set when the card is designated a commander. Survives zone changes
     // (unlike counters/PT/annotation, which resetState() clears) because the object persists.
@@ -208,6 +209,14 @@ public:
     void setAnnotation(const QString &_annotation)
     {
         annotation = _annotation;
+    }
+    const QString &getTokenScript() const
+    {
+        return tokenScript;
+    }
+    void setTokenScript(const QString &_tokenScript)
+    {
+        tokenScript = _tokenScript;
     }
     void setDestroyOnZoneChange(bool _destroy)
     {
