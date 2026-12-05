@@ -199,7 +199,8 @@ static void clearDroppedAttackers(Server_Game *game,
 {
     for (const CombatAttack &attack : before) {
         if (game->getCombat().findAttack(attack.attackerPlayerId, attack.attackerCardId) ||
-            attack.attackerPlayerId == exceptPlayerId && (exceptCardId == -1 || attack.attackerCardId == exceptCardId)) {
+            (attack.attackerPlayerId == exceptPlayerId &&
+             (exceptCardId == -1 || attack.attackerCardId == exceptCardId))) {
             continue;
         }
         Server_Player *player = findLivePlayer(game, attack.attackerPlayerId);

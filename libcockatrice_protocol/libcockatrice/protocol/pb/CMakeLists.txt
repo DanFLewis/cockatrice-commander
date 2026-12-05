@@ -121,6 +121,7 @@ set(PROTO_FILES
     event_move_card.proto
     event_notify_user.proto
     event_player_order_changed.proto
+    event_stack_changed.proto
     event_player_properties_changed.proto
     event_remove_from_list.proto
     event_remove_messages.proto
