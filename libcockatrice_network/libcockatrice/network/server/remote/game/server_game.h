@@ -375,6 +375,9 @@ public:
     /// Puts a token on the controller's stack for each supported self-enters or self-dies trigger of the
     /// remembered events, then forgets them. Nothing runs until the controller resolves the token.
     void offerTriggers(GameEventStorage &ges);
+    /// Offers only the ChangesZoneAll batches of the command (what a resolve, an ability or combat damage moved),
+    /// and forgets every other event.
+    void offerZoneBatches(GameEventStorage &ges);
     bool isTurnOrderReversed() const
     {
         return turnOrderReversed;

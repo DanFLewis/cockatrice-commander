@@ -29,6 +29,7 @@ struct TriggerSpec
         Taps,      ///< a permanent became tapped (triggers/taps.cpp)
         LifeGained, ///< a player's life total went up (triggers/life_gained.cpp)
         BecomesTarget, ///< a permanent became the target of a spell or ability on a stack (triggers/becomes_target.cpp)
+        ChangesZoneAll, ///< one or more cards moved together between zones (triggers/changes_zone_all.cpp)
     };
     enum class PlayerFilter
     {
@@ -64,6 +65,9 @@ struct TriggerSpec
     AttacksSpec attacks;
     /// DamageDone / DamageDoneOnce triggers: the parsed shape (triggers/damage_done.h); parsed only, stays manual.
     DamageDoneSpec damageDone;
+    /// ChangesZoneAll triggers: `Origin$` and `Destination$` as zone names ("table", "grave", ...); empty means any.
+    QStringList originZones;
+    QStringList destinationZones;
 
     [[nodiscard]] bool supported() const
     {
