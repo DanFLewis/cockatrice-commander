@@ -66,21 +66,7 @@ public:
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
-        const QString oldType = card->getChosenType();
-        const QString oldColor = card->getChosenColor();
-        const QString oldAnnotation = card->getAnnotation();
-        store(controller, ges, card, isColor ? oldType : value, isColor ? value : oldColor);
-
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = controller->getPlayerId();
-        step.cardId = card->getId();
-        step.data.insert(kType, oldType);
-        step.data.insert(kColor, oldColor);
-        step.data.insert(kBeforeNote, oldAnnotation);
-        step.data.insert(kAfter, card->chosenSummary());
-        undoSteps.append(step);
+        effecthandlers::applyChoice(card, controller, isColor, value, ges, undoSteps);
     }
 
 private:
@@ -173,6 +159,30 @@ public:
 };
 
 } // namespace
+
+void effecthandlers::applyChoice(Server_Card *card,
+                                 Server_Player *controller,
+                                 bool isColor,
+                                 const QString &value,
+                                 GameEventStorage &ges,
+                                 QList<ResolveUndoStep> &undoSteps)
+{
+    const QString oldType = card->getChosenType();
+    const QString oldColor = card->getChosenColor();
+    const QString oldAnnotation = card->getAnnotation();
+    store(controller, ges, card, isColor ? oldType : value, isColor ? value : oldColor);
+
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::Handler;
+    step.handler = kFamily;
+    step.playerId = controller->getPlayerId();
+    step.cardId = card->getId();
+    step.data.insert(kType, oldType);
+    step.data.insert(kColor, oldColor);
+    step.data.insert(kBeforeNote, oldAnnotation);
+    step.data.insert(kAfter, card->chosenSummary());
+    undoSteps.append(step);
+}
 
 std::shared_ptr<const EffectHandler> effecthandlers::makeChooseHandler()
 {

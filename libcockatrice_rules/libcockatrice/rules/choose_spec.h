@@ -33,6 +33,31 @@ struct ChooseSpec
     static ChooseSpec parse(const ScriptAbility &link, const QStringList *creatureTypes = nullptr);
 };
 
+/// The reasons the registered check gives for a ChooseType / ChooseColor @p link (parameters, who chooses, the list).
+QStringList checkChooseLink(const ScriptAbility &link);
+
+/**
+ * "As CARDNAME enters, choose a creature type / a color" (PROMPT-S4b): `K:ETBReplacement:Other:<SVar>` where the SVar
+ * is a plain `DB$ ChooseType` or `DB$ ChooseColor` that @ref ChooseSpec reads. Other `ETBReplacement:Other` lines
+ * (a player, a number, a card) are not this spec's: @ref present stays false for them.
+ */
+struct EtbChooseSpec
+{
+    bool present = false;   ///< the line is an enters-choose replacement of ChooseType / ChooseColor
+    QString svar;
+    ScriptAbility link;     ///< the SVar's ability
+    QStringList unsupported; ///< `etbchoose:<why>`; empty when the server can do it
+
+    bool isReadable() const
+    {
+        return present && unsupported.isEmpty();
+    }
+    /// One `K:` line of @p face (without the `K:`).
+    static EtbChooseSpec parseLine(const QString &line, const CardFace &face);
+    /// The face's enters-choose line; a second one is reported as unsupported.
+    static EtbChooseSpec parse(const CardFace &face);
+};
+
 } // namespace rules
 
 #endif

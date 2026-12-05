@@ -119,6 +119,18 @@ const char *kScripts[][2] = {
              "A:AB$ ChooseColor | Cost$ T | Defined$ You | Exclude$ black\n"
              "A:AB$ ChooseType | Cost$ T | Type$ Creature | ValidTypes$ Elf | Defined$ You\n"
              "S:Mode$ Continuous | Affected$ Creature.YouCtrl+ChosenType | AddPower$ 1 | AddToughness$ 1\n"},
+    {"adaptive", "Name:Test Adaptive\nManaCost:3\nTypes:Artifact Creature Construct\nPT:2/2\n"
+                 "K:ETBReplacement:Other:ChooseCT\n"
+                 "SVar:ChooseCT:DB$ ChooseType | Type$ Creature | AILogic$ MostProminentInComputerDeck\n"
+                 "S:Mode$ Continuous | Affected$ Creature.ChosenType+Other+YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
+    {"hue", "Name:Test Hue\nManaCost:2\nTypes:Artifact\n"
+            "K:ETBReplacement:Other:ChooseColor\nSVar:ChooseColor:DB$ ChooseColor | Defined$ You | Exclude$ black\n"},
+    {"solo", "Name:Test Solo\nManaCost:2\nTypes:Artifact\n"
+             "K:ETBReplacement:Other:ChooseCT\nSVar:ChooseCT:DB$ ChooseType | Type$ Creature | ValidTypes$ Elf\n"},
+    {"fancy", "Name:Test Fancy\nManaCost:2\nTypes:Artifact\n"
+              "K:ETBReplacement:Other:ChooseL\nSVar:ChooseL:DB$ ChooseType | Type$ Letter\n"},
+    {"player", "Name:Test Player\nManaCost:2\nTypes:Artifact\n"
+               "K:ETBReplacement:Other:ChooseP\nSVar:ChooseP:DB$ ChoosePlayer | Defined$ You\n"},
     {"elf", "Name:Test Elf\nManaCost:G\nTypes:Creature Elf\nPT:1/1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -126,7 +138,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Cave", "Test Elf", "Test Bear"}) {
+    for (const char *name :
+         {"Test Cave", "Test Elf", "Test Bear", "Test Adaptive", "Test Hue", "Test Solo", "Test Fancy", "Test Player"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -346,6 +359,52 @@ protected:
         return players[0]->cmdPromptResponse(cmd, rc, ges);
     }
 
+    /// Brings the first card called @p name from the library to hand, then to the battlefield with a client's
+    /// Command_MoveCard, so the server's enters hook runs. Returns the card on the battlefield.
+    Server_Card *enter(Server_Player *player, const QString &name)
+    {
+        Server_CardZone *deck = zone(player, ZoneNames::DECK);
+        Server_Card *inHand = nullptr;
+        for (int i = 0; i < deck->getCards().size() && !inHand; ++i) {
+            if (deck->getCards()[i]->getName() == name) {
+                CardToMove cardMove;
+                cardMove.set_card_id(i);
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, deck, {&cardMove}, zone(player, ZoneNames::HAND), 0, 0),
+                          Response::RespOk);
+                inHand = zone(player, ZoneNames::HAND)->getCards().last();
+            }
+        }
+        if (!inHand) {
+            ADD_FAILURE() << "no " << name.toStdString();
+            return nullptr;
+        }
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(ZoneNames::HAND);
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(inHand->getId());
+        lastMove = std::make_unique<GameEventStorage>();
+        ResponseContainer moveRc(0);
+        EXPECT_EQ(player->processGameCommand(command, moveRc, *lastMove), Response::RespOk);
+        return zone(player, ZoneNames::TABLE)->getCard(inHand->getId());
+    }
+
+    std::unique_ptr<GameEventStorage> lastMove;
+
+    Response::ResponseCode cancelPrompt(GameEventStorage &ges)
+    {
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(pendingId());
+        cmd.set_cancel(true);
+        ResponseContainer rc(0);
+        return players[0]->cmdPromptResponse(cmd, rc, ges);
+    }
+
     Response::ResponseCode undoResolve()
     {
         Command_UndoResolve cmd;
@@ -458,6 +517,112 @@ TEST_F(ChooseTest, AStaticReadsTheChosenType)
     recomputePtStatics(game, server.library, recompute);
     EXPECT_EQ(elf->getPT(), QStringLiteral("2/2"));
     EXPECT_EQ(bear->getPT(), QStringLiteral("2/2")); // a Bear is not an Elf: printed 2/2, no bonus
+}
+
+TEST_F(ChooseTest, EntersChoiceAsksAsTheCardEntersAndStaticsReadIt)
+{
+    startGame();
+    Server_Card *elf = enter(players[0], QStringLiteral("Test Elf"));
+    Server_Card *bear = enter(players[0], QStringLiteral("Test Bear"));
+    ASSERT_TRUE(elf && bear);
+    Server_Card *adaptive = enter(players[0], QStringLiteral("Test Adaptive"));
+    ASSERT_NE(adaptive, nullptr);
+    ASSERT_NE(pendingId(), 0u); // asked as it entered, by a hand move
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId());
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickMode);
+    EXPECT_TRUE(adaptive->getChosenType().isEmpty());
+    GameEventStorage before;
+    recomputePtStatics(game, server.library, before);
+    EXPECT_EQ(elf->getPT(), QStringLiteral("1/1")); // the static is inactive until a type is chosen
+
+    const int elfIndex = server.library.creatureTypes().indexOf(QStringLiteral("Elf"));
+    ASSERT_GE(elfIndex, 0);
+    GameEventStorage done;
+    ASSERT_EQ(answer(unsigned(elfIndex), done), Response::RespOk);
+    EXPECT_EQ(adaptive->getChosenType(), QStringLiteral("Elf"));
+    EXPECT_TRUE(adaptive->getAnnotation().contains(QStringLiteral("Chosen: Elf")));
+    GameEventStorage recompute;
+    recomputePtStatics(game, server.library, recompute);
+    EXPECT_EQ(elf->getPT(), QStringLiteral("2/2"));
+    EXPECT_EQ(bear->getPT(), QStringLiteral("2/2")); // printed, no bonus
+
+    ASSERT_EQ(undoResolve(), Response::RespOk); // one undo unit
+    EXPECT_TRUE(adaptive->getChosenType().isEmpty());
+}
+
+TEST_F(ChooseTest, EntersChoiceOfAColor)
+{
+    startGame();
+    Server_Card *hue = enter(players[0], QStringLiteral("Test Hue"));
+    ASSERT_NE(hue, nullptr);
+    ASSERT_NE(pendingId(), 0u);
+    EXPECT_EQ(game->getPendingResolve()->spec.options.size(), 4); // black is excluded
+    GameEventStorage done;
+    ASSERT_EQ(answer(3, done), Response::RespOk);
+    EXPECT_EQ(hue->getChosenColor(), QStringLiteral("Green"));
+    EXPECT_TRUE(hue->getChosenType().isEmpty());
+}
+
+TEST_F(ChooseTest, DecliningLeavesTheCardWithNoChoice)
+{
+    startGame();
+    Server_Card *adaptive = enter(players[0], QStringLiteral("Test Adaptive"));
+    ASSERT_NE(adaptive, nullptr);
+    ASSERT_NE(pendingId(), 0u);
+    GameEventStorage done;
+    ASSERT_EQ(cancelPrompt(done), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_TRUE(adaptive->getChosenType().isEmpty());
+    EXPECT_NE(adaptive->getZone(), nullptr);
+    EXPECT_EQ(adaptive->getZone()->getName(), QString(ZoneNames::TABLE)); // it stays in play
+}
+
+TEST_F(ChooseTest, EntersChoiceOfOneIsTakenWithoutAsking)
+{
+    startGame();
+    Server_Card *solo = enter(players[0], QStringLiteral("Test Solo"));
+    ASSERT_NE(solo, nullptr);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_EQ(solo->getChosenType(), QStringLiteral("Elf"));
+    ASSERT_EQ(undoResolve(), Response::RespOk);
+    EXPECT_TRUE(solo->getChosenType().isEmpty());
+}
+
+TEST_F(ChooseTest, EntersChoiceStaysManualWhenItCannotBeRead)
+{
+    startGame();
+    Server_Card *fancy = enter(players[0], QStringLiteral("Test Fancy"));
+    ASSERT_NE(fancy, nullptr);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_FALSE(reasonOf(*lastMove, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
+    Server_Card *other = enter(players[0], QStringLiteral("Test Player")); // a choice of something else is not ours
+    ASSERT_NE(other, nullptr);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_TRUE(reasonOf(*lastMove, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
+}
+
+TEST_F(ChooseTest, EntersChoiceDoesNothingWithAutomationOff)
+{
+    startGame(false);
+    Server_Card *adaptive = enter(players[0], QStringLiteral("Test Adaptive"));
+    ASSERT_NE(adaptive, nullptr);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_TRUE(adaptive->getChosenType().isEmpty());
+    EXPECT_TRUE(noticesOf(*lastMove, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
+}
+
+TEST_F(ChooseTest, EntersChoiceSpecReadsOnlyTheSupportedShape)
+{
+    using rules::EtbChooseSpec;
+    rules::CardFace face;
+    face.svars.insert("A", "DB$ ChooseColor | Defined$ You");
+    face.svars.insert("B", "DB$ ChooseColor | Defined$ Player.Opponent");
+    face.svars.insert("C", "DB$ ChoosePlayer | Defined$ You");
+    EXPECT_TRUE(EtbChooseSpec::parseLine("ETBReplacement:Other:A", face).isReadable());
+    EXPECT_FALSE(EtbChooseSpec::parseLine("ETBReplacement:Other:B", face).isReadable());
+    EXPECT_FALSE(EtbChooseSpec::parseLine("ETBReplacement:Other:A:Optional", face).isReadable());
+    EXPECT_FALSE(EtbChooseSpec::parseLine("ETBReplacement:Other:C", face).present);
+    EXPECT_FALSE(EtbChooseSpec::parseLine("ETBReplacement:Copy:A", face).present);
 }
 
 TEST_F(ChooseTest, CreatureTypesComeFromTheCardScripts)
