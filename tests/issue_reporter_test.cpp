@@ -105,6 +105,14 @@ TEST(IssueReporterConfigTest, NeedsEnabledTokenAndWellFormedRepo)
     EXPECT_FALSE(config.isConfigured());
     config.repo = "owner/name/extra";
     EXPECT_FALSE(config.isConfigured());
+    config.repo = "../..";
+    EXPECT_FALSE(config.isConfigured());
+    config = configured();
+    config.token = "tok\r\nX-Injected: 1";
+    EXPECT_FALSE(config.isConfigured());
+    config = configured();
+    config.apiBase = "file:///etc/passwd";
+    EXPECT_FALSE(config.isConfigured());
 }
 
 TEST(IssueReporterTest, NotConfiguredAnswersWithoutCallingGithub)

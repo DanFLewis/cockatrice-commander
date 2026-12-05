@@ -906,7 +906,10 @@ QString AbstractServerSocketInterface::issueGameContext(int gameId) const
                           .arg(game->getPlayerCount())
                           .arg(game->getActivePhase());
     if (!activeName.isEmpty()) {
-        context += QStringLiteral("\n- Active player: `%1`").arg(activeName.remove(QLatin1Char('`')));
+        activeName.remove(QLatin1Char('`'));
+        activeName.remove(QLatin1Char('\r'));
+        activeName.replace(QLatin1Char('\n'), QLatin1Char(' '));
+        context += QStringLiteral("\n- Active player: `%1`").arg(activeName.trimmed());
     }
     return context;
 }

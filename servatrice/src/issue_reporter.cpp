@@ -47,7 +47,27 @@ QString defuseMentions(const QString &text)
 
 bool IssueReportConfig::isConfigured() const
 {
-    return enabled && !token.trimmed().isEmpty() && repoPattern().match(repo).hasMatch();
+    const QString trimmedToken = token.trimmed();
+    if (!enabled || trimmedToken.isEmpty() || trimmedToken.contains(QLatin1Char('\r')) ||
+        trimmedToken.contains(QLatin1Char('\n'))) {
+        return false;
+    }
+    if (!repoPattern().match(repo).hasMatch()) {
+        return false;
+    }
+    const QString owner = repo.section(QLatin1Char('/'), 0, 0);
+    const QString name = repo.section(QLatin1Char('/'), 1, 1);
+    if (owner == QLatin1String(".") || owner == QLatin1String("..") || name == QLatin1String(".") ||
+        name == QLatin1String("..")) {
+        return false;
+    }
+    const QUrl baseUrl(apiBase);
+    const QString scheme = baseUrl.scheme().toLower();
+    if (!baseUrl.isValid() || baseUrl.host().isEmpty() ||
+        (scheme != QLatin1String("https") && scheme != QLatin1String("http"))) {
+        return false;
+    }
+    return true;
 }
 
 IssueReportConfig IssueReportConfig::fromSettings(const Getter &get)
@@ -212,12 +232,13 @@ void IssueReporter::sendWithNetwork(const IssueRequest &request, Reply reply)
     networkRequest.setRawHeader("X-GitHub-Api-Version", "2022-11-28");
     networkRequest.setRawHeader("User-Agent", "servatrice-issue-reporter");
     networkRequest.setRawHeader("Authorization", request.authorization);
+    networkRequest.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
     networkRequest.setTransferTimeout(15000);
 
     QNetworkReply *networkReply = manager->post(networkRequest, request.json);
     connect(networkReply, &QNetworkReply::finished, networkReply, [networkReply, reply = std::move(reply)]() {
         const int status = networkReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        const QByteArray body = networkReply->readAll();
+        const QByteArray body = networkReply->read(1024 * 1024);
         networkReply->deleteLater();
         reply(status, body);
     });
