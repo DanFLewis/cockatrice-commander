@@ -18,6 +18,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
@@ -88,13 +89,16 @@ const char *kScripts[][2] = {
     {"ritual", "Name:Test Ritual\nManaCost:R\nTypes:Instant\nA:SP$ Mana | Produced$ R | Amount$ 3\n"},
     {"mystery", "Name:Test Mixed\nManaCost:R\nTypes:Instant\nA:SP$ Mana | Produced$ W U\n"},
     {"anyc", "Name:Test Any\nManaCost:R\nTypes:Instant\nA:SP$ Mana | Produced$ Any | Amount$ 2\n"},
+    {"gen", "Name:Test Gen\nManaCost:2\nTypes:Artifact\n"
+            "A:AB$ PutCounter | Cost$ T | CounterType$ CHARGE | CounterNum$ 1 | SubAbility$ DBMana\n"
+            "SVar:DBMana:DB$ Mana | Produced$ R | Amount$ X\nSVar:X:Count$CardCounters.CHARGE\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Ritual", "Test Mixed", "Test Any"}) {
+    for (const char *name : {"Test Ritual", "Test Mixed", "Test Any", "Test Gen"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -273,6 +277,24 @@ TEST_F(ManaEffectTest, AnyColourAsksOnceAndAddsAllOfIt)
     ASSERT_EQ(players[0]->cmdPromptResponse(cmd, rc, ges), Response::RespOk);
     EXPECT_EQ(pool(players[0], "r"), 2);
     EXPECT_EQ(pool(players[0], "g"), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "r"), 0);
+}
+
+TEST_F(ManaEffectTest, CounterPlannedEarlierIsCountedByTheManaAmount)
+{
+    startGame();
+    Server_Card *gen = put(players[0], "Test Gen", ZoneNames::TABLE);
+    ASSERT_NE(gen, nullptr);
+    Command_ActivateAbility act;
+    act.set_card_id(gen->getId());
+    act.set_ability_index(0);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdActivateAbility(act, rc, ges), Response::RespOk);
+    Server_Card *token = players[0]->getZones().value(ZoneNames::STACK)->getCards().last();
+    ASSERT_EQ(resolve(players[0], token), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "r"), 1); // the counter put this resolve counts
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(pool(players[0], "r"), 0);
 }
