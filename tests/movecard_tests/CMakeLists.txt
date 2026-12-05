@@ -286,6 +286,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  saga_chapters_test
+  SOURCES
+  saga_chapters_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   spell_cast_triggers_test
   SOURCES
   spell_cast_triggers_test.cpp
