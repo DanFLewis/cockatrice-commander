@@ -69,9 +69,23 @@ public:
         if (!ctx.targetCard) {
             return QStringLiteral("this spell targets a card, not a player");
         }
-        out.effects.append(
-            std::make_shared<TapEffect>(ctx.targetCard, ctx.targetController, link.api == QLatin1String("Tap")));
+        const bool tap = link.api == QLatin1String("Tap");
+        if (ctx.targets.isEmpty()) {
+            out.effects.append(std::make_shared<TapEffect>(ctx.targetCard, ctx.targetController, tap));
+            return {};
+        }
+        for (const EffectTarget &each : ctx.targets) {
+            if (!each.card) {
+                return QStringLiteral("this spell targets a card, not a player");
+            }
+            out.effects.append(std::make_shared<TapEffect>(each.card, each.controller, tap));
+        }
         return {};
+    }
+
+    bool multipleTargets() const override
+    {
+        return true;
     }
 
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
