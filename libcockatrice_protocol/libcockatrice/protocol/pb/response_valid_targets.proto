@@ -1,0 +1,29 @@
+syntax = "proto2";
+import "response.proto";
+
+// Answer to Command_QueryValidTargets. Only battlefield cards are ever listed. Any table card or
+// player that is not listed is illegal; unknown cards are neither legal nor illegal (the server
+// cannot tell, e.g. a token without a script, or Protection and Ward), so clients should not mark them.
+message Response_ValidTargets {
+    extend Response {
+        optional Response_ValidTargets ext = 1300;
+    }
+
+    enum Status {
+        OK = 0;          // the lists below are meaningful
+        NO_SCRIPT = 1;   // the spell has no Forge script
+        NO_TARGETS = 2;  // the spell has no targeted effect
+        UNSUPPORTED = 3; // the target cannot be evaluated; see reason
+    }
+
+    message CardRef {
+        optional sint32 player_id = 1 [default = -1]; // owner of the battlefield the card is on
+        optional sint32 card_id = 2 [default = -1];
+    }
+
+    optional Status status = 1 [default = OK];
+    optional string reason = 2; // set when status is not OK
+    repeated CardRef legal_cards = 3;
+    repeated CardRef unknown_cards = 4;
+    repeated sint32 legal_player_ids = 5;
+}

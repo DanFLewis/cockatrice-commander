@@ -80,6 +80,15 @@ cd forge-cards && git sparse-checkout set forge-gui/res/cardsfolder
   are read and checked against `ValidTgts$` at Resolve; an illegal or missing target refuses the
   resolve with a reason. Arrows have no order, amounts or target slots, and are deleted when cards
   move or the phase changes, so multi-target and divided spells go through the prompt protocol.
+- **Valid-target query:** `Command_QueryValidTargets` (the caster's own stack or hand card) answers
+  with `Response_ValidTargets`: the battlefield cards and players the spell could target, plus
+  cards the server can't judge. It runs the same legality helpers as Resolve (`TargetSpec`,
+  `ValidSelector`, Shroud, Hexproof) and queues no game events, so nothing reaches other players,
+  spectators or the replay. It is advisory: arrows to any target stay allowed and Resolve checks
+  again. Only table cards are evaluated, and a face-down permanent is a typeless 2/2 with its
+  keywords skipped, so the answer can't reveal it. The status is `OK`, `NO_SCRIPT`, `NO_TARGETS`
+  or `UNSUPPORTED` (unparsed target part, several spell abilities or targeted effects, split card,
+  face-down spell).
 - **Coverage tool:** an opt-in test (set `FORGE_CARDSFOLDER`) parses the whole corpus and reports
   support per card, per ability and per whitelisted API, ranked by unknown API types and parameters.
   That ranking is the work queue. Planned: weight it by how often cards see play in Commander, not
@@ -110,6 +119,8 @@ cd forge-cards && git sparse-checkout set forge-gui/res/cardsfolder
    card to its owner's zone, DealDamage and targeted GainLife/LoseLife change a player's life.
    Shroud, Hexproof, Protection and Ward on the target's own script refuse. Tests:
    tests/rules and tests/movecard_tests/card_effects_test.cpp.)*
+5b. Valid-target query for client highlighting (`Command_QueryValidTargets` /
+   `Response_ValidTargets`), sharing Resolve's target legality checks. *(done, server side)*
 6. Additive P/T statics (`S:Mode$ Continuous` with `AddPower`/`AddToughness`) with the base,
    counters and override fields above.
 7. Offered triggers, `ChangesZone` ETB first.
@@ -154,5 +165,10 @@ cd forge-cards && git sparse-checkout set forge-gui/res/cardsfolder
 - A commander moved by Destroy or ChangeZone is not redirected to the command zone; the usual
   commander zone-change notice is raised and its owner moves it by hand.
 - Tokens come from Forge's separate `tokenscripts` folder and are left out of the first slices.
-- Valid-target highlighting and the stack with conditional auto-pass and priority are later work
-  that builds on `ValidSelector`, the prompt protocol and Resolve.
+- Valid-target query: Protection, Ward and cards whose type the server doesn't know (tokens without
+  a script) come back as `unknown_cards`; granted keywords, player hexproof and colour-based
+  protection are not seen, as in Resolve. Hand, library, graveyard and exile targets are never
+  listed. The webatrice highlighting that consumes the query is a separate change; the desktop
+  client doesn't send it.
+- The stack with conditional auto-pass and priority is later work that builds on `ValidSelector`,
+  the prompt protocol and Resolve.

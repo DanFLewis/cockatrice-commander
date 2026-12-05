@@ -152,6 +152,8 @@ public:
     Response::ResponseCode
     cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     Response::ResponseCode
+    cmdQueryValidTargets(const Command_QueryValidTargets &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
+    Response::ResponseCode
     cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     Response::ResponseCode cmdChangeZoneProperties(const Command_ChangeZoneProperties &cmd,
                                                    ResponseContainer &rc,

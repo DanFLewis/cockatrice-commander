@@ -205,6 +205,11 @@ message GameCommand {
         /// Server: Server_Player::cmdUndoResolve
         /// Client: reflected via ordinary card, counter and log notice events
         UNDO_RESOLVE = 1302;
+
+        /// Automated card effects: ask which battlefield cards and players a spell could legally target.
+        /// Server: Server_Player::cmdQueryValidTargets
+        /// Client: answered with Response_ValidTargets; no events
+        QUERY_VALID_TARGETS = 1304;
     }
 
     extensions 100 to max;
