@@ -20,6 +20,13 @@ message ServerInfo_Combat {
         repeated Blocker blocker = 5;
     }
 
+    // Something combat does not check (evasion, can't-attack/block statics), named after the card
+    message Issue {
+        optional sint32 player_id = 1 [default = -1];
+        optional sint32 card_id = 2 [default = -1];
+        optional string reason = 3;
+    }
+
     repeated Attack attack = 1;
     // The active player has locked the attackers (and tapped those without vigilance)
     optional bool attackers_confirmed = 2;
@@ -27,4 +34,6 @@ message ServerInfo_Combat {
     optional bool blockers_confirmed = 3;
     // 0 = no combat damage dealt yet, 1 = first-strike damage dealt, 2 = regular damage dealt
     optional sint32 damage_step = 4;
+    // Unchecked things about the declared combat
+    repeated Issue issue = 5;
 }

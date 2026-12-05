@@ -35,6 +35,7 @@ struct ResolveSnapshotCard
     int offeredTriggerSourceId = -1;
     int offeredTriggerSourcePlayerId = -1;
     QString name;
+    QString activeFace;     ///< the face showing (Server_Card::getActiveFace), restored by undo
     QString providerId;
     int x = 0;
     int y = 0;
@@ -132,6 +133,7 @@ public:
     /// populated with everything needed to undo the resolve. When only part of the spell's effect
     /// chain is automated, supported links still resolve and @p warningOut receives a human-readable
     /// summary of the unautomated parts to finish by hand.
+    /// A non-empty @p faceName that names one of the card's faces overrides the face the card is showing.
     ///
     /// Planning (everything up to the first board change) and execution are separate phases. With
     /// a @p cursor, a choice that has no stored answer stops planning: resolve returns an empty
@@ -142,7 +144,8 @@ public:
                     GameEventStorage &ges,
                     ResolveRecord *recordOut = nullptr,
                     QString *warningOut = nullptr,
-                    PromptCursor *cursor = nullptr);
+                    PromptCursor *cursor = nullptr,
+                    const QString &faceName = {});
 
     /// Fills @p out with the battlefield cards and players the spell @p spell (on the caster's stack
     /// or in their hand) could legally target, using the same checks as resolve(). Changes nothing.
