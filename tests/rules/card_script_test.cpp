@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/pt_static.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -346,4 +347,114 @@ TEST(TargetSpec, SplitsPlayersFromCards)
 
     EXPECT_EQ(TargetSpec::parse("Player.Other").unsupported, QStringList{"Player.Other"});
     EXPECT_EQ(TargetSpec::parse("Creature.cmcLE3").unsupported, QStringList{"cmcLE3"});
+}
+
+TEST(ValidSelector, UnknownPropertyIsUnknownNotIgnored)
+{
+    CardFacts bear = known({"Creature", "Bear"});
+    EXPECT_EQ(ValidSelector::parse("Creature.powerGE4").matches(bear), Match::Unknown);
+    EXPECT_EQ(ValidSelector::parse("Land.powerGE4").matches(bear), Match::No) << "the base settles it";
+    EXPECT_EQ(ValidSelector::parse("Creature.powerGE4+OppCtrl").matches(bear), Match::No) << "a known property fails";
+    bear.youControl = false;
+    EXPECT_EQ(ValidSelector::parse("Creature.powerGE4+OppCtrl").matches(bear), Match::Unknown);
+}
+
+TEST(ValidSelector, AttachmentPropertiesNeedTheSourceAttached)
+{
+    CardFacts bear = known({"Creature"});
+    EXPECT_EQ(ValidSelector::parse("Creature.EquippedBy").matches(bear), Match::No);
+    EXPECT_EQ(ValidSelector::parse("Creature.EnchantedBy").matches(bear), Match::No);
+    bear.sourceAttachedTo = true;
+    EXPECT_EQ(ValidSelector::parse("Creature.EquippedBy").matches(bear), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Creature.EnchantedBy").matches(bear), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Creature.AttachedBy").matches(bear), Match::Yes);
+    EXPECT_TRUE(ValidSelector::parse("Creature.EquippedBy").isSupported());
+}
+
+TEST(ValidSelector, SelfMatchesOnlyTheSource)
+{
+    CardFacts card = known({"Creature"});
+    EXPECT_EQ(ValidSelector::parse("Card.Self").matches(card), Match::No);
+    card.isSource = true;
+    EXPECT_EQ(ValidSelector::parse("Card.Self").matches(card), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Creature.Other").matches(card), Match::No);
+}
+
+TEST(PtStaticParse, AdditiveAnthem)
+{
+    const PtStatic s = PtStatic::parse(ScriptAbility::parse(
+        "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ -1 | Description$ x"));
+    EXPECT_EQ(s.kind, PtStatic::Additive);
+    EXPECT_EQ(s.power, 1);
+    EXPECT_EQ(s.toughness, -1);
+    EXPECT_EQ(PtStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | AddPower$ 2 | "
+                                                   "AffectedZone$ Battlefield"))
+                  .kind,
+              PtStatic::Additive);
+}
+
+TEST(PtStaticParse, UnsupportedWhenTheServerCannotEvaluateIt)
+{
+    for (const char *line : {"Mode$ Continuous | Affected$ Creature | SetPower$ 1 | SetToughness$ 1",
+                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ X",
+                             "Mode$ Continuous | Affected$ Creature | AddPower$ 1 | Condition$ PlayerTurn",
+                             "Mode$ Continuous | AddPower$ 1",
+                             "Mode$ Continuous | Affected$ Creature.powerGE4 | AddPower$ 1",
+                             "Mode$ Continuous | Affected$ Creature | AddPower$ 1 | AddKeyword$ Flying"}) {
+        EXPECT_EQ(PtStatic::parse(ScriptAbility::parse(line)).kind, PtStatic::Unsupported) << line;
+    }
+}
+
+TEST(PtStaticParse, NoneWhenItDoesNotTouchBattlefieldPT)
+{
+    EXPECT_EQ(PtStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | AddKeyword$ Vigilance"))
+                  .kind,
+              PtStatic::None);
+    EXPECT_EQ(PtStatic::parse(ScriptAbility::parse(
+                                  "Mode$ Continuous | Affected$ Creature | AddPower$ 1 | AffectedZone$ Graveyard"))
+                  .kind,
+              PtStatic::None);
+    EXPECT_EQ(PtStatic::parse(ScriptAbility::parse("Mode$ CantBlockBy | Affected$ Creature | AddPower$ 1")).kind,
+              PtStatic::None);
+}
+
+TEST(PtStaticParse, MissingAffectedAssumesEveryCard)
+{
+    const PtStatic s = PtStatic::parse(ScriptAbility::parse("Mode$ Continuous | SetPower$ 1"));
+    ASSERT_EQ(s.kind, PtStatic::Unsupported);
+    EXPECT_EQ(s.affected.matches(known({"Land"})), Match::Yes);
+}
+
+TEST(ScriptSupport, ContinuousStaticReasons)
+{
+    CardFace face;
+    face.statics.append(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature.powerGE4 | AddPower$ 1"));
+    face.statics.append(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | AddPower$ 1 | AffectedZone$ Hand"));
+    face.statics.append(ScriptAbility::parse("Mode$ Continuous | AddPower$ 1"));
+    face.statics.append(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | SetPower$ 1"));
+    const FaceSupport s = checkSupport(face);
+    EXPECT_TRUE(s.vetoReasons.contains("valid:powerGE4"));
+    EXPECT_TRUE(s.vetoReasons.contains("zone:Continuous.AffectedZone.Hand"));
+    EXPECT_TRUE(s.vetoReasons.contains("static:Continuous.no-Affected"));
+    EXPECT_TRUE(s.vetoReasons.contains("static-param:Continuous.SetPower"));
+
+    CardFace fine;
+    fine.statics.append(
+        ScriptAbility::parse("Mode$ Continuous | Affected$ Creature.EquippedBy | AddPower$ 2 | AffectedZone$ Battlefield"));
+    EXPECT_FALSE(checkSupport(fine).vetoed);
+}
+
+TEST(CardScriptParse, ParsePtReadsOnlyTwoIntegers)
+{
+    int p = 0;
+    int t = 0;
+    EXPECT_TRUE(parsePT("2/2", p, t));
+    EXPECT_EQ(p, 2);
+    EXPECT_EQ(t, 2);
+    EXPECT_TRUE(parsePT("-1/3", p, t));
+    EXPECT_EQ(p, -1);
+    EXPECT_EQ(t, 3);
+    EXPECT_FALSE(parsePT("*/2", p, t));
+    EXPECT_FALSE(parsePT("", p, t));
+    EXPECT_FALSE(parsePT("3", p, t));
 }

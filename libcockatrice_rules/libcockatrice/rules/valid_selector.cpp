@@ -46,7 +46,8 @@ Match notType(Match m)
 ValidSelector ValidSelector::parse(const QString &text)
 {
     static const QSet<QString> props = {"YouCtrl", "OppCtrl", "YouDontCtrl", "Other",
-                                        "Self",    "tapped",  "untapped"};
+                                        "Self",    "tapped",  "untapped", "EquippedBy",
+                                        "EnchantedBy", "AttachedBy"};
     ValidSelector selector;
     for (const QString &alternative : text.trimmed().split(QLatin1Char(','))) {
         const QString part = alternative.trimmed();
@@ -86,12 +87,17 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
             m = card.isSource ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("Self")) {
             m = card.isSource ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("EquippedBy") || prop == QLatin1String("EnchantedBy") ||
+                   prop == QLatin1String("AttachedBy")) {
+            m = card.sourceAttachedTo ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("tapped")) {
             m = card.tapped ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("untapped")) {
             m = card.tapped ? Match::No : Match::Yes;
         } else if (prop.startsWith(QLatin1String("non"))) {
             m = notType(hasType(card, prop.mid(3)));
+        } else {
+            m = Match::Unknown; // a property the server does not know can't be answered
         }
         result = both(result, m);
     }
