@@ -25,6 +25,7 @@
 #include "server_card_effects.h"
 #include "server_combat.h"
 #include "server_prompt.h"
+#include "server_turn_hooks.h"
 #include "server_trigger_offers.h"
 
 // IWYU pragma: keep
@@ -133,6 +134,9 @@ private:
     /// offers once the command is finished.
     QList<TriggerEvent> pendingTriggerEvents;
     QList<EndOfTurnBuff> eotBuffs;
+    Server_TurnHooks turnHooks;
+    void registerTurnHooks();
+    void clearEotBuffsAtTurnEnd();
     static constexpr int MAX_RESOLVE_HISTORY = 10;
     // Commander rules designations: the holder's player id, or -1. A designation whose holder left
     // while active goes to the next active player (rule 800.4a); pendingDesignations marks those.
