@@ -197,12 +197,16 @@ void moveCards(GameEventStorage &ges,
                Server_CardZone *from,
                const QList<Server_Card *> &cards,
                Server_CardZone *to,
-               int x)
+               int x,
+               const QString &activeFace)
 {
     QList<CardToMove *> moves;
     for (const Server_Card *card : cards) {
         auto *move = new CardToMove;
         move->set_card_id(card->getId());
+        if (!activeFace.isEmpty()) {
+            move->set_active_face(activeFace.toStdString());
+        }
         moves.append(move);
     }
     mover->moveCard(ges, from, QList<const CardToMove *>(moves.cbegin(), moves.cend()), to, x, 0);
