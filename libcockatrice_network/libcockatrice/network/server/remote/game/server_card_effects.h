@@ -3,6 +3,8 @@
 
 #include <QList>
 #include <QMap>
+#include <QPair>
+#include <QSet>
 #include "server_prompt.h"
 
 #include <QString>
@@ -101,13 +103,14 @@ struct ResolveUndoStep
         Discard, ///< cards moved from playerId's hand to their graveyard (discardedCardIds)
         EotBuff,
         CounterSpell, ///< a spell countered off the stack (countered, counteredStackIndex, counteredGlobalIndex)
+        Counter, ///< a player counter, commander damage and poison included (playerId, counterId, delta)
     } kind = Draw;
     int playerId = -1;
     int lifeDelta = 0;
     int cardId = -1;    ///< Damage, CardCounter, Tap: the permanent on playerId's battlefield
-    int counterId = 0;  ///< CardCounter
+    int counterId = 0;  ///< CardCounter, Counter
     QString counterType; ///< CardCounter: the name the counter had, empty for an unnamed one
-    int delta = 0;      ///< Damage: damage added; CardCounter: change in the counter (negative when it was lowered)
+    int delta = 0;      ///< Damage: damage added; CardCounter: change in the counter (negative when it was lowered); Counter: change of playerId's counter
     QList<int> drawnCardIds;
     QList<int> milledCardIds;   ///< Mill: ids in the graveyard, in the order they were milled (top first)
     bool tappedBefore = false;  ///< Tap: its state before the resolve (it changed to the opposite)
@@ -126,8 +129,18 @@ struct ResolveUndoStep
 };
 
 /// Complete record of a single resolved spell so Command_UndoResolve can reverse it as a unit.
+/// A CombatDamage record is the same kind of unit for one combat damage deal: casterPlayerId is the active
+/// player (who may undo it), spellName is "Combat damage", and the steps are Life and Counter steps.
 struct ResolveRecord
 {
+    enum Kind
+    {
+        Spell,
+        CombatDamage,
+    } kind = Spell;
+    int combatStepBefore = 0;  ///< CombatDamage: CombatState damage step before the deal
+    int combatStepAfter = 0;   ///< CombatDamage: and after it
+    QSet<QPair<int, int>> dealtFirstStrikeBefore; ///< CombatDamage: CombatState::getDealtFirstStrike() before the deal
     int casterPlayerId = -1;
     int spellCardId = -1;
     QString spellName;
@@ -182,6 +195,11 @@ public:
     /// Undoes @p record as a single unit. Checks all preconditions before mutating anything;
     /// returns an empty string on success, or the reason nothing happened.
     static QString undo(Server_Game *game, const ResolveRecord &record, GameEventStorage &ges);
+
+    /// The two halves of undoing one ResolveUndoStep::Counter step: the precondition check (empty when fine)
+    /// and the inverse change. Shared with combat damage undo.
+    static QString checkCounterStep(Server_Game *game, const ResolveUndoStep &step);
+    static void undoCounterStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges);
 
 private:
     Server_Game *game;
