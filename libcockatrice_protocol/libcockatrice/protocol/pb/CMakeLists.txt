@@ -75,6 +75,7 @@ set(PROTO_FILES
     command_query_valid_targets.proto
     command_tap_for_mana.proto
     command_undo_mana.proto
+    command_pay_cost.proto
     command_query_card_support.proto
     command_undo_resolve.proto
     command_declare_attacker.proto
@@ -178,6 +179,7 @@ set(PROTO_FILES
     response_dump_zone.proto
     response_valid_targets.proto
     response_tap_for_mana.proto
+    response_pay_cost.proto
     response_card_support.proto
     response_combat_damage_plan.proto
     response_forgotpasswordrequest.proto
@@ -218,6 +220,7 @@ set(PROTO_FILES
     serverinfo_card.proto
     serverinfo_combat.proto
     serverinfo_combat_assignment.proto
+    serverinfo_mana_pool.proto
     serverinfo_cardcounter.proto
     serverinfo_chat_message.proto
     serverinfo_counter.proto
