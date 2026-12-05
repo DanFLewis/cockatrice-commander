@@ -1,7 +1,6 @@
 #include <QSet>
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
-#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/trigger_mode.h>
