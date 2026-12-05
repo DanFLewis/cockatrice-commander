@@ -1,6 +1,6 @@
 /** @file set_state_test.cpp
- *  @brief Tests for TapAll and UntapAll (MASS-S2): untargeted ValidCards$ tap and untap, the support check,
- *         unknown-type refusal, face-down permanents, the 200 card cap and undo. Scripts are made-up cards.
+ *  @brief Tests for SetState Transform and Flip (XFORM-S1b): support check, triggered self-transform,
+ *         targeted transform, one-way flip, refusals and undo. Scripts are made-up cards.
  *  @ingroup Tests
  */
 
