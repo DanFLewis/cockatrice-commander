@@ -18,6 +18,9 @@ message ServerInfo_Combat {
         optional sint32 defender_card_id = 4 [default = -1];
         // Declared blockers, in declaration order
         repeated Blocker blocker = 5;
+        // Blockers were declared for it. It stays blocked when they leave combat, so it then deals no
+        // damage unless it has trample.
+        optional bool blocked = 6;
     }
 
     // Something combat does not check (evasion, can't-attack/block statics), named after the card

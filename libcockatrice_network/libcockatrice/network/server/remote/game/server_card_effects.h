@@ -9,7 +9,9 @@
 
 #include <QString>
 #include <QStringList>
+#include <memory>
 
+class CombatState;
 class GameEventStorage;
 class Server_Card;
 class Server_CardZone;
@@ -130,7 +132,8 @@ struct ResolveUndoStep
 
 /// Complete record of a single resolved spell so Command_UndoResolve can reverse it as a unit.
 /// A CombatDamage record is the same kind of unit for one combat damage deal: casterPlayerId is the active
-/// player (who may undo it), spellName is "Combat damage", and the steps are Life and Counter steps.
+/// player (who may undo it), spellName is "Combat damage", and the steps are Life, Counter, Damage and (for the
+/// creatures that died) one LeaveBattlefield step.
 struct ResolveRecord
 {
     enum Kind
@@ -141,6 +144,8 @@ struct ResolveRecord
     int combatStepBefore = 0;  ///< CombatDamage: CombatState damage step before the deal
     int combatStepAfter = 0;   ///< CombatDamage: and after it
     QSet<QPair<int, int>> dealtFirstStrikeBefore; ///< CombatDamage: CombatState::getDealtFirstStrike() before the deal
+    /// CombatDamage: the whole combat before the deal, so undo can put back attackers and blockers that died
+    std::shared_ptr<const CombatState> combatBefore;
     int casterPlayerId = -1;
     int spellCardId = -1;
     QString spellName;
@@ -206,5 +211,41 @@ private:
     Server_Player *caster;
     const rules::CardScriptLibrary &library;
 };
+
+/// Damage marked on creatures, shared by spells (CardEffectResolver) and combat damage (CombatResolver):
+/// the lethal-damage pass and the undo of what it records (docs/forge-rules.md, "Damage").
+namespace creaturedamage
+{
+/// A creature an automated action has just marked damage on (the damage is already on the card).
+struct Damaged
+{
+    Server_Card *card = nullptr;
+    Server_Player *controller = nullptr; ///< whose battlefield it is on
+    int dealt = 0;                       ///< damage this action marked
+    bool deathtouch = false;             ///< some of it came from a source with deathtouch
+};
+
+/// The creature's toughness from its displayed P/T, else its script; false when unknown.
+bool toughnessOf(const rules::CardScriptLibrary &library, const Server_Card *card, int &toughness);
+
+/// The lethal-damage pass. Creatures whose marked damage reaches their toughness, or that took deathtouch
+/// damage, go to their owners' graveyards as one LeaveBattlefield step appended to @p record; the others get a
+/// Damage step each. Lethal creatures that can't be destroyed automatically (unknown toughness, indestructible,
+/// a regeneration ability, a stolen card with attachments, a replacement on the move) stay and get a
+/// LETHAL_DAMAGE notice from @p noticePlayerId. Returns the (controller id, card id) of the creatures that died.
+QList<QPair<int, int>> applyLethal(Server_Game *game,
+                                   const rules::CardScriptLibrary &library,
+                                   const QList<Damaged> &damaged,
+                                   ResolveRecord &record,
+                                   GameEventStorage &ges,
+                                   int noticePlayerId);
+
+/// Undo halves for a LeaveBattlefield step: the check (empty when fine) and the move back. The latter
+/// returns the new id of every restored card, keyed by (controller id, card id before it left).
+QString checkLeaveStep(Server_Game *game, const ResolveUndoStep &step);
+QMap<QPair<int, int>, int> undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges);
+/// Takes a Damage step's damage back off the card; damage that is gone already is skipped.
+void undoDamageStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges);
+} // namespace creaturedamage
 
 #endif

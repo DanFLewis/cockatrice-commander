@@ -1,5 +1,5 @@
 /** @file combat_damage_test.cpp
- *  @brief Tests for combat slice S3: Command_DealCombatDamage to players (plan, deal, undo). Scripts are made-up cards in Forge syntax.
+ *  @brief Tests for combat slices S3 and S4: Command_DealCombatDamage to players and creatures (plan, deal, undo). Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
 
@@ -127,7 +127,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Bear", "Test Wall", "Test Knight", "Test Walker", "Test Flyer", "Test Spider", "Test Ogre", "Test Shade",
-                              "Test Fog Bank", "Test Striker", "Test Duelist", "Test Vampire", "Test Plague Rat", "Test Toxic", "Test Star", "Test Prevention"}) {
+                              "Test Fog Bank", "Test Striker", "Test Duelist", "Test Vampire", "Test Plague Rat", "Test Toxic", "Test Star", "Test Prevention",
+                              "Test Trampler", "Test Assassin", "Test Golem"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -262,7 +263,9 @@ protected:
                             static const QMap<QString, QString> pts = {
                                 {"Test Bear", "2/2"},   {"Test Ogre", "3/3"},        {"Test Striker", "2/2"},
                                 {"Test Duelist", "3/1"}, {"Test Vampire", "2/3"},    {"Test Plague Rat", "2/2"},
-                                {"Test Toxic", "1/1"},  {"Test Star", "*/2"},        {"Test Wall", "0/4"}};
+                                {"Test Toxic", "1/1"},  {"Test Star", "*/2"},        {"Test Wall", "0/4"},
+                                {"Test Spider", "1/3"}, {"Test Trampler", "4/4"},    {"Test Assassin", "1/1"},
+                                {"Test Golem", "3/3"}};
                             moved->setPT(pts.value(name));
                             return moved;
                         }
@@ -539,7 +542,7 @@ TEST_F(CombatDamageTest, FirstStrikeStepComesFirstAndDoubleStrikeDealsTwice)
     EXPECT_FALSE(game->hasResolveHistory());
 }
 
-TEST_F(CombatDamageTest, BlockedAttackersAndBlockersAreManualIssues)
+TEST_F(CombatDamageTest, BlockedAttackersDamageTheirBlockersInsteadOfThePlayer)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
@@ -555,17 +558,240 @@ TEST_F(CombatDamageTest, BlockedAttackersAndBlockersAreManualIssues)
     ASSERT_EQ(dealRaw(players[0], ges, rc, true), Response::RespOk);
     const auto *plan = static_cast<const Response_CombatDamagePlan *>(rc.getResponseExtension());
     EXPECT_TRUE(plan->can_deal());
-    int manual = 0;
-    for (const auto &issue : plan->issue()) {
-        manual += issue.severity() == Response_CombatDamagePlan::Issue::MANUAL;
+    ASSERT_EQ(plan->assignment_size(), 2); // the bear into the wall (the wall has no power), the ogre at player 1
+    bool bearToWall = false;
+    for (const auto &a : plan->assignment()) {
+        if (a.source_card_id() == bear->getId()) {
+            bearToWall = a.target_card_id() == wall->getId() && a.amount() == 2 && !a.lethal();
+        }
     }
-    EXPECT_EQ(manual, 2); // the bear's blocked damage and the wall's
-    ASSERT_EQ(plan->assignment_size(), 1);
-    EXPECT_EQ(plan->assignment(0).source_card_id(), ogre->getId());
+    EXPECT_TRUE(bearToWall);
+    for (const auto &total : plan->total()) {
+        if (total.player_id() == 1) {
+            EXPECT_EQ(total.life_delta(), -3);
+        }
+    }
 
     GameEventStorage dealt;
     ASSERT_EQ(dealRaw(players[0], dealt, rc), Response::RespOk);
     EXPECT_EQ(players[1]->getLifeTotal(), 37);
+    EXPECT_EQ(wall->getDamage(), 2);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCard(wall->getId()), wall);
+
+    GameEventStorage u;
+    ResponseContainer urc(0);
+    Command_UndoResolve undo;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, urc, u), Response::RespOk);
+    EXPECT_EQ(wall->getDamage(), 0);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+}
+
+TEST_F(CombatDamageTest, CreaturesWithLethalDamageDieInsideTheUnitAndComeBackOnUndo)
+{
+    startGame();
+    Server_Card *ogre = put(players[0], "Test Ogre");
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *spider = put(players[1], "Test Spider");
+    const int ogreId = ogre->getId();
+    const int bearId = bear->getId();
+    attackAndAdvance({ogre});
+    GameEventStorage b;
+    ASSERT_EQ(block(players[1], bear, 0, ogreId, b), Response::RespOk);
+    ASSERT_EQ(block(players[1], spider, 0, ogreId, b), Response::RespOk);
+    ASSERT_EQ(confirmBlocks(players[1], b), Response::RespOk);
+
+    // Default division: lethal damage to each blocker in the order they blocked (2 to the bear, 1 to the spider).
+    GameEventStorage p;
+    ResponseContainer prc(0);
+    ASSERT_EQ(dealRaw(players[0], p, prc, true), Response::RespOk);
+    const auto *plan = static_cast<const Response_CombatDamagePlan *>(prc.getResponseExtension());
+    EXPECT_TRUE(plan->can_deal());
+    int toBear = 0, toSpider = 0, toOgre = 0, info = 0;
+    for (const auto &a : plan->assignment()) {
+        if (a.source_card_id() == ogreId && a.target_card_id() == bearId) {
+            toBear = a.amount();
+            EXPECT_TRUE(a.lethal());
+        } else if (a.source_card_id() == ogreId && a.target_card_id() == spider->getId()) {
+            toSpider = a.amount();
+        } else if (a.target_card_id() == ogreId) {
+            toOgre += a.amount();
+        }
+    }
+    for (const auto &issue : plan->issue()) {
+        info += issue.severity() == Response_CombatDamagePlan::Issue::INFO;
+    }
+    EXPECT_EQ(toBear, 2);
+    EXPECT_EQ(toSpider, 1);
+    EXPECT_EQ(toOgre, 3);
+    EXPECT_EQ(info, 1); // the default division is said, not imposed
+
+    GameEventStorage dealt;
+    ResponseContainer rc(0);
+    ASSERT_EQ(dealRaw(players[0], dealt, rc), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(ogreId), nullptr);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCard(bearId), nullptr);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1);
+    EXPECT_EQ(spider->getDamage(), 1);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_TRUE(game->getCombat().getAttacks().isEmpty()); // the ogre left the combat when it died
+    const QString summary = QString::fromStdString(
+        noticesOf(dealt, Event_GameLogNotice::COMBAT_DAMAGE_DEALT).first().reason());
+    EXPECT_TRUE(summary.contains("died")) << summary.toStdString();
+
+    // One undo brings both back, with no damage, and puts them back in the combat as they were.
+    GameEventStorage u;
+    ResponseContainer urc(0);
+    Command_UndoResolve undo;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, urc, u), Response::RespOk);
+    const Server_Card *ogreBack = zone(players[0], ZoneNames::TABLE)->getCard(ogreId);
+    const Server_Card *bearBack = zone(players[1], ZoneNames::TABLE)->getCard(bearId);
+    ASSERT_NE(ogreBack, nullptr);
+    ASSERT_NE(bearBack, nullptr);
+    EXPECT_EQ(ogreBack->getDamage(), 0);
+    EXPECT_TRUE(ogreBack->getAttacking());
+    EXPECT_TRUE(ogreBack->getTapped());
+    EXPECT_EQ(spider->getDamage(), 0);
+    ASSERT_EQ(game->getCombat().getAttacks().size(), 1);
+    const CombatAttack &attack = game->getCombat().getAttacks().first();
+    EXPECT_EQ(attack.attackerCardId, ogreId);
+    EXPECT_TRUE(attack.blocked);
+    ASSERT_EQ(attack.blockers.size(), 2);
+    EXPECT_EQ(attack.blockers.at(0), qMakePair(1, bearId));
+    EXPECT_EQ(attack.blockers.at(1), qMakePair(1, spider->getId()));
+    EXPECT_EQ(game->getCombat().getDamageStep(), 0);
+    EXPECT_FALSE(game->hasResolveHistory());
+
+    // The division can be sent explicitly instead: all three to the spider, which dies; the bear lives.
+    CombatAssignment toSpiderOnly;
+    toSpiderOnly.set_source_player_id(0);
+    toSpiderOnly.set_source_card_id(ogreId);
+    toSpiderOnly.set_target_player_id(1);
+    toSpiderOnly.set_target_card_id(spider->getId());
+    toSpiderOnly.set_amount(3);
+    const int spiderId = spider->getId();
+    GameEventStorage again;
+    ASSERT_EQ(dealRaw(players[0], again, rc, false, {toSpiderOnly}), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCard(spiderId), nullptr);
+    EXPECT_NE(zone(players[1], ZoneNames::TABLE)->getCard(bearId), nullptr);
+    EXPECT_NE(zone(players[0], ZoneNames::TABLE)->getCard(ogreId), nullptr);
+}
+
+TEST_F(CombatDamageTest, TrampleAssignsLethalToBlockersAndTheRestToThePlayer)
+{
+    startGame();
+    Server_Card *trampler = put(players[0], "Test Trampler");
+    Server_Card *bear = put(players[1], "Test Bear");
+    attackAndAdvance({trampler});
+    GameEventStorage b;
+    ASSERT_EQ(block(players[1], bear, 0, trampler->getId(), b), Response::RespOk);
+    ASSERT_EQ(confirmBlocks(players[1], b), Response::RespOk);
+    GameEventStorage ges;
+    ResponseContainer rc(0);
+    ASSERT_EQ(dealRaw(players[0], ges, rc), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 38);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 0);
+    EXPECT_EQ(trampler->getDamage(), 2);
+}
+
+TEST_F(CombatDamageTest, DeathtouchKillsAndIndestructibleIsOnlyFlagged)
+{
+    startGame();
+    Server_Card *assassin = put(players[0], "Test Assassin");
+    Server_Card *golem = put(players[0], "Test Golem");
+    Server_Card *wall = put(players[1], "Test Wall");
+    Server_Card *ogre = put(players[1], "Test Ogre");
+    const int wallId = wall->getId();
+    attackAndAdvance({assassin, golem});
+    GameEventStorage b;
+    ASSERT_EQ(block(players[1], wall, 0, assassin->getId(), b), Response::RespOk);
+    ASSERT_EQ(block(players[1], ogre, 0, golem->getId(), b), Response::RespOk);
+    ASSERT_EQ(confirmBlocks(players[1], b), Response::RespOk);
+    GameEventStorage ges;
+    ResponseContainer rc(0);
+    ASSERT_EQ(dealRaw(players[0], ges, rc), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCard(wallId), nullptr); // 1 deathtouch damage is lethal
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCard(ogre->getId()), nullptr);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(golem->getId()), golem);
+    EXPECT_EQ(golem->getDamage(), 3);
+    const auto flags = noticesOf(ges, Event_GameLogNotice::LETHAL_DAMAGE);
+    ASSERT_EQ(flags.size(), 1);
+    EXPECT_EQ(flags.first().card_id(), golem->getId());
+}
+
+TEST_F(CombatDamageTest, FirstStrikeKillsBeforeTheRegularStep)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *duelist = put(players[0], "Test Duelist");
+    Server_Card *striker = put(players[1], "Test Striker");
+    Server_Card *blocker = put(players[1], "Test Bear");
+    const int bearId = bear->getId();
+    const int blockerId = blocker->getId();
+    attackAndAdvance({bear, duelist});
+    GameEventStorage b;
+    ASSERT_EQ(block(players[1], striker, 0, bearId, b), Response::RespOk);
+    ASSERT_EQ(block(players[1], blocker, 0, duelist->getId(), b), Response::RespOk);
+    ASSERT_EQ(confirmBlocks(players[1], b), Response::RespOk);
+
+    // First strike: the striker kills the bear and the duelist kills its blocker; neither dealt back.
+    GameEventStorage first;
+    ResponseContainer rc(0);
+    ASSERT_EQ(dealRaw(players[0], first, rc), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(bearId), nullptr);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCard(blockerId), nullptr);
+    EXPECT_EQ(striker->getDamage(), 0);
+    EXPECT_EQ(duelist->getDamage(), 0);
+
+    // Regular step: the duelist strikes again but stays blocked with no blocker left, so nobody takes damage.
+    GameEventStorage second;
+    ASSERT_EQ(dealRaw(players[0], second, rc), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_EQ(striker->getDamage(), 0);
+    EXPECT_EQ(game->getCombat().getDamageStep(), 2);
+
+    // Undoing both deals brings back both creatures, blocking and blocked as before.
+    Command_UndoResolve undo;
+    ResponseContainer urc(0);
+    GameEventStorage u2, u1;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, urc, u2), Response::RespOk);
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, urc, u1), Response::RespOk);
+    EXPECT_NE(zone(players[0], ZoneNames::TABLE)->getCard(bearId), nullptr);
+    EXPECT_NE(zone(players[1], ZoneNames::TABLE)->getCard(blockerId), nullptr);
+    const CombatAttack *bearAttack = game->getCombat().findAttack(0, bearId);
+    ASSERT_NE(bearAttack, nullptr);
+    EXPECT_EQ(bearAttack->blockers, (QList<QPair<int, int>>{{1, striker->getId()}}));
+    const CombatAttack *duelistAttack = game->getCombat().findAttack(0, duelist->getId());
+    ASSERT_NE(duelistAttack, nullptr);
+    EXPECT_EQ(duelistAttack->blockers, (QList<QPair<int, int>>{{1, blockerId}}));
+    EXPECT_EQ(game->getCombat().getDamageStep(), 0);
+}
+
+TEST_F(CombatDamageTest, ABlockerMovedAwayByHandLeavesTheAttackerBlocked)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *trampler = put(players[0], "Test Trampler");
+    Server_Card *wall = put(players[1], "Test Wall");
+    Server_Card *spider = put(players[1], "Test Spider");
+    attackAndAdvance({bear, trampler});
+    GameEventStorage b;
+    ASSERT_EQ(block(players[1], wall, 0, bear->getId(), b), Response::RespOk);
+    ASSERT_EQ(block(players[1], spider, 0, trampler->getId(), b), Response::RespOk);
+    ASSERT_EQ(confirmBlocks(players[1], b), Response::RespOk);
+    for (Server_Card *gone : {wall, spider}) {
+        CardToMove move;
+        move.set_card_id(gone->getId());
+        GameEventStorage m;
+        ASSERT_EQ(players[1]->moveCard(m, zone(players[1], ZoneNames::TABLE), {&move},
+                                       zone(players[1], ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
+    }
+    EXPECT_TRUE(game->getCombat().findAttack(0, bear->getId())->blocked);
+    GameEventStorage ges;
+    ResponseContainer rc(0);
+    ASSERT_EQ(dealRaw(players[0], ges, rc), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 36); // only the trampler's 4: the bear stays blocked
 }
 
 TEST_F(CombatDamageTest, AttackOnAPlaneswalkerIsLeftToThePlayers)
