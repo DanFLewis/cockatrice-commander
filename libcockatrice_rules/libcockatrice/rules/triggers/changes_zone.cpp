@@ -15,7 +15,8 @@ namespace
 void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     static const QSet<QString> known = {"Destination", "ValidCard", "Origin", "Execute", "OptionalDecider", "TriggerZones"};
-    for (const auto &[key, value] : trigger.params) {
+    for (const auto &param : trigger.params) {
+        const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary")) {
             continue;
         }

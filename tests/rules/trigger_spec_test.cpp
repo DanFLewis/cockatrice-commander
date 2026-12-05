@@ -1,6 +1,8 @@
+#include <QSet>
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/trigger_mode.h>
 #include <libcockatrice/rules/trigger_spec.h>
 
 using namespace rules;
@@ -198,10 +200,6 @@ TEST(TriggerSpecPhase, CheckSupportChecksTheExecuteChain)
     ASSERT_EQ(triggered.size(), 1);
     EXPECT_FALSE(triggered[0].supported) << "the player whose upkeep it is can't be named yet";
 }
-
-#include <libcockatrice/rules/trigger_mode.h>
-
-#include <QSet>
 
 TEST(TriggerModeTable, ListsEachModeAndEventOnce)
 {
