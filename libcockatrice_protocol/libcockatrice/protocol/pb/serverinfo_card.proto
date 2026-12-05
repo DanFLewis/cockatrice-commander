@@ -68,4 +68,8 @@ message ServerInfo_Card {
     // the type and/or colour chosen for this permanent by a ChooseType / ChooseColor effect, e.g. "Elf, Red";
     // omitted when none. The same text is the "Chosen:" line of the annotation.
     optional string chosen = 24;
+
+    // the name of the card this permanent is a copy of (a token copy, or a card that became a copy of another);
+    // omitted when it is not a copy. The server reads that card's script for it.
+    optional string copy_of = 25;
 }

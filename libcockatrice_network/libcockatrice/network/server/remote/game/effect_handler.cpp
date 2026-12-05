@@ -37,6 +37,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeEffectStaticHandler());
     add(effecthandlers::makeRegenerateHandler());
     add(effecthandlers::makeAnimateHandler());
+    add(effecthandlers::makeCopyHandler());
 }
 
 EffectHandlerRegistry &EffectHandlerRegistry::instance()
