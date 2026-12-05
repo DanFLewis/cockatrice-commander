@@ -2527,6 +2527,12 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 return QStringLiteral("this effect has no counter amount the server can read");
             }
             const int signedCount = api == QLatin1String("RemoveCounter") ? -count : count;
+            if (api != QLatin1String("RemoveCounter")) {
+                // COUNTER-REPLACE: a line the server can't read (a player's counters, another amount) keeps this by hand.
+                if (const QString reason = blocked(rules::ReplacementSpec::AddCounterEvent); !reason.isEmpty()) {
+                    return reason;
+                }
+            }
             auto addCounters = [&](Server_Card *permanent, Server_Player *battlefield) {
                 if (leaving.contains(permanent)) {
                     return QStringLiteral("%1 would get counters after leaving the battlefield; resolve it by hand")
@@ -2536,7 +2542,11 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     return QStringLiteral("%1 can't hold another kind of counter (%2); resolve it by hand")
                         .arg(nameOf(permanent), type);
                 }
-                Step step{Step::NamedCounter, {}, signedCount};
+                // COUNTER-REPLACE: "that many plus one", doubling and the like, per permanent that gets the counters.
+                const int landing = signedCount > 0 ? effectsupport::replacedCounterCount(
+                                                          library, players, permanent, battlefield, type, signedCount)
+                                                    : signedCount;
+                Step step{Step::NamedCounter, {}, landing};
                 step.card = permanent;
                 step.controller = battlefield;
                 step.counterType = type;

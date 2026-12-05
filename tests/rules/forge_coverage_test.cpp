@@ -113,7 +113,7 @@ TEST(ForgeCoverage, Report)
     };
     QHash<QString, KeywordTally> keywordTally; // by family (text before the first ':')
     int kLines = 0, kRecognised = 0, kParsed = 0, kFaces = 0;
-    int rLines = 0, rEntersTapped = 0, rDoesntUntap = 0, rRedirects = 0, rUnsupported = 0;
+    int rLines = 0, rEntersTapped = 0, rDoesntUntap = 0, rRedirects = 0, rCounterAmounts = 0, rUnsupported = 0;
     int facesUnvetoedByR = 0;      // vetoed before S1 only by R: lines, no longer vetoed
     int facesStillVetoedByR = 0;   // still vetoed by an unsupported R: line
     for (const QString &path : library.paths()) {
@@ -173,6 +173,10 @@ TEST(ForgeCoverage, Report)
                         break;
                     case ReplacementSpec::GraveyardRedirect:
                         ++rRedirects;
+                        hasSupportedR = true;
+                        break;
+                    case ReplacementSpec::CounterAmountLine:
+                        ++rCounterAmounts;
                         hasSupportedR = true;
                         break;
                     case ReplacementSpec::Unsupported:
@@ -314,7 +318,7 @@ TEST(ForgeCoverage, Report)
     s << "Faces with abilities, all automated: " << fullyAutomated << " (" << percent(fullyAutomated, faces) << ")\n";
     s << "Faces vetoed by a static or replacement: " << vetoed << " (" << percent(vetoed, faces) << ")\n";
     s << "Replacements (R: lines): " << rLines << " total, " << rEntersTapped << " self enters tapped, " << rDoesntUntap
-      << " self doesn't untap, " << rRedirects << " graveyard redirects, " << rUnsupported << " unsupported (conditional, global and the rest)\n";
+      << " self doesn't untap, " << rRedirects << " graveyard redirects, " << rCounterAmounts << " counter amounts, " << rUnsupported << " unsupported (conditional, global and the rest)\n";
     s << "Faces un-vetoed by supported replacements: " << facesUnvetoedByR << "; faces still vetoed by an R: line: "
       << facesStillVetoedByR << "\n";
     s << "Abilities supported: " << abilitiesSupported << " / " << abilities << " ("

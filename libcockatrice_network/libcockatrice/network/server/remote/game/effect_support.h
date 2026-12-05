@@ -120,6 +120,18 @@ const Server_Card *blockingReplacer(const rules::CardScriptLibrary &library,
                                     const QString &origin = {},
                                     const QString &destination = {});
 
+/// COUNTER-REPLACE: how many counters of @p counterType really land when @p count are put on @p target (a permanent
+/// @p targetController controls) by an effect the server automates, after every face-up battlefield line the layer
+/// reads (rules::ReplacementSpec::CounterAmount: "that many plus one", "twice that many", "one fewer"). The controller
+/// of the affected permanent orders the replacements, so the server takes the order that gives the most: plus one,
+/// then doubling, then minus one. @p count <= 0 comes back unchanged. Manual counter changes never pass through here.
+int replacedCounterCount(const rules::CardScriptLibrary &library,
+                         const QList<Server_Player *> &players,
+                         const Server_Card *target,
+                         const Server_Player *targetController,
+                         const QString &counterType,
+                         int count);
+
 /// What the replacement layer says about one automated move of @p affected.
 struct MoveVerdict
 {

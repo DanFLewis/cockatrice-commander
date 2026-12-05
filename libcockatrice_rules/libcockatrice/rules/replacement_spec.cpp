@@ -222,6 +222,60 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
     }
     return out;
 }
+/// `Event$ AddCounter` lines whose ReplaceWith$ SVar is `DB$ ReplaceCounter` with a +1, doubling or -1 amount. Sets
+/// @p out and returns true only when every key on the line and the body is understood.
+bool parseCounterAmount(const CardFace &face, const ScriptAbility &r, ReplacementSpec::CounterAmount &out)
+{
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("AddCounter")) {
+        return false;
+    }
+    static const QSet<QString> lineKeys = {"Event", "ActiveZones", "ValidCard", "ValidCounterType", "EffectOnly",
+                                           "ReplaceWith"};
+    if (!onlyKeys(r, lineKeys) || r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield") ||
+        !r.has(QStringLiteral("ValidCard"))) {
+        return false;
+    }
+    const QString effectOnly = r.param(QStringLiteral("EffectOnly")).trimmed();
+    if (!effectOnly.isEmpty() && effectOnly != QLatin1String("True")) {
+        return false;
+    }
+    const QString body = face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed());
+    if (body.isEmpty()) {
+        return false;
+    }
+    const ScriptAbility replace = ScriptAbility::parse(body);
+    static const QSet<QString> bodyKeys = {"ValidCounterType", "ChooseCounter", "Amount"};
+    if (!replace.isValid() || replace.kind != QLatin1String("DB") || replace.api != QLatin1String("ReplaceCounter") ||
+        !onlyKeys(replace, bodyKeys) || replace.param(QStringLiteral("ValidCounterType")).trimmed() !=
+                                            r.param(QStringLiteral("ValidCounterType")).trimmed()) {
+        return false;
+    }
+    QString amount = replace.param(QStringLiteral("Amount")).trimmed();
+    if (!amount.startsWith(QLatin1String("ReplaceCount$"))) {
+        amount = face.svars.value(amount).trimmed(); // `Amount$ X` with `SVar:X:ReplaceCount$CounterNum/Plus.1`
+    }
+    if (amount == QLatin1String("ReplaceCount$CounterNum/Plus.1")) {
+        out.mode = ReplacementSpec::CounterAmount::PlusOne;
+    } else if (amount == QLatin1String("ReplaceCount$CounterNum/Twice")) {
+        out.mode = ReplacementSpec::CounterAmount::Twice;
+    } else if (amount == QLatin1String("ReplaceCount$CounterNum/Minus.1")) {
+        out.mode = ReplacementSpec::CounterAmount::MinusOne;
+    } else {
+        return false;
+    }
+    // The line sits on a battlefield permanent and the server only asks about permanents, so `inZoneBattlefield` is
+    // always true here.
+    QString subject = r.param(QStringLiteral("ValidCard")).trimmed();
+    subject.remove(QStringLiteral("+inZoneBattlefield"));
+    subject.remove(QStringLiteral(".inZoneBattlefield"));
+    out.validCard = ValidSelector::parse(subject);
+    if (!out.validCard.isSupported()) {
+        return false;
+    }
+    out.counterType = r.param(QStringLiteral("ValidCounterType")).trimmed();
+    out.effectOnly = effectOnly == QLatin1String("True");
+    return true;
+}
 } // namespace
 
 /// `Event$ DamageDone | Prevent$ True` with filters the selector code reads.
@@ -336,6 +390,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     spec.kind = classifyApplied(face, line, spec.enterTapped);
     if (spec.isApplied()) {
+        return spec;
+    }
+
+    if (parseCounterAmount(face, line, spec.counterAmount)) {
+        spec.kind = CounterAmountLine;
         return spec;
     }
 

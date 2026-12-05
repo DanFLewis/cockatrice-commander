@@ -635,6 +635,49 @@ const Server_Card *blockingReplacer(const rules::CardScriptLibrary &library,
     return firstBlocker(library, players, events, affected, origin, destination, true);
 }
 
+int replacedCounterCount(const rules::CardScriptLibrary &library,
+                         const QList<Server_Player *> &players,
+                         const Server_Card *target,
+                         const Server_Player *targetController,
+                         const QString &counterType,
+                         int count)
+{
+    if (count <= 0 || !target) {
+        return count;
+    }
+    const QString wanted = Server_Card::normalizeCounterType(counterType);
+    QList<rules::ReplacementSpec::CounterAmount> lines;
+    for (Server_Player *p : players) {
+        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+        for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+            const rules::CardFace *face = holder->getFaceDown() ? nullptr : faceOf(library, holder);
+            for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
+                if (spec.kind != rules::ReplacementSpec::CounterAmountLine) {
+                    continue;
+                }
+                if (!spec.counterAmount.counterType.isEmpty() &&
+                    Server_Card::normalizeCounterType(spec.counterAmount.counterType) != wanted) {
+                    continue;
+                }
+                const rules::CardFacts facts = serverrules::factsOf(library, target, targetController == p, target == holder);
+                if (spec.counterAmount.validCard.matches(facts) == rules::Match::Yes) {
+                    lines.append(spec.counterAmount);
+                }
+            }
+        }
+    }
+    for (const auto mode : {rules::ReplacementSpec::CounterAmount::PlusOne, rules::ReplacementSpec::CounterAmount::Twice,
+                            rules::ReplacementSpec::CounterAmount::MinusOne}) {
+        for (const auto &line : lines) {
+            if (line.mode == mode) {
+                count = line.apply(count);
+            }
+        }
+    }
+    return count;
+}
+
 MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                         const QList<Server_Player *> &players,
                         const Server_Card *affected,

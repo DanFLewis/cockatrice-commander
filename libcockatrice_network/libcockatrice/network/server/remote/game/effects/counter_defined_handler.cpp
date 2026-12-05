@@ -20,6 +20,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -37,14 +38,15 @@ struct Subject
 {
     Server_Card *card = nullptr;
     Server_Player *controller = nullptr;
+    int count = 0; ///< counters that land here, after counter replacements (COUNTER-REPLACE)
 };
 
 /// Puts @p count counters of @p type on each subject that is still on its battlefield and, for Monstrosity, marks it.
 class CounterDefinedEffect : public PlannedEffect
 {
 public:
-    CounterDefinedEffect(QList<Subject> _subjects, QString _type, int _count, bool _adapt, bool _monstrosity)
-        : subjects(std::move(_subjects)), type(std::move(_type)), count(_count), adapt(_adapt), monstrosity(_monstrosity)
+    CounterDefinedEffect(QList<Subject> _subjects, QString _type, bool _adapt, bool _monstrosity)
+        : subjects(std::move(_subjects)), type(std::move(_type)), adapt(_adapt), monstrosity(_monstrosity)
     {
     }
 
@@ -68,7 +70,7 @@ public:
             cmd.set_zone(ZoneNames::TABLE);
             cmd.set_card_id(subject.card->getId());
             cmd.set_counter_type(type.toStdString());
-            cmd.set_counter_value(before + count);
+            cmd.set_counter_value(before + subject.count);
             ResponseContainer rc(0);
             subject.controller->cmdSetCardCounter(cmd, rc, ges);
             const int delta = subject.card->getCounter(counterId) - before;
@@ -103,7 +105,6 @@ public:
 private:
     QList<Subject> subjects;
     QString type;
-    int count;
     bool adapt;
     bool monstrosity;
 };
@@ -255,7 +256,19 @@ public:
             }
         }
         if (!subjects.isEmpty()) {
-            out.effects.append(std::make_shared<CounterDefinedEffect>(subjects, type, count, adapt, monstrosity));
+            if (ctx.library) {
+                if (const Server_Card *replacer =
+                        effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+                    return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
+                }
+            }
+            for (Subject &subject : subjects) {
+                // COUNTER-REPLACE: "that many plus one", doubling and the like, per permanent that gets the counters.
+                subject.count = ctx.library ? effectsupport::replacedCounterCount(*ctx.library, ctx.players, subject.card,
+                                                                                  subject.controller, type, count)
+                                            : count;
+            }
+            out.effects.append(std::make_shared<CounterDefinedEffect>(subjects, type, adapt, monstrosity));
         }
         return {};
     }

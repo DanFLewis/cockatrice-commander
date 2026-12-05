@@ -306,3 +306,51 @@ TEST(ReplacementEnterTapped, ConditionalAndPayLifeModes)
         EXPECT_EQ(parse(unknownSvar).kind, ReplacementSpec::Unsupported);
     }
 }
+
+namespace
+{
+ReplacementSpec counterLine(const QString &line, const QString &amountSvar, const QString &svarBody = {})
+{
+    CardFace f;
+    f.replacements.append(ScriptAbility::parse(line));
+    f.svars.insert("Rep", QStringLiteral("DB$ ReplaceCounter | ValidCounterType$ P1P1 | ChooseCounter$ True | Amount$ ") + amountSvar);
+    if (!svarBody.isEmpty()) {
+        f.svars.insert("X", svarBody);
+    }
+    return ReplacementSpec::parse(f, f.replacements[0]);
+}
+const char *kCounters = "Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.YouCtrl+inZoneBattlefield | "
+                        "ValidCounterType$ P1P1 | ReplaceWith$ Rep | Description$ x";
+} // namespace
+
+TEST(ReplacementCounterAmount, PlusOneDoubleAndOneFewer)
+{
+    ReplacementSpec s = counterLine(kCounters, "X", "ReplaceCount$CounterNum/Plus.1");
+    EXPECT_EQ(s.kind, ReplacementSpec::CounterAmountLine);
+    EXPECT_TRUE(s.isApplied());
+    EXPECT_EQ(s.events, int(ReplacementSpec::AddCounterEvent));
+    EXPECT_EQ(s.counterAmount.apply(2), 3);
+    EXPECT_EQ(s.counterAmount.counterType, "P1P1");
+    s = counterLine(kCounters, "ReplaceCount$CounterNum/Twice");
+    EXPECT_EQ(s.kind, ReplacementSpec::CounterAmountLine);
+    EXPECT_EQ(s.counterAmount.apply(3), 6);
+    s = counterLine(kCounters, "X", "ReplaceCount$CounterNum/Minus.1");
+    EXPECT_EQ(s.kind, ReplacementSpec::CounterAmountLine);
+    EXPECT_EQ(s.counterAmount.apply(1), 0);
+    EXPECT_EQ(s.counterAmount.apply(0), 0);
+}
+
+TEST(ReplacementCounterAmount, UnreadableLinesStayManual)
+{
+    // an amount the layer does not read (half, rounded down), players' counters and the Command zone
+    EXPECT_EQ(counterLine(kCounters, "ReplaceCount$CounterNum/HalfDown").kind, ReplacementSpec::Unsupported);
+    EXPECT_EQ(counterLine("Event$ AddCounter | ActiveZones$ Battlefield | ValidPlayer$ You | ValidCounterType$ P1P1 | ReplaceWith$ Rep",
+                          "ReplaceCount$CounterNum/Twice")
+                  .kind,
+              ReplacementSpec::Unsupported);
+    EXPECT_EQ(counterLine("Event$ AddCounter | ActiveZones$ Command | ValidCard$ Permanent.inZoneBattlefield | ValidCounterType$ P1P1 | "
+                          "ReplaceWith$ Rep",
+                          "ReplaceCount$CounterNum/Twice")
+                  .kind,
+              ReplacementSpec::Unsupported);
+}
