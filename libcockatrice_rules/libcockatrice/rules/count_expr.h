@@ -54,6 +54,9 @@ struct BoardView
     std::optional<QMap<QString, int>> sourceCounters;
     /// The number of players in the game and of the caster's opponents (`PlayerCountPlayers$Amount`,
     /// `PlayerCountOpponents$Amount`); unset when the server didn't fill them.
+    /// The most cards any one player discarded in an earlier `RememberDiscarded$ True` Discard of this resolve
+    /// (`PlayerCountPlayers$HighestValid... Card.IsRemembered+YouOwn`); unset when none ran, so the amount stays manual.
+    std::optional<int> highestDiscarded;
     std::optional<int> playerCount;
     std::optional<int> opponentCount;
     /// The hand size of the effect's targeted player (`TargetedPlayer$CardsInHand`); unset without a player target.
