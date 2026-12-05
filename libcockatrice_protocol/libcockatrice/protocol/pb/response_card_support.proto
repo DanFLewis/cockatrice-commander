@@ -36,6 +36,10 @@ message Response_CardSupport {
         // The server can run the whole chain. Otherwise `reason` says why not.
         optional bool automated = 5;
         optional string reason = 6;
+        // A keyword ability activated from the hand (Cycling, TypeCycling) rather than an `A:` line. Activate it with
+        // Command_ActivateAbility zone "hand", cycle = true and this entry's ability_index: 0 is plain Cycling (else the
+        // first TypeCycling), N is the N-th TypeCycling line. `text` is a short label ("Cycling {2}"), `cost` the cost.
+        optional bool is_cycling = 7;
     }
     // The activated abilities of the face asked for, or of the single face the name resolves to; empty for a
     // multi-face card queried without a face. Answered whether or not the game automates card effects (the
