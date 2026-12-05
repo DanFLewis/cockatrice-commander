@@ -73,7 +73,7 @@ TEST(AttachSpecEnchant, Players)
 TEST(AttachSpecEnchant, UnsupportedRestrictions)
 {
     AttachSpec::Enchant e;
-    ASSERT_TRUE(AttachSpec::parseEnchant("Enchant:Creature.powerLE3:creature with power 3 or less", e));
+    ASSERT_TRUE(AttachSpec::parseEnchant("Enchant:Creature.withCounterP1P1:creature with a +1/+1 counter", e));
     EXPECT_FALSE(e.isSupported());
     ASSERT_TRUE(AttachSpec::parseEnchant("Enchant:Creature.EnchantedBy Aura.Other:creature with another Aura attached to it", e));
     EXPECT_FALSE(e.isSupported());
