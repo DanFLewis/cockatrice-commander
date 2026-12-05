@@ -138,4 +138,67 @@ ScriptAbility withoutKickedCondition(const ScriptAbility &link)
     return result;
 }
 
+
+AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, const QMap<QString, QString> &svars)
+{
+    AlternativeCostStatic out;
+    if (!line.isValid() || line.kind != QLatin1String("Mode") || line.api != QLatin1String("AlternativeCost")) {
+        return out;
+    }
+    out.valid = true;
+    static const QStringList known = {"Mode",      "ValidSA",   "ValidCard",  "ValidPlayer",   "Cost",
+                                      "EffectZone", "Description", "IsPresent", "PresentCompare", "PresentZone",
+                                      "Condition", "CheckSVar", "SVarCompare"};
+    for (const auto &pair : line.params) {
+        if (!known.contains(pair.first)) {
+            out.reasons.append(QStringLiteral("param:") + pair.first);
+        }
+    }
+    const QString validSA = line.param(QStringLiteral("ValidSA")).trimmed();
+    if (validSA != QLatin1String("Spell") && validSA != QLatin1String("Spell.Self")) {
+        out.reasons.append(QStringLiteral("validSA:") + validSA);
+    }
+    if (line.has(QStringLiteral("ValidCard")) && line.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self")) {
+        out.reasons.append(QStringLiteral("validCard:") + line.param(QStringLiteral("ValidCard")).trimmed());
+    }
+    if (line.has(QStringLiteral("ValidPlayer")) && line.param(QStringLiteral("ValidPlayer")).trimmed() != QLatin1String("You")) {
+        out.reasons.append(QStringLiteral("validPlayer:") + line.param(QStringLiteral("ValidPlayer")).trimmed());
+    }
+    if (line.has(QStringLiteral("EffectZone"))) {
+        out.effectZone = line.param(QStringLiteral("EffectZone")).trimmed();
+    }
+    const QString costText = line.param(QStringLiteral("Cost")).trimmed();
+    if (costText.isEmpty()) {
+        out.reasons.append(QStringLiteral("cost:empty"));
+    } else if (costText == QLatin1String("0")) {
+        out.free = true;
+    } else {
+        out.cost = Cost::parse(costText);
+        if (!out.cost.mana.valid) {
+            out.reasons.append(QStringLiteral("cost:mana"));
+        }
+        if (out.cost.mana.xCount() > 0) {
+            out.reasons.append(QStringLiteral("cost:X"));
+        }
+        out.reasons.append(out.cost.unsupportedReasons());
+    }
+    out.condition = StaticCondition::parseParams(line);
+    out.reasons.append(out.condition.reasons);
+    out.reasons.append(out.condition.unmeasurable(svars));
+    out.reasons.removeDuplicates();
+    return out;
+}
+
+QList<AlternativeCostStatic> AlternativeCostStatic::forSpell(const CardFace &face)
+{
+    QList<AlternativeCostStatic> result;
+    for (const ScriptAbility &line : face.statics) {
+        const AlternativeCostStatic parsed = parse(line, face.svars);
+        if (parsed.valid && !line.param(QStringLiteral("ValidSA")).trimmed().startsWith(QLatin1String("Activated"))) {
+            result.append(parsed);
+        }
+    }
+    return result;
+}
+
 } // namespace rules

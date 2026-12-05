@@ -37,4 +37,8 @@ message Command_PayCost {
     optional sint32 kicks = 7;
     // Pay the spell's Buyback cost too; when it resolves it returns to its owner's hand instead of the graveyard.
     optional bool buyback = 8;
+    // ALT-COST: pay the spell's `Mode$ AlternativeCost` static (a free cast "if you control a commander", a life
+    // payment, ...) instead of its mana cost. The server checks the static's condition and refuses when it doesn't
+    // hold; commander tax, cost modifiers, kicker and Buyback still apply on top. Absent: the full mana cost.
+    optional bool alt_cost = 9;
 }

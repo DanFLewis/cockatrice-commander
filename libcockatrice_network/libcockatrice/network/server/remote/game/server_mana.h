@@ -161,6 +161,7 @@ struct CostPayRequest
     bool hasKicks = false;    ///< the payer chose how many times to kick (ALT-S3)
     int kicks = 0;
     bool buyback = false;     ///< pay the Buyback cost too
+    bool altCost = false;     ///< pay the spell's AlternativeCost static instead of its mana cost (ALT-COST)
     bool hasCost = false;     ///< pay @c cost instead of the card's own (a keyword cost such as Cycling)
     rules::Cost cost;
 };
@@ -188,6 +189,7 @@ struct CostPayResult
     bool kickCharged = false;   ///< the request's kicks (or Buyback) are in the plan
     int kicksValue = 0;
     bool buybackCharged = false;
+    bool altCharged = false;    ///< the plan's cost is the spell's alternative cost
     QList<ManaSource> sources; ///< untapped sources left to tap
     QString cardName;          ///< empty for a face-down spell
     ManaRecord record;
