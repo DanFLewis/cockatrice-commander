@@ -9,14 +9,16 @@ message CombatAssignment {
     optional sint32 target_player_id = 3 [default = -1];
     optional sint32 target_card_id = 4 [default = -1];
     optional sint32 amount = 5;
-    // Lethal damage to a blocker (reserved for damage to creatures)
+    // The damage is lethal to the target creature (plans only; the deal works it out itself)
     optional bool lethal = 6;
     // Dealt by a commander: counts on the victim's commander damage counter
     optional bool commander = 7;
-    // Trample damage that goes over the blockers to the player (reserved for damage to creatures)
+    // Trample damage that goes over the blockers to the player
     optional bool trample_over = 8;
     // Infect: poison counters instead of life loss
     optional bool poison = 9;
     // The controller of the source gains life equal to the damage
     optional bool lifelink = 10;
+    // Deathtouch: any damage to a creature is lethal
+    optional bool deathtouch = 11;
 }

@@ -36,6 +36,9 @@ struct CombatAttack
     int defenderPlayerId = -1;
     int defenderCardId = -1; ///< a planeswalker or battle of the defender, or -1 for the player
     QList<QPair<int, int>> blockers; ///< (player id, card id), in declaration order
+    /// Blockers were declared for it. Stays set when they leave combat (rule 509.1h), so the attacker then
+    /// deals no combat damage unless it has trample.
+    bool blocked = false;
 };
 
 /// Something combat can't check, named after the card it concerns (shown to the players, never enforced).
@@ -117,6 +120,11 @@ public:
     {
         issues_ = issues;
     }
+    /// Replaces the attacks wholesale (undo of a combat damage deal puts back the creatures that died).
+    void setAttacks(const QList<CombatAttack> &attacks_)
+    {
+        attacks = attacks_;
+    }
     /// The attack the blocker blocks, or nullptr.
     const CombatAttack *findBlockedAttack(int blockerPlayerId, int blockerCardId) const;
     /// Makes the creature a blocker of the attack, moving it from the attack it blocked before.
@@ -182,9 +190,11 @@ void reset(Server_Game *game, GameEventStorage &ges);
 void discard(Server_Game *game);
 } // namespace combat
 
-/// Combat damage to players (Combat S3): one plan builder used by both the preview and the deal, the deal
-/// itself as one undo unit, and its undo. Damage to creatures, planeswalkers and battles is not applied:
-/// blocked attackers, blockers and attacks on permanents are reported as manual issues.
+/// Combat damage (Combat S3 players, S4 creatures): one plan builder used by both the preview and the deal,
+/// the deal itself as one undo unit, and its undo. Blocked attackers divide their damage among their
+/// blockers (by default lethal damage to each in declaration order, the rest to the last or, with trample, to
+/// the player), blockers damage the attacker they block, and creatures with lethal damage die inside the
+/// same unit. Damage to planeswalkers and battles is still reported as a manual issue.
 class CombatResolver
 {
 public:
