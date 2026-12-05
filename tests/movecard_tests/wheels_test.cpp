@@ -118,43 +118,11 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"wheel", "Name:Test Wheel
-ManaCost:2 R
-Types:Sorcery
-"
-              "A:SP$ Discard | Mode$ Hand | Defined$ Player | SubAbility$ DBEachDraw
-"
-              "SVar:DBEachDraw:DB$ Draw | Defined$ Player | NumCards$ 7
-"},
-    {"windfall", "Name:Test Windfall
-ManaCost:2 U
-Types:Sorcery
-"
-                 "A:SP$ Discard | Defined$ Player | Mode$ Hand | RememberDiscarded$ True | SubAbility$ WindfallDraw
-"
-                 "SVar:WindfallDraw:DB$ Draw | Defined$ Player | NumCards$ X | SubAbility$ WindfallCleanup
-"
-                 "SVar:WindfallCleanup:DB$ Cleanup | ClearRemembered$ True
-"
-                 "SVar:X:PlayerCountPlayers$HighestValidGraveyard,Library,Exile Card.IsRemembered+YouOwn
-"},
-    {"study", "Name:Test Study
-ManaCost:2 U
-Types:Enchantment
-"
-              "T:Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ Opponent | TriggerZones$ Battlefield | "
-              "Execute$ TrigLife
-"
-              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ 1 | UnlessPayer$ TriggeredActivator
-"},
-    {"bolt", "Name:Test Bolt
-ManaCost:R
-Types:Instant
-A:SP$ GainLife | LifeAmount$ 1
-"},
-    {"forest", "Name:Forest
-Types:Basic Land Forest
-"},
+    {"wheel", "Name:Test Wheel\nManaCost:2 R\nTypes:Sorcery\nA:SP$ Discard | Mode$ Hand | Defined$ Player | SubAbility$ DBEachDraw\nSVar:DBEachDraw:DB$ Draw | Defined$ Player | NumCards$ 7\n"},
+    {"windfall", "Name:Test Windfall\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Discard | Defined$ Player | Mode$ Hand | RememberDiscarded$ True | SubAbility$ WindfallDraw\nSVar:WindfallDraw:DB$ Draw | Defined$ Player | NumCards$ X | SubAbility$ WindfallCleanup\nSVar:WindfallCleanup:DB$ Cleanup | ClearRemembered$ True\nSVar:X:PlayerCountPlayers$HighestValidGraveyard,Library,Exile Card.IsRemembered+YouOwn\n"},
+    {"study", "Name:Test Study\nManaCost:2 U\nTypes:Enchantment\nT:Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ Opponent | TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ 1 | UnlessPayer$ TriggeredActivator\n"},
+    {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 1\n"},
+    {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
@@ -447,3 +415,5 @@ TEST_F(WheelsTest, TheCasterOfTheSpellAnswersTheUnlessPrompt)
     ASSERT_EQ(players[1]->cmdPromptResponse(decline, rc2, ges), Response::RespOk);
     EXPECT_EQ(lifeOf(players[0]), life + 3);
 }
+
+} // namespace
