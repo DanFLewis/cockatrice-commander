@@ -131,6 +131,9 @@ message Event_GameLogNotice {
         // A regeneration shield was used up: card_id and card_name are the permanent that would have been destroyed
         // and was tapped and healed instead; value is the damage removed. Undo restores the shield.
         REGENERATED = 58;
+        // Automated card effects: card_name (card_id) was cycled: its Cycling cost was paid when `reason` says nothing
+        // else, it was discarded from the hand and a card drawn; value is how many cards were drawn
+        CYCLED = 59;
     }
 
     extend GameEvent {
