@@ -180,6 +180,11 @@ message GameCommand {
         /// Server: Server_Player::cmdSetPlaymat
         /// Client: reflected via player properties changed event
         SET_PLAYMAT = 1035;
+
+        /// Commander rules: give the monarch or the initiative to a player.
+        /// Server: Server_Player::cmdSetDesignation
+        /// Client: reflected via player properties changed event
+        SET_DESIGNATION = 1300;
     }
 
     extensions 100 to max;
