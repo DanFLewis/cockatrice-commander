@@ -107,17 +107,10 @@ const char *kScripts[][2] = {
              "A:AB$ Draw | Cost$ 1 T | NumCards$ 1 | SpellDescription$ Draw a card.\n"
              "A:AB$ Bogus | Cost$ T | SpellDescription$ Does something unknown.\n"
              "A:AB$ GainLife | Cost$ 5 | LifeAmount$ 3\n"},
-    {"walker", "Name:Test Walker
-ManaCost:2 U
-Types:Legendary Planeswalker Test
-Loyalty:4
-"
-               "A:AB$ Draw | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | NumCards$ 1
-"
-               "A:AB$ GainLife | Cost$ SubCounter<5/LOYALTY> | Planeswalker$ True | Ultimate$ True | LifeAmount$ 3
-"
-               "A:AB$ GainLife | Cost$ SubCounter<2/LOYALTY> | Planeswalker$ True | LifeAmount$ 1
-"},
+    {"walker", "Name:Test Walker\nManaCost:2 U\nTypes:Legendary Planeswalker Test\nLoyalty:4\n"
+               "A:AB$ Draw | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | NumCards$ 1\n"
+               "A:AB$ GainLife | Cost$ SubCounter<5/LOYALTY> | Planeswalker$ True | Ultimate$ True | LifeAmount$ 3\n"
+               "A:AB$ GainLife | Cost$ SubCounter<2/LOYALTY> | Planeswalker$ True | LifeAmount$ 1\n"},
     {"charm", "Name:Test Charm\nManaCost:1\nTypes:Instant\nA:SP$ Draw | Cost$ 1 | NumCards$ 1\n"},
     {"moon", "Name:Test Moon\nManaCost:2 R\nTypes:Enchantment\n"
              "S:Mode$ Continuous | Affected$ Land.nonBasic | RemoveAllAbilities$ True | AddType$ Mountain\n"
