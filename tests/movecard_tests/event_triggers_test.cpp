@@ -348,7 +348,7 @@ TEST_F(EventTriggersTest, TapsOffersOnlyWhenAnUntappedPermanentIsTapped)
     ASSERT_EQ(tapCmd(players[0], self, true), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1);
     EXPECT_EQ(offers(players[0])[0]->getName(), "Test Taps Self");
-    EXPECT_EQ(offers(players[1]).size(), 0) << "Card.Self watches only itself";
+    EXPECT_EQ(offers(players[1]).size(), 1) << "only the opponent-artifact watcher sees it; Card.Self watches itself";
 
     ASSERT_EQ(tapCmd(players[0], self, true), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 1) << "already tapped: nothing new";
@@ -356,7 +356,7 @@ TEST_F(EventTriggersTest, TapsOffersOnlyWhenAnUntappedPermanentIsTapped)
     EXPECT_EQ(offers(players[0]).size(), 1) << "untapping is not tapping";
 
     ASSERT_EQ(tapCmd(players[0], other, true), Response::RespOk);
-    EXPECT_EQ(offers(players[1]).size(), 1) << "the opponent's watcher sees my artifact tap";
+    EXPECT_EQ(offers(players[1]).size(), 2) << "the opponent's watcher sees my artifact tap";
     EXPECT_EQ(offers(players[0]).size(), 1) << "my own watcher wants an opponent's artifact";
 }
 
