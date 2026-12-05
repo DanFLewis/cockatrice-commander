@@ -69,6 +69,9 @@ private:
     // Name of the card this permanent is a copy of (COPY-S1b), empty when it is not a copy. faceOf reads that card's
     // script instead of the card's own name. Cleared by resetState().
     QString copyOf;
+    // ETB-COPY: the server dealt with this card's "enters as a copy" replacement (applied it, or the player declined,
+    // or there was nothing to copy), so its printed 0/0 is not a surprise. Cleared by resetState().
+    bool etbReplacementApplied = false;
     QString chosenType;
     QString chosenColor;
     // Commander format: set when the card is designated a commander. Survives zone changes
@@ -337,6 +340,14 @@ public:
     void setCopyOf(const QString &value)
     {
         copyOf = value;
+    }
+    bool getEtbReplacementApplied() const
+    {
+        return etbReplacementApplied;
+    }
+    void setEtbReplacementApplied(bool value)
+    {
+        etbReplacementApplied = value;
     }
     const QString &getTokenScript() const
     {

@@ -111,8 +111,7 @@ const char *kScripts[][2] = {
     {"walker", "Name:Test Walker\nManaCost:X\nTypes:Artifact Creature Construct\nPT:0/0\n"
                "K:etbCounter:P1P1:1\n"},
     {"vanilla", "Name:Test Vanilla Zero\nManaCost:0\nTypes:Creature Spirit\nPT:0/0\n"},
-    {"warden", "Name:Test Warden\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:ETBReplacement:Copy:DBCopy:Optional\n"
-               "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other\n"},
+    {"warden", "Name:Test Warden\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Riot\n"},
 };
 
 std::string makeDeck()
@@ -606,17 +605,23 @@ TEST_F(SbaTest, VanillaZeroZeroDiesOnEntry)
     EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Vanilla Zero"), 1);
 }
 
-TEST_F(SbaTest, EntersAsACopyZeroZeroIsNotMovedButNoticed)
+TEST_F(SbaTest, EntersAsACopyWaitsForItsAnswerAndIsNotMoved)
 {
+    put(players[0], "Test Bear");
     Server_Card *clone = put(players[0], "Test Clone");
     ASSERT_NE(clone, nullptr);
+    // The server asks which permanent to copy; until it is answered the 0/0 stays and is not trusted.
+    ASSERT_NE(game->getPendingResolve(), nullptr);
     EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Clone"), 1);
-    const auto notices = noticesOf(Event_GameLogNotice::SBA_ZERO_TOUGHNESS);
-    ASSERT_EQ(notices.size(), 1);
-    EXPECT_EQ(notices[0].card_id(), clone->getId());
-    EXPECT_TRUE(QString::fromStdString(notices[0].reason()).contains("move it by hand"));
     EXPECT_FALSE(game->hasResolveHistory());
     EXPECT_FALSE(ptUntrustedReason(server.library, clone, game->getSbaState()).isEmpty());
+}
+
+TEST_F(SbaTest, EntersAsACopyWithNothingToCopyIsTrustedAndDies)
+{
+    put(players[0], "Test Clone");
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Clone"), 1);
 }
 
 TEST_F(SbaTest, EntersWithCountersZeroZeroIsNotMoved)

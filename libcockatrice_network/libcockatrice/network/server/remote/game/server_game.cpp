@@ -989,6 +989,15 @@ QList<QPointer<QObject>> Server_Game::enteredCards() const
     return cards;
 }
 
+void Server_Game::dropEnteredEvent(const QObject *card)
+{
+    for (int i = pendingTriggerEvents.size() - 1; i >= 0; --i) {
+        if (pendingTriggerEvents[i].kind == rules::TriggerSpec::Event::Entered && pendingTriggerEvents[i].subject == card) {
+            pendingTriggerEvents.removeAt(i);
+        }
+    }
+}
+
 void Server_Game::applyEnterReplacements(GameEventStorage &ges)
 {
     const rules::CardScriptLibrary *library = automateCardEffects ? room->getServer()->getCardScriptLibrary() : nullptr;
