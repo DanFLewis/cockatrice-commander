@@ -160,7 +160,7 @@ StaticCondition StaticCondition::parse(const ScriptAbility &ability)
             }
         }
     } else {
-        for (const QString &key : {"PresentCompare", "PresentZone"}) {
+        for (const QString &key : {QStringLiteral("PresentCompare"), QStringLiteral("PresentZone")}) {
             if (ability.has(key)) {
                 result.conditional = true;
                 result.reasons.append(QStringLiteral("param:") + key);
