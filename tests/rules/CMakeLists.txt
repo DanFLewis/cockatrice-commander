@@ -3,6 +3,7 @@ cockatrice_add_test(NAME card_script_test SOURCES card_script_test.cpp LIBS libc
 cockatrice_add_test(NAME forge_coverage_test SOURCES forge_coverage_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME trigger_spec_test SOURCES trigger_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME trigger_attacks_test SOURCES trigger_attacks_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME trigger_damage_done_test SOURCES trigger_damage_done_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME trigger_spellcast_test SOURCES trigger_spellcast_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME cost_test SOURCES cost_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME attach_spec_test SOURCES attach_spec_test.cpp LIBS libcockatrice_rules)

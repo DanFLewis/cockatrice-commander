@@ -2,13 +2,17 @@
 
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_card_effects.h"
 #include "server_game.h"
 #include "server_player.h"
+#include "server_response_containers.h"
+#include "server_rules_capabilities.h"
 #include "server_rules_support.h"
 
 #include <QMap>
 #include <algorithm>
 #include <utility>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
@@ -75,6 +79,81 @@ QString cardLabel(const Server_Card *card)
 {
     return card->getName();
 }
+
+/// Keywords (lower case, by prefix) that put counters on a card as it enters, replace how it enters, or change its
+/// P/T by themselves, which the server does not model.
+const QStringList &unmodelledPtKeywords()
+{
+    static const QStringList keywords{
+        QStringLiteral("etbreplacement"), QStringLiteral("etbcounter"), QStringLiteral("modular"),
+        QStringLiteral("graft"),          QStringLiteral("fabricate"),  QStringLiteral("bloodthirst"),
+        QStringLiteral("riot"),           QStringLiteral("unleash"),    QStringLiteral("sunburst"),
+        QStringLiteral("amplify"),        QStringLiteral("devour"),     QStringLiteral("ravenous"),
+        QStringLiteral("backup"),         QStringLiteral("mutate"),     QStringLiteral("prototype"),
+        QStringLiteral("level"),          QStringLiteral("reconfigure"), QStringLiteral("squad"),
+    };
+    return keywords;
+}
+
+/// Words in a script line that mean it copies something or sets P/T by an effect the server does not model.
+const QStringList &unmodelledPtWords()
+{
+    static const QStringList words{QStringLiteral("clone"),    QStringLiteral("copy"),     QStringLiteral("setpower"),
+                                   QStringLiteral("settoughness"), QStringLiteral("animate"),  QStringLiteral("becomes")};
+    return words;
+}
+
+bool mentionsUnmodelledPt(const QString &text)
+{
+    for (const QString &word : unmodelledPtWords()) {
+        if (text.contains(word, Qt::CaseInsensitive)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool abilityMentionsUnmodelledPt(const rules::ScriptAbility &ability)
+{
+    if (mentionsUnmodelledPt(ability.api)) {
+        return true;
+    }
+    for (const auto &param : ability.params) {
+        if (mentionsUnmodelledPt(param.first) || mentionsUnmodelledPt(param.second)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+QString findingKey(const SbaFinding &finding)
+{
+    QStringList ids;
+    for (int id : finding.cardIds) {
+        ids.append(QString::number(id));
+    }
+    return QStringLiteral("%1:%2:%3").arg(int(finding.kind)).arg(finding.playerId).arg(ids.join(QLatin1Char(',')));
+}
+
+QString cardKey(int playerId, const Server_Card *card)
+{
+    return QStringLiteral("%1:%2:%3").arg(playerId).arg(card->getId()).arg(card->getPT());
+}
+
+const Server_Card *tableCard(Server_Game *game, int playerId, int cardId)
+{
+    auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(playerId, nullptr));
+    Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+    return table ? table->getCard(cardId) : nullptr;
+}
+
+/// One notice waiting to go out, and the finding it announces (empty key for a creature the server moved).
+struct PendingNotice
+{
+    Event_GameLogNotice notice;
+    int playerId = -1;
+    QString key;
+};
 
 } // namespace
 
@@ -169,4 +248,241 @@ QList<SbaFinding> computeAdvisorySbas(Server_Game *game, const rules::CardScript
         findings.append({SbaFinding::More, -1, {}, more, QStringLiteral("%1 more").arg(more)});
     }
     return findings;
+}
+
+QString ptUntrustedReason(const rules::CardScriptLibrary &library, const Server_Card *card, const SbaState &state)
+{
+    if (card->getFaceDown()) {
+        return QStringLiteral("it is face down");
+    }
+    if (card->getPtOverride()) {
+        return QStringLiteral("its power and toughness were set by hand");
+    }
+    const rules::CardFace *face = serverrules::faceOf(library, card);
+    if (!face) {
+        return QStringLiteral("the server has no script for it");
+    }
+    if (!face->copyFaceFrom.isEmpty() || !serverrules::faceFullyAutomated(*face)) {
+        return QStringLiteral("the server does not fully cover this card");
+    }
+    if (state.ptUncertain.contains(card)) {
+        return QStringLiteral("an effect on its power and toughness is not worked out by the server");
+    }
+    int power = 0;
+    int toughness = 0;
+    if (!rules::parsePT(face->pt, power, toughness)) {
+        return QStringLiteral("its printed power and toughness are not plain numbers");
+    }
+    for (const QString &keyword : face->keywords) {
+        const QString lower = keyword.trimmed().toLower();
+        for (const QString &prefix : unmodelledPtKeywords()) {
+            if (lower.startsWith(prefix)) {
+                return QStringLiteral("it has an ability the server does not apply (%1)").arg(keyword.section(QLatin1Char(':'), 0, 0));
+            }
+        }
+    }
+    bool suspicious = false;
+    for (const QString &value : face->svars) {
+        suspicious = suspicious || mentionsUnmodelledPt(value);
+    }
+    for (const auto *list : {&face->abilities, &face->triggers, &face->statics, &face->replacements}) {
+        for (const rules::ScriptAbility &ability : *list) {
+            suspicious = suspicious || abilityMentionsUnmodelledPt(ability);
+        }
+    }
+    if (suspicious) {
+        return QStringLiteral("it can copy something or set power and toughness in a way the server does not apply");
+    }
+    return {};
+}
+
+void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges, bool afterUndo)
+{
+    if (!game || !game->getAutomateCardEffects() || !game->getGameStarted()) {
+        return;
+    }
+    SbaState &state = game->getSbaState();
+
+    // Zero toughness the server can trust moves first; moving one can change what the others see, so go again.
+    ResolveRecord record;
+    record.noSpell = true;
+    record.spellName = QStringLiteral("State-based actions");
+    struct Moved
+    {
+        int controllerId;
+        int cardId;
+        QString name;
+        int toughness;
+    };
+    QList<Moved> moved;
+    QMap<QString, QString> leftReasons; // "player:card" -> why the server left it
+    for (int pass = 0; pass < 8; ++pass) {
+        QList<QPair<Server_Player *, Server_Card *>> candidates;
+        QMap<QString, int> toughnessOfCandidate;
+        for (const SbaFinding &finding : computeAdvisorySbas(game, library)) {
+            if (finding.kind != SbaFinding::ZeroToughness) {
+                continue;
+            }
+            auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(finding.playerId, nullptr));
+            Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+            Server_Card *card = table ? table->getCard(finding.cardIds.value(0)) : nullptr;
+            if (!card) {
+                continue;
+            }
+            const QString key = cardKey(finding.playerId, card);
+            const QString local = QStringLiteral("%1:%2").arg(finding.playerId).arg(card->getId());
+            if (afterUndo) {
+                state.declined.insert(key); // the player took this move back: leave it alone until its P/T changes
+                continue;
+            }
+            if (state.declined.contains(key) || leftReasons.contains(local)) {
+                continue;
+            }
+            const QString untrusted = ptUntrustedReason(library, card, state);
+            if (!untrusted.isEmpty()) {
+                leftReasons.insert(local, untrusted);
+                continue;
+            }
+            int power = 0;
+            int toughness = 0;
+            rules::parsePT(card->getPT(), power, toughness);
+            toughnessOfCandidate.insert(local, toughness);
+            candidates.append({player, card});
+        }
+        if (candidates.isEmpty()) {
+            break;
+        }
+        bool movedAny = false;
+        for (const creaturedamage::ZeroToughnessMove &result :
+             creaturedamage::moveZeroToughness(game, library, candidates, record, ges)) {
+            const QString local = QStringLiteral("%1:%2").arg(result.controllerId).arg(result.cardId);
+            if (result.moved) {
+                moved.append({result.controllerId, result.cardId, result.name, toughnessOfCandidate.value(local)});
+                movedAny = true;
+            } else {
+                leftReasons.insert(local, result.reason);
+            }
+        }
+        if (!movedAny) {
+            break;
+        }
+        game->recomputeStatics(ges);
+    }
+    if (!record.steps.isEmpty()) {
+        record.casterPlayerId = moved.first().controllerId;
+        game->pushResolveRecord(record);
+        game->offerTriggers(ges); // dies triggers of what just left
+    }
+
+    // Notices: what the server just moved, then findings not announced before.
+    const QList<SbaFinding> findings = computeAdvisorySbas(game, library);
+    QList<PendingNotice> notices;
+    for (const Moved &m : moved) {
+        PendingNotice pending;
+        pending.playerId = m.controllerId;
+        pending.notice.set_notice_type(Event_GameLogNotice::SBA_ZERO_TOUGHNESS);
+        pending.notice.set_card_id(m.cardId);
+        pending.notice.set_card_name(m.name.toStdString());
+        pending.notice.set_zone_name(ZoneNames::TABLE);
+        pending.notice.set_value(m.toughness);
+        pending.notice.set_reason(QStringLiteral("%1 had toughness %2 and was put into its owner's graveyard; undo the last resolve to take it back")
+                                      .arg(m.name)
+                                      .arg(m.toughness)
+                                      .toStdString());
+        notices.append(pending);
+    }
+    QSet<QString> present;
+    int omittedByCompute = 0;
+    for (const SbaFinding &finding : findings) {
+        if (finding.kind == SbaFinding::More) {
+            omittedByCompute += finding.amount;
+            continue;
+        }
+        if (finding.kind == SbaFinding::CounterCancel) {
+            continue; // no notice type for it; the players see the counters
+        }
+        const QString key = findingKey(finding);
+        present.insert(key);
+        if (state.notified.contains(key)) {
+            continue;
+        }
+        const Server_Card *first = tableCard(game, finding.playerId, finding.cardIds.value(0, -1));
+        PendingNotice pending;
+        pending.playerId = finding.playerId;
+        pending.key = key;
+        pending.notice.set_card_id(finding.cardIds.value(0, -1));
+        pending.notice.set_card_name(first ? first->getName().toStdString() : std::string());
+        pending.notice.set_zone_name(ZoneNames::TABLE);
+        QString reason = finding.reason;
+        switch (finding.kind) {
+            case SbaFinding::LegendRule:
+                pending.notice.set_notice_type(Event_GameLogNotice::SBA_LEGEND_RULE);
+                pending.notice.set_value(finding.cardIds.size());
+                break;
+            case SbaFinding::UnattachedAura:
+                pending.notice.set_notice_type(Event_GameLogNotice::SBA_UNATTACHED_AURA);
+                break;
+            default: {
+                pending.notice.set_notice_type(Event_GameLogNotice::SBA_ZERO_TOUGHNESS);
+                int power = 0;
+                int toughness = 0;
+                if (first) {
+                    rules::parsePT(first->getPT(), power, toughness);
+                }
+                pending.notice.set_value(toughness);
+                const QString local = QStringLiteral("%1:%2").arg(finding.playerId).arg(finding.cardIds.value(0, -1));
+                QString why = leftReasons.value(local);
+                if (why.isEmpty() && first) {
+                    why = state.declined.contains(cardKey(finding.playerId, first))
+                              ? QStringLiteral("a player undid the move")
+                              : ptUntrustedReason(library, first, state);
+                }
+                reason += QStringLiteral("; move it by hand%1").arg(why.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(why));
+                break;
+            }
+        }
+        pending.notice.set_reason(reason.toStdString());
+        notices.append(pending);
+    }
+
+    // What was announced and is still true stays announced; what went away may be announced again if it returns.
+    QSet<QString> notified;
+    for (const QString &key : state.notified) {
+        if (present.contains(key)) {
+            notified.insert(key);
+        }
+    }
+    const int sendCount = qMin(int(notices.size()), SBA_NOTICE_CAP);
+    for (int i = 0; i < sendCount; ++i) {
+        ges.enqueueGameEvent(notices[i].notice, notices[i].playerId);
+        if (!notices[i].key.isEmpty()) {
+            notified.insert(notices[i].key);
+        }
+    }
+    const int left = int(notices.size()) - sendCount + omittedByCompute;
+    if (left > 0) {
+        Event_GameLogNotice more;
+        more.set_notice_type(notices.size() > sendCount ? notices[sendCount].notice.notice_type()
+                                                         : Event_GameLogNotice::SBA_ZERO_TOUGHNESS);
+        more.set_card_id(-1);
+        more.set_value(left);
+        more.set_reason(QStringLiteral("%1 more state-based action%2 to take by hand").arg(left).arg(left == 1 ? QString() : QStringLiteral("s")).toStdString());
+        ges.enqueueGameEvent(more, -1);
+    }
+    state.notified = notified;
+
+    // A declined creature stays declined only while it is still at zero toughness with the same P/T.
+    QSet<QString> declined;
+    for (const SbaFinding &finding : findings) {
+        if (finding.kind != SbaFinding::ZeroToughness) {
+            continue;
+        }
+        if (const Server_Card *card = tableCard(game, finding.playerId, finding.cardIds.value(0, -1))) {
+            const QString key = cardKey(finding.playerId, card);
+            if (state.declined.contains(key)) {
+                declined.insert(key);
+            }
+        }
+    }
+    state.declined = declined;
 }

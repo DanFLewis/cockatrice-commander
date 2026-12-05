@@ -9,6 +9,7 @@ set(HEADERS
     game/server_card.h
     game/server_card_effects.h
     game/server_combat.h
+    game/server_turn_hooks.h
     game/server_combat_restrictions.h
     game/server_cardzone.h
     game/server_counter.h
@@ -45,6 +46,7 @@ add_library(
   game/effect_support.cpp
   game/effects/attach_handler.cpp
   game/effects/library_look_handler.cpp
+  game/effects/fixed_tokens_handler.cpp
   game/effects/tap_untap_handler.cpp
   game/effects/tap_untap_all_handler.cpp
   game/server_abstract_participant.cpp

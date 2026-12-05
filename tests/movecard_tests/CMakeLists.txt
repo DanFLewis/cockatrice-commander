@@ -143,6 +143,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  turn_hooks_test
+  SOURCES
+  turn_hooks_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   card_eot_buffs_test
   SOURCES
   card_eot_buffs_test.cpp
@@ -185,6 +198,19 @@ cockatrice_add_test(
   effect_handler_test
   SOURCES
   effect_handler_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  multi_targets_test
+  SOURCES
+  multi_targets_test.cpp
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng
@@ -276,6 +302,19 @@ cockatrice_add_test(
   library_look_test
   SOURCES
   library_look_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  fixed_tokens_test
+  SOURCES
+  fixed_tokens_test.cpp
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng

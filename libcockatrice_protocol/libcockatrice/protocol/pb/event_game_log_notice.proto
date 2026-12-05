@@ -57,6 +57,18 @@ message Event_GameLogNotice {
         // Automated card effects: a command's trigger offers hit the flood cap; value is how many were left out.
         // Those triggers were not offered; resolve them by hand.
         TRIGGER_FLOOD_CAPPED = 35;
+        // Automated card effects: a state-based action the board calls for. card_id and card_name name the (first)
+        // card, zone_name is its battlefield, value is how many cards are involved (legend rule), the toughness
+        // (zero toughness) or 0, and reason says what to do. At most 10 per command; when more were left out, one
+        // more notice of the type of the first one left out has card_id -1 and value = how many were left out.
+        // Zero toughness says in reason whether the server moved the creature to its owner's graveyard (one undo
+        // resolve takes it back) or left it for the players. Nothing else moves for 36 and 38.
+        // Legend rule: a player controls two or more legendary permanents with the same name
+        SBA_LEGEND_RULE = 36;
+        // A creature has toughness 0 or less
+        SBA_ZERO_TOUGHNESS = 37;
+        // An Aura on the battlefield is attached to nothing
+        SBA_UNATTACHED_AURA = 38;
         // Automated card effects: until-end-of-turn buffs expired at the turn change; value is how many
         EOT_BUFFS_CLEARED = 39;
         // Automated card effects: a counterspell countered card_name (card_id is its id on the stack it left);
