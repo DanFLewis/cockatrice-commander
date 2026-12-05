@@ -1649,7 +1649,11 @@ QString CardEffectResolver::resolve(Server_Card *card,
     remembered.produced = delayedRemembers;
     handlerContext.remembered = &remembered;
     handlerContext.tokensPlanned = &tokensPlanned;
-    QHash<const Server_Player *, int> milledSoFar; // cards earlier Mill links of this plan take off each library
+    QHash<const Server_Player *, int> milledSoFar; // cards earlier Mill and Draw links of this plan take off each library
+    // PROMPT-AFTER: the cards earlier Draw links of this plan will put into each hand, in draw order, so a later
+    // Discard can ask about them before anything has moved (the library's top cards are known to the server).
+    QHash<const Server_Player *, QList<Server_Card *>> plannedDrawn;
+    bool handChangedByOther = false; // a link other than Draw changed a hand: later hand picks can't be asked
     for (const auto &payment : unlessPayments) {
         Step step{Step::Handler, {}, 0};
         step.effect = std::make_shared<UnlessPaymentEffect>(payment.first, payment.second);
@@ -1693,10 +1697,17 @@ QString CardEffectResolver::resolve(Server_Card *card,
             return replacer ? QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer))
                             : QString();
         };
-        if ((api == QLatin1String("Discard") && !handChangedBy.isEmpty()) ||
+        if ((api == QLatin1String("Discard") && handChangedByOther) ||
             (api == QLatin1String("Sacrifice") && !boardChangedBy.isEmpty())) {
             return QStringLiteral("%1 depends on what %2 did first (prompt:after-%2); resolve it by hand")
                 .arg(api, api == QLatin1String("Discard") ? handChangedBy : boardChangedBy);
+        }
+        if ((api == QLatin1String("ChangeZone") || api == QLatin1String("Discard") ||
+             (registeredCheck && registeredCheck->changesHand))) {
+            handChangedByOther = true;
+            if (handChangedBy.isEmpty() || handChangedBy == QLatin1String("draw")) {
+                handChangedBy = api.toLower();
+            }
         }
         if ((api == QLatin1String("Draw") || api == QLatin1String("ChangeZone") || api == QLatin1String("Discard") ||
              (registeredCheck && registeredCheck->changesHand)) &&
@@ -1752,7 +1763,19 @@ QString CardEffectResolver::resolve(Server_Card *card,
                                          QStringLiteral("1"))) {
                 return QStringLiteral("this spell has no draw amount the server can work out; resolve it by hand");
             }
-            steps.append({Step::Draw, definedPlayers(defined), drawn});
+            const QList<Server_Player *> drawers = definedPlayers(defined);
+            for (Server_Player *p : drawers) {
+                // PROMPT-AFTER: the cards this draw will take, as the plan sees the library.
+                Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
+                const int already = milledSoFar.value(p);
+                const int size = deck ? int(deck->getCards().size()) : 0;
+                const int taken = qMax(0, qMin(drawn, size - already));
+                for (int i = 0; i < taken; ++i) {
+                    plannedDrawn[p].append(deck->getCards().at(already + i));
+                }
+                milledSoFar[p] = already + taken;
+            }
+            steps.append({Step::Draw, drawers, drawn});
             ++supportedEffects;
         } else if (api == QLatin1String("Mill")) {
             if (targeted && !target.player) {
@@ -2212,7 +2235,11 @@ QString CardEffectResolver::resolve(Server_Card *card,
             for (Server_Player *p : affected) {
                 Server_CardZone *zone = p->getZones().value(discard ? ZoneNames::HAND : ZoneNames::TABLE);
                 QList<Server_Card *> candidates;
-                for (Server_Card *c : zone ? zone->getCards() : QList<Server_Card *>()) {
+                QList<Server_Card *> pool = zone ? zone->getCards() : QList<Server_Card *>();
+                if (discard) {
+                    pool.append(plannedDrawn.value(p)); // PROMPT-AFTER: cards an earlier Draw link will have put here
+                }
+                for (Server_Card *c : pool) {
                     const rules::Match m =
                         valid.isEmpty() ? rules::Match::Yes
                                         : selector.matches(factsOf(library, c, p == caster,
@@ -2252,7 +2279,11 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     }
                     chosen.clear();
                     for (const QString &key : keys) {
-                        chosen.append(zone->getCard(key.mid(1).toInt()));
+                        for (Server_Card *c : candidates) {
+                            if (c->getId() == key.mid(1).toInt()) {
+                                chosen.append(c);
+                            }
+                        }
                     }
                 }
                 if (discard) {

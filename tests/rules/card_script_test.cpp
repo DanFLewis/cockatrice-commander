@@ -233,8 +233,13 @@ TEST(ScriptSupport, DiscardAndSacrificeNeedAPlayerPickedChoice)
 
 TEST(ScriptSupport, PicksThatFollowAChangeStayManual)
 {
-    EXPECT_EQ(spellReasons("SP$ Draw | NumCards$ 2 | SubAbility$ DB", "DB$ Discard | Defined$ You | Mode$ TgtChoose"),
-              QStringList{"prompt:after-draw"});
+    // A pick after a Draw is asked against the hand as the draw leaves it; only other hand changes stay manual.
+    EXPECT_TRUE(spellReasons("SP$ Draw | NumCards$ 2 | SubAbility$ DB", "DB$ Discard | Defined$ You | Mode$ TgtChoose")
+                    .isEmpty());
+    EXPECT_EQ(spellReasons("SP$ ChangeZone | Origin$ Battlefield | Destination$ Hand | Defined$ Self | SubAbility$ DB",
+                           "DB$ Discard | Defined$ You | Mode$ TgtChoose")
+                  .last(),
+              QStringLiteral("prompt:after-changezone"));
     EXPECT_TRUE(spellReasons("SP$ Discard | Defined$ You | Mode$ TgtChoose | SubAbility$ DB", "DB$ Draw | NumCards$ 1")
                     .isEmpty());
     EXPECT_EQ(spellReasons("SP$ Token | TokenScript$ w_1_1 | SubAbility$ DB", "DB$ Sacrifice | SacValid$ Creature")

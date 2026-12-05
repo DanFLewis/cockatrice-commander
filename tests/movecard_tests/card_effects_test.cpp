@@ -3000,16 +3000,63 @@ TEST_F(PromptTest, DiscardValidLimitsTheOptionsAndSkipsTheQuestionWithNoChoice)
     }
 }
 
-TEST_F(PromptTest, DrawThenDiscardStaysManual)
+TEST_F(PromptTest, DrawThenDiscardAsksAboutTheHandAfterTheDraw)
 {
     startGame();
     dealForests(4);
     Server_Card *spell = put(players[0], "Test Loot", ZoneNames::STACK);
+    const int hand = count(players[0], ZoneNames::HAND);
+    const int library = count(players[0], ZoneNames::DECK);
+    Server_Card *topCard = zone(players[0], ZoneNames::DECK)->getCards().at(0);
+    const int topId = topCard->getId();
     GameEventStorage ges;
-    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
-    EXPECT_TRUE(refusalOf(ges).contains("prompt:after-draw")) << refusalOf(ges).toStdString();
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest request = requestOf(ges);
+    ASSERT_TRUE(request.has_prompt());
+    EXPECT_EQ(request.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    ASSERT_EQ(request.prompt().options_size(), hand + 2); // the hand plus the two cards the draw will add
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand);  // nothing has moved while the question is open
+    EXPECT_EQ(count(players[0], ZoneNames::DECK), library);
+    int pick = -1;
+    for (int i = 0; i < request.prompt().options_size(); ++i) {
+        pick = request.prompt().options(i).card_id() == topId ? i : pick;
+    }
+    ASSERT_GE(pick, 0); // a freshly drawn card can be the one discarded
+    GameEventStorage ges2;
+    ASSERT_EQ(answer(players[0], request.prompt().prompt_id(), {unsigned(pick)}, ges2), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
-    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Loot"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand + 1);
+    EXPECT_EQ(count(players[0], ZoneNames::DECK), library - 2);
+    EXPECT_NE(zone(players[0], ZoneNames::GRAVE)->getCard(topId), nullptr);
+    // One undo unit: the draw and the discard go back together.
+    GameEventStorage ges3;
+    ASSERT_EQ(undoResolve(players[0], ges3), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand);
+    EXPECT_EQ(count(players[0], ZoneNames::DECK), library);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().at(0)->getId(), topId);
+}
+
+TEST_F(PromptTest, DrawThenDiscardLeavesTheGameAloneWhenTheAnswerIsStale)
+{
+    startGame();
+    dealForests(4);
+    Server_Card *spell = put(players[0], "Test Loot", ZoneNames::STACK);
+    const int hand = count(players[0], ZoneNames::HAND);
+    const unsigned id = resolveToPrompt(players[0], spell);
+    ASSERT_NE(id, 0u);
+    // A card from the hand leaves before the answer: the stored pick no longer fits, nothing happens.
+    Server_Card *gone = zone(players[0], ZoneNames::HAND)->getCards().at(0);
+    CardToMove move;
+    move.set_card_id(gone->getId());
+    GameEventStorage mg;
+    ASSERT_EQ(players[0]->moveCard(mg, zone(players[0], ZoneNames::HAND), {&move}, zone(players[0], ZoneNames::GRAVE),
+                                   0, 0),
+              Response::RespOk);
+    GameEventStorage ges;
+    EXPECT_NE(answer(players[0], id, {0}, ges), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand - 1);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Loot"), 1); // the spell stays for a manual resolve
 }
 
 TEST_F(PromptTest, OtherDiscardModesStayManual)
