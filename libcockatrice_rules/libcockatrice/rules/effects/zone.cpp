@@ -85,6 +85,31 @@ QStringList checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool play
     return reasons;
 }
 
+/// CZ-TYPE: the caster picks permanents off the battlefield, untargeted (`Hidden$ True`, `ChangeType$`, `ChangeNum$`):
+/// "return a creature you control to its owner's hand". The candidates are every permanent matching `ChangeType$`
+/// (`YouCtrl` and the like narrow it), picked by the caster, then moved like a targeted battlefield move. Destinations:
+/// hand, graveyard, exile and library (top or bottom). Another player choosing (`Chooser$`, `DefinedPlayer$`) stays manual.
+QStringList checkChangeZoneFromBattlefieldPick(const ScriptAbility &ability, bool playerChosen,
+                                               const QMap<QString, QString> *svars)
+{
+    static const QSet<QString> allowed = {"Origin",    "Destination", "LibraryPosition", "ChangeNum",       "ChangeType",
+                                          "Mandatory", "Hidden",      "SelectPrompt",    "ChangeTypeDesc"};
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    reasons.append(checkChangeNum(ability, svars));
+    if (ability.param(QStringLiteral("Hidden")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("targets:none"));
+    }
+    for (const QString &part : ValidSelector::parse(ability.param(QStringLiteral("ChangeType"))).unsupported) {
+        reasons.append(QStringLiteral("valid:") + part);
+    }
+    const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
+    static const QSet<QString> destinations = {"Hand", "Graveyard", "Exile", "Library"};
+    if (!destinations.contains(destination)) {
+        reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
+    }
+    return reasons;
+}
+
 /// FLOW-R1: every card remembered earlier in the same resolve moves out of a graveyard or exile. Which cards were
 /// remembered is the resolver's to know; a link whose remembering comes from another resolve is refused there.
 QStringList checkChangeZoneRemembered(const ScriptAbility &ability, bool playerChosen)
@@ -156,7 +181,7 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
 bool isSelfExile(const ScriptAbility &ability)
 {
     return !ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("Defined")) &&
-           ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Battlefield") &&
+           !ability.has(QStringLiteral("ChangeType")) && ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Battlefield") &&
            ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile");
 }
 
@@ -212,6 +237,11 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
     if (!ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("Defined")) &&
         ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Graveyard")) {
         return checkChangeZoneFromGraveyard(ability, playerChosen, svars);
+    }
+    if (!ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("Defined")) &&
+        ability.has(QStringLiteral("ChangeType")) &&
+        ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Battlefield")) {
+        return checkChangeZoneFromBattlefieldPick(ability, playerChosen, svars);
     }
     if (!ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("Defined")) &&
         ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library")) {
