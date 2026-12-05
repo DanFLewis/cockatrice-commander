@@ -87,12 +87,19 @@ TEST(SetStateSpec, TargetedByDefinedAndValidTgts)
     EXPECT_TRUE(b.isSupported()) << b.reasons.join(",").toStdString();
 }
 
-TEST(SetStateSpec, OtherDefinedIsUnsupported)
+TEST(SetStateSpec, DefinedFormsTheResolverReadsAreSupported)
 {
     const SetStateSpec s = parseLine("DB$ SetState | Defined$ Remembered | Mode$ Transform");
     EXPECT_EQ(s.target, SetStateSpec::Other);
+    EXPECT_TRUE(s.isSupported());
+}
+
+TEST(SetStateSpec, OtherDefinedIsUnsupported)
+{
+    const SetStateSpec s = parseLine("DB$ SetState | Defined$ TriggeredCard | Mode$ Transform");
+    EXPECT_EQ(s.target, SetStateSpec::Other);
     EXPECT_FALSE(s.isSupported());
-    EXPECT_TRUE(s.reasons.contains("defined:Remembered"));
+    EXPECT_TRUE(s.reasons.contains("defined:TriggeredCard"));
 }
 
 TEST(SetStateSpec, UnknownModeIsUnsupported)

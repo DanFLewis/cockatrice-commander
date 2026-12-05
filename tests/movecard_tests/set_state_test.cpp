@@ -90,6 +90,9 @@ const char *kScripts[][2] = {
                "Execute$ TrigTransform | TriggerDescription$ When this enters, transform it.\n"
                "SVar:TrigTransform:DB$ SetState | Defined$ Self | Mode$ Transform\n"
                "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Turned\nTypes:Creature Werewolf\nPT:3/3\n"},
+    {"chainzap", "Name:Test Chain Zap\nManaCost:1 U\nTypes:Instant\n"
+        "A:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ DBTurn\n"
+        "SVar:DBTurn:DB$ SetState | Defined$ Targeted | Mode$ Transform\n"},
     {"zap", "Name:Test Turn Spell\nManaCost:1 U\nTypes:Instant\nA:SP$ SetState | ValidTgts$ Creature | Mode$ Transform\n"},
     {"flipspell", "Name:Test Flip Spell\nManaCost:1 U\nTypes:Instant\nA:SP$ SetState | ValidTgts$ Creature | Mode$ Flip\n"},
     {"faceup", "Name:Test Face Up Spell\nManaCost:1 U\nTypes:Instant\nA:SP$ SetState | ValidTgts$ Creature | Mode$ TurnFaceUp\n"},
@@ -105,7 +108,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Turner", "Test Turn Spell", "Test Flip Spell", "Test Face Up Spell",
+    for (const char *name : {"Test Turner", "Test Turn Spell", "Test Chain Zap", "Test Flip Spell", "Test Face Up Spell",
                              "Test Cond Spell", "Test Villager", "Test Budoka", "Test Bear"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
@@ -286,7 +289,13 @@ TEST_F(SetStateTest, SupportCheck)
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ SetState | Defined$ Self | Mode$ TurnFaceUp")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ SetState | Defined$ Self | Mode$ Unspecialize")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Meld | Name$ A | Primary$ B | Secondary$ C")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ SetState | Defined$ Remembered | Mode$ Transform")).isEmpty());
+    // TARGETS-NONE-2: Defined$ forms the shared resolver reads.
+    for (const char *form : {"Targeted", "ParentTarget", "Enchanted", "Equipped", "Remembered"}) {
+        EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(QStringLiteral("DB$ SetState | Defined$ %1 | Mode$ Transform").arg(form))),
+                  QStringList{})
+            << form;
+    }
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ SetState | Defined$ TriggeredCard | Mode$ Transform")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ SetState | Mode$ Transform | ConditionPresent$ Card")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ SetState | ValidTgts$ Player | Mode$ Transform")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ SetState | Defined$ Self | Mode$ Transform | Bogus$ 1")).isEmpty());
@@ -350,6 +359,16 @@ TEST_F(SetStateTest, RefusalsChangeNothing)
     EXPECT_EQ(castAt(players[0], "Test Face Up Spell", villager), Response::RespContextError); // TurnFaceUp stays manual
     EXPECT_EQ(castAt(players[0], "Test Cond Spell", villager), Response::RespContextError);
     EXPECT_EQ(villager->getActiveFace(), QString());
+}
+
+TEST_F(SetStateTest, ADefinedTargetedTransformTurnsTheEarlierLinksTargetAndUndoRestores)
+{
+    startGame();
+    Server_Card *villager = put(players[1], "Test Villager", ZoneNames::TABLE);
+    ASSERT_EQ(castAt(players[0], "Test Chain Zap", villager), Response::RespOk);
+    EXPECT_EQ(villager->getActiveFace(), "Test Wolf");
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_NE(villager->getActiveFace(), "Test Wolf");
 }
 
 } // namespace
