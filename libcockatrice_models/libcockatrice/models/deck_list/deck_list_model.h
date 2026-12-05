@@ -138,6 +138,14 @@ public:
         : AbstractDecklistCardNode(_parent, position), dataNode(_dataNode)
     {
     }
+    [[nodiscard]] bool isCommander() const override
+    {
+        return dataNode->isCommander();
+    }
+    void setCommander(bool _commander) override
+    {
+        dataNode->setCommander(_commander);
+    }
     [[nodiscard]] int getNumber() const override
     {
         return dataNode->getNumber();
