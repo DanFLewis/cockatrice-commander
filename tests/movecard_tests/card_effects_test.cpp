@@ -357,7 +357,7 @@ const char *kScripts[][2] = {
               "SVar:DBMake:DB$ Token | TokenScript$ no_such_script\n"},
     {"horde", "Name:Test Horde\nManaCost:9\nTypes:Sorcery\nA:SP$ Token | TokenScript$ w_1_1_test | TokenAmount$ 101\n"},
     {"opt", "Name:Test Opt\nManaCost:U\nTypes:Instant\n"
-            "A:SP$ Scry | ScryNum$ 1 | SubAbility$ DBDraw\n"
+            "A:SP$ Scry | ScryNum$ X | SubAbility$ DBDraw\n"
             "SVar:DBDraw:DB$ Draw | NumCards$ 1\n"},
     {"plow", "Name:Test Plow\nManaCost:W\nTypes:Instant\n"
              "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature | SubAbility$ DBGain\n"
@@ -366,7 +366,7 @@ const char *kScripts[][2] = {
                 "S:Mode$ AlternativeCost | ValidSA$ Spell.Self | Cost$ 0\n"
                 "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature\n"},
     {"scryonly", "Name:Test Scry Only\nManaCost:U\nTypes:Sorcery\n"
-                 "A:SP$ Scry | ScryNum$ 2 | SubAbility$ DBCleanup\n"
+                 "A:SP$ Scry | ScryNum$ X | SubAbility$ DBCleanup\n"
                  "SVar:DBCleanup:DB$ Cleanup\n"},
     {"zapdraw", "Name:Test Zap Draw\nManaCost:1 R\nTypes:Instant\n"
                 "A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 2 | SubAbility$ DBDraw\n"
