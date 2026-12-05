@@ -1,0 +1,122 @@
+#ifndef SERVER_EFFECT_HANDLER_H
+#define SERVER_EFFECT_HANDLER_H
+
+#include "server_card_effects.h"
+
+#include <QHash>
+#include <QList>
+#include <QString>
+#include <QStringList>
+#include <functional>
+#include <memory>
+
+class GameEventStorage;
+class Server_Card;
+class Server_Game;
+class Server_Player;
+
+namespace rules
+{
+class CardScriptLibrary;
+struct ScriptAbility;
+} // namespace rules
+
+/**
+ * The resolve side of an effect API family (docs/forge-rules.md, "Effect handlers"). The support side is a
+ * rules::EffectCheck (libcockatrice/rules/effect_registry.h) registered under the same API names; the
+ * resolver only reaches a handler for links that check passed.
+ *
+ * CardEffectResolver::resolve() asks the registry for each supported link's API before its built-in
+ * effects. A handler plans the link without changing anything, the resolver runs every planned effect once
+ * the whole chain has been planned, and CardEffectResolver::undo() hands the steps a handler recorded back
+ * to it: checkUndo() for every step first, then undo() in reverse order.
+ */
+
+/// What a handler sees while it plans one link. Valid only for the duration of the plan() call.
+struct EffectPlanContext
+{
+    Server_Game *game = nullptr;
+    Server_Player *caster = nullptr;
+    const rules::CardScriptLibrary *library = nullptr;
+    Server_Card *spell = nullptr;           ///< the spell or offered trigger being resolved, on the caster's stack
+    Server_Card *sourcePermanent = nullptr; ///< an offered trigger's source, if it is still on the battlefield
+    QList<Server_Player *> players;         ///< the players still in the game
+    /// The players a Defined$ value names (You, Player, Opponent, ChosenPlayer...).
+    std::function<QList<Server_Player *>(const QString &defined)> definedPlayers;
+    /// The link's one target, read from the caster's arrow; set only when the link has ValidTgts$.
+    bool targeted = false;
+    Server_Player *targetPlayer = nullptr;
+    Server_Card *targetCard = nullptr;
+    Server_Player *targetController = nullptr; ///< whose battlefield targetCard is on
+};
+
+/// One board change a handler planned. Runs after every link of the chain has been planned.
+class PlannedEffect
+{
+public:
+    virtual ~PlannedEffect() = default;
+    /// Makes the change through the ordinary primitives (so clients see normal events) and appends what
+    /// undo needs to @p undoSteps: steps of kind ResolveUndoStep::Handler with `handler` set to the family.
+    virtual void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) = 0;
+};
+
+/// What plan() produced for one link.
+struct EffectPlan
+{
+    QList<std::shared_ptr<PlannedEffect>> effects;
+    /// Whether the link counts as a supported effect (a resolve with none is refused as "not automated").
+    bool counts = true;
+};
+
+class EffectHandler
+{
+public:
+    virtual ~EffectHandler() = default;
+    /// The family name recorded in ResolveUndoStep::handler; unique among handlers.
+    [[nodiscard]] virtual QString family() const = 0;
+    /// The Forge APIs this handler resolves.
+    [[nodiscard]] virtual QStringList apis() const = 0;
+    /// Plans @p link without changing anything. Returns the reason the whole resolve is refused, or an empty
+    /// string with @p out filled.
+    virtual QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const = 0;
+    /// Undo, phase 1: the reason @p step can't be undone now, or an empty string. Changes nothing.
+    virtual QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const = 0;
+    /// Undo, phase 2: reverses @p step. Only called after checkUndo() passed for every step of the record.
+    virtual void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const = 0;
+};
+
+/**
+ * Effect handlers by API and by family. Built-in families register in the constructor (effect_handler.cpp),
+ * one line each; tests may add and remove their own.
+ */
+class EffectHandlerRegistry
+{
+public:
+    static EffectHandlerRegistry &instance();
+
+    /// Registers @p handler for each of its APIs and its family, replacing earlier registrations.
+    void add(const std::shared_ptr<const EffectHandler> &handler);
+    /// Drops the handler of @p family and its APIs.
+    void remove(const QString &family);
+    [[nodiscard]] const EffectHandler *find(const QString &api) const;
+    [[nodiscard]] const EffectHandler *findFamily(const QString &family) const;
+
+private:
+    EffectHandlerRegistry();
+    QHash<QString, std::shared_ptr<const EffectHandler>> byApi;
+    QHash<QString, std::shared_ptr<const EffectHandler>> byFamily;
+};
+
+/// Helpers handler files share with the resolver.
+namespace effecthandlers
+{
+/// The player with @p playerId if they are still in the game (not conceded), else nullptr.
+Server_Player *findLivePlayer(Server_Game *game, int playerId);
+/// A card's name for a notice everyone sees; a face-down card's name is hidden.
+QString nameOf(const Server_Card *card);
+
+/// Built-in families, one file each under effects/.
+std::shared_ptr<const EffectHandler> makeTapUntapHandler();
+} // namespace effecthandlers
+
+#endif

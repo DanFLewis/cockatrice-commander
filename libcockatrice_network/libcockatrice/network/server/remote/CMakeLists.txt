@@ -1,5 +1,6 @@
 set(HEADERS
     game/dump_zone_range.h
+    game/effect_handler.h
     game/server_abstract_participant.h
     game/server_abstract_player.h
     game/server_arrow.h
@@ -35,6 +36,8 @@ add_library(
   libcockatrice_network_server_remote STATIC
   ${HEADERS}
   game/dump_zone_range.cpp
+  game/effect_handler.cpp
+  game/effects/tap_untap_handler.cpp
   game/server_abstract_participant.cpp
   game/server_abstract_player.cpp
   game/server_arrow.cpp

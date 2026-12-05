@@ -7,6 +7,7 @@
 
 #include <QString>
 #include <QStringList>
+#include <QVariantMap>
 
 class GameEventStorage;
 class Server_Card;
@@ -93,7 +94,7 @@ struct ResolveUndoStep
         Life,
         LeaveBattlefield,
         Mill,
-        Tap,
+        Handler,     ///< recorded by the EffectHandler of family `handler` (effect_handler.h), which undoes it
         Designation,
         Damage,      ///< damage marked on a creature that stayed (cardId, delta)
         CardCounter, ///< a counter put on, removed from or lost by a permanent (cardId, counterId, counterType, delta)
@@ -123,6 +124,10 @@ struct ResolveUndoStep
     ResolveSnapshotCard countered;
     int counteredStackIndex = 0;
     int counteredGlobalIndex = -1;
+    /// Handler: the family of the EffectHandler that recorded the step, and anything it needs beyond the
+    /// fields above.
+    QString handler;
+    QVariantMap data;
 };
 
 /// Complete record of a single resolved spell so Command_UndoResolve can reverse it as a unit.
