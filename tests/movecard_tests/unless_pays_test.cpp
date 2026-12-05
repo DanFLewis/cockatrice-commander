@@ -422,8 +422,8 @@ TEST_F(UnlessPaysTest, PayingSpendsTheMana)
     const int colorless = ManaTapper::counterIdFor(players[1], QLatin1Char('C'));
     ASSERT_GE(green, 0);
     ASSERT_GE(colorless, 0);
-    players[1]->getCounters().value(green)->setCount(2);
-    players[1]->getCounters().value(colorless)->setCount(1);
+    EXPECT_TRUE(players[1]->getCounters().value(green)->setCount(2));
+    EXPECT_TRUE(players[1]->getCounters().value(colorless)->setCount(1));
 
     ASSERT_EQ(resolveCmd(players[0], offer), Response::RespOk);
     Command_PromptResponse pay;
