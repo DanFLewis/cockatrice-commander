@@ -23,9 +23,9 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability)
 
     static const QSet<QString> allowed = {"Affected", "AffectedDefined", "AddKeyword", "AddPower", "AddToughness",
                                           "AffectedZone", "EffectZone"};
-    for (const auto &[key, value] : ability.params) {
-        if (!isIgnoredParam(key) && !allowed.contains(key)) {
-            result.unsupported.append(QStringLiteral("param:") + key);
+    for (const auto &param : ability.params) {
+        if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
+            result.unsupported.append(QStringLiteral("param:") + param.first);
         }
     }
     if (ability.has(QStringLiteral("EffectZone")) &&
