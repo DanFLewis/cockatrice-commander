@@ -87,23 +87,11 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"pick", "Name:Test Pick
-ManaCost:1 B
-Types:Instant
-A:SP$ TargetOnly | ValidTgts$ Creature.YouCtrl | SubAbility$ Hit
-SVar:Hit:DB$ Destroy | Defined$ ParentTarget
-"},
-    {"alone", "Name:Test Alone
-ManaCost:1 B
-Types:Instant
-A:SP$ TargetOnly | ValidTgts$ Creature
-"},
-    {"bear", "Name:Test Bear
-ManaCost:1 G
-Types:Creature Bear
-PT:2/2
-"},
+    {"pick", "Name:Test Pick\nManaCost:1 B\nTypes:Instant\nA:SP$ TargetOnly | ValidTgts$ Creature.YouCtrl | SubAbility$ Hit\nSVar:Hit:DB$ Destroy | Defined$ ParentTarget\n"},
+    {"alone", "Name:Test Alone\nManaCost:1 B\nTypes:Instant\nA:SP$ TargetOnly | ValidTgts$ Creature\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
+
 
 std::string makeDeck()
 {
