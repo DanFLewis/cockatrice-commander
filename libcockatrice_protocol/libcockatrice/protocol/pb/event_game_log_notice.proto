@@ -37,6 +37,9 @@ message Event_GameLogNotice {
         // Automated card effects: card_name has a trigger waiting; card_id is the token on the controller's stack.
         // Resolve the token to run it, or move it away to decline.
         TRIGGER_OFFERED = 14;
+        // Automated card effects: a combat command was refused; reason says why, card_name names the creature,
+        // and nothing changed. (20 and 22 are reserved for combat damage dealt and undone.)
+        COMBAT_REFUSED = 21;
     }
 
     extend GameEvent {

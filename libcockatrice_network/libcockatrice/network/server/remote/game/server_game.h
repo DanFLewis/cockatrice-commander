@@ -23,6 +23,7 @@
 #include "../server_response_containers.h"
 #include "libcockatrice/protocol/pb/game_event_context.pb.h"
 #include "server_card_effects.h"
+#include "server_combat.h"
 
 // IWYU pragma: keep
 // ServerInfo_Game is passed by value to the gameInfoChanged() signal, so the
@@ -112,6 +113,7 @@ private:
     bool commanderRules;
     bool automateCardEffects;
     QList<ResolveRecord> resolveHistory;
+    CombatState combatState;
     // Game-wide stack order, bottom to top. Zones stay the owner of the cards; this only orders
     // them across players. Tracked, never enforced. Maintained by Server_CardZone's stack hooks.
     QList<StackRef> stackOrder;
@@ -258,6 +260,14 @@ public:
         while (resolveHistory.size() > MAX_RESOLVE_HISTORY) {
             resolveHistory.removeFirst();
         }
+    }
+    CombatState &getCombat()
+    {
+        return combatState;
+    }
+    const CombatState &getCombat() const
+    {
+        return combatState;
     }
     bool hasResolveHistory() const
     {
