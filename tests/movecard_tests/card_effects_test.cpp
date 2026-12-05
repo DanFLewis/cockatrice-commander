@@ -331,6 +331,10 @@ const char *kScripts[][2] = {
     {"sweep", "Name:Test Sweep\nManaCost:2 R\nTypes:Sorcery\nA:SP$ DamageAll | ValidCards$ Creature | ValidPlayers$ Player | NumDmg$ 2\n"},
     {"scorch", "Name:Test Scorch\nManaCost:R\nTypes:Sorcery\nA:SP$ DamageAll | ValidCards$ Creature.OppCtrl | NumDmg$ 1\n"},
     {"pinch", "Name:Test Pinch\nManaCost:R\nTypes:Sorcery\nA:SP$ DealDamage | Defined$ Player.Opponent | NumDmg$ 2\n"},
+    {"volley", "Name:Test Volley\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ X\n"
+                "SVar:X:Count$Valid Creature.YouCtrl\n"},
+    {"lash", "Name:Test Lash\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ X\n"
+              "SVar:X:Count$xPaid\n"},
     {"zap", "Name:Test Zap\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 1\n"},
     {"muster", "Name:Test Muster\nManaCost:2 W\nTypes:Sorcery\nA:SP$ Token | TokenScript$ w_1_1_test | TokenAmount$ 3\n"},
     {"pair", "Name:Test Pair\nManaCost:3\nTypes:Sorcery\n"
@@ -382,7 +386,7 @@ std::string makeDeck()
                              "Test Dryad Land", "Test Tapland", "Test Tapchime", "Test Checkland", "Test Sloth",
                              "Test Mind Rot", "Test Rummage", "Test Loot", "Test Sneer", "Test Cull", "Test Churner",
                              "Test Edict", "Test Mandate", "Test Counterspell", "Test Negate", "Test Denial",
-                             "Test Lapse", "Test Decay", "Test Sequester"}) {
+                             "Test Lapse", "Test Decay", "Test Sequester", "Test Volley", "Test Lash"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -1063,6 +1067,29 @@ TEST_F(CardEffectsTest, DamageToAPlayerLowersTheirLife)
     EXPECT_EQ(life(players[1]), 37);
     EXPECT_EQ(life(players[2]), 40);
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bolt"), 1);
+}
+
+TEST_F(CardEffectsTest, DamageAmountCountsYourCreaturesWhenItResolves)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Volley", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 38);
+    EXPECT_EQ(life(players[0]), 40);
+}
+
+TEST_F(CardEffectsTest, DamageAmountFromACostXStaysManual)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Lash", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    EXPECT_EQ(life(players[1]), 40); // X from a cost is not worked out
 }
 
 TEST_F(CardEffectsTest, LethalDamageToACreatureDestroysIt)
