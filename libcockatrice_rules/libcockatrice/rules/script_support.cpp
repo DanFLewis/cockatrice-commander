@@ -26,6 +26,14 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"ChangeZone", {"ValidTgts", "Origin", "Destination", "LibraryPosition", "TargetMin", "TargetMax"}},
         // Damage prevention is not modelled, so "can't be prevented" changes nothing.
         {"DealDamage", {"ValidTgts", "NumDmg", "NoPrevention", "TargetMin", "TargetMax"}},
+        // Fixed-size mill of the library's top cards into the graveyard (Destination$ other than the
+        // graveyard is refused as an unknown param).
+        {"Mill", {"NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
+        // Designations the server already tracks for Commander games (monarch, the initiative).
+        {"BecomeMonarch", {"Defined"}},
+        {"TakeInitiative", {"Defined"}},
+        {"Tap", {"ValidTgts", "TargetMin", "TargetMax"}},
+        {"Untap", {"ValidTgts", "TargetMin", "TargetMax"}},
         // Clears Forge's remembered/imprinted bookkeeping, which the server does not keep.
         {"Cleanup", {}},
     };
@@ -113,7 +121,8 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
 void checkTargets(const ScriptAbility &ability, QStringList &reasons)
 {
     const QString &api = ability.api;
-    const bool moves = api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone");
+    const bool moves = api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone") ||
+                       api == QLatin1String("Tap") || api == QLatin1String("Untap");
     const bool damages = api == QLatin1String("DealDamage");
     if (!ability.has(QStringLiteral("ValidTgts"))) {
         if (moves || damages) {
@@ -130,11 +139,14 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
         if (damages && !ability.has(QStringLiteral("NumDmg"))) {
             reasons.append(QStringLiteral("expr:DealDamage.NumDmg"));
         }
-        if (api == QLatin1String("GainLife") || api == QLatin1String("LoseLife")) {
+        if (api == QLatin1String("GainLife") || api == QLatin1String("LoseLife") || api == QLatin1String("Mill")) {
             for (const QString &term : spec.cardTerms) {
                 reasons.append(QStringLiteral("valid:") + term);
             }
         }
+    }
+    if (api == QLatin1String("Mill") && !ability.has(QStringLiteral("NumCards"))) {
+        reasons.append(QStringLiteral("expr:Mill.NumCards"));
     }
     if (api == QLatin1String("ChangeZone")) {
         static const QSet<QString> destinations = {"Graveyard", "Exile", "Hand", "Library"};
