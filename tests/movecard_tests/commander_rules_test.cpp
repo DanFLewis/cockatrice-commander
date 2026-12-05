@@ -208,7 +208,11 @@ protected:
             playerC->setReadyStart(true);
         }
 
-        selectDeck(playerA, COMMANDER_A);
+        if (playerADeck.empty()) {
+            selectDeck(playerA, COMMANDER_A);
+        } else {
+            selectDeckString(playerA, playerADeck);
+        }
         selectDeck(playerB, COMMANDER_B);
         playerA->setReadyStart(true);
         playerB->setReadyStart(true);
@@ -216,6 +220,17 @@ protected:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
     }
+
+    static void selectDeckString(Server_Player *player, const std::string &deckString)
+    {
+        Command_DeckSelect cmd;
+        cmd.set_deck(deckString);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(player->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+    }
+
+    std::string playerADeck; // when set, player A uses this instead of the banner-only deck
 
     static void selectDeck(Server_Player *player, const QString &commander)
     {
@@ -371,6 +386,53 @@ TEST_F(CommanderRulesTest, CommanderDamageLowersLifeAndFlagsLethalOnce)
     ResponseContainer rc(0);
     ASSERT_EQ(playerB->cmdSetCounter(set, rc, ges), Response::RespOk);
     EXPECT_EQ(life(playerB), 35);
+}
+
+TEST_F(CommanderRulesTest, FlaggedPartnersBothStartInCommandZone)
+{
+    DeckList deck;
+    deck.setBannerCard(CardRef{COMMANDER_A});
+    deck.addCard(COMMANDER_A, "main")->setCommander(true);
+    deck.addCard(COMMANDER_C, "main")->setCommander(true);
+    for (int i = 0; i < 10; ++i) {
+        deck.addCard("Forest", "main");
+    }
+    playerADeck = deck.writeToString_Native().toStdString();
+    startGame(true);
+
+    Server_CardZone *command = zone(playerA, ZoneNames::COMMAND);
+    ASSERT_NE(command, nullptr);
+    ASSERT_EQ(command->getCards().size(), 2);
+    EXPECT_EQ(playerA->getCommanders().size(), 2);
+    for (const Server_Card *card : command->getCards()) {
+        EXPECT_TRUE(card->isCommander());
+    }
+    EXPECT_EQ(zone(playerA, ZoneNames::DECK)->getCards().size(), 10);
+}
+
+TEST_F(CommanderRulesTest, CommanderNamesInCommentsTrailerSeedWhenNoCardIsFlagged)
+{
+    DeckList deck;
+    deck.addCard(COMMANDER_A, "main");
+    deck.addCard(COMMANDER_C, "main");
+    for (int i = 0; i < 10; ++i) {
+        deck.addCard("Forest", "main");
+    }
+    deck.setComments(QString("Notes
+
+[webatrice] {\"v\":1,\"commanders\":[\"%1\",\"%2\"]}").arg(COMMANDER_A, COMMANDER_C));
+    playerADeck = deck.writeToString_Native().toStdString();
+    startGame(true);
+
+    EXPECT_EQ(zone(playerA, ZoneNames::COMMAND)->getCards().size(), 2);
+    EXPECT_EQ(playerA->getCommanders().size(), 2);
+}
+
+TEST_F(CommanderRulesTest, UnflaggedDeckStillFallsBackToBannerCard)
+{
+    startGame(true);
+    ASSERT_EQ(zone(playerA, ZoneNames::COMMAND)->getCards().size(), 1);
+    EXPECT_EQ(zone(playerA, ZoneNames::COMMAND)->getCards().first()->getName(), COMMANDER_A);
 }
 
 TEST_F(CommanderRulesTest, CardMovedIntoCommandZoneBecomesPartner)
