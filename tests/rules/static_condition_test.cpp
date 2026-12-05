@@ -233,7 +233,7 @@ TEST(StaticCondition, MeasuresCountersAmongMatchingPermanents)
     EXPECT_EQ(condition.evaluate(condition.measure(board, svars)), Match::No); // 3 lore counters
     board.battlefield.append(saga(1, true));
     EXPECT_EQ(condition.evaluate(condition.measure(board, svars)), Match::Yes); // 4
-    board.battlefield[0].typesKnown = false;
+    board.battlefield[0].typesMutable = true;
     EXPECT_EQ(condition.evaluate(condition.measure(board, svars)), Match::Unknown);
 }
 

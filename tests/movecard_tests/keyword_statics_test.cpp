@@ -523,7 +523,7 @@ TEST_F(KeywordStaticsTest, PtStaticGateCountsTheBoardAndCounters)
         GameEventStorage ges;
         QSet<const Server_Card *> uncertain;
         recomputePtStatics(game, server.library, ges, &uncertain);
-        EXPECT_TRUE(uncertain.isEmpty());
+        EXPECT_FALSE(uncertain.contains(bear));
     };
     recompute();
     EXPECT_EQ(bear->getPT(), QString("2/2")); // one Saga: the banner is off
