@@ -127,6 +127,9 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
         if (damages && spec.players == TargetSpec::None) {
             reasons.append(QStringLiteral("damage:cards-only"));
         }
+        if (damages && !ability.has(QStringLiteral("NumDmg"))) {
+            reasons.append(QStringLiteral("expr:DealDamage.NumDmg"));
+        }
         if (api == QLatin1String("GainLife") || api == QLatin1String("LoseLife")) {
             for (const QString &term : spec.cardTerms) {
                 reasons.append(QStringLiteral("valid:") + term);
