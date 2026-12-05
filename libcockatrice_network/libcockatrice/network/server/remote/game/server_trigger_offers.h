@@ -18,6 +18,7 @@ struct TriggerEvent
     rules::TriggerSpec::Event kind = rules::TriggerSpec::Event::None;
     QPointer<QObject> subject; ///< a Server_Card
     QString name;
+    QString activeFace; ///< the face the card was showing, empty for the default
     QString providerId;
     bool faceDown = false;
     bool token = false;      ///< destroyed instead of moved (a created token)

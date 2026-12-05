@@ -1013,13 +1013,14 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
         }
         game->closePrompt(Event_PromptClosed::SUPERSEDED, QStringLiteral("replaced by a new resolve"), ges);
     }
-    return advanceResolve(card, stack, {}, ges);
+    return advanceResolve(card, stack, {}, ges, nameFromStdString(cmd.face_name()));
 }
 
 Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
                                                      Server_CardZone *stack,
                                                      const QList<QStringList> &answers,
-                                                     GameEventStorage &ges)
+                                                     GameEventStorage &ges,
+                                                     const QString &faceName)
 {
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
     if (!library) {
@@ -1030,7 +1031,7 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
     PromptCursor cursor(answers);
     QString partialWarning;
     const QString reason =
-        CardEffectResolver(game, this, *library).resolve(card, stack, ges, &record, &partialWarning, &cursor);
+        CardEffectResolver(game, this, *library).resolve(card, stack, ges, &record, &partialWarning, &cursor, faceName);
     Event_GameLogNotice event;
     event.set_card_name(cardName.toStdString());
     if (!reason.isEmpty()) {
@@ -1051,6 +1052,7 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
         pending.casterId = playerId;
         pending.cardId = card->getId();
         pending.cardName = cardName;
+        pending.faceName = faceName;
         pending.responderId = playerId;
         pending.answers = answers;
         pending.spec = cursor.needed;
@@ -1143,7 +1145,7 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
     }
     QList<QStringList> answers = pending.answers;
     answers.append(keys);
-    return caster->advanceResolve(card, stack, answers, ges);
+    return caster->advanceResolve(card, stack, answers, ges, pending.faceName);
 }
 
 Response::ResponseCode
