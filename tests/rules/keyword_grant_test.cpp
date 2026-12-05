@@ -133,8 +133,7 @@ TEST(KeywordGrant, OtherConditionsKeepItManual)
 TEST(KeywordGrant, UnsupportedSelectorOrAffected)
 {
     // Angelic Cub
-    const KeywordGrant g = grant("Mode$ Continuous | AffectedDefined$ Self | Affected$ Card.counters_GE3_P1P1 | "
-                                 "AddKeyword$ Flying | Description$ x");
+    const KeywordGrant g = grant("Mode$ Continuous | AffectedDefined$ Remembered | AddKeyword$ Flying | Description$ x");
     EXPECT_FALSE(g.supported());
     EXPECT_FALSE(grant("Mode$ Continuous | AddKeyword$ Flying").supported());
 }
@@ -169,4 +168,55 @@ TEST(PtStaticAffectedDefined, EnchantedAndEquippedReadAsAttachedTo)
     const PtStatic remembered =
         PtStatic::parse(ScriptAbility::parse("Mode$ Continuous | AffectedDefined$ Remembered | AddPower$ 1"));
     EXPECT_NE(remembered.kind, PtStatic::Additive);
+}
+
+TEST(KeywordGrant, SelfWhileAttackingReadsTheFilter)
+{
+    // Ainok Artillerist style: AffectedDefined$ Self narrowed by Affected$
+    const KeywordGrant g = grant("Mode$ Continuous | AffectedDefined$ Self | Affected$ Card.attacking | AddKeyword$ Trample");
+    EXPECT_TRUE(g.supported());
+    CardFacts self = creature();
+    self.isSource = true;
+    EXPECT_EQ(g.affected.matches(self), Match::No);
+    self.attacking = true;
+    EXPECT_EQ(g.affected.matches(self), Match::Yes);
+    CardFacts other = creature();
+    other.attacking = true;
+    EXPECT_EQ(g.affected.matches(other), Match::No);
+}
+
+TEST(KeywordGrant, SelfWithCounterThreshold)
+{
+    const KeywordGrant g =
+        grant("Mode$ Continuous | AffectedDefined$ Self | Affected$ Card.counters_GE1_P1P1 | AddKeyword$ Reach");
+    EXPECT_TRUE(g.supported());
+    CardFacts self = creature();
+    self.isSource = true;
+    EXPECT_EQ(g.affected.matches(self), Match::Unknown); // unnamed counters may exist
+    self.countersKnown = true;
+    EXPECT_EQ(g.affected.matches(self), Match::No);
+    self.counters["P1P1"] = 1;
+    EXPECT_EQ(g.affected.matches(self), Match::Yes);
+}
+
+TEST(KeywordGrant, AttachedBySelfIsTheAttachedCard)
+{
+    const KeywordGrant g = grant("Mode$ Continuous | AffectedDefined$ AttachedBy Self | AddKeyword$ Flying");
+    EXPECT_TRUE(g.supported());
+    CardFacts c = creature();
+    c.sourceAttachedTo = true;
+    EXPECT_EQ(g.affected.matches(c), Match::Yes);
+    EXPECT_EQ(g.affected.matches(creature()), Match::No);
+}
+
+TEST(KeywordGrant, TribalSubtypeFilter)
+{
+    // Banding Sliver
+    const KeywordGrant g = grant("Mode$ Continuous | Affected$ Permanent.Sliver | AddKeyword$ Banding");
+    EXPECT_TRUE(g.affected.isSupported());
+    CardFacts sliver = creature();
+    sliver.types = {"Creature", "Sliver"};
+    EXPECT_EQ(g.affected.matches(sliver), Match::Yes);
+    EXPECT_EQ(g.affected.matches(creature()), Match::No);
+    EXPECT_FALSE(ValidSelector::parse("Card.ThisTurnEntered").isSupported()); // a property that only looks like a type
 }
