@@ -262,13 +262,14 @@ struct ZeroToughnessMove
 
 /// Moves creatures with toughness 0 or less from their controllers' battlefields to their owners' graveyards
 /// through the ordinary move path (so dies triggers are recorded for offerTriggers), as one LeaveBattlefield step
-/// appended to @p record. A creature that can't be moved safely (owner gone, a replacement on the move, attached
+/// appended to @p record (a graveyard redirect sends it to the zone it names, with one notice from @p noticePlayerId). A creature that can't be moved safely (owner gone, a replacement it can't apply on the move, attached
 /// to a card of another owner) stays and says why. Indestructible and regeneration don't matter here.
 QList<ZeroToughnessMove> moveZeroToughness(Server_Game *game,
                                            const rules::CardScriptLibrary &library,
                                            const QList<QPair<Server_Player *, Server_Card *>> &creatures,
                                            ResolveRecord &record,
-                                           GameEventStorage &ges);
+                                           GameEventStorage &ges,
+                                           int noticePlayerId = -1);
 
 /// Undo halves for a LeaveBattlefield step: the check (empty when fine) and the move back. The latter
 /// returns the new id of every restored card, keyed by (controller id, card id before it left).

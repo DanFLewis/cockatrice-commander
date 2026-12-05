@@ -54,6 +54,7 @@ line there when you reserve one.
 | | 49 | `COST_PAID` |
 | | 50 | `AURA_ATTACHED` |
 | | 51 | `PHASE_STOP` |
+| | 54 | `GRAVEYARD_REDIRECTED` |
 | `CardAttribute` | 1-8 | `AttrTapped` through `AttrDamage` |
 | | 10 | `AttrActiveFace` |
 | `CardToMove` field | 5 | `active_face` |

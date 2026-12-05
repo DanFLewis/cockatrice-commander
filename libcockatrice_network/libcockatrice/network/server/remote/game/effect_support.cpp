@@ -392,16 +392,17 @@ QString forgeZone(const QString &zone)
     return {};
 }
 
-/// A face-up permanent with a replacement effect the server can't apply, for any of the event kinds
-/// in @p events (rules::ReplacementSpec::EventKind bits). Lines that only concern their own card
-/// (`Card.Self`) count only when that card is @p affected. Moved lines count only when @p origin and
-/// @p destination (Forge zone names, empty = any) match their Origin$ / Destination$. Inert lines never block.
-const Server_Card *blockingReplacer(const rules::CardScriptLibrary &library,
-                                    const QList<Server_Player *> &players,
-                                    int events,
-                                    const Server_Card *affected,
-                                    const QString &origin,
-                                    const QString &destination)
+namespace
+{
+/// The first face-up permanent whose replacement line blocks an automated move: one the server can't apply
+/// and, when @p redirectsBlock, also a supported graveyard redirect (callers that can't apply a redirect refuse).
+const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
+                                const QList<Server_Player *> &players,
+                                int events,
+                                const Server_Card *affected,
+                                const QString &origin,
+                                const QString &destination,
+                                bool redirectsBlock)
 {
     for (Server_Player *p : players) {
         Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
@@ -409,14 +410,99 @@ const Server_Card *blockingReplacer(const rules::CardScriptLibrary &library,
             const rules::CardFace *face = permanent->getFaceDown() ? nullptr : faceOf(library, permanent);
             for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
-                if (spec.kind == rules::ReplacementSpec::Unsupported && (spec.events & events) &&
-                    (!spec.selfOnly || permanent == affected) && spec.matchesMove(origin, destination)) {
+                const bool blocks = spec.kind == rules::ReplacementSpec::Unsupported ||
+                                    (redirectsBlock && spec.kind == rules::ReplacementSpec::GraveyardRedirect);
+                if (blocks && (spec.events & events) && (!spec.selfOnly || permanent == affected) &&
+                    spec.matchesMove(origin, destination)) {
                     return permanent;
                 }
             }
         }
     }
     return nullptr;
+}
+} // namespace
+
+/// A face-up permanent with a replacement effect the server can't apply, for any of the event kinds
+/// in @p events (rules::ReplacementSpec::EventKind bits). Lines that only concern their own card
+/// (`Card.Self`) count only when that card is @p affected. Moved lines count only when @p origin and
+/// @p destination (Forge zone names, empty = any) match their Origin$ / Destination$. Inert lines never block.
+/// A supported graveyard redirect blocks here too: callers that can apply one use moveVerdict() instead.
+const Server_Card *blockingReplacer(const rules::CardScriptLibrary &library,
+                                    const QList<Server_Player *> &players,
+                                    int events,
+                                    const Server_Card *affected,
+                                    const QString &origin,
+                                    const QString &destination)
+{
+    return firstBlocker(library, players, events, affected, origin, destination, true);
+}
+
+MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
+                        const QList<Server_Player *> &players,
+                        const Server_Card *affected,
+                        const Server_Player *affectedController,
+                        const Server_Player *affectedOwner,
+                        const QString &origin,
+                        const QString &destination)
+{
+    MoveVerdict verdict;
+    verdict.blocker = firstBlocker(library, players, rules::ReplacementSpec::MoveEvent, affected, origin, destination, false);
+    if (verdict.blocker || destination != QLatin1String("Graveyard")) {
+        return verdict;
+    }
+    const Server_Card *applied = nullptr;
+    rules::ReplacementSpec appliedSpec;
+    for (Server_Player *p : players) {
+        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+            const rules::CardFace *face = permanent->getFaceDown() ? nullptr : faceOf(library, permanent);
+            for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
+                if (spec.kind != rules::ReplacementSpec::GraveyardRedirect || !spec.matchesMove(origin, destination)) {
+                    continue;
+                }
+                if (spec.redirect.selfOnly) {
+                    if (permanent != affected) {
+                        continue;
+                    }
+                } else {
+                    // A global line: the card is judged as the line's controller sees it.
+                    rules::CardFacts facts = serverrules::factsOf(library, affected, affectedController == p, false);
+                    facts.ownerKnown = affectedOwner != nullptr;
+                    facts.youOwn = affectedOwner == p;
+                    const rules::Match match = spec.redirect.validCard.matches(facts);
+                    if (match == rules::Match::Unknown) {
+                        verdict.blocker = permanent; // can't tell whether it applies
+                        return verdict;
+                    }
+                    if (match == rules::Match::No) {
+                        continue;
+                    }
+                }
+                if (applied) {
+                    verdict.blocker = permanent; // two replacers: the affected player's choice, so by hand
+                    return verdict;
+                }
+                applied = permanent;
+                appliedSpec = spec;
+            }
+        }
+    }
+    if (applied) {
+        verdict.redirector = applied;
+        const QString &dest = appliedSpec.redirect.newDestination;
+        verdict.zone = dest == QLatin1String("Exile")   ? QString::fromLatin1(ZoneNames::EXILE)
+                       : dest == QLatin1String("Hand")  ? QString::fromLatin1(ZoneNames::HAND)
+                       : dest == QLatin1String("Library") ? QString::fromLatin1(ZoneNames::DECK)
+                                                          : QString();
+        verdict.libraryPosition = appliedSpec.redirect.libraryPosition;
+        if (verdict.zone.isEmpty()) {
+            verdict.blocker = applied;
+            verdict.redirector = nullptr;
+        }
+    }
+    return verdict;
 }
 
 } // namespace effectsupport

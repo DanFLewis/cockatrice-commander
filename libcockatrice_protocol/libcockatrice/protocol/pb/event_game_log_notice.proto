@@ -94,6 +94,10 @@ message Event_GameLogNotice {
         // A phase or step the receiving player set a stop for began (value is the phase, the event's player is
         // the stopper), sent to the stopper and to the active player. Nothing waits on it.
         PHASE_STOP = 51;
+        // Automated moves to a graveyard went to another zone because of a replacement effect on the battlefield:
+        // card_id and card_name are the permanent whose replacement did it, zone_name where the cards went instead,
+        // value how many cards, reason their names (one notice per batch sent to one place). Undo returns them from there.
+        GRAVEYARD_REDIRECTED = 54;
     }
 
     extend GameEvent {

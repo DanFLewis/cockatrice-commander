@@ -20,11 +20,17 @@ ReplacementSpec parse(const CardFace &f)
     return ReplacementSpec::parse(f, f.replacements[0]);
 }
 
-/// The hard constraint: a redirect line is described but stays Unsupported and unapplied.
+/// A supported redirect is the GraveyardRedirect kind (applied by the server's replacement layer); anything the
+/// parser described but could not support stays Unsupported and manual.
 void expectStillManual(const ReplacementSpec &s)
 {
-    EXPECT_EQ(s.kind, ReplacementSpec::Unsupported);
-    EXPECT_FALSE(s.isApplied());
+    if (s.redirect.supported()) {
+        EXPECT_EQ(s.kind, ReplacementSpec::GraveyardRedirect);
+        EXPECT_TRUE(s.isApplied());
+    } else {
+        EXPECT_EQ(s.kind, ReplacementSpec::Unsupported);
+        EXPECT_FALSE(s.isApplied());
+    }
     EXPECT_FALSE(s.isInert());
 }
 
