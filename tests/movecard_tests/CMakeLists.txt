@@ -247,6 +247,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  zone_all_test
+  SOURCES
+  zone_all_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   sba_test
   SOURCES
   sba_test.cpp
@@ -286,6 +299,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  spell_cast_triggers_test
+  SOURCES
+  spell_cast_triggers_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   pay_cost_test
   SOURCES
   pay_cost_test.cpp
@@ -312,9 +338,48 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  library_look_test
+  SOURCES
+  library_look_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  zone_effect_test
+  SOURCES
+  zone_effect_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   fixed_tokens_test
   SOURCES
   fixed_tokens_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  set_state_test
+  SOURCES
+  set_state_test.cpp
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng
