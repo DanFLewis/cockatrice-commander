@@ -380,7 +380,8 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability)
 QList<ManaBonus> manaBonuses(const CardFace &face)
 {
     QList<ManaBonus> result;
-    for (const ScriptAbility &trigger : face.triggers) {
+    for (int triggerIndex = 0; triggerIndex < face.triggers.size(); ++triggerIndex) {
+        const ScriptAbility &trigger = face.triggers[triggerIndex];
         if (trigger.kind != QLatin1String("Mode") || trigger.api != QLatin1String("TapsForMana")) {
             continue;
         }
@@ -389,6 +390,7 @@ QList<ManaBonus> manaBonuses(const CardFace &face)
             continue; // an effect that is not mana (damage, counters) is not a bonus
         }
         ManaBonus bonus;
+        bonus.triggerIndex = triggerIndex;
         static const QSet<QString> allowed = {"ValidCard", "Activator", "Execute", "TriggerZones", "Static"};
         for (const auto &param : trigger.params) {
             if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {

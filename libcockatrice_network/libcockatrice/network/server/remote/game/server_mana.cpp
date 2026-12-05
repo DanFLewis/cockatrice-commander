@@ -367,6 +367,7 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
                                              player->getPlayerId(), card->getId()});
         }
     }
+    game->noteSacrificed(card, player->getPlayerId());
     apply(checked, ges);
     Server_CardZone *ownerTable = owner->getZones().value(ZoneNames::TABLE);
     Server_CardZone *grave = owner->getZones().value(ZoneNames::GRAVE);
@@ -398,6 +399,13 @@ void ManaTapper::apply(const ManaTapResult &checked, GameEventStorage &ges) cons
     }
     if (checked.record.lifePaid > 0) {
         player->changeLife(-checked.record.lifePaid, ges);
+    }
+    // Whenever a permanent is tapped for mana (the mana itself, and any triggered mana ability, is already added).
+    if (!checked.produced.isEmpty() && !checked.record.notTapped && !checked.record.sacrificed) {
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+        if (Server_Card *tapped = table ? table->getCard(checked.record.cardId) : nullptr) {
+            game->noteTappedForMana(tapped, player->getPlayerId(), checked.produced);
+        }
     }
 }
 

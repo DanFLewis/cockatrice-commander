@@ -249,6 +249,7 @@ void offerTriggers(Server_Game *game,
         }
         rules::TriggerContext context;
         context.phase = event.phase;
+        context.produced = event.produced;
         auto *subject = qobject_cast<Server_Card *>(event.subject.data());
         int subjectController = event.controllerId;
         rules::CardFacts subjectFacts = event.facts;
@@ -267,6 +268,10 @@ void offerTriggers(Server_Game *game,
             subjectFacts = serverrules::factsOf(*library, subject, true);
             if (rule->subjectIsAttacker) {
                 subjectFacts.attacking = true; // declared and confirmed: combat state is not visible to factsOf
+            }
+            if (rule->subjectIsBlocker) {
+                subjectFacts.blockingKnown = true;
+                subjectFacts.blocking = true;
             }
         }
         if (rule->subjectIsDamage) {
@@ -291,6 +296,11 @@ void offerTriggers(Server_Game *game,
                 }
                 if ((leaverKind == rules::TriggerSpec::Event::ZoneChanged) !=
                     (event.kind == rules::TriggerSpec::Event::ZoneChanged)) {
+                    continue;
+                }
+                // A sacrificed permanent's own watcher judges the sacrifices only, and its dies triggers stay with its dies event.
+                if ((leaverKind == rules::TriggerSpec::Event::Sacrificed) !=
+                    (event.kind == rules::TriggerSpec::Event::Sacrificed)) {
                     continue;
                 }
             }
