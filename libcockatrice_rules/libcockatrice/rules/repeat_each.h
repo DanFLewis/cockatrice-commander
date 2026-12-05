@@ -12,19 +12,20 @@ namespace rules
 {
 
 /// `Defined$` value naming the player a RepeatEach iteration is on. The check side sees the bare name; the resolver
-/// writes `RememberedPlayer:<player id>` into each iteration's links.
-constexpr const char *kRememberedPlayer = "RememberedPlayer";
+/// writes `RepeatEachPlayer:<player id>` into each iteration's links.
+/// Not a Forge name on purpose: Forge's own `Defined$ RememberedPlayer` outside a RepeatEach has no player to resolve.
+constexpr const char *kRememberedPlayer = "RepeatEachPlayer";
 
-/// True for `RememberedPlayer` and `RememberedPlayer:<id>`.
+/// True for `RepeatEachPlayer` and `RepeatEachPlayer:<id>`.
 bool isRememberedPlayer(const QString &defined);
-/// The id in `RememberedPlayer:<id>`, or -1 when there is none.
+/// The id in `RepeatEachPlayer:<id>`, or -1 when there is none.
 int rememberedPlayerId(const QString &defined);
 
 /**
  * RepeatEach over players (REPEAT-EACH). The sub-ability chain named by `RepeatSubAbility$` runs once for each
  * player (`RepeatPlayers$ Player`, `Opponent` or `Player.Opponent`), with the player the iteration is on standing in
  * for `Defined$ Player.IsRemembered` / `Defined$ Remembered`. The chain is rewritten link by link: the SubAbility$
- * links are flattened into a list and the remembered player becomes `RememberedPlayer[:id]`, so the ordinary
+ * links are flattened into a list and the remembered player becomes `RepeatEachPlayer[:id]`, so the ordinary
  * effect planner reads it through its player lookup. `PlayerCountRemembered$LifeTotal | CardsInHand |
  * CardsInLibrary | CardsInGraveyard` (optionally `/HalfUp` or `/HalfDown`) amounts become literals read when the
  * iteration is planned, and only in the first link of the chain (the planner reads every player's state before

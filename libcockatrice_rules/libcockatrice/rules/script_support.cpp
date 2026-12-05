@@ -14,13 +14,13 @@
 #include "hand_size_static.h"
 #include "keyword_grant.h"
 #include "pt_static.h"
+#include "repeat_each.h"
 #include "replacement_spec.h"
 #include "target_spec.h"
 #include "token_effect.h"
 #include "trigger_mode.h"
 #include "trigger_spec.h"
 #include "unless_spec.h"
-#include "repeat_each.h"
 #include "valid_selector.h"
 
 #include <QHash>
@@ -135,7 +135,7 @@ const QSet<QString> &supportedDefinedPlayers()
 bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
 {
     if (supportedDefinedPlayers().contains(who) || isRememberedPlayer(who)) {
-        return true; // RememberedPlayer: the player a RepeatEach iteration is on (repeat_each.h)
+        return true; // RepeatEachPlayer: the player a RepeatEach iteration is on (repeat_each.h)
     }
     return (who == QLatin1String("TriggeredPlayer") && scope.hasTriggeredPlayer) ||
            (who == QLatin1String("TriggeredCardController") && scope.hasTriggeredCardController) ||

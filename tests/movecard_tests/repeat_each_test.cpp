@@ -99,6 +99,7 @@ const char *kScripts[][2] = {
     {"mill", "Name:Test Mill\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player.Opponent | RepeatSubAbility$ DBMill\nSVar:DBMill:DB$ Mill | Defined$ Remembered | NumCards$ Y\nSVar:Y:PlayerCountRemembered$CardsInHand\n"},
     {"late", "Name:Test Late\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | Defined$ Player.IsRemembered | NumCards$ 1 | SubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ HX\nSVar:HX:PlayerCountRemembered$LifeTotal\n"},
     {"cards", "Name:Test Cards\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature | RepeatSubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ 1\n"},
+    {"bare", "Name:Test Bare\nManaCost:B\nTypes:Sorcery\nA:SP$ LoseLife | Defined$ RememberedPlayer | LifeAmount$ 1\n"},
     {"remember", "Name:Test Remember\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBDiscard\nSVar:DBDiscard:DB$ Discard | Defined$ Player.IsRemembered | Mode$ Hand | RememberDiscarded$ True\n"},
 };
 
@@ -108,6 +109,7 @@ std::string makeDeck()
     for (const char *name : {"Test Drain", "Test All", "Test Halve", "Test Mill", "Test Late", "Test Cards", "Test Remember"}) {
         deck.addCard(name, "main");
     }
+    deck.addCard("Test Bare", "main");
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Forest", "main");
     }
@@ -337,7 +339,7 @@ TEST_F(RepeatEachTest, UndoPutsEverythingBack)
 TEST_F(RepeatEachTest, UnsupportedShapesStayManual)
 {
     startGame();
-    for (const char *name : {"Test Late", "Test Cards", "Test Remember"}) {
+    for (const char *name : {"Test Late", "Test Cards", "Test Remember", "Test Bare"}) {
         Server_Card *spell = put(players[0], name, ZoneNames::STACK);
         ASSERT_NE(spell, nullptr);
         GameEventStorage ges;
