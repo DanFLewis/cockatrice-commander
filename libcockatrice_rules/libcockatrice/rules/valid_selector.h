@@ -36,6 +36,8 @@ struct CardFacts
     bool blocking = false;
     bool tokenKnown = false;    ///< isToken is meaningful
     bool isToken = false;
+    bool commanderKnown = false; ///< isCommander is meaningful (the server knows the card's commander flag)
+    bool isCommander = false;
 };
 
 enum class Match
@@ -48,7 +50,7 @@ enum class Match
 /**
  * Forge's `Valid...` card expressions, the subset the server understands: comma-separated
  * alternatives of `Base[.prop+prop...]`, e.g. `Creature`, `Artifact,Enchantment`,
- * `Permanent.nonLand+OppCtrl`. Numeric tests (powerGE3, toughnessLE2, cmcGE4), withFlying style keyword tests, attacking, blocking and nonToken are understood. Anything else (colors, X) makes the selector
+ * `Permanent.nonLand+OppCtrl`. Numeric tests (powerGE3, toughnessLE2, cmcGE4), withFlying style keyword tests, attacking, blocking, nonToken and IsCommander / IsNotCommander are understood. Anything else (colors, X) makes the selector
  * unsupported, and the ability stays manual.
  */
 class ValidSelector
