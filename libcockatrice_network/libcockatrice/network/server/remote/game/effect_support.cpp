@@ -14,6 +14,7 @@
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
@@ -509,6 +510,59 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         }
     }
     return verdict;
+}
+
+int usePreventShields(Server_Game *game,
+                      Server_Player *controller,
+                      const Server_Card *card,
+                      int amount,
+                      ResolveRecord &record,
+                      GameEventStorage &ges,
+                      int noticePlayerId)
+{
+    const int playerId = controller->getPlayerId();
+    int remaining = amount;
+    QStringList sources;
+    const QList<EndOfTurnBuff> buffs = game->getEotBuffs();
+    for (const EndOfTurnBuff &buff : buffs) {
+        if (remaining <= 0) {
+            break;
+        }
+        if (buff.preventAmount <= 0 || buff.targetPlayerId != playerId || buff.targetCardId != card->getId()) {
+            continue;
+        }
+        const int taken = qMin(remaining, buff.preventAmount);
+        remaining -= taken;
+        const int left = buff.preventAmount - taken;
+        game->removeEotBuffs({buff});
+        if (left > 0) {
+            EndOfTurnBuff rest = buff;
+            rest.preventAmount = left >= EndOfTurnBuff::kPreventAll ? EndOfTurnBuff::kPreventAll : left;
+            game->addEotBuffs({rest});
+        }
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::Handler;
+        undoStep.handler = QStringLiteral("PreventDamage");
+        undoStep.playerId = playerId;
+        undoStep.cardId = card->getId();
+        undoStep.delta = left; // what the shield had left; the step's buff is the shield as it was
+        undoStep.addedBuffs = {buff};
+        record.steps.append(undoStep);
+        if (!buff.sourceName.isEmpty() && !sources.contains(buff.sourceName)) {
+            sources.append(buff.sourceName);
+        }
+    }
+    const int prevented = amount - remaining;
+    if (prevented > 0) {
+        Event_GameLogNotice notice;
+        notice.set_notice_type(Event_GameLogNotice::DAMAGE_PREVENTED);
+        notice.set_card_id(card->getId());
+        notice.set_card_name(card->getName().toStdString());
+        notice.set_value(prevented);
+        notice.set_reason(sources.join(QStringLiteral(", ")).toStdString());
+        ges.enqueueGameEvent(notice, noticePlayerId);
+    }
+    return prevented;
 }
 
 TriggerEvent damageEvent(const rules::CardScriptLibrary &library,

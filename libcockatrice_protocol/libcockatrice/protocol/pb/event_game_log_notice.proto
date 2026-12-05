@@ -134,6 +134,9 @@ message Event_GameLogNotice {
         // Automated card effects: card_name (card_id) was cycled: its Cycling cost was paid when `reason` says nothing
         // else, it was discarded from the hand and a card drawn; value is how many cards were drawn
         CYCLED = 59;
+        // Automated card effects: a prevention shield (PreventDamage) on the permanent card_id (card_name) stopped
+        // damage; value is how much was prevented and reason names the shield's source. Undo restores the shield.
+        DAMAGE_PREVENTED = 60;
     }
 
     extend GameEvent {

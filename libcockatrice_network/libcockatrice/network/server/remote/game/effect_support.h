@@ -124,6 +124,18 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                         const QString &origin,
                         const QString &destination);
 
+/// REPL-S4: damage of @p amount is about to be dealt to @p card on @p controller's battlefield. Uses up the card's
+/// prevention shields (PreventDamage) against it, records one undo step per shield touched in @p record, tells the
+/// players (DAMAGE_PREVENTED, sent to @p noticePlayerId's view) and returns how much is prevented. Manual damage
+/// never calls this.
+int usePreventShields(Server_Game *game,
+                      Server_Player *controller,
+                      const Server_Card *card,
+                      int amount,
+                      ResolveRecord &record,
+                      GameEventStorage &ges,
+                      int noticePlayerId);
+
 /// The DamageDone event for @p source dealing damage to @p victim (a player) or to @p victimCard on @p victim's
 /// battlefield. Facts are captured now, so a creature that dies of it is still judged as it was. @p sourceController
 /// is the player whose side the source is on; @p sourceAttacking marks an attacking creature in combat damage.
