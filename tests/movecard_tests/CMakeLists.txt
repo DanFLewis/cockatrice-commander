@@ -52,9 +52,35 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  combat_test
+  SOURCES
+  combat_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   reconnect_test
   SOURCES
   reconnect_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  stack_order_test
+  SOURCES
+  stack_order_test.cpp
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng

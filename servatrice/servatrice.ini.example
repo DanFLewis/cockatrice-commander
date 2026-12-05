@@ -233,8 +233,11 @@ enableinternalsmtpclient=true
 ; Connectin type: currently supported method are "tcp" and "ssl"; tls is autodetected if available
 connection=tcp
 
-; Accept all certificates: in ssl mode, enable this if your server is using an invalid/self signed certificate
-acceptallcerts=false;
+; Accept all certificates: in ssl or STARTTLS mode, enable this if your server is using an invalid/self signed certificate
+acceptallcerts=false
+
+; Optional EHLO/HELO domain sent to the SMTP server (defaults to the machine hostname or bracketed IP literal)
+; ehlo_domain=mail.example.com
 
 ; Hostname or IP addres of the smtp server
 host=localhost
@@ -387,6 +390,11 @@ store_replays=true
 ; "Automate card effects". Forge is GPL-3, so the scripts are not shipped with Servatrice; see
 ; docs/forge-rules.md for how to get them. Leave empty to refuse such games.
 forge_cardsfolder=
+
+; Folder of Forge token scripts (forge-gui/res/tokenscripts), read the same way. Spells that create tokens
+; are resolved only when the token script is found here. Default: the "tokenscripts" folder next to
+; forge_cardsfolder. Add it to a sparse checkout with: git sparse-checkout add forge-gui/res/tokenscripts
+;forge_tokenscripts=
 
 ; Allow users to create a new game and join it as a judge. The host will be able to execute any action on
 ; the cards of every player. This is needed in order to support some games (eg. Werewolf).

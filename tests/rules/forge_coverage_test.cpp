@@ -1,6 +1,7 @@
 // Coverage report over a real Forge cardsfolder (docs/forge-rules.md, "Coverage tool").
 // Skipped unless FORGE_CARDSFOLDER points at forge-gui/res/cardsfolder. The report goes to
-// FORGE_COVERAGE_REPORT if set, else to stdout.
+// FORGE_COVERAGE_REPORT if set, else to stdout. FORGE_COVERAGE_OUT=path also writes the
+// sole-blocker ranking as Markdown (docs/forge-coverage.md).
 
 #include <QFile>
 #include <QHash>
@@ -10,6 +11,7 @@
 #include <iostream>
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/script_support.h>
 
 using namespace rules;
@@ -27,6 +29,27 @@ QList<QPair<QString, int>> ranked(const QHash<QString, int> &counts)
         return a.second != b.second ? a.second > b.second : a.first < b.first;
     });
     return list;
+}
+
+// "api:Tap" -> "Tap", "param:DealDamage.Divided" -> "DealDamage"; other kinds -> "(trigger)", "(static)", ...
+QString apiOf(const QString &reason)
+{
+    if (reason.startsWith(QLatin1String("api:"))) {
+        return reason.mid(4);
+    }
+    if (reason.startsWith(QLatin1String("param:"))) {
+        const QString rest = reason.mid(6);
+        const qsizetype dot = rest.indexOf(QLatin1Char('.'));
+        return dot > 0 ? rest.left(dot) : rest;
+    }
+    const qsizetype colon = reason.indexOf(QLatin1Char(':'));
+    return colon > 0 ? QLatin1Char('(') + reason.left(colon) + QLatin1Char(')') : QStringLiteral("(other)");
+}
+
+// Markdown-safe cell text (reasons are short identifiers, but keep pipes out of tables).
+QString cell(QString text)
+{
+    return text.replace(QLatin1Char('|'), QLatin1String("\\|"));
 }
 
 QString percent(int part, int whole)
@@ -51,12 +74,21 @@ TEST(ForgeCoverage, Report)
     int abilities = 0, abilitiesSupported = 0, spells = 0, spellsSupported = 0;
     QHash<QString, int> reasons;      // each reason counted once per face
     QHash<QString, int> unknownKeys;
+    // Faces whose ONLY blocker is that reason, split by where it comes from.
+    QHash<QString, int> soleSpell, soleAbility, soleStatic;
+    int soleFaces = 0, multiFaces = 0;
+    // Cost parsing (plan-mana-costs.md S1): face ManaCost and every A: Cost$.
+    int manaCosts = 0, manaCostsParsed = 0, abilityCosts = 0, abilityCostsParsed = 0, costsV1 = 0;
+    QHash<QString, int> costReasons;
     struct ApiTally
     {
         int chains = 0, supported = 0;
         QHash<QString, int> reasons;
     };
     QHash<QString, ApiTally> apiTally; // chains using each API, and what blocks them
+    int triggers = 0, triggersSupported = 0;
+    QHash<QString, ApiTally> triggerModes; // per Mode$: trigger lines, supported ones, and what blocks them
+    QHash<QString, int> triggerParams;     // trigger-param: reasons, each counted once per trigger line
 
     for (const QString &path : library.paths()) {
         const auto script = library.load(path);
@@ -67,6 +99,23 @@ TEST(ForgeCoverage, Report)
             }
             for (const QString &key : face.unknownKeys) {
                 unknownKeys[key]++;
+            }
+            if (!face.name.isEmpty() && !face.manaCost.isEmpty()) {
+                ++manaCosts;
+                const ManaCost c = ManaCost::parse(face.manaCost);
+                manaCostsParsed += c.valid ? 1 : 0;
+            }
+            for (const ScriptAbility &ab : face.abilities) {
+                if (!ab.has(QStringLiteral("Cost"))) {
+                    continue;
+                }
+                ++abilityCosts;
+                const Cost c = Cost::parse(ab.param(QStringLiteral("Cost")));
+                abilityCostsParsed += (c.unknownTokens.isEmpty() && c.mana.valid) ? 1 : 0;
+                costsV1 += c.isSupported() ? 1 : 0;
+                for (const QString &r : c.unsupportedReasons()) {
+                    costReasons[r]++;
+                }
             }
             const FaceSupport support = checkSupport(face);
             vetoed += support.vetoed ? 1 : 0;
@@ -87,6 +136,19 @@ TEST(ForgeCoverage, Report)
                 }
                 for (const QString &r : a.reasons) {
                     seen.insert(r);
+                }
+                if (a.source.startsWith(QLatin1String("T:"))) {
+                    ++triggers;
+                    triggersSupported += a.supported ? 1 : 0;
+                    ApiTally &m = triggerModes[a.api];
+                    ++m.chains;
+                    m.supported += a.supported ? 1 : 0;
+                    for (const QString &r : a.reasons) {
+                        m.reasons[r]++;
+                        if (r.startsWith(QLatin1String("trigger-param:"))) {
+                            triggerParams[r]++;
+                        }
+                    }
                 }
                 // Per-API tally for the step 2 gate: every API the A: chain uses.
                 if (a.source.startsWith(QLatin1String("A:"))) {
@@ -117,6 +179,30 @@ TEST(ForgeCoverage, Report)
             for (const QString &r : seen) {
                 reasons[r]++;
             }
+            if (seen.size() == 1) {
+                const QString only = *seen.cbegin();
+                ++soleFaces;
+                bool inSpell = false, inAbility = false;
+                for (const AbilitySupport &a : support.abilities) {
+                    if (a.supported || !a.reasons.contains(only)) {
+                        continue;
+                    }
+                    const bool spell = a.source.startsWith(QLatin1String("A:")) &&
+                                       face.abilities[a.source.mid(2).toInt()].kind == QLatin1String("SP");
+                    (spell ? inSpell : inAbility) = true;
+                }
+                if (support.vetoReasons.contains(only)) {
+                    soleStatic[only]++;
+                }
+                if (inSpell) {
+                    soleSpell[only]++;
+                }
+                if (inAbility) {
+                    soleAbility[only]++;
+                }
+            } else if (seen.size() > 1) {
+                ++multiFaces;
+            }
         }
     }
 
@@ -134,7 +220,7 @@ TEST(ForgeCoverage, Report)
       << percent(spellsSupported, spells) << ")\n";
     s << "(Upper bound: ValidTgts$ values are not checked yet; ValidCards$ is.)\n";
     s << "\nWhitelisted APIs (A: chains that use them; supported; top blockers):\n";
-    for (const char *api : {"Draw", "GainLife", "LoseLife", "DestroyAll", "Destroy", "ChangeZone", "DealDamage"}) {
+    for (const char *api : {"Draw", "GainLife", "LoseLife", "DestroyAll", "Destroy", "ChangeZone", "DealDamage", "Token"}) {
         const ApiTally t = apiTally.value(QString::fromLatin1(api));
         s << "  " << api << ": " << t.supported << " / " << t.chains << " (" << percent(t.supported, t.chains) << ")";
         const auto top = ranked(t.reasons);
@@ -142,6 +228,31 @@ TEST(ForgeCoverage, Report)
             s << (i == 0 ? "  -- " : ", ") << top[i].first << " " << top[i].second;
         }
         s << "\n";
+    }
+    s << "\nTriggers (T: lines; offered to the controller as stack tokens): " << triggersSupported << " / " << triggers
+      << " supported (" << percent(triggersSupported, triggers) << ")\n";
+    {
+        QList<std::pair<QString, int>> modes;
+        for (auto it = triggerModes.cbegin(); it != triggerModes.cend(); ++it) {
+            modes.append({it.key(), it.value().chains});
+        }
+        std::sort(modes.begin(), modes.end(), [](const auto &x, const auto &y) { return x.second > y.second; });
+        for (int i = 0; i < std::min<qsizetype>(modes.size(), 8); ++i) {
+            const ApiTally &m = triggerModes[modes[i].first];
+            s << "  " << modes[i].first << ": " << m.supported << " / " << m.chains << "\n";
+        }
+    }
+    s << "Top trigger-param blockers:\n";
+    const auto topParams = ranked(triggerParams);
+    for (int i = 0; i < std::min<qsizetype>(topParams.size(), 6); ++i) {
+        s << "  " << topParams[i].second << "\t" << topParams[i].first << "\n";
+    }
+    s << "\nCost parsing: " << manaCostsParsed << " / " << manaCosts << " face ManaCost: lines parse ("
+      << percent(manaCostsParsed, manaCosts) << "), " << abilityCostsParsed << " / " << abilityCosts
+      << " A: Cost$ values parse (" << percent(abilityCostsParsed, abilityCosts) << "); " << costsV1
+      << " ability costs payable by v1\n";
+    for (const auto &[reason, count] : ranked(costReasons)) {
+        s << "  " << count << "\t" << reason << "\n";
     }
     s << "\nBlocking reasons, by number of faces they appear on:\n";
     const auto list = ranked(reasons);
@@ -151,6 +262,74 @@ TEST(ForgeCoverage, Report)
     s << "\nUnknown line keys:\n";
     for (const auto &[key, count] : ranked(unknownKeys)) {
         s << "  " << count << "\t" << key << "\n";
+    }
+
+    // Sole-blocker ranking: faces that one fix would unblock.
+    constexpr int topN = 40;
+    struct Section
+    {
+        const char *title;
+        const QHash<QString, int> *counts;
+    };
+    const Section sections[] = {
+        {"Spells (SP$ abilities)", &soleSpell},
+        {"Activated abilities and triggers (A: non-SP, T:)", &soleAbility},
+        {"Statics and replacements (whole face vetoed)", &soleStatic},
+    };
+    QString md;
+    QTextStream m(&md);
+    m << "## Sole blockers\n\n";
+    m << soleFaces << " faces have exactly one blocking reason (fixing it automates the face); " << multiFaces
+      << " have two or more. A reason is counted once per face. Counts only, no card names.\n\n";
+    for (const Section &sec : sections) {
+        const auto top = ranked(*sec.counts);
+        m << "### Top " << topN << ": " << sec.title << "\n\n| Faces | Reason |\n|---:|---|\n";
+        for (int i = 0; i < std::min<qsizetype>(top.size(), topN); ++i) {
+            m << "| " << top[i].second << " | `" << cell(top[i].first) << "` |\n";
+        }
+        m << "\n";
+    }
+    m << "### Sole blockers grouped by effect API\n\n"
+      << "Spells, abilities, triggers and statics combined; grouped by the API named in the reason.\n\n"
+      << "| Faces | API | Reasons |\n|---:|---|---|\n";
+    QHash<QString, int> apiTotal;
+    QHash<QString, QHash<QString, int>> apiReasons;
+    for (const Section &sec : sections) {
+        for (auto it = sec.counts->cbegin(); it != sec.counts->cend(); ++it) {
+            apiTotal[apiOf(it.key())] += it.value();
+            apiReasons[apiOf(it.key())][it.key()] += it.value();
+        }
+    }
+    const auto apiList = ranked(apiTotal);
+    for (int i = 0; i < std::min<qsizetype>(apiList.size(), topN); ++i) {
+        m << "| " << apiList[i].second << " | `" << cell(apiList[i].first) << "` | ";
+        const auto rs = ranked(apiReasons.value(apiList[i].first));
+        for (int j = 0; j < std::min<qsizetype>(rs.size(), 3); ++j) {
+            m << (j ? ", " : "") << "`" << cell(rs[j].first) << "` " << rs[j].second;
+        }
+        m << " |\n";
+    }
+    m << "\n";
+    s << "\n" << md;
+
+    const QString mdPath = qEnvironmentVariable("FORGE_COVERAGE_OUT");
+    if (!mdPath.isEmpty()) {
+        QFile mdFile(mdPath);
+        ASSERT_TRUE(mdFile.open(QIODevice::WriteOnly | QIODevice::Text));
+        QTextStream f(&mdFile);
+        f << "## Totals\n\n"
+          << "- Files: " << files << ", faces: " << faces << "\n"
+          << "- Faces with anything automated: " << automated << " (" << percent(automated, faces) << ")\n"
+          << "- Faces with no abilities, statics or replacements: " << nothingToDo << " ("
+          << percent(nothingToDo, faces) << ")\n"
+          << "- Faces with abilities, all automated: " << fullyAutomated << " (" << percent(fullyAutomated, faces)
+          << ")\n"
+          << "- Faces vetoed by a static or replacement: " << vetoed << " (" << percent(vetoed, faces) << ")\n"
+          << "- Abilities supported: " << abilitiesSupported << " / " << abilities << " ("
+          << percent(abilitiesSupported, abilities) << ")\n"
+          << "- Spell abilities (SP$) supported: " << spellsSupported << " / " << spells << " ("
+          << percent(spellsSupported, spells) << ")\n\n"
+          << md;
     }
 
     const QString reportPath = qEnvironmentVariable("FORGE_COVERAGE_REPORT");

@@ -56,6 +56,8 @@ class Command_SetDesignation;
 class Command_ResolveCard;
 class Command_PromptResponse;
 class Command_UndoResolve;
+class Command_DeclareAttacker;
+class Command_ConfirmCombat;
 class Command_ChangeZoneProperties;
 class Command_SetPlaymat;
 class Command_SetPlayerOrder;
@@ -70,6 +72,8 @@ protected:
     int playerId;
     GameRoleInfo roleInfo;
     virtual void getPlayerProperties(ServerInfo_PlayerProperties &result);
+    /// Routes @p command to its cmdX handler; processGameCommand wraps this.
+    Response::ResponseCode dispatchGameCommand(const GameCommand &command, ResponseContainer &rc, GameEventStorage &ges);
     mutable QMutex playerMutex;
 
 public:
@@ -143,6 +147,10 @@ public:
     virtual Response::ResponseCode
     cmdPromptResponse(const Command_PromptResponse &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
+    cmdDeclareAttacker(const Command_DeclareAttacker &cmd, ResponseContainer &rc, GameEventStorage &ges);
+    virtual Response::ResponseCode
+    cmdConfirmCombat(const Command_ConfirmCombat &cmd, ResponseContainer &rc, GameEventStorage &ges);
+    virtual Response::ResponseCode
     cmdSetPlaymat(const Command_SetPlaymat &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode cmdGameSay(const Command_GameSay &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode cmdShuffle(const Command_Shuffle &cmd, ResponseContainer &rc, GameEventStorage &ges);
@@ -197,6 +205,8 @@ public:
     virtual Response::ResponseCode
     cmdChangeZoneProperties(const Command_ChangeZoneProperties &cmd, ResponseContainer &rc, GameEventStorage &ges);
 
+    /// Runs one command, offers any triggered abilities, recomputes what the server derives from the board
+    /// (Server_Game::recomputeStatics), and flushes derived rules state (the stack order) into the event storage.
     Response::ResponseCode processGameCommand(const GameCommand &command, ResponseContainer &rc, GameEventStorage &ges);
     void sendGameEvent(const GameEventContainer &event);
 
