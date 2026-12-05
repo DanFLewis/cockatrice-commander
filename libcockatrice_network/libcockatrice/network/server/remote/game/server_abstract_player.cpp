@@ -310,6 +310,59 @@ static bool violatesAttachmentRules(const Server_Card *card, const Server_CardZo
     return !card->getAttachedCards().isEmpty() && !targetZone->isColumnEmpty(xCoord, yCoord);
 }
 
+/**
+ * @brief The ChangesZoneAll event for cards about to move together, or an event of kind None when there is none.
+ *
+ * Read before the move, so each card is as it was. Moves inside one zone name (reordering, a change of controller on
+ * the battlefield) are not zone changes. A move that neither zone shows to everyone, or of a face-down card, keeps
+ * only who moved it and where: what the cards are would show through an offer.
+ */
+static TriggerEvent zoneBatchBefore(Server_Game *game,
+                                    const Server_CardZone *startzone,
+                                    const Server_CardZone *targetzone,
+                                    const std::set<MoveCardStruct> &cardsToMove)
+{
+    TriggerEvent event;
+    const rules::CardScriptLibrary *library =
+        game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+    if (!game->getAutomateCardEffects() || !library || startzone->getName() == targetzone->getName()) {
+        return event;
+    }
+    const bool fromTable = startzone->getName() == ZoneNames::TABLE;
+    const bool toTable = targetzone->getName() == ZoneNames::TABLE;
+    const bool shown = startzone->getType() == ServerInfo_Zone::PublicZone ||
+                       targetzone->getType() == ServerInfo_Zone::PublicZone;
+    const int startId = startzone->getPlayer()->getPlayerId();
+    const int targetId = targetzone->getPlayer()->getPlayerId();
+    for (const MoveCardStruct &entry : cardsToMove) {
+        const Server_Card *card = entry.card;
+        if (card->isOfferedTrigger()) {
+            continue;
+        }
+        ZoneBatchCard moved;
+        moved.card = entry.card;
+        moved.name = card->getName();
+        moved.activeFace = card->getActiveFace();
+        moved.providerId = card->getProviderId();
+        moved.leftBattlefield = fromTable && !card->getFaceDown();
+        if (shown && !card->getFaceDown()) {
+            moved.facts = serverrules::factsOf(*library, card, false);
+        }
+        // A card goes to its owner's zone; the battlefield it stood on or reached says who controls it.
+        moved.ownerId = !toTable ? targetId : (!fromTable ? startId : -1);
+        moved.controllerId = fromTable ? startId : (toTable ? targetId : moved.ownerId);
+        event.batch.append(moved);
+    }
+    if (event.batch.isEmpty()) {
+        return event;
+    }
+    event.kind = rules::TriggerSpec::Event::ChangesZoneAll;
+    event.originZone = startzone->getName();
+    event.destinationZone = targetzone->getName();
+    event.turnPlayerId = game->getActivePlayer();
+    return event;
+}
+
 Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                                                        Server_CardZone *startzone,
                                                        const QList<const CardToMove *> &_cards,
@@ -365,6 +418,9 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
     bool revealTopStart = false;
     bool revealTopTarget = false;
 
+    // Automated card effects: the cards of this move are one batch for "whenever one or more cards ..." triggers.
+    const TriggerEvent zoneBatch = zoneBatchBefore(game, startzone, targetzone, cardsToMove);
+
     bool isFromBottom = shouldBeFromTheBottom(startzone, cardsToMove);
     QList<Server_Card *> movedCards;
     movedCards.reserve(static_cast<qsizetype>(cardsToMove.size()));
@@ -388,6 +444,9 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
 
     if (!movedCards.isEmpty()) {
         onCardsMoved(ges, movedCards, startzone, targetzone);
+    }
+    if (zoneBatch.kind != rules::TriggerSpec::Event::None) {
+        game->noteZoneBatch(zoneBatch);
     }
 
     if (revealTopStart) {

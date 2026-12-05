@@ -19,6 +19,7 @@ EffectRegistry::EffectRegistry()
     registerFightChecks(*this);
     registerEffectStaticChecks(*this);
     registerRegenerateChecks(*this);
+    registerAnimateChecks(*this);
 }
 
 EffectRegistry &EffectRegistry::instance()
