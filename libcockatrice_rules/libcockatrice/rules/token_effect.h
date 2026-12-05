@@ -1,0 +1,41 @@
+#ifndef COCKATRICE_RULES_TOKEN_EFFECT_H
+#define COCKATRICE_RULES_TOKEN_EFFECT_H
+
+#include "card_script.h"
+
+#include <QString>
+#include <QStringList>
+
+namespace rules
+{
+
+/**
+ * The part of a Forge `Token` effect the server can run (docs/forge-rules.md, build order 7b):
+ * integer `TokenAmount$` of each named `TokenScript$` for the caster, optionally tapped.
+ * Anything else is listed in `unsupported` as a short reason for the coverage report.
+ */
+struct TokenEffect
+{
+    QStringList scripts; ///< Token script names (file base names), trimmed.
+    int amount = 1;      ///< How many of each script.
+    bool tapped = false;
+    QStringList unsupported;
+
+    static TokenEffect parse(const ScriptAbility &ability);
+};
+
+/// How a token made from a token script looks on the table.
+struct TokenAppearance
+{
+    QString name;
+    QString color;      ///< w/u/b/r/g, `m` for two or more colours, empty for colourless.
+    QString pt;
+    QString annotation; ///< Keywords, then the oracle text.
+    int row = 1;        ///< Table row: 2 creatures, 0 lands, 1 everything else.
+};
+
+TokenAppearance tokenAppearance(const CardFace &face);
+
+} // namespace rules
+
+#endif

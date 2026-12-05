@@ -37,6 +37,7 @@ message GameEvent {
         PLAYER_ORDER_CHANGED = 2023;
         PROMPT_REQUEST = 2024;
         PROMPT_CLOSED = 2025;
+        COMBAT_CHANGED = 2030;
     }
     optional sint32 player_id = 1 [default = -1];
     extensions 100 to max;

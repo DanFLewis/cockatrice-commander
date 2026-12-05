@@ -34,6 +34,7 @@
 #include "game/server_deck_validation_strategy.h"
 #include "game/server_game_lifecycle_strategy.h"
 #include "game/server_match_result_strategy.h"
+#include "game/server_pt_statics.h"
 #include "libcockatrice/protocol/pb/command_move_card.pb.h"
 #include "libcockatrice/protocol/pb/game_event.pb.h"
 #include "libcockatrice/protocol/pb/game_event_container.pb.h"
@@ -74,6 +75,7 @@
 #include <libcockatrice/protocol/pb/event_game_host_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_game_joined.pb.h>
 #include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
+#include <libcockatrice/protocol/pb/event_stack_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_join.pb.h>
 #include <libcockatrice/protocol/pb/event_kicked.pb.h>
 #include <libcockatrice/protocol/pb/event_leave.pb.h>
@@ -86,6 +88,8 @@
 #include <libcockatrice/protocol/pb/event_set_active_player.pb.h>
 #include <libcockatrice/protocol/pb/game_replay.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <qlogging.h>
@@ -416,6 +420,11 @@ Event_GameStateChanged Server_Game::createGameStateChangedEvent(Server_AbstractP
         event.set_game_started(false);
     }
     event.set_turn_order_reversed(turnOrderReversed);
+    for (const StackRef &ref : stackOrder) {
+        StackEntry *entry = event.add_stack_order();
+        entry->set_player_id(ref.playerId);
+        entry->set_card_id(ref.cardId);
+    }
     if (hasResolveHistory()) {
         const ResolveRecord &last = lastResolveRecord();
         event.set_last_resolve_card_name(last.spellName.toStdString());
@@ -425,6 +434,7 @@ Event_GameStateChanged Server_Game::createGameStateChangedEvent(Server_AbstractP
         fillPrompt(event.mutable_pending_prompt(), *pendingResolve,
                    omniscient || (recipient && recipient->getPlayerId() == pendingResolve->responderId));
     }
+    combatState.fillInfo(event.mutable_combat());
 
     // Emit the player list in seat order so every client (including old ones
     // that ignore Event_PlayerOrderChanged) sees the current seating. Player
@@ -554,6 +564,7 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
     initiativeId = -1;
     pendingDesignations.clear();
     resolveHistory.clear();
+    combat::discard(this);
     nextTurn();
     room->getServer()->observeGameStartDurationMs(startupTimer.nsecsElapsed() / 1000000);
 
@@ -724,6 +735,7 @@ void Server_Game::stopGameIfFinished()
     initiativeId = -1;
     pendingDesignations.clear();
     resolveHistory.clear();
+    combat::discard(this);
 
     for (auto *player : players.values()) {
         player->clearZones();
@@ -873,8 +885,67 @@ void Server_Game::addPlayer(Server_AbstractUserInterface *userInterface,
     createGameJoinedEvent(newParticipant, rc, false);
 }
 
+void Server_Game::offerTriggers(GameEventStorage &ges)
+{
+    const QList<QPointer<QObject>> entered = enteredCards;
+    enteredCards.clear();
+    const rules::CardScriptLibrary *library = automateCardEffects ? room->getServer()->getCardScriptLibrary() : nullptr;
+    if (!library) {
+        return;
+    }
+    for (const QPointer<QObject> &enteredCard : entered) {
+        auto *card = qobject_cast<Server_Card *>(enteredCard.data());
+        Server_CardZone *table = card ? card->getZone() : nullptr;
+        auto *controller = table ? qobject_cast<Server_Player *>(table->getPlayer()) : nullptr;
+        if (!controller || controller->getConceded() || table->getName() != QLatin1String(ZoneNames::TABLE) ||
+            card->getFaceDown() || card->isOfferedTrigger()) {
+            continue;
+        }
+        const auto lookup = library->find(card->getName());
+        if (!lookup || lookup.face < 0) {
+            continue; // no script, or a split card, where the server doesn't know which half entered
+        }
+        const rules::CardFace &face = lookup.script->faces[lookup.face];
+        const rules::FaceSupport support = rules::checkSupport(face);
+        Server_CardZone *stack = controller->getZones().value(ZoneNames::STACK);
+        if (support.vetoed || !stack) {
+            continue;
+        }
+        for (int i = 0; i < face.triggers.size(); ++i) {
+            const QString source = QStringLiteral("T:%1").arg(i);
+            bool supported = false;
+            for (const rules::AbilitySupport &a : support.abilities) {
+                supported = supported || (a.source == source && a.supported);
+            }
+            if (!supported || !rules::isSelfEntersTrigger(face.triggers[i])) {
+                continue;
+            }
+            Server_Card *offer = controller->createTokenCard(
+                stack, {card->getName(), card->getProviderId()}, stack->getCards().size(), 0,
+                QStringLiteral("Trigger: when this enters. Resolve to run it, or move it away to decline."), true, ges);
+            offer->setOfferedTrigger(i, card);
+            Event_GameLogNotice notice;
+            notice.set_notice_type(Event_GameLogNotice::TRIGGER_OFFERED);
+            notice.set_card_id(offer->getId());
+            notice.set_card_name(card->getName().toStdString());
+            ges.enqueueGameEvent(notice, controller->getPlayerId());
+        }
+    }
+}
+
+void Server_Game::recomputeStatics(GameEventStorage &ges)
+{
+    if (!automateCardEffects || !gameStarted) {
+        return;
+    }
+    if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
+        recomputePtStatics(this, *library, ges);
+    }
+}
+
 void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Event_Leave::LeaveReason reason)
 {
+    enteredCards.clear();
     room->getServer()->removePersistentPlayer(QString::fromStdString(participant->getUserInfo()->name()), room->getId(),
                                               gameId, participant->getPlayerId());
     participants.remove(participant->getPlayerId());
@@ -888,6 +959,8 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
         removeArrowsRelatedToPlayer(ges, player);
         unattachCards(ges, player);
         passDesignationsFrom(participant->getPlayerId(), ges);
+        // Their statics stop applying now that they are out of `participants`.
+        recomputeStatics(ges);
     }
 
     Event_Leave event;
@@ -898,6 +971,7 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
     bool playerActive = activePlayer == participant->getPlayerId();
     bool playerHost = hostId == participant->getPlayerId();
     participant->prepareDestroy();
+    flushRulesState();
 
     if (playerHost) {
         // Pass host to the next player in seat order so the game always keeps
@@ -939,6 +1013,8 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
 void Server_Game::removeArrowsRelatedToPlayer(GameEventStorage &ges, Server_AbstractPlayer *player)
 {
     QMutexLocker locker(&gameMutex);
+
+    combat::playerLeft(this, ges, player->getPlayerId());
 
     // Remove all arrows of other players pointing to the player being removed or to one of his cards.
     // Also remove all arrows starting at one of his cards. This is necessary since players can create
@@ -1040,6 +1116,12 @@ void Server_Game::setActivePhase(int newPhase)
     QMutexLocker locker(&gameMutex);
 
     removeArrows(newPhase);
+    if (combatState.isActive() && (newPhase < combat::FIRST_PHASE || newPhase > combat::LAST_PHASE)) {
+        // Combat lives from declare attackers to end of combat; leaving that window forgets it.
+        GameEventStorage ges;
+        combat::reset(this, ges);
+        ges.sendToGame(this);
+    }
     activePhase = newPhase;
 
     Event_SetActivePhase event;
@@ -1243,6 +1325,87 @@ void Server_Game::nextTurn()
     setActivePlayer(keys[listPos]);
 }
 
+void Server_Game::stackCardAdded(int playerId, int cardId)
+{
+    const StackRef ref{playerId, cardId};
+    stackOrder.removeAll(ref);
+    if (hasLastRemovedStack && lastRemovedStack == ref) {
+        // Same card re-entering a stack in this command (an owner reordering): keep its slot.
+        stackOrder.insert(qBound(0, lastRemovedStackIndex, int(stackOrder.size())), ref);
+    } else {
+        stackOrder.append(ref);
+    }
+    hasLastRemovedStack = false;
+    stackDirty = true;
+}
+
+void Server_Game::stackCardRemoved(int playerId, int cardId)
+{
+    const StackRef ref{playerId, cardId};
+    const int index = int(stackOrder.indexOf(ref));
+    if (index < 0) {
+        return;
+    }
+    stackOrder.removeAt(index);
+    hasLastRemovedStack = true;
+    lastRemovedStack = ref;
+    lastRemovedStackIndex = index;
+    stackDirty = true;
+}
+
+void Server_Game::stackPurgePlayer(int playerId)
+{
+    const qsizetype before = stackOrder.size();
+    stackOrder.removeIf([playerId](const StackRef &ref) { return ref.playerId == playerId; });
+    hasLastRemovedStack = false;
+    if (stackOrder.size() != before) {
+        stackDirty = true;
+    }
+}
+
+void Server_Game::setStackSlot(int playerId, int cardId, int index)
+{
+    const StackRef ref{playerId, cardId};
+    if (index < 0 || !stackOrder.contains(ref)) {
+        return;
+    }
+    stackOrder.removeAll(ref);
+    stackOrder.insert(qBound(0, index, int(stackOrder.size())), ref);
+    stackDirty = true;
+}
+
+int Server_Game::globalStackIndexOf(int playerId, int cardId) const
+{
+    return int(stackOrder.indexOf(StackRef{playerId, cardId}));
+}
+
+void Server_Game::flushRulesState(GameEventStorage &ges)
+{
+    hasLastRemovedStack = false;
+    if (!stackDirty) {
+        return;
+    }
+    stackDirty = false;
+    Event_StackChanged event;
+    for (const StackRef &ref : stackOrder) {
+        StackEntry *entry = event.add_stack_order();
+        entry->set_player_id(ref.playerId);
+        entry->set_card_id(ref.cardId);
+    }
+    ges.enqueueGameEvent(event, -1);
+}
+
+void Server_Game::flushRulesState()
+{
+    if (!stackDirty) {
+        hasLastRemovedStack = false;
+        return;
+    }
+    GameEventStorage ges;
+    flushRulesState(ges);
+    ges.sendToGame(this);
+}
+
 void Server_Game::createGameJoinedEvent(Server_AbstractParticipant *joiningParticipant,
                                         ResponseContainer &rc,
                                         bool resuming)
@@ -1270,11 +1433,17 @@ void Server_Game::createGameJoinedEvent(Server_AbstractParticipant *joiningParti
     event2.set_active_player_id(activePlayer);
     event2.set_active_phase(activePhase);
     event2.set_turn_order_reversed(turnOrderReversed);
+    for (const StackRef &ref : stackOrder) {
+        StackEntry *entry = event2.add_stack_order();
+        entry->set_player_id(ref.playerId);
+        entry->set_card_id(ref.cardId);
+    }
     if (hasResolveHistory()) {
         const ResolveRecord &last = lastResolveRecord();
         event2.set_last_resolve_card_name(last.spellName.toStdString());
         event2.set_last_resolve_player_id(last.casterPlayerId);
     }
+    combatState.fillInfo(event2.mutable_combat());
 
     bool omniscient = (joiningParticipant->isSpectator() && spectatorsSeeEverything) || joiningParticipant->isJudge();
     if (pendingResolve) {

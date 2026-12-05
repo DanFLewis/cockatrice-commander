@@ -71,7 +71,7 @@ public:
     bool useSecure, disableStartTLS;
     SmtpState state;// rather then an int use the enum.  makes sure invalid states are entered at compile time, and makes debugging easier
     AuthType authType;
-    QByteArray buffer, username, password;
+    QByteArray buffer, username, password, ehloDomain;
     QHash<QString, QString> extensions;
     QList<QPair<int, QxtMailMessage> > pending;
     QStringList recipients;
@@ -80,6 +80,7 @@ public:
 
     QSslSocket* socket;
 
+    QByteArray resolveEhloDomain() const;
     void parseEhlo(const QByteArray& code, bool cont, const QString& line);
     void startTLS();
     void authenticate();

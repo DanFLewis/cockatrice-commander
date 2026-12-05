@@ -47,6 +47,8 @@
 #include <libcockatrice/protocol/pb/command_set_playmat.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_set_sideboard_lock.pb.h>
@@ -174,6 +176,20 @@ Response::ResponseCode Server_AbstractParticipant::cmdUndoResolve(const Command_
 Response::ResponseCode Server_AbstractParticipant::cmdPromptResponse(const Command_PromptResponse & /*cmd*/,
                                                                      ResponseContainer & /*rc*/,
                                                                      GameEventStorage & /*ges*/)
+{
+    return Response::RespFunctionNotAllowed;
+}
+
+Response::ResponseCode Server_AbstractParticipant::cmdDeclareAttacker(const Command_DeclareAttacker & /*cmd*/,
+                                                                      ResponseContainer & /*rc*/,
+                                                                      GameEventStorage & /*ges*/)
+{
+    return Response::RespFunctionNotAllowed;
+}
+
+Response::ResponseCode Server_AbstractParticipant::cmdConfirmCombat(const Command_ConfirmCombat & /*cmd*/,
+                                                                    ResponseContainer & /*rc*/,
+                                                                    GameEventStorage & /*ges*/)
 {
     return Response::RespFunctionNotAllowed;
 }
@@ -504,6 +520,28 @@ Response::ResponseCode Server_AbstractParticipant::cmdSetPlayerOrder(const Comma
 Response::ResponseCode
 Server_AbstractParticipant::processGameCommand(const GameCommand &command, ResponseContainer &rc, GameEventStorage &ges)
 {
+    const auto type = (GameCommand::GameCommandType)getPbExtension(command);
+    if (type == GameCommand::LEAVE_GAME || type == GameCommand::KICK_FROM_GAME) {
+        return dispatchGameCommand(command, rc, ges);
+    }
+    Server_Game *const g = game;
+    g->clearEntered(); // only cards moved by this command may be offered triggers
+    const Response::ResponseCode response = dispatchGameCommand(command, rc, ges);
+    if (type == GameCommand::MOVE_CARD && response == Response::RespOk) {
+        g->offerTriggers(ges);
+    } else {
+        g->clearEntered(); // resolves, undos and other commands that move cards never offer
+    }
+    // Leaving removes this participant and may close the game; removeParticipant recomputes and flushes for itself.
+    g->recomputeStatics(ges);
+    g->flushRulesState(ges);
+    return response;
+}
+
+Response::ResponseCode Server_AbstractParticipant::dispatchGameCommand(const GameCommand &command,
+                                                                       ResponseContainer &rc,
+                                                                       GameEventStorage &ges)
+{
     switch ((GameCommand::GameCommandType)getPbExtension(command)) {
         case GameCommand::KICK_FROM_GAME:
             return cmdKickFromGame(command.GetExtension(Command_KickFromGame::ext), rc, ges);
@@ -609,6 +647,12 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &command, Respo
             break;
         case GameCommand::PROMPT_RESPONSE:
             return cmdPromptResponse(command.GetExtension(Command_PromptResponse::ext), rc, ges);
+            break;
+        case GameCommand::DECLARE_ATTACKER:
+            return cmdDeclareAttacker(command.GetExtension(Command_DeclareAttacker::ext), rc, ges);
+            break;
+        case GameCommand::CONFIRM_COMBAT:
+            return cmdConfirmCombat(command.GetExtension(Command_ConfirmCombat::ext), rc, ges);
             break;
         case GameCommand::CHANGE_ZONE_PROPERTIES:
             return cmdChangeZoneProperties(command.GetExtension(Command_ChangeZoneProperties::ext), rc, ges);

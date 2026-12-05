@@ -19,4 +19,7 @@ message Event_ServerIdentification {
     // enumerator parse an unknown value as NoOptions and fall back to sending
     // the plaintext password. New clients check this field instead.
     optional bool supports_challenge_response = 5;
+    // True when the server loaded Forge card scripts (game/forge_cardsfolder), so games can
+    // enable automated card effects. Absent on older servers; clients treat absent as unknown.
+    optional bool supports_card_effect_automation = 6;
 }
