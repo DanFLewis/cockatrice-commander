@@ -437,9 +437,14 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
               QStringList{"trigger-zone:Origin.Graveyard"});
     EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Graveyard | ValidCard$ Card.Self | Execute$ TrigDraw"),
               QStringList{"trigger-zone:Origin.Any"});
-    EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Exile | ValidCard$ Card.Self | "
+    // Leaving the battlefield for Exile or any zone is supported; a zone no leaver can be judged against is not.
+    EXPECT_TRUE(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Exile | ValidCard$ Card.Self | "
+                        "Execute$ TrigDraw").isEmpty());
+    EXPECT_TRUE(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | "
+                        "Execute$ TrigDraw").isEmpty());
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Stack | ValidCard$ Card.Self | "
                       "Execute$ TrigDraw"),
-              (QStringList{"trigger-zone:Destination.Exile", "trigger-zone:Origin.Battlefield"}));
+              (QStringList{"trigger-zone:Destination.Stack", "trigger-zone:Origin.Battlefield"}));
     EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | "
                       "ValidCard$ Creature.Green | Execute$ TrigDraw"),
               QStringList{"trigger-valid:Creature.Green"});

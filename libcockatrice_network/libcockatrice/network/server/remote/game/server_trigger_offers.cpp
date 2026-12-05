@@ -286,6 +286,7 @@ void offerTriggers(Server_Game *game,
                                           ? false // an effect is not a permanent: nothing is its "Self"
                                       : watcher.card ? (subject && watcher.card.data() == subject)
                                                      : watcher.leaverEvent == e;
+                context.destinationZone = event.destinationZone;
                 context.facts = subjectFacts;
                 context.facts.youControl = subjectController == watcher.controller->getPlayerId();
                 context.facts.isSource = isSource;

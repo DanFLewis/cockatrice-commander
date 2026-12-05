@@ -483,12 +483,14 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
     Server_Card *card = cardStruct.card;
     int originalPosition = cardStruct.position;
 
-    // Automated card effects: a permanent going from a battlefield to a graveyard dies. Noted before the card is
-    // removed, while it is still what it was; a token is destroyed below and the later hooks never see it.
+    // Automated card effects: a permanent going from a battlefield to any other zone leaves it (to a graveyard it
+    // dies); the trigger's own Destination$ picks which. Noted before the card is removed, while it is still what it
+    // was (last-known information); a token is destroyed below and the later hooks never see it.
     if (game->getAutomateCardEffects() && startzone->getName() == ZoneNames::TABLE &&
-        targetzone->getName() == ZoneNames::GRAVE && !card->isOfferedTrigger()) {
+        targetzone->getName() != ZoneNames::TABLE && !card->isOfferedTrigger()) {
         TriggerEvent event;
         event.kind = rules::TriggerSpec::Event::Dies;
+        event.destinationZone = targetzone->getName();
         event.subject = card;
         event.name = card->getName();
         event.activeFace = card->getActiveFace();
