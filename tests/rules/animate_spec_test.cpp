@@ -106,7 +106,8 @@ TEST(AnimateSpec, UnsupportedShapes)
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Remembered | Types$ Creature").unsupported.contains("defined:Remembered"));
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Types$ ChosenType").unsupported.contains("types:ChosenType"));
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Colors$ ChosenColor").unsupported.contains("colors:ChosenColor"));
-    EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Keywords$ Ward:2").unsupported.contains("keyword:Ward:2"));
+    EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Keywords$ Ward:2").isSupported());
+    EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Keywords$ Ward:PayLife<2>").unsupported.contains("keyword:Ward:PayLife<2>"));
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | RemoveAllAbilities$ True").unsupported.contains("param:RemoveAllAbilities"));
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | AtEOT$ Sacrifice | Types$ Creature").unsupported.contains("param:AtEOT"));
     EXPECT_TRUE(parse("AB$ Animate | Types$ Creature").defineSelf); // no Defined$: the host card
