@@ -37,6 +37,8 @@ struct BoardView
     /// How many times the spell being resolved was kicked (`Count$Kicked.A.B`, `Count$TimesKicked`); unset when the
     /// server did not record it (a manual cast), so the amount stays manual.
     std::optional<int> timesKicked;
+    /// Whether it is the controller's turn (`Condition$ PlayerTurn`); unset when the server did not say.
+    std::optional<bool> yourTurn;
     /// The life gained or lost in the LifeGained / LifeLost event (`TriggerCount$LifeAmount`); unset outside those triggers.
     std::optional<int> triggerLifeAmount;
     /// The cards an earlier link of this resolve remembered (`Remembered$Amount`, `Remembered$CardPower`,
