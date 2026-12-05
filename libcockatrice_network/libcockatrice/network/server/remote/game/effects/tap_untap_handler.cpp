@@ -5,9 +5,12 @@
 #include "../server_cardzone.h"
 #include "../server_game.h"
 #include "../server_player.h"
+#include "../server_rules_support.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/link_condition.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -52,6 +55,54 @@ private:
     bool tap;
 };
 
+/// RAMP-SEARCH: untaps the cards an earlier link remembered, if the link's condition holds when it runs (the cards the
+/// search put onto the battlefield are counted among the lands: "if you control four or more lands, untap that land").
+class UntapRememberedEffect : public PlannedEffect
+{
+public:
+    UntapRememberedEffect(Server_Player *_controller,
+                          QList<Server_Card *> _cards,
+                          rules::LinkCondition _condition,
+                          const rules::CardScriptLibrary *_library)
+        : controller(_controller), cards(std::move(_cards)), condition(std::move(_condition)), library(_library)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+        if (!table) {
+            return;
+        }
+        if (condition.present) {
+            int count = 0;
+            const QList<Server_Card *> &counted = condition.onRemembered ? cards : table->getCards();
+            for (const Server_Card *card : counted) {
+                rules::CardFacts facts = serverrules::factsOf(*library, card, true, false);
+                facts.rememberedKnown = true;
+                facts.isRemembered = cards.contains(const_cast<Server_Card *>(card));
+                if (condition.selector.matches(facts) == rules::Match::Yes) {
+                    ++count;
+                }
+            }
+            if (!condition.compare.test(count, condition.compare.value)) {
+                return;
+            }
+        }
+        for (Server_Card *card : cards) {
+            if (table->getCard(card->getId()) == card) {
+                TapEffect(card, controller, false).execute(ges, undoSteps);
+            }
+        }
+    }
+
+private:
+    Server_Player *controller;
+    QList<Server_Card *> cards;
+    rules::LinkCondition condition;
+    const rules::CardScriptLibrary *library;
+};
+
 class TapUntapHandler : public EffectHandler
 {
 public:
@@ -67,6 +118,16 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        if (!ctx.targeted && link.api == QLatin1String("Untap") &&
+            link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered")) {
+            const rules::LinkCondition condition = rules::LinkCondition::parse(link);
+            if (!ctx.remembered || !ctx.remembered->produced || !ctx.caster || !ctx.library || !condition.isSupported()) {
+                return QStringLiteral("Untap is not resolved by the server yet");
+            }
+            out.effects.append(
+                std::make_shared<UntapRememberedEffect>(ctx.caster, ctx.remembered->cards, condition, ctx.library));
+            return {};
+        }
         if (!ctx.targeted) {
             return QStringLiteral("%1 is not resolved by the server yet").arg(link.api);
         }

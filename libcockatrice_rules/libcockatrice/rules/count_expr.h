@@ -59,6 +59,9 @@ struct BoardView
     /// `PlayerCountOpponents$Amount`); unset when the server didn't fill them.
     std::optional<int> playerCount;
     std::optional<int> opponentCount;
+    /// The most cards any one player discarded in an earlier `RememberDiscarded$ True` Discard of this resolve
+    /// (`PlayerCountPlayers$HighestValid... Card.IsRemembered+YouOwn`); unset when none ran, so the amount stays manual.
+    std::optional<int> highestDiscarded;
     /// The hand size of the effect's targeted player (`TargetedPlayer$CardsInHand`); unset without a player target.
     std::optional<int> targetPlayerHand;
     /// What happened this turn (`Count$LifeYouGainedThisTurn`, `Count$Morbid`, `Count$ThisTurnEntered_...`, ...), seen
@@ -96,6 +99,8 @@ public:
     [[nodiscard]] bool usesTriggerRememberedCmc() const;
     /// The expression reads the life gained or lost in a trigger event (`TriggerCount$LifeAmount`).
     [[nodiscard]] bool usesTriggerLifeAmount() const;
+    /// The expression reads permanents sacrificed this turn (`PlayerCount*$SacrificedThisTurn`).
+    [[nodiscard]] bool usesSacrificedThisTurn() const;
 
     [[nodiscard]] bool isSupported() const
     {

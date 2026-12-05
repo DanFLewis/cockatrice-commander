@@ -13,7 +13,7 @@ struct PromptOption
     QString key;
     QString label;
     int playerId = -1;
-    QString zoneName; ///< PickCards: the zone the card is in, on playerId's side
+    QString zoneName = QString(); ///< PickCards: the zone the card is in, on playerId's side
     int cardId = -1;  ///< PickCards: the card
     int suggested = 0; ///< Divide / PickAmounts: default amount offered for this option
     int max = 0;       ///< PickAmounts: upper bound for this option's amount
@@ -40,6 +40,7 @@ struct PromptSpec
     int max = 1;
     int total = 0; ///< Divide: the amount to divide
     int step = 0; ///< how many questions were answered before this one
+    bool declinesOffer = false; ///< a target pick for an offered trigger: cancelling it declines the offer
     QList<PromptOption> options;
 };
 

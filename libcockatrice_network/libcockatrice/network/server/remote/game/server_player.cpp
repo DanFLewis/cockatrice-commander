@@ -1320,6 +1320,11 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
     const PendingResolve pending = *current;
     if (cmd.cancel()) {
         game->closePrompt(Event_PromptClosed::CANCELLED, QStringLiteral("cancelled"), ges);
+        if (pending.spec.declinesOffer) {
+            // OFFER-TARGET: declining the target of an offered trigger declines the trigger; the ability token leaves
+            // the stack and nothing else changes.
+            effectsupport::withdrawOffers(game, {{pending.casterId, pending.cardId}}, ges);
+        }
         return Response::RespOk;
     }
 
@@ -1525,12 +1530,13 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
                                                       "run it, or move it away to decline.")
                                            .arg(check.cardType)
                                            .left(MAX_TEXT_LENGTH);
-            Server_Card *token = createTokenCard(stack, {cardName, providerId}, stack->getCards().size(), 0,
-                                                 annotation, true, ges);
-            token->setActiveFace(activeFace);
             Server_Card *source = grave->getCards().isEmpty() ? nullptr : grave->getCards().last();
-            token->setOfferedTrigger(rules::kTypeCyclingOfferBase + check.searchIndex,
-                                     source && source->getName() == cardName ? source : nullptr);
+            Server_Card *token = createTokenCard(
+                stack, {cardName, providerId}, stack->getCards().size(), 0, annotation, true, ges, false, QString(),
+                QString(),
+                AbilityTokenMark{source && source->getName() == cardName ? source : nullptr, -1,
+                                 rules::kTypeCyclingOfferBase + check.searchIndex});
+            token->setActiveFace(activeFace);
         }
     } else {
         const int before = zones.value(ZoneNames::HAND)->getCards().size();
@@ -1632,6 +1638,7 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
     game->recomputeStatics(ges);
 
     event.set_card_id(card->getId());
+    event.set_source_card_id(card->getId());
     event.set_notice_type(Event_GameLogNotice::ABILITY_ACTIVATED);
     event.set_zone_name(ZoneNames::TABLE);
     event.set_value(-1);
@@ -1705,6 +1712,7 @@ Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseCo
     }
     event.set_notice_type(Event_GameLogNotice::ABILITY_ACTIVATED);
     event.set_card_id(result.token->getId());
+    event.set_source_card_id(card->getId());
     event.set_zone_name(ZoneNames::STACK);
     event.set_value(static_cast<int>(cmd.ability_index()));
     event.set_reason(issues.join(QStringLiteral("; ")).toStdString());
@@ -1875,6 +1883,7 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
     request.hasKicks = cmd.has_kicks();
     request.kicks = cmd.kicks();
     request.buyback = cmd.buyback();
+    request.altCost = cmd.alt_cost();
     for (const Command_PayCost::Source &source : cmd.sources()) {
         CostPayRequest::Tap tap;
         tap.cardId = source.card_id();
@@ -1935,6 +1944,9 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
     }
     if (result.buybackCharged) {
         re->set_buyback_paid(true);
+    }
+    if (result.altCharged) {
+        re->set_alt_cost_paid(true);
     }
     fillManaPool(re->mutable_pool(), result.pool);
     fillManaPool(re->mutable_spend(), result.spend.spend);

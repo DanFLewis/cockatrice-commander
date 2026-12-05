@@ -185,6 +185,15 @@ makeCreateTokenEvent(Server_CardZone *zone, Server_Card *card, int xCoord, int y
     event.set_pt(card->getPT().toStdString());
     event.set_annotation(card->getAnnotation().toStdString());
     event.set_destroy_on_zone_change(card->getDestroyOnZoneChange());
+    if (card->isOfferedTrigger()) {
+        event.set_ability_token(true);
+        if (const Server_Card *source = card->getOfferedTriggerSource()) {
+            event.set_ability_source_id(source->getId());
+        }
+        if (card->isOfferedAbility()) {
+            event.set_ability_index(card->getOfferedAbility());
+        }
+    }
     event.set_x(xCoord);
     event.set_y(yCoord);
     return event;
@@ -581,6 +590,9 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         Event_DestroyCard event;
         event.set_zone_name(startzone->getName().toStdString());
         event.set_card_id(static_cast<google::protobuf::uint32>(card->getId()));
+        if (card->isOfferedTrigger()) {
+            event.set_ability_token(true);
+        }
         ges.enqueueGameEvent(event, playerId);
 
         if (Server_Card *stashedCard = card->takeStashedCard()) {
@@ -729,6 +741,13 @@ void Server_AbstractPlayer::onCardBeingMoved(GameEventStorage &ges,
     if (thisCardProperties->tapped()) {
         setCardAttrHelper(ges, targetzone->getPlayer()->getPlayerId(), targetzone->getName(), card->getId(), AttrTapped,
                           "1");
+    }
+
+    // A permanent that arrives on the battlefield (or changes controller) is summoning sick until its controller's
+    // next turn begins. Reported whether or not card effects are automated: it is information, not automation.
+    if (targetzone->getName() == ZoneNames::TABLE && startzone != targetzone && !card->getSummoningSick()) {
+        targetzone->getPlayer()->setCardAttrHelper(ges, targetzone->getPlayer()->getPlayerId(), targetzone->getName(),
+                                                   card->getId(), AttrSummoningSick, "1");
     }
 
     // The face the card is cast or played as. Only the stack and the battlefield show a face; anywhere else the
@@ -1224,10 +1243,17 @@ Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
                                                     GameEventStorage &ges,
                                                     bool faceDown,
                                                     const QString &color,
-                                                    const QString &pt)
+                                                    const QString &pt,
+                                                    const AbilityTokenMark &mark)
 {
     auto *card = new Server_Card(cardRef, newCardId(), xCoord, yCoord);
     card->moveToThread(thread());
+    // Marked before the create event goes out, so clients see an ability and not a copy of its source.
+    if (mark.abilityIndex >= 0) {
+        card->setOfferedAbility(mark.abilityIndex, mark.source);
+    } else if (mark.triggerIndex >= 0) {
+        card->setOfferedTrigger(mark.triggerIndex, mark.source);
+    }
     // Client should already prevent face-down tokens from having attributes; this just an extra server-side check
     if (!faceDown) {
         card->setColor(color);
@@ -1239,6 +1265,10 @@ Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
     card->setFaceDown(faceDown);
     zone->insertCard(card, xCoord, yCoord);
     sendCreateTokenEvents(zone, card, xCoord, yCoord, ges);
+    if (zone->getName() == ZoneNames::TABLE) {
+        setCardAttrHelper(ges, zone->getPlayer()->getPlayerId(), zone->getName(), card->getId(), AttrSummoningSick,
+                          "1");
+    }
     return card;
 }
 
@@ -1305,7 +1335,9 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
 
     Server_Card *card = createTokenCard(zone, {cardName, cardProviderId}, xCoord, yCoord,
                                         nameFromStdString(cmd.annotation()), cmd.destroy_on_zone_change(), ges,
-                                        cmd.face_down(), nameFromStdString(cmd.color()), nameFromStdString(cmd.pt()));
+                                        cmd.face_down(), nameFromStdString(cmd.color()), nameFromStdString(cmd.pt()),
+                                        nextTokenMark);
+    nextTokenMark = AbilityTokenMark();
 
     // check if the token is a replacement for an existing card
     if (!targetCard) {

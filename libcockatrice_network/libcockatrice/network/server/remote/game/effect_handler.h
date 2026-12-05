@@ -4,9 +4,12 @@
 #include "server_card_effects.h"
 #include "server_prompt.h"
 
+#include <libcockatrice/rules/valid_selector.h>
+
 #include <QHash>
 #include <QList>
 #include <QMap>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <functional>
@@ -60,6 +63,14 @@ struct RememberedCards
     /// An earlier link of this resolve remembered (possibly nothing). A `Defined$ Remembered` link with no earlier
     /// producer reads a remembering from another resolve, which the server doesn't keep, so it is refused.
     bool produced = false;
+    /// The most cards one player discarded in this resolve's RememberDiscarded Discard (Windfall); -1 when none ran.
+    int highestDiscarded = -1;
+    /// RAMP-SEARCH: cards an earlier link of this plan already takes out of the library. The library still holds them while
+    /// the later links are planned, so each library pick leaves these out.
+    QSet<const Server_Card *> movedFromLibrary;
+    /// RAMP-SEARCH: the search that remembered these cards revealed them (`Reveal$ True`), so moving them to the hand
+    /// later is announced by name.
+    bool revealed = false;
 };
 
 struct EffectPlanContext
@@ -96,6 +107,10 @@ struct EffectPlanContext
     /// that creates tokens starts its plan from it (effectsupport::TokenPlan::total) and writes the new total back,
     /// so the cap counts the whole resolve. Null in a context built for a valid-target query.
     int *tokensPlanned = nullptr;
+    /// What the tokens of earlier Token links will be on the battlefield (one entry per token), so a count evaluated
+    /// later in the same resolve sees them. Fewer entries than *tokensPlanned means some tokens (a copy, a played
+    /// token) are not modelled, and a board count after them can't be trusted. Null in a valid-target query.
+    QList<rules::CardFacts> *plannedTokenFacts = nullptr;
     std::function<bool(const Server_Card *)> isLeaving;     ///< a card an earlier link sends off the battlefield
     std::function<void(const Server_Card *)> markLeaving;   ///< records that this link does so
     std::function<bool(const Server_Card *)> isDamaged;     ///< a card an earlier link damages
@@ -207,6 +222,15 @@ QString planLibrarySearch(const rules::ScriptAbility &link,
                           EffectPlan &out);
 /// The reason a ChangeZone undo step of a library search can't be undone (always, once it ran), else an empty string.
 QString libraryUndoRefusal(const ResolveUndoStep &step);
+/// RAMP-SEARCH: the cards an earlier link remembered move out of the caster's library (`Defined$ Remembered`, `Origin$ Library`),
+/// to the battlefield or the hand, optionally gated by `ConditionPresent$` on the remembered cards, and `ForgetChanged$`
+/// drops them from the remembered set. Returns the refusal reason, or an empty string with @p out filled.
+QString planLibraryRemembered(const rules::ScriptAbility &link,
+                              const rules::ZoneMoveSpec &spec,
+                              const EffectPlanContext &ctx,
+                              EffectPlan &out);
+/// `DB$ Shuffle` (library_search_handler.cpp): the caster shuffles their library.
+std::shared_ptr<const EffectHandler> makeShuffleHandler();
 /// Why a card can't be put onto the battlefield by the server (an Aura, counters, a veto), or an empty string
 /// (effects/zone_handler.cpp).
 QString entersBattlefieldReason(const EffectPlanContext &ctx, const Server_Card *card);

@@ -1804,6 +1804,19 @@ void Server_Game::setActivePlayer(int _activePlayer)
     removeArrows(0, true);
 
     activePlayer = _activePlayer;
+    // Rule 302.6: what the new active player controls now has been under their control since their turn began.
+    if (Server_AbstractPlayer *active = getPlayers().value(activePlayer, nullptr)) {
+        if (Server_CardZone *table = active->getZones().value(ZoneNames::TABLE)) {
+            GameEventStorage sickGes;
+            for (Server_Card *c : table->getCards()) {
+                if (c->getSummoningSick()) {
+                    active->setCardAttrHelper(sickGes, activePlayer, ZoneNames::TABLE, c->getId(), AttrSummoningSick,
+                                              QStringLiteral("0"));
+                }
+            }
+            sickGes.sendToGame(this);
+        }
+    }
     endStepHandled = false;
     offeredPhasesThisTurn = 0;
     stopsNotifiedThisTurn = 0;
