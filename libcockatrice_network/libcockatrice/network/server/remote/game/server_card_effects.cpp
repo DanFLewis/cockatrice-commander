@@ -22,6 +22,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/target_spec.h>
@@ -651,7 +652,7 @@ const Server_Card *blockingReplacer(const rules::CardScriptLibrary &library,
         for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
             const rules::CardFace *face = permanent->getFaceDown() ? nullptr : faceOf(library, permanent);
             for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
-                const rules::ReplacementSpec spec = rules::ReplacementSpec::parse(*face, r);
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
                 if (spec.kind == rules::ReplacementSpec::Unsupported && (spec.events & events) &&
                     (!spec.selfOnly || permanent == affected) && spec.matchesMove(origin, destination)) {
                     return permanent;

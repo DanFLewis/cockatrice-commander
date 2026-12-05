@@ -7,6 +7,7 @@ set(HEADERS
     game/server_card.h
     game/server_card_effects.h
     game/server_combat.h
+    game/server_combat_restrictions.h
     game/server_cardzone.h
     game/server_counter.h
     game/game_config.h
@@ -15,11 +16,13 @@ set(HEADERS
     game/server_game_lifecycle_strategy.h
     game/server_match_result_strategy.h
     game/server_mana.h
+    game/server_keyword_statics.h
     game/server_match_game_factory.h
     game/server_player.h
     game/server_pt_statics.h
     game/server_trigger_offers.h
     game/server_rules_support.h
+    game/server_rules_capabilities.h
     game/server_spectator.h
     server.h
     server_abstractuserinterface.h
@@ -42,13 +45,16 @@ add_library(
   game/server_card.cpp
   game/server_card_effects.cpp
   game/server_combat.cpp
+  game/server_combat_restrictions.cpp
   game/server_cardzone.cpp
   game/server_counter.cpp
   game/server_game.cpp
   game/server_mana.cpp
+  game/server_keyword_statics.cpp
   game/server_player.cpp
   game/server_pt_statics.cpp
   game/server_rules_support.cpp
+  game/server_rules_capabilities.cpp
   game/server_spectator.cpp
   game/server_trigger_offers.cpp
   server.cpp

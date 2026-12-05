@@ -1,0 +1,25 @@
+syntax = "proto2";
+import "response.proto";
+
+// Answer to Command_QueryCardSupport.
+message Response_CardSupport {
+    extend Response {
+        optional Response_CardSupport ext = 1305;
+    }
+
+    enum SupportStatus {
+        AUTOMATED = 0; // every ability of the face runs automatically
+        PARTIAL = 1;   // some abilities run automatically, the rest are resolved by hand
+        MANUAL = 2;    // the script exists but nothing on it is automated
+        NO_SCRIPT = 3; // no Forge script for this card (or the server has none loaded)
+    }
+
+    // For a card with several faces and no face asked for: the least automated of its faces.
+    optional SupportStatus status = 1 [default = NO_SCRIPT];
+    // Stable `category:detail` reasons why something stays manual (`api:Tap`, `trigger:Attacks`), without repeats.
+    repeated string reasons = 2;
+    // One line for display, e.g. "3 of 4 abilities automated".
+    optional string summary = 3;
+    // Names of the faces the verdict covers; more than one only for a multi-face card queried without a face.
+    repeated string face_names = 4;
+}

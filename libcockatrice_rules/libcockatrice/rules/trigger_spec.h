@@ -19,9 +19,21 @@ struct TriggerSpec
         None,    ///< not an event the server can see
         Entered, ///< a card entered the battlefield
         Dies,    ///< a card went from the battlefield to a graveyard
+        Phase,   ///< a turn phase began; parsed only, the trigger stays manual (see phaseReady)
+    };
+    enum class PlayerFilter
+    {
+        Any,
+        You,
+        Opponent
     };
 
     Event event = Event::None;
+    int phase = -1; ///< Phase triggers: Cockatrice phase number (Upkeep 1, Draw 2, Main1 3, BeginCombat 4, EndCombat 8, Main2 9, End 10)
+    PlayerFilter player = PlayerFilter::Any; ///< Phase triggers: `ValidPlayer$`, whose phase it is
+    /// Phase triggers: the only thing keeping it manual is the `trigger:Phase` gate itself. Never makes
+    /// supported() or matches() true.
+    bool phaseReady = false;
     bool selfOnly = false; ///< `ValidCard$ Card.Self` exactly: only the card itself can set it off
     ValidSelector validCard; ///< `ValidCard$`, judged against the card that entered or died
     QString mode;          ///< the Mode$ value, or "(unparsed)"

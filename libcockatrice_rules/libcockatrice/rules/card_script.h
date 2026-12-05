@@ -6,6 +6,7 @@
 #include <QPair>
 #include <QString>
 #include <QStringList>
+#include <memory>
 
 /**
  * Parsed form of a Forge card script (forge-gui/res/cardsfolder). The scripts are read at
@@ -17,6 +18,24 @@
  */
 namespace rules
 {
+
+struct ParsedSpecs;
+
+/// Lazily built parse of a face's `T:` and `R:` lines (see parsed_specs.h). Copying a face does not copy it, so
+/// a copy that is then edited cannot serve stale specs.
+struct SpecCache
+{
+    SpecCache() = default;
+    SpecCache(const SpecCache &) noexcept
+    {
+    }
+    SpecCache &operator=(const SpecCache &) noexcept
+    {
+        parsed.reset();
+        return *this;
+    }
+    std::shared_ptr<const ParsedSpecs> parsed;
+};
 
 /// One `Key$ Value | Key$ Value` line, kept in source order.
 struct ScriptAbility
@@ -74,6 +93,8 @@ struct CardFace
     QMap<QString, QString> svars;
     /// Line keys the parser does not know, in order, for the coverage report.
     QStringList unknownKeys;
+    /// Parsed `T:` and `R:` lines, filled by parsedSpecs().
+    mutable SpecCache specCache;
 
     /// Base power and toughness from `PT:`, or false when absent or not plain integers (`*/*`).
     bool basePowerToughness(int &power, int &toughness) const;
