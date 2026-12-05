@@ -206,3 +206,87 @@ TEST(ReplacementRedirect, ExistingFieldsUnchanged)
     EXPECT_FALSE(s.matchesMove("Hand", "Graveyard"));
     EXPECT_TRUE(s.matchesMove(QString(), "Graveyard"));
 }
+
+TEST(ReplacementEnterTapped, ConditionalAndPayLifeModes)
+{
+    const QString rLine = "Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
+                          "ReplaceWith$ LandTapped";
+
+    // Checkland / fastland / slowland: ConditionPresent$ + ConditionCompare$.
+    {
+        CardFace f;
+        f.replacements.append(ScriptAbility::parse(rLine));
+        f.svars.insert("LandTapped",
+                       "DB$ Tap | Defined$ Self | ETB$ True | ConditionPresent$ Island.YouCtrl,Swamp.YouCtrl | "
+                       "ConditionCompare$ EQ0");
+        const ReplacementSpec s = parse(f);
+        EXPECT_EQ(s.kind, ReplacementSpec::SelfEntersTapped);
+        EXPECT_EQ(s.enterTapped.mode, ReplacementSpec::EnterTapped::ConditionPresent);
+        EXPECT_TRUE(s.enterTapped.selector.isSupported());
+        EXPECT_EQ(s.enterTapped.compare.op, ConditionCompare::EQ);
+        EXPECT_EQ(s.enterTapped.compare.value, 0);
+    }
+
+    // Crowdland: PlayerCountOpponents$Amount.
+    {
+        CardFace f;
+        f.replacements.append(ScriptAbility::parse(rLine));
+        f.svars.insert("LandTapped",
+                       "DB$ Tap | Defined$ Self | ETB$ True | ConditionCheckSVar$ ETBCheck | ConditionSVarCompare$ LT2");
+        f.svars.insert("ETBCheck", "PlayerCountOpponents$Amount");
+        const ReplacementSpec s = parse(f);
+        EXPECT_EQ(s.kind, ReplacementSpec::SelfEntersTapped);
+        EXPECT_EQ(s.enterTapped.mode, ReplacementSpec::EnterTapped::ConditionOpponents);
+        EXPECT_EQ(s.enterTapped.compare.op, ConditionCompare::LT);
+        EXPECT_EQ(s.enterTapped.compare.value, 2);
+    }
+
+    // Lowest life total land: PlayerCountPlayers$LowestLifeTotal.
+    {
+        CardFace f;
+        f.replacements.append(ScriptAbility::parse(rLine));
+        f.svars.insert("LandTapped",
+                       "DB$ Tap | Defined$ Self | ETB$ True | ConditionCheckSVar$ X | ConditionSVarCompare$ GT13");
+        f.svars.insert("X", "PlayerCountPlayers$LowestLifeTotal");
+        const ReplacementSpec s = parse(f);
+        EXPECT_EQ(s.kind, ReplacementSpec::SelfEntersTapped);
+        EXPECT_EQ(s.enterTapped.mode, ReplacementSpec::EnterTapped::ConditionLowestLife);
+        EXPECT_EQ(s.enterTapped.compare.op, ConditionCompare::GT);
+        EXPECT_EQ(s.enterTapped.compare.value, 13);
+    }
+
+    // Shockland / bolt-land MDFC: UnlessCost$ PayLife<N> | UnlessPayer$ You.
+    {
+        CardFace f;
+        f.replacements.append(ScriptAbility::parse(rLine));
+        f.svars.insert("LandTapped",
+                       "DB$ Tap | ETB$ True | Defined$ Self | UnlessCost$ PayLife<2> | UnlessPayer$ You | "
+                       "StackDescription$ enters tapped.");
+        const ReplacementSpec s = parse(f);
+        EXPECT_EQ(s.kind, ReplacementSpec::SelfEntersTapped);
+        EXPECT_EQ(s.enterTapped.mode, ReplacementSpec::EnterTapped::UnlessPayLife);
+        EXPECT_EQ(s.enterTapped.payLife, 2);
+    }
+
+    // Unsupported variants stay manual.
+    {
+        CardFace reveal;
+        reveal.replacements.append(ScriptAbility::parse(rLine));
+        reveal.svars.insert("LandTapped",
+                            "DB$ Tap | ETB$ True | Defined$ Self | UnlessCost$ Reveal<1/Island> | UnlessPayer$ You");
+        EXPECT_EQ(parse(reveal).kind, ReplacementSpec::Unsupported);
+
+        CardFace badPayer;
+        badPayer.replacements.append(ScriptAbility::parse(rLine));
+        badPayer.svars.insert("LandTapped",
+                              "DB$ Tap | ETB$ True | Defined$ Self | UnlessCost$ PayLife<2> | UnlessPayer$ Opponent");
+        EXPECT_EQ(parse(badPayer).kind, ReplacementSpec::Unsupported);
+
+        CardFace unknownSvar;
+        unknownSvar.replacements.append(ScriptAbility::parse(rLine));
+        unknownSvar.svars.insert("LandTapped",
+                                 "DB$ Tap | Defined$ Self | ETB$ True | ConditionCheckSVar$ X | ConditionSVarCompare$ LT1");
+        unknownSvar.svars.insert("X", "Count$StartingPlayer.0.1");
+        EXPECT_EQ(parse(unknownSvar).kind, ReplacementSpec::Unsupported);
+    }
+}
