@@ -296,23 +296,11 @@ const char *kScripts[][2] = {
                 "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
                 "ReplaceWith$ ETBTapped | Description$ CARDNAME enters tapped.\n"
                 "SVar:ETBTapped:DB$ Tap | Defined$ Self | ETB$ True\n"},
-    {"mdfcland", "Name:Test Spellside
-ManaCost:1 R
-Types:Sorcery
-A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 1
-"
-                 "AlternateMode:Modal
-
-ALTERNATE
-
-Name:Test Landside
-Types:Land
-"
+    {"mdfcland", "Name:Test Spellside\nManaCost:1 R\nTypes:Sorcery\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 1\n"
+                 "AlternateMode:Modal\n\nALTERNATE\n\nName:Test Landside\nTypes:Land\n"
                  "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
-                 "ReplaceWith$ ETBTapped | Description$ CARDNAME enters tapped.
-"
-                 "SVar:ETBTapped:DB$ Tap | Defined$ Self | ETB$ True
-"},
+                 "ReplaceWith$ ETBTapped | Description$ CARDNAME enters tapped.\n"
+                 "SVar:ETBTapped:DB$ Tap | Defined$ Self | ETB$ True\n"},
     {"tapchime", "Name:Test Tapchime\nTypes:Land\n"
                  "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
                  "ReplaceWith$ ETBTapped | Description$ CARDNAME enters tapped.\n"
