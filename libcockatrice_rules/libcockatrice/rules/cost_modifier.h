@@ -1,0 +1,90 @@
+#ifndef COCKATRICE_RULES_COST_MODIFIER_H
+#define COCKATRICE_RULES_COST_MODIFIER_H
+
+#include "card_script.h"
+#include "cost.h"
+#include "valid_selector.h"
+
+#include <QList>
+#include <QMap>
+#include <QString>
+#include <QStringList>
+
+namespace rules
+{
+
+/**
+ * What one `S:Mode$ ReduceCost` or `S:Mode$ RaiseCost` line does to what a spell or ability costs
+ * (plan-wave3.md, CM-S1). Parsing and pure arithmetic only: deciding which modifiers apply to which
+ * spell, and showing the result in PayCost, is CM-S2. A modifier with reasons is not safe to apply
+ * blindly (conditions, amounts counted at cast time); the caller leaves its cards manual.
+ */
+struct CostModifier
+{
+    enum class Kind
+    {
+        Reduce,
+        Raise,
+    };
+    enum class Applies
+    {
+        Any,     ///< no `Type$` and no `ValidSpell$`
+        Spell,   ///< `Type$ Spell`
+        Ability, ///< `Type$ Ability`, or `ValidSpell$ Activated...`
+    };
+    enum class Activator
+    {
+        Any,      ///< no `Activator$`
+        You,      ///< `You`: the controller of the static
+        Opponent, ///< `Opponent`, `Player.Opponent`
+        Other,    ///< anything else, kept in activatorText
+    };
+
+    Kind kind = Kind::Reduce;
+    Applies applies = Applies::Any;
+    Activator activator = Activator::Any;
+    QString activatorText;
+    ValidSelector validCard; ///< `ValidCard$`; every card when absent
+    QString validCardText;
+    QString validSpell;    ///< `ValidSpell$` as written (`Activated.Equip`)
+    QString affectedZone;  ///< `AffectedZone$` as written; empty means the default
+    /// Reduce: how many times `colors` (or one generic mana when there is none) is removed. Raise: the
+    /// extra generic mana. Always 0 when amountReason is set.
+    int amount = 0;
+    /// `Color$`: shards removed (reduce) or added (raise), amount times. When set, amount does not add generic mana.
+    ManaCost colors;
+    /// Raise: the mana shards of `Cost$` (`B`), added once.
+    ManaCost addMana;
+    /// Raise: the non-mana parts of `Cost$` (`PayLife<3>`) added as written.
+    QList<CostPart> extraParts;
+    bool ignoreGeneric = false; ///< `IgnoreGeneric$ True`: coloured reduction never reduces generic mana
+    int minMana = 0;            ///< `MinMana$`: the result keeps at least this much mana value
+    /// Why this can't be applied unconditionally: `amount:X`, `cond:IsPresent`, `valid:cmcLE3`, ...
+    QStringList reasons;
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return reasons.isEmpty();
+    }
+
+    /// Parses an `S:` line with `Mode$ ReduceCost` or `RaiseCost`. kind-less (not valid) otherwise: check
+    /// isCostModifier first. @p svars resolves `Amount$ X` when the SVar is a plain integer.
+    static CostModifier parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
+    static bool isCostModifier(const ScriptAbility &ability);
+
+    /// Every ReduceCost/RaiseCost static of a face, in order.
+    static QList<CostModifier> fromFace(const CardFace &face);
+};
+
+/**
+ * Applies @p modifiers to @p cost: all raises first, then all reductions (rule 601.2f), so a reduction
+ * can eat a raise. Generic mana never goes below zero; reductions with `Color$` remove matching
+ * coloured shards, then generic mana (unless IgnoreGeneric$); a raise adds generic mana and the
+ * coloured shards of its `Cost$`/`Color$`, and any non-mana parts. X, hybrid and Phyrexian shards
+ * are left alone. `noCost` costs are returned unchanged. The caller picks which modifiers apply.
+ */
+Cost applyCostModifiers(const Cost &cost, const QList<CostModifier> &modifiers);
+
+} // namespace rules
+
+#endif
