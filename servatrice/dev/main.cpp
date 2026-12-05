@@ -159,6 +159,9 @@ int main(int argc, char *argv[])
             .filePath("servatrice-dev-" + QString::number(QCoreApplication::applicationPid()) + ".ini");
     settingsCache = new SettingsCache(configPath);
     settingsCache->setValue("server/port", port);
+    // Loopback only: listening on every interface makes Windows Firewall prompt for each new build path.
+    settingsCache->setValue("server/host", "127.0.0.1");
+    settingsCache->setValue("server/websocket_host", "127.0.0.1");
     settingsCache->setValue("server/number_pools", 1);
     settingsCache->setValue("server/websocket_number_pools", 0);
     settingsCache->setValue("database/type", "none");
