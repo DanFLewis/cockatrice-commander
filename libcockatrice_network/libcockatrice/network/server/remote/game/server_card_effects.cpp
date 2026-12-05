@@ -31,6 +31,7 @@
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
@@ -3203,18 +3204,35 @@ QString CardEffectResolver::resolve(Server_Card *card,
             ges.enqueueGameEvent(exiled, caster->getPlayerId());
         } else if (adventureExile) {
             const QString name = nameOf(card);
-            const int spellId = card->getId();
-            moveCards(ges, caster, stack, {card}, caster->getZones().value(ZoneNames::EXILE), 0);
+            Server_CardZone *exile = caster->getZones().value(ZoneNames::EXILE);
+            const QList<Server_Card *> exiledBefore = exile->getCards();
+            moveCards(ges, caster, stack, {card}, exile, 0);
+            // The move makes a new card in exile; `card` is gone.
+            Server_Card *exiled = nullptr;
+            for (Server_Card *candidate : exile->getCards()) {
+                if (!exiledBefore.contains(candidate)) {
+                    exiled = candidate;
+                }
+            }
+            const int spellId = exiled ? exiled->getId() : -1;
             record.spellMovedCardId = spellId;
-            caster->setCardAttrHelper(ges, caster->getPlayerId(), ZoneNames::EXILE, spellId, AttrAnnotation,
-                                      QStringLiteral("On an adventure"));
-            Event_GameLogNotice exiled;
-            exiled.set_notice_type(Event_GameLogNotice::ALT_CAST_EXILED);
-            exiled.set_card_id(spellId);
-            exiled.set_card_name(name.toStdString());
-            exiled.set_zone_name(ZoneNames::EXILE);
-            exiled.set_reason("adventure");
-            ges.enqueueGameEvent(exiled, caster->getPlayerId());
+            if (exiled) {
+                // Exile has no coordinates, so the attribute helper refuses it: set it and tell the clients.
+                exiled->setAnnotation(QStringLiteral("On an adventure"));
+                Event_SetCardAttr annotated;
+                annotated.set_zone_name(ZoneNames::EXILE);
+                annotated.set_card_id(spellId);
+                annotated.set_attribute(AttrAnnotation);
+                annotated.set_attr_value("On an adventure");
+                ges.enqueueGameEvent(annotated, caster->getPlayerId());
+            }
+            Event_GameLogNotice exiledNotice;
+            exiledNotice.set_notice_type(Event_GameLogNotice::ALT_CAST_EXILED);
+            exiledNotice.set_card_id(spellId);
+            exiledNotice.set_card_name(name.toStdString());
+            exiledNotice.set_zone_name(ZoneNames::EXILE);
+            exiledNotice.set_reason("adventure");
+            ges.enqueueGameEvent(exiledNotice, caster->getPlayerId());
         } else if (buybackToHand) {
             moveCards(ges, caster, stack, {card}, caster->getZones().value(ZoneNames::HAND), 0);
             record.spellMovedCardId = card->getId();
