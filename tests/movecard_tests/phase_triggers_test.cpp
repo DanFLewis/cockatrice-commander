@@ -153,21 +153,11 @@ const char *kScripts[][2] = {
                 "T:Mode$ Phase | Phase$ End of Turn | ValidPlayer$ You | TriggerZones$ Battlefield | CheckSVar$ X | "
                 "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"
                 "SVar:X:Count$LifeYouGainedThisTurn\n"},
-    {"bear", "Name:Test Bear
-ManaCost:1
-Types:Creature Bear
-PT:2/2
-"},
-    {"morbid", "Name:Test Morbid
-ManaCost:2
-Types:Artifact
-"
+    {"bear", "Name:Test Bear\nManaCost:1\nTypes:Creature Bear\nPT:2/2\n"},
+    {"morbid", "Name:Test Morbid\nManaCost:2\nTypes:Artifact\n"
                "T:Mode$ Phase | Phase$ End of Turn | ValidPlayer$ You | TriggerZones$ Battlefield | CheckSVar$ X | "
-               "SVarCompare$ GE1 | Execute$ TrigLife
-SVar:TrigLife:DB$ GainLife | LifeAmount$ 1
-"
-               "SVar:X:Count$Morbid.1.0
-"},
+               "SVarCompare$ GE1 | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"
+               "SVar:X:Count$Morbid.1.0\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
