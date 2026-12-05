@@ -185,8 +185,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         return spec;
     }
 
-    // Description only: kind stays Unsupported (and isApplied() false) whatever the redirect says.
+    // A supported redirect is applied by the server's replacement layer; the others stay Unsupported.
     spec.redirect = parseRedirect(face, line);
+    if (spec.redirect.supported()) {
+        spec.kind = GraveyardRedirect;
+    }
 
     // Anything else is Unsupported; the label says what would be needed.
     const QString with = line.param(QStringLiteral("ReplaceWith")).trimmed();

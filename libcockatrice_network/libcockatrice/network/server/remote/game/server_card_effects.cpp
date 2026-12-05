@@ -32,6 +32,7 @@
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <tuple>
 #include <utility>
 
 using effecthandlers::findLivePlayer;
@@ -40,6 +41,7 @@ using effectsupport::blockingReplacer;
 using effectsupport::findOwner;
 using effectsupport::forgeZone;
 using effectsupport::moveCards;
+using effectsupport::moveVerdict;
 using effectsupport::recreateToken;
 using effectsupport::restoreCardState;
 using effectsupport::snapshotCard;
@@ -85,6 +87,8 @@ struct Step
     /// LeaveBattlefield: the owner's zone the cards go to, and where in it (-1 is the bottom)
     QString destination = ZoneNames::GRAVE;
     int x = 0;
+    /// LeaveBattlefield: the permanent whose graveyard redirect sent these cards to `destination` (one notice per step)
+    const Server_Card *redirector = nullptr;
     /// Designation: a Command_SetDesignation::Designation value
     int designation = 0;
     /** CreateTokens: token script names and how many of each, and whether they enter tapped */
@@ -189,6 +193,24 @@ QString zoneFor(const QString &destination)
         return ZoneNames::DECK;
     }
     return {};
+}
+
+/// The one notice for a batch of cards a graveyard redirect sent to @p zone instead: card_id and card_name are
+/// the permanent whose replacement did it, zone_name where the cards went, value how many, reason their names.
+Event_GameLogNotice redirectNotice(const Server_Card *redirector, const QString &zone, const QList<ResolveSnapshotCard> &cards)
+{
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::GRAVEYARD_REDIRECTED);
+    notice.set_card_id(redirector->getId());
+    notice.set_card_name(nameOf(redirector).toStdString());
+    notice.set_zone_name(zone.toStdString());
+    notice.set_value(cards.size());
+    QStringList names;
+    for (const ResolveSnapshotCard &snap : cards) {
+        names.append(snap.name);
+    }
+    notice.set_reason(names.join(QStringLiteral(", ")).toStdString());
+    return notice;
 }
 
 enum class Legality
@@ -776,6 +798,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     QList<Server_Card *> damageOrder;
     QMap<Server_Card *, Server_Player *> damageController;
     bool lethalPhase = false;
+    QMap<std::pair<QString, int>, Step> redirectedSteps; // leaving cards a graveyard redirect sends elsewhere
     auto leave = [&](Server_Card *permanent, Server_Player *battlefield, Step &step) {
         if (leaving.contains(permanent)) {
             return QStringLiteral("%1 would leave the battlefield twice; resolve it by hand").arg(nameOf(permanent));
@@ -784,16 +807,31 @@ QString CardEffectResolver::resolve(Server_Card *card,
             return QStringLiteral("%1 is damaged and would also leave the battlefield; resolve it by hand")
                 .arg(nameOf(permanent));
         }
-        if (const Server_Card *replacer =
-                blockingReplacer(library, players, rules::ReplacementSpec::MoveEvent, permanent,
-                                 QStringLiteral("Battlefield"), forgeZone(step.destination))) {
-            return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
-        }
         Server_Player *owner = nullptr;
         const QString reason = findOwner(game, permanent, battlefield, owner);
+        const effectsupport::MoveVerdict verdict = moveVerdict(library, players, permanent, battlefield, owner,
+                                                               QStringLiteral("Battlefield"), forgeZone(step.destination));
+        if (verdict.blocker) {
+            return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(verdict.blocker));
+        }
         if (reason.isEmpty()) {
             leaving.insert(permanent);
-            step.cards[{battlefield, owner}].append(permanent);
+            if (verdict.redirector) {
+                // An automated move to a graveyard that a replacement sends elsewhere: its own step per
+                // destination, so the notice and the undo name where the cards actually went.
+                const std::pair<QString, int> key{verdict.zone, verdict.libraryPosition};
+                auto it = redirectedSteps.find(key);
+                if (it == redirectedSteps.end()) {
+                    Step redirected{Step::LeaveBattlefield, {}, 0};
+                    redirected.destination = verdict.zone;
+                    redirected.x = verdict.libraryPosition;
+                    redirected.redirector = verdict.redirector;
+                    it = redirectedSteps.insert(key, redirected);
+                }
+                it->cards[{battlefield, owner}].append(permanent);
+            } else {
+                step.cards[{battlefield, owner}].append(permanent);
+            }
         }
         return reason;
     };
@@ -1410,11 +1448,19 @@ QString CardEffectResolver::resolve(Server_Card *card,
         }
     }
 
+    for (const Step &redirected : redirectedSteps) {
+        steps.append(redirected);
+    }
+
     // The spell itself goes from the stack to the graveyard (offered triggers are ability tokens, not spells).
+    effectsupport::MoveVerdict spellVerdict;
     if (!card->isOfferedTrigger()) {
-        if (const Server_Card *replacer =
-                blockingReplacer(library, players, rules::ReplacementSpec::MoveEvent, card, QStringLiteral("Stack"),
-                                 spellPlaced ? QStringLiteral("Battlefield") : QStringLiteral("Graveyard"))) {
+        spellVerdict = moveVerdict(library, players, card, caster, caster, QStringLiteral("Stack"),
+                                   spellPlaced ? QStringLiteral("Battlefield") : QStringLiteral("Graveyard"));
+        // A redirect to the library would give the spell a new id undo can't find: that one stays manual.
+        if (const Server_Card *replacer = spellVerdict.blocker ? spellVerdict.blocker
+                                          : spellVerdict.zone == QLatin1String(ZoneNames::DECK) ? spellVerdict.redirector
+                                                                                                : nullptr) {
             return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
         }
     }
@@ -1428,6 +1474,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
     record.originalStackIndex = qMax(0, stack->getCards().indexOf(card));
     record.globalStackIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
     record.spellSnapshot = snapshotCard(card, caster->getPlayerId(), caster->getPlayerId(), ZoneNames::GRAVE, 0);
+    if (spellVerdict.redirector) {
+        record.spellZone = spellVerdict.zone;
+    }
 
     QMap<const Server_Card *, int> dealt; // damage actually marked by this resolve, per card
     QList<Event_GameLogNotice> notices;
@@ -1719,6 +1768,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 }
                 if (!undoStep.leftBattlefield.isEmpty()) {
                     record.steps.append(undoStep);
+                    if (step.redirector) {
+                        notices.append(redirectNotice(step.redirector, step.destination, undoStep.leftBattlefield));
+                    }
                 }
                 break;
             }
@@ -1739,9 +1791,19 @@ QString CardEffectResolver::resolve(Server_Card *card,
     }
 
     if (!spellPlaced) {
-        CardToMove spellMove;
-        spellMove.set_card_id(card->getId());
-        caster->moveCard(ges, stack, {&spellMove}, caster->getZones().value(ZoneNames::GRAVE), 0, 0);
+        if (spellVerdict.redirector) {
+            // A replacement sends the resolved spell to another zone; undo takes it back from there.
+            const QString name = nameOf(card);
+            moveCards(ges, caster, stack, {card}, caster->getZones().value(spellVerdict.zone), 0);
+            record.spellMovedCardId = card->getId();
+            QList<ResolveSnapshotCard> named{record.spellSnapshot};
+            named.first().name = name;
+            ges.enqueueGameEvent(redirectNotice(spellVerdict.redirector, spellVerdict.zone, named), caster->getPlayerId());
+        } else {
+            CardToMove spellMove;
+            spellMove.set_card_id(card->getId());
+            caster->moveCard(ges, stack, {&spellMove}, caster->getZones().value(ZoneNames::GRAVE), 0, 0);
+        }
     }
 
     if (recordOut) {
@@ -1943,13 +2005,19 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         return QStringLiteral("the caster is no longer in the game");
     }
     Server_CardZone *casterStack = caster->getZones().value(ZoneNames::STACK);
-    Server_CardZone *casterGrave = caster->getZones().value(ZoneNames::GRAVE);
+    // Where the spell went: the graveyard, or the zone a replacement sent it to.
+    Server_CardZone *casterGrave =
+        caster->getZones().value(record.spellZone.isEmpty() ? QString::fromLatin1(ZoneNames::GRAVE) : record.spellZone);
+    const int spellNowId = record.spellMovedCardId >= 0 ? record.spellMovedCardId : record.spellCardId;
     if (!casterStack || !casterGrave) {
         return QStringLiteral("caster zones are unavailable");
     }
-    if (!record.noSpell && !record.spellPlaced && !record.spellWasToken && !casterGrave->getCard(record.spellCardId)) {
-        return QStringLiteral("%1 is no longer in the graveyard")
-            .arg(record.spellName.isEmpty() ? QStringLiteral("the resolved spell") : record.spellName);
+    if (!record.noSpell && !record.spellPlaced && !record.spellWasToken && !casterGrave->getCard(spellNowId)) {
+        return QStringLiteral("%1 is no longer in the %2")
+            .arg(record.spellName.isEmpty() ? QStringLiteral("the resolved spell") : record.spellName,
+                 record.spellZone.isEmpty() || record.spellZone == QLatin1String(ZoneNames::GRAVE)
+                     ? QStringLiteral("graveyard")
+                     : record.spellZone);
     }
 
     for (const ResolveUndoStep &step : record.steps) {
@@ -2115,7 +2183,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         }
     } else {
         CardToMove spellReturn;
-        spellReturn.set_card_id(record.spellCardId);
+        spellReturn.set_card_id(spellNowId);
         spellReturn.set_face_down(record.spellSnapshot.faceDown);
         const int stackPos = qMin(record.originalStackIndex, casterStack->getCards().size());
         caster->moveCard(ges, casterGrave, {&spellReturn}, casterStack, stackPos, 0, false);
@@ -2263,6 +2331,128 @@ bool creaturedamage::toughnessOf(const rules::CardScriptLibrary &library, const 
     return ::toughnessOf(library, card, toughness);
 }
 
+namespace
+{
+using DyingMap = QMap<std::pair<Server_Player *, Server_Player *>, QList<Server_Card *>>;
+
+/// Dying creatures grouped by where they go: the graveyard, or (a graveyard redirect) another zone.
+struct DyingGroups
+{
+    DyingMap graveyard;
+    struct Redirected
+    {
+        const Server_Card *redirector = nullptr;
+        DyingMap cards;
+    };
+    QMap<std::pair<QString, int>, Redirected> redirected;
+};
+
+/// Decides where a dying @p card (on @p controller's battlefield) goes. Returns the reason it can't be moved
+/// automatically, or an empty string once it is in @p groups.
+QString planDying(Server_Game *game,
+                  const rules::CardScriptLibrary &library,
+                  const QList<Server_Player *> &players,
+                  Server_Card *card,
+                  Server_Player *controller,
+                  DyingGroups &groups)
+{
+    Server_Player *owner = nullptr;
+    QString reason = findOwner(game, card, controller, owner);
+    const effectsupport::MoveVerdict verdict = moveVerdict(library, players, card, controller, owner,
+                                                           QStringLiteral("Battlefield"), QStringLiteral("Graveyard"));
+    if (verdict.blocker) {
+        return QStringLiteral("%1 changes where cards go; move it by hand").arg(nameOf(verdict.blocker));
+    }
+    if (!reason.isEmpty()) {
+        return reason;
+    }
+    if (verdict.redirector) {
+        DyingGroups::Redirected &group = groups.redirected[{verdict.zone, verdict.libraryPosition}];
+        group.redirector = verdict.redirector;
+        group.cards[{controller, owner}].append(card);
+    } else {
+        groups.graveyard[{controller, owner}].append(card);
+    }
+    return {};
+}
+
+/// Moves the planned dying creatures (the graveyard group, then each redirected group) as one LeaveBattlefield undo
+/// step appended to @p record, with one notice per redirected group. @p dealt is the damage this resolve marked
+/// (undone with the move; null leaves the snapshot's damage alone). @p noticePlayerId is the event's player for those notices.
+void moveDying(GameEventStorage &ges,
+               ResolveRecord &record,
+               const DyingGroups &groups,
+               const QMap<const Server_Card *, int> *dealt,
+               int noticePlayerId)
+{
+    QList<std::tuple<QString, int, const DyingMap *, const Server_Card *>> batches;
+    batches.append({QString::fromLatin1(ZoneNames::GRAVE), 0, &groups.graveyard, nullptr});
+    for (auto it = groups.redirected.cbegin(); it != groups.redirected.cend(); ++it) {
+        batches.append({it.key().first, it.key().second, &it.value().cards, it.value().redirector});
+    }
+    QSet<QPair<int, int>> leavingSet;
+    for (const auto &batch : batches) {
+        const DyingMap &map = *std::get<2>(batch);
+        for (auto it = map.cbegin(); it != map.cend(); ++it) {
+            for (const Server_Card *permanent : it.value()) {
+                leavingSet.insert({it.key().first->getPlayerId(), permanent->getId()});
+            }
+        }
+    }
+    ResolveUndoStep undoStep;
+    undoStep.kind = ResolveUndoStep::LeaveBattlefield;
+    QList<Event_GameLogNotice> notices;
+    for (const auto &batch : batches) {
+        const QString zone = std::get<0>(batch);
+        const int x = std::get<1>(batch);
+        const DyingMap &map = *std::get<2>(batch);
+        const int groupStart = undoStep.leftBattlefield.size();
+        for (auto it = map.cbegin(); it != map.cend(); ++it) {
+            Server_Player *battlefield = it.key().first;
+            Server_Player *owner = it.key().second;
+            const int batchStart = undoStep.leftBattlefield.size();
+            for (Server_Card *permanent : it.value()) {
+                undoStep.leftBattlefield.append(
+                    snapshotCard(permanent, battlefield->getPlayerId(), owner->getPlayerId(), zone, x));
+                // The damage dealt now is undone with the move; what was marked before comes back.
+                if (dealt) {
+                    undoStep.leftBattlefield.last().damage = qMax(0, permanent->getDamage() - dealt->value(permanent, 0));
+                }
+                for (Server_Card *attached : permanent->getAttachedCards()) {
+                    if (attached->getZone() && attached->getZone()->getPlayer()) {
+                        const int attOwner = attached->getZone()->getPlayer()->getPlayerId();
+                        if (!leavingSet.contains({attOwner, attached->getId()})) {
+                            undoStep.detachedAttachments.append(
+                                {attOwner, attached->getId(), battlefield->getPlayerId(), permanent->getId()});
+                        }
+                    }
+                }
+            }
+            if (battlefield != owner) {
+                moveCards(ges, battlefield, battlefield->getZones().value(ZoneNames::TABLE), it.value(),
+                          owner->getZones().value(ZoneNames::TABLE), 0);
+            }
+            moveCards(ges, owner, owner->getZones().value(ZoneNames::TABLE), it.value(), owner->getZones().value(zone), x);
+            for (int k = 0; k < it.value().size(); ++k) {
+                ResolveSnapshotCard &snap = undoStep.leftBattlefield[batchStart + k];
+                if (!snap.wasToken && zone != QLatin1String(ZoneNames::DECK)) {
+                    snap.movedCardId = it.value().at(k)->getId();
+                }
+            }
+        }
+        if (const Server_Card *redirector = std::get<3>(batch)) {
+            notices.append(redirectNotice(redirector, zone, undoStep.leftBattlefield.mid(groupStart)));
+        }
+    }
+    if (!undoStep.leftBattlefield.isEmpty()) {
+        record.steps.append(undoStep);
+    }
+    for (const Event_GameLogNotice &notice : notices) {
+        ges.enqueueGameEvent(notice, noticePlayerId);
+    }
+}
+} // namespace
+
 QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
                                                    const rules::CardScriptLibrary &library,
                                                    const QList<Damaged> &damaged,
@@ -2297,7 +2487,7 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
         QString reason;
     };
     QList<Flag> flags;
-    QMap<std::pair<Server_Player *, Server_Player *>, QList<Server_Card *>> dying;
+    DyingGroups dying;
     QSet<const Server_Card *> killed;
     QList<QPair<int, int>> died;
     for (const Damaged &m : merged) {
@@ -2318,20 +2508,11 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
             flags.append({m.card, QStringLiteral("it can regenerate")});
             continue;
         }
-        Server_Player *owner = nullptr;
-        QString reason = findOwner(game, m.card, m.controller, owner);
-        if (reason.isEmpty()) {
-            if (const Server_Card *replacer =
-                    blockingReplacer(library, players, rules::ReplacementSpec::MoveEvent, m.card,
-                                     QStringLiteral("Battlefield"), QStringLiteral("Graveyard"))) {
-                reason = QStringLiteral("%1 changes where cards go; move it by hand").arg(nameOf(replacer));
-            }
-        }
+        const QString reason = planDying(game, library, players, m.card, m.controller, dying);
         if (!reason.isEmpty()) {
             flags.append({m.card, reason});
             continue;
         }
-        dying[{m.controller, owner}].append(m.card);
         killed.insert(m.card);
         died.append({m.controller->getPlayerId(), m.card->getId()});
     }
@@ -2350,49 +2531,7 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
     }
 
     // The creatures that died leave as one step (the same move as a resolve's lethal pass).
-    QSet<QPair<int, int>> leavingSet;
-    for (auto it = dying.cbegin(); it != dying.cend(); ++it) {
-        for (const Server_Card *permanent : it.value()) {
-            leavingSet.insert({it.key().first->getPlayerId(), permanent->getId()});
-        }
-    }
-    ResolveUndoStep undoStep;
-    undoStep.kind = ResolveUndoStep::LeaveBattlefield;
-    for (auto it = dying.cbegin(); it != dying.cend(); ++it) {
-        Server_Player *battlefield = it.key().first;
-        Server_Player *owner = it.key().second;
-        const int batchStart = undoStep.leftBattlefield.size();
-        for (Server_Card *permanent : it.value()) {
-            undoStep.leftBattlefield.append(
-                snapshotCard(permanent, battlefield->getPlayerId(), owner->getPlayerId(), ZoneNames::GRAVE, 0));
-            // The damage dealt now is undone with the move; what was marked before comes back.
-            undoStep.leftBattlefield.last().damage = qMax(0, permanent->getDamage() - dealt.value(permanent, 0));
-            for (Server_Card *attached : permanent->getAttachedCards()) {
-                if (attached->getZone() && attached->getZone()->getPlayer()) {
-                    const int attOwner = attached->getZone()->getPlayer()->getPlayerId();
-                    if (!leavingSet.contains({attOwner, attached->getId()})) {
-                        undoStep.detachedAttachments.append(
-                            {attOwner, attached->getId(), battlefield->getPlayerId(), permanent->getId()});
-                    }
-                }
-            }
-        }
-        if (battlefield != owner) {
-            moveCards(ges, battlefield, battlefield->getZones().value(ZoneNames::TABLE), it.value(),
-                      owner->getZones().value(ZoneNames::TABLE), 0);
-        }
-        moveCards(ges, owner, owner->getZones().value(ZoneNames::TABLE), it.value(),
-                  owner->getZones().value(ZoneNames::GRAVE), 0);
-        for (int k = 0; k < it.value().size(); ++k) {
-            ResolveSnapshotCard &snap = undoStep.leftBattlefield[batchStart + k];
-            if (!snap.wasToken) {
-                snap.movedCardId = it.value().at(k)->getId();
-            }
-        }
-    }
-    if (!undoStep.leftBattlefield.isEmpty()) {
-        record.steps.append(undoStep);
-    }
+    moveDying(ges, record, dying, &dealt, noticePlayerId);
 
     for (const Flag &flag : flags) {
         Event_GameLogNotice notice;
@@ -2411,11 +2550,12 @@ creaturedamage::moveZeroToughness(Server_Game *game,
                                   const rules::CardScriptLibrary &library,
                                   const QList<QPair<Server_Player *, Server_Card *>> &creatures,
                                   ResolveRecord &record,
-                                  GameEventStorage &ges)
+                                  GameEventStorage &ges,
+                                  int noticePlayerId)
 {
     const QList<Server_Player *> players = livePlayers(game);
     QList<ZeroToughnessMove> results;
-    QMap<std::pair<Server_Player *, Server_Player *>, QList<Server_Card *>> dying;
+    DyingGroups dying;
     for (const auto &entry : creatures) {
         Server_Player *controller = entry.first;
         Server_Card *card = entry.second;
@@ -2423,16 +2563,8 @@ creaturedamage::moveZeroToughness(Server_Game *game,
         move.controllerId = controller->getPlayerId();
         move.cardId = card->getId();
         move.name = nameOf(card);
-        Server_Player *owner = nullptr;
-        QString reason = findOwner(game, card, controller, owner);
+        const QString reason = planDying(game, library, players, card, controller, dying);
         if (reason.isEmpty()) {
-            if (const Server_Card *replacer = blockingReplacer(library, players, rules::ReplacementSpec::MoveEvent, card,
-                                                               QStringLiteral("Battlefield"), QStringLiteral("Graveyard"))) {
-                reason = QStringLiteral("%1 changes where cards go; move it by hand").arg(nameOf(replacer));
-            }
-        }
-        if (reason.isEmpty()) {
-            dying[{controller, owner}].append(card);
             move.moved = true;
         } else {
             move.reason = reason;
@@ -2440,47 +2572,7 @@ creaturedamage::moveZeroToughness(Server_Game *game,
         results.append(move);
     }
 
-    QSet<QPair<int, int>> leavingSet;
-    for (auto it = dying.cbegin(); it != dying.cend(); ++it) {
-        for (const Server_Card *permanent : it.value()) {
-            leavingSet.insert({it.key().first->getPlayerId(), permanent->getId()});
-        }
-    }
-    ResolveUndoStep undoStep;
-    undoStep.kind = ResolveUndoStep::LeaveBattlefield;
-    for (auto it = dying.cbegin(); it != dying.cend(); ++it) {
-        Server_Player *battlefield = it.key().first;
-        Server_Player *owner = it.key().second;
-        const int batchStart = undoStep.leftBattlefield.size();
-        for (Server_Card *permanent : it.value()) {
-            undoStep.leftBattlefield.append(
-                snapshotCard(permanent, battlefield->getPlayerId(), owner->getPlayerId(), ZoneNames::GRAVE, 0));
-            for (Server_Card *attached : permanent->getAttachedCards()) {
-                if (attached->getZone() && attached->getZone()->getPlayer()) {
-                    const int attOwner = attached->getZone()->getPlayer()->getPlayerId();
-                    if (!leavingSet.contains({attOwner, attached->getId()})) {
-                        undoStep.detachedAttachments.append(
-                            {attOwner, attached->getId(), battlefield->getPlayerId(), permanent->getId()});
-                    }
-                }
-            }
-        }
-        if (battlefield != owner) {
-            moveCards(ges, battlefield, battlefield->getZones().value(ZoneNames::TABLE), it.value(),
-                      owner->getZones().value(ZoneNames::TABLE), 0);
-        }
-        moveCards(ges, owner, owner->getZones().value(ZoneNames::TABLE), it.value(),
-                  owner->getZones().value(ZoneNames::GRAVE), 0);
-        for (int k = 0; k < it.value().size(); ++k) {
-            ResolveSnapshotCard &snap = undoStep.leftBattlefield[batchStart + k];
-            if (!snap.wasToken) {
-                snap.movedCardId = it.value().at(k)->getId();
-            }
-        }
-    }
-    if (!undoStep.leftBattlefield.isEmpty()) {
-        record.steps.append(undoStep);
-    }
+    moveDying(ges, record, dying, nullptr, noticePlayerId);
     return results;
 }
 
