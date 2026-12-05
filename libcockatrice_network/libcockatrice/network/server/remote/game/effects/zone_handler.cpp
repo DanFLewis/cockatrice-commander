@@ -29,6 +29,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
+#include <libcockatrice/rules/etb_counter.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
@@ -91,7 +92,10 @@ QString faceEntersReason(const rules::CardFace *face, const QString &name)
         }
     }
     for (const QString &keyword : face->keywords) {
-        if (keyword.startsWith(QLatin1String("etbCounter")) || keyword.startsWith(QLatin1String("Enchant"))) {
+        // An etbCounter the server can read is applied as the card enters (ETB-COUNTERS); the rest is by hand.
+        const bool etbByHand = keyword.startsWith(QLatin1String("etbCounter")) &&
+                               !rules::EtbCounter::parse(keyword, face->svars).isValid();
+        if (etbByHand || keyword.startsWith(QLatin1String("Enchant"))) {
             return QStringLiteral("%1 enters with counters or a host; put it onto the battlefield by hand")
                 .arg(name);
         }

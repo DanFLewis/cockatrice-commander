@@ -1,9 +1,33 @@
 #include "etb_counter.h"
 
+#include "count_expr.h"
+
+#include <QRegularExpression>
+
 namespace rules
 {
 
-EtbCounter EtbCounter::parse(const QString &keyword)
+bool EtbCounter::compareHolds(int value) const
+{
+    if (compareOp == QLatin1String("EQ")) {
+        return value == compareValue;
+    }
+    if (compareOp == QLatin1String("NE")) {
+        return value != compareValue;
+    }
+    if (compareOp == QLatin1String("GT")) {
+        return value > compareValue;
+    }
+    if (compareOp == QLatin1String("LE")) {
+        return value <= compareValue;
+    }
+    if (compareOp == QLatin1String("LT")) {
+        return value < compareValue;
+    }
+    return value >= compareValue;
+}
+
+EtbCounter EtbCounter::parse(const QString &keyword, const QMap<QString, QString> &svars)
 {
     EtbCounter result;
     const QStringList parts = keyword.split(QLatin1Char(':'));
@@ -15,20 +39,60 @@ EtbCounter EtbCounter::parse(const QString &keyword)
         result.unsupported.append(QStringLiteral("keyword:etbCounter.type"));
         return result;
     }
+    const QString countText = parts.value(2).trimmed();
     bool ok = false;
-    const int count = parts.value(2).trimmed().toInt(&ok);
-    if (!ok || count <= 0) {
+    const int count = countText.toInt(&ok);
+    QString countExpr;
+    if (ok) {
+        if (count <= 0) {
+            result.unsupported.append(QStringLiteral("keyword:etbCounter.count"));
+            return result;
+        }
+    } else if (!countText.isEmpty() && CountExpr::parseAmount(countText, svars).isSupported()) {
+        countExpr = countText;
+    } else {
         result.unsupported.append(QStringLiteral("keyword:etbCounter.count"));
         return result;
     }
-    // Anything after the count is `CONDITION:DESCRIPTION`; only "no Condition" means always.
+    // Anything after the count is `CONDITION:DESCRIPTION`; "no Condition" means always.
     const QString condition = parts.value(3).trimmed();
-    if (!condition.isEmpty() && condition != QLatin1String("no Condition")) {
-        result.unsupported.append(QStringLiteral("keyword:etbCounter.condition"));
-        return result;
+    QString checkSvar;
+    QString op = QStringLiteral("GE");
+    int value = 1;
+    if (!condition.isEmpty() && condition.compare(QLatin1String("no Condition"), Qt::CaseInsensitive) != 0) {
+        bool understood = true;
+        for (const QString &piece : condition.split(QLatin1Char('|'))) {
+            const QString part = piece.trimmed();
+            const int dollar = part.indexOf(QLatin1Char('$'));
+            const QString key = part.left(dollar).trimmed();
+            const QString arg = dollar < 0 ? QString() : part.mid(dollar + 1).trimmed();
+            if (key == QLatin1String("CheckSVar") && checkSvar.isEmpty() && !arg.isEmpty()) {
+                checkSvar = arg;
+            } else if (key == QLatin1String("SVarCompare")) {
+                static const QRegularExpression compare(QStringLiteral("^(EQ|NE|GE|GT|LE|LT)(-?\\d+)$"));
+                const QRegularExpressionMatch m = compare.match(arg);
+                if (!m.hasMatch()) {
+                    understood = false;
+                    break;
+                }
+                op = m.captured(1);
+                value = m.captured(2).toInt();
+            } else {
+                understood = false;
+                break;
+            }
+        }
+        if (!understood || checkSvar.isEmpty() || !CountExpr::parseAmount(checkSvar, svars).isSupported()) {
+            result.unsupported.append(QStringLiteral("keyword:etbCounter.condition"));
+            return result;
+        }
     }
     result.type = type;
-    result.count = count;
+    result.count = ok ? count : 0;
+    result.countExpr = countExpr;
+    result.checkSvar = checkSvar;
+    result.compareOp = op;
+    result.compareValue = value;
     return result;
 }
 

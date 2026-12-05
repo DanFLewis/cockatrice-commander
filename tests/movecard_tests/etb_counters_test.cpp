@@ -1,0 +1,468 @@
+/** @file etb_counters_test.cpp
+ *  @brief Tests for "enters with N counters" (ETB-COUNTERS): fixed and SVar counts, kicker conditions, unknown
+ *         values and unreadable conditions left manual, and automation-off. Scripts are made-up cards in Forge syntax.
+ *  @ingroup Tests
+ */
+
+#include "game/game_config.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "game/server_sba.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <QList>
+#include <QString>
+#include <gtest/gtest.h>
+#include <memory>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_attach_card.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_game_say.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+class LowestRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+/// A server with a card script library, as Servatrice has when game/forge_cardsfolder is set.
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+};
+
+const char *kScripts[][2] = {
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"fixed", "Name:Test Fixed\nManaCost:2\nTypes:Creature Golem\nPT:0/0\nK:etbCounter:P1P1:2\n"},
+    {"oil", "Name:Test Oil\nManaCost:2\nTypes:Artifact\nK:etbCounter:OIL:3:no Condition:It enters with oil.\n"},
+    {"count", "Name:Test Count\nManaCost:2\nTypes:Creature Hydra\nPT:0/0\nK:etbCounter:P1P1:X\n"
+              "SVar:X:Count$Valid Creature.YouCtrl\n"},
+    {"xpaid", "Name:Test XPaid\nManaCost:X\nTypes:Creature Hydra\nPT:0/0\nK:etbCounter:P1P1:X\n"
+              "SVar:X:Count$xPaid\n"},
+    {"kicker", "Name:Test Kicker\nManaCost:2\nTypes:Creature Elf\nPT:1/1\nK:Kicker:3\n"
+              "K:etbCounter:P1P1:2:CheckSVar$ WasKicked:If kicked, it enters with two +1/+1 counters.\n"
+              "SVar:WasKicked:Count$Kicked.1.0\n"},
+    {"timeskicked", "Name:Test Times Kicked\nManaCost:2\nTypes:Creature Elf\nPT:1/1\nK:Multikicker:1\n"
+              "K:etbCounter:P1P1:X\nSVar:X:Count$TimesKicked\n"},
+    {"revolt", "Name:Test Revolt\nManaCost:2\nTypes:Creature Elf\nPT:1/1\n"
+              "K:etbCounter:P1P1:1:Revolt$ True:Revolt - it enters with a counter.\n"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    for (const char *name : {"Test Bear", "Test Fixed", "Test Oil", "Test Count", "Test XPaid", "Test Kicker",
+                             "Test Times Kicked", "Test Revolt"}) {
+        deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 40; ++i) {
+        deck.addCard("Test Bear", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+class EtbCountersTest : public ::testing::Test
+{
+protected:
+    LowestRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[2];
+    QuietUserInterface *uis[2] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[2] = {};
+    ResponseContainer rc{0};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &[path, text] : kScripts) {
+            server.library.addScript(path, text);
+        }
+        for (int i = 0; i < 2; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+        startGame();
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame(bool automate = true)
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 2,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = automate};
+        game = new Server_Game(config, &room);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 2; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    static Server_CardZone *zone(Server_Player *player, const char *name)
+    {
+        return player->getZones().value(name, nullptr);
+    }
+
+    std::unique_ptr<GameEventStorage> last; ///< the events of the last send()
+
+    Response::ResponseCode send(Server_Player *player, const GameCommand &command)
+    {
+        last = std::make_unique<GameEventStorage>();
+        return player->processGameCommand(command, rc, *last);
+    }
+
+    /// The notices of type @p type among the events of the last send().
+    QList<Event_GameLogNotice> noticesOf(Event_GameLogNotice::NoticeType type) const
+    {
+        QList<Event_GameLogNotice> out;
+        if (!last) {
+            return out;
+        }
+        for (const auto *item : last->getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext) &&
+                event.GetExtension(Event_GameLogNotice::ext).notice_type() == type) {
+                out.append(event.GetExtension(Event_GameLogNotice::ext));
+            }
+        }
+        return out;
+    }
+
+    /// A command that changes nothing on the board, so any notices in it come from the SBA pass.
+    void say(Server_Player *player)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_GameSay::ext)->set_message("hi");
+        ASSERT_EQ(send(player, command), Response::RespOk);
+    }
+
+    /// Like put(), but without a command, so the server does no SBA pass until the next command.
+    Server_Card *putQuiet(Server_Player *player, const QString &name)
+    {
+        Server_CardZone *deck = zone(player, ZoneNames::DECK);
+        for (int i = 0; i < deck->getCards().size(); ++i) {
+            if (deck->getCards()[i]->getName() == name) {
+                const QList<Server_Card *> before = zone(player, ZoneNames::TABLE)->getCards();
+                CardToMove cardMove;
+                cardMove.set_card_id(i);
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, deck, {&cardMove}, zone(player, ZoneNames::TABLE), 0, 0),
+                          Response::RespOk);
+                for (Server_Card *card : zone(player, ZoneNames::TABLE)->getCards()) {
+                    if (!before.contains(card)) {
+                        return card;
+                    }
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString() << " in the library";
+        return nullptr;
+    }
+
+    void setPt(Server_Player *player, Server_Card *card, const char *value)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_SetCardAttr::ext);
+        cmd->set_zone(ZoneNames::TABLE);
+        cmd->set_card_id(card->getId());
+        cmd->set_attribute(AttrPT);
+        cmd->set_attr_value(value);
+        ASSERT_EQ(send(player, command), Response::RespOk);
+    }
+
+    int countNamed(Server_Player *player, const char *zoneName, const QString &name)
+    {
+        int count = 0;
+        for (const Server_Card *card : zone(player, zoneName)->getCards()) {
+            count += card->getName() == name ? 1 : 0;
+        }
+        return count;
+    }
+
+    /// Moves a card between zones with a client's Command_MoveCard, so the server recomputes afterwards.
+    Server_Card *move(Server_Player *player, Server_Card *card, const char *toZone)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(card->getZone()->getName().toStdString());
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(toZone);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        const QList<Server_Card *> before = zone(player, toZone)->getCards();
+        EXPECT_EQ(send(player, command), Response::RespOk);
+        for (Server_Card *moved : zone(player, toZone)->getCards()) {
+            if (!before.contains(moved)) {
+                return moved;
+            }
+        }
+        return nullptr;
+    }
+
+    /// Takes the first card called @p name from hand or library to the battlefield.
+    Server_Card *put(Server_Player *player, const QString &name)
+    {
+        Server_Card *inHand = nullptr;
+        for (Server_Card *card : zone(player, ZoneNames::HAND)->getCards()) {
+            if (card->getName() == name) {
+                inHand = card;
+                break;
+            }
+        }
+        if (!inHand) {
+            const QList<Server_Card *> deck = zone(player, ZoneNames::DECK)->getCards();
+            for (int i = 0; i < deck.size() && !inHand; ++i) {
+                if (deck[i]->getName() == name) {
+                    const QList<Server_Card *> before = zone(player, ZoneNames::HAND)->getCards();
+                    CardToMove cardMove;
+                    cardMove.set_card_id(i);
+                    GameEventStorage ges;
+                    EXPECT_EQ(player->moveCard(ges, zone(player, ZoneNames::DECK), {&cardMove},
+                                               zone(player, ZoneNames::HAND), 0, 0),
+                              Response::RespOk);
+                    for (Server_Card *moved : zone(player, ZoneNames::HAND)->getCards()) {
+                        if (!before.contains(moved)) {
+                            inHand = moved;
+                        }
+                    }
+                }
+            }
+        }
+        if (!inHand) {
+            ADD_FAILURE() << "no " << name.toStdString();
+            return nullptr;
+        }
+        return move(player, inHand, ZoneNames::TABLE);
+    }
+
+    void attach(Server_Player *owner, Server_Card *aura, Server_Card *target)
+    {
+        Command_AttachCard cmd;
+        cmd.set_start_zone(ZoneNames::TABLE);
+        cmd.set_card_id(aura->getId());
+        cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(ZoneNames::TABLE);
+        cmd.set_target_card_id(target->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(owner->cmdAttachCard(cmd, rc, ges), Response::RespOk);
+    }
+
+    /// Sets a named counter with a client's Command_SetCardCounter, so the server recomputes P/T afterwards.
+    void counter(Server_Player *player, Server_Card *card, const char *type, int value)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_SetCardCounter::ext);
+        cmd->set_zone(ZoneNames::TABLE);
+        cmd->set_card_id(card->getId());
+        cmd->set_counter_type(type);
+        cmd->set_counter_value(value);
+        ASSERT_EQ(send(player, command), Response::RespOk);
+    }
+
+    QList<SbaFinding> sbas()
+    {
+        return computeAdvisorySbas(game, server.library);
+    }
+
+    QList<SbaFinding> sbasOfKind(SbaFinding::Kind kind)
+    {
+        QList<SbaFinding> out;
+        for (const SbaFinding &finding : sbas()) {
+            if (finding.kind == kind) {
+                out.append(finding);
+            }
+        }
+        return out;
+    }
+
+    /// Answers the open prompt with @p options (empty: decline).
+    Response::ResponseCode answer(Server_Player *player, std::initializer_list<unsigned> options)
+    {
+        const PendingResolve *pending = game->getPendingResolve();
+        EXPECT_NE(pending, nullptr);
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
+        cmd->set_prompt_id(pending ? pending->promptId : 0);
+        for (unsigned o : options) {
+            cmd->add_option(o);
+        }
+        return send(player, command);
+    }
+};
+
+TEST_F(EtbCountersTest, FixedCountEntersWithCounters)
+{
+    Server_Card *golem = put(players[0], "Test Fixed");
+    ASSERT_NE(golem, nullptr);
+    EXPECT_EQ(golem->getCounter(golem->counterIdForType("P1P1")), 2);
+    EXPECT_EQ(golem->getPT(), QString("2/2")); // 0/0 plus two counters: it does not die
+    Server_Card *oil = put(players[0], "Test Oil");
+    ASSERT_NE(oil, nullptr);
+    EXPECT_EQ(oil->getCounter(oil->counterIdForType("OIL")), 3);
+}
+
+TEST_F(EtbCountersTest, SVarCountDoesNotCountTheEnteringCard)
+{
+    put(players[0], "Test Bear");
+    put(players[0], "Test Bear");
+    Server_Card *hydra = put(players[0], "Test Count");
+    ASSERT_NE(hydra, nullptr);
+    EXPECT_EQ(hydra->getCounter(hydra->counterIdForType("P1P1")), 2); // the two bears, not itself
+}
+
+TEST_F(EtbCountersTest, UnknownXPaidPutsNoCountersOn)
+{
+    Server_Card *hydra = put(players[0], "Test XPaid"); // put by hand: no X was charged
+    ASSERT_NE(hydra, nullptr);
+    EXPECT_EQ(hydra->getCounter(hydra->counterIdForType("P1P1")), 0);
+}
+
+TEST_F(EtbCountersTest, KickedConditionNeedsARecordedKick)
+{
+    Server_Card *unknown = put(players[0], "Test Kicker"); // a manual cast: the kick count is unknown
+    ASSERT_NE(unknown, nullptr);
+    EXPECT_EQ(unknown->getCounter(unknown->counterIdForType("P1P1")), 0);
+    unknown->setKickerPaid(1, false);
+    // The same card kicked once, moved again from hand: counters come with it.
+    Server_Card *inHand = move(players[0], unknown, ZoneNames::HAND);
+    ASSERT_NE(inHand, nullptr);
+    inHand->setKickerPaid(1, false);
+    Server_Card *kicked = move(players[0], inHand, ZoneNames::TABLE);
+    ASSERT_NE(kicked, nullptr);
+    EXPECT_EQ(kicked->getCounter(kicked->counterIdForType("P1P1")), 2);
+    Server_Card *back = move(players[0], kicked, ZoneNames::HAND);
+    ASSERT_NE(back, nullptr);
+    back->setKickerPaid(0, false);
+    Server_Card *unkicked = move(players[0], back, ZoneNames::TABLE);
+    ASSERT_NE(unkicked, nullptr);
+    EXPECT_EQ(unkicked->getCounter(unkicked->counterIdForType("P1P1")), 0);
+}
+
+TEST_F(EtbCountersTest, TimesKickedCountsEachKick)
+{
+    Server_Card *elf = put(players[0], "Test Times Kicked");
+    ASSERT_NE(elf, nullptr);
+    Server_Card *inHand = move(players[0], elf, ZoneNames::HAND);
+    ASSERT_NE(inHand, nullptr);
+    inHand->setKickerPaid(3, false);
+    Server_Card *kicked = move(players[0], inHand, ZoneNames::TABLE);
+    ASSERT_NE(kicked, nullptr);
+    EXPECT_EQ(kicked->getCounter(kicked->counterIdForType("P1P1")), 3);
+}
+
+TEST_F(EtbCountersTest, UnreadableConditionStaysManual)
+{
+    Server_Card *elf = put(players[0], "Test Revolt");
+    ASSERT_NE(elf, nullptr);
+    EXPECT_EQ(elf->getCounter(elf->counterIdForType("P1P1")), 0);
+}
+
+TEST_F(EtbCountersTest, AutomationOffAutomatesNothing)
+{
+    delete game;
+    game = nullptr;
+    startGame(false);
+    Server_Card *golem = put(players[0], "Test Fixed");
+    ASSERT_NE(golem, nullptr);
+    EXPECT_EQ(golem->getCounter(golem->counterIdForType("P1P1")), 0);
+}
+
+} // namespace

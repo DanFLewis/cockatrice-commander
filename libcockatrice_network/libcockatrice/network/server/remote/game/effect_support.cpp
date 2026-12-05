@@ -92,6 +92,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
         const bool mine = player == ctx.caster;
         if (const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE)) {
             for (const Server_Card *card : table->getCards()) {
+                if (card == ctx.excludeFromBoard) {
+                    continue;
+                }
                 rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == source);
                 if (card->getFaceDown()) {
                     facts.typesKnown = false;

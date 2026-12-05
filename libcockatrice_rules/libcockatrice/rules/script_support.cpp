@@ -976,7 +976,7 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
         AttachSpec::Enchant enchant;
         AttachSpec::Equip equip;
         const AltCastSpec alt = AltCastSpec::parse(line);
-        const EtbCounter etb = EtbCounter::parse(line);
+        const EtbCounter etb = EtbCounter::parse(line, face.svars);
         if (AttachSpec::parseEnchant(line, enchant)) {
             entry.recognised = true;
             if (!enchant.isSupported()) {
