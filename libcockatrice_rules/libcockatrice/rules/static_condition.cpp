@@ -107,8 +107,16 @@ bool ConditionCompare::test(int left, int right) const
 
 StaticCondition StaticCondition::parse(const ScriptAbility &ability)
 {
-    StaticCondition result;
     if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous")) {
+        return {};
+    }
+    return parseParams(ability);
+}
+
+StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
+{
+    StaticCondition result;
+    if (!ability.isValid()) {
         return result;
     }
 

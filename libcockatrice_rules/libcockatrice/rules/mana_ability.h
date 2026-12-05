@@ -3,6 +3,7 @@
 
 #include "card_script.h"
 #include "count_expr.h"
+#include "static_condition.h"
 #include "valid_selector.h"
 
 #include <QList>
@@ -27,6 +28,8 @@ struct ManaAbility
     bool commanderIdentity = false; ///< `Combo ColorIdentity`: options are the commanders' identity
     bool restricted = false;        ///< `RestrictValid$`: the mana is added unrestricted (counters carry none)
     int lifeCost = 0;               ///< `PayLife<N>` in the cost: life lost when it is tapped for mana
+    int selfDamage = 0;             ///< `SubAbility$` `DB$ DealDamage | NumDmg$ N | Defined$ You` (painlands, talismans)
+    StaticCondition condition;      ///< `IsPresent$` / `CheckSVar$` activation condition (verges, conditional dorks)
     QStringList unsupported;        ///< why the server cannot run it (`produced:Chosen`, `amount:X`, ...)
     /// MANA-S7: `Amount$ X` with a count in the face's SVars. `amount` is then 1 and the server multiplies
     /// (fixed) or picks (choose) `count` mana, read from the board at tap time.

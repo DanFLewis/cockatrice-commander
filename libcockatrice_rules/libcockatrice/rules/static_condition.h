@@ -73,6 +73,10 @@ struct StaticCondition
     /// line) gives conditional == false, which evaluates to Yes.
     static StaticCondition parse(const ScriptAbility &ability);
 
+    /// Parses the condition parameters (IsPresent$, PresentCompare$, PresentZone$, CheckSVar$, SVarCompare$,
+    /// and rejects other condition keys) of any ScriptAbility (e.g. a Continuous static or an AB$ Mana ability).
+    static StaticCondition parseParams(const ScriptAbility &ability);
+
     /// Why the counts can't be measured from @p svars (`svar-missing:X`, `count:...`); empty when they can.
     [[nodiscard]] QStringList unmeasurable(const QMap<QString, QString> &svars) const;
 
