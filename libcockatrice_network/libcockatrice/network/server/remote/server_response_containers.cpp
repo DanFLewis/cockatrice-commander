@@ -91,6 +91,18 @@ void GameEventStorage::sendToGame(Server_Game *game)
     game->sendGameEventContainer(contOthers, GameEventStorageItem::SendToOthers, id);
 }
 
+void GameEventStorage::flushToGame(Server_Game *game)
+{
+    if (gameEventList.isEmpty()) {
+        return;
+    }
+    const bool keepOwnership = overwriteOwnership; // sendToGame spends it; the rest of the command still needs it
+    sendToGame(game);
+    overwriteOwnership = keepOwnership;
+    qDeleteAll(gameEventList);
+    gameEventList.clear();
+}
+
 ResponseContainer::ResponseContainer(int _cmdId) : cmdId(_cmdId), responseExtension(nullptr)
 {
 }
