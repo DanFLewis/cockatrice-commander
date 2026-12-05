@@ -109,13 +109,14 @@ const char *kScripts[][2] = {
     {"striker", "Name:Test Striker\nManaCost:1 W\nTypes:Creature Knight\nPT:2/2\nK:First Strike\n"},
     {"clock", "Name:Test Clock\nManaCost:2\nTypes:Artifact\nT:Mode$ Phase | Phase$ Draw | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"closer", "Name:Test Closer\nManaCost:2\nTypes:Artifact\nT:Mode$ Phase | Phase$ EndCombat | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"insight", "Name:Test Insight\nManaCost:2 U\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Striker", "Test Clock", "Test Closer"}) {
+    for (const char *name : {"Test Bear", "Test Bear", "Test Striker", "Test Clock", "Test Closer", "Test Insight"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 25; ++i) {
@@ -418,6 +419,21 @@ TEST_F(AutoPassCommands, NothingAdvancesWithoutAutomation)
     game->setActivePhase(kDraw);
     ASSERT_EQ(drawByHand(players[0]), Response::RespOk);
     EXPECT_EQ(phase(), kDraw);
+}
+
+TEST_F(AutoPassCommands, AnEffectDrawInTheDrawStepDoesNotAdvance)
+{
+    startGame();
+    game->setActivePhase(kDraw);
+    Server_Card *spell = put(players[0], "Test Insight", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameCommand command;
+    command.MutableExtension(Command_ResolveCard::ext)->set_card_id(spell->getId());
+    ASSERT_EQ(run(players[0], command), Response::RespOk);
+    EXPECT_EQ(phase(), kDraw);
+    // The turn draw by hand afterwards still advances.
+    ASSERT_EQ(drawByHand(players[0]), Response::RespOk);
+    EXPECT_EQ(phase(), kMain1);
 }
 
 TEST_F(AutoPassCommands, ConfirmingAttackersGoesToBlockers)
