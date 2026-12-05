@@ -461,7 +461,7 @@ public:
                     .arg(link.param(QStringLiteral("Origin")));
             }
             const rules::DefinedSpec defined = rules::DefinedSpec::parse(spec.defined);
-            if (defined.kind == rules::DefinedSpec::ValidCards || !defined.isSupported()) {
+            if (!defined.reasons(QStringLiteral("ChangeZone"), false).isEmpty()) {
                 return QStringLiteral("Defined$ %1 is not resolved by the server yet").arg(spec.defined);
             }
             if (const QString reason = definedresolver::resolveCards(defined, ctx, origin, named); !reason.isEmpty()) {

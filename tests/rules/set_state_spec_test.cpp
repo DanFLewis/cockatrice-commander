@@ -92,14 +92,17 @@ TEST(SetStateSpec, DefinedFormsTheResolverReadsAreSupported)
     const SetStateSpec s = parseLine("DB$ SetState | Defined$ Remembered | Mode$ Transform");
     EXPECT_EQ(s.target, SetStateSpec::Other);
     EXPECT_TRUE(s.isSupported());
+    const SetStateSpec t = parseLine("DB$ SetState | Defined$ TriggeredCard | Mode$ Transform");
+    EXPECT_EQ(t.target, SetStateSpec::Other);
+    EXPECT_TRUE(t.isSupported());
 }
 
 TEST(SetStateSpec, OtherDefinedIsUnsupported)
 {
-    const SetStateSpec s = parseLine("DB$ SetState | Defined$ TriggeredCard | Mode$ Transform");
+    const SetStateSpec s = parseLine("DB$ SetState | Defined$ Imprinted | Mode$ Transform");
     EXPECT_EQ(s.target, SetStateSpec::Other);
     EXPECT_FALSE(s.isSupported());
-    EXPECT_TRUE(s.reasons.contains("defined:TriggeredCard"));
+    EXPECT_TRUE(s.reasons.contains("defined:Imprinted"));
 }
 
 TEST(SetStateSpec, UnknownModeIsUnsupported)
