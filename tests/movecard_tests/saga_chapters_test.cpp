@@ -173,6 +173,18 @@ const char *kScripts[][2] = {
              "SVar:DBTurn:DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | RememberChanged$ True | SubAbility$ DBReturn\n"
              "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield | Transformed$ True | GainControl$ True | SubAbility$ DBCleanup\n"
              "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"binding", "Name:Test Binding Saga
+ManaCost:2 B G
+Types:Enchantment Saga
+"
+                "K:Chapter:3:DBDestroy,DBFetch,DBPump
+"
+                "SVar:DBDestroy:DB$ Destroy | ValidTgts$ Permanent.OppCtrl+nonLand | TgtPrompt$ Select target nonland permanent an opponent controls | SpellDescription$ Destroy target.
+"
+                "SVar:DBFetch:DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Forest | Tapped$ True | ChangeNum$ 1 | SpellDescription$ Search.
+"
+                "SVar:DBPump:DB$ PumpAll | ValidCards$ Creature.YouCtrl | KW$ Deathtouch | SpellDescription$ Deathtouch.
+"},
     {"plain", "Name:Test Plain\nManaCost:2\nTypes:Artifact\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -181,7 +193,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Saga", "Test Saga", "Test Short Saga", "Test Ahead Saga", "Test Bogus Saga",
-                             "Test Plain", "Test Turning Saga", "Test Exiling Saga", "Test Hollow Saga", "Test Chapter Watcher", "Test Chapter Trigger Watcher", "Test Fetch"}) {
+                             "Test Plain", "Test Turning Saga", "Test Exiling Saga", "Test Hollow Saga", "Test Chapter Watcher", "Test Chapter Trigger Watcher", "Test Fetch", "Test Binding Saga"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -396,6 +408,22 @@ protected:
         cmd->add_option(option);
         GameEventStorage ges;
         const Response::ResponseCode code = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return code;
+    }
+
+    Response::ResponseCode arrowCmd(Server_Player *from, Server_Card *source, Server_Player *to, Server_Card *target)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_CreateArrow::ext);
+        cmd->set_start_player_id(from->getPlayerId());
+        cmd->set_start_zone(ZoneNames::STACK);
+        cmd->set_start_card_id(source->getId());
+        cmd->set_target_player_id(to->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_target_card_id(target->getId());
+        GameEventStorage ges;
+        const Response::ResponseCode code = from->processGameCommand(command, rc, ges);
         ges.sendToGame(game);
         return code;
     }
@@ -763,3 +791,25 @@ TEST_F(SagaChaptersTest, ALastChapterOfASagaWithNoBackFaceIsRefusedAndMovesNothi
 }
 
 } // namespace
+
+TEST_F(SagaChaptersTest, ABindingSagasChaptersRunInOrderAndItIsSacrificedAfterThree)
+{
+    startGame();
+    Server_Card *victim = put(players[1], "Test Plain", ZoneNames::TABLE);
+    ASSERT_NE(victim, nullptr);
+    Server_Card *saga = enter(players[0], "Test Binding Saga");
+    ASSERT_NE(saga, nullptr);
+    ASSERT_EQ(indexes(players[0]), (QList<int>{rules::kLoreOffer}));
+    ASSERT_EQ(resolve(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(lore(saga), 1);
+    ASSERT_EQ(indexes(players[0]), (QList<int>{rules::kChapterOfferBase}));
+    Server_Card *chapter = offers(players[0])[0];
+    // Without a target the chapter is refused; it never destroys the Saga itself.
+    EXPECT_NE(resolve(players[0], chapter), Response::RespOk);
+    EXPECT_EQ(saga->getZone()->getName(), QString(ZoneNames::TABLE));
+    // An arrow to its own Saga is an illegal target for "an opponent controls".
+    ASSERT_EQ(arrowCmd(players[0], chapter, players[0], saga), Response::RespOk);
+    EXPECT_NE(resolve(players[0], chapter), Response::RespOk);
+    EXPECT_EQ(saga->getZone()->getName(), QString(ZoneNames::TABLE));
+    EXPECT_EQ(victim->getZone()->getName(), QString(ZoneNames::TABLE));
+}
