@@ -1,10 +1,13 @@
 #include "server_rules_capabilities.h"
 
+#include "server_abilities.h"
+
 #include <QSet>
 #include <QStringList>
 #include <libcockatrice/protocol/pb/response_card_support.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/utility/string_limits.h>
 
 namespace serverrules
 {
@@ -75,6 +78,36 @@ int rank(Response_CardSupport::SupportStatus s)
     }
 }
 
+void listAbilities(const rules::CardFace &face, Response_CardSupport &out)
+{
+    for (int i = 0; i < face.abilities.size(); ++i) {
+        const rules::ScriptAbility &ability = face.abilities[i];
+        if (ability.kind != QLatin1String("AB")) {
+            continue;
+        }
+        const AbilityRefusal refusal = checkAbility(face, i);
+        const QString cost = ability.param(QStringLiteral("Cost")).trimmed();
+        QString text = ability.param(QStringLiteral("SpellDescription")).trimmed();
+        if (text.isEmpty()) {
+            text = ability.param(QStringLiteral("StackDescription")).trimmed();
+        }
+        if (text.isEmpty()) {
+            text = cost.isEmpty() ? ability.api : QStringLiteral("%1: %2").arg(cost, ability.api);
+        }
+        text.replace(QLatin1String("CARDNAME"), face.name);
+        text.replace(QLatin1String("NICKNAME"), face.name);
+        Response_CardSupport::Ability *entry = out.add_abilities();
+        entry->set_ability_index(static_cast<quint32>(i));
+        entry->set_text(text.left(MAX_TEXT_LENGTH).toStdString());
+        entry->set_cost(cost.left(MAX_TEXT_LENGTH).toStdString());
+        entry->set_is_mana_ability(refusal.mana);
+        entry->set_automated(refusal.reason.isEmpty());
+        if (!refusal.reason.isEmpty()) {
+            entry->set_reason(refusal.reason.left(MAX_TEXT_LENGTH).toStdString());
+        }
+    }
+}
+
 } // namespace
 
 bool faceFullyAutomated(const rules::CardFace &face)
@@ -133,6 +166,9 @@ bool describeCardSupport(const rules::CardScriptLibrary *library,
             }
         }
         out.add_face_names(face.name.toStdString());
+    }
+    if (faces.size() == 1) {
+        listAbilities(script.faces[faces.first()], out);
     }
     out.set_status(combined.status);
     for (const QString &reason : combined.reasons) {

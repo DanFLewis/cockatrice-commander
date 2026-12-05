@@ -8,8 +8,23 @@ class Server_Card;
 class Server_Player;
 namespace rules
 {
+struct CardFace;
 class CardScriptLibrary;
 }
+
+/// Whether the server will run ability @p abilityIndex of @p face. @c reason is empty when it will.
+struct AbilityRefusal
+{
+    QString reason;
+    /// "the server does not automate this" rather than "there is nothing to activate".
+    bool unsupported = false;
+    /// The index is a mana ability (they stay on TapForMana).
+    bool mana = false;
+};
+
+/// The one place that decides what Command_ActivateAbility accepts, shared with the ability list of
+/// Response_CardSupport so both always agree on indices.
+AbilityRefusal checkAbility(const rules::CardFace &face, int abilityIndex);
 
 /// What Command_ActivateAbility did (plan-stack-effects-and-abilities.md B).
 struct AbilityActivation
