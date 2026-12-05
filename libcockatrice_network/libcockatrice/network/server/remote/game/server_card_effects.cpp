@@ -43,6 +43,7 @@
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/parsed_specs.h>
+#include <libcockatrice/rules/branch_spec.h>
 #include <libcockatrice/rules/repeat_each.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
@@ -1310,6 +1311,24 @@ QString CardEffectResolver::resolve(Server_Card *card,
                             return;
                         }
                     }
+                }
+            }
+        } else if (link.api == QLatin1String("Branch") && linkCheck.isEmpty()) {
+            // BRANCH-SUB: both sides join the chain tagged with the condition; the plan loop below keeps the side that holds.
+            for (const rules::ScriptAbility &earlier : chain) {
+                if (earlier.api != QLatin1String("TargetOnly") && earlier.api != QLatin1String("ChoosePlayer") &&
+                    earlier.api != QLatin1String("Cleanup")) {
+                    halted = true;
+                    prompts.refusal = QStringLiteral("this condition depends on what %1 did first (branch:after-%2); resolve it by hand")
+                                          .arg(earlier.api, earlier.api.toLower());
+                    return;
+                }
+            }
+            const rules::BranchPlan branch = rules::BranchPlan::parse(link, face.svars);
+            for (const rules::ScriptAbility &sideLink : branch.links) {
+                self(self, sideLink, depth + 1);
+                if (halted) {
+                    return;
                 }
             }
         } else if (link.api == QLatin1String("Charm") && linkCheck.isEmpty()) {
