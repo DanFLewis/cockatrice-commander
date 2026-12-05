@@ -1,6 +1,7 @@
 // Fixtures are made-up cards written in Forge syntax; real scripts are only read at runtime (FlowSpecCorpus).
 
 #include <QHash>
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <iostream>
 #include <libcockatrice/rules/card_script.h>
