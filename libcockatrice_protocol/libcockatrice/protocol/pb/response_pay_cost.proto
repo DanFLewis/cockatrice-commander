@@ -1,0 +1,41 @@
+syntax = "proto2";
+import "response.proto";
+import "serverinfo_mana_pool.proto";
+
+// Answer to Command_PayCost: the payment plan, recomputed from the board on every call.
+message Response_PayCost {
+    extend Response {
+        optional Response_PayCost ext = 1312;
+    }
+
+    enum Status {
+        FORCED = 0;       // one way to pay; `spend` is it
+        NEEDS_CHOICE = 1; // payable more than one way; send `payment`
+        INSUFFICIENT = 2; // the pool is `shortfall` mana short; tap more sources or pay by hand
+        UNSUPPORTED = 3;  // not a cost the server plans (yet); `reasons` say why; pay by hand
+    }
+
+    // An untapped permanent of the sender's that the server can tap for mana (Command_TapForMana).
+    message Source {
+        optional sint32 card_id = 1 [default = -1];
+        optional string card_name = 2;
+        optional sint32 ability_index = 3;
+        // Letters it can add: all of them when `choose` is false, else one of them per mana.
+        optional string produces = 4;
+        optional bool choose = 5;
+        optional sint32 amount = 6;
+    }
+
+    optional Status status = 1;
+    optional bool paid = 2;                   // this call spent mana / tapped sources
+    optional string cost = 3;                 // the effective cost, commander tax included (`3 W U`)
+    optional sint32 commander_tax = 4;        // generic mana added for casting from the command zone
+    optional ServerInfo_ManaPool pool = 5;    // the pool the plan was made from (after the requested taps)
+    optional ServerInfo_ManaPool spend = 6;   // what is (or was) taken from the pool
+    optional sint32 life = 7;                 // life the cost takes
+    optional sint32 shortfall = 8;            // INSUFFICIENT: mana missing
+    repeated string reasons = 9;              // planner codes (`cost:X`, `short:W`, ...)
+    repeated string issues = 10;              // advisory problems, in words; never a refusal
+    repeated Source sources = 11;             // untapped sources the sender could tap
+    optional bool needs_tap = 12;             // the cost includes {T}
+}
