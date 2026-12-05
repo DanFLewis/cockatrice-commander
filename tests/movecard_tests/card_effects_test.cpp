@@ -1823,6 +1823,43 @@ TEST_F(PtStaticsTest, FaceDownEditIsNotAnOverrideAndFlipUpClearsOne)
     EXPECT_EQ(pt(bear), "2/2");
 }
 
+/// Undoing a resolve brings creatures back; their P/T must not pick up the anthem a second time.
+TEST_F(PtStaticsTest, UndoResolveKeepsBasePTAndOverride)
+{
+    startGame();
+    enter(players[0], "Test Banner");
+    // No script, so the P/T the client sent is its base.
+    Server_Card *plain = enter(players[0], "Mystery Card", "2/2");
+    Server_Card *edited = enter(players[0], "Test Bear");
+    ASSERT_NE(plain, nullptr);
+    ASSERT_EQ(pt(plain), "3/3");
+    ASSERT_EQ(plain->getBasePT(), "2/2");
+    ASSERT_EQ(setPT(players[0], edited, "7/7"), Response::RespOk);
+    ASSERT_TRUE(edited->getPtOverride());
+
+    Server_Card *spell = put(players[0], "Test Purge", ZoneNames::STACK);
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(players[0], spell, resolveGes), Response::RespOk);
+    ASSERT_EQ(count(players[0], ZoneNames::TABLE, "Mystery Card"), 0);
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    poke(players[0]);
+
+    for (const Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        if (card->getName() == "Mystery Card") {
+            EXPECT_EQ(card->getBasePT(), "2/2");
+            EXPECT_FALSE(card->getPtOverride());
+            EXPECT_EQ(pt(card), "3/3"); // not 4/4: the anthem is not part of the base
+        } else if (card->getName() == "Test Bear") {
+            EXPECT_TRUE(card->getPtOverride());
+            EXPECT_EQ(pt(card), "7/7");
+        }
+    }
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Mystery Card"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
 } // namespace
 
 TEST_F(PtStaticsTest, ChangelingGetsATribalAnthem)
