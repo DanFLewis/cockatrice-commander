@@ -100,6 +100,7 @@ void registerDelayedTriggerChecks(EffectRegistry &registry);
 void registerManaChecks(EffectRegistry &registry);
 void registerImmediateTriggerChecks(EffectRegistry &registry);
 void registerPlayChecks(EffectRegistry &registry);
+void registerRepeatEachChecks(EffectRegistry &registry);
 
 } // namespace rules
 
