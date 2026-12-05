@@ -3,6 +3,7 @@
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_game.h"
+#include "server_counter.h"
 #include "server_player.h"
 
 #include <libcockatrice/rules/card_script.h>
@@ -313,6 +314,26 @@ rules::BoardView buildBoard(const QList<Server_Player *> &players,
         }
     }
     return board;
+}
+
+rules::Match phaseGateHolds(Server_Game *game,
+                            const rules::CardScriptLibrary &library,
+                            const rules::TriggerSpec &spec,
+                            const rules::CardFace &face,
+                            const Server_Player *controller,
+                            const Server_Card *source)
+{
+    if (!spec.gate.hasSVarCheck) {
+        return rules::Match::Yes;
+    }
+    const QList<Server_Player *> players = livePlayers(game);
+    rules::BoardView board = buildBoard(players, library, controller, source, anyTypeChangingStatic(players, library));
+    if (const Server_Counter *life = controller->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
+        board.yourLife = life->getCount();
+    }
+    board.playerCount = static_cast<int>(players.size());
+    board.opponentCount = static_cast<int>(players.size()) - (players.contains(const_cast<Server_Player *>(controller)) ? 1 : 0);
+    return spec.gate.evaluate(spec.gate.measure(board, face.svars));
 }
 
 /// True when any face-up permanent has a that adds, removes or sets types. Then no type test

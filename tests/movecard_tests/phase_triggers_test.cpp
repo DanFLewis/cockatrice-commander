@@ -144,6 +144,14 @@ const char *kScripts[][2] = {
     {"gated", "Name:Test Gated\nManaCost:2\nTypes:Artifact\n"
               "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | IsPresent$ Creature.YouCtrl | "
               "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"landgate", "Name:Test Landgate\nManaCost:2\nTypes:Artifact\n"
+                 "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | CheckSVar$ X | "
+                 "SVarCompare$ GE2 | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"
+                 "SVar:X:Count$Valid Land.YouCtrl\n"},
+    {"history", "Name:Test History\nManaCost:2\nTypes:Artifact\n"
+                "T:Mode$ Phase | Phase$ End of Turn | ValidPlayer$ You | TriggerZones$ Battlefield | CheckSVar$ X | "
+                "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"
+                "SVar:X:Count$LifeYouGainedThisTurn\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -151,7 +159,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bell", "Test Bell", "Test Clock", "Test Watchman", "Test Herald", "Test Odd",
-                             "Test Sweeper", "Test Swarm Bell", "Test Gated"}) {
+                             "Test Sweeper", "Test Swarm Bell", "Test Gated", "Test Landgate", "Test History"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -498,3 +506,75 @@ TEST_F(PhaseTriggersTest, StopsWorkWithAutomationOff)
 }
 
 } // namespace
+
+TEST_F(PhaseTriggersTest, CheckSVarFalseIsNotOfferedAndTrueIs)
+{
+    startGame();
+    put(players[0], "Test Landgate");
+    put(players[0], "Forest");
+    ASSERT_EQ(phase(players[0], 1), Response::RespOk); // one land: X is 1, GE2 fails
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    EXPECT_EQ(noticeCount(Event_GameLogNotice::TRIGGER_OFFERED), 0);
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
+    ASSERT_EQ(nextTurn(players[1]), Response::RespOk);
+    ASSERT_EQ(nextTurn(players[2]), Response::RespOk);
+    ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+    put(players[0], "Forest");
+    ASSERT_EQ(phase(players[0], 1), Response::RespOk); // two lands now
+    ASSERT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(PhaseTriggersTest, CheckSVarIsCheckedAgainOnResolution)
+{
+    startGame();
+    put(players[0], "Test Landgate");
+    Server_Card *first = put(players[0], "Forest");
+    put(players[0], "Forest");
+    ASSERT_EQ(phase(players[0], 1), Response::RespOk);
+    const QList<Server_Card *> tokens = offers(players[0]);
+    ASSERT_EQ(tokens.size(), 1);
+    // A land leaves before the trigger resolves: the condition is false, so nothing happens.
+    {
+        CardToMove move;
+        move.set_card_id(first->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE),
+                                       0, 0),
+                  Response::RespOk);
+    }
+    const int life = players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
+    Command_ResolveCard cmd;
+    cmd.set_card_id(tokens[0]->getId());
+    GameEventStorage ges;
+    players[0]->cmdResolveCard(cmd, rc, ges);
+    EXPECT_EQ(players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount(), life);
+}
+
+TEST_F(PhaseTriggersTest, CheckSVarOnHistoryStaysManualWithItsReason)
+{
+    const auto found = server.library.find("Test History");
+    ASSERT_TRUE(found);
+    const rules::FaceSupport support = rules::checkSupport(found.script->faces[found.face]);
+    bool seen = false;
+    for (const rules::AbilitySupport &a : support.abilities) {
+        if (a.source == QLatin1String("T:0")) {
+            EXPECT_FALSE(a.supported);
+            seen = a.reasons.contains(QStringLiteral("trigger-param:Phase.CheckSVar"));
+        }
+    }
+    EXPECT_TRUE(seen);
+    startGame();
+    put(players[0], "Test History");
+    ASSERT_EQ(phase(players[0], 10), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+TEST_F(PhaseTriggersTest, CheckSVarOffersNothingWithoutTheFlag)
+{
+    startGame(false);
+    put(players[0], "Test Landgate");
+    put(players[0], "Forest");
+    put(players[0], "Forest");
+    ASSERT_EQ(phase(players[0], 1), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+}
