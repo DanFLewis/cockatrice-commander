@@ -220,9 +220,9 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
         }
     }
     EXPECT_EQ(names, (QSet<QString>{"ChangesZone", "Phase", "Attacks", "SpellCast", "DamageDone", "Drawn", "Taps",
-                                     "LifeGained", "BecomesTarget"}));
+                                     "LifeGained", "BecomesTarget", "ChangesZoneAll"}));
     EXPECT_EQ(apis, (QSet<QString>{"ChangesZone", "Phase", "Attacks", "AttackersDeclared", "SpellCast", "DamageDone",
-                                    "DamageDoneOnce", "Drawn", "Taps", "LifeGained", "BecomesTarget"}));
+                                    "DamageDoneOnce", "Drawn", "Taps", "LifeGained", "BecomesTarget", "ChangesZoneAll"}));
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Entered), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Dies), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Phase), nullptr);
@@ -230,7 +230,26 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Taps), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::LifeGained), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::BecomesTarget), nullptr);
+    EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::ChangesZoneAll), nullptr);
     EXPECT_EQ(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::None), nullptr);
+}
+
+TEST(TriggerModeTable, ChangesZoneAllReadsZonesAndKeepsLimitsManual)
+{
+    const TriggerSpec ok = specOf("Mode$ ChangesZoneAll | ValidCards$ Creature.YouCtrl | Origin$ Battlefield | "
+                                  "Destination$ Graveyard,Exile | TriggerZones$ Battlefield | Execute$ X");
+    EXPECT_EQ(ok.event, TriggerSpec::Event::ChangesZoneAll);
+    EXPECT_EQ(ok.originZones, QStringList{"table"});
+    EXPECT_EQ(ok.destinationZones, (QStringList{"grave", "rfg"}));
+    const TriggerSpec any = specOf("Mode$ ChangesZoneAll | ValidCards$ Card.YouOwn | Origin$ Graveyard | "
+                                   "Destination$ Any | Execute$ X");
+    EXPECT_TRUE(any.destinationZones.isEmpty());
+    const TriggerSpec limited = specOf("Mode$ ChangesZoneAll | ValidCards$ Card.YouOwn | Destination$ Battlefield | "
+                                       "ActivationLimit$ 1 | Execute$ X");
+    EXPECT_FALSE(limited.supported());
+    EXPECT_TRUE(limited.unsupported.contains("trigger-param:ChangesZoneAll.ActivationLimit"));
+    const TriggerSpec ante = specOf("Mode$ ChangesZoneAll | ValidCards$ Card | Destination$ Ante | Execute$ X");
+    EXPECT_TRUE(ante.unsupported.contains("trigger-zone:Destination.Ante"));
 }
 
 TEST(TriggerModeTable, UnknownModeStaysUnsupportedWithTheSameReason)
