@@ -72,8 +72,8 @@ struct EffectStaticSource
     const rules::CardFace *face = nullptr; ///< its face
     rules::ScriptAbility ability;          ///< the static line, parsed
     QString description;                   ///< "Card name: what it does", for the game state
-    bool remembers = false;                ///< FX-S4: the static reads `IsRemembered` from @ref remembered
-    QList<const Server_Card *> remembered; ///< the remembered cards still in their zones
+    bool remembers = false;                     ///< FX-S4: the static reads `IsRemembered` from @ref remembered
+    QList<const Server_Card *> remembered = {}; ///< the remembered cards still in their zones
 };
 
 /// Whether the card @p object names is still in its watched zone of a live player.

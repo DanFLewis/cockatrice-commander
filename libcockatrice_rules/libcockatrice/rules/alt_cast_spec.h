@@ -77,6 +77,12 @@ struct AltCastSpec
     static AltCastSpec firstSupported(const CardFace &face, Kind wanted);
 };
 
+/// ALT-S3: `Condition$ Kicked` on an ability link ("if this spell was kicked"). Other Condition$ values and
+/// `Condition$ Kicked <n>` are not this.
+[[nodiscard]] bool hasKickedCondition(const ScriptAbility &link);
+/// @p link without its `Condition$ Kicked`; the server reads the gate itself and runs or skips the link.
+[[nodiscard]] ScriptAbility withoutKickedCondition(const ScriptAbility &link);
+
 } // namespace rules
 
 #endif

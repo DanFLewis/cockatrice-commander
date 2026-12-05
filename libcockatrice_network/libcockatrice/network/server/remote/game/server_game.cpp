@@ -925,10 +925,11 @@ void Server_Game::noteEntered(QObject *card)
     noteCardEvent(rules::TriggerSpec::Event::Entered, card);
 }
 
-void Server_Game::noteCardEvent(rules::TriggerSpec::Event kind, QObject *card, int sourceControllerId)
+void Server_Game::noteCardEvent(rules::TriggerSpec::Event kind, QObject *card, int sourceControllerId, QObject *sourceCard)
 {
     TriggerEvent event;
     event.kind = kind;
+    event.sourceCard = sourceCard;
     event.sourceControllerId = sourceControllerId;
     event.subject = card;
     if (const auto *c = qobject_cast<const Server_Card *>(card)) {

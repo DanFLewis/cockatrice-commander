@@ -14,6 +14,7 @@
 #include "../target_spec.h"
 
 #include <QSet>
+#include <utility>
 
 namespace rules
 {
