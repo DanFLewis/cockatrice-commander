@@ -375,6 +375,24 @@ TEST_F(CardEffectsTest, CardOfAPlayerWhoLeftRefusesAndChangesNothing)
     EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Purge"), 1);
 }
 
+TEST_F(CardEffectsTest, StolenCreatureWithAnAttachmentRefusesAndChangesNothing)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *golem = put(players[0], "Test Golem", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(golem, nullptr);
+    bear->setAnnotation("Owner: B");
+    golem->setParentCard(bear);
+    Server_Card *spell = put(players[0], "Test Purge", ZoneNames::STACK);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Purge"), 1);
+    golem->setParentCard(nullptr);
+}
+
 TEST_F(CardEffectsTest, UnknownCardOnTheBattlefieldRefusesAndChangesNothing)
 {
     startGame();

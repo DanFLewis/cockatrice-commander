@@ -214,6 +214,12 @@ QString CardEffectResolver::resolve(Server_Card *card, Server_CardZone *stack, G
                             return QStringLiteral("the owner of %1 has left the game; remove it by hand")
                                 .arg(permanent->getName());
                         }
+                        // The way back to the owner's battlefield refuses cards that are attached or have
+                        // attachments, which would leave the card behind and stop the rest of the move.
+                        if (owner != p && (permanent->getParentCard() || !permanent->getAttachedCards().isEmpty())) {
+                            return QStringLiteral("%1 is attached or has attachments; resolve it by hand")
+                                .arg(permanent->getName());
+                        }
                         step.cards[{p, owner}].append(permanent);
                     }
                 }
