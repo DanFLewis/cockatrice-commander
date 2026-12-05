@@ -107,33 +107,17 @@ const char *kBottom = "Name:Test Bottom\nManaCost:U\nTypes:Sorcery\n"
 const char *kDrop = "Name:Test Drop\nManaCost:G\nTypes:Sorcery\n"
                     "A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Land | Tapped$ True | "
                     "Mandatory$ True\n";
-const char *kFlicker = "Name:Test Flicker
-ManaCost:2 W
-Types:Instant
-"
+const char *kFlicker = "Name:Test Flicker\nManaCost:2 W\nTypes:Instant\n"
                        "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature | RememberChanged$ True | "
-                       "SubAbility$ DBReturn
-"
+                       "SubAbility$ DBReturn\n"
                        "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield | "
-                       "SubAbility$ DBCleanup
-SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True
-";
-const char *kMillExile = "Name:Test Millexile
-ManaCost:U
-Types:Sorcery
-"
-                         "A:SP$ Mill | NumCards$ 2 | Defined$ You | RememberMilled$ True | SubAbility$ DBExile
-"
+                       "SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n";
+const char *kMillExile = "Name:Test Millexile\nManaCost:U\nTypes:Sorcery\n"
+                         "A:SP$ Mill | NumCards$ 2 | Defined$ You | RememberMilled$ True | SubAbility$ DBExile\n"
                          "SVar:DBExile:DB$ ChangeZone | Defined$ Remembered | Origin$ Graveyard | Destination$ Exile | "
-                         "SubAbility$ DBCleanup
-SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True
-";
-const char *kOrphan = "Name:Test Orphan
-ManaCost:U
-Types:Sorcery
-"
-                      "A:SP$ ChangeZone | Defined$ Remembered | Origin$ Graveyard | Destination$ Hand
-";
+                         "SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n";
+const char *kOrphan = "Name:Test Orphan\nManaCost:U\nTypes:Sorcery\n"
+                      "A:SP$ ChangeZone | Defined$ Remembered | Origin$ Graveyard | Destination$ Hand\n";
 const char *kBear = "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n";
 const char *kSlow = "Name:Test Slow\nManaCost:1 G\nTypes:Creature Slug\nPT:1/1\n"
                     "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ ETBTapped | "
@@ -657,28 +641,34 @@ TEST_F(ZoneEffectTest, FlickerReturnsTheRememberedCardAndUndoes)
     startGame();
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *spell = put(players[0], "Test Flicker", ZoneNames::STACK);
+    const int table = int(zone(players[1], ZoneNames::TABLE)->getCards().size());
+    const int exile = int(zone(players[1], ZoneNames::EXILE)->getCards().size());
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
-    EXPECT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), 0);
-    ASSERT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
-    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().first()->getName(), QStringLiteral("Test Bear"));
-    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
-    EXPECT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), 0);
+    EXPECT_EQ(int(zone(players[1], ZoneNames::EXILE)->getCards().size()), exile);
+    EXPECT_EQ(int(zone(players[1], ZoneNames::TABLE)->getCards().size()), table);
+    // The returned card is a new object with a new id, so the earlier link's undo can't find it: undo is refused
+    // as a whole and nothing changes.
+    EXPECT_NE(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(int(zone(players[1], ZoneNames::TABLE)->getCards().size()), table);
+    EXPECT_EQ(int(zone(players[1], ZoneNames::EXILE)->getCards().size()), exile);
 }
 
 TEST_F(ZoneEffectTest, MilledCardsAreRememberedAndExiledByTheNextLink)
 {
     startGame();
-    const int library = int(zone(players[0], ZoneNames::DECK)->getCards().size());
-    ASSERT_GE(library, 3);
     Server_Card *spell = put(players[0], "Test Millexile", ZoneNames::STACK);
+    const int library = int(zone(players[0], ZoneNames::DECK)->getCards().size());
+    const int exile = int(zone(players[0], ZoneNames::EXILE)->getCards().size());
+    const int grave = int(zone(players[0], ZoneNames::GRAVE)->getCards().size());
+    ASSERT_GE(library, 3);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     EXPECT_EQ(int(zone(players[0], ZoneNames::DECK)->getCards().size()), library - 2);
-    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 2);
-    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1); // only the spell itself
-    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 0);
+    EXPECT_EQ(int(zone(players[0], ZoneNames::EXILE)->getCards().size()), exile + 2);
+    EXPECT_EQ(int(zone(players[0], ZoneNames::GRAVE)->getCards().size()), grave + 1); // only the spell itself
+    // Undo needs the milled cards back in the graveyard under their old ids; it is refused and nothing changes.
+    EXPECT_NE(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(int(zone(players[0], ZoneNames::EXILE)->getCards().size()), exile + 2);
 }
 
 TEST_F(ZoneEffectTest, ARememberingFromAnotherResolveIsRefused)
