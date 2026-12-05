@@ -1,0 +1,18 @@
+syntax = "proto2";
+import "game_event.proto";
+
+// A prompt is over. RESOLVE_REFUSED notices carry the human-readable reason.
+message Event_PromptClosed {
+    enum Reason {
+        ANSWERED = 0;
+        CANCELLED = 1;
+        TIMEOUT = 2;
+        STALE = 3;
+        SUPERSEDED = 4;
+    }
+    extend GameEvent {
+        optional Event_PromptClosed ext = 2025;
+    }
+    optional uint32 prompt_id = 1;
+    optional Reason reason = 2;
+}

@@ -5,6 +5,7 @@
 #include "dump_zone_range.h"
 #include "game/server_abstract_participant.h"
 #include "game/server_arrowtarget.h"
+#include "game/server_combat.h"
 #include "libcockatrice/protocol/pb/card_attributes.pb.h"
 #include "libcockatrice/protocol/pb/color.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_arrow.pb.h"
@@ -218,6 +219,11 @@ shouldDestroyOnMove(const Server_Card *card, const Server_CardZone *startZone, c
         return false;
     }
 
+    // An offered trigger is only a prompt, so it must never reach the battlefield as a permanent.
+    if (card->isOfferedTrigger()) {
+        return true;
+    }
+
     // Allow tokens on the stack
     if ((startZone->getName() == ZoneNames::TABLE || startZone->getName() == ZoneNames::STACK) &&
         (targetZone->getName() == ZoneNames::TABLE || targetZone->getName() == ZoneNames::STACK)) {
@@ -418,6 +424,24 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
     Server_Card *card = cardStruct.card;
     int originalPosition = cardStruct.position;
 
+    // Automated card effects: a permanent going from a battlefield to a graveyard dies. Noted before the card is
+    // removed, while it is still what it was; a token is destroyed below and the later hooks never see it.
+    if (game->getAutomateCardEffects() && startzone->getName() == ZoneNames::TABLE &&
+        targetzone->getName() == ZoneNames::GRAVE && !card->isOfferedTrigger()) {
+        TriggerEvent event;
+        event.kind = rules::TriggerSpec::Event::Dies;
+        event.subject = card;
+        event.name = card->getName();
+        event.providerId = card->getProviderId();
+        event.faceDown = card->getFaceDown();
+        event.token = card->getDestroyOnZoneChange();
+        event.controllerId = startzone->getPlayer()->getPlayerId();
+        if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
+            event.facts = serverrules::factsOf(*library, card, true, true);
+        }
+        game->noteTriggerEvent(event);
+    }
+
     bool sourceBeingLookedAt;
     int position = startzone->removeCard(card, sourceBeingLookedAt);
 
@@ -450,6 +474,10 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
                 ges.enqueueGameEvent(event, player->getPlayerId());
                 player->deleteArrow(j);
             }
+        }
+        // A creature that leaves the battlefield (or changes controller) leaves combat.
+        if (game->getCombat().isActive() && startzone->getName() == ZoneNames::TABLE) {
+            combat::cardLeft(game, ges, startzone->getPlayer()->getPlayerId(), card->getId());
         }
     }
 
@@ -715,6 +743,20 @@ Response::ResponseCode Server_AbstractPlayer::setCardAttrHelper(GameEventStorage
     event.set_attr_value(result.toStdString());
     ges.enqueueGameEvent(event, targetPlayerId);
 
+    // Taking a declared attacker off attacking by hand takes it out of combat.
+    if (attribute == AttrAttacking && attrValue != "1" && game->getCombat().isActive()) {
+        if (cardId == -1) {
+            if (zone->getName() != ZoneNames::TABLE) {
+                return Response::RespOk;
+            }
+            for (const Server_Card *each : zone->getCards()) {
+                combat::cardLeft(game, ges, playerId, each->getId(), true);
+            }
+        } else {
+            combat::cardLeft(game, ges, playerId, cardId, true);
+        }
+    }
+
     return Response::RespOk;
 }
 
@@ -729,6 +771,7 @@ Server_AbstractPlayer::cmdConcede(const Command_Concede & /*cmd*/, ResponseConta
     }
 
     setConceded(true);
+    game->cancelPromptFor(playerId, ges);
     game->removeArrowsRelatedToPlayer(ges, this);
     game->unattachCards(ges, this);
     game->returnCardsFromPlayer(ges, this);
@@ -1043,6 +1086,33 @@ Server_AbstractPlayer::cmdAttachCard(const Command_AttachCard &cmd, ResponseCont
     return Response::RespOk;
 }
 
+Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
+                                                    const CardRef &cardRef,
+                                                    int xCoord,
+                                                    int yCoord,
+                                                    const QString &annotation,
+                                                    bool destroyOnZoneChange,
+                                                    GameEventStorage &ges,
+                                                    bool faceDown,
+                                                    const QString &color,
+                                                    const QString &pt)
+{
+    auto *card = new Server_Card(cardRef, newCardId(), xCoord, yCoord);
+    card->moveToThread(thread());
+    // Client should already prevent face-down tokens from having attributes; this just an extra server-side check
+    if (!faceDown) {
+        card->setColor(color);
+        card->setPT(pt);
+        card->setBasePT(card->getPT()); // a token has no script, so the client's P/T is its base
+    }
+    card->setAnnotation(annotation);
+    card->setDestroyOnZoneChange(destroyOnZoneChange);
+    card->setFaceDown(faceDown);
+    zone->insertCard(card, xCoord, yCoord);
+    sendCreateTokenEvents(zone, card, xCoord, yCoord, ges);
+    return card;
+}
+
 Response::ResponseCode
 Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseContainer &rc, GameEventStorage &ges)
 {
@@ -1104,20 +1174,9 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
         yCoord = 0;
     }
 
-    auto *card = new Server_Card({cardName, cardProviderId}, newCardId(), xCoord, yCoord);
-    card->moveToThread(thread());
-    // Client should already prevent face-down tokens from having attributes; this just an extra server-side check
-    if (!cmd.face_down()) {
-        card->setColor(nameFromStdString(cmd.color()));
-        card->setPT(nameFromStdString(cmd.pt()));
-        card->setBasePT(card->getPT()); // a token has no script, so the client's P/T is its base
-    }
-    card->setAnnotation(nameFromStdString(cmd.annotation()));
-    card->setDestroyOnZoneChange(cmd.destroy_on_zone_change());
-    card->setFaceDown(cmd.face_down());
-
-    zone->insertCard(card, xCoord, yCoord);
-    sendCreateTokenEvents(zone, card, xCoord, yCoord, ges);
+    Server_Card *card = createTokenCard(zone, {cardName, cardProviderId}, xCoord, yCoord,
+                                        nameFromStdString(cmd.annotation()), cmd.destroy_on_zone_change(), ges,
+                                        cmd.face_down(), nameFromStdString(cmd.color()), nameFromStdString(cmd.pt()));
 
     // check if the token is a replacement for an existing card
     if (!targetCard) {
@@ -1160,6 +1219,12 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
 
             if (card->getDoesntUntap() != targetCard->getDoesntUntap()) {
                 card->setAttribute(AttrDoesntUntap, QVariant(targetCard->getDoesntUntap()).toString(), &event);
+                ges.enqueueGameEvent(event, playerId);
+            }
+
+            // The token replaces the card in place, so marked damage stays with it
+            if (card->getDamage() != targetCard->getDamage()) {
+                card->setAttribute(AttrDamage, QString::number(targetCard->getDamage()), &event);
                 ges.enqueueGameEvent(event, playerId);
             }
 
@@ -1563,6 +1628,9 @@ Server_AbstractPlayer::cmdDumpZone(const Command_DumpZone &cmd, ResponseContaine
             cardInfo->set_annotation(card->getAnnotation().toStdString());
             cardInfo->set_destroy_on_zone_change(card->getDestroyOnZoneChange());
             cardInfo->set_doesnt_untap(card->getDoesntUntap());
+            if (card->getDamage() > 0) {
+                cardInfo->set_damage(card->getDamage());
+            }
 
             QMapIterator<int, int> cardCounterIterator(card->getCounters());
             while (cardCounterIterator.hasNext()) {
@@ -1737,6 +1805,9 @@ Response::ResponseCode Server_AbstractPlayer::revealCards(Server_CardZone *zone,
         cardInfo->set_annotation(card->getAnnotation().toStdString());
         cardInfo->set_destroy_on_zone_change(card->getDestroyOnZoneChange());
         cardInfo->set_doesnt_untap(card->getDoesntUntap());
+        if (card->getDamage() > 0) {
+            cardInfo->set_damage(card->getDamage());
+        }
 
         QMapIterator<int, int> cardCounterIterator(card->getCounters());
         while (cardCounterIterator.hasNext()) {

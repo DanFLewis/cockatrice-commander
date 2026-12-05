@@ -54,7 +54,10 @@ class Command_DeckSelect;
 class Command_SetSideboardLock;
 class Command_SetDesignation;
 class Command_ResolveCard;
+class Command_PromptResponse;
 class Command_UndoResolve;
+class Command_DeclareAttacker;
+class Command_ConfirmCombat;
 class Command_ChangeZoneProperties;
 class Command_SetPlaymat;
 class Command_SetPlayerOrder;
@@ -142,6 +145,12 @@ public:
     virtual Response::ResponseCode
     cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
+    cmdPromptResponse(const Command_PromptResponse &cmd, ResponseContainer &rc, GameEventStorage &ges);
+    virtual Response::ResponseCode
+    cmdDeclareAttacker(const Command_DeclareAttacker &cmd, ResponseContainer &rc, GameEventStorage &ges);
+    virtual Response::ResponseCode
+    cmdConfirmCombat(const Command_ConfirmCombat &cmd, ResponseContainer &rc, GameEventStorage &ges);
+    virtual Response::ResponseCode
     cmdSetPlaymat(const Command_SetPlaymat &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode cmdGameSay(const Command_GameSay &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode cmdShuffle(const Command_Shuffle &cmd, ResponseContainer &rc, GameEventStorage &ges);
@@ -196,8 +205,8 @@ public:
     virtual Response::ResponseCode
     cmdChangeZoneProperties(const Command_ChangeZoneProperties &cmd, ResponseContainer &rc, GameEventStorage &ges);
 
-    /// Runs one command, then recomputes what the server derives from the board (Server_Game::recomputeStatics),
-    /// so manual actions can't desync automation.
+    /// Runs one command, offers any triggered abilities, recomputes what the server derives from the board
+    /// (Server_Game::recomputeStatics), and flushes derived rules state (the stack order) into the event storage.
     Response::ResponseCode processGameCommand(const GameCommand &command, ResponseContainer &rc, GameEventStorage &ges);
     void sendGameEvent(const GameEventContainer &event);
 
