@@ -74,8 +74,8 @@ QList<EffectStaticSource> effectStaticSources(Server_Game *game, const rules::Ca
         if (what.isEmpty()) {
             what = ability.api;
         }
-        EffectStaticSource source{controller, card, face, ability, QStringLiteral("%1: %2").arg(card->getName(), what)};
-        source.remembers = entry.remembers;
+        EffectStaticSource source{controller, card, face, ability, QStringLiteral("%1: %2").arg(card->getName(), what),
+                                  entry.remembers, {}};
         for (const RememberedObject &object : entry.remembered) {
             if (rememberedObjectPresent(game, object)) {
                 source.remembered.append(object.card);
