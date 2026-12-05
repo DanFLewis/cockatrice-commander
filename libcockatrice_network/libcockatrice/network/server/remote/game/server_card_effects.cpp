@@ -54,6 +54,7 @@ struct Step
         Designation,
         Damage,
         CardCounter,
+        NamedCounter,
         CreateTokens,
         Counter,
     } kind;
@@ -63,6 +64,8 @@ struct Step
     Server_Card *card = nullptr;
     Server_Player *controller = nullptr;
     int counterId = 0;
+    /// NamedCounter: the counter's name (Forge's or ours) and, in amount, the signed change to make
+    QString counterType = {};
     /// LeaveBattlefield: cards keyed by (battlefield they are on, owner whose zone they go to)
     QMap<std::pair<Server_Player *, Server_Player *>, QList<Server_Card *>> cards = {};
     /// LeaveBattlefield: the owner's zone the cards go to, and where in it (-1 is the bottom)
@@ -1216,6 +1219,70 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 return reason;
             }
             ++supportedEffects;
+        } else if (api == QLatin1String("PutCounter") || api == QLatin1String("RemoveCounter") ||
+                   api == QLatin1String("PutCounterAll")) {
+            const QString type = link.param(QStringLiteral("CounterType")).trimmed();
+            bool ok = false;
+            const int count = link.param(QStringLiteral("CounterNum"), QStringLiteral("1")).toInt(&ok);
+            if (!ok || count <= 0) {
+                return QStringLiteral("this effect has no counter amount the server can read");
+            }
+            const int signedCount = api == QLatin1String("RemoveCounter") ? -count : count;
+            auto addCounters = [&](Server_Card *permanent, Server_Player *battlefield) {
+                if (leaving.contains(permanent)) {
+                    return QStringLiteral("%1 would get counters after leaving the battlefield; resolve it by hand")
+                        .arg(nameOf(permanent));
+                }
+                if (permanent->counterIdForType(type) < 0) {
+                    return QStringLiteral("%1 can't hold another kind of counter (%2); resolve it by hand")
+                        .arg(nameOf(permanent), type);
+                }
+                Step step{Step::NamedCounter, {}, signedCount};
+                step.card = permanent;
+                step.controller = battlefield;
+                step.counterType = type;
+                steps.append(step);
+                return QString();
+            };
+            QString reason;
+            if (api == QLatin1String("PutCounterAll")) {
+                const QString valid = link.param(QStringLiteral("ValidCards"));
+                const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
+                for (Server_Player *p : players) {
+                    Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+                    for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                        const rules::Match m = selector.matches(
+                            factsOf(library, permanent, p == caster, sourcePermanent && permanent == sourcePermanent));
+                        if (m == rules::Match::Unknown) {
+                            return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                                .arg(nameOf(permanent), valid);
+                        }
+                        if (m == rules::Match::Yes) {
+                            reason = addCounters(permanent, p);
+                            if (!reason.isEmpty()) {
+                                return reason;
+                            }
+                        }
+                    }
+                }
+            } else if (targeted) {
+                if (!target.card) {
+                    return QStringLiteral("this spell targets a card, not a player");
+                }
+                reason = addCounters(target.card, target.controller);
+            } else {
+                // Defined$ Self: the permanent an offered trigger came from, while it is still on a battlefield.
+                Server_CardZone *zone = sourcePermanent ? sourcePermanent->getZone() : nullptr;
+                auto *controller = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+                if (!controller || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
+                    return QStringLiteral("%1 needs its own permanent on the battlefield; resolve it by hand").arg(api);
+                }
+                reason = addCounters(sourcePermanent, controller);
+            }
+            if (!reason.isEmpty()) {
+                return reason;
+            }
+            ++supportedEffects;
         } else if (api == QLatin1String("Token") && !targeted) {
             const rules::TokenEffect effect = rules::TokenEffect::parse(link);
             if (!effect.unsupported.isEmpty()) {
@@ -1333,6 +1400,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
             }
             case Step::CardCounter: {
                 const int before = step.card->getCounter(step.counterId);
+                const QString typeBefore = step.card->getCounterType(step.counterId);
                 Command_SetCardCounter cmd;
                 cmd.set_zone(ZoneNames::TABLE);
                 cmd.set_card_id(step.card->getId());
@@ -1347,6 +1415,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     undoStep.playerId = step.controller->getPlayerId();
                     undoStep.cardId = step.card->getId();
                     undoStep.counterId = step.counterId;
+                    undoStep.counterType = typeBefore;
                     undoStep.delta = delta;
                     record.steps.append(undoStep);
                 }
@@ -1356,6 +1425,29 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     notice.set_card_id(step.card->getId());
                     notice.set_card_name(nameOf(step.card).toStdString());
                     notices.append(notice);
+                }
+                break;
+            }
+            case Step::NamedCounter: {
+                const int counterId = step.card->counterIdForType(step.counterType);
+                const int before = step.card->getCounter(counterId);
+                Command_SetCardCounter cmd;
+                cmd.set_zone(ZoneNames::TABLE);
+                cmd.set_card_id(step.card->getId());
+                cmd.set_counter_type(step.counterType.toStdString());
+                cmd.set_counter_value(qMax(0, before + step.amount));
+                ResponseContainer rc(0);
+                step.controller->cmdSetCardCounter(cmd, rc, ges);
+                const int delta = step.card->getCounter(counterId) - before;
+                if (delta != 0) {
+                    ResolveUndoStep undoStep;
+                    undoStep.kind = ResolveUndoStep::CardCounter;
+                    undoStep.playerId = step.controller->getPlayerId();
+                    undoStep.cardId = step.card->getId();
+                    undoStep.counterId = counterId;
+                    undoStep.counterType = Server_Card::normalizeCounterType(step.counterType);
+                    undoStep.delta = delta;
+                    record.steps.append(undoStep);
                 }
                 break;
             }
@@ -1785,7 +1877,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 Server_Player *p = findLivePlayer(game, step.playerId);
                 Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
                 if (!table || !table->getCard(step.cardId)) {
-                    return QStringLiteral("a damaged planeswalker or battle is no longer on the battlefield");
+                    return QStringLiteral("a permanent whose counters changed is no longer on the battlefield");
                 }
                 break;
             }
@@ -2088,7 +2180,11 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                     Command_SetCardCounter cmd;
                     cmd.set_zone(ZoneNames::TABLE);
                     cmd.set_card_id(step.cardId);
-                    cmd.set_counter_id(step.counterId);
+                    if (step.counterType.isEmpty()) {
+                        cmd.set_counter_id(step.counterId);
+                    } else {
+                        cmd.set_counter_type(step.counterType.toStdString());
+                    }
                     cmd.set_counter_value(qMax(0, c->getCounter(step.counterId) - step.delta));
                     ResponseContainer rc(0);
                     p->cmdSetCardCounter(cmd, rc, ges);
