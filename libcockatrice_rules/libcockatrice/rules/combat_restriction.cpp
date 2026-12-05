@@ -97,7 +97,22 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
     }
     if (ability.has(QStringLiteral("Target"))) {
         result.defender = ability.param(QStringLiteral("Target")).trimmed();
-        result.reasons.append(QStringLiteral("defender:") + result.defender);
+        const QStringList parts = result.defender.split(QLatin1Char(','), Qt::SkipEmptyParts);
+        if (parts.isEmpty()) {
+            result.reasons.append(QStringLiteral("defender:"));
+        }
+        for (const QString &rawPart : parts) {
+            const QString part = rawPart.trimmed();
+            if (part == QLatin1String("You")) {
+                result.defenderMask |= ControllerPlayer;
+            } else if (part == QLatin1String("Planeswalker.YouCtrl")) {
+                result.defenderMask |= ControllerPlaneswalker;
+            } else if (part == QLatin1String("Permanent.YouCtrl")) {
+                result.defenderMask |= ControllerPermanent;
+            } else {
+                result.reasons.append(QStringLiteral("defender:") + part);
+            }
+        }
     }
     if (result.kind == AttackCost) {
         result.hasCost = ability.has(QStringLiteral("Cost"));

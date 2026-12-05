@@ -6,6 +6,8 @@
 #include <QString>
 #include <QStringList>
 #include <libcockatrice/rules/cost_payment.h>
+#include <libcockatrice/rules/turn_history.h>
+#include <memory>
 #include "server_card_effects.h"
 
 class GameEventStorage;
@@ -36,12 +38,38 @@ struct ManaRecord
     int lifePaid = 0;
     bool kickRecorded = false; ///< PayCost: the payment set the spell's kick count or Buyback; undoing it clears them
     bool xRecorded = false; ///< PayCost: the payment set the spell's xPaid; undoing it clears it
+    /// PayCost (PW-LOYALTY): the payment moved the loyalty counters of permanent `loyaltySourceId` by `loyaltyDelta`
+    /// (from `loyaltyBefore`) and used its turn's loyalty activation (`loyaltyPrevEpoch` is what it held before).
+    bool loyaltyRecorded = false;
+    int loyaltySourceId = -1;
+    QString loyaltySourceName;
+    int loyaltyDelta = 0;
+    int loyaltyBefore = 0;
+    int loyaltyPrevEpoch = -1;
     /// TapForMana (MANA-S9): the ability's cost had no `T`, so nothing was tapped (and undo untaps nothing).
     bool notTapped = false;
     /// TapForMana (MANA-S9): the cost sacrificed the permanent. The step is the resolver's own LeaveBattlefield undo
     /// (state, attachments, place), filled when the move is made; undo puts the permanent back with it.
     bool sacrificed = false;
     ResolveUndoStep leftStep;
+    /// TurnHistory snapshot before a sacrificed mana tap so Command_UndoMana restores it.
+    std::shared_ptr<const rules::TurnHistory> turnHistoryBefore;
+    int turnHistoryEpoch = -1;
+    /// Trigger offer tokens (player id, stack card id) created by tapping for mana (e.g. City of Brass Taps trigger);
+    /// withdrawn atomically if the mana action is undone.
+    QList<QPair<int, int>> offeredTokens;
+};
+
+/// One selectable option in a NeedsChoice response, carrying which ability it activates and any secondary effects.
+struct ManaChoiceOption
+{
+    int abilityIndex = 0;
+    QString mana;
+    int amount = 1;
+    int selfDamage = 0;
+    int lifeCost = 0;
+    bool sacrificesSelf = false;
+    int triggerDamage = 0;
 };
 
 /// What a tap for mana did or why it did not.
@@ -56,6 +84,7 @@ struct ManaTapResult
     bool unsupported = false;  ///< Refused because the server does not model it (the client may fall back)
     QString reason;
     QStringList options;       ///< letters to choose each mana from
+    QList<ManaChoiceOption> detailedOptions; ///< per-option ability index and secondary effects (NeedsChoice)
     int amount = 0;
     int abilityIndex = 0;
     bool restricted = false;   ///< the ability's mana is restricted; it was added as plain mana
@@ -86,12 +115,15 @@ class ManaTapper
 public:
     ManaTapper(Server_Game *game, Server_Player *player, const rules::CardScriptLibrary &library);
 
-    /// @p card must be on the player's battlefield. @p choice is one letter per mana, or a single letter
-    /// for all of them. Checks everything before changing anything.
+    /// @p card must be on the player's battlefield. @p abilityIndex < 0 inspects all currently activatable
+    /// tap-mana abilities on @p card (prompting across them when 2+ options exist, or running the sole option).
+    /// @p choice is one letter per mana, or a single letter for all of them. Checks everything before changing anything.
     ManaTapResult tap(Server_Card *card, int abilityIndex, const QStringList &choice, GameEventStorage &ges) const;
 
     /// What tap() would do, changing nothing. Done means apply() can make it happen.
     ManaTapResult check(Server_Card *card, int abilityIndex, const QStringList &choice) const;
+    /// Evaluates all activatable mana abilities on @p card when no specific abilityIndex was chosen.
+    ManaTapResult checkAny(Server_Card *card, const QStringList &choice) const;
     /// Taps the card and adds the mana of a Done result from check().
     void apply(const ManaTapResult &checked, GameEventStorage &ges) const;
     /// Like apply(), and records what a sacrifice cost moved in @p record (for undo).
@@ -142,6 +174,7 @@ struct CostPayRequest
     bool hasKicks = false;    ///< the payer chose how many times to kick (ALT-S3)
     int kicks = 0;
     bool buyback = false;     ///< pay the Buyback cost too
+    bool altCost = false;     ///< pay the spell's AlternativeCost static instead of its mana cost (ALT-COST)
     bool hasCost = false;     ///< pay @c cost instead of the card's own (a keyword cost such as Cycling)
     rules::Cost cost;
 };
@@ -169,6 +202,7 @@ struct CostPayResult
     bool kickCharged = false;   ///< the request's kicks (or Buyback) are in the plan
     int kicksValue = 0;
     bool buybackCharged = false;
+    bool altCharged = false;    ///< the plan's cost is the spell's alternative cost
     QList<ManaSource> sources; ///< untapped sources left to tap
     QString cardName;          ///< empty for a face-down spell
     ManaRecord record;

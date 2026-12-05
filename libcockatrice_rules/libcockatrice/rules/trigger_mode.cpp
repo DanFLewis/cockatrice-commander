@@ -27,6 +27,10 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerChangesZoneAllTrigger(*this);
     registerDiscardedTrigger(*this);
     registerCycledTrigger(*this);
+    registerBlocksTrigger(*this);
+    registerSacrificedTrigger(*this);
+    registerTapsForManaTrigger(*this);
+    registerTurnFaceUpTrigger(*this);
 }
 
 TriggerModeRegistry &TriggerModeRegistry::instance()

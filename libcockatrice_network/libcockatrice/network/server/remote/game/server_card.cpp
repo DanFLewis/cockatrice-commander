@@ -24,6 +24,7 @@
 #include "libcockatrice/protocol/pb/serverinfo_cardcounter.pb.h"
 #include "libcockatrice/utility/card_ref.h"
 #include "server_cardzone.h"
+#include "server_combat.h"
 #include "server_game.h"
 #include "server_keyword_statics.h"
 #include "../server_room.h"
@@ -81,10 +82,12 @@ void Server_Card::resetState(bool keepAnnotations)
         setChosenColor(QString());
     }
     setDoesntUntap(false);
+    setSummoningSick(false);
     damage = 0;
     setActiveFace(QString());
     copyOf.clear();
     etbReplacementApplied = false;
+    etbCountersApplied = false;
 }
 
 void Server_Card::setDamage(int _damage)
@@ -142,6 +145,9 @@ QString Server_Card::setAttribute(CardAttribute attribute, const QString &avalue
             }
             return QString::number(damage);
         }
+        case AttrSummoningSick:
+            setSummoningSick(avalue == "1");
+            break;
         case AttrActiveFace:
             if (avalue.size() > MAX_NAME_LENGTH) {
                 return QString(); // too long to be a face name; null means invalid
@@ -354,11 +360,23 @@ void Server_Card::getInfo(ServerInfo_Card *info)
     if (!copyOf.isEmpty()) {
         info->set_copy_of(copyOf.toStdString());
     }
+    if (isOfferedTrigger()) {
+        info->set_ability_token(true);
+        if (const Server_Card *source = getOfferedTriggerSource()) {
+            info->set_ability_source_id(source->getId());
+        }
+        if (offeredAbility >= 0) {
+            info->set_ability_index(offeredAbility);
+        }
+    }
     if (destroyOnZoneChange) {
         info->set_destroy_on_zone_change(true);
     }
     if (doesntUntap) {
         info->set_doesnt_untap(true);
+    }
+    if (summoningSick && zone && zone->getName() == ZoneNames::TABLE) {
+        info->set_summoning_sick(true);
     }
     if (damage > 0) {
         info->set_damage(damage);
@@ -389,6 +407,14 @@ void Server_Card::getInfo(ServerInfo_Card *info)
                 if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
                     for (const QString &keyword : grantedKeywordsOf(game, *library, this).keywords) {
                         info->add_granted_keywords(keyword.toStdString());
+                    }
+                    // Haste from the script, until-end-of-turn grants and statics (the combat keyword list).
+                    const QStringList keywords = combatKeywordsOf(*library, this, nullptr);
+                    for (const QString &keyword : keywords) {
+                        if (keyword.compare(QStringLiteral("Haste"), Qt::CaseInsensitive) == 0) {
+                            info->set_has_haste(true);
+                            break;
+                        }
                     }
                 }
             }

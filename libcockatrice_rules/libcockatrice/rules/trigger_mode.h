@@ -34,6 +34,8 @@ struct TriggerContext
     bool attackAlone = false;               ///< the attacker is the only creature declared
     // AttackerBlocked / AttackerBlockedByCreature events: `facts` is the attacker; this is the blocker.
     CardFacts blocker;                      ///< the blocker, with youControl / isSource set for the watcher
+    // Blocks events: `facts` is the blocker and `blocker` holds the attacker it blocks (the other party of the pair).
+    QString produced;                       ///< TapsForMana events: the mana letters the tap added
     // DamageDone events: `facts` is the damage source; these describe what it hit.
     bool damageToPlayer = false;            ///< the damaged thing is a player (otherwise a card, `damageTarget`)
     bool damageTargetYours = false;         ///< damaged player is the watcher's controller
@@ -57,6 +59,7 @@ struct TriggerEventRule
         PerSubject  ///< once per subject card (an attacker blocked by several creatures)
     };
     Once once = Once::Never;
+    bool subjectIsBlocker = false;  ///< the subject is a declared blocker (live); the event's blocker slot holds the attacker it blocks
     bool subjectHasBlocker = false; ///< the event carries a blocker (TriggerEvent blocker fields) judged as TriggerContext::blocker
     bool subjectIsAttacker = false; ///< the subject is a declared attacker (live) and the context carries what it attacked
     bool subjectIsSpell = false;  ///< the subject is a spell just put on a stack: the context carries its SpellFacts
@@ -122,6 +125,10 @@ void registerFinalChapterTrigger(TriggerModeRegistry &registry);
 void registerChangesZoneAllTrigger(TriggerModeRegistry &registry);
 void registerDiscardedTrigger(TriggerModeRegistry &registry);
 void registerCycledTrigger(TriggerModeRegistry &registry);
+void registerBlocksTrigger(TriggerModeRegistry &registry);
+void registerSacrificedTrigger(TriggerModeRegistry &registry);
+void registerTapsForManaTrigger(TriggerModeRegistry &registry);
+void registerTurnFaceUpTrigger(TriggerModeRegistry &registry);
 
 } // namespace rules
 

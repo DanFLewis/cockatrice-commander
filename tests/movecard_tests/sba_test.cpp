@@ -624,11 +624,12 @@ TEST_F(SbaTest, EntersAsACopyWithNothingToCopyIsTrustedAndDies)
     EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Clone"), 1);
 }
 
-TEST_F(SbaTest, EntersWithCountersZeroZeroIsNotMoved)
+TEST_F(SbaTest, EntersWithCountersIsNotZeroZero)
 {
+    // ETB-COUNTERS: the etbCounter keyword puts its counter on as the card enters, so no 0/0 is reported.
     put(players[0], "Test Walker");
     EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Walker"), 1);
-    EXPECT_EQ(noticesOf(Event_GameLogNotice::SBA_ZERO_TOUGHNESS).size(), 1);
+    EXPECT_EQ(noticesOf(Event_GameLogNotice::SBA_ZERO_TOUGHNESS).size(), 0);
 }
 
 TEST_F(SbaTest, HandSetZeroToughnessIsNotMoved)

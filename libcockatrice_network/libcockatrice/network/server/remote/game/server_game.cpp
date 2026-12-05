@@ -18,14 +18,19 @@
  *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
  ***************************************************************************/
 #include "server_game.h"
+#include "server_etb_counters.h"
 #include <libcockatrice/rules/effects/effect_static.h>
 
 #include <algorithm>
+#include <optional>
 
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/hand_size_static.h>
 
 #include "../server.h"
 #include "../server_database_interface.h"
@@ -62,6 +67,7 @@
 #include "server_cardzone.h"
 #include "server_player.h"
 #include "server_saga.h"
+#include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include "server_response_containers.h"
 #include "server_spectator.h"
 
@@ -298,8 +304,11 @@ void Server_Game::fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pendi
         ServerInfo_Prompt::Option *option = out->add_options();
         option->set_label(o.label.toStdString());
         option->set_player_id(o.playerId);
-        if (pending.spec.kind == PromptSpec::Divide) {
+        if (pending.spec.kind == PromptSpec::Divide || pending.spec.kind == PromptSpec::PickAmounts) {
             option->set_suggested(o.suggested);
+        }
+        if (pending.spec.kind == PromptSpec::PickAmounts) {
+            option->set_max(o.max);
         }
         if (o.cardId >= 0) {
             option->set_zone_name(o.zoneName.toStdString());
@@ -341,6 +350,14 @@ void Server_Game::closePrompt(int reason, const QString &why, GameEventStorage &
         notice.set_card_name(pending.cardName.toStdString());
         notice.set_reason(why.toStdString());
         ges.enqueueGameEvent(notice, pending.casterId);
+    }
+    // PROMPT-AFTER: a question that showed the cards about to be drawn is not simply forgotten.
+    if (pending.revealsDraw && (reason == Event_PromptClosed::CANCELLED || reason == Event_PromptClosed::TIMEOUT ||
+                                reason == Event_PromptClosed::STALE)) {
+        auto *caster = qobject_cast<Server_Player *>(getPlayers().value(pending.casterId, nullptr));
+        if (caster) {
+            caster->drawThenManual(pending, why, ges);
+        }
     }
 }
 
@@ -969,6 +986,45 @@ void Server_Game::noteDiscard(QObject *card, int playerId)
     noteTriggerEvent(event);
 }
 
+void Server_Game::noteSacrificed(QObject *card, int controllerId)
+{
+    const auto *c = qobject_cast<const Server_Card *>(card);
+    const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
+    if (!automateCardEffects || !c || !library || c->isOfferedTrigger() || c->getFaceDown()) {
+        return;
+    }
+    TriggerEvent event;
+    event.kind = rules::TriggerSpec::Event::Sacrificed;
+    event.subject = card;
+    event.name = c->getName();
+    event.activeFace = c->getActiveFace();
+    event.providerId = c->getProviderId();
+    event.token = c->getDestroyOnZoneChange();
+    event.controllerId = controllerId; // the sacrificer, who controls it
+    event.ownerId = -1;
+    event.turnPlayerId = activePlayer;
+    event.facts = serverrules::factsOf(*library, c, true, true);
+    noteTriggerEvent(event);
+}
+
+void Server_Game::noteTappedForMana(QObject *card, int playerId, const QString &produced)
+{
+    const auto *c = qobject_cast<const Server_Card *>(card);
+    if (!automateCardEffects || !c || c->isOfferedTrigger() || c->getFaceDown()) {
+        return;
+    }
+    TriggerEvent event;
+    event.kind = rules::TriggerSpec::Event::TapsForMana;
+    event.subject = card;
+    event.name = c->getName();
+    event.activeFace = c->getActiveFace();
+    event.providerId = c->getProviderId();
+    event.controllerId = playerId;
+    event.produced = produced;
+    event.turnPlayerId = activePlayer;
+    noteTriggerEvent(event);
+}
+
 rules::TurnHistory &Server_Game::editTurnHistory()
 {
     if (turnHistory.use_count() > 1) {
@@ -991,6 +1047,18 @@ void Server_Game::noteCardsDrawn(int playerId, int count, bool undo)
     }
     int &drawn = editTurnHistory().drawn[playerId];
     drawn = undo ? qMax(0, drawn - count) : drawn + count;
+}
+
+void Server_Game::noteSacrificed(int playerId, int ownerId, const rules::CardFacts &facts)
+{
+    if (!automateCardEffects) {
+        return;
+    }
+    rules::TurnSacrifice sac;
+    sac.playerId = playerId;
+    sac.ownerId = ownerId;
+    sac.facts = facts;
+    editTurnHistory().addSacrifice(sac);
 }
 
 void Server_Game::recordTurnHistory(const TriggerEvent &event)
@@ -1106,9 +1174,24 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
         if (!face) {
             continue;
         }
+        card->setLoyaltyPaidEpoch(-1); // a new permanent: no loyalty ability used yet
+        // PW-LOYALTY: a planeswalker enters with counters equal to its printed loyalty (an integer `Loyalty:` line).
+        if (!face->loyalty.isEmpty() && face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QStringLiteral("Planeswalker"))) {
+            bool loyaltyOk = false;
+            const int startLoyalty = face->loyalty.trimmed().toInt(&loyaltyOk);
+            if (loyaltyOk && startLoyalty > 0 && card->getCounters().value(card->counterIdForType(QStringLiteral("loyalty")), 0) == 0) {
+                Event_SetCardCounter loyaltyEvent;
+                loyaltyEvent.set_zone_name(ZoneNames::TABLE);
+                loyaltyEvent.set_card_id(card->getId());
+                if (card->setCounterByType(QStringLiteral("loyalty"), startLoyalty, &loyaltyEvent)) {
+                    ges.enqueueGameEvent(loyaltyEvent, controller->getPlayerId());
+                }
+            }
+        }
         if (rules::checkSupport(*face).vetoed) {
             continue; // an unsupported static or replacement keeps the face manual
         }
+        applyEtbCounters(this, *library, controller, card, *face, ges); // ETB-COUNTERS
         bool tap = false;
         bool noUntap = false;
         int tapUnlessLife = 0;
@@ -1300,7 +1383,10 @@ void Server_Game::offerZoneBatches(GameEventStorage &ges, QList<QPair<int, int>>
             event.kind == rules::TriggerSpec::Event::ZoneChanged ||
             event.kind == rules::TriggerSpec::Event::Cycled ||
             event.kind == rules::TriggerSpec::Event::Discarded ||
+            event.kind == rules::TriggerSpec::Event::Sacrificed ||
+            event.kind == rules::TriggerSpec::Event::TapsForMana ||
             event.kind == rules::TriggerSpec::Event::LifeLost ||
+            event.kind == rules::TriggerSpec::Event::Taps ||
             event.kind == rules::TriggerSpec::Event::Untaps) {
             events.append(event);
         }
@@ -1788,6 +1874,19 @@ void Server_Game::setActivePlayer(int _activePlayer)
     removeArrows(0, true);
 
     activePlayer = _activePlayer;
+    // Rule 302.6: what the new active player controls now has been under their control since their turn began.
+    if (Server_AbstractPlayer *active = getPlayers().value(activePlayer, nullptr)) {
+        if (Server_CardZone *table = active->getZones().value(ZoneNames::TABLE)) {
+            GameEventStorage sickGes;
+            for (Server_Card *c : table->getCards()) {
+                if (c->getSummoningSick()) {
+                    active->setCardAttrHelper(sickGes, activePlayer, ZoneNames::TABLE, c->getId(), AttrSummoningSick,
+                                              QStringLiteral("0"));
+                }
+            }
+            sickGes.sendToGame(this);
+        }
+    }
     endStepHandled = false;
     offeredPhasesThisTurn = 0;
     stopsNotifiedThisTurn = 0;
@@ -1850,6 +1949,74 @@ void Server_Game::setActivePhase(int newPhase)
         runEndStepHooks();
     }
     turnHooks.runPhaseBegan(*this, previousPhase, newPhase);
+}
+
+void Server_Game::autoPassSteps(bool handDraw, bool combatConfirmed)
+{
+    QMutexLocker locker(&gameMutex);
+
+    if (!automateCardEffects || !gameStarted || activePlayer == -1) {
+        return;
+    }
+    const auto hasStop = [this](int phase) {
+        for (auto it = phaseStops.constBegin(); it != phaseStops.constEnd(); ++it) {
+            if ((it.value() & (1u << phase)) && participants.contains(it.key())) {
+                return true;
+            }
+        }
+        return false;
+    };
+    constexpr int drawPhase = 2;
+    constexpr int main1Phase = 3;
+    constexpr int combatDamagePhase = combat::DECLARE_BLOCKERS_PHASE + 1;
+    constexpr int endOfCombatPhase = combat::LAST_PHASE;
+    constexpr int main2Phase = 9;
+    const CombatState &state = combatState;
+
+    // Unconfirming reopens the earlier step, so what the command was waiting for works again.
+    if (combatConfirmed) {
+        if (activePhase == combat::DECLARE_BLOCKERS_PHASE && !state.getAttackersConfirmed()) {
+            setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
+            return;
+        }
+        if (activePhase == combatDamagePhase && state.getAttackersConfirmed() && !state.getBlockersConfirmed() &&
+            state.getDamageStep() == 0) {
+            setActivePhase(combat::DECLARE_BLOCKERS_PHASE);
+            return;
+        }
+    }
+
+    if (stepsWaitOnPlayer()) {
+        return;
+    }
+    // Each hop is re-checked after the phase hooks ran: a phase trigger offered by the step just entered holds the
+    // next hop back.
+    if (handDraw && activePhase == drawPhase) {
+        setActivePhase(main1Phase);
+        return;
+    }
+    if (!state.isActive()) {
+        return;
+    }
+    if (activePhase == combat::DECLARE_ATTACKERS_PHASE && state.getAttackersConfirmed() &&
+        !state.getAttacks().isEmpty() && !state.getBlockersConfirmed() && state.getBlockConfirmedBy().isEmpty() &&
+        state.getDamageStep() == 0) {
+        setActivePhase(combat::DECLARE_BLOCKERS_PHASE);
+        return;
+    }
+    if (activePhase == combat::DECLARE_BLOCKERS_PHASE && state.getAttackersConfirmed() &&
+        state.getBlockersConfirmed() && state.getDamageStep() == 0) {
+        setActivePhase(combatDamagePhase);
+        return;
+    }
+    if (activePhase == combatDamagePhase && state.getDamageStep() >= 2) {
+        setActivePhase(endOfCombatPhase);
+    }
+    // End of combat passes to the second main phase once it offered nothing, unless someone stops there.
+    if (activePhase == endOfCombatPhase && state.isActive() && state.getDamageStep() >= 2 &&
+        !hasStop(endOfCombatPhase) && !stepsWaitOnPlayer()) {
+        setActivePhase(main2Phase);
+    }
 }
 
 void Server_Game::setPhaseStops(int playerId, quint32 mask)
@@ -2035,9 +2202,58 @@ void Server_Game::runCleanupHooks(GameEventStorage &ges)
     if (!player || player->getConceded()) {
         return;
     }
+    int maxHandSize = MAXIMUM_HAND_SIZE;
+    bool unlimitedHandSize = false;
+    if (automateCardEffects) {
+        if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
+            std::optional<int> fixed;
+            int delta = 0;
+            for (Server_Player *controller : serverrules::livePlayers(this)) {
+                const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+                if (!table) {
+                    continue;
+                }
+                const bool isSelf = controller == player;
+                for (const Server_Card *card : table->getCards()) {
+                    if (card->getFaceDown() || card->isOfferedTrigger()) {
+                        continue;
+                    }
+                    const rules::CardFace *face = serverrules::faceOf(*library, card);
+                    if (!face) {
+                        continue;
+                    }
+                    for (const rules::ScriptAbility &ability : face->statics) {
+                        const rules::HandSizeStatic hs = rules::HandSizeStatic::parse(ability);
+                        if (!hs.isSupported()) {
+                            continue;
+                        }
+                        const bool affects = (hs.target == rules::HandSizeStatic::Player) ||
+                                             (hs.target == rules::HandSizeStatic::You && isSelf) ||
+                                             (hs.target == rules::HandSizeStatic::Opponent && !isSelf);
+                        if (!affects) {
+                            continue;
+                        }
+                        if (hs.kind == rules::HandSizeStatic::SetUnlimited) {
+                            unlimitedHandSize = true;
+                        } else if (hs.kind == rules::HandSizeStatic::SetFixed) {
+                            fixed = hs.value;
+                        } else if (hs.kind == rules::HandSizeStatic::Raise) {
+                            delta += hs.value;
+                        }
+                    }
+                }
+            }
+            if (!unlimitedHandSize) {
+                maxHandSize = qMax(0, fixed.value_or(MAXIMUM_HAND_SIZE) + delta);
+            }
+        }
+    }
+    if (unlimitedHandSize) {
+        return;
+    }
     Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
     const int handSize = hand ? hand->getCards().size() : 0;
-    if (handSize > MAXIMUM_HAND_SIZE) {
+    if (handSize > maxHandSize) {
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::HAND_SIZE_EXCEEDED);
         notice.set_value(handSize);

@@ -55,6 +55,10 @@ struct ScriptAbility
     /// Parses `SP$ Draw | NumCards$ 2`. Returns an ability with an empty kind when the text is
     /// not in that form (a plain SVar such as `Count$Valid Creature.YouCtrl` is not).
     static ScriptAbility parse(const QString &text);
+
+    /// `ChangeZone | Origin$ Stack | Destination$ Exile` with no subject: "exile CARDNAME" as the last step of a spell.
+    /// The server sends the resolving spell to exile instead of the graveyard (TGT-NONE); there is no move to plan.
+    [[nodiscard]] bool isSpellSelfExile() const;
     [[nodiscard]] bool isValid() const
     {
         return !kind.isEmpty();

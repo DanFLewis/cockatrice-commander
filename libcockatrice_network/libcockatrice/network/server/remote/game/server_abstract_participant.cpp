@@ -619,7 +619,8 @@ bool commandOffersTriggers(GameCommand::GameCommandType type)
 {
     // Manual play only: a hand-made draw, tap, life change or targeting arrow offers what a script waits for.
     return type == GameCommand::MOVE_CARD || type == GameCommand::DRAW_CARDS || type == GameCommand::SET_CARD_ATTR ||
-           type == GameCommand::INC_COUNTER || type == GameCommand::SET_COUNTER || type == GameCommand::CREATE_ARROW;
+           type == GameCommand::INC_COUNTER || type == GameCommand::SET_COUNTER || type == GameCommand::CREATE_ARROW ||
+           type == GameCommand::FLIP_CARD;
 }
 
 /// Commands whose automated moves offer ChangesZoneAll triggers (and nothing else): a resolve, an ability's effect,
@@ -628,7 +629,7 @@ bool commandOffersZoneBatches(GameCommand::GameCommandType type)
 {
     return type == GameCommand::RESOLVE_CARD || type == GameCommand::ACTIVATE_ABILITY ||
            type == GameCommand::PROMPT_RESPONSE || type == GameCommand::PAY_COST ||
-           type == GameCommand::DEAL_COMBAT_DAMAGE;
+           type == GameCommand::TAP_FOR_MANA || type == GameCommand::DEAL_COMBAT_DAMAGE;
 }
 } // namespace
 
@@ -646,7 +647,8 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &command, Respo
     SagaLoreWatch sagaLore(g); // lore counters before the command, whoever changes them
     g->takeResolveEntered();
     const int resolvesBefore = g->getResolvesRecorded();
-    QList<QPair<int, int>> sagaOffers; // offers made after a resolve; its undo withdraws them with the rest
+    const int manaBefore = getManaActionsRecorded();
+    QList<QPair<int, int>> sagaOffers; // offers made after a resolve or mana tap; undo withdraws them with the rest
     const Response::ResponseCode response = dispatchGameCommand(command, rc, ges);
     if (response == Response::RespOk && type != GameCommand::UNDO_RESOLVE) {
         offerEnterCopies(g, ges); // a card entering as a copy becomes one before its replacements and triggers
@@ -682,11 +684,22 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &command, Respo
     }
     if (!sagaOffers.isEmpty() && g->getResolvesRecorded() > resolvesBefore) {
         g->addOffersToLastResolve(sagaOffers);
+    } else if (!sagaOffers.isEmpty() && getManaActionsRecorded() > manaBefore) {
+        addOffersToLastMana(sagaOffers);
     }
     // Leaving removes this participant and may close the game; removeParticipant recomputes and flushes for itself.
     g->recomputeStatics(ges);
     g->applyAdvisorySbas(ges, type == GameCommand::UNDO_RESOLVE);
     g->flushRulesState(ges);
+    if (response == Response::RespOk) {
+        // Step auto-advance, once this command's offers and prompts are in place so "nothing waits" is accurate.
+        const bool handDraw = type == GameCommand::DRAW_CARDS && g->getActivePlayer() == getPlayerId();
+        const bool combatConfirmed = type == GameCommand::CONFIRM_COMBAT;
+        if (handDraw || combatConfirmed || type == GameCommand::DEAL_COMBAT_DAMAGE ||
+            type == GameCommand::RESOLVE_CARD || type == GameCommand::PROMPT_RESPONSE) {
+            g->autoPassSteps(handDraw, combatConfirmed);
+        }
+    }
     return response;
 }
 

@@ -7,6 +7,7 @@
 #include "../server_card.h"
 #include "../server_card_effects.h"
 #include "../server_cardzone.h"
+#include "../server_game.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "../../server_response_containers.h"
@@ -53,14 +54,17 @@ public:
     ZoneAllEffect(QList<Move> _moves,
                   bool _fromBattlefield,
                   bool _gainControl,
+                  bool _isSacrifice,
                   QString _destination,
                   int _omitted,
                   int _auras,
+                  Server_Game *_game,
+                  const rules::CardScriptLibrary *_library,
                   Server_Player *_caster,
                   QString _spellName)
         : moves(std::move(_moves)), fromBattlefield(_fromBattlefield), gainControl(_gainControl),
-          destination(std::move(_destination)), omitted(_omitted), auras(_auras), caster(_caster),
-          spellName(std::move(_spellName))
+          isSacrifice(_isSacrifice), destination(std::move(_destination)), omitted(_omitted), auras(_auras),
+          game(_game), library(_library), caster(_caster), spellName(std::move(_spellName))
     {
     }
 
@@ -120,6 +124,14 @@ private:
             Server_Player *owner = it.key().second;
             const int batchStart = step.leftBattlefield.size();
             for (Server_Card *permanent : it.value()) {
+                if (isSacrifice && game && library) {
+                    rules::CardFacts sacFacts = serverrules::factsOf(*library, permanent, true, false);
+                    if (permanent->getFaceDown()) {
+                        sacFacts.typesKnown = false;
+                        sacFacts.types.clear();
+                    }
+                    game->noteSacrificed(battlefield->getPlayerId(), owner->getPlayerId(), sacFacts);
+                }
                 step.leftBattlefield.append(effectsupport::snapshotCard(permanent, battlefield->getPlayerId(),
                                                                         owner->getPlayerId(), destination, 0));
                 for (Server_Card *attached : permanent->getAttachedCards()) {
@@ -183,9 +195,12 @@ private:
     QList<Move> moves;
     bool fromBattlefield;
     bool gainControl;
+    bool isSacrifice;
     QString destination;
     int omitted;
     int auras;
+    Server_Game *game;
+    const rules::CardScriptLibrary *library;
     Server_Player *caster;
     QString spellName;
 };
@@ -299,8 +314,9 @@ public:
                 moves.append({p, owner, card});
             }
         }
-        out.effects.append(std::make_shared<ZoneAllEffect>(moves, fromBattlefield, gainControl, destination, omitted,
-                                                           auras, ctx.caster,
+        const bool isSacrifice = link.api == QLatin1String("SacrificeAll");
+        out.effects.append(std::make_shared<ZoneAllEffect>(moves, fromBattlefield, gainControl, isSacrifice, destination,
+                                                           omitted, auras, ctx.game, ctx.library, ctx.caster,
                                                            ctx.spell ? ctx.spell->getName() : QString()));
         return {};
     }

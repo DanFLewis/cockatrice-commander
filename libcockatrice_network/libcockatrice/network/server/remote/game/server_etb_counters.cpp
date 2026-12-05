@@ -1,0 +1,68 @@
+// Enters-with-counters (ETB-COUNTERS): see server_etb_counters.h.
+
+#include "server_etb_counters.h"
+
+#include "effect_support.h"
+#include "server_card.h"
+#include "server_cardzone.h"
+#include "server_game.h"
+#include "server_player.h"
+#include "server_rules_support.h"
+
+#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/etb_counter.h>
+#include <libcockatrice/utility/zone_names.h>
+
+void applyEtbCounters(Server_Game *game,
+                      const rules::CardScriptLibrary &library,
+                      Server_Player *controller,
+                      Server_Card *card,
+                      const rules::CardFace &face,
+                      GameEventStorage &ges)
+{
+    if (card->getEtbCountersApplied()) {
+        return;
+    }
+    Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+    if (!table || table->getCard(card->getId()) != card) {
+        return;
+    }
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.caster = controller;
+    ctx.library = &library;
+    ctx.spell = card; // carries the X and kicker count the server recorded when it was cast
+    ctx.sourcePermanent = card;
+    ctx.excludeFromBoard = card; // it counts what was on the battlefield before it entered
+    ctx.svars = &face.svars;
+    ctx.players = serverrules::livePlayers(game);
+    for (const QString &keyword : face.keywords) {
+        const rules::EtbCounter etb = rules::EtbCounter::parse(keyword, face.svars);
+        if (!etb.isValid()) {
+            continue;
+        }
+        if (!etb.checkSvar.isEmpty()) {
+            int gate = 0;
+            if (!effectsupport::evalAmount(etb.checkSvar, ctx, &gate) || !etb.compareHolds(gate)) {
+                continue; // false, or unknown (a manual cast): the players add the counters
+            }
+        }
+        int amount = etb.count;
+        if (!etb.countExpr.isEmpty() && !effectsupport::evalAmount(etb.countExpr, ctx, &amount)) {
+            continue;
+        }
+        if (amount <= 0) {
+            continue;
+        }
+        const int counterId = card->counterIdForType(etb.type);
+        Command_SetCardCounter cmd;
+        cmd.set_zone(ZoneNames::TABLE);
+        cmd.set_card_id(card->getId());
+        cmd.set_counter_type(etb.type.toStdString());
+        cmd.set_counter_value(card->getCounter(counterId) + amount);
+        ResponseContainer rc(0);
+        controller->cmdSetCardCounter(cmd, rc, ges);
+    }
+    card->setEtbCountersApplied(true);
+}

@@ -277,6 +277,18 @@ cockatrice_add_test(
 )
 cockatrice_add_test(
   NAME
+  issue_reporter_test
+  SOURCES
+  ${CMAKE_SOURCE_DIR}/servatrice/src/issue_reporter.cpp
+  ${CMAKE_SOURCE_DIR}/servatrice/src/ratelimiter.cpp
+  issue_reporter_test.cpp
+  INCLUDE_DIRS
+  ${CMAKE_SOURCE_DIR}/servatrice/src
+  LABELS
+  server
+)
+cockatrice_add_test(
+  NAME
   forwarded_address_test
   SOURCES
   ${CMAKE_SOURCE_DIR}/servatrice/src/forwarded_address.cpp

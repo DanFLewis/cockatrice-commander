@@ -187,3 +187,30 @@ TEST(CombatRestriction, OtherLinesAreNone)
     EXPECT_EQ(parse("Count$Valid Creature.YouCtrl").kind, CombatRestriction::None);
     EXPECT_FALSE(CombatRestriction().isSupported());
 }
+
+TEST(CombatRestriction, TargetYouAndPlaneswalkerAreSupported)
+{
+    const CombatRestriction prison = parse("Mode$ CantAttackUnless | ValidCard$ Creature | Target$ You | Cost$ 2");
+    EXPECT_EQ(prison.kind, CombatRestriction::AttackCost);
+    EXPECT_TRUE(prison.isSupported());
+    EXPECT_EQ(prison.defenderMask, CombatRestriction::ControllerPlayer);
+
+    const CombatRestriction annex =
+        parse("Mode$ CantAttackUnless | ValidCard$ Creature | Target$ You,Planeswalker.YouCtrl | Cost$ 2");
+    EXPECT_EQ(annex.kind, CombatRestriction::AttackCost);
+    EXPECT_TRUE(annex.isSupported());
+    EXPECT_EQ(annex.defenderMask,
+              CombatRestriction::ControllerPlayer | CombatRestriction::ControllerPlaneswalker);
+
+    const CombatRestriction perm =
+        parse("Mode$ CantAttack | ValidCard$ Creature | Target$ You,Permanent.YouCtrl");
+    EXPECT_EQ(perm.kind, CombatRestriction::CantAttack);
+    EXPECT_TRUE(perm.isSupported());
+    EXPECT_EQ(perm.defenderMask,
+              CombatRestriction::ControllerPlayer | CombatRestriction::ControllerPermanent);
+
+    const CombatRestriction bad =
+        parse("Mode$ CantAttackUnless | ValidCard$ Creature | Target$ You,Player.IsRemembered | Cost$ 2");
+    EXPECT_FALSE(bad.isSupported());
+    EXPECT_TRUE(bad.reasons.contains("defender:Player.IsRemembered"));
+}

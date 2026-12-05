@@ -7,6 +7,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/etb_counter.h>
+#include <libcockatrice/rules/hand_size_static.h>
 #include <libcockatrice/rules/pt_static.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
@@ -233,8 +234,13 @@ TEST(ScriptSupport, DiscardAndSacrificeNeedAPlayerPickedChoice)
 
 TEST(ScriptSupport, PicksThatFollowAChangeStayManual)
 {
-    EXPECT_EQ(spellReasons("SP$ Draw | NumCards$ 2 | SubAbility$ DB", "DB$ Discard | Defined$ You | Mode$ TgtChoose"),
-              QStringList{"prompt:after-draw"});
+    // A pick after a Draw is asked against the hand as the draw leaves it; only other hand changes stay manual.
+    EXPECT_TRUE(spellReasons("SP$ Draw | NumCards$ 2 | SubAbility$ DB", "DB$ Discard | Defined$ You | Mode$ TgtChoose")
+                    .isEmpty());
+    EXPECT_EQ(spellReasons("SP$ ChangeZone | Origin$ Battlefield | Destination$ Hand | Defined$ Self | SubAbility$ DB",
+                           "DB$ Discard | Defined$ You | Mode$ TgtChoose")
+                  .last(),
+              QStringLiteral("prompt:after-changezone"));
     EXPECT_TRUE(spellReasons("SP$ Discard | Defined$ You | Mode$ TgtChoose | SubAbility$ DB", "DB$ Draw | NumCards$ 1")
                     .isEmpty());
     EXPECT_EQ(spellReasons("SP$ Token | TokenScript$ w_1_1 | SubAbility$ DB", "DB$ Sacrifice | SacValid$ Creature")
@@ -243,6 +249,18 @@ TEST(ScriptSupport, PicksThatFollowAChangeStayManual)
     EXPECT_EQ(spellReasons("SP$ Discard | Defined$ You | Mode$ TgtChoose | SubAbility$ DB",
                            "DB$ Discard | Defined$ Player.Opponent | Mode$ TgtChoose"),
               QStringList{"prompt:after-discard"});
+}
+
+TEST(ScriptSupport, ExileCardnameFromTheStackIsASelfExileLink)
+{
+    EXPECT_TRUE(ScriptAbility::parse("DB$ ChangeZone | Origin$ Stack | Destination$ Exile").isSpellSelfExile());
+    EXPECT_FALSE(ScriptAbility::parse("DB$ ChangeZone | Origin$ Stack | Destination$ Exile | Defined$ Self").isSpellSelfExile());
+    CardFace face;
+    face.abilities.append(ScriptAbility::parse("SP$ Draw | NumCards$ 1 | SubAbility$ DBX"));
+    face.svars.insert("DBX", "DB$ ChangeZone | Origin$ Stack | Destination$ Exile");
+    EXPECT_TRUE(checkSupport(face).abilities[0].reasons.isEmpty());
+    face.svars["DBX"] = "DB$ ChangeZone | Origin$ Stack | Destination$ Exile | WithCountersType$ TIME";
+    EXPECT_FALSE(checkSupport(face).abilities[0].reasons.isEmpty());
 }
 
 TEST(ScriptSupport, MissingSubAbilitySvarIsReported)
@@ -429,9 +447,9 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
     EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.Green | "
                       "Execute$ TrigDraw"),
               QStringList{"trigger-valid:Creature.Green"});
-    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self+kicked | "
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self+kicked 2 | "
                       "Execute$ TrigDraw"),
-              QStringList{"trigger-valid:Card.Self+kicked"});
+              QStringList{"trigger-valid:Card.Self+kicked 2"});
     EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Ante | Destination$ Battlefield | ValidCard$ Card.Self | "
                       "Execute$ TrigDraw"),
               QStringList{"trigger-zone:Origin.Ante"});
@@ -1479,6 +1497,34 @@ TEST(ScriptSupport, CounterEffectsAcceptIntegerCountsAndRefuseThePlayerAndExpres
                     .contains("param:PutCounter.Placer"));
 }
 
+TEST(EtbCounter, ReadsSVarCountsAndCheckSVarConditions)
+{
+    const QMap<QString, QString> svars{{"X", "Count$Valid Creature.YouCtrl"},
+                                       {"WasKicked", "Count$Kicked.1.0"},
+                                       {"Y", "Count$xPaid"}};
+    const rules::EtbCounter amount = rules::EtbCounter::parse("etbCounter:P1P1:X", svars);
+    EXPECT_TRUE(amount.isValid());
+    EXPECT_EQ(amount.countExpr, QString("X"));
+    const rules::EtbCounter kicked =
+        rules::EtbCounter::parse("etbCounter:P1P1:2:CheckSVar$ WasKicked:If kicked, two counters.", svars);
+    EXPECT_TRUE(kicked.isValid());
+    EXPECT_EQ(kicked.count, 2);
+    EXPECT_EQ(kicked.checkSvar, QString("WasKicked"));
+    EXPECT_TRUE(kicked.compareHolds(1));
+    EXPECT_FALSE(kicked.compareHolds(0));
+    const rules::EtbCounter compared =
+        rules::EtbCounter::parse("etbCounter:P1P1:1:CheckSVar$ X | SVarCompare$ LT2:fewer than two.", svars);
+    EXPECT_TRUE(compared.isValid());
+    EXPECT_TRUE(compared.compareHolds(1));
+    EXPECT_FALSE(compared.compareHolds(2));
+    // An unknown SVar, another condition kind or an unreadable count keeps the keyword manual.
+    EXPECT_TRUE(rules::EtbCounter::parse("etbCounter:P1P1:Q", svars).unsupported.contains("keyword:etbCounter.count"));
+    EXPECT_TRUE(rules::EtbCounter::parse("etbCounter:P1P1:1:CheckSVar$ Missing:x", svars)
+                    .unsupported.contains("keyword:etbCounter.condition"));
+    EXPECT_TRUE(rules::EtbCounter::parse("etbCounter:P1P1:1:Revolt$ True:x", svars)
+                    .unsupported.contains("keyword:etbCounter.condition"));
+}
+
 TEST(EtbCounter, ParsesOnlyTheUnconditionalFixedCountForm)
 {
     const EtbCounter plain = EtbCounter::parse("etbCounter:P1P1:2");
@@ -1534,6 +1580,58 @@ TEST(ReplacementClassTest, SelfEnterStateLinesAreSupportedAndOthersAreNot)
     CardFace others = face("Event$ Untap | ActiveZones$ Battlefield | ValidCard$ Creature.EnchantedBy | "
                            "ValidStepTurnToController$ You | Layer$ CantHappen", {});
     EXPECT_TRUE(checkSupport(others).vetoed);
+}
+
+TEST(HandSizeStaticTest, ParsesSupportedAndRejectsUnsupported)
+{
+    const HandSizeStatic unlimited = HandSizeStatic::parse(
+        ScriptAbility::parse("Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited | Description$ x"));
+    EXPECT_TRUE(unlimited.isSupported());
+    EXPECT_EQ(unlimited.kind, HandSizeStatic::SetUnlimited);
+    EXPECT_EQ(unlimited.target, HandSizeStatic::You);
+
+    const HandSizeStatic global = HandSizeStatic::parse(
+        ScriptAbility::parse("Mode$ Continuous | EffectZone$ Battlefield | Affected$ Player | SetMaxHandSize$ Unlimited"));
+    EXPECT_TRUE(global.isSupported());
+    EXPECT_EQ(global.target, HandSizeStatic::Player);
+
+    const HandSizeStatic fixed = HandSizeStatic::parse(
+        ScriptAbility::parse("Mode$ Continuous | Affected$ You | SetMaxHandSize$ 10"));
+    EXPECT_TRUE(fixed.isSupported());
+    EXPECT_EQ(fixed.kind, HandSizeStatic::SetFixed);
+    EXPECT_EQ(fixed.value, 10);
+
+    const HandSizeStatic raise = HandSizeStatic::parse(
+        ScriptAbility::parse("Mode$ Continuous | Affected$ Opponent | RaiseMaxHandSize$ -3"));
+    EXPECT_TRUE(raise.isSupported());
+    EXPECT_EQ(raise.kind, HandSizeStatic::Raise);
+    EXPECT_EQ(raise.target, HandSizeStatic::Opponent);
+    EXPECT_EQ(raise.value, -3);
+
+    // Unsupported forms remain rejected.
+    EXPECT_FALSE(HandSizeStatic::parse(
+                     ScriptAbility::parse("Mode$ Continuous | Condition$ Delirium | Affected$ Opponent | SetMaxHandSize$ 4"))
+                     .isSupported());
+    EXPECT_FALSE(HandSizeStatic::parse(
+                     ScriptAbility::parse("Mode$ Continuous | Affected$ You | SetMaxHandSize$ X"))
+                     .isSupported());
+    EXPECT_FALSE(HandSizeStatic::parse(
+                     ScriptAbility::parse("Mode$ Continuous | Affected$ Player.Chosen | SetMaxHandSize$ 4"))
+                     .isSupported());
+
+    // Synthetic cards with SetMaxHandSize$ Unlimited or CantAttackUnless Target$ You are not vetoed.
+    const CardScript tower = CardScript::parse(
+        "Name:Test Tower\nManaCost:no cost\nTypes:Land\n"
+        "S:Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited | Description$ x\n"
+        "A:AB$ Mana | Cost$ T | Produced$ C\n");
+    ASSERT_EQ(tower.faces.size(), 1);
+    EXPECT_FALSE(checkSupport(tower.faces[0]).vetoed);
+
+    const CardScript prison = CardScript::parse(
+        "Name:Test Prison\nManaCost:2 W\nTypes:Enchantment\n"
+        "S:Mode$ CantAttackUnless | ValidCard$ Creature | Target$ You | Cost$ 2 | Description$ x\n");
+    ASSERT_EQ(prison.faces.size(), 1);
+    EXPECT_FALSE(checkSupport(prison.faces[0]).vetoed);
 }
 
 TEST(ImmediateTriggerAndPlaySupport, ReflexiveSpellCastChainIsSupported)

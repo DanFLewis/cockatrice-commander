@@ -36,6 +36,40 @@ namespace effectsupport
 
 static const QMap<QString, QString> *svarsOf(const EffectPlanContext &ctx);
 
+rules::CardFacts plannedTokenFacts(const rules::CardScriptLibrary &library,
+                                   const QString &script,
+                                   bool youControl,
+                                   bool tapped)
+{
+    rules::CardFacts facts;
+    facts.tapped = tapped;
+    facts.youControl = youControl;
+    facts.commanderKnown = true;
+    facts.countersKnown = true;
+    facts.tokenKnown = true;
+    facts.isToken = true;
+    facts.cmcKnown = true; // a token has no mana cost
+    const std::shared_ptr<const rules::CardScript> token = library.findToken(script);
+    if (!token || token->faces.isEmpty()) {
+        return facts;
+    }
+    const rules::CardFace &face = token->faces.first();
+    facts.typesKnown = true;
+    facts.types = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    facts.keywordsKnown = true;
+    facts.keywords = face.keywords;
+    if (int p = 0, t = 0; face.basePowerToughness(p, t)) {
+        facts.powerKnown = true;
+        facts.power = p;
+        facts.toughness = t;
+    }
+    for (const QString &keyword : face.keywords) {
+        facts.changeling = facts.changeling || (keyword.trimmed() == QLatin1String("Changeling") &&
+                                                facts.types.contains(QStringLiteral("Creature")));
+    }
+    return facts;
+}
+
 QString planTokens(const rules::CardScriptLibrary &library,
                    const rules::ScriptAbility &link,
                    TokenPlan &plan,
@@ -88,10 +122,33 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
     }
     const Server_Card *source = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
     rules::BoardView board;
+    if (ctx.game && ctx.caster) {
+        board.yourTurn = ctx.game->getActivePlayer() == ctx.caster->getPlayerId();
+        if (ctx.game->getAutomateCardEffects()) {
+            board.turnHistory = ctx.game->getTurnHistory();
+            board.viewerId = ctx.caster->getPlayerId();
+            for (const Server_Player *player : ctx.players) {
+                if (player != ctx.caster) {
+                    board.opponentIds.append(player->getPlayerId());
+                }
+            }
+        }
+    }
+    // Tokens earlier links of this resolve will make count as permanents for a later amount (Token, then a pump
+    // counted from the board).
+    if (ctx.plannedTokenFacts) {
+        for (rules::CardFacts facts : *ctx.plannedTokenFacts) {
+            facts.typesMutable = typesMutable;
+            board.battlefield.append(facts);
+        }
+    }
     for (const Server_Player *player : ctx.players) {
         const bool mine = player == ctx.caster;
         if (const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE)) {
             for (const Server_Card *card : table->getCards()) {
+                if (card == ctx.excludeFromBoard) {
+                    continue;
+                }
                 rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == source);
                 if (card->getFaceDown()) {
                     facts.typesKnown = false;
@@ -153,6 +210,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
             board.targetPlayerHand = static_cast<int>(hand->getCards().size());
         }
     }
+    if (ctx.remembered && ctx.remembered->highestDiscarded >= 0) {
+        board.highestDiscarded = ctx.remembered->highestDiscarded;
+    }
     if (ctx.remembered && ctx.remembered->produced) {
         QList<rules::CardFacts> list;
         for (const Server_Card *card : ctx.remembered->cards) {
@@ -166,6 +226,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
             list.append(facts);
         }
         board.remembered = list;
+        board.rememberedAmount = ctx.remembered->amount;
     }
     if (ctx.targetCard) {
         rules::CardFacts target = serverrules::factsOf(library, ctx.targetCard, ctx.targetController == ctx.caster);
@@ -335,6 +396,7 @@ ResolveSnapshotCard snapshotCard(const Server_Card *card,
     snap.attacking = card->getAttacking();
     snap.doesntUntap = card->getDoesntUntap();
     snap.damage = card->getDamage();
+    snap.summoningSick = card->getSummoningSick();
     snap.color = card->getColor();
     snap.pt = card->getPT();
     snap.basePT = card->getBasePT();
@@ -380,6 +442,10 @@ void restoreCardState(Server_Player *owner,
     }
     if (snap.doesntUntap && !card->getDoesntUntap()) {
         owner->setCardAttrHelper(ges, ownerId, zoneName, cardId, AttrDoesntUntap, QStringLiteral("1"));
+    }
+    if (zoneName == ZoneNames::TABLE && card->getSummoningSick() != snap.summoningSick) {
+        owner->setCardAttrHelper(ges, ownerId, zoneName, cardId, AttrSummoningSick,
+                                 snap.summoningSick ? QStringLiteral("1") : QStringLiteral("0"));
     }
     if (snap.damage > 0 && card->getDamage() != snap.damage) {
         owner->setCardAttrHelper(ges, ownerId, zoneName, cardId, AttrDamage, QString::number(snap.damage));
@@ -441,8 +507,22 @@ Server_Card *recreateToken(Server_Player *owner,
     cmd.set_face_down(snap.faceDown);
     cmd.set_x(snap.x);
     cmd.set_y(snap.y);
+    // An ability token on the stack comes back marked before its create event goes out.
+    Server_Card *markSource = nullptr;
+    if (snap.offeredTrigger >= 0 || snap.offeredAbility >= 0) {
+        if (Server_Player *sourceController = findLivePlayer(owner->getGame(), snap.offeredTriggerSourcePlayerId)) {
+            if (Server_CardZone *table = sourceController->getZones().value(ZoneNames::TABLE)) {
+                markSource = table->getCard(snap.offeredTriggerSourceId);
+            }
+        }
+        owner->setNextTokenMark(
+            AbilityTokenMark{markSource, snap.offeredAbility >= 0 ? snap.offeredAbility : -1,
+                             snap.offeredAbility >= 0 ? -1 : snap.offeredTrigger});
+    }
     ResponseContainer rc(0);
-    if (owner->cmdCreateToken(cmd, rc, ges) != Response::RespOk) {
+    const Response::ResponseCode created = owner->cmdCreateToken(cmd, rc, ges);
+    owner->setNextTokenMark(AbilityTokenMark());
+    if (created != Response::RespOk) {
         return nullptr;
     }
     for (Server_Card *c : zone->getCards()) {
@@ -452,12 +532,7 @@ Server_Card *recreateToken(Server_Player *owner,
                 c->setCopyOf(snap.copyOf);
             }
             if (snap.offeredTrigger >= 0 || snap.offeredAbility >= 0) {
-                Server_Card *source = nullptr;
-                if (Server_Player *sourceController = findLivePlayer(owner->getGame(), snap.offeredTriggerSourcePlayerId)) {
-                    if (Server_CardZone *table = sourceController->getZones().value(ZoneNames::TABLE)) {
-                        source = table->getCard(snap.offeredTriggerSourceId);
-                    }
-                }
+                Server_Card *source = markSource;
                 if (snap.offeredAbility >= 0) {
                     c->setOfferedAbility(snap.offeredAbility, source);
                 } else {

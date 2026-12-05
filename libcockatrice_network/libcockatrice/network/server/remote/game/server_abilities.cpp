@@ -107,17 +107,24 @@ AbilityActivation activateAbility(Server_Player *player,
     }
     rules::ScriptAbility ability;
     rules::AttachSpec::activatedAbility(face, abilityIndex, ability);
+    const bool loyaltyAbility =
+        ability.param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+    if (loyaltyAbility && source->getLoyaltyPaidEpoch() == player->getGame()->getTurnEpoch()) {
+        // One loyalty ability per planeswalker per turn; manual play (moving the counters by hand) still works.
+        return refused(result, QStringLiteral("%1 already used a loyalty ability this turn").arg(source->getName()), false);
+    }
     Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
     if (!stack) {
         return refused(result, QStringLiteral("there is no stack to put the ability on"), true);
     }
     Server_Card *token = player->createTokenCard(stack, {source->getName(), source->getProviderId()},
                                                  stack->getCards().size(), 0,
-                                                 annotationFor(ability, source->getName()), true, ges);
+                                                 annotationFor(ability, source->getName()), true, ges, false,
+                                                 QString(), QString(), AbilityTokenMark{source, abilityIndex, -1});
     token->setActiveFace(source->getActiveFace());
-    token->setOfferedAbility(abilityIndex, source);
     result.token = token;
-    if (ability.param(QStringLiteral("SorcerySpeed")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0) {
+    if (loyaltyAbility ||
+        ability.param(QStringLiteral("SorcerySpeed")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0) {
         // Advisory only: the ability is on the stack either way.
         const Server_Game *game = player->getGame();
         const int phase = game->getActivePhase();

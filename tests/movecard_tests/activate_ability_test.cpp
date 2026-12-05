@@ -27,10 +27,13 @@
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_create_token.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -107,16 +110,27 @@ const char *kScripts[][2] = {
              "A:AB$ Draw | Cost$ 1 T | NumCards$ 1 | SpellDescription$ Draw a card.\n"
              "A:AB$ Bogus | Cost$ T | SpellDescription$ Does something unknown.\n"
              "A:AB$ GainLife | Cost$ 5 | LifeAmount$ 3\n"},
+    {"walker", "Name:Test Walker\nManaCost:2 U\nTypes:Legendary Planeswalker Test\nLoyalty:4\n"
+               "A:AB$ Draw | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | NumCards$ 1\n"
+               "A:AB$ GainLife | Cost$ SubCounter<5/LOYALTY> | Planeswalker$ True | Ultimate$ True | LifeAmount$ 3\n"
+               "A:AB$ GainLife | Cost$ SubCounter<2/LOYALTY> | Planeswalker$ True | LifeAmount$ 1\n"},
     {"charm", "Name:Test Charm\nManaCost:1\nTypes:Instant\nA:SP$ Draw | Cost$ 1 | NumCards$ 1\n"},
     {"moon", "Name:Test Moon\nManaCost:2 R\nTypes:Enchantment\n"
              "S:Mode$ Continuous | Affected$ Land.nonBasic | RemoveAllAbilities$ True | AddType$ Mountain\n"
              "A:AB$ Draw | Cost$ 1 | NumCards$ 1\n"},
+    // Forge's own script text for the legendary creature of webatrice #120 (token script rg_a_heartwood below).
+    {"elder", "Name:Test Elder\nManaCost:1 R G G\nTypes:Legendary Creature Elder Sphinx\nPT:5/4\nK:Flying\n"
+              "A:AB$ Token | Cost$ 6 | TokenScript$ rg_a_heartwood | TokenOwner$ You | SubAbility$ DBPump | "
+              "SpellDescription$ Create a Heartwood token. Then CARDNAME gets +X/+0 until end of turn, where X is "
+              "the number of artifacts you control.\n"
+              "SVar:DBPump:DB$ Pump | Defined$ Self | NumAtt$ +X\n"
+              "SVar:X:Count$Valid Artifact.YouCtrl\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Seer", "Test Charm", "Test Moon"}) {
+    for (const char *name : {"Test Seer", "Test Charm", "Test Moon", "Test Elder", "Test Walker"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -155,6 +169,10 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
+        server.library.addTokenScript("rg_a_heartwood",
+                                      "Name:Heartwood\nManaCost:no cost\nColors:red,green\nTypes:Artifact Heartwood\n"
+                                      "A:AB$ Mana | Cost$ T | Produced$ Combo R G | Amount$ 1 | SpellDescription$ Add "
+                                      "{R} or {G}.\nOracle:{T}: Add {R} or {G}.\n");
         for (int i = 0; i < 2; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -374,6 +392,99 @@ TEST_F(ActivateTest, PutsAnAbilityTokenOnTheStackAndResolvesIt)
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().contains(card), true);
 }
 
+namespace
+{
+/// The first Event_CreateToken in @p ges, or false when there is none.
+bool createTokenOf(const GameEventStorage &ges, Event_CreateToken &out)
+{
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_CreateToken::ext)) {
+            out = event.GetExtension(Event_CreateToken::ext);
+            return true;
+        }
+    }
+    return false;
+}
+} // namespace
+
+TEST_F(ActivateTest, AnAbilityTokenIsMarkedAsAnAbilityNotACopyOfItsSource)
+{
+    startGame();
+    Server_Card *card = seer();
+    GameEventStorage ges;
+    ASSERT_EQ(activate(card, 1, ges), Response::RespOk);
+    Server_Card *token = stackTop();
+    ASSERT_NE(token, nullptr);
+
+    Event_CreateToken created;
+    ASSERT_TRUE(createTokenOf(ges, created));
+    EXPECT_TRUE(created.ability_token());
+    EXPECT_EQ(created.ability_source_id(), card->getId());
+    EXPECT_EQ(created.ability_index(), 1);
+    EXPECT_EQ(created.card_id(), token->getId());
+
+    ServerInfo_Card info;
+    token->getInfo(&info);
+    EXPECT_TRUE(info.ability_token());
+    EXPECT_EQ(info.ability_source_id(), card->getId());
+    EXPECT_EQ(info.ability_index(), 1);
+
+    const auto notices = noticesOf(ges, Event_GameLogNotice::ABILITY_ACTIVATED);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices[0].source_card_id(), card->getId());
+    EXPECT_EQ(notices[0].card_name(), "Test Seer");
+
+    // The permanent itself is not marked.
+    ServerInfo_Card sourceInfo;
+    card->getInfo(&sourceInfo);
+    EXPECT_FALSE(sourceInfo.ability_token());
+    EXPECT_FALSE(sourceInfo.has_ability_index());
+}
+
+TEST_F(ActivateTest, TokenThenCountedPumpCountsTheNewToken)
+{
+    // The +X is counted over the board as the earlier link will leave it: the new Heartwood is an artifact you
+    // control, so X is 1 (webatrice #120: the ability "did nothing").
+    startGame();
+    Server_Card *elder = put(players[0], QStringLiteral("Test Elder"));
+    ASSERT_NE(elder, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(activate(elder, 0, ges), Response::RespOk);
+    Server_Card *token = stackTop();
+    ASSERT_NE(token, nullptr);
+    const int tableBefore = zone(players[0], ZoneNames::TABLE)->getCards().size();
+
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(token, ges2), Response::RespOk);
+    EXPECT_TRUE(noticesOf(ges2, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), tableBefore + 1);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs().first().addPower, 1);
+    EXPECT_EQ(game->getEotBuffs().first().targetCardId, elder->getId());
+}
+
+TEST_F(ActivateTest, UndoingAResolveBringsTheAbilityTokenBackMarked)
+{
+    startGame();
+    Server_Card *card = seer();
+    GameEventStorage ges;
+    ASSERT_EQ(activate(card, 1, ges), Response::RespOk);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(stackTop(), ges2), Response::RespOk);
+    ASSERT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
+    Command_UndoResolve undo;
+    ResponseContainer rc(0);
+    GameEventStorage ges3;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, ges3), Response::RespOk);
+    ASSERT_NE(stackTop(), nullptr);
+    Event_CreateToken created;
+    ASSERT_TRUE(createTokenOf(ges3, created));
+    EXPECT_TRUE(created.ability_token());
+    EXPECT_EQ(created.ability_source_id(), card->getId());
+    EXPECT_EQ(created.ability_index(), 1);
+}
+
 TEST_F(ActivateTest, DecliningIsMovingTheTokenOffTheStack)
 {
     startGame();
@@ -496,8 +607,6 @@ TEST_F(ActivateTest, ManualTappingStaysUnchanged)
     EXPECT_EQ(pool(players[0], QStringLiteral("u")), 1);
 }
 
-} // namespace
-
 TEST_F(ActivateTest, AbilityListUsesTheIndicesActivationExpects)
 {
     startGame();
@@ -539,3 +648,90 @@ TEST_F(ActivateTest, AbilityListSkipsSpellsAndIsAnsweredWithAutomationOff)
     ASSERT_TRUE(serverrules::describeCardSupport(&server.library, QStringLiteral("Test Seer"), QString(), seerInfo));
     EXPECT_EQ(seerInfo.abilities_size(), 4);
 }
+
+class LoyaltyTest : public ActivateTest
+{
+protected:
+    static int loyaltyOf(const Server_Card *card)
+    {
+        return card->getCounters().value(card->counterIdForType(QStringLiteral("loyalty")), 0);
+    }
+
+    Server_Card *walker()
+    {
+        Server_Card *card = put(players[0], QStringLiteral("Test Walker"));
+        GameEventStorage ges;
+        game->applyEnterReplacements(ges);
+        return card;
+    }
+
+    Response::ResponseCode payToken(GameEventStorage &ges)
+    {
+        Command_PayCost pay;
+        pay.set_card_id(stackTop()->getId());
+        ResponseContainer rc(0);
+        return players[0]->cmdPayCost(pay, rc, ges);
+    }
+};
+
+TEST_F(LoyaltyTest, EntersWithPrintedLoyaltyAndAbilitiesAreSupported)
+{
+    startGame();
+    Server_Card *card = walker();
+    EXPECT_EQ(loyaltyOf(card), 4);
+    Response_CardSupport info;
+    ASSERT_TRUE(serverrules::describeCardSupport(&server.library, QStringLiteral("Test Walker"), QString(), info));
+    EXPECT_EQ(info.abilities_size(), 3);
+}
+
+TEST_F(LoyaltyTest, PlusCostAddsCountersAndSecondActivationIsRefused)
+{
+    startGame();
+    Server_Card *card = walker();
+    GameEventStorage ges;
+    ASSERT_EQ(activate(card, 0, ges, true), Response::RespOk);
+    EXPECT_EQ(loyaltyOf(card), 5);
+    GameEventStorage ges2;
+    EXPECT_NE(activate(card, 2, ges2, true), Response::RespOk);
+    EXPECT_FALSE(reasonOf(ges2, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
+    EXPECT_EQ(loyaltyOf(card), 5);
+}
+
+TEST_F(LoyaltyTest, MinusCostUltimateAndUndo)
+{
+    startGame();
+    Server_Card *card = walker();
+    GameEventStorage ges;
+    ASSERT_EQ(activate(card, 2, ges, true), Response::RespOk);
+    EXPECT_EQ(loyaltyOf(card), 2);
+    GameEventStorage ges2;
+    ASSERT_EQ(undoMana(players[0], ges2), Response::RespOk);
+    EXPECT_EQ(loyaltyOf(card), 4);
+    // The undo gives the turn's activation back.
+    GameEventStorage ges3;
+    ASSERT_EQ(activate(card, 0, ges3, true), Response::RespOk);
+    EXPECT_EQ(loyaltyOf(card), 5);
+}
+
+TEST_F(LoyaltyTest, NotEnoughLoyaltyIsNotPaid)
+{
+    startGame();
+    Server_Card *card = walker();
+    GameEventStorage ges;
+    ASSERT_EQ(activate(card, 1, ges, true), Response::RespOk); // -5 with 4 loyalty
+    EXPECT_EQ(loyaltyOf(card), 4);
+    EXPECT_TRUE(reasonOf(ges, Event_GameLogNotice::ABILITY_ACTIVATED).contains(QStringLiteral("loyalty")));
+}
+
+TEST_F(LoyaltyTest, ZeroLoyaltyAdvisory)
+{
+    startGame();
+    Server_Card *card = walker();
+    card->setCounterByType(QStringLiteral("loyalty"), 2);
+    GameEventStorage ges;
+    ASSERT_EQ(activate(card, 2, ges, true), Response::RespOk);
+    EXPECT_EQ(loyaltyOf(card), 0);
+    EXPECT_TRUE(reasonOf(ges, Event_GameLogNotice::ABILITY_ACTIVATED).contains(QStringLiteral("graveyard")));
+}
+
+} // namespace

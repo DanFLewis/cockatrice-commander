@@ -1,5 +1,6 @@
 // Fight: the resolve side. The support side is libcockatrice/rules/effects/fight.cpp.
 
+#include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_card.h"
@@ -11,6 +12,7 @@
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -82,15 +84,32 @@ public:
         return true;
     }
 
-    QString plan(const rules::ScriptAbility &, const EffectPlanContext &ctx, EffectPlan &out) const override
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        if (!ctx.targeted || ctx.targets.size() != 2 || !ctx.targets[0].card || !ctx.targets[1].card) {
-            return QStringLiteral("a fight needs two creatures as targets");
+        // The fighters: the Defined$ cards (TARGETS-NONE-2), then the link's own targets.
+        QList<EffectTarget> fighterTargets;
+        if (link.has(QStringLiteral("Defined"))) {
+            if (ctx.targeted && rules::DefinedSpec::parse(link.param(QStringLiteral("Defined"))).kind ==
+                                    rules::DefinedSpec::Targeted) {
+                return QStringLiteral("a fight can't name its own targets twice; resolve it by hand");
+            }
+            if (const QString reason = definedresolver::resolveCards(
+                    rules::DefinedSpec::parse(link.param(QStringLiteral("Defined"))), ctx, ZoneNames::TABLE,
+                    fighterTargets);
+                !reason.isEmpty()) {
+                return reason;
+            }
+        }
+        if (ctx.targeted) {
+            fighterTargets.append(ctx.targets);
+        }
+        if (fighterTargets.size() != 2 || !fighterTargets[0].card || !fighterTargets[1].card) {
+            return QStringLiteral("a fight needs exactly two creatures; resolve it by hand");
         }
         FightEffect::Fighter fighters[2];
         int powers[2] = {0, 0};
         for (int i = 0; i < 2; ++i) {
-            const EffectTarget &target = ctx.targets[i];
+            const EffectTarget &target = fighterTargets[i];
             if (!target.controller || ctx.isLeaving(target.card)) {
                 return QStringLiteral("%1 would fight after leaving the battlefield; resolve it by hand")
                     .arg(nameOf(target.card));

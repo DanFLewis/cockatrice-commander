@@ -2,6 +2,7 @@
 // A transform or flip sets the permanent's AttrActiveFace to the other face of its own script, the same thing the
 // flip button does by hand. Generic over every card: it reads the script's faces and never a card name.
 
+#include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
@@ -11,6 +12,7 @@
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/set_state_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -86,38 +88,55 @@ public:
             (spec.mode != rules::SetStateSpec::Transform && spec.mode != rules::SetStateSpec::Flip)) {
             return QStringLiteral("this change of state is done by hand");
         }
-        Server_Card *card = nullptr;
-        Server_AbstractPlayer *controller = nullptr;
-        if (spec.target == rules::SetStateSpec::Targeted) {
+        QList<EffectTarget> subjects;
+        if (spec.target == rules::SetStateSpec::Other ||
+            (spec.target == rules::SetStateSpec::Targeted && spec.validTgts.isEmpty())) {
+            // TARGETS-NONE-2: Defined$ Targeted / Enchanted / Equipped / Remembered, read by the shared resolver.
+            if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(spec.defined), ctx,
+                                                                      ZoneNames::TABLE, subjects);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            if (subjects.isEmpty()) {
+                return {}; // nothing remembered: nothing to turn over
+            }
+        } else if (spec.target == rules::SetStateSpec::Targeted) {
             if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
                 return QStringLiteral("this effect needs a permanent as its target");
             }
-            card = ctx.targetCard;
-            controller = ctx.targetController;
+            subjects.append({nullptr, ctx.targetCard, ctx.targetController});
         } else {
-            card = ctx.sourcePermanent;
-            if (!card || !card->getZone() || card->getZone()->getName() != ZoneNames::TABLE) {
+            Server_Card *self = ctx.sourcePermanent;
+            if (!self || !self->getZone() || self->getZone()->getName() != ZoneNames::TABLE) {
                 return QStringLiteral("the permanent to turn over is not on the battlefield; do it by hand");
             }
-            controller = card->getZone()->getPlayer();
+            subjects.append({nullptr, self, qobject_cast<Server_Player *>(self->getZone()->getPlayer())});
         }
-        if (!controller || (ctx.isLeaving && ctx.isLeaving(card))) {
-            return QStringLiteral("%1 is leaving the battlefield; turn it over by hand").arg(nameOf(card));
+        QList<std::shared_ptr<PlannedEffect>> planned;
+        for (const EffectTarget &subject : subjects) {
+            Server_Card *card = subject.card;
+            Server_AbstractPlayer *controller = subject.controller;
+            if (!controller || (ctx.isLeaving && ctx.isLeaving(card))) {
+                return QStringLiteral("%1 is leaving the battlefield; turn it over by hand").arg(nameOf(card));
+            }
+            if (card->getFaceDown() || card->getDestroyOnZoneChange() || !card->getTokenScript().isEmpty() ||
+                card->isOfferedTrigger()) {
+                return QStringLiteral("%1 is face down, a token or a copy; turn it over by hand").arg(nameOf(card));
+            }
+            const auto lookup = ctx.library->find(card->getName());
+            if (!lookup) {
+                return QStringLiteral("no card script for %1").arg(nameOf(card));
+            }
+            const rules::FaceLayout layout = rules::FaceLayout::of(*lookup.script);
+            const bool flip = spec.mode == rules::SetStateSpec::Flip;
+            if (flip ? !layout.flip : !layout.doubleFaced) {
+                return QStringLiteral("%1 has no other face to turn to; do it by hand").arg(nameOf(card));
+            }
+            planned.append(std::make_shared<SetStateEffect>(controller, card, layout.faceNames, flip));
         }
-        if (card->getFaceDown() || card->getDestroyOnZoneChange() || !card->getTokenScript().isEmpty() ||
-            card->isOfferedTrigger()) {
-            return QStringLiteral("%1 is face down, a token or a copy; turn it over by hand").arg(nameOf(card));
+        for (const auto &effect : planned) {
+            out.effects.append(effect);
         }
-        const auto lookup = ctx.library->find(card->getName());
-        if (!lookup) {
-            return QStringLiteral("no card script for %1").arg(nameOf(card));
-        }
-        const rules::FaceLayout layout = rules::FaceLayout::of(*lookup.script);
-        const bool flip = spec.mode == rules::SetStateSpec::Flip;
-        if (flip ? !layout.flip : !layout.doubleFaced) {
-            return QStringLiteral("%1 has no other face to turn to; do it by hand").arg(nameOf(card));
-        }
-        out.effects.append(std::make_shared<SetStateEffect>(controller, card, layout.faceNames, flip));
         return {};
     }
 

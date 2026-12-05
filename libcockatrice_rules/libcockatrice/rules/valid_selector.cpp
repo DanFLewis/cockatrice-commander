@@ -172,7 +172,7 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX)
     static const QSet<QString> props = {"YouCtrl", "OppCtrl", "YouDontCtrl", "Other",
                                         "Self",    "tapped",  "untapped", "EquippedBy",
                                         "EnchantedBy", "AttachedBy", "YouOwn", "OppOwn", "attacking", "blocking",
-                                        "nonToken", "!token", "token",
+                                        "nonToken", "!token", "token", "kicked",
                                         "IsCommander", "IsNotCommander", "ChosenType", "IsRemembered", "!IsRemembered"};
     ValidSelector selector;
     for (const QString &alternative : text.trimmed().split(QLatin1Char(','))) {
@@ -253,6 +253,8 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
             m = !card.rememberedKnown ? Match::Unknown : card.isRemembered ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("nonToken") || prop == QLatin1String("!token")) {
             m = !card.tokenKnown ? Match::Unknown : card.isToken ? Match::No : Match::Yes;
+        } else if (prop == QLatin1String("kicked")) {
+            m = !card.kickedKnown ? Match::Unknown : card.kicked ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("token")) {
             m = !card.tokenKnown ? Match::Unknown : card.isToken ? Match::Yes : Match::No;
         } else if (QString stat, keyword; true) {
@@ -265,8 +267,12 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
                 const int have = stat == QLatin1String("cmc")     ? card.cmc
                                  : stat == QLatin1String("power") ? card.power
                                                                   : card.toughness;
-                const int rhs = isX ? *card.xValue : number;
-                m = !known ? Match::Unknown : (flag ? have >= rhs : have <= rhs) ? Match::Yes : Match::No;
+                if (!known) {
+                    m = Match::Unknown;
+                } else {
+                    const int rhs = isX ? *card.xValue : number;
+                    m = (flag ? have >= rhs : have <= rhs) ? Match::Yes : Match::No;
+                }
             } else if (parseKeywordProp(prop, keyword, flag)) {
                 m = flag ? notType(hasKeywordFact(card, keyword)) : hasKeywordFact(card, keyword);
             } else if (QString op, kind; parseCounterProp(prop, op, number, kind)) {

@@ -13,9 +13,10 @@ struct PromptOption
     QString key;
     QString label;
     int playerId = -1;
-    QString zoneName; ///< PickCards: the zone the card is in, on playerId's side
+    QString zoneName = QString(); ///< PickCards: the zone the card is in, on playerId's side
     int cardId = -1;  ///< PickCards: the card
-    int suggested = 0; ///< Divide: the default share offered for this option (an even split)
+    int suggested = 0; ///< Divide / PickAmounts: default amount offered for this option
+    int max = 0;       ///< PickAmounts: upper bound for this option's amount
 };
 
 /// A question the resolver needs answered before it can continue (docs/forge-rules.md, step 4).
@@ -30,6 +31,7 @@ struct PromptSpec
         Divide = 5, ///< answer is one amount per option, in order: each >= min, together exactly total
         OrderCards = 6, ///< answer lists every option once, in the order wanted
         UnlessPay = 7,  ///< "pay or let the effect happen" (PROMPT-S6): options `pay` and `decline`, answered by responderId
+        PickAmounts = 8, ///< answer is one amount per option, in order: each in [0, option.max], sum in [min, max]
     } kind = Confirm;
     int responderId = -1; ///< who answers; -1 is the caster
     bool valid = false; ///< set by PromptCursor when the resolver stopped to ask this
@@ -38,6 +40,7 @@ struct PromptSpec
     int max = 1;
     int total = 0; ///< Divide: the amount to divide
     int step = 0; ///< how many questions were answered before this one
+    bool declinesOffer = false; ///< a target pick for an offered trigger: cancelling it declines the offer
     QList<PromptOption> options;
 };
 
@@ -78,6 +81,27 @@ public:
             ++next;
             return true;
         }
+        if (next < answers.size() && spec.kind == PromptSpec::PickAmounts) {
+            // One amount per option, each in [0, option.max], sum in [spec.min, spec.max].
+            const QStringList &stored = answers[next];
+            qint64 sum = 0;
+            bool ok = stored.size() == spec.options.size();
+            for (int i = 0; ok && i < stored.size(); ++i) {
+                bool numeric = false;
+                const int value = stored[i].toInt(&numeric);
+                ok = numeric && value >= 0 && value <= spec.options[i].max;
+                if (ok) {
+                    sum += value;
+                }
+            }
+            if (!ok || sum < spec.min || sum > spec.max) {
+                refusal = QStringLiteral("an earlier answer no longer fits the board; resolve it by hand");
+                return false;
+            }
+            keys = stored;
+            ++next;
+            return true;
+        }
         if (next < answers.size()) {
             const QStringList &stored = answers[next];
             QStringList seen;
@@ -104,8 +128,20 @@ public:
         return false;
     }
 
+    /// True when the next question is still unanswered (so asking it would stop the resolve).
+    bool wouldAsk() const
+    {
+        return next >= answers.size();
+    }
+
     PromptSpec needed;
     QString refusal;
+    /// In: stop before the question that reveals cards an earlier Draw link will draw, keeping the links before it.
+    bool truncateAtReveal = false;
+    /// Out: @ref needed is such a question (its options include cards about to be drawn).
+    bool revealsDraw = false;
+    /// Out: the resolve stopped at that question because @ref truncateAtReveal was set.
+    bool truncated = false;
 
 private:
     QList<QStringList> answers;
@@ -125,6 +161,9 @@ struct PendingResolve
     QList<QStringList> answers;
     PromptSpec spec;
     int deadline = 0; ///< Server_Game::secondsElapsed at which it times out
+    /// PROMPT-AFTER: the question lists cards an earlier Draw link will draw. If it is cancelled, times out, goes
+    /// stale or its players leave, the draw still happens and the rest of the spell is left for manual resolution.
+    bool revealsDraw = false;
     /// ETB-COPY: the question is a card's enters-as-a-copy choice. casterId is the card's controller and cardId the
     /// card, which is on the battlefield, not the stack; the answer applies the copy (server_enter_copy.h).
     bool enterCopy = false;

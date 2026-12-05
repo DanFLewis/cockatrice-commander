@@ -27,6 +27,10 @@
 #include "server_response_containers.h"
 #include "server_rules_support.h"
 
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonValue>
 #include <QMapIterator>
 #include <QSet>
 #include <QSharedPointer>
@@ -163,6 +167,14 @@ void Server_Player::setupZones()
         }
     };
 
+    // Cards the deck marks as commanders (one copy each) seed the command zone below.
+    QStringList flaggedCommanders;
+    for (const auto *node : deck->getCardNodes({DECK_ZONE_MAIN})) {
+        if (node->isCommander() && node->getNumber() > 0) {
+            flaggedCommanders.append(node->getName());
+        }
+    }
+
     insertCardsIntoZone(deck->getCardNodes({DECK_ZONE_MAIN}), deckZone);
     insertCardsIntoZone(deck->getCardNodes({DECK_ZONE_SIDE}), sbZone);
 
@@ -197,7 +209,7 @@ void Server_Player::setupZones()
     }
 
     if (commandZone) {
-        seedCommanderFromDeck(deckZone, commandZone);
+        seedCommanderFromDeck(deckZone, commandZone, flaggedCommanders);
         if (game->getGameStarted()) {
             // Unconcede: this player's counters were reset, so track the opposing commanders again.
             for (Server_AbstractPlayer *other : game->getPlayers()) {
@@ -214,24 +226,65 @@ void Server_Player::setupZones()
     deckZone->shuffle();
 }
 
-void Server_Player::seedCommanderFromDeck(Server_CardZone *deckZone, Server_CardZone *commandZone)
+namespace
 {
-    // The deck's banner card is the commander for decks imported from Moxfield/Archidekt and for
-    // decks where the player picked one. Other commanders (partners, backgrounds) are designated
-    // by moving them into the command zone, which registers them in onCardBeingMoved().
-    const QString bannerName = deck->getBannerCard().name;
-    if (bannerName.isEmpty()) {
+// Commander names a webatrice deck keeps in the last line of its comments, `[webatrice] {"commanders": [...]}`.
+// Servatrice's deck upload drops the per-card attribute but keeps the comments, so this is the durable copy.
+QStringList commanderNamesFromComments(const QString &comments)
+{
+    QStringList lines = comments.trimmed().split('\n');
+    if (lines.isEmpty()) {
+        return {};
+    }
+    QString last = lines.last().trimmed();
+    static const QString prefix = QStringLiteral("[webatrice] ");
+    if (last.startsWith(prefix)) {
+        last = last.mid(prefix.size());
+    } else if (!(lines.size() == 1 && last.startsWith('{'))) {
+        return {};
+    }
+    const QJsonDocument doc = QJsonDocument::fromJson(last.toUtf8());
+    QStringList names;
+    for (const QJsonValue &value : doc.object().value("commanders").toArray()) {
+        if (value.isString() && !value.toString().isEmpty()) {
+            names.append(value.toString());
+        }
+    }
+    return names;
+}
+} // namespace
+
+void Server_Player::seedCommanderFromDeck(Server_CardZone *deckZone,
+                                          Server_CardZone *commandZone,
+                                          const QStringList &flaggedCommanders)
+{
+    // Commanders come from the deck's own marking: cards flagged as commanders (partners and backgrounds
+    // included), else the names in the comments trailer, else the banner card (decks imported from
+    // Moxfield/Archidekt or where the player picked one). Anything else is designated by moving it into
+    // the command zone, which registers it in onCardBeingMoved().
+    const auto seedNames = [&](const QStringList &names) {
+        bool seeded = false;
+        for (const QString &name : names) {
+            for (int i = 0; i < deckZone->getCards().size(); ++i) {
+                if (deckZone->getCards()[i]->getName() == name) {
+                    Server_Card *card = deckZone->getCard(i, nullptr, true);
+                    commandZone->insertCard(card, -1, 0);
+                    // At game start Server_Game links opponents once all players are set up. On unconcede the
+                    // game is already running and the full state is resent afterwards, so link silently now.
+                    registerCommander(card, nullptr, game->getGameStarted());
+                    seeded = true;
+                    break; // one copy per name
+                }
+            }
+        }
+        return seeded;
+    };
+    if (seedNames(flaggedCommanders) || seedNames(commanderNamesFromComments(deck->getComments()))) {
         return;
     }
-    for (int i = 0; i < deckZone->getCards().size(); ++i) {
-        if (deckZone->getCards()[i]->getName() == bannerName) {
-            Server_Card *card = deckZone->getCard(i, nullptr, true);
-            commandZone->insertCard(card, -1, 0);
-            // At game start Server_Game links opponents once all players are set up. On unconcede the
-            // game is already running and the full state is resent afterwards, so link silently now.
-            registerCommander(card, nullptr, game->getGameStarted());
-            return;
-        }
+    const QString bannerName = deck->getBannerCard().name;
+    if (!bannerName.isEmpty()) {
+        seedNames({bannerName});
     }
 }
 
@@ -1183,6 +1236,34 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
     return advanceResolve(card, stack, {}, ges, nameFromStdString(cmd.face_name()));
 }
 
+void Server_Player::drawThenManual(const PendingResolve &pending, const QString &why, GameEventStorage &ges)
+{
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    Server_CardZone *stack = zones.value(ZoneNames::STACK);
+    Server_Card *card = stack ? stack->getCard(pending.cardId) : nullptr;
+    if (!library || !card || conceded || game->getPendingResolve()) {
+        return;
+    }
+    ResolveRecord record;
+    PromptCursor cursor(pending.answers);
+    cursor.truncateAtReveal = true;
+    QString warning;
+    const QString reason = CardEffectResolver(game, this, *library)
+                               .resolve(card, stack, ges, &record, &warning, &cursor, pending.faceName);
+    if (!reason.isEmpty() || !cursor.truncated) {
+        return; // nothing was drawn: the spell waits on the stack as it did
+    }
+    game->pushResolveRecord(record);
+    Event_GameLogNotice event;
+    event.set_card_name(pending.cardName.toStdString());
+    event.set_card_id(card->getId());
+    event.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+    event.set_reason(QStringLiteral("%1 (the question was not answered: %2); the spell stays on the stack")
+                         .arg(warning, why)
+                         .toStdString());
+    ges.enqueueGameEvent(event, playerId);
+}
+
 Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
                                                      Server_CardZone *stack,
                                                      const QList<QStringList> &answers,
@@ -1223,6 +1304,7 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
         pending.responderId = cursor.needed.responderId >= 0 ? cursor.needed.responderId : playerId;
         pending.answers = answers;
         pending.spec = cursor.needed;
+        pending.revealsDraw = cursor.revealsDraw;
         pending.deadline = game->promptDeadline();
         game->openPrompt(pending, ges);
         return Response::RespOk;
@@ -1291,6 +1373,11 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
     const PendingResolve pending = *current;
     if (cmd.cancel()) {
         game->closePrompt(Event_PromptClosed::CANCELLED, QStringLiteral("cancelled"), ges);
+        if (pending.spec.declinesOffer) {
+            // OFFER-TARGET: declining the target of an offered trigger declines the trigger; the ability token leaves
+            // the stack and nothing else changes.
+            effectsupport::withdrawOffers(game, {{pending.casterId, pending.cardId}}, ges);
+        }
         return Response::RespOk;
     }
 
@@ -1310,6 +1397,23 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
             keys.append(QString::number(amount));
         }
         if (sum != pending.spec.total) {
+            return Response::RespContextError;
+        }
+    } else if (pending.spec.kind == PromptSpec::PickAmounts) {
+        // One amount per option, each in [0, option.max], sum in [min, max].
+        if (cmd.amount_size() != pending.spec.options.size()) {
+            return Response::RespContextError;
+        }
+        qint64 sum = 0;
+        for (int i = 0; i < cmd.amount_size(); ++i) {
+            const qint32 amount = cmd.amount(i);
+            if (amount < 0 || amount > pending.spec.options[i].max) {
+                return Response::RespContextError;
+            }
+            sum += amount;
+            keys.append(QString::number(amount));
+        }
+        if (sum < pending.spec.min || sum > pending.spec.max) {
             return Response::RespContextError;
         }
     } else {
@@ -1479,12 +1583,13 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
                                                       "run it, or move it away to decline.")
                                            .arg(check.cardType)
                                            .left(MAX_TEXT_LENGTH);
-            Server_Card *token = createTokenCard(stack, {cardName, providerId}, stack->getCards().size(), 0,
-                                                 annotation, true, ges);
-            token->setActiveFace(activeFace);
             Server_Card *source = grave->getCards().isEmpty() ? nullptr : grave->getCards().last();
-            token->setOfferedTrigger(rules::kTypeCyclingOfferBase + check.searchIndex,
-                                     source && source->getName() == cardName ? source : nullptr);
+            Server_Card *token = createTokenCard(
+                stack, {cardName, providerId}, stack->getCards().size(), 0, annotation, true, ges, false, QString(),
+                QString(),
+                AbilityTokenMark{source && source->getName() == cardName ? source : nullptr, -1,
+                                 rules::kTypeCyclingOfferBase + check.searchIndex});
+            token->setActiveFace(activeFace);
         }
     } else {
         const int before = zones.value(ZoneNames::HAND)->getCards().size();
@@ -1586,6 +1691,7 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
     game->recomputeStatics(ges);
 
     event.set_card_id(card->getId());
+    event.set_source_card_id(card->getId());
     event.set_notice_type(Event_GameLogNotice::ABILITY_ACTIVATED);
     event.set_zone_name(ZoneNames::TABLE);
     event.set_value(-1);
@@ -1659,6 +1765,7 @@ Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseCo
     }
     event.set_notice_type(Event_GameLogNotice::ABILITY_ACTIVATED);
     event.set_card_id(result.token->getId());
+    event.set_source_card_id(card->getId());
     event.set_zone_name(ZoneNames::STACK);
     event.set_value(static_cast<int>(cmd.ability_index()));
     event.set_reason(issues.join(QStringLiteral("; ")).toStdString());
@@ -1702,6 +1809,24 @@ Server_Player::cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &r
     for (const QString &option : result.options) {
         re->add_options(option.toStdString());
     }
+    for (const ManaChoiceOption &opt : result.detailedOptions) {
+        Response_TapForMana::Option *pb = re->add_detailed_options();
+        pb->set_ability_index(opt.abilityIndex);
+        pb->set_mana(opt.mana.toStdString());
+        pb->set_amount(opt.amount);
+        if (opt.selfDamage > 0) {
+            pb->set_self_damage(opt.selfDamage);
+        }
+        if (opt.lifeCost > 0) {
+            pb->set_life_cost(opt.lifeCost);
+        }
+        if (opt.sacrificesSelf) {
+            pb->set_sacrifices_self(true);
+        }
+        if (opt.triggerDamage > 0) {
+            pb->set_trigger_damage(opt.triggerDamage);
+        }
+    }
     Event_GameLogNotice event;
     event.set_card_name(cardName.toStdString());
     switch (result.status) {
@@ -1720,6 +1845,7 @@ Server_Player::cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &r
             break;
     }
     manaHistory.append(result.record);
+    ++manaActionsRecorded;
     while (manaHistory.size() > MAX_MANA_HISTORY) {
         manaHistory.removeFirst();
     }
@@ -1810,6 +1936,7 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
     request.hasKicks = cmd.has_kicks();
     request.kicks = cmd.kicks();
     request.buyback = cmd.buyback();
+    request.altCost = cmd.alt_cost();
     for (const Command_PayCost::Source &source : cmd.sources()) {
         CostPayRequest::Tap tap;
         tap.cardId = source.card_id();
@@ -1871,6 +1998,9 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
     if (result.buybackCharged) {
         re->set_buyback_paid(true);
     }
+    if (result.altCharged) {
+        re->set_alt_cost_paid(true);
+    }
     fillManaPool(re->mutable_pool(), result.pool);
     fillManaPool(re->mutable_spend(), result.spend.spend);
     re->set_life(result.spend.life);
@@ -1901,6 +2031,7 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
     }
     if (result.outcome == CostPayResult::Paid) {
         manaHistory.append(result.record);
+        ++manaActionsRecorded;
         while (manaHistory.size() > MAX_MANA_HISTORY) {
             manaHistory.removeFirst();
         }

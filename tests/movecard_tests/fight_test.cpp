@@ -88,6 +88,9 @@ public:
 
 const char *kScripts[][2] = {
     {"duel", "Name:Test Duel\nManaCost:1 G\nTypes:Instant\nA:SP$ Fight | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2\n"},
+    {"chainduel", "Name:Test Chain Duel\nManaCost:1 G\nTypes:Instant\n"
+        "A:SP$ TargetOnly | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | SubAbility$ DBFight\n"
+        "SVar:DBFight:DB$ Fight | Defined$ Targeted\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
     {"snake", "Name:Test Snake\nManaCost:1 G\nTypes:Creature Snake\nPT:1/1\nK:Deathtouch\n"},
@@ -97,6 +100,7 @@ std::string makeDeck()
 {
     DeckList deck;
     deck.addCard("Test Duel", "main");
+    deck.addCard("Test Chain Duel", "main");
     for (int i = 0; i < 6; ++i) {
         deck.addCard("Test Bear", "main");
         deck.addCard("Test Golem", "main");
@@ -263,7 +267,16 @@ TEST_F(FightTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Fight | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2")),
               QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Fight | ValidTgts$ Creature")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Fight | Defined$ Self | ValidTgts$ Creature")).isEmpty());
+    // TARGETS-NONE-2: Defined$ fighters, alone (two cards) or with one target.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Fight | Defined$ Self | ValidTgts$ Creature")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Fight | Defined$ Self | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Fight | Defined$ Targeted")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Fight | Defined$ Remembered")), QStringList{});
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Fight | Defined$ Imprinted & Remembered")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Fight | Defined$ TriggeredCardLKICopy | ValidTgts$ Creature")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Fight | Defined$ Targeted | ValidTgts$ Creature")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Fight")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(
                                       "SP$ Fight | ValidTgts$ Creature | TargetsWithoutSameCreatureType$ True | TargetMin$ 2 | TargetMax$ 2"))
                      .isEmpty());
@@ -359,6 +372,23 @@ TEST_F(FightTest, OneTargetIsRefusedNamingTheCount)
     EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
     EXPECT_TRUE(refusalOf(ges).contains("needs 2 targets")) << refusalOf(ges).toStdString();
     EXPECT_EQ(bear->getDamage(), 0);
+}
+
+TEST_F(FightTest, DefinedTargetedFightsTheEarlierLinksTwoTargets)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *golem = put(players[2], "Test Golem", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Chain Duel", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, golem), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(golem->getDamage(), 2);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(golem->getDamage(), 0);
 }
 
 } // namespace

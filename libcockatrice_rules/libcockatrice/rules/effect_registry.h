@@ -75,6 +75,10 @@ QStringList checkChangeZoneFromLibrary(const ScriptAbility &ability, bool player
 /// `Count$` amount the server works out when the effect resolves (needs the face's @p svars). Empty when it can.
 QStringList checkChangeNum(const ScriptAbility &ability, const QMap<QString, QString> *svars);
 
+/// RAMP-SEARCH: the reasons a `ChangeZone` of `Defined$ Remembered` out of the caster's library can't be automated
+/// (effects/library_search.cpp). Empty when the server can resolve it.
+QStringList checkChangeZoneRememberedFromLibrary(const ScriptAbility &ability, bool playerChosen);
+
 /// Built-in families, one file each under effects/. Called once by EffectRegistry's constructor.
 void registerTapUntapChecks(EffectRegistry &registry);
 void registerTapUntapAllChecks(EffectRegistry &registry);
@@ -100,6 +104,8 @@ void registerDelayedTriggerChecks(EffectRegistry &registry);
 void registerManaChecks(EffectRegistry &registry);
 void registerImmediateTriggerChecks(EffectRegistry &registry);
 void registerPlayChecks(EffectRegistry &registry);
+void registerRepeatEachChecks(EffectRegistry &registry);
+void registerShuffleChecks(EffectRegistry &registry);
 
 } // namespace rules
 

@@ -29,6 +29,14 @@ struct TurnCast
     SpellFacts spell;
 };
 
+/// A permanent sacrificed this turn, as it was when sacrificed (last-known facts).
+struct TurnSacrifice
+{
+    int playerId = -1; ///< the player who sacrificed it
+    int ownerId = -1;  ///< -1 when not known
+    CardFacts facts;   ///< typesKnown is false when hidden (face-down)
+};
+
 /**
  * What happened this turn, for the Forge counts that look back (`Count$LifeYouGainedThisTurn`, `Count$Morbid`,
  * `Count$ThisTurnEntered_...`, `Count$ThisTurnCast_...`, `Count$YouDrewThisTurn`, `Count$AttackersDeclared`,
@@ -40,17 +48,27 @@ struct TurnHistory
 {
     static constexpr int kMaxEntries = 400;
 
+    enum class SacrificeScope
+    {
+        AnyPlayer,
+        You,
+        Opponents,
+    };
+
     QHash<int, int> lifeGained; ///< by player id
     QHash<int, int> lifeLost;
     QHash<int, int> drawn;
     QHash<int, int> attackersDeclared; ///< creatures declared as attackers by each player
     QList<TurnMove> moves;
     QList<TurnCast> casts;
+    QList<TurnSacrifice> sacrifices;
     bool movesTruncated = false;
     bool castsTruncated = false;
+    bool sacrificesTruncated = false;
 
     void addMove(const TurnMove &move);
     void addCast(const TurnCast &cast);
+    void addSacrifice(const TurnSacrifice &sac);
 
     /// Moves into zone @p to (and out of @p from unless it is empty) whose card matches @p selector, as seen by
     /// @p viewerId; nullopt when a move's card could not be judged or entries were dropped.
@@ -61,6 +79,11 @@ struct TurnHistory
                                               int viewerId) const;
     /// Spells cast by anyone this turn that match @p filter as seen by @p viewerId.
     [[nodiscard]] std::optional<int> countCasts(const SpellFilter &filter, int viewerId) const;
+    /// Permanents sacrificed this turn (filtered by @p scope relative to @p viewerId) matching @p selector;
+    /// nullopt when an in-scope sacrifice could not be judged or entries were dropped.
+    [[nodiscard]] std::optional<int> countSacrifices(const ValidSelector &selector,
+                                                     int viewerId,
+                                                     SacrificeScope scope = SacrificeScope::AnyPlayer) const;
 };
 
 } // namespace rules

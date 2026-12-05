@@ -296,6 +296,11 @@ const char *kScripts[][2] = {
                 "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
                 "ReplaceWith$ ETBTapped | Description$ CARDNAME enters tapped.\n"
                 "SVar:ETBTapped:DB$ Tap | Defined$ Self | ETB$ True\n"},
+    {"mdfcland", "Name:Test Spellside\nManaCost:1 R\nTypes:Sorcery\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 1\n"
+                 "AlternateMode:Modal\n\nALTERNATE\n\nName:Test Landside\nTypes:Land\n"
+                 "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
+                 "ReplaceWith$ ETBTapped | Description$ CARDNAME enters tapped.\n"
+                 "SVar:ETBTapped:DB$ Tap | Defined$ Self | ETB$ True\n"},
     {"tapchime", "Name:Test Tapchime\nTypes:Land\n"
                  "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
                  "ReplaceWith$ ETBTapped | Description$ CARDNAME enters tapped.\n"
@@ -399,7 +404,7 @@ const char *kScripts[][2] = {
              "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature | SubAbility$ DBGain\n"
              "SVar:DBGain:DB$ GainLife | LifeAmount$ X\n"},
     {"rollick", "Name:Test Rollick\nManaCost:3 B\nTypes:Instant\n"
-                "S:Mode$ AlternativeCost | ValidSA$ Spell.Self | Cost$ 0\n"
+                "S:Mode$ AlternativeCost | ValidSA$ Spell.Self | Cost$ Sac<1/Creature>\n"
                 "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature\n"},
     {"scryonly", "Name:Test Scry Only\nManaCost:U\nTypes:Sorcery\n"
                  "A:SP$ Scry | ScryNum$ X | SubAbility$ DBCleanup\n"
@@ -438,7 +443,7 @@ std::string makeDeck()
                              "Test Oddity", "Test Sprawl", "Test Mire", "Test Morpher", "Test Reshaper",
                              "Test Growth", "Test Wither", "Test Oilrain", "Test Toxin",
                              "Test Pumper", "Test Ashen", "Test Voidstone", "Test Oppvoid", "Test Anchor", "Test Limbo", "Test Hush", "Test Shade", "Test Tide",
-                             "Test Dryad Land", "Test Tapland", "Test Tapchime", "Test Checkland", "Test Sloth",
+                             "Test Dryad Land", "Test Tapland", "Test Spellside", "Test Tapchime", "Test Checkland", "Test Sloth",
                              "Test Islandcheck", "Test Fastland", "Test Crowdland", "Test Lifeland", "Test Shockland",
                              "Test Revealland", "Island", "Island", "Island",
                              "Test Mind Rot", "Test Rummage", "Test Loot", "Test Sneer", "Test Cull", "Test Churner",
@@ -3000,15 +3005,104 @@ TEST_F(PromptTest, DiscardValidLimitsTheOptionsAndSkipsTheQuestionWithNoChoice)
     }
 }
 
-TEST_F(PromptTest, DrawThenDiscardStaysManual)
+TEST_F(PromptTest, DrawThenDiscardAsksAboutTheHandAfterTheDraw)
 {
     startGame();
     dealForests(4);
     Server_Card *spell = put(players[0], "Test Loot", ZoneNames::STACK);
+    const int hand = count(players[0], ZoneNames::HAND);
+    const int library = count(players[0], ZoneNames::DECK);
+    Server_Card *topCard = zone(players[0], ZoneNames::DECK)->getCards().at(0);
+    const int topId = topCard->getId();
     GameEventStorage ges;
-    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
-    EXPECT_TRUE(refusalOf(ges).contains("prompt:after-draw")) << refusalOf(ges).toStdString();
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest request = requestOf(ges);
+    ASSERT_TRUE(request.has_prompt());
+    EXPECT_EQ(request.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    ASSERT_EQ(request.prompt().options_size(), hand + 2); // the hand plus the two cards the draw will add
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand);  // nothing has moved while the question is open
+    EXPECT_EQ(count(players[0], ZoneNames::DECK), library);
+    int pick = -1;
+    for (int i = 0; i < request.prompt().options_size(); ++i) {
+        pick = request.prompt().options(i).card_id() == topId ? i : pick;
+    }
+    ASSERT_GE(pick, 0); // a freshly drawn card can be the one discarded
+    GameEventStorage ges2;
+    ASSERT_EQ(answer(players[0], request.prompt().prompt_id(), {unsigned(pick)}, ges2), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand + 1);
+    EXPECT_EQ(count(players[0], ZoneNames::DECK), library - 2);
+    EXPECT_NE(zone(players[0], ZoneNames::GRAVE)->getCard(topId), nullptr);
+    // One undo unit: the draw and the discard go back together.
+    GameEventStorage ges3;
+    ASSERT_EQ(undoResolve(players[0], ges3), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand);
+    EXPECT_EQ(count(players[0], ZoneNames::DECK), library);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().at(0)->getId(), topId);
+}
+
+TEST_F(PromptTest, CancellingAfterTheCardsAreRevealedStillDrawsThenLeavesTheRestManual)
+{
+    startGame();
+    dealForests(4);
+    Server_Card *spell = put(players[0], "Test Loot", ZoneNames::STACK);
+    const int hand = count(players[0], ZoneNames::HAND);
+    const int library = count(players[0], ZoneNames::DECK);
+    const int topId = zone(players[0], ZoneNames::DECK)->getCards().at(0)->getId();
+    const unsigned id = resolveToPrompt(players[0], spell);
+    ASSERT_NE(id, 0u);
+    GameEventStorage ges;
+    ASSERT_EQ(answer(players[0], id, {}, ges, true), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand + 2); // the revealed cards were drawn
+    EXPECT_EQ(count(players[0], ZoneNames::DECK), library - 2);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE), 0);       // the discard is left to the players
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Loot"), 1);
+    EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED).size(), 1);
+    // The draw is an undo unit of its own; the spell is still on the stack afterwards.
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand);
+    EXPECT_EQ(count(players[0], ZoneNames::DECK), library);
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().at(0)->getId(), topId);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Loot"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE), 0);
+}
+
+TEST_F(PromptTest, DisconnectAfterTheCardsAreRevealedDrawsToo)
+{
+    startGame();
+    dealForests(4);
+    Server_Card *spell = put(players[0], "Test Loot", ZoneNames::STACK);
+    const int hand = count(players[0], ZoneNames::HAND);
+    ASSERT_NE(resolveToPrompt(players[0], spell), 0u);
+    GameEventStorage ges;
+    game->cancelPromptFor(players[0]->getPlayerId(), ges);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand + 2);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Loot"), 1);
+}
+
+TEST_F(PromptTest, StaleAnswerAfterTheCardsAreRevealedDrawsThenGoesManual)
+{
+    startGame();
+    dealForests(4);
+    Server_Card *spell = put(players[0], "Test Loot", ZoneNames::STACK);
+    const int hand = count(players[0], ZoneNames::HAND);
+    const unsigned id = resolveToPrompt(players[0], spell);
+    ASSERT_NE(id, 0u);
+    // The caster picks an option, but a card of the hand leaves first: the stored pick no longer fits.
+    Server_Card *gone = zone(players[0], ZoneNames::HAND)->getCards().at(0);
+    CardToMove move;
+    move.set_card_id(gone->getId());
+    GameEventStorage mg;
+    ASSERT_EQ(players[0]->moveCard(mg, zone(players[0], ZoneNames::HAND), {&move}, zone(players[0], ZoneNames::GRAVE),
+                                   0, 0),
+              Response::RespOk);
+    GameEventStorage ges;
+    answer(players[0], id, {0}, ges); // option 0 is the card that left
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand - 1 + 2);
     EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Loot"), 1);
 }
 
@@ -3584,6 +3678,30 @@ TEST_F(OfferedTriggersTest, TaplandEntersTappedOnAManualMove)
     EXPECT_EQ(notices[0].card_name(), "Test Tapland");
 }
 
+/// Webatrice #110: the back face of a double-faced land enters tapped when it is played as that face by hand.
+TEST_F(OfferedTriggersTest, BackFaceLandEntersTappedWhenPlayedAsThatFace)
+{
+    startGame();
+    Server_Card *card = inHand(players[0], "Test Spellside");
+    ASSERT_NE(card, nullptr);
+    GameEventStorage ges;
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+    cmd->set_start_player_id(players[0]->getPlayerId());
+    cmd->set_start_zone(ZoneNames::HAND);
+    CardToMove *item = cmd->mutable_cards_to_move()->add_card();
+    item->set_card_id(card->getId());
+    item->set_active_face("Test Landside");
+    cmd->set_target_player_id(players[0]->getPlayerId());
+    cmd->set_target_zone(ZoneNames::TABLE);
+    cmd->set_x(0);
+    cmd->set_y(0);
+    ASSERT_EQ(run(players[0], command, ges), Response::RespOk);
+    EXPECT_EQ(card->getActiveFace(), "Test Landside");
+    EXPECT_TRUE(card->getTapped());
+    EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::ENTERED_TAPPED).size(), 1);
+}
+
 /// PERM-RESOLVE: Resolve on a permanent spell puts it onto the battlefield as Play does, one undo unit.
 TEST_F(OfferedTriggersTest, ResolveOnAPermanentSpellPutsItOnTheBattlefield)
 {
@@ -3879,6 +3997,28 @@ TEST_F(OfferedTriggersTest, ResolvingDrawsDestroysTheTokenAndSaysResolved)
     EXPECT_EQ(noticesOf(resolveGes, Event_GameLogNotice::CARD_RESOLVED).size(), 1);
 }
 
+TEST_F(OfferedTriggersTest, TargetedTriggerWithNoArrowAsksAndCancelDeclinesIt)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    GameEventStorage ges;
+    const QList<Server_Card *> tokens = enter("Test Reaper", ges);
+    ASSERT_EQ(tokens.size(), 1);
+    GameEventStorage noArrow;
+    ASSERT_EQ(resolve(players[0], tokens[0], noArrow), Response::RespOk);
+    EXPECT_EQ(requestOf(noArrow).prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1) << "nothing happens before the answer";
+    EXPECT_EQ(offerCount(players[0]), 1);
+    Command_PromptResponse cancel;
+    cancel.set_prompt_id(requestOf(noArrow).prompt().prompt_id());
+    cancel.set_cancel(true);
+    GameEventStorage cancelled;
+    ResponseContainer crc(0);
+    ASSERT_EQ(players[0]->cmdPromptResponse(cancel, crc, cancelled), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]), 0) << "cancelling declines the trigger";
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
 TEST_F(OfferedTriggersTest, TargetedTriggerNeedsAnArrowFromTheToken)
 {
     startGame();
@@ -3886,11 +4026,6 @@ TEST_F(OfferedTriggersTest, TargetedTriggerNeedsAnArrowFromTheToken)
     GameEventStorage ges;
     const QList<Server_Card *> tokens = enter("Test Reaper", ges);
     ASSERT_EQ(tokens.size(), 1);
-
-    GameEventStorage noArrow;
-    EXPECT_EQ(resolve(players[0], tokens[0], noArrow), Response::RespContextError);
-    EXPECT_TRUE(refusalOf(noArrow).contains("arrow")) << refusalOf(noArrow).toStdString();
-    EXPECT_EQ(offerCount(players[0]), 1) << "a refusal keeps the token";
 
     // The source itself is not a legal target of Creature.Other.
     Server_Card *source = tokens[0]->getOfferedTriggerSource();
