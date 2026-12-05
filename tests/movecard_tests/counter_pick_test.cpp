@@ -603,7 +603,7 @@ TEST_F(CounterPickTest, MoveAnyPromptsCountsPerKindRemembersAndDrawsAndUndoes)
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     setCounter(players[0], keeper, "+1/+1", 3);
     setCounter(players[0], keeper, "oil", 2);
-    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    const qsizetype handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
 
     Server_Card *token = activate(players[0], keeper, 1);
     ASSERT_EQ(arrow(players[0], token, bear), Response::RespOk);
@@ -650,7 +650,7 @@ TEST_F(CounterPickTest, MoveAnyWithNoCountersMovesNothingAndSkipsConditionalDraw
     startGame();
     Server_Card *keeper = put(players[0], "Test Keeper", ZoneNames::TABLE);
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
-    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    const qsizetype handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
 
     Server_Card *token = activate(players[0], keeper, 1);
     ASSERT_EQ(arrow(players[0], token, bear), Response::RespOk);
