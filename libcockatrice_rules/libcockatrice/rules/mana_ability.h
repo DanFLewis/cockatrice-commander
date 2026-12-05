@@ -4,6 +4,7 @@
 #include "card_script.h"
 #include "cost.h"
 #include "count_expr.h"
+#include "static_condition.h"
 #include "valid_selector.h"
 
 #include <QList>
@@ -29,6 +30,8 @@ struct ManaAbility
     bool commanderIdentity = false; ///< `Combo ColorIdentity`: options are the commanders' identity
     bool restricted = false;        ///< `RestrictValid$`: the mana is added unrestricted (counters carry none)
     int lifeCost = 0;               ///< `PayLife<N>` in the cost: life lost when it is tapped for mana
+    int selfDamage = 0;             ///< `SubAbility$` `DB$ DealDamage | NumDmg$ N | Defined$ You` (painlands, talismans)
+    StaticCondition condition;      ///< `IsPresent$` / `CheckSVar$` activation condition (verges, conditional dorks)
     bool taps = true;               ///< the cost has `T` (false for `Sac<1/CARDNAME>` alone and the like)
     bool sacrificesSelf = false;    ///< `Sac<1/CARDNAME>` in the cost: the permanent goes to its owner's graveyard
     bool hasManaCost = false;       ///< the cost has a mana part (`1 T`): paid from the pool when it is used
