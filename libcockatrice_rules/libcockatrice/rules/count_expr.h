@@ -93,6 +93,8 @@ public:
     [[nodiscard]] bool usesTriggerRememberedCmc() const;
     /// The expression reads the life gained or lost in a trigger event (`TriggerCount$LifeAmount`).
     [[nodiscard]] bool usesTriggerLifeAmount() const;
+    /// The expression reads permanents sacrificed this turn (`PlayerCount*$SacrificedThisTurn`).
+    [[nodiscard]] bool usesSacrificedThisTurn() const;
 
     [[nodiscard]] bool isSupported() const
     {
