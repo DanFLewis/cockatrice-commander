@@ -2240,6 +2240,16 @@ QString CardEffectResolver::resolve(Server_Card *card,
                         break;
                     }
                 }
+            } else if (const QString who = link.param(QStringLiteral("Defined")).trimmed();
+                       who == QLatin1String("TriggeredCard") || who == QLatin1String("TriggeredCardLKICopy")) {
+                // The permanent whose entering set the trigger off, while it is still on a battlefield.
+                Server_Card *entered = card->getOfferedEventCard();
+                Server_CardZone *enteredZone = entered ? entered->getZone() : nullptr;
+                auto *enteredController = enteredZone ? qobject_cast<Server_Player *>(enteredZone->getPlayer()) : nullptr;
+                if (!enteredController || enteredZone->getName() != QLatin1String(ZoneNames::TABLE)) {
+                    return QStringLiteral("the permanent that entered is no longer on a battlefield; put the counters on by hand");
+                }
+                reason = addCounters(entered, enteredController);
             } else {
                 // Defined$ Self: the permanent an offered trigger came from, while it is still on a battlefield.
                 Server_CardZone *zone = sourcePermanent ? sourcePermanent->getZone() : nullptr;
