@@ -3540,6 +3540,78 @@ TEST_F(OfferedTriggersTest, TaplandEntersTappedOnAManualMove)
     EXPECT_EQ(notices[0].card_name(), "Test Tapland");
 }
 
+/// PERM-RESOLVE: Resolve on a permanent spell puts it onto the battlefield as Play does, one undo unit.
+TEST_F(OfferedTriggersTest, ResolveOnAPermanentSpellPutsItOnTheBattlefield)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::STACK);
+    const int stackSlot = int(zone(players[0], ZoneNames::STACK)->getCards().indexOf(bear));
+    GameEventStorage ges;
+    GameCommand command;
+    command.MutableExtension(Command_ResolveCard::ext)->set_card_id(bear->getId());
+    ASSERT_EQ(run(players[0], command, ges), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Bear"), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::CARD_RESOLVED).size(), 1);
+    EXPECT_TRUE(noticesOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 0);
+    ASSERT_EQ(count(players[0], ZoneNames::STACK, "Test Bear"), 1);
+    EXPECT_EQ(int(zone(players[0], ZoneNames::STACK)->getCards().indexOf(zone(players[0], ZoneNames::STACK)->getCards().last())),
+              stackSlot);
+}
+
+TEST_F(OfferedTriggersTest, ResolvedPermanentSpellEntersTapped)
+{
+    startGame();
+    Server_Card *land = put(players[0], "Test Tapland", ZoneNames::STACK);
+    GameEventStorage ges;
+    GameCommand command;
+    command.MutableExtension(Command_ResolveCard::ext)->set_card_id(land->getId());
+    ASSERT_EQ(run(players[0], command, ges), Response::RespOk);
+    Server_Card *onTable = zone(players[0], ZoneNames::TABLE)->getCards().last();
+    ASSERT_EQ(onTable->getName(), "Test Tapland");
+    EXPECT_TRUE(onTable->getTapped());
+    EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::ENTERED_TAPPED).size(), 1);
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Tapland"), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Tapland"), 1);
+}
+
+TEST_F(OfferedTriggersTest, ResolvedPermanentSpellOffersItsEntersTriggerAndUndoWithdrawsIt)
+{
+    startGame();
+    Server_Card *chime = put(players[0], "Test Chime", ZoneNames::STACK);
+    GameEventStorage ges;
+    GameCommand command;
+    command.MutableExtension(Command_ResolveCard::ext)->set_card_id(chime->getId());
+    ASSERT_EQ(run(players[0], command, ges), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Chime"), 1);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[0]).first()->getName(), "Test Chime");
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Chime"), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Chime"), 1);
+}
+
+TEST_F(OfferedTriggersTest, ResolveOnAPermanentSpellWithAutomationOffStaysRefused)
+{
+    startGame(false);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::STACK);
+    GameEventStorage ges;
+    GameCommand command;
+    command.MutableExtension(Command_ResolveCard::ext)->set_card_id(bear->getId());
+    EXPECT_EQ(run(players[0], command, ges), Response::RespFunctionNotAllowed);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Bear"), 1);
+}
+
 TEST_F(OfferedTriggersTest, PlainLandAndUnsupportedRevealLandStayUntapped)
 {
     startGame();

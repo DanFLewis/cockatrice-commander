@@ -697,6 +697,48 @@ CardEffectResolver::CardEffectResolver(Server_Game *_game,
 {
 }
 
+/// Whether the face is a permanent card (anything but an instant or sorcery).
+static bool isPermanentFace(const rules::CardFace &face)
+{
+    const QStringList types = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    if (types.contains(QLatin1String("Instant")) || types.contains(QLatin1String("Sorcery"))) {
+        return false;
+    }
+    for (const char *type : {"Creature", "Artifact", "Enchantment", "Planeswalker", "Battle", "Land"}) {
+        if (types.contains(QLatin1String(type))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+QString CardEffectResolver::resolvePermanentSpell(Server_Card *card,
+                                                  Server_CardZone *stack,
+                                                  GameEventStorage &ges,
+                                                  ResolveRecord *recordOut,
+                                                  QString *warningOut)
+{
+    Q_UNUSED(warningOut);
+    if (card->getDestroyOnZoneChange()) {
+        return QStringLiteral("a copy of a permanent spell is put onto the battlefield by hand");
+    }
+    ResolveRecord record;
+    record.casterPlayerId = caster->getPlayerId();
+    record.spellCardId = card->getId();
+    record.spellName = card->getName();
+    record.spellPlaced = true;
+    record.originalStackIndex = qMax(0, int(stack->getCards().indexOf(card)));
+    record.globalStackIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
+    record.spellSnapshot = snapshotCard(card, caster->getPlayerId(), caster->getPlayerId(), ZoneNames::TABLE, 0);
+    if (!effecthandlers::enterPermanentSpell(game, caster, card, ges, record.steps)) {
+        return QStringLiteral("the spell could not be put onto the battlefield; use Play on it");
+    }
+    if (recordOut) {
+        *recordOut = std::move(record);
+    }
+    return {};
+}
+
 QString CardEffectResolver::resolve(Server_Card *card,
                                     Server_CardZone *stack,
                                     GameEventStorage &ges,
@@ -872,6 +914,10 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 }
                 spell = i;
             }
+        }
+        if (spell == -1 && isPermanentFace(face)) {
+            // A permanent spell has no effect to run: Resolve puts it onto the battlefield, as Play does.
+            return resolvePermanentSpell(card, stack, ges, recordOut, warningOut);
         }
         if (spell == -1) {
             if (support.vetoed) {

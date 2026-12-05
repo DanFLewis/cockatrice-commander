@@ -1206,11 +1206,11 @@ Response::ResponseCode Server_Game::answerEnterTapUnlessLife(const PendingResolv
     return Response::RespOk;
 }
 
-void Server_Game::offerTriggers(GameEventStorage &ges)
+void Server_Game::offerTriggers(GameEventStorage &ges, QList<QPair<int, int>> *created)
 {
     const QList<TriggerEvent> events = pendingTriggerEvents;
     pendingTriggerEvents.clear();
-    ::offerTriggers(this, events, ges);
+    ::offerTriggers(this, events, ges, created);
 }
 
 void Server_Game::noteZoneBatch(const TriggerEvent &batch)

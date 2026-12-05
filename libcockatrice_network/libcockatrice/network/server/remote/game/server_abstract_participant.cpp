@@ -643,6 +643,7 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &command, Respo
     g->clearTriggerEvents(); // only events of this command may be offered triggers
     g->clearSagaReadAhead();
     SagaLoreWatch sagaLore(g); // lore counters before the command, whoever changes them
+    g->takeResolveEntered();
     const int resolvesBefore = g->getResolvesRecorded();
     QList<QPair<int, int>> sagaOffers; // offers made after a resolve; its undo withdraws them with the rest
     const Response::ResponseCode response = dispatchGameCommand(command, rc, ges);
@@ -654,10 +655,20 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &command, Respo
         offerSagaEntry(g, g->enteredCards(), ges, &sagaOffers);
         g->offerTriggers(ges);
     } else if (commandOffersZoneBatches(type) && response == Response::RespOk) {
+        // A Resolve of a permanent spell is a card entering by the same move Play makes: its enters replacements
+        // and triggers apply (a copy or choice it is waiting on has already held its enters event back).
+        const bool permanentEntered = type == GameCommand::RESOLVE_CARD && g->takeResolveEntered();
+        if (permanentEntered) {
+            g->applyEnterReplacements(ges);
+        }
         if (type != GameCommand::UNDO_RESOLVE) {
             offerSagaEntry(g, g->enteredCards(), ges, &sagaOffers); // a Saga a resolve put onto the battlefield
         }
-        g->offerZoneBatches(ges, &sagaOffers); // automated moves, life loss and untaps; no enters or dies
+        if (permanentEntered) {
+            g->offerTriggers(ges, &sagaOffers); // withdrawn with the resolve if it is undone
+        } else {
+            g->offerZoneBatches(ges, &sagaOffers); // automated moves, life loss and untaps; no enters or dies
+        }
     } else {
         if (response == Response::RespOk && type != GameCommand::UNDO_RESOLVE) {
             // A resolve that put a Saga onto the battlefield: its controller still gets the entry offer.
