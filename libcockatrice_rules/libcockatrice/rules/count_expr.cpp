@@ -59,6 +59,7 @@ struct CountExpr::Node
         HistoryMorbid,        ///< Count$Morbid.A.B: a creature died this turn
         HistoryEntered,       ///< Count$ThisTurnEntered_<To>[_from_<From>]_<Valid>
         HistoryCast,          ///< Count$ThisTurnCast_<Valid>
+        HistorySacrificed,    ///< PlayerCount*$SacrificedThisTurn <Valid>
     };
     struct Op
     {
@@ -90,6 +91,7 @@ struct CountExpr::Node
     QString toZone;   ///< HistoryEntered: zone name entered
     QString fromZone; ///< HistoryEntered: zone name left, empty for any
     SpellFilter spellFilter; ///< HistoryCast
+    TurnHistory::SacrificeScope sacScope = TurnHistory::SacrificeScope::AnyPlayer; ///< HistorySacrificed
 };
 
 namespace
@@ -333,6 +335,11 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = board.turnHistory->countCasts(node.spellFilter, board.viewerId);
             }
             break;
+        case Node::HistorySacrificed:
+            if (board.turnHistory) {
+                value = board.turnHistory->countSacrifices(node.selector, board.viewerId, node.sacScope);
+            }
+            break;
         case Node::Ref:
             value = evaluateNode(*node.ref, board);
             break;
@@ -534,6 +541,26 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (head == QLatin1String("PlayerCountPlayers$Amount")) {
         node->kind = Node::PlayerCount;
+        return node;
+    }
+    if (head.startsWith(QLatin1String("PlayerCount$SacrificedThisTurn ")) ||
+        head.startsWith(QLatin1String("PlayerCountPlayers$SacrificedThisTurn ")) ||
+        head.startsWith(QLatin1String("PlayerCountPropertyYou$SacrificedThisTurn ")) ||
+        head.startsWith(QLatin1String("PlayerCountOpponents$SacrificedThisTurn "))) {
+        const QString prefix = head.section(QLatin1Char('$'), 0, 0);
+        const QString selText = head.section(QLatin1Char(' '), 1).trimmed();
+        if (selText.isEmpty() || !parseCountSelector(selText, false, *node, reasons)) {
+            if (reasons.isEmpty()) {
+                reasons.append(QStringLiteral("count:SacrificedThisTurn"));
+            }
+            return nullptr;
+        }
+        node->kind = Node::HistorySacrificed;
+        node->sacScope = prefix == QLatin1String("PlayerCountPropertyYou") ? TurnHistory::SacrificeScope::You
+                         : prefix == QLatin1String("PlayerCountOpponents") ? TurnHistory::SacrificeScope::Opponents
+                                                                           : TurnHistory::SacrificeScope::AnyPlayer;
+        // Parser-only slice: keep unsupported until the server slice records sacrifices into TurnHistory.
+        reasons.append(QStringLiteral("count:SacrificedThisTurn"));
         return node;
     }
     if (head == QLatin1String("TargetedPlayer$CardsInHand")) {
@@ -888,6 +915,21 @@ bool nodeUsesTriggerLifeAmount(const Node &node)
     }
     return false;
 }
+bool nodeUsesSacrificedThisTurn(const Node &node)
+{
+    if (node.kind == Node::HistorySacrificed) {
+        return true;
+    }
+    if (node.ref && nodeUsesSacrificedThisTurn(*node.ref)) {
+        return true;
+    }
+    for (const Node::Op &op : node.ops) {
+        if (op.operand && nodeUsesSacrificedThisTurn(*op.operand)) {
+            return true;
+        }
+    }
+    return false;
+}
 } // namespace
 
 bool CountExpr::usesTarget() const
@@ -903,6 +945,11 @@ bool CountExpr::usesTriggerRememberedCmc() const
 bool CountExpr::usesTriggerLifeAmount() const
 {
     return root && nodeUsesTriggerLifeAmount(*root);
+}
+
+bool CountExpr::usesSacrificedThisTurn() const
+{
+    return root && nodeUsesSacrificedThisTurn(*root);
 }
 
 std::optional<int> CountExpr::evaluate(const BoardView &board) const

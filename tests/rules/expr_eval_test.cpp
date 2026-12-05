@@ -151,3 +151,73 @@ TEST(ExprEval, GreatestOfSelection)
     const QMap<QString, QString> svars = {{"X", "Count$Valid Creature.YouCtrl$GreatestCardPower"}};
     EXPECT_EQ(eval("X", svars, board), 6);
 }
+
+TEST(ExprEval, SacrificedThisTurnScopesSelectorsAndTruncation)
+{
+    auto makeSac = [](int playerId, const QStringList &types, bool token = false) {
+        TurnSacrifice s;
+        s.playerId = playerId;
+        s.ownerId = playerId;
+        s.facts.typesKnown = true;
+        s.facts.types = types;
+        s.facts.tokenKnown = true;
+        s.facts.isToken = token;
+        return s;
+    };
+
+    const QMap<QString, QString> svars = {
+        {"AllPerm", "PlayerCount$SacrificedThisTurn Permanent"},
+        {"AllArt", "PlayerCountPlayers$SacrificedThisTurn Artifact"},
+        {"YouPerm", "PlayerCountPropertyYou$SacrificedThisTurn Permanent"},
+        {"YouFood2", "PlayerCountPropertyYou$SacrificedThisTurn Food/Times.2"},
+        {"YouNonTok", "PlayerCountPropertyYou$SacrificedThisTurn Permanent.!token"},
+        {"OppCreat", "PlayerCountOpponents$SacrificedThisTurn Creature"},
+        {"BadSel", "PlayerCountPlayers$SacrificedThisTurn Card.StrictlySelf"},
+    };
+
+    BoardView emptyBoard;
+    const CountExpr allPerm = CountExpr::parseAmount("AllPerm", svars);
+    EXPECT_TRUE(allPerm.usesSacrificedThisTurn());
+    EXPECT_FALSE(allPerm.isSupported()); // parser-only slice: gated until server records sacrifices
+    EXPECT_TRUE(allPerm.unsupported.contains("count:SacrificedThisTurn"));
+    EXPECT_EQ(allPerm.evaluate(emptyBoard), std::nullopt);
+
+    auto history = std::make_shared<TurnHistory>();
+    history->addSacrifice(makeSac(0, {"Artifact", "Treasure"}, true));
+    history->addSacrifice(makeSac(0, {"Artifact", "Food"}, true));
+    history->addSacrifice(makeSac(0, {"Creature", "Goblin"}, false));
+    history->addSacrifice(makeSac(1, {"Creature", "Elf"}, false));
+    history->addSacrifice(makeSac(2, {"Artifact", "Clue"}, true));
+
+    BoardView board;
+    board.turnHistory = history;
+    board.viewerId = 0;
+
+    EXPECT_EQ(allPerm.evaluate(board), 5);
+    EXPECT_EQ(CountExpr::parseAmount("AllArt", svars).evaluate(board), 3);
+    EXPECT_EQ(CountExpr::parseAmount("YouPerm", svars).evaluate(board), 3);
+    EXPECT_EQ(CountExpr::parseAmount("YouFood2", svars).evaluate(board), 2);
+    EXPECT_EQ(CountExpr::parseAmount("YouNonTok", svars).evaluate(board), 1);
+    EXPECT_EQ(CountExpr::parseAmount("OppCreat", svars).evaluate(board), 1);
+
+    // An entry with unknown types makes typed queries return nullopt (leave manual).
+    TurnSacrifice mystery;
+    mystery.playerId = 0;
+    history->addSacrifice(mystery);
+    EXPECT_EQ(CountExpr::parseAmount("AllArt", svars).evaluate(board), std::nullopt);
+
+    // Truncated history returns nullopt rather than a wrong count.
+    auto capped = std::make_shared<TurnHistory>();
+    for (int i = 0; i <= TurnHistory::kMaxEntries; ++i) {
+        capped->addSacrifice(makeSac(0, {"Artifact", "Treasure"}, true));
+    }
+    EXPECT_TRUE(capped->sacrificesTruncated);
+    board.turnHistory = capped;
+    EXPECT_EQ(allPerm.evaluate(board), std::nullopt);
+
+    // Unsupported selectors are rejected at parse time and do not build a node.
+    const CountExpr bad = CountExpr::parseAmount("BadSel", svars);
+    EXPECT_FALSE(bad.isSupported());
+    EXPECT_FALSE(bad.usesSacrificedThisTurn());
+    EXPECT_EQ(bad.evaluate(board), std::nullopt);
+}
