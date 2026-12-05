@@ -55,6 +55,7 @@ class DecklistCardNode : public AbstractDecklistCardNode
     int number;           ///< Quantity of this card in the deck.
     PrintingRef printing; ///< The card's printing.
     bool formatLegal;     ///< Format legality
+    bool commander = false; ///< Marked as a commander (seeds the command zone)
 
 public:
     /**
@@ -161,6 +162,18 @@ public:
     void setFormatLegality(const bool _formatLegal) override
     {
         formatLegal = _formatLegal;
+    }
+
+    /** @return Whether this card is marked as a commander. */
+    [[nodiscard]] bool isCommander() const override
+    {
+        return commander;
+    }
+
+    /** @param _commander Mark or unmark this card as a commander. */
+    void setCommander(bool _commander) override
+    {
+        commander = _commander;
     }
 
     /** @return Always false; card nodes are not deck headers. */

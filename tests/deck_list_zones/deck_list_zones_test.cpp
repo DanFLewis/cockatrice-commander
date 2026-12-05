@@ -10,6 +10,7 @@
 #include "libcockatrice/deck_list/tree/abstract_deck_list_node.h"
 
 #include <QList>
+#include <QMap>
 #include <QSet>
 #include <QSharedPointer>
 #include <QString>
@@ -413,6 +414,56 @@ TEST(DeckListZones, PlainExportPutsMainFirstWithoutReorderingSavedZones)
     DeckList reopened(native);
     EXPECT_EQ(reopened.getZoneNodes().first()->getName(), DECK_ZONE_SIDE);
     EXPECT_EQ(reopened.writeToString_Plain(true, false), deck.writeToString_Plain(true, false));
+}
+
+TEST(DeckListCommanderFlag, RoundTripsThroughNativeXml)
+{
+    DeckList deck;
+    deck.addCard("Partner A", DECK_ZONE_MAIN)->setCommander(true);
+    deck.addCard("Partner B", DECK_ZONE_MAIN)->setCommander(true);
+    deck.addCard("Forest", DECK_ZONE_MAIN);
+
+    const QString native = deck.writeToString_Native();
+    EXPECT_EQ(native.count("commander=\"1\""), 2);
+
+    DeckList reopened(native);
+    QStringList flagged;
+    for (const auto *node : reopened.getCardNodes({DECK_ZONE_MAIN})) {
+        if (node->isCommander()) {
+            flagged << node->getName();
+        }
+    }
+    flagged.sort();
+    EXPECT_EQ(flagged, (QStringList{"Partner A", "Partner B"}));
+    EXPECT_EQ(reopened.writeToString_Native(), native);
+}
+
+TEST(DeckListCommanderFlag, OldFilesLoadWithoutFlagAndWriteNoAttribute)
+{
+    const QString xml = "<cockatrice_deck version=\"1\"><zone name=\"main\"><card number=\"1\" name=\"Forest\"/>"
+                        "</zone></cockatrice_deck>";
+    DeckList deck(xml);
+    ASSERT_EQ(deck.getCardNodes({DECK_ZONE_MAIN}).size(), 1);
+    EXPECT_FALSE(deck.getCardNodes({DECK_ZONE_MAIN}).first()->isCommander());
+    EXPECT_FALSE(deck.writeToString_Native().contains("commander"));
+}
+
+TEST(DeckListCommanderFlag, ParsesTrueAndLegacyCommanderZone)
+{
+    const QString xml = "<cockatrice_deck version=\"1\"><zone name=\"main\">"
+                        "<card number=\"1\" name=\"Flagged\" commander=\"true\"/>"
+                        "<card number=\"1\" name=\"Plain\"/></zone>"
+                        "<zone name=\"commander\"><card number=\"1\" name=\"Legacy\"/></zone></cockatrice_deck>";
+    DeckList deck(xml);
+    QMap<QString, bool> flags;
+    for (const auto *node : deck.getCardNodes({DECK_ZONE_MAIN})) {
+        flags[node->getName()] = node->isCommander();
+    }
+    EXPECT_EQ(flags.size(), 3);
+    EXPECT_TRUE(flags["Flagged"]);
+    EXPECT_FALSE(flags["Plain"]);
+    EXPECT_TRUE(flags["Legacy"]);
+    EXPECT_EQ(deck.getCardNodes({"commander"}).size(), 0);
 }
 
 int main(int argc, char **argv)

@@ -5,6 +5,7 @@
 class InnerDecklistNode;
 
 DecklistCardNode::DecklistCardNode(DecklistCardNode *other, InnerDecklistNode *_parent)
-    : AbstractDecklistCardNode(_parent), name(other->getName()), number(other->getNumber()), printing(other->printing)
+    : AbstractDecklistCardNode(_parent), name(other->getName()), number(other->getNumber()), printing(other->printing),
+      commander(other->commander)
 {
 }
