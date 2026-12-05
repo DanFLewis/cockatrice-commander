@@ -135,6 +135,8 @@ const char *kScripts[][2] = {
                 "S:Mode$ Continuous | Affected$ Elf.Other+YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
     {"warden", "Name:Test Warden\nManaCost:2 W\nTypes:Creature Human\nPT:1/1\n"
                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Vigilance\n"},
+    {"mood", "Name:Test Mood\nManaCost:2 R\nTypes:Creature Elemental\nPT:*/*\n"
+             "S:Mode$ Continuous | CharacteristicDefining$ True | Condition$ PlayerTurn | SetPower$ 4 | SetToughness$ 4\n"},
     {"maybe", "Name:Test Maybe\nManaCost:B\nTypes:Instant\n"
               "A:SP$ Destroy | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1\n"},
 };
@@ -146,7 +148,7 @@ std::string makeDeck()
                              "Test Golem", "Mystery Card", "Test Smite", "Test Banish", "Test Recall", "Test Bury",
                              "Test Tuck", "Test Jab", "Test Ward Bear", "Test Mantle", "Test Maybe", "Test Banner",
                              "Test Captain", "Test Captain", "Test Blight", "Test Mask", "Test Rally",
-                             "Test Shifter", "Test Blade", "Test Elf Lord", "Test Warden"}) {
+                             "Test Shifter", "Test Blade", "Test Elf Lord", "Test Warden", "Test Mood"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -978,6 +980,17 @@ TEST_F(PtStaticsTest, LeavingAnthemRestoresBase)
     move(players[0], banner, players[0], ZoneNames::GRAVE, ges);
     EXPECT_EQ(pt(bear), "2/2");
     EXPECT_EQ(ptEvents(ges).size(), 1);
+}
+
+TEST_F(PtStaticsTest, CharacteristicDefiningStaticOnlyTouchesItsOwnCard)
+{
+    startGame();
+    enter(players[0], "Test Banner");
+    Server_Card *mood = enter(players[0], "Test Mood");
+    Server_Card *bear = enter(players[0], "Test Bear");
+    ASSERT_NE(mood, nullptr);
+    EXPECT_EQ(pt(bear), "3/3");
+    EXPECT_EQ(pt(mood), ""); // its own P/T is not computed, so the printed */* stays
 }
 
 TEST_F(PtStaticsTest, CommandThatChangesNothingSendsNoPtEvents)

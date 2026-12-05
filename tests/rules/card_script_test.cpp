@@ -425,6 +425,18 @@ TEST(PtStaticParse, MissingAffectedAssumesEveryCard)
     EXPECT_EQ(s.affected.matches(known({"Land"})), Match::Yes);
 }
 
+TEST(PtStaticParse, CharacteristicDefiningStaticIsScopedToItsOwnCard)
+{
+    const PtStatic s = PtStatic::parse(ScriptAbility::parse(
+        "Mode$ Continuous | CharacteristicDefining$ True | Condition$ PlayerTurn | SetPower$ 4 | SetToughness$ 4"));
+    ASSERT_EQ(s.kind, PtStatic::Unsupported);
+    CardFacts self = known({"Creature"});
+    self.isSource = true;
+    EXPECT_EQ(s.affected.matches(self), Match::Yes);
+    EXPECT_EQ(s.affected.matches(known({"Creature"})), Match::No);
+    EXPECT_EQ(s.affected.matches(known({"Land"})), Match::No);
+}
+
 TEST(ScriptSupport, ContinuousStaticReasons)
 {
     CardFace face;
