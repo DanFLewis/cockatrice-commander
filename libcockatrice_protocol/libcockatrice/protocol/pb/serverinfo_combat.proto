@@ -33,10 +33,13 @@ message ServerInfo_Combat {
     repeated Attack attack = 1;
     // The active player has locked the attackers (and tapped those without vigilance)
     optional bool attackers_confirmed = 2;
-    // The defending players have locked the blockers
+    // Every defending player has locked their blockers
     optional bool blockers_confirmed = 3;
     // 0 = no combat damage dealt yet, 1 = first-strike damage dealt, 2 = regular damage dealt
     optional sint32 damage_step = 4;
     // Unchecked things about the declared combat
     repeated Issue issue = 5;
+    // The defending players who have locked their own blockers so far. Each defender confirms on their own;
+    // blockers_confirmed is set once all of them have.
+    repeated sint32 blockers_confirmed_player_id = 6;
 }
