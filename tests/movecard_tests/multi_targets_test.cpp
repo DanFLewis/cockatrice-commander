@@ -92,6 +92,8 @@ const char *kScripts[][2] = {
     {"split", "Name:Test Split\nManaCost:2 R\nTypes:Instant\nA:SP$ DealDamage | Defined$ You | TargetMax$ 2 | NumDmg$ 2 | DividedAsYouChoose$ 2\n"},
     {"xtargets", "Name:Test X Targets\nManaCost:2 R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | TargetMax$ X | NumDmg$ 2\n"},
     {"tapper", "Name:Test Tapper\nManaCost:2 U\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | TargetMax$ 2 | NumAtt$ 1\n"},
+    {"samectl", "Name:Test Same Controller\nManaCost:2 B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | TargetsWithSameController$ True\n"},
+    {"countx", "Name:Test Count X\nManaCost:2 U\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | TargetMax$ X | NumAtt$ 1\nSVar:X:Count$Valid Creature.YouCtrl\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
 };
@@ -99,7 +101,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Volley", "Test Pair", "Test Split", "Test X Targets", "Test Tapper"}) {
+    for (const char *name : {"Test Volley", "Test Pair", "Test Split", "Test X Targets", "Test Tapper", "Test Same Controller", "Test Count X"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -271,7 +273,55 @@ TEST_F(MultiTargetsTest, SupportCheck)
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ DealDamage | ValidTgts$ Any | TargetMax$ X | NumDmg$ 2")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ DealDamage | ValidTgts$ Any | TargetMin$ 3 | TargetMax$ 2 | NumDmg$ 2")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ DealDamage | Defined$ You | TargetMax$ 2 | NumDmg$ 2 | DividedAsYouChoose$ 2")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | TargetMax$ 2 | NumAtt$ 1")).isEmpty());
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | TargetMax$ 2 | NumAtt$ 1")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Tap | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 3")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Destroy | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | "
+                                                    "TargetsWithDifferentControllers$ True")),
+              QStringList{});
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Animate | ValidTgts$ Creature | TargetMax$ 2")).isEmpty());
+}
+
+TEST_F(MultiTargetsTest, PumpTakesSeveralTargetsAndUndoes)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *golem = put(players[2], "Test Golem", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Tapper", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, golem), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+}
+
+TEST_F(MultiTargetsTest, SameControllerIsCheckedOnResolve)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *golem = put(players[2], "Test Golem", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Same Controller", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, golem), Response::RespOk);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    EXPECT_TRUE(refusalOf(ges).contains("share one controller")) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
+TEST_F(MultiTargetsTest, TargetMaxFromAnAmountIsWorkedOutAtResolve)
+{
+    startGame();
+    // X counts the caster's creatures: one, so a second arrow is one too many.
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *golem = put(players[2], "Test Golem", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Count X", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, golem), Response::RespOk);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    EXPECT_TRUE(refusalOf(ges).contains("1 target") || refusalOf(ges).contains("one target"))
+        << refusalOf(ges).toStdString();
 }
 
 TEST_F(MultiTargetsTest, DamageToAMixOfPlayersAndCardsAndUndo)

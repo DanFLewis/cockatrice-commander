@@ -6,6 +6,7 @@
 #include <QString>
 #include <QStringList>
 #include <libcockatrice/rules/cost_payment.h>
+#include "server_card_effects.h"
 
 class GameEventStorage;
 class Server_Card;
@@ -35,6 +36,12 @@ struct ManaRecord
     int lifePaid = 0;
     bool kickRecorded = false; ///< PayCost: the payment set the spell's kick count or Buyback; undoing it clears them
     bool xRecorded = false; ///< PayCost: the payment set the spell's xPaid; undoing it clears it
+    /// TapForMana (MANA-S9): the ability's cost had no `T`, so nothing was tapped (and undo untaps nothing).
+    bool notTapped = false;
+    /// TapForMana (MANA-S9): the cost sacrificed the permanent. The step is the resolver's own LeaveBattlefield undo
+    /// (state, attachments, place), filled when the move is made; undo puts the permanent back with it.
+    bool sacrificed = false;
+    ResolveUndoStep leftStep;
 };
 
 /// What a tap for mana did or why it did not.
@@ -52,6 +59,9 @@ struct ManaTapResult
     int amount = 0;
     int abilityIndex = 0;
     bool restricted = false;   ///< the ability's mana is restricted; it was added as plain mana
+    /// The ability's cost has more than `T` and life (mana from the pool, or a sacrifice): Command_PayCost's taps
+    /// refuse it, because its payment is not part of paying a spell.
+    bool extraCost = false;
     QString produced;          ///< letters added, in order (Done)
     ManaRecord record;
 };
@@ -84,6 +94,8 @@ public:
     ManaTapResult check(Server_Card *card, int abilityIndex, const QStringList &choice) const;
     /// Taps the card and adds the mana of a Done result from check().
     void apply(const ManaTapResult &checked, GameEventStorage &ges) const;
+    /// Like apply(), and records what a sacrifice cost moved in @p record (for undo).
+    void applyRecording(ManaTapResult &checked, GameEventStorage &ges) const;
 
     /// The player's untapped, face-up permanents with a mana ability the server can use. Empty while a
     /// permanent that may change what lands tap for is out (tap() refuses then too).

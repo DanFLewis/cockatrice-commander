@@ -3,6 +3,7 @@
 #include "server_card.h"
 #include "server_counter.h"
 #include "server_cardzone.h"
+#include "server_effect_statics.h"
 #include "server_game.h"
 #include "server_player.h"
 #include "server_response_containers.h"
@@ -470,6 +471,19 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
             }
         }
     }
+    if (!players.isEmpty() && players.first()->getGame()) {
+        for (const serverrules::EffectReplacementSource &source :
+             serverrules::effectReplacementSources(players.first()->getGame(), library)) {
+            for (const rules::ScriptAbility &r : source.lines) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*source.face, r);
+                const bool blocks = spec.kind == rules::ReplacementSpec::Unsupported ||
+                                    (redirectsBlock && spec.kind == rules::ReplacementSpec::GraveyardRedirect);
+                if (blocks && (spec.events & events) && !spec.selfOnly && spec.matchesMove(origin, destination)) {
+                    return source.card;
+                }
+            }
+        }
+    }
     return nullptr;
 }
 } // namespace
@@ -504,39 +518,59 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
     }
     const Server_Card *applied = nullptr;
     rules::ReplacementSpec appliedSpec;
+    // One replacement line held by @p holder (a permanent, or for an effect the card whose script made it) that
+    // @p p controls. Returns true when the verdict is settled (a blocker was set).
+    auto consider = [&](Server_Player *p, const Server_Card *holder, const rules::CardFace &face,
+                        const rules::ScriptAbility &r, bool fromEffect) {
+        const rules::ReplacementSpec spec = rules::cachedReplacementSpec(face, r);
+        if (spec.kind != rules::ReplacementSpec::GraveyardRedirect || !spec.matchesMove(origin, destination)) {
+            return false;
+        }
+        if (spec.redirect.selfOnly) {
+            if (fromEffect || holder != affected) {
+                return false;
+            }
+        } else {
+            // A global line: the card is judged as the line's controller sees it.
+            rules::CardFacts facts = serverrules::factsOf(library, affected, affectedController == p, false);
+            facts.ownerKnown = affectedOwner != nullptr;
+            facts.youOwn = affectedOwner == p;
+            const rules::Match match = spec.redirect.validCard.matches(facts);
+            if (match == rules::Match::Unknown) {
+                verdict.blocker = holder; // can't tell whether it applies
+                return true;
+            }
+            if (match == rules::Match::No) {
+                return false;
+            }
+        }
+        if (applied) {
+            verdict.blocker = holder; // two replacers: the affected player's choice, so by hand
+            return true;
+        }
+        applied = holder;
+        appliedSpec = spec;
+        return false;
+    };
     for (Server_Player *p : players) {
         Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
         for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
             const rules::CardFace *face = permanent->getFaceDown() ? nullptr : faceOf(library, permanent);
             for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
-                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
-                if (spec.kind != rules::ReplacementSpec::GraveyardRedirect || !spec.matchesMove(origin, destination)) {
-                    continue;
-                }
-                if (spec.redirect.selfOnly) {
-                    if (permanent != affected) {
-                        continue;
-                    }
-                } else {
-                    // A global line: the card is judged as the line's controller sees it.
-                    rules::CardFacts facts = serverrules::factsOf(library, affected, affectedController == p, false);
-                    facts.ownerKnown = affectedOwner != nullptr;
-                    facts.youOwn = affectedOwner == p;
-                    const rules::Match match = spec.redirect.validCard.matches(facts);
-                    if (match == rules::Match::Unknown) {
-                        verdict.blocker = permanent; // can't tell whether it applies
-                        return verdict;
-                    }
-                    if (match == rules::Match::No) {
-                        continue;
-                    }
-                }
-                if (applied) {
-                    verdict.blocker = permanent; // two replacers: the affected player's choice, so by hand
+                if (consider(p, permanent, *face, r, false)) {
                     return verdict;
                 }
-                applied = permanent;
-                appliedSpec = spec;
+            }
+        }
+    }
+    // FX-REPL: the replacement lines of resolved Effects count beside the permanents' own.
+    if (!players.isEmpty() && players.first()->getGame()) {
+        for (const serverrules::EffectReplacementSource &source :
+             serverrules::effectReplacementSources(players.first()->getGame(), library)) {
+            for (const rules::ScriptAbility &r : source.lines) {
+                if (consider(source.controller, source.card, *source.face, r, true)) {
+                    return verdict;
+                }
             }
         }
     }
