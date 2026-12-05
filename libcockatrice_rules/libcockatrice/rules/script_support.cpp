@@ -2,6 +2,8 @@
 
 #include "alt_cast_spec.h"
 #include "attach_spec.h"
+#include "count_expr.h"
+#include "combat_restriction.h"
 #include "effect_registry.h"
 #include "etb_counter.h"
 #include "keyword_grant.h"
@@ -92,6 +94,12 @@ bool isInteger(const QString &value)
     return ok;
 }
 
+/// The effects that act on each of several targets, one arrow per target (TargetMin$ / TargetMax$ above 1).
+bool takesSeveralTargets(const QString &api)
+{
+    return api == QLatin1String("DealDamage") || api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone");
+}
+
 /// Players a non-targeted effect may name with Defined$.
 const QSet<QString> &supportedDefinedPlayers()
 {
@@ -105,7 +113,31 @@ bool isCounterApi(const QString &api)
            api == QLatin1String("PutCounterAll");
 }
 
-void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QStringList &reasons, bool playerChosen)
+/// Amount parameters the server can compute from the board when the effect resolves (X SVars, `Count$...`,
+/// `Targeted$CardPower`), not only read as an integer.
+const QSet<QString> &computedAmountParams()
+{
+    static const QSet<QString> params = {"NumCards", "LifeAmount", "NumDmg", "CounterNum", "NumAtt", "NumDef"};
+    return params;
+}
+
+/// True when the non-integer amount @p value of @p key is one the server computes at resolve time.
+bool amountIsComputable(const ScriptAbility &ability, const QString &key, const QString &value,
+                        const QMap<QString, QString> *svars)
+{
+    if (!svars || !computedAmountParams().contains(key)) {
+        return false;
+    }
+    const CountExpr expr = CountExpr::parseAmount(value, *svars);
+    if (!expr.isSupported()) {
+        return false;
+    }
+    // A count of the target needs an arrow to a card, which only a targeted link has.
+    return !expr.usesTarget() || ability.has(QStringLiteral("ValidTgts"));
+}
+
+void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QStringList &reasons, bool playerChosen,
+                 const QMap<QString, QString> *svars = nullptr)
 {
     if (ability.api == QLatin1String("Token")) {
         reasons.append(TokenEffect::parse(ability).unsupported);
@@ -118,13 +150,17 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         if (ability.api == QLatin1String("Cleanup")) {
             continue; // every Cleanup parameter clears state the server does not keep
         }
-        if (key == QLatin1String("TargetMax") && value.trimmed() != QLatin1String("1")) {
-            reasons.append(QStringLiteral("targets:many"));
-            continue;
-        }
-        if (key == QLatin1String("TargetMin") && value.trimmed() != QLatin1String("0") &&
-            value.trimmed() != QLatin1String("1")) {
-            reasons.append(QStringLiteral("targets:many"));
+        if ((key == QLatin1String("TargetMax") && value.trimmed() != QLatin1String("1")) ||
+            (key == QLatin1String("TargetMin") && value.trimmed() != QLatin1String("0") &&
+             value.trimmed() != QLatin1String("1"))) {
+            // Several arrows are read for the effects that act on each target; anything but plain integers
+            // with min <= max stays manual.
+            if (!takesSeveralTargets(ability.api) || !isInteger(value) || value.trimmed().toInt() < 1 ||
+                ability.param(QStringLiteral("TargetMin")).trimmed().toInt() >
+                    (ability.has(QStringLiteral("TargetMax")) ? ability.param(QStringLiteral("TargetMax")).trimmed().toInt()
+                                                              : 1)) {
+                reasons.append(QStringLiteral("targets:many"));
+            }
             continue;
         }
         if (key == QLatin1String("Optional") && value.trimmed() != QLatin1String("True")) {
@@ -209,7 +245,8 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         }
         if (!allowed.contains(key) && !commonParams().contains(key)) {
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
-        } else if (numericParams().contains(key) && !isInteger(value)) {
+        } else if (numericParams().contains(key) && !isInteger(value) &&
+                   !amountIsComputable(ability, key, value, svars)) {
             reasons.append(QStringLiteral("expr:%1.%2").arg(ability.api, key));
         }
     }
@@ -339,7 +376,7 @@ void checkChain(const CardFace &face,
         reasons.append(QStringLiteral("unparsed"));
         return;
     }
-    reasons.append(checkAbilityLink(ability, playerChosen));
+    reasons.append(checkAbilityLink(ability, playerChosen, &face.svars));
     if (ability.api == QLatin1String("ChoosePlayer")) {
         playerChosen = true;
     }
@@ -424,6 +461,11 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
 {
     if (!ability.isValid()) {
         reasons.append(QStringLiteral("unparsed"));
+        return;
+    }
+    // A combat restriction the server reports as advisory issues (CR-S2): supported ones don't veto the card.
+    // Conditional and Target$ ones are unsupported and fall through to the veto below.
+    if (CombatRestriction::parse(ability).isSupported()) {
         return;
     }
     if (ability.api != QLatin1String("Continuous")) {
@@ -536,7 +578,7 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
 
 } // namespace
 
-QStringList checkAbilityLink(const ScriptAbility &ability, bool playerChosen)
+QStringList checkAbilityLink(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     QStringList reasons;
     if (!ability.isValid()) {
@@ -551,7 +593,7 @@ QStringList checkAbilityLink(const ScriptAbility &ability, bool playerChosen)
     if (api == supportedApis().constEnd()) {
         reasons.append(QStringLiteral("api:") + ability.api);
     } else {
-        checkParams(ability, api.value(), reasons, playerChosen);
+        checkParams(ability, api.value(), reasons, playerChosen, svars);
         checkTargets(ability, reasons);
     }
     return reasons;

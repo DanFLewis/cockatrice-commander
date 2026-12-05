@@ -2,6 +2,7 @@
 
 #include "server_card.h"
 #include "server_card_effects.h"
+#include "server_combat_restrictions.h"
 #include "server_cardzone.h"
 #include "server_game.h"
 #include "server_keyword_statics.h"
@@ -373,6 +374,8 @@ void discard(Server_Game *game)
     game->getCombat().clear();
 }
 
+static void refreshIssues(Server_Game *game, const rules::CardScriptLibrary &library);
+
 QString declareAttacker(Server_Game *game,
                         Server_Player *player,
                         const rules::CardScriptLibrary &library,
@@ -399,6 +402,7 @@ QString declareAttacker(Server_Game *game,
             setAttr(ges, player, card->getId(), AttrAttacking, "0");
         }
         if (declared) {
+            refreshIssues(game, library);
             sendChanged(game, ges);
         }
         return {};
@@ -454,8 +458,19 @@ QString declareAttacker(Server_Game *game,
     if (!card->getAttacking()) {
         setAttr(ges, player, card->getId(), AttrAttacking, "1");
     }
+    refreshIssues(game, library);
     sendChanged(game, ges);
     return {};
+}
+
+static bool hasBlockers(const CombatState &state)
+{
+    for (const CombatAttack &attack : state.getAttacks()) {
+        if (!attack.blockers.isEmpty()) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /// Recomputes what combat can't check: evasion on attackers (other than flying and menace) and
@@ -488,28 +503,8 @@ static void refreshIssues(Server_Game *game, const rules::CardScriptLibrary &lib
         }
     }
     if (!state.getAttacks().isEmpty()) {
-        for (Server_AbstractPlayer *each : game->getPlayers()) {
-            auto *owner = qobject_cast<Server_Player *>(each);
-            Server_CardZone *table = (owner && !owner->getConceded()) ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-            if (!table) {
-                continue;
-            }
-            for (const Server_Card *card : table->getCards()) {
-                const rules::CardFace *face = card->getFaceDown() ? nullptr : faceOf(library, card);
-                if (!face) {
-                    continue;
-                }
-                for (const rules::ScriptAbility &stat : face->statics) {
-                    if (stat.kind == QLatin1String("Mode") && (stat.api.startsWith(QLatin1String("CantAttack")) ||
-                                                              stat.api.startsWith(QLatin1String("CantBlock")))) {
-                        issues.append({owner->getPlayerId(), card->getId(),
-                                       QStringLiteral("%1 has a %2 static; it is not enforced")
-                                           .arg(nameOf(card), stat.api)});
-                        break;
-                    }
-                }
-            }
-        }
+        // Restriction statics, conditional ones as manual, and the unknown-keyword flag, from the board now.
+        issues.append(combatRestrictionIssues(game, library, state.getAttacks(), hasBlockers(state)));
     }
     state.setIssues(issues);
 }

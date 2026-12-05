@@ -80,7 +80,34 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                                            bool blockersDeclared)
 {
     Context ctx{game, library, {}, 0};
+    if (!game->getAutomateCardEffects()) {
+        return {};
+    }
     const int activePlayer = game->getActivePlayer();
+
+    // Keywords granted by statics the server couldn't fully evaluate (KW-S2b's `unknown`): the creature's
+    // combat abilities may be incomplete, so say so once per creature.
+    QSet<QPair<int, int>> reportedUnknown;
+    const auto checkUnknown = [&](int playerId, int cardId) {
+        const Server_Card *card = cardOf(game, playerId, cardId);
+        if (!card || reportedUnknown.contains({playerId, cardId})) {
+            return;
+        }
+        reportedUnknown.insert({playerId, cardId});
+        bool unknown = false;
+        combatKeywordsOf(library, card, &unknown);
+        if (unknown) {
+            ctx.add(playerId, cardId,
+                    QStringLiteral("a static that grants keywords to %1 can't be evaluated; check its combat abilities by hand")
+                        .arg(nameOf(card)));
+        }
+    };
+    for (const CombatAttack &attack : attacks) {
+        checkUnknown(attack.attackerPlayerId, attack.attackerCardId);
+        for (const auto &[blockerPlayerId, blockerCardId] : attack.blockers) {
+            checkUnknown(blockerPlayerId, blockerCardId);
+        }
+    }
 
     for (Server_Player *controller : serverrules::livePlayers(game)) {
         const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
@@ -95,6 +122,15 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
             }
             for (const rules::ScriptAbility &ability : face->statics) {
                 const rules::CombatRestriction restriction = rules::CombatRestriction::parse(ability);
+                if (restriction.kind != rules::CombatRestriction::None && !restriction.isSupported()) {
+                    // A condition, Target$ or other detail the server can't evaluate: never applied, shown as manual.
+                    if (!attacks.isEmpty() && restriction.kind != rules::CombatRestriction::IgnoreDefender) {
+                        ctx.add(controllerId, source->getId(),
+                                QStringLiteral("%1 has a %2 static the server can't evaluate; apply it by hand")
+                                    .arg(nameOf(source), ability.api));
+                    }
+                    continue;
+                }
                 if (!restriction.isSupported()) {
                     continue;
                 }
