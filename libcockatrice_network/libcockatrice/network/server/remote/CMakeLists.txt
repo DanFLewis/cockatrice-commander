@@ -8,6 +8,7 @@ set(HEADERS
     game/server_arrowtarget.h
     game/server_card.h
     game/server_card_effects.h
+    game/server_effect_statics.h
     game/server_combat.h
     game/server_turn_hooks.h
     game/server_combat_restrictions.h
@@ -47,6 +48,7 @@ add_library(
   game/effect_handler.cpp
   game/effect_support.cpp
   game/effects/attach_handler.cpp
+  game/effects/effect_static_handler.cpp
   game/effects/fight_handler.cpp
   game/effects/library_look_handler.cpp
   game/effects/fixed_tokens_handler.cpp
@@ -64,6 +66,7 @@ add_library(
   game/server_arrowtarget.cpp
   game/server_card.cpp
   game/server_card_effects.cpp
+  game/server_effect_statics.cpp
   game/server_combat.cpp
   game/server_combat_restrictions.cpp
   game/server_cardzone.cpp

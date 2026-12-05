@@ -52,4 +52,8 @@ message Event_GameStateChanged {
 
     // The recipient's own phase stops as a bitmask (bit n = phase n); absent when none or for other recipients.
     optional uint32 phase_stops = 30;
+
+    // Automated card effects: the until-end-of-turn static abilities in force ("Card name: what it does"), one per
+    // resolved Effect; empty when there are none. Cleared when the turn ends.
+    repeated string effect_statics = 31;
 }

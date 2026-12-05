@@ -456,6 +456,14 @@ Event_GameStateChanged Server_Game::createGameStateChangedEvent(Server_AbstractP
     if (recipient && getPhaseStops(recipient->getPlayerId()) != 0) {
         event.set_phase_stops(getPhaseStops(recipient->getPlayerId()));
     }
+    if (automateCardEffects && !effectStatics.isEmpty()) {
+        if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
+            for (const serverrules::EffectStaticSource &source :
+                 serverrules::effectStaticSources(const_cast<Server_Game *>(this), *library)) {
+                event.add_effect_statics(source.description.toStdString());
+            }
+        }
+    }
 
     // Emit the player list in seat order so every client (including old ones
     // that ignore Event_PlayerOrderChanged) sees the current seating. Player
@@ -1022,6 +1030,17 @@ void Server_Game::pruneEotBuffsOf(int playerId, int cardId)
     }
 }
 
+void Server_Game::pruneEffectStatics()
+{
+    for (int i = effectStatics.size() - 1; i >= 0; --i) {
+        auto *controller = qobject_cast<Server_Player *>(getPlayers().value(effectStatics[i].controllerId, nullptr));
+        if (!controller || controller->getConceded() ||
+            !serverrules::findCardInAnyZone(this, effectStatics[i].sourcePlayerId, effectStatics[i].sourceCardId)) {
+            effectStatics.removeAt(i);
+        }
+    }
+}
+
 void Server_Game::eotDeltaOf(int playerId, int cardId, int &power, int &toughness) const
 {
     power = 0;
@@ -1093,6 +1112,7 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
             eotBuffs.removeAt(i);
         }
     }
+    pruneEffectStatics();
     if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
         recomputePtStatics(this, *library, ges, &sbaState.ptUncertain);
     }
@@ -1256,6 +1276,7 @@ void Server_Game::registerTurnHooks()
 {
     // Order matters: phase triggers are offered before phase stops are announced, as before the hook list existed.
     turnHooks.addTurnEnded([](Server_Game &game) { game.clearEotBuffsAtTurnEnd(); });
+    turnHooks.addTurnEnded([](Server_Game &game) { game.clearEffectStaticsAtTurnEnd(); });
     turnHooks.addTurnEnded([](Server_Game &game) { effecthandlers::returnGainedControl(game); });
     turnHooks.addPhaseBegan([](Server_Game &game, int fromPhase, int toPhase) {
         game.offerPhaseTriggers(fromPhase, toPhase, game.activePlayer);
@@ -1279,6 +1300,25 @@ void Server_Game::clearEotBuffsAtTurnEnd()
         ges.sendToGame(this);
     } else {
         eotBuffs.clear();
+    }
+}
+
+void Server_Game::clearEffectStaticsAtTurnEnd()
+{
+    if (effectStatics.isEmpty()) {
+        return;
+    }
+    const int expired = effectStatics.size();
+    effectStatics.clear();
+    if (automateCardEffects && gameStarted) {
+        GameEventStorage ges;
+        Event_GameLogNotice notice;
+        notice.set_notice_type(Event_GameLogNotice::EFFECT_STATICS_ENDED);
+        notice.set_value(expired);
+        ges.enqueueGameEvent(notice, -1);
+        recomputeStatics(ges);
+        applyAdvisorySbas(ges);
+        ges.sendToGame(this);
     }
 }
 

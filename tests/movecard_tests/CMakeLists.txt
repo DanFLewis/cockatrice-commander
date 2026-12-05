@@ -468,6 +468,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  effect_static_test
+  SOURCES
+  effect_static_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   regenerate_test
   SOURCES
   regenerate_test.cpp
