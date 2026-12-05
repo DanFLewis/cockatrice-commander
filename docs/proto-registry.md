@@ -50,6 +50,7 @@ line there when you reserve one.
 | | 43 | `ENTERED_TAPPED` |
 | | 44-47 | `MANA_ADDED`, `MANA_REFUSED`, `MANA_UNDONE`, `UNDO_MANA_FAILED` |
 | | 49 | `COST_PAID` |
+| | 50 | `AURA_ATTACHED` |
 | | 51 | `PHASE_STOP` |
 | `CardAttribute` | 1-8 | `AttrTapped` through `AttrDamage` |
 | | 10 | `AttrActiveFace` |
