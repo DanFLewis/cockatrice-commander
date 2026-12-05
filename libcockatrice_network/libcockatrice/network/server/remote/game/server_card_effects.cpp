@@ -3232,8 +3232,19 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 if (!hand || !deck) {
                     return QStringLiteral("%1's zones are unavailable").arg(p->getPlayerName());
                 }
+                // A card this resolve drew and then discarded is in the graveyard; the later Discard step's
+                // undo puts it back in hand before this step runs (PROMPT-AFTER).
+                QSet<int> discardedLater;
+                for (int later = stepIndex + 1; later < int(record.steps.size()); ++later) {
+                    const ResolveUndoStep &laterStep = record.steps.at(later);
+                    if (laterStep.kind == ResolveUndoStep::Discard && laterStep.playerId == step.playerId) {
+                        for (int id : laterStep.discardedCardIds) {
+                            discardedLater.insert(id);
+                        }
+                    }
+                }
                 for (int cardId : step.drawnCardIds) {
-                    if (!hand->getCard(cardId)) {
+                    if (!hand->getCard(cardId) && !discardedLater.contains(cardId)) {
                         return QStringLiteral("a card drawn by %1 is no longer in hand").arg(p->getPlayerName());
                     }
                 }
