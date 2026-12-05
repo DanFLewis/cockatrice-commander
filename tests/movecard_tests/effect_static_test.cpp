@@ -293,6 +293,7 @@ TEST_F(EffectStaticTest, TriggersSupportCheck)
     using rules::EffectStaticSpec;
     const QMap<QString, QString> svars = {
         {"Pump", "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1"},
+        {"Hand", "Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited"},
         {"Up", "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Command | Execute$ Heal"},
         {"Bad", "Mode$ Exploited | ValidCard$ Creature.YouCtrl | TriggerZones$ Command | Execute$ Heal"},
         {"Elsewhere", "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Graveyard | Execute$ Heal"},
@@ -308,6 +309,7 @@ TEST_F(EffectStaticTest, TriggersSupportCheck)
     EXPECT_TRUE(emblem.supported());
     EXPECT_TRUE(emblem.permanent);
     EXPECT_TRUE(parse("SP$ Effect | StaticAbilities$ Pump | Triggers$ Up").supported());
+    EXPECT_FALSE(parse("SP$ Effect | StaticAbilities$ Hand | Triggers$ Up").supported());
     EXPECT_FALSE(parse("SP$ Effect | StaticAbilities$ Pump | Duration$ Permanent").supported()); // a permanent static alone stays manual
     EXPECT_FALSE(parse("SP$ Effect | Triggers$ Bad").supported());
     EXPECT_FALSE(parse("SP$ Effect | Triggers$ Elsewhere").supported());

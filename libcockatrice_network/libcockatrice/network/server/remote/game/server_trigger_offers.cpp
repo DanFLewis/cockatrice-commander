@@ -343,7 +343,7 @@ void offerTriggers(Server_Game *game,
         }
         const bool fromEffect = watcher.effectId >= 0;
         const rules::CardFace *face = fromEffect ? watcher.effectPrep.face : prepare(watcher.name, watcher.activeFace).face;
-        const rules::ScriptAbility &line =
+        const rules::ScriptAbility line =
             fromEffect ? rules::effectTriggerLine(face->svars.value(watcher.effectSvars.value(c.trigger)))
                        : face->triggers[c.trigger];
         Server_Card *offer = controller->createTokenCard(stack, {watcher.name, watcher.providerId},

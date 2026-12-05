@@ -128,7 +128,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             spec.reasons.append(QStringLiteral("static:combat"));
         }
     }
-    if (!usable && spec.triggers.isEmpty() && spec.reasons.isEmpty()) {
+    if (!usable && spec.reasons.isEmpty()) {
         spec.reasons.append(QStringLiteral("static:mode.") + spec.ability.api);
     }
     spec.reasons.removeDuplicates();
