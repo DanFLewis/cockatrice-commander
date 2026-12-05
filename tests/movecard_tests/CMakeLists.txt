@@ -442,6 +442,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  counter_pick_test
+  SOURCES
+  counter_pick_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   library_look_test
   SOURCES
   library_look_test.cpp
@@ -575,6 +588,19 @@ cockatrice_add_test(
   animate_test
   SOURCES
   animate_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  copy_permanent_test
+  SOURCES
+  copy_permanent_test.cpp
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng

@@ -1,0 +1,300 @@
+// CopyPermanent and Clone: the resolve side. The support side is libcockatrice/rules/effects/copy_permanent.cpp.
+//
+// CopyPermanent makes token copies of one permanent (the ability's own, or the one targeted) for the caster: a token
+// named after the copied card with Server_Card::copyOf set, so faceOf reads the copied card's script (the copy has the
+// copied characteristics, and factsOf reports it as a token). Clone makes the ability's own permanent a copy of one
+// permanent picked from `Choices$` (PICK_CARDS) or targeted: it sets copyOf on the card and shows a "Copy of:" line in
+// its annotation. Undo of tokens is the ordinary CreateTokens step; undo of a clone restores copyOf and the annotation.
+//
+// Generic: no card name is looked at. Only plain copies are made (the support side lists the parameters that stay
+// manual). A source that is face down, a token, itself a copy, in a changed face, or not on the battlefield is refused,
+// so those copies are made by hand; a card never becomes a copy of something the server has no script for.
+
+#include "../effect_handler.h"
+#include "../effect_support.h"
+#include "../server_card.h"
+#include "../server_cardzone.h"
+#include "../server_game.h"
+#include "../server_player.h"
+#include "../server_rules_support.h"
+
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/copy_spec.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/utility/zone_names.h>
+
+using effecthandlers::findLivePlayer;
+using effecthandlers::nameOf;
+
+namespace
+{
+
+const QString kFamily = QStringLiteral("Copy");
+const QString kBeforeCopy = QStringLiteral("beforeCopy");
+const QString kBeforeNote = QStringLiteral("beforeNote");
+const QString kAfterCopy = QStringLiteral("afterCopy");
+const QString kNotePrefix = QStringLiteral("Copy of: ");
+
+/// Why @p card can't be copied by the server, or an empty string.
+QString copyBlock(const EffectPlanContext &ctx, const Server_Card *card)
+{
+    if (!card->getZone() || card->getZone()->getName() != ZoneNames::TABLE) {
+        return QStringLiteral("the card to copy is not on the battlefield; copy it by hand");
+    }
+    if (card->getFaceDown()) {
+        return QStringLiteral("a face-down permanent is not copied by the server; copy it by hand");
+    }
+    if (!card->getTokenScript().isEmpty() || !card->getCopyOf().isEmpty() || !card->getActiveFace().isEmpty()) {
+        return QStringLiteral("%1 is a token, a copy or in another face; copy it by hand").arg(nameOf(card));
+    }
+    const rules::CardFace *face = serverrules::faceOf(*ctx.library, card);
+    if (!face || !face->copyFaceFrom.isEmpty()) {
+        return QStringLiteral("the server has no script for %1; copy it by hand").arg(nameOf(card));
+    }
+    return {};
+}
+
+QString annotationWithCopy(const QString &annotation, const QString &name)
+{
+    QStringList lines;
+    for (const QString &line : annotation.split(QLatin1Char('\n'))) {
+        if (!line.startsWith(kNotePrefix)) {
+            lines.append(line);
+        }
+    }
+    const QString base = lines.join(QLatin1Char('\n'));
+    if (name.isEmpty()) {
+        return base;
+    }
+    return base.isEmpty() ? kNotePrefix + name : base + QLatin1Char('\n') + kNotePrefix + name;
+}
+
+class CopyTokensEffect : public PlannedEffect
+{
+public:
+    CopyTokensEffect(Server_Player *_caster, QString _name, QString _providerId, QString _color, QString _pt,
+                     int _amount, bool _tapped)
+        : caster(_caster), name(std::move(_name)), providerId(std::move(_providerId)), color(std::move(_color)),
+          pt(std::move(_pt)), amount(_amount), tapped(_tapped)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *table = caster->getZones().value(ZoneNames::TABLE);
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::CreateTokens;
+        undoStep.playerId = caster->getPlayerId();
+        for (int i = 0; i < amount; ++i) {
+            const int x = qMax(0, table->getFreeGridColumn(-1, 0, name, false));
+            Server_Card *token = caster->createTokenCard(table, {name, providerId}, x, 0, QString(), true, ges, false,
+                                                         color, pt);
+            token->setCopyOf(name);
+            if (tapped) {
+                caster->setCardAttrHelper(ges, caster->getPlayerId(), ZoneNames::TABLE, token->getId(), AttrTapped,
+                                          QStringLiteral("1"));
+            }
+            undoStep.createdTokenIds.append(token->getId());
+        }
+        undoSteps.append(undoStep);
+    }
+
+private:
+    Server_Player *caster;
+    QString name;
+    QString providerId;
+    QString color;
+    QString pt;
+    int amount;
+    bool tapped;
+};
+
+class CloneEffect : public PlannedEffect
+{
+public:
+    CloneEffect(Server_Card *_card, Server_Player *_controller, QString _copiedName)
+        : card(_card), controller(_controller), copiedName(std::move(_copiedName))
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        const QString beforeNote = card->getAnnotation();
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kFamily;
+        step.playerId = controller->getPlayerId();
+        step.cardId = card->getId();
+        step.data.insert(kBeforeCopy, card->getCopyOf());
+        step.data.insert(kBeforeNote, beforeNote);
+        card->setCopyOf(copiedName);
+        controller->setCardAttrHelper(ges, controller->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrAnnotation,
+                                      annotationWithCopy(beforeNote, copiedName));
+        step.data.insert(kAfterCopy, copiedName);
+        undoSteps.append(step);
+    }
+
+private:
+    Server_Card *card;
+    Server_Player *controller;
+    QString copiedName;
+};
+
+class CopyHandler : public EffectHandler
+{
+public:
+    QString family() const override
+    {
+        return kFamily;
+    }
+
+    QStringList apis() const override
+    {
+        return {QStringLiteral("CopyPermanent"), QStringLiteral("Clone")};
+    }
+
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        const rules::CardFace *spellFace = ctx.spell && ctx.library ? serverrules::faceOf(*ctx.library, ctx.spell) : nullptr;
+        const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
+        static const QMap<QString, QString> none;
+        rules::CopySpec spec;
+        if (!rules::CopySpec::parse(link, svars ? *svars : none, spec) || !spec.isSupported() ||
+            spec.api == rules::CopySpec::Api::CopySpellAbility || spec.duration != rules::CopySpec::Duration::Permanent ||
+            spec.numCopiesIsExpr || !spec.cloneTarget.isEmpty() || !spec.addTypes.isEmpty() || spec.setsPower ||
+            spec.setsToughness || !spec.pumpKeywords.isEmpty() || spec.attacking) {
+            return QStringLiteral("this %1 is done by hand").arg(link.api);
+        }
+        const bool targeted = !spec.validTgts.isEmpty();
+        Server_Card *source = ctx.sourcePermanent;
+        Server_Card *copied = nullptr;
+        if (targeted) {
+            if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
+                return QStringLiteral("this effect needs a permanent as its target");
+            }
+            copied = ctx.targetCard;
+        } else if (spec.api == rules::CopySpec::Api::CopyPermanent) {
+            if (spec.defined != QLatin1String("Self")) {
+                return QStringLiteral("this CopyPermanent copies %1; do it by hand").arg(spec.defined);
+            }
+            copied = source;
+        }
+        if (copied && ctx.isLeaving && ctx.isLeaving(copied)) {
+            return QStringLiteral("%1 is leaving the battlefield; copy it by hand").arg(nameOf(copied));
+        }
+
+        if (spec.api == rules::CopySpec::Api::CopyPermanent) {
+            if (!copied) {
+                return QStringLiteral("the permanent to copy is not on the battlefield; copy it by hand");
+            }
+            if (const QString reason = copyBlock(ctx, copied); !reason.isEmpty()) {
+                return reason;
+            }
+            if (spec.numCopies > effectsupport::MAX_TOKENS_PER_RESOLVE) {
+                return QStringLiteral("this would create more than %1 tokens; create them by hand")
+                    .arg(effectsupport::MAX_TOKENS_PER_RESOLVE);
+            }
+            const rules::CardFace *face = serverrules::faceOf(*ctx.library, copied);
+            int p = 0;
+            int t = 0;
+            const QString pt = face && rules::parsePT(face->pt, p, t) ? face->pt : QString();
+            out.effects.append(std::make_shared<CopyTokensEffect>(ctx.caster, copied->getName(), copied->getProviderId(),
+                                                                  copied->getColor(), pt, spec.numCopies, spec.tapped));
+            return {};
+        }
+
+        // Clone: the ability's own permanent becomes a copy.
+        if (!source || !source->getZone() || source->getZone()->getName() != ZoneNames::TABLE ||
+            !source->getZone()->getPlayer()) {
+            return QStringLiteral("the permanent that becomes a copy is not on the battlefield; copy it by hand");
+        }
+        if (source->getFaceDown() || !source->getCopyOf().isEmpty() || !source->getTokenScript().isEmpty()) {
+            return QStringLiteral("%1 can't become a copy by the server; copy by hand").arg(nameOf(source));
+        }
+        auto *controller = qobject_cast<Server_Player *>(source->getZone()->getPlayer());
+        if (!controller) {
+            return QStringLiteral("the permanent that becomes a copy has no controller; copy by hand");
+        }
+        if (!copied) {
+            QList<Server_Card *> candidates;
+            for (Server_Player *player : ctx.players) {
+                const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+                for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+                    const rules::CardFacts facts =
+                        serverrules::factsOf(*ctx.library, card, player == ctx.caster, card == source);
+                    if (spec.choicesSelector.matches(facts) == rules::Match::Yes && copyBlock(ctx, card).isEmpty()) {
+                        candidates.append(card);
+                    }
+                }
+            }
+            if (candidates.isEmpty()) {
+                return QStringLiteral("there is nothing the server can copy for %1; copy by hand").arg(nameOf(source));
+            }
+            PromptSpec prompt;
+            prompt.kind = PromptSpec::PickCards;
+            prompt.min = spec.optional ? 0 : 1;
+            prompt.max = 1;
+            prompt.text = QStringLiteral("Choose a permanent for %1 to copy").arg(nameOf(source));
+            for (const Server_Card *card : candidates) {
+                PromptOption o;
+                o.key = QStringLiteral("c%1").arg(card->getId());
+                o.label = card->getName();
+                o.playerId = card->getZone()->getPlayer()->getPlayerId();
+                o.zoneName = ZoneNames::TABLE;
+                o.cardId = card->getId();
+                prompt.options.append(o);
+            }
+            QStringList keys;
+            if (!ctx.ask(prompt, keys)) {
+                return {};
+            }
+            if (keys.isEmpty()) {
+                return {}; // "you may": declined
+            }
+            for (Server_Card *card : candidates) {
+                if (keys.first() == QStringLiteral("c%1").arg(card->getId())) {
+                    copied = card;
+                }
+            }
+            if (!copied) {
+                return QStringLiteral("the chosen permanent can no longer be copied; copy by hand");
+            }
+        } else if (const QString reason = copyBlock(ctx, copied); !reason.isEmpty()) {
+            return reason;
+        }
+        out.effects.append(std::make_shared<CloneEffect>(source, controller, copied->getName()));
+        return {};
+    }
+
+    QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
+    {
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+        const Server_Card *card = table ? table->getCard(step.cardId) : nullptr;
+        if (!card) {
+            return QStringLiteral("a permanent that became a copy is no longer on the battlefield");
+        }
+        if (card->getCopyOf() != step.data.value(kAfterCopy).toString()) {
+            return QStringLiteral("%1 has become something else since").arg(nameOf(card));
+        }
+        return {};
+    }
+
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
+    {
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        Server_Card *card = p->getZones().value(ZoneNames::TABLE)->getCard(step.cardId);
+        card->setCopyOf(step.data.value(kBeforeCopy).toString());
+        p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrAnnotation,
+                             step.data.value(kBeforeNote).toString());
+    }
+};
+
+} // namespace
+
+std::shared_ptr<const EffectHandler> effecthandlers::makeCopyHandler()
+{
+    return std::make_shared<CopyHandler>();
+}

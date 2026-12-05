@@ -45,6 +45,7 @@
 #include <libcockatrice/protocol/pb/command_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_set_playmat.pb.h>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
+#include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/commander_pairing.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
@@ -1363,7 +1364,7 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
     Event_GameLogNotice event;
     event.set_card_name(cardName.toStdString());
     event.set_card_id(card->getId());
-    const CyclingCheck check = checkCycling(*library, card);
+    const CyclingCheck check = checkCycling(*library, card, static_cast<int>(cmd.ability_index()));
     if (!check.reason.isEmpty()) {
         event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
         event.set_reason(check.reason.toStdString());
@@ -1400,16 +1401,48 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
         issues << QStringLiteral("cost not checked or paid; pay it by hand or send pay_cost");
     }
 
+    // What a "when you cycle" trigger needs is read now: the card is a new object in the graveyard afterwards.
+    TriggerEvent cycled;
+    cycled.kind = rules::TriggerSpec::Event::Cycled;
+    cycled.name = card->getName();
+    cycled.activeFace = card->getActiveFace();
+    cycled.providerId = card->getProviderId();
+    cycled.controllerId = playerId;
+    cycled.turnPlayerId = game->getActivePlayer();
+    cycled.facts = serverrules::factsOf(*library, card, true);
+    const QString providerId = card->getProviderId();
+    const QString activeFace = card->getActiveFace();
+
     CardToMove move;
     move.set_card_id(card->getId());
     if (moveCard(ges, hand, {&move}, grave, 0, 0) != Response::RespOk) {
         return Response::RespContextError;
     }
-    const int before = zones.value(ZoneNames::HAND)->getCards().size();
-    drawCards(ges, 1);
+    game->noteTriggerEvent(cycled);
+    int drawn = 0;
+    if (check.search) {
+        // TypeCycling: the search is an ability on the stack, resolved (and its pick asked) like any other.
+        Server_CardZone *stack = zones.value(ZoneNames::STACK);
+        if (stack) {
+            const QString annotation = QStringLiteral("Ability: %1cycling: search your library for a %1 card. Resolve to "
+                                                      "run it, or move it away to decline.")
+                                           .arg(check.cardType)
+                                           .left(MAX_TEXT_LENGTH);
+            Server_Card *token = createTokenCard(stack, {cardName, providerId}, stack->getCards().size(), 0,
+                                                 annotation, true, ges);
+            token->setActiveFace(activeFace);
+            Server_Card *source = grave->getCards().isEmpty() ? nullptr : grave->getCards().last();
+            token->setOfferedTrigger(rules::kTypeCyclingOfferBase + check.searchIndex,
+                                     source && source->getName() == cardName ? source : nullptr);
+        }
+    } else {
+        const int before = zones.value(ZoneNames::HAND)->getCards().size();
+        drawCards(ges, 1);
+        drawn = zones.value(ZoneNames::HAND)->getCards().size() - before;
+    }
     event.set_notice_type(Event_GameLogNotice::CYCLED);
     event.set_zone_name(ZoneNames::GRAVE);
-    event.set_value(zones.value(ZoneNames::HAND)->getCards().size() - before);
+    event.set_value(drawn);
     event.set_reason(issues.join(QStringLiteral("; ")).toStdString());
     ges.enqueueGameEvent(event, playerId);
     return Response::RespOk;

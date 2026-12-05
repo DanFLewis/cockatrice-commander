@@ -1033,7 +1033,8 @@ void Server_Game::offerZoneBatches(GameEventStorage &ges)
 {
     QList<TriggerEvent> events;
     for (const TriggerEvent &event : pendingTriggerEvents) {
-        if (event.kind == rules::TriggerSpec::Event::ChangesZoneAll) {
+        // A cycled card is the other thing an automated command (Command_ActivateAbility with cycle) offers.
+        if (event.kind == rules::TriggerSpec::Event::ChangesZoneAll || event.kind == rules::TriggerSpec::Event::Cycled) {
             events.append(event);
         }
     }

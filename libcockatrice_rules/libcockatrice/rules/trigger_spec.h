@@ -37,6 +37,7 @@ struct TriggerSpec
         ChapterResolved,  ///< a Saga's final chapter ability resolved (Mode$ AbilityResolves; triggers/final_chapter.cpp)
         ChapterTriggered, ///< a Saga's final chapter was offered (Mode$ AbilityTriggered; triggers/final_chapter.cpp)
         ChangesZoneAll, ///< one or more cards moved together between zones (triggers/changes_zone_all.cpp)
+        Cycled, ///< a card was cycled: discarded from a hand for its Cycling cost (triggers/cycled.cpp)
     };
     enum class PlayerFilter
     {

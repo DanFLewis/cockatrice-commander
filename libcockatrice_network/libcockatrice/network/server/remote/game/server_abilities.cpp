@@ -131,7 +131,7 @@ AbilityActivation activateAbility(Server_Player *player,
     return result;
 }
 
-CyclingCheck checkCycling(const rules::CardScriptLibrary &library, Server_Card *card)
+CyclingCheck checkCycling(const rules::CardScriptLibrary &library, Server_Card *card, int typeChoice)
 {
     CyclingCheck check;
     if (card->getFaceDown()) {
@@ -151,25 +151,59 @@ CyclingCheck checkCycling(const rules::CardScriptLibrary &library, Server_Card *
         return check;
     }
     const rules::CardFace &face = choice.script->faces[choice.face];
-    bool sawType = false;
     QStringList problems;
+    int typeIndex = 0;
+    bool firstType = true;
     for (const QString &line : face.keywords) {
         const rules::AltCastSpec spec = rules::AltCastSpec::parse(line);
         if (spec.kind == rules::AltCastSpec::TypeCycling) {
-            sawType = true;
-        } else if (spec.kind == rules::AltCastSpec::Cycling) {
+            const int index = typeIndex++;
+            if (index >= rules::kTypeCyclingOfferLimit - rules::kTypeCyclingOfferBase) {
+                continue;
+            }
+            const bool wanted = typeChoice > 0 ? index == typeChoice - 1 : firstType;
+            if (!wanted) {
+                continue;
+            }
+            firstType = false;
+            // A search the server can't run keeps the keyword manual; it is not the line asked for, so keep looking.
+            const rules::ScriptAbility link = spec.typeCyclingLink();
+            if (!spec.isSupported() || !rules::checkAbilityLink(link).isEmpty()) {
+                problems << spec.reasons;
+                problems << rules::checkAbilityLink(link);
+                continue;
+            }
+            if (typeChoice > 0) {
+                check.cost = spec.cost;
+                check.search = true;
+                check.searchIndex = index;
+                check.cardType = spec.cardType;
+                return check;
+            }
+            // typeChoice 0 prefers a plain Cycling line, found below or earlier; remember this one.
+            if (!check.search) {
+                check.cost = spec.cost;
+                check.search = true;
+                check.searchIndex = index;
+                check.cardType = spec.cardType;
+            }
+        } else if (spec.kind == rules::AltCastSpec::Cycling && typeChoice == 0) {
             if (spec.isSupported()) {
+                check = CyclingCheck();
                 check.cost = spec.cost;
                 return check;
             }
             problems << spec.reasons;
         }
     }
+    if (check.search) {
+        return check;
+    }
     check.unsupported = true;
     if (!problems.isEmpty()) {
-        check.reason = QStringLiteral("a cycling cost the server cannot read (%1)").arg(problems.join(QStringLiteral(", ")));
-    } else if (sawType) {
-        check.reason = QStringLiteral("typecycling searches the library: do it by hand");
+        check.reason = QStringLiteral("a cycling line the server cannot run (%1)").arg(problems.join(QStringLiteral(", ")));
+    } else if (typeChoice > 0) {
+        check.reason = QStringLiteral("this card has no such typecycling the server can run");
     } else {
         check.reason = QStringLiteral("this card has no cycling");
         check.unsupported = false;
