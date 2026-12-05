@@ -1702,6 +1702,24 @@ Server_Player::cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &r
     for (const QString &option : result.options) {
         re->add_options(option.toStdString());
     }
+    for (const ManaChoiceOption &opt : result.detailedOptions) {
+        Response_TapForMana::Option *pb = re->add_detailed_options();
+        pb->set_ability_index(opt.abilityIndex);
+        pb->set_mana(opt.mana.toStdString());
+        pb->set_amount(opt.amount);
+        if (opt.selfDamage > 0) {
+            pb->set_self_damage(opt.selfDamage);
+        }
+        if (opt.lifeCost > 0) {
+            pb->set_life_cost(opt.lifeCost);
+        }
+        if (opt.sacrificesSelf) {
+            pb->set_sacrifices_self(true);
+        }
+        if (opt.triggerDamage > 0) {
+            pb->set_trigger_damage(opt.triggerDamage);
+        }
+    }
     Event_GameLogNotice event;
     event.set_card_name(cardName.toStdString());
     switch (result.status) {
@@ -1720,6 +1738,7 @@ Server_Player::cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &r
             break;
     }
     manaHistory.append(result.record);
+    ++manaActionsRecorded;
     while (manaHistory.size() > MAX_MANA_HISTORY) {
         manaHistory.removeFirst();
     }
@@ -1901,6 +1920,7 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
     }
     if (result.outcome == CostPayResult::Paid) {
         manaHistory.append(result.record);
+        ++manaActionsRecorded;
         while (manaHistory.size() > MAX_MANA_HISTORY) {
             manaHistory.removeFirst();
         }
