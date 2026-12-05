@@ -21,6 +21,7 @@
 #include "effect_support.h"
 #include "server_card_effects.h"
 #include "server_combat.h"
+#include "server_enter_copy.h"
 #include "server_game.h"
 #include "server_move_card_struct.h"
 #include "server_response_containers.h"
@@ -1291,6 +1292,9 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
         }
     }
 
+    if (pending.enterCopy) {
+        return answerEnterCopy(game, pending, keys, ges); // a card entering as a copy, not a spell on the stack
+    }
     auto *caster = qobject_cast<Server_Player *>(game->getPlayers().value(pending.casterId, nullptr));
     Server_CardZone *stack = caster ? caster->getZones().value(ZoneNames::STACK) : nullptr;
     Server_Card *card = stack ? stack->getCard(pending.cardId) : nullptr;
