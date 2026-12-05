@@ -28,6 +28,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -127,6 +128,12 @@ const char *kGraveForced = "Name:Test Grave Forced\nManaCost:B\nTypes:Sorcery\n"
 const char *kGraveX = "Name:Test Grave X\nManaCost:B\nTypes:Sorcery\n"
                       "A:SP$ ChangeZone | Hidden$ True | Origin$ Graveyard | Destination$ Battlefield | ChangeType$ Creature | "
                       "ChangeNum$ X | Tapped$ True\nSVar:X:Number$2\n";
+const char *kPickBounce = "Name:Test Pick Bounce\nManaCost:U\nTypes:Sorcery\n"
+                          "A:SP$ ChangeZone | Hidden$ True | Origin$ Battlefield | Destination$ Hand | ChangeType$ Creature.YouCtrl | "
+                          "SelectPrompt$ Choose a creature you control\n";
+const char *kPickForced = "Name:Test Pick Forced\nManaCost:U\nTypes:Sorcery\n"
+                          "A:SP$ ChangeZone | Hidden$ True | Origin$ Battlefield | Destination$ Exile | ChangeType$ Creature.YouCtrl | "
+                          "Mandatory$ True\n";
 const char *kBear = "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n";
 const char *kSlow = "Name:Test Slow\nManaCost:1 G\nTypes:Creature Slug\nPT:1/1\n"
                     "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ ETBTapped | "
@@ -138,7 +145,7 @@ const char *kAuraCard = "Name:Test Aura\nManaCost:1 W\nTypes:Enchantment Aura\nK
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Raise", "Test Reanimate", "Test Hate", "Test Bounce", "Test Aura", "Test Slow", "Test Cheat", "Test Flicker", "Test Millexile", "Test Orphan", "Test Top", "Test Bottom", "Test Drop", "Test Grave Two", "Test Grave Forced", "Test Grave X", "Test Bear", "Test Bear"}) {
+    for (const char *name : {"Test Raise", "Test Reanimate", "Test Hate", "Test Bounce", "Test Aura", "Test Slow", "Test Cheat", "Test Flicker", "Test Millexile", "Test Orphan", "Test Top", "Test Bottom", "Test Drop", "Test Grave Two", "Test Grave Forced", "Test Grave X", "Test Pick Bounce", "Test Pick Forced", "Test Bear", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -175,6 +182,8 @@ protected:
         server.library.addScript("gravetwo", kGraveTwo);
         server.library.addScript("graveforced", kGraveForced);
         server.library.addScript("gravex", kGraveX);
+        server.library.addScript("pickbounce", kPickBounce);
+        server.library.addScript("pickforced", kPickForced);
         server.library.addScript("bear", kBear);
         server.library.addScript("slow", kSlow);
         server.library.addScript("aura", kAuraCard);
@@ -367,8 +376,6 @@ static Response::ResponseCode queryTargets(Server_Player *player, const Server_C
     }
     return code;
 }
-
-} // namespace
 
 TEST_F(ZoneEffectTest, SupportCheck)
 {
@@ -784,3 +791,72 @@ TEST_F(ZoneEffectTest, HiddenGraveyardAmountByExpressionEntersTapped)
         EXPECT_TRUE(card->getTapped());
     }
 }
+
+TEST_F(ZoneEffectTest, BattlefieldPickSupportCheck)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Hidden$ True | Origin$ Battlefield | Destination$ Hand | ChangeType$ Creature.YouCtrl")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Battlefield | Destination$ Exile | Mandatory$ True | ChangeType$ Permanent.Other+YouCtrl")),
+              QStringList{});
+    // What stays manual: a filter the server can't answer, another chooser, no Hidden$.
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Battlefield | Destination$ Hand | ChangeType$ Creature | Chooser$ Opponent")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Battlefield | Destination$ Hand | ChangeType$ Creature")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Battlefield | Destination$ Battlefield | ChangeType$ Creature")).isEmpty());
+}
+
+TEST_F(ZoneEffectTest, BattlefieldPickChoosesOwnCreatureAndUndoes)
+{
+    startGame();
+    Server_Card *bearA = put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Bear", ZoneNames::TABLE); // not mine: YouCtrl excludes it
+    put(players[0], "Forest", ZoneNames::TABLE);
+    ASSERT_NE(bearA, nullptr);
+    Server_Card *spell = put(players[0], "Test Pick Bounce", ZoneNames::STACK);
+    const int handBefore = int(zone(players[0], ZoneNames::HAND)->getCards().size());
+    GameEventStorage ges;
+    ASSERT_EQ(resolveWith(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest full = requestOf(ges);
+    EXPECT_EQ(full.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    EXPECT_EQ(full.prompt().min(), 0u);
+    EXPECT_EQ(full.prompt().max(), 1u);
+    ASSERT_EQ(full.prompt().options_size(), 2); // my two creatures
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], full.prompt().prompt_id(), {0}, done), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore + 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 2); // one bear and the land
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk); // one undo unit
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 3);
+}
+
+TEST_F(ZoneEffectTest, BattlefieldPickWithNoMatchMovesNothing)
+{
+    startGame();
+    put(players[0], "Forest", ZoneNames::TABLE);
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Pick Bounce", ZoneNames::STACK);
+    const int handBefore = int(zone(players[0], ZoneNames::HAND)->getCards().size());
+    GameEventStorage ges;
+    ASSERT_EQ(resolveWith(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(requestOf(ges).prompt().options_size(), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1);
+}
+
+TEST_F(ZoneEffectTest, BattlefieldPickMandatoryForcedAsksNothing)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Pick Forced", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveWith(players[0], spell, ges), Response::RespOk) << [&] { for (const auto *it : ges.getGameEventList()) { if (it->getGameEvent().HasExtension(Event_GameLogNotice::ext)) return it->getGameEvent().GetExtension(Event_GameLogNotice::ext).reason(); } return std::string("none"); }();
+    EXPECT_EQ(requestOf(ges).prompt().options_size(), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 0);
+    ASSERT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 1);
+}
+
+} // namespace
