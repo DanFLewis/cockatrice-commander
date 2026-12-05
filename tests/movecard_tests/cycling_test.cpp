@@ -37,6 +37,7 @@
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_card_support.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/response_card_support.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
@@ -545,6 +546,43 @@ TEST_F(CyclingTest, AutomationOffAutomatesNothing)
     EXPECT_EQ(cycle(card, ges, true), Response::RespFunctionNotAllowed);
     EXPECT_NE(zone(players[0], ZoneNames::HAND)->getCard(card->getId()), nullptr);
     EXPECT_TRUE(ges.getGameEventList().isEmpty());
+}
+
+TEST_F(CyclingTest, CardSupportListsCyclingWithTheIndexActivationExpects)
+{
+    startGame();
+    auto query = [&](const char *name, Response_CardSupport &out) {
+        ASSERT_TRUE(serverrules::describeCardSupport(&server.library, QString::fromLatin1(name), QString(), out));
+    };
+    Response_CardSupport cycler, fetcher, odd, plain;
+    query("Test Cycler", cycler);
+    ASSERT_EQ(cycler.abilities_size(), 1);
+    EXPECT_TRUE(cycler.abilities(0).is_cycling());
+    EXPECT_EQ(cycler.abilities(0).ability_index(), 0u);
+    EXPECT_EQ(cycler.abilities(0).text(), "Cycling {2}");
+    EXPECT_EQ(cycler.abilities(0).cost(), "2");
+    EXPECT_TRUE(cycler.abilities(0).automated());
+    // The entry agrees with what the cycle command does.
+    Server_Card *card = inHand(QStringLiteral("Test Cycler"));
+    ASSERT_NE(card, nullptr);
+    GameEventStorage ges;
+    EXPECT_EQ(cycle(card, ges, false), Response::RespOk);
+
+    query("Test Fetcher", fetcher);
+    ASSERT_EQ(fetcher.abilities_size(), 1);
+    EXPECT_TRUE(fetcher.abilities(0).is_cycling());
+    EXPECT_EQ(fetcher.abilities(0).ability_index(), 1u);
+    EXPECT_EQ(fetcher.abilities(0).text(), "Basic landcycling {1}");
+    EXPECT_TRUE(fetcher.abilities(0).automated());
+    EXPECT_TRUE(fetcher.abilities(0).reason().empty());
+
+    query("Test Odd", odd);
+    ASSERT_EQ(odd.abilities_size(), 1);
+    EXPECT_TRUE(odd.abilities(0).automated()); // a life cost is payable
+    EXPECT_EQ(odd.abilities(0).text(), "Cycling PayLife<2>");
+
+    query("Test Plain", plain);
+    EXPECT_EQ(plain.abilities_size(), 0);
 }
 
 } // namespace
