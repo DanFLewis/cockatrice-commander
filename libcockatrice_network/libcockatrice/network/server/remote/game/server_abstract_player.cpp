@@ -1029,6 +1029,32 @@ Server_AbstractPlayer::cmdAttachCard(const Command_AttachCard &cmd, ResponseCont
     return Response::RespOk;
 }
 
+Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
+                                                    const CardRef &cardRef,
+                                                    int xCoord,
+                                                    int yCoord,
+                                                    const QString &annotation,
+                                                    bool destroyOnZoneChange,
+                                                    GameEventStorage &ges,
+                                                    bool faceDown,
+                                                    const QString &color,
+                                                    const QString &pt)
+{
+    auto *card = new Server_Card(cardRef, newCardId(), xCoord, yCoord);
+    card->moveToThread(thread());
+    // Client should already prevent face-down tokens from having attributes; this just an extra server-side check
+    if (!faceDown) {
+        card->setColor(color);
+        card->setPT(pt);
+    }
+    card->setAnnotation(annotation);
+    card->setDestroyOnZoneChange(destroyOnZoneChange);
+    card->setFaceDown(faceDown);
+    zone->insertCard(card, xCoord, yCoord);
+    sendCreateTokenEvents(zone, card, xCoord, yCoord, ges);
+    return card;
+}
+
 Response::ResponseCode
 Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseContainer &rc, GameEventStorage &ges)
 {
@@ -1090,19 +1116,9 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
         yCoord = 0;
     }
 
-    auto *card = new Server_Card({cardName, cardProviderId}, newCardId(), xCoord, yCoord);
-    card->moveToThread(thread());
-    // Client should already prevent face-down tokens from having attributes; this just an extra server-side check
-    if (!cmd.face_down()) {
-        card->setColor(nameFromStdString(cmd.color()));
-        card->setPT(nameFromStdString(cmd.pt()));
-    }
-    card->setAnnotation(nameFromStdString(cmd.annotation()));
-    card->setDestroyOnZoneChange(cmd.destroy_on_zone_change());
-    card->setFaceDown(cmd.face_down());
-
-    zone->insertCard(card, xCoord, yCoord);
-    sendCreateTokenEvents(zone, card, xCoord, yCoord, ges);
+    Server_Card *card = createTokenCard(zone, {cardName, cardProviderId}, xCoord, yCoord,
+                                        nameFromStdString(cmd.annotation()), cmd.destroy_on_zone_change(), ges,
+                                        cmd.face_down(), nameFromStdString(cmd.color()), nameFromStdString(cmd.pt()));
 
     // check if the token is a replacement for an existing card
     if (!targetCard) {

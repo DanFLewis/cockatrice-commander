@@ -18,8 +18,12 @@ Getting the data (shallow, sparse, about 25 MB / 34.5k files):
 
 ```
 git clone --depth 1 --filter=blob:none --sparse https://github.com/Card-Forge/forge.git forge-cards
-cd forge-cards && git sparse-checkout set forge-gui/res/cardsfolder
+cd forge-cards && git sparse-checkout set forge-gui/res/cardsfolder forge-gui/res/tokenscripts
 ```
+
+The token scripts (`forge-gui/res/tokenscripts`, 864 files) are read the same way and never vendored. The
+server reads them from `game/forge_tokenscripts`, defaulting to the `tokenscripts` folder beside the
+cardsfolder.
 
 ## Why interpret the scripts in C++
 
@@ -113,6 +117,11 @@ cd forge-cards && git sparse-checkout set forge-gui/res/cardsfolder
 6. Additive P/T statics (`S:Mode$ Continuous` with `AddPower`/`AddToughness`) with the base,
    counters and override fields above.
 7. Offered triggers, `ChangesZone` ETB first.
+7b. `Token` effect. Creates tokens from Forge token scripts (`TokenScript$` is a file base name, since many
+   scripts share a `Name:`). Supported: integer `TokenAmount$`, a list of scripts, `TokenOwner$ You`,
+   `TokenTapped$`. Tokens are made on the caster's battlefield face-up with the script's name, colour, P/T and
+   keywords and oracle text as annotation, so they are typed for selectors and `DestroyAll`. Undo removes them.
+   Tokens never create offered triggers. A missing script refuses the whole resolve before anything changes.
 8. Then the frequency list from the coverage tool.
 
 ## Known gaps
@@ -153,6 +162,12 @@ cd forge-cards && git sparse-checkout set forge-gui/res/cardsfolder
   prevention (emblems, command-zone effects) is not seen.
 - A commander moved by Destroy or ChangeZone is not redirected to the command zone; the usual
   commander zone-change notice is raised and its owner moves it by hand.
-- Tokens come from Forge's separate `tokenscripts` folder and are left out of the first slices.
+- Tokens: only the `Token` effect with the params listed in build step 7b. Other params (`RememberTokens`,
+  `TokenPower`/`TokenToughness`, `TokenAttacking`, `AtEOT`, `AttachedTo`, `WithCounters`, conditions, ...) keep
+  the card manual. Amounts are plain integers (no X or counts), `TokenOwner$` other than `You` is unsupported,
+  and a token has no card art. A token script missing on the server refuses the resolve (create by hand).
+  At most 100 tokens per resolve. Tokens made by script are typed; tokens made by hand are not.
+- Undo of a token-making spell removes its tokens, and is refused if one has moved or is gone (counters and
+  tapping are fine).
 - Valid-target highlighting and the stack with conditional auto-pass and priority are later work
   that builds on `ValidSelector`, the prompt protocol and Resolve.
