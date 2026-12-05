@@ -143,7 +143,7 @@ const QSet<QString> &computedAmountParams()
 
 /// True when the non-integer amount @p value of @p key is one the server computes at resolve time.
 bool amountIsComputable(const ScriptAbility &ability, const QString &key, const QString &value,
-                        const QMap<QString, QString> *svars)
+                        const QMap<QString, QString> *svars, bool hasTarget)
 {
     if (!svars || !computedAmountParams().contains(key)) {
         return false;
@@ -152,17 +152,26 @@ bool amountIsComputable(const ScriptAbility &ability, const QString &key, const 
     if (!expr.isSupported()) {
         return false;
     }
-    // A count of the target needs an arrow to a card, which only a targeted link has.
-    return !expr.usesTarget() || ability.has(QStringLiteral("ValidTgts"));
+    // A count of the target needs an arrow to a card, either on this link or an earlier link in the chain.
+    return !expr.usesTarget() || hasTarget || ability.has(QStringLiteral("ValidTgts"));
 }
 
 void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QStringList &reasons, bool playerChosen,
-                 const QMap<QString, QString> *svars = nullptr)
+                 const QMap<QString, QString> *svars = nullptr, bool hasTarget = false)
 {
     if (ability.api == QLatin1String("Token")) {
-        reasons.append(TokenEffect::parse(ability, svars).unsupported);
+        const TokenEffect token = TokenEffect::parse(ability, svars);
+        reasons.append(token.unsupported);
+        if (token.ownerIsTargetedController && !hasTarget) {
+            reasons.append(QStringLiteral("token-owner:TargetedController"));
+        }
         return;
     }
+    const bool targetAvailable = hasTarget || ability.has(QStringLiteral("ValidTgts"));
+    auto playerSupported = [&](const QString &who) {
+        return supportedDefinedPlayers().contains(who) ||
+               (who == QLatin1String("TargetedController") && targetAvailable);
+    };
     for (const auto &[key, value] : ability.params) {
         if (isIgnoredParam(key)) {
             continue;
@@ -228,12 +237,12 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             continue;
         }
         if (key == QLatin1String("Defined") && allowed.contains(key) &&
-            !supportedDefinedPlayers().contains(value.trimmed())) {
+            !playerSupported(value.trimmed())) {
             reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
             continue;
         }
         if (key == QLatin1String("ValidPlayers") && allowed.contains(key)) {
-            if (!supportedDefinedPlayers().contains(value.trimmed())) {
+            if (!playerSupported(value.trimmed())) {
                 reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
             }
             continue;
@@ -276,7 +285,7 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         } else if (!allowed.contains(key) && !commonParams().contains(key)) {
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
         } else if (numericParams().contains(key) && !isInteger(value) &&
-                   !amountIsComputable(ability, key, value, svars)) {
+                   !amountIsComputable(ability, key, value, svars, hasTarget)) {
             reasons.append(QStringLiteral("expr:%1.%2").arg(ability.api, key));
         }
     }
@@ -408,7 +417,7 @@ void checkChain(const CardFace &face,
         reasons.append(QStringLiteral("unparsed"));
         return;
     }
-    reasons.append(checkAbilityLink(ability, playerChosen, &face.svars));
+    reasons.append(checkAbilityLink(ability, playerChosen, &face.svars, targeted > 0));
     if (ability.api == QLatin1String("ChoosePlayer")) {
         playerChosen = true;
     }
@@ -478,6 +487,11 @@ void checkChain(const CardFace &face,
         if (key.startsWith(QLatin1String("Remember")) && value.trimmed() != QLatin1String("False")) {
             flow.remembers = true;
         }
+    }
+    if (ability.api == QLatin1String("ChangeZone") &&
+        ability.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TargetedController") &&
+        targeted == 0) {
+        reasons.append(QStringLiteral("param:ChangeZone.DefinedPlayer"));
     }
     if (ability.has(QStringLiteral("ValidTgts")) && ++targeted == 2) {
         reasons.append(QStringLiteral("targets:many"));
@@ -634,7 +648,8 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
 
 } // namespace
 
-QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen, const QMap<QString, QString> *svars)
+QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen, const QMap<QString, QString> *svars,
+                             bool hasTarget)
 {
     QStringList reasons;
     if (!withUnless.isValid()) {
@@ -663,7 +678,7 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen,
     if (api == supportedApis().constEnd()) {
         reasons.append(QStringLiteral("api:") + ability.api);
     } else {
-        checkParams(ability, api.value(), reasons, playerChosen, svars);
+        checkParams(ability, api.value(), reasons, playerChosen, svars, hasTarget);
         checkTargets(ability, reasons);
     }
     return reasons;

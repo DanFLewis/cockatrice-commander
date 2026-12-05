@@ -38,6 +38,7 @@ struct TokenPlan
 {
     QList<QPair<QString, int>> tokens; ///< token script names and how many of each
     bool tapped = false;               ///< they enter tapped
+    bool ownerIsTargetedController = false; ///< TokenOwner$ TargetedController
     int total = 0;
 };
 

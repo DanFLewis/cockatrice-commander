@@ -46,6 +46,7 @@ QString planTokens(const rules::CardScriptLibrary &library,
             .arg(effect.unsupported.join(QStringLiteral(", ")));
     }
     plan.tapped = effect.tapped;
+    plan.ownerIsTargetedController = effect.ownerIsTargetedController;
     if (!effect.amountExpr.isEmpty()) {
         int computed = 0;
         if (!ctx || !amountOf(link, QStringLiteral("TokenAmount"), *ctx, &computed)) {
