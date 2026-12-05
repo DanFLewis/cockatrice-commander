@@ -1387,7 +1387,10 @@ void Server_Game::offerZoneBatches(GameEventStorage &ges, QList<QPair<int, int>>
             event.kind == rules::TriggerSpec::Event::TapsForMana ||
             event.kind == rules::TriggerSpec::Event::LifeLost ||
             event.kind == rules::TriggerSpec::Event::Taps ||
-            event.kind == rules::TriggerSpec::Event::Untaps) {
+            event.kind == rules::TriggerSpec::Event::Untaps ||
+            // TOKEN-ETB: a token an effect created entered the battlefield; a card an effect moved there does not
+            // offer enters triggers yet.
+            (event.kind == rules::TriggerSpec::Event::Entered && event.token)) {
             events.append(event);
         }
     }
