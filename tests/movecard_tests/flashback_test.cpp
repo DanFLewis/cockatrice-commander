@@ -140,17 +140,6 @@ QList<Event_GameLogNotice> noticesOf(const GameEventStorage &ges, Event_GameLogN
     return result;
 }
 
-Event_PromptRequest requestOf(const GameEventStorage &ges)
-{
-    for (const auto *item : ges.getGameEventList()) {
-        const GameEvent &event = item->getGameEvent();
-        if (event.HasExtension(Event_PromptRequest::ext)) {
-            return event.GetExtension(Event_PromptRequest::ext);
-        }
-    }
-    return Event_PromptRequest();
-}
-
 class ActivateAbilityTest : public ::testing::Test
 {
 protected:
