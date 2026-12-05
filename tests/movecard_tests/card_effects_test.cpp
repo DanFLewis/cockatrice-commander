@@ -139,11 +139,7 @@ const char *kScripts[][2] = {
     {"favor", "Name:Test Favor\nManaCost:W\nTypes:Sorcery\n"
               "A:SP$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent | SubAbility$ DBGive\n"
               "SVar:DBGive:DB$ GainLife | Defined$ ChosenPlayer | LifeAmount$ 5\n"},
-    {"hollow", "Name:Test Hollow
-ManaCost:W
-Types:Sorcery
-A:SP$ Charm | Choices$ DBNowhere
-"},
+    {"hollow", "Name:Test Hollow\nManaCost:W\nTypes:Sorcery\nA:SP$ Charm | Choices$ DBNowhere\n"},
     {"badfavor", "Name:Test Bad Favor\nManaCost:W\nTypes:Sorcery\n"
                  "A:SP$ GainLife | Defined$ ChosenPlayer | LifeAmount$ 5\n"},
     {"maybe", "Name:Test Maybe\nManaCost:B\nTypes:Instant\n"
