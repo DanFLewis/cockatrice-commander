@@ -4,6 +4,7 @@
 #include "card_script.h"
 
 #include <QHash>
+#include <QMap>
 #include <QSet>
 #include <QString>
 #include <QStringList>
@@ -22,6 +23,10 @@ struct EffectCheck
     /// The reasons one link with this API can't be automated, or an empty list when it can. Replaces the
     /// built-in parameter and target checks for the API; checkLinkParams() covers the common parameters.
     std::function<QStringList(const ScriptAbility &ability, bool playerChosen)> check;
+    /// Like `check`, for a family whose link names SVars of its face (`StaticAbilities$ Name`). When set, it is used
+    /// instead of `check` wherever the face's SVars are at hand.
+    std::function<QStringList(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)>
+        checkWithSvars;
     /// Running the link may change a player's hand or the battlefield, so a later Discard or Sacrifice pick
     /// in the same chain can't be asked up front (reported as `prompt:after-<api>`).
     bool changesHand = false;
@@ -64,6 +69,7 @@ void registerZoneChecks(EffectRegistry &registry);
 void registerZoneAllChecks(EffectRegistry &registry);
 void registerFixedTokensChecks(EffectRegistry &registry);
 void registerFightChecks(EffectRegistry &registry);
+void registerEffectStaticChecks(EffectRegistry &registry);
 
 } // namespace rules
 

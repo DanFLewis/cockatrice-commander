@@ -2,6 +2,7 @@
 
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_effect_statics.h"
 #include "server_game.h"
 #include "server_player.h"
 #include "server_rules_support.h"
@@ -69,7 +70,15 @@ void recomputePtStatics(Server_Game *game,
     const QList<Server_Player *> players = serverrules::livePlayers(game);
     const bool typesMutable = serverrules::anyTypeChangingStatic(players, library);
 
-    QList<Source> sources;
+    // The statics of every face-up permanent, then those of each Effect that lasts until end of turn (FX-S1).
+    struct Holder
+    {
+        Server_Player *player;
+        const Server_Card *card;
+        const rules::CardFace *face;
+        QList<rules::ScriptAbility> statics;
+    };
+    QList<Holder> holders;
     for (Server_Player *player : players) {
         const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
         if (!table) {
@@ -77,12 +86,24 @@ void recomputePtStatics(Server_Game *game,
         }
         for (const Server_Card *card : table->getCards()) {
             const rules::CardFace *face = card->getFaceDown() ? nullptr : serverrules::faceOf(library, card);
-            if (!face) {
-                continue;
+            if (face) {
+                holders.append({player, card, face, face->statics});
             }
+        }
+    }
+    for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, library)) {
+        holders.append({effect.controller, effect.card, effect.face, {effect.ability}});
+    }
+
+    QList<Source> sources;
+    {
+        for (const Holder &holder : holders) {
+            Server_Player *player = holder.player;
+            const Server_Card *card = holder.card;
+            const rules::CardFace *face = holder.face;
             Source source{card, player, {}};
             std::optional<rules::BoardView> board;
-            for (const rules::ScriptAbility &ability : face->statics) {
+            for (const rules::ScriptAbility &ability : holder.statics) {
                 Resolved resolved{rules::PtStatic::parse(ability, face->svars)};
                 if (resolved.ptStatic.kind == rules::PtStatic::None ||
                     resolved.ptStatic.kind == rules::PtStatic::Cda) { // those define their own card, below

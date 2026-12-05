@@ -112,6 +112,9 @@ message Event_GameLogNotice {
         // card_id and card_name are the permanent whose replacement did it, zone_name where the cards went instead,
         // value how many cards, reason their names (one notice per batch sent to one place). Undo returns them from there.
         GRAVEYARD_REDIRECTED = 54;
+        // Automated card effects: value is how many Effect resolves (their static abilities until end of turn) ended with
+        // the turn and the board was recomputed. Sent only when something ended.
+        EFFECT_STATICS_ENDED = 57;
     }
 
     extend GameEvent {

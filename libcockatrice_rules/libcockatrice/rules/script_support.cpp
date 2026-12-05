@@ -592,7 +592,8 @@ QStringList checkAbilityLink(const ScriptAbility &ability, bool playerChosen, co
         return reasons;
     }
     if (const EffectCheck *registered = EffectRegistry::instance().find(ability.api)) {
-        reasons.append(registered->check(ability, playerChosen));
+        reasons.append(registered->checkWithSvars ? registered->checkWithSvars(ability, playerChosen, svars)
+                                                  : registered->check(ability, playerChosen));
         return reasons;
     }
     const auto api = supportedApis().constFind(ability.api);

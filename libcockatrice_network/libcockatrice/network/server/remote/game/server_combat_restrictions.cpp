@@ -2,6 +2,7 @@
 
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_effect_statics.h"
 #include "server_game.h"
 #include "server_player.h"
 #include "server_rules_support.h"
@@ -109,20 +110,42 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
         }
     }
 
+    // The statics of every face-up permanent, then those of each Effect that lasts until end of turn (FX-S1).
+    struct Holder
+    {
+        Server_Player *controller;
+        const Server_Card *source;
+        const rules::CardFace *face;
+        QList<rules::ScriptAbility> statics;
+        bool fromEffect;
+    };
+    QList<Holder> holders;
     for (Server_Player *controller : serverrules::livePlayers(game)) {
         const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
         if (!table) {
             continue;
         }
-        const int controllerId = controller->getPlayerId();
         for (const Server_Card *source : table->getCards()) {
             const rules::CardFace *face = source->getFaceDown() ? nullptr : serverrules::faceOf(library, source);
-            if (!face) {
-                continue;
+            if (face) {
+                holders.append({controller, source, face, face->statics, false});
             }
-            for (const rules::ScriptAbility &ability : face->statics) {
+        }
+    }
+    for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, library)) {
+        holders.append({effect.controller, effect.card, effect.face, {effect.ability}, true});
+    }
+    {
+        for (const Holder &holder : holders) {
+            Server_Player *controller = holder.controller;
+            const Server_Card *source = holder.source;
+            const int controllerId = controller->getPlayerId();
+            for (const rules::ScriptAbility &ability : holder.statics) {
                 const rules::CombatRestriction restriction = rules::CombatRestriction::parse(ability);
                 if (restriction.kind != rules::CombatRestriction::None && !restriction.isSupported()) {
+                    if (holder.fromEffect) {
+                        continue; // the Effect handler never takes such a static; it is not on the battlefield to name
+                    }
                     // A condition, Target$ or other detail the server can't evaluate: never applied, shown as manual.
                     if (!attacks.isEmpty() && restriction.kind != rules::CombatRestriction::IgnoreDefender) {
                         ctx.add(controllerId, source->getId(),
