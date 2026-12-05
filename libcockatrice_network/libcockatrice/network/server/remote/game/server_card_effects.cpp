@@ -1064,11 +1064,21 @@ QString CardEffectResolver::resolve(Server_Card *card,
         plannedDamage[c] += amount;
     };
     handlerContext.ask = [&](const PromptSpec &spec, QStringList &keys) { return ask(spec, keys); };
+    RememberedCards remembered; // planning-time only: never stored past this resolve
+    handlerContext.remembered = &remembered;
+    QHash<const Server_Player *, int> milledSoFar; // cards earlier Mill links of this plan take off each library
     for (const rules::ScriptAbility &link : supportedLinks) {
         const QString api = link.api;
         const rules::EffectCheck *registeredCheck = rules::EffectRegistry::instance().find(api);
         const QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
         const bool targeted = link.has(QStringLiteral("ValidTgts"));
+        if (api == QLatin1String("Cleanup")) {
+            if (link.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True")) {
+                remembered.cards.clear();
+                remembered.produced = false;
+            }
+            continue;
+        }
         auto blocked = [&](int events) -> QString {
             const Server_Card *replacer = blockingReplacer(library, players, events);
             return replacer ? QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer))
@@ -1140,7 +1150,31 @@ QString CardEffectResolver::resolve(Server_Card *card,
             if (!effectsupport::amountOf(link, QStringLiteral("NumCards"), handlerContext, &amount) || amount < 0) {
                 return QStringLiteral("this spell has no mill amount the server can read");
             }
-            steps.append({Step::Mill, targeted ? QList<Server_Player *>{target.player} : definedPlayers(defined), amount});
+            const QList<Server_Player *> milling = targeted ? QList<Server_Player *>{target.player} : definedPlayers(defined);
+            const bool rememberMilled = link.param(QStringLiteral("RememberMilled")).trimmed() == QLatin1String("True");
+            if (rememberMilled && !handChangedBy.isEmpty()) {
+                return QStringLiteral("remembering the milled cards depends on what %1 did first "
+                                      "(prompt:after-%1); resolve it by hand")
+                    .arg(handChangedBy);
+            }
+            for (Server_Player *p : milling) {
+                // The cards a Mill takes are the library's top ones as the plan sees it; one Mill link after another
+                // continues below the cards the earlier ones take.
+                Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
+                const int already = milledSoFar.value(p);
+                const int size = deck ? int(deck->getCards().size()) : 0;
+                const int taken = qMax(0, qMin(amount, size - already));
+                if (rememberMilled) {
+                    for (int i = 0; i < taken; ++i) {
+                        remembered.cards.append(deck->getCards().at(already + i));
+                    }
+                }
+                milledSoFar[p] = already + taken;
+            }
+            if (rememberMilled) {
+                remembered.produced = true;
+            }
+            steps.append({Step::Mill, milling, amount});
             ++supportedEffects;
         } else if (api == QLatin1String("BecomeMonarch") || api == QLatin1String("TakeInitiative")) {
             if (!game->getCommanderRules()) {

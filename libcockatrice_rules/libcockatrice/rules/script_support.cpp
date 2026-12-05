@@ -44,7 +44,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"DamageAll", {"ValidCards", "ValidPlayers", "NumDmg", "NoPrevention"}},
         // Fixed-size mill of the library's top cards into the graveyard (Destination$ other than the
         // graveyard is refused as an unknown param).
-        {"Mill", {"NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
+        // RememberMilled: the cards stay remembered for the later links of the same resolve (FLOW-R1).
+        {"Mill", {"NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax", "RememberMilled"}},
         // Designations the server already tracks for Commander games (monarch, the initiative).
         {"BecomeMonarch", {"Defined"}},
         {"TakeInitiative", {"Defined"}},

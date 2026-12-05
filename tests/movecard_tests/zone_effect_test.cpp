@@ -107,6 +107,33 @@ const char *kBottom = "Name:Test Bottom\nManaCost:U\nTypes:Sorcery\n"
 const char *kDrop = "Name:Test Drop\nManaCost:G\nTypes:Sorcery\n"
                     "A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Land | Tapped$ True | "
                     "Mandatory$ True\n";
+const char *kFlicker = "Name:Test Flicker
+ManaCost:2 W
+Types:Instant
+"
+                       "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature | RememberChanged$ True | "
+                       "SubAbility$ DBReturn
+"
+                       "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield | "
+                       "SubAbility$ DBCleanup
+SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True
+";
+const char *kMillExile = "Name:Test Millexile
+ManaCost:U
+Types:Sorcery
+"
+                         "A:SP$ Mill | NumCards$ 2 | Defined$ You | RememberMilled$ True | SubAbility$ DBExile
+"
+                         "SVar:DBExile:DB$ ChangeZone | Defined$ Remembered | Origin$ Graveyard | Destination$ Exile | "
+                         "SubAbility$ DBCleanup
+SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True
+";
+const char *kOrphan = "Name:Test Orphan
+ManaCost:U
+Types:Sorcery
+"
+                      "A:SP$ ChangeZone | Defined$ Remembered | Origin$ Graveyard | Destination$ Hand
+";
 const char *kBear = "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n";
 const char *kSlow = "Name:Test Slow\nManaCost:1 G\nTypes:Creature Slug\nPT:1/1\n"
                     "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ ETBTapped | "
@@ -118,7 +145,7 @@ const char *kAuraCard = "Name:Test Aura\nManaCost:1 W\nTypes:Enchantment Aura\nK
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Raise", "Test Reanimate", "Test Hate", "Test Bounce", "Test Aura", "Test Slow", "Test Cheat", "Test Top", "Test Bottom", "Test Drop", "Test Bear", "Test Bear"}) {
+    for (const char *name : {"Test Raise", "Test Reanimate", "Test Hate", "Test Bounce", "Test Aura", "Test Slow", "Test Cheat", "Test Flicker", "Test Millexile", "Test Orphan", "Test Top", "Test Bottom", "Test Drop", "Test Bear", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -149,6 +176,9 @@ protected:
         server.library.addScript("top", kTop);
         server.library.addScript("bottom", kBottom);
         server.library.addScript("drop", kDrop);
+        server.library.addScript("flicker", kFlicker);
+        server.library.addScript("millexile", kMillExile);
+        server.library.addScript("orphan", kOrphan);
         server.library.addScript("bear", kBear);
         server.library.addScript("slow", kSlow);
         server.library.addScript("aura", kAuraCard);
@@ -601,4 +631,63 @@ TEST_F(ZoneEffectTest, AnAnswerAfterTheHandChangedIsRefusedAndMovesNothing)
     EXPECT_NE(answer(players[0], id, {0}, done), Response::RespOk);
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 0);
     EXPECT_EQ(hand->getCards().size(), 1);
+}
+
+// FLOW-R1: cards remembered across the links of one resolve.
+TEST_F(ZoneEffectTest, RememberedSupportCheck)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Graveyard | Destination$ Hand")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Mill | NumCards$ 3 | Defined$ You | RememberMilled$ True")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature | RememberChanged$ True")),
+              QStringList{});
+    // What stays manual: other origins, a pick among the remembered cards, other remembered-reading effects.
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Battlefield | Destination$ Exile")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Exile")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Graveyard,Exile | Destination$ Hand | ChangeType$ Enchantment.YouOwn+IsRemembered | Hidden$ True")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Mill | NumCards$ 3 | Defined$ You | RememberMilled$ True | Reveal$ True")).isEmpty());
+}
+
+TEST_F(ZoneEffectTest, FlickerReturnsTheRememberedCardAndUndoes)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Flicker", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), 0);
+    ASSERT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().first()->getName(), QStringLiteral("Test Bear"));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), 0);
+}
+
+TEST_F(ZoneEffectTest, MilledCardsAreRememberedAndExiledByTheNextLink)
+{
+    startGame();
+    const int library = int(zone(players[0], ZoneNames::DECK)->getCards().size());
+    ASSERT_GE(library, 3);
+    Server_Card *spell = put(players[0], "Test Millexile", ZoneNames::STACK);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(int(zone(players[0], ZoneNames::DECK)->getCards().size()), library - 2);
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 2);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1); // only the spell itself
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 0);
+}
+
+TEST_F(ZoneEffectTest, ARememberingFromAnotherResolveIsRefused)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::GRAVE);
+    const int hand = int(zone(players[0], ZoneNames::HAND)->getCards().size());
+    Server_Card *spell = put(players[0], "Test Orphan", ZoneNames::STACK);
+    EXPECT_NE(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(int(zone(players[0], ZoneNames::HAND)->getCards().size()), hand);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
 }
