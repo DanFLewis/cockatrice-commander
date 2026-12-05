@@ -403,6 +403,9 @@ private:
             case AttrDamage:
                 return value == QLatin1String("0") ? tr("%1 has no damage.").arg(name)
                                                    : tr("%1 now has %2 damage.").arg(name, value);
+            case AttrActiveFace:
+                return value.isEmpty() ? tr("%1 shows its front face.").arg(name)
+                                       : tr("%1 shows its face %2.").arg(name, value);
         }
 
         return tr("changed %1.").arg(name);
@@ -427,6 +430,8 @@ private:
                 return tr("TAP");
             case AttrDamage:
                 return tr("DAMAGE");
+            case AttrActiveFace:
+                return tr("FACE");
         }
         return tr("CARD");
     }

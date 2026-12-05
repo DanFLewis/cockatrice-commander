@@ -9,4 +9,6 @@ message Command_ResolveCard {
         optional Command_ResolveCard ext = 1301;
     }
     optional sint32 card_id = 1 [default = -1];
+    // The face to resolve, overriding the card's active face. Needed for a split card cast without one.
+    optional string face_name = 2;
 }
