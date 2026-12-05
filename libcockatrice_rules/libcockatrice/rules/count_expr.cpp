@@ -40,6 +40,7 @@ struct CountExpr::Node
         SourcePower,
         SourceToughness,
         YourLife,
+        XPaid,
         Compare,
     };
     struct Op
@@ -209,6 +210,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::YourLife:
             value = board.yourLife;
             break;
+        case Node::XPaid:
+            value = board.xPaid;
+            break;
         case Node::Compare: {
             const std::optional<int> tested = evaluateNode(*node.ref, board);
             if (!tested) {
@@ -368,6 +372,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (keyword == QLatin1String("CardToughness") && arg.isEmpty()) {
         node->kind = Node::SourceToughness;
+        return node;
+    }
+    if (keyword == QLatin1String("xPaid") && arg.isEmpty()) {
+        node->kind = Node::XPaid; // the X the server recorded when it charged the cost; unknown otherwise
         return node;
     }
     if (keyword == QLatin1String("YourLifeTotal") && arg.isEmpty()) {

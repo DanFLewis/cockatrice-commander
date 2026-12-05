@@ -83,6 +83,6 @@ TEST(ExprEval, TokenAmountExpressionNeedsSVars)
     const TokenEffect effect = TokenEffect::parse(token, &svars);
     EXPECT_TRUE(effect.unsupported.isEmpty());
     EXPECT_EQ(effect.amountExpr, "X");
-    const QMap<QString, QString> bad = {{"X", "Count$xPaid"}};
+    const QMap<QString, QString> bad = {{"X", "Count$Devotion.Red"}};
     EXPECT_FALSE(TokenEffect::parse(token, &bad).unsupported.isEmpty());
 }

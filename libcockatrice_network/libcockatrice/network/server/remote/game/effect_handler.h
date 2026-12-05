@@ -219,6 +219,15 @@ void applyCloneCopy(Server_Card *card,
                     GameEventStorage &ges,
                     QList<ResolveUndoStep> &undoSteps);
 
+/// Stores a ChooseType / ChooseColor answer on @p card (a permanent on @p controller's battlefield) and appends the undo
+/// step (the Choose effect, and a card entering with a choice).
+void applyChoice(Server_Card *card,
+                 Server_Player *controller,
+                 bool isColor,
+                 const QString &value,
+                 GameEventStorage &ges,
+                 QList<ResolveUndoStep> &undoSteps);
+
 /// Built-in families, one file each under effects/.
 std::shared_ptr<const EffectHandler> makeTapUntapHandler();
 std::shared_ptr<const EffectHandler> makeTapUntapAllHandler();

@@ -1,0 +1,594 @@
+/** @file defined_resolver_test.cpp
+ *  @brief Tests for the shared Defined$ reader (DEFINED-S1): Pump, Destroy and ChangeZone on Self, Targeted, Enchanted,
+ *         Valid selectors and Remembered, the forms that stay manual, and undo. Scripts are made-up cards.
+ *  @ingroup Tests
+ */
+
+#include "game/effect_handler.h"
+#include "game/game_config.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_counter.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+class LowestRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+};
+
+const char *kScripts[][2] = {
+    {"selfpump", "Name:Test Self Pumper\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                 "A:AB$ Pump | Cost$ 0 | Defined$ Self | NumAtt$ 2 | NumDef$ 2 | KW$ Trample\n"},
+    {"lord", "Name:Test Lord\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+             "A:AB$ Pump | Cost$ 0 | Defined$ Valid Creature.YouCtrl | NumAtt$ 1\n"},
+    {"aura", "Name:Test Pump Aura\nManaCost:G\nTypes:Enchantment Aura\n"
+             "A:AB$ Pump | Cost$ 0 | Defined$ Enchanted | NumAtt$ 1 | NumDef$ 1\n"},
+    {"bouncer", "Name:Test Self Bouncer\nManaCost:G\nTypes:Creature Bear\nPT:1/1\n"
+                "A:AB$ ChangeZone | Cost$ 0 | Defined$ Self | Origin$ Battlefield | Destination$ Hand\n"},
+    {"grave", "Name:Test Self Grave\nManaCost:G\nTypes:Creature Bear\nPT:1/1\n"
+              "A:AB$ ChangeZone | Cost$ 0 | Defined$ Self | Origin$ Graveyard | Destination$ Hand\n"},
+    {"suicide", "Name:Test Self Destroyer\nManaCost:G\nTypes:Creature Bear\nPT:1/1\n"
+                "A:AB$ Destroy | Cost$ 0 | Defined$ Self\n"},
+    {"chain", "Name:Test Chainer\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+              "A:AB$ Pump | Cost$ 0 | ValidTgts$ Creature | NumAtt$ 3 | SubAbility$ DBBounce\n"
+              "SVar:DBBounce:DB$ ChangeZone | Defined$ Targeted | Origin$ Battlefield | Destination$ Hand\n"},
+    {"remember", "Name:Test Rememberer\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                 "A:AB$ ChangeZone | Cost$ 0 | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Hand | "
+                 "RememberChanged$ True | SubAbility$ DBPump\n"
+                 "SVar:DBPump:DB$ Pump | Defined$ Remembered | NumAtt$ 1\n"},
+    {"trig", "Name:Test Trigger Pumper\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+             "A:AB$ Pump | Cost$ 0 | Defined$ TriggeredCard | NumAtt$ 1\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    for (const char *name : {"Test Self Pumper", "Test Lord", "Test Pump Aura", "Test Self Bouncer", "Test Self Grave",
+                             "Test Self Destroyer", "Test Chainer", "Test Rememberer", "Test Trigger Pumper"}) {
+        deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 40; ++i) {
+        deck.addCard("Test Bear", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+QList<Event_GameLogNotice> noticesOf(const GameEventStorage &ges, Event_GameLogNotice::NoticeType type)
+{
+    QList<Event_GameLogNotice> result;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext) &&
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() == type) {
+            result.append(event.GetExtension(Event_GameLogNotice::ext));
+        }
+    }
+    return result;
+}
+
+class DefinedResolverTest : public ::testing::Test
+{
+protected:
+    LowestRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[3];
+    QuietUserInterface *uis[3] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[3] = {};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &script : kScripts) {
+            server.library.addScript(script[0], script[1]);
+        }
+        for (int i = 0; i < 3; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame()
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 3,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = true};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 3; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    /// Moves the first card called @p name from the library to the stack, so only bears are left near the top.
+    static Server_Card *cast(Server_Player *player, const QString &name)
+    {
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+        Server_CardZone *stack = player->getZones().value(ZoneNames::STACK);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() == name) {
+                CardToMove move;
+                move.set_card_id(i); // the library addresses cards by position
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, deck, {&move}, stack, 0, 0), Response::RespOk);
+                return stack->getCards().last();
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    static QList<int> ids(const Server_CardZone *zone)
+    {
+        QList<int> result;
+        for (const Server_Card *card : zone->getCards()) {
+            result.append(card->getId());
+        }
+        return result;
+    }
+
+    static QList<int> library(Server_Player *player)
+    {
+        return ids(player->getZones().value(ZoneNames::DECK));
+    }
+
+    static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(card->getId());
+        ResponseContainer rc(0);
+        return player->processGameCommand(command, rc, ges);
+    }
+
+    static Response::ResponseCode answer(Server_Player *player,
+                                         unsigned promptId,
+                                         std::initializer_list<unsigned> options,
+                                         GameEventStorage &ges)
+    {
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(promptId);
+        for (unsigned o : options) {
+            cmd.add_option(o);
+        }
+        ResponseContainer rc(0);
+        return player->cmdPromptResponse(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode undoResolve(Server_Player *player)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_UndoResolve::ext);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->processGameCommand(command, rc, ges);
+    }
+
+    static Server_CardZone *zone(Server_Player *player, const char *name)
+    {
+        return player->getZones().value(name);
+    }
+
+    /// Moves a card with a client's Command_MoveCard, so the server recomputes afterwards.
+    static Server_Card *move(Server_Player *player, Server_Card *card, const char *toZone)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(card->getZone()->getName().toStdString());
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(toZone);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        const QList<Server_Card *> before = zone(player, toZone)->getCards();
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+        for (Server_Card *moved : zone(player, toZone)->getCards()) {
+            if (!before.contains(moved)) {
+                return moved;
+            }
+        }
+        return nullptr;
+    }
+
+    /// Takes the first card called @p name from hand or library to @p to.
+    static Server_Card *put(Server_Player *player, const QString &name, const char *to)
+    {
+        Server_Card *inHand = nullptr;
+        for (Server_Card *card : zone(player, ZoneNames::HAND)->getCards()) {
+            if (card->getName() == name) {
+                inHand = card;
+                break;
+            }
+        }
+        const QList<Server_Card *> deck = zone(player, ZoneNames::DECK)->getCards();
+        for (int i = 0; i < deck.size() && !inHand; ++i) {
+            if (deck[i]->getName() == name) {
+                const QList<Server_Card *> before = zone(player, ZoneNames::HAND)->getCards();
+                CardToMove cardMove;
+                cardMove.set_card_id(i);
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, zone(player, ZoneNames::DECK), {&cardMove},
+                                           zone(player, ZoneNames::HAND), 0, 0),
+                          Response::RespOk);
+                for (Server_Card *moved : zone(player, ZoneNames::HAND)->getCards()) {
+                    if (!before.contains(moved)) {
+                        inHand = moved;
+                    }
+                }
+            }
+        }
+        if (!inHand) {
+            ADD_FAILURE() << "no " << name.toStdString();
+            return nullptr;
+        }
+        return move(player, inHand, to);
+    }
+
+    static void setCounter(Server_Player *controller, Server_Card *card, const char *type, int value)
+    {
+        Command_SetCardCounter cmd;
+        cmd.set_zone(ZoneNames::TABLE);
+        cmd.set_card_id(card->getId());
+        cmd.set_counter_type(type);
+        cmd.set_counter_value(value);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(controller->cmdSetCardCounter(cmd, rc, ges), Response::RespOk);
+    }
+
+    static int countOf(const Server_Card *card, const char *type)
+    {
+        return card->getCounter(card->counterIdForType(QString::fromLatin1(type)));
+    }
+
+    static Response::ResponseCode arrow(Server_Player *player, const Server_Card *from, const Server_Card *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(from->getZone()->getPlayer()->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(from->getId());
+        cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(target->getZone()->getName().toStdString());
+        cmd.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
+    static QString refusalOf(const GameEventStorage &ges)
+    {
+        const QList<Event_GameLogNotice> refused = noticesOf(ges, Event_GameLogNotice::RESOLVE_REFUSED);
+        return refused.isEmpty() ? QString() : QString::fromStdString(refused.first().reason());
+    }
+
+    /// Activates ability @p index of @p card; the ability token is the new top of the caster's stack.
+    static Server_Card *activate(Server_Player *player, Server_Card *card, int index)
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_ability_index(index);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+        return zone(player, ZoneNames::STACK)->getCards().last();
+    }
+
+    unsigned pendingId() const
+    {
+        return game->getPendingResolve() ? game->getPendingResolve()->promptId : 0;
+    }
+};
+
+bool inZone(Server_Player *player, const char *zoneName, const QString &name)
+{
+    for (const Server_Card *card : player->getZones().value(zoneName)->getCards()) {
+        if (card->getName() == name) {
+            return true;
+        }
+    }
+    return false;
+}
+
+TEST(DefinedSpecSupport, TheFormsTheResolverReadsAreSupportedAndTheRestNameTheirForm)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    auto reasons = [](const char *line) { return checkAbilityLink(ScriptAbility::parse(line)); };
+    for (const char *form : {"Self", "Targeted", "ParentTarget", "Enchanted", "Equipped", "Remembered"}) {
+        EXPECT_TRUE(reasons(QStringLiteral("DB$ Pump | Defined$ %1 | NumAtt$ 1").arg(form).toUtf8().constData()).isEmpty())
+            << form;
+        EXPECT_TRUE(reasons(QStringLiteral("DB$ Destroy | Defined$ %1").arg(form).toUtf8().constData()).isEmpty()) << form;
+    }
+    EXPECT_TRUE(reasons("DB$ Pump | Defined$ Valid Creature.YouCtrl | NumAtt$ 1").isEmpty());
+    EXPECT_TRUE(reasons("DB$ ChangeZone | Defined$ Self | Origin$ Battlefield | Destination$ Exile").isEmpty());
+    EXPECT_TRUE(reasons("DB$ ChangeZone | Defined$ Enchanted | Origin$ Battlefield | Destination$ Hand").isEmpty());
+    EXPECT_TRUE(reasons("DB$ ChangeZone | Defined$ Self | Origin$ Graveyard | Destination$ Battlefield").isEmpty());
+    // Forms that need a trigger's subject, a choice or another resolve stay manual and the reason names the form.
+    EXPECT_TRUE(reasons("DB$ Pump | Defined$ TriggeredCard | NumAtt$ 1").contains("defined:Pump.TriggeredCard"));
+    EXPECT_TRUE(reasons("DB$ Pump | Defined$ TriggeredAttackerLKICopy | NumAtt$ 1")
+                    .contains("defined:Pump.TriggeredAttackerLKICopy"));
+    EXPECT_TRUE(reasons("DB$ Pump | Defined$ You | NumAtt$ 1").contains("defined:Pump.You"));
+    EXPECT_TRUE(reasons("DB$ Pump | Defined$ Valid Creature.Bogus$ | NumAtt$ 1").size() > 0);
+    EXPECT_TRUE(reasons("DB$ Destroy | Defined$ ChosenCard").contains("defined:Destroy.ChosenCard"));
+    EXPECT_TRUE(reasons("DB$ ChangeZone | Defined$ Imprinted | Origin$ Battlefield | Destination$ Hand")
+                    .contains("defined:ChangeZone.Imprinted"));
+    EXPECT_FALSE(reasons("DB$ ChangeZone | Defined$ Self | Origin$ Hand | Destination$ Battlefield").isEmpty());
+    EXPECT_TRUE(reasons("DB$ ChangeZone | Defined$ Valid Creature | Origin$ Battlefield | Destination$ Hand")
+                    .contains("defined:ChangeZone.Valid Creature"));
+    EXPECT_FALSE(reasons("DB$ Pump | Defined$ Self | ValidTgts$ Creature | NumAtt$ 1").isEmpty());
+    // Neither reason of the old refusal remains for a Defined$ link.
+    for (const QString &reason : reasons("DB$ Pump | Defined$ Self | NumAtt$ 1")) {
+        EXPECT_FALSE(reason == QLatin1String("targets:none") || reason == QLatin1String("param:Pump.Defined"));
+    }
+}
+
+TEST(DefinedSpecSupport, ChainsNeedTheirProducers)
+{
+    auto reasonsFor = [](const char *script) {
+        rules::CardScriptLibrary library;
+        library.addScript("x", script);
+        const auto lookup = library.find(QStringLiteral("Test Spell"));
+        QStringList reasons;
+        if (!lookup) {
+            return QStringList{QStringLiteral("no script")};
+        }
+        const rules::FaceSupport support = rules::checkSupport(lookup.script->faces[lookup.face]);
+        reasons = support.vetoReasons;
+        for (const rules::AbilitySupport &a : support.abilities) {
+            reasons += a.reasons;
+        }
+        return reasons;
+    };
+    const QString head = QStringLiteral("Name:Test Spell\nManaCost:G\nTypes:Instant\n");
+    auto check = [&](const QString &ability) { return reasonsFor((head + ability).toUtf8().constData()); };
+    EXPECT_TRUE(check("A:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | SubAbility$ B\nSVar:B:DB$ Destroy | Defined$ Targeted\n").isEmpty());
+    EXPECT_TRUE(check("A:SP$ Pump | Defined$ Targeted | NumAtt$ 1\n").contains("defined:Pump.Targeted-without-target"));
+    EXPECT_TRUE(check("A:SP$ Pump | Defined$ Remembered | NumAtt$ 1\n").contains("defined:Pump.Remembered-without-producer"));
+    EXPECT_TRUE(check("A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | RememberChanged$ True | "
+                      "SubAbility$ B\nSVar:B:DB$ Pump | Defined$ Remembered | NumAtt$ 1\n")
+                    .isEmpty());
+}
+
+TEST_F(DefinedResolverTest, SelfPumpBuffsTheSourceAndUndoRemovesIt)
+{
+    startGame();
+    Server_Card *pumper = put(players[0], "Test Self Pumper", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], pumper, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(pumper->getPT(), "4/4");
+    EXPECT_EQ(game->eotKeywordsOf(players[0]->getPlayerId(), pumper->getId()), QStringList{"Trample"});
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(pumper->getPT(), "2/2");
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(DefinedResolverTest, ValidSelectorPumpsEveryMatchingPermanentOfTheCaster)
+{
+    startGame();
+    Server_Card *lord = put(players[0], "Test Lord", ZoneNames::TABLE);
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], lord, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(lord->getPT(), "3/2");
+    EXPECT_EQ(mine->getPT(), "3/2");
+    EXPECT_EQ(theirs->getPT(), "2/2");
+}
+
+TEST_F(DefinedResolverTest, EnchantedPumpsTheHostAndRefusesWhenUnattached)
+{
+    startGame();
+    Server_Card *aura = put(players[0], "Test Pump Aura", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    {
+        Server_Card *token = activate(players[0], aura, 0);
+        GameEventStorage ges;
+        EXPECT_EQ(resolve(players[0], token, ges), Response::RespContextError); // attached to nothing
+        EXPECT_EQ(bear->getPT(), "2/2");
+        ASSERT_EQ(undoResolve(players[0]), Response::RespContextError); // nothing resolved, nothing to undo
+    }
+    aura->setParentCard(bear);
+    Server_Card *token = activate(players[0], aura, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(bear->getPT(), "3/3");
+}
+
+TEST_F(DefinedResolverTest, SelfChangeZoneMovesTheSourceAndUndoBringsItBack)
+{
+    startGame();
+    Server_Card *bouncer = put(players[0], "Test Self Bouncer", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], bouncer, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(inZone(players[0], ZoneNames::HAND, "Test Self Bouncer"));
+    EXPECT_FALSE(inZone(players[0], ZoneNames::TABLE, "Test Self Bouncer"));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(inZone(players[0], ZoneNames::TABLE, "Test Self Bouncer"));
+}
+
+TEST_F(DefinedResolverTest, SelfChangeZoneFromTheGraveyardNeedsTheCardThere)
+{
+    startGame();
+    Server_Card *card = put(players[0], "Test Self Grave", ZoneNames::TABLE);
+    {
+        Server_Card *token = activate(players[0], card, 0);
+        GameEventStorage ges;
+        EXPECT_EQ(resolve(players[0], token, ges), Response::RespContextError); // still on the battlefield
+        EXPECT_TRUE(inZone(players[0], ZoneNames::TABLE, "Test Self Grave"));
+    }
+    Server_Card *inGrave = move(players[0], card, ZoneNames::GRAVE);
+    ASSERT_NE(inGrave, nullptr);
+}
+
+TEST_F(DefinedResolverTest, SelfDestroyDestroysTheSource)
+{
+    startGame();
+    Server_Card *card = put(players[0], "Test Self Destroyer", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], card, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(inZone(players[0], ZoneNames::GRAVE, "Test Self Destroyer"));
+    EXPECT_FALSE(inZone(players[0], ZoneNames::TABLE, "Test Self Destroyer"));
+}
+
+TEST_F(DefinedResolverTest, TargetedReadsTheTargetOfTheEarlierLink)
+{
+    startGame();
+    Server_Card *chainer = put(players[0], "Test Chainer", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], chainer, 0);
+    ASSERT_EQ(arrow(players[0], token, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(inZone(players[1], ZoneNames::HAND, "Test Bear"));
+    EXPECT_FALSE(inZone(players[1], ZoneNames::TABLE, "Test Bear"));
+}
+
+TEST_F(DefinedResolverTest, ACardThatLeavesInAnEarlierLinkIsNotPumpedAfterwards)
+{
+    startGame();
+    Server_Card *rememberer = put(players[0], "Test Rememberer", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], rememberer, 0);
+    ASSERT_EQ(arrow(players[0], token, bear), Response::RespOk);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], token, ges), Response::RespContextError); // refused as a whole
+    EXPECT_TRUE(inZone(players[1], ZoneNames::TABLE, "Test Bear"));
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(DefinedResolverTest, AFormTheServerCannotReadChangesNothing)
+{
+    startGame();
+    Server_Card *card = put(players[0], "Test Trigger Pumper", ZoneNames::TABLE);
+    Command_ActivateAbility cmd;
+    cmd.set_card_id(card->getId());
+    cmd.set_ability_index(0);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    // an ability the server cannot read stays manual: no ability token is put on the stack
+    players[0]->cmdActivateAbility(cmd, rc, ges);
+    EXPECT_EQ(card->getPT(), "2/2");
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+} // namespace

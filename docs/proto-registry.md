@@ -97,3 +97,4 @@ extendee, so the same number may appear under different extendees.
 - CAP-CYCLE (cycle-capability): no global numbers. Message-local Response_CardSupport.Ability field 7 `is_cycling` (hand keyword ability; activate with zone hand, cycle, ability_index).
 - COPY-S1b (copy-permanent): ServerInfo_Card field 25 `copy_of`. No others.
 - PROMPT-S6 (unless-pays): ServerInfo_Prompt.Kind UNLESS_PAY = 7 (options `pay` / `decline`, answered by responder_player_id). No others.
+- X-PAID (x-paid): message-local only: Command_PayCost field 6 x, Command_ActivateAbility field 7 x, Response_PayCost field 15 x_paid. No global numbers.
