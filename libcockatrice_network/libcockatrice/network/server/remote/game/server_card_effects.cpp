@@ -1282,10 +1282,31 @@ QString CardEffectResolver::resolve(Server_Card *card,
         }
         return QString();
     };
+    // FX-PREVENT: damage a resolved Effect prevents is not planned; its notices go out when the steps run.
+    Server_Card *effectDamageSource = card->isOfferedTrigger() ? sourcePermanent : card;
+    int effectDamageSourceController = caster->getPlayerId();
+    if (effectDamageSource && effectDamageSource != card) {
+        auto *sourceOwner = effectDamageSource->getZone() ? effectDamageSource->getZone()->getPlayer() : nullptr;
+        effectDamageSourceController = sourceOwner ? sourceOwner->getPlayerId() : -1;
+    }
+    QList<std::tuple<Server_Card *, int, QString>> effectPrevented;
+    auto preventedByEffect = [&](Server_Player *victim, Server_Card *victimCard, int amount) {
+        QString by;
+        if (!effectsupport::effectPreventsDamage(game, library, effectDamageSource, effectDamageSourceController, victim,
+                                                 victimCard, amount, false, &by)) {
+            return false;
+        }
+        effectPrevented.append({victimCard, amount, by});
+        return true;
+    };
     auto damageCard = [&](Server_Card *permanent, Server_Player *battlefield, int amount) {
         if (leaving.contains(permanent)) {
             return QStringLiteral("%1 would be damaged after leaving the battlefield; resolve it by hand")
                 .arg(nameOf(permanent));
+        }
+        // FX-PREVENT: a resolved Effect that prevents all of this damage.
+        if (amount > 0 && preventedByEffect(battlefield, permanent, amount)) {
+            return QString();
         }
         // REPL-S4: prevention shields on the permanent stop what they can before it is marked.
         if (amount > 0) {
@@ -1672,7 +1693,17 @@ QString CardEffectResolver::resolve(Server_Card *card,
                             .arg(QString::fromStdString(p->getUserInfo()->name()));
                     }
                 }
-                Step hurt{Step::Life, affected, -amount};
+                QList<Server_Player *> hurtNow;
+                for (Server_Player *p : affected) {
+                    // FX-PREVENT: a resolved Effect that prevents all of this damage.
+                    if (!preventedByEffect(p, nullptr, amount)) {
+                        hurtNow.append(p);
+                    }
+                }
+                if (hurtNow.isEmpty()) {
+                    return QString();
+                }
+                Step hurt{Step::Life, hurtNow, -amount};
                 hurt.dealsDamage = true;
                 steps.append(hurt);
                 return QString();
@@ -1765,6 +1796,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     } else if (split[i] > 0) {
                         if (!hit[i].player->hasLifeCounter()) {
                             return QStringLiteral("%1 has no life counter").arg(hit[i].player->getPlayerName());
+                        }
+                        if (preventedByEffect(hit[i].player, nullptr, split[i])) {
+                            continue;
                         }
                         Step hurt{Step::Life, {hit[i].player}, -split[i]};
                         hurt.dealsDamage = true;
@@ -2161,6 +2195,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 effectsupport::damageEvent(library, damageSource, damageSourceController, victim, victimCard, false));
         }
     };
+    for (const auto &[preventedCard, preventedAmount, preventedBy] : effectPrevented) {
+        effectsupport::noticeEffectPrevented(ges, caster->getPlayerId(), preventedCard, preventedAmount, preventedBy);
+    }
     for (const Step &step : steps) {
         switch (step.kind) {
             case Step::Damage: {

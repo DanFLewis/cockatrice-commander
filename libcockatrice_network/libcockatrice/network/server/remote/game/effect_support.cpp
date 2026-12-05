@@ -649,6 +649,74 @@ int usePreventShields(Server_Game *game,
     return prevented;
 }
 
+void noticeEffectPrevented(GameEventStorage &ges, int noticePlayerId, const Server_Card *victimCard, int amount, const QString &effectName)
+{
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::DAMAGE_PREVENTED);
+    notice.set_card_id(victimCard ? victimCard->getId() : -1);
+    notice.set_card_name(victimCard ? victimCard->getName().toStdString() : std::string());
+    notice.set_value(amount);
+    notice.set_reason(effectName.toStdString());
+    ges.enqueueGameEvent(notice, noticePlayerId);
+}
+
+bool effectPreventsDamage(Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          const Server_Card *source,
+                          int sourceControllerId,
+                          const Server_Player *victim,
+                          const Server_Card *victimCard,
+                          int amount,
+                          bool combat,
+                          QString *effectName)
+{
+    if (amount <= 0 || !victim || !game->getAutomateCardEffects()) {
+        return false;
+    }
+    for (const serverrules::EffectReplacementSource &entry : serverrules::effectReplacementSources(game, library)) {
+        for (const rules::ScriptAbility &line : entry.lines) {
+            const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*entry.face, line);
+            const rules::ReplacementSpec::Prevention &p = spec.prevention;
+            if (!p.supported() || (p.combatOnly && !combat)) {
+                continue;
+            }
+            const int holder = entry.controller->getPlayerId();
+            if (!p.anySource) {
+                if (!source) {
+                    continue;
+                }
+                rules::CardFacts facts = serverrules::factsOf(library, source, sourceControllerId == holder, false);
+                if (combat) {
+                    facts.attacking = source->getAttacking();
+                }
+                if (p.source.matches(facts) != rules::Match::Yes) {
+                    continue;
+                }
+            }
+            if (!p.anyTarget) {
+                bool hit = false;
+                if (victimCard) {
+                    if (p.hasTargetCard) {
+                        hit = p.targetCard.matches(serverrules::factsOf(library, victimCard, victim->getPlayerId() == holder,
+                                                                        false)) == rules::Match::Yes;
+                    }
+                } else {
+                    const bool mine = victim->getPlayerId() == holder;
+                    hit = p.targetPlayer || (p.targetYou && mine) || (p.targetOpponent && !mine);
+                }
+                if (!hit) {
+                    continue;
+                }
+            }
+            if (effectName) {
+                *effectName = entry.card->getName();
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
 TriggerEvent damageEvent(const rules::CardScriptLibrary &library,
                          Server_Card *source,
                          int sourceController,
