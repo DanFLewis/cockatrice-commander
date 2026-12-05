@@ -134,6 +134,17 @@ public:
                 return QStringLiteral("%1 has a damage prevention shield; resolve the fight by hand").arg(nameOf(fighter.card));
             }
         }
+        for (int i = 0; i < 2; ++i) {
+            const FightEffect::Fighter &attacker = fighters[1 - i];
+            const FightEffect::Fighter &victim = fighters[i];
+            QString byEffect;
+            if (powers[1 - i] > 0 &&
+                effectsupport::effectPreventsDamage(ctx.game, *ctx.library, attacker.card,
+                                                    attacker.controller->getPlayerId(), victim.controller, victim.card,
+                                                    powers[1 - i], false, &byEffect)) {
+                return QStringLiteral("%1 changes how damage is dealt; resolve it by hand").arg(byEffect);
+            }
+        }
         fighters[0].damage = powers[1];
         fighters[1].damage = powers[0];
         for (const FightEffect::Fighter &fighter : fighters) {
