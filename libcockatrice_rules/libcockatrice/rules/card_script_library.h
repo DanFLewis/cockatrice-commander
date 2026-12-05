@@ -35,6 +35,15 @@ public:
     /// Adds one script from text, for tests. @a path only needs to be unique.
     void addScript(const QString &path, const QString &text);
 
+    /// Indexes every `*.txt` under @a folder of Forge token scripts, keyed by lower-case file base name
+    /// (`w_1_1_soldier`), because many scripts share a `Name:`. Returns the number indexed.
+    int indexTokens(const QString &folder);
+    /// Adds one token script from text, for tests.
+    void addTokenScript(const QString &key, const QString &text);
+    /// The parsed token script for a `TokenScript$` name, or null. Its face is faces[0].
+    [[nodiscard]] std::shared_ptr<const CardScript> findToken(const QString &key) const;
+    [[nodiscard]] int tokenCount() const;
+
     [[nodiscard]] Lookup find(const QString &cardName) const;
     [[nodiscard]] int size() const;
     /// Every indexed file, for the coverage tool.
@@ -51,6 +60,7 @@ private:
 
     mutable QMutex mutex;
     QHash<QString, Entry> byName; ///< Keyed by lower-case name.
+    QHash<QString, QString> tokenPaths; ///< Token scripts, keyed by lower-case file base name.
     QHash<QString, QString> inlineText; ///< Scripts added with addScript().
     QStringList allPaths;
     mutable QHash<QString, std::shared_ptr<const CardScript>> cache;
