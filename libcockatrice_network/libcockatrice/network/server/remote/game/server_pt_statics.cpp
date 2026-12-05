@@ -122,8 +122,14 @@ QString printedPtToRestore(const Server_Card *card, const rules::CardFace &face)
 
 } // namespace
 
-void recomputePtStatics(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges)
+void recomputePtStatics(Server_Game *game,
+                        const rules::CardScriptLibrary &library,
+                        GameEventStorage &ges,
+                        QSet<const Server_Card *> *uncertain)
 {
+    if (uncertain) {
+        uncertain->clear();
+    }
     const QList<Server_Player *> players = serverrules::livePlayers(game);
     const bool typesMutable = anyTypeChangingStatic(players, library);
 
@@ -232,6 +238,9 @@ void recomputePtStatics(Server_Game *game, const rules::CardScriptLibrary &libra
                         manualCda = manualCda || !split || !rules::parsePTSide(toughnessSide, toughness);
                     }
                     if (manualCda || unknown) {
+                        if (uncertain) {
+                            uncertain->insert(card);
+                        }
                         // Don't leave a stale number on a card the server can no longer work out.
                         const QString printed = printedPtToRestore(card, *face);
                         if (!printed.isEmpty()) {
@@ -244,6 +253,9 @@ void recomputePtStatics(Server_Game *game, const rules::CardScriptLibrary &libra
                 }
             }
             if (!hasCda && !serverrules::basePtOf(library, card, power, toughness)) {
+                if (uncertain) {
+                    uncertain->insert(card);
+                }
                 continue;
             }
             const QString base = QStringLiteral("%1/%2").arg(power).arg(toughness);
@@ -267,6 +279,9 @@ void recomputePtStatics(Server_Game *game, const rules::CardScriptLibrary &libra
                 }
             }
             if (manual) {
+                if (uncertain) {
+                    uncertain->insert(card);
+                }
                 if (hasCda) {
                     // Don't leave a stale number on a card the server can no longer work out.
                     const QString printed = printedPtToRestore(card, *face);
