@@ -80,6 +80,29 @@ struct ReplacementSpec
         }
     } redirect;
 
+    /**
+     * FX-PREVENT: a "prevent all damage" line (`Event$ DamageDone | Prevent$ True`), applied only when an Effect holds
+     * it (the server's effect replacement list). The kind stays Unsupported for a permanent's own line.
+     */
+    struct Prevention
+    {
+        bool present = false;      ///< `Event$ DamageDone | Prevent$ True` with no ReplaceWith
+        bool combatOnly = false;   ///< `IsCombat$ True`
+        bool anySource = true;     ///< no ValidSource$
+        ValidSelector source;      ///< ValidSource$ (a card)
+        bool anyTarget = true;     ///< no ValidTarget$
+        bool targetYou = false;    ///< `You`: the effect's controller
+        bool targetPlayer = false; ///< `Player`: any player
+        bool targetOpponent = false; ///< `Opponent`
+        bool hasTargetCard = false;
+        ValidSelector targetCard;  ///< the card alternatives of ValidTarget$
+        QStringList reasons;       ///< why the server can't apply it; empty when supported
+        [[nodiscard]] bool supported() const
+        {
+            return present && reasons.isEmpty();
+        }
+    } prevention;
+
     /// False when a Moved line names zones that this move (Forge zone names; empty = unspecified)
     /// can't match. Other events always match.
     [[nodiscard]] bool matchesMove(const QString &origin, const QString &destination) const;
