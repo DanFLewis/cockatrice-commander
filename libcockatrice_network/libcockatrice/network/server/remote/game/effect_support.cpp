@@ -471,6 +471,19 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
             }
         }
     }
+    if (!players.isEmpty() && players.first()->getGame()) {
+        for (const serverrules::EffectReplacementSource &source :
+             serverrules::effectReplacementSources(players.first()->getGame(), library)) {
+            for (const rules::ScriptAbility &r : source.lines) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*source.face, r);
+                const bool blocks = spec.kind == rules::ReplacementSpec::Unsupported ||
+                                    (redirectsBlock && spec.kind == rules::ReplacementSpec::GraveyardRedirect);
+                if (blocks && (spec.events & events) && !spec.selfOnly && spec.matchesMove(origin, destination)) {
+                    return source.card;
+                }
+            }
+        }
+    }
     return nullptr;
 }
 } // namespace
