@@ -45,6 +45,10 @@ struct CardFacts
     bool sourceChosenKnown = false;
     QString sourceChosenType;
     QString sourceChosenColor;
+    /// FX-S4: `IsRemembered`: the card is among the objects an Effect remembered. rememberedKnown is false everywhere
+    /// but when an Effect's own static is judged, which makes the property unanswerable.
+    bool rememberedKnown = false;
+    bool isRemembered = false;
     /// Counters on the card by Forge name (`P1P1`, `LORE`, upper case); only counters registered by name appear.
     QMap<QString, int> counters;
 };
