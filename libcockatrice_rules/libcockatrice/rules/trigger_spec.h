@@ -20,7 +20,7 @@ struct TriggerSpec
         None,    ///< not an event the server can see
         Entered, ///< a card entered the battlefield
         Dies,    ///< a card went from the battlefield to a graveyard
-        Phase,   ///< a turn phase began; parsed only, the trigger stays manual (see phaseReady)
+        Phase,   ///< a turn phase or step began
         SpellCast, ///< a spell was cast; parsed only (trigger_spellcast.h), the trigger stays manual behind `trigger:SpellCast`
     };
     enum class PlayerFilter
@@ -33,8 +33,7 @@ struct TriggerSpec
     Event event = Event::None;
     int phase = -1; ///< Phase triggers: Cockatrice phase number (Upkeep 1, Draw 2, Main1 3, BeginCombat 4, EndCombat 8, Main2 9, End 10)
     PlayerFilter player = PlayerFilter::Any; ///< Phase triggers: `ValidPlayer$`, whose phase it is
-    /// Phase triggers: the only thing keeping it manual is the `trigger:Phase` gate itself. Never makes
-    /// supported() or matches() true.
+    /// Phase triggers: every parameter is one the server can judge (the Execute$ chain is checked separately).
     bool phaseReady = false;
     bool selfOnly = false; ///< `ValidCard$ Card.Self` exactly: only the card itself can set it off
     ValidSelector validCard; ///< `ValidCard$`, judged against the card that entered or died

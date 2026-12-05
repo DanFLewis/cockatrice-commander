@@ -1,0 +1,278 @@
+// Fixtures are made-up cards written in Forge's script syntax. The corpus test at the bottom reads a real
+// cardsfolder from FORGE_CARDSFOLDER (skipped when unset) and only counts; nothing is copied.
+
+#include <QHash>
+#include <QSet>
+#include <algorithm>
+#include <gtest/gtest.h>
+#include <iostream>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/copy_spec.h>
+
+using namespace rules;
+
+namespace
+{
+CopySpec parseLine(const QString &abilityText, const QMap<QString, QString> &svars = {})
+{
+    CopySpec spec;
+    const ScriptAbility line = ScriptAbility::parse(abilityText);
+    EXPECT_TRUE(CopySpec::parse(line, svars, spec)) << abilityText.toStdString();
+    return spec;
+}
+
+CardFace faceOf(const QString &text)
+{
+    return CardScript::parse(text).faces.value(0);
+}
+} // namespace
+
+TEST(CopySpecApi, OtherApisAreNotCopies)
+{
+    CopySpec spec;
+    EXPECT_FALSE(CopySpec::parse(ScriptAbility::parse("SP$ Draw | NumCards$ 2"), {}, spec));
+    EXPECT_FALSE(CopySpec::parse(ScriptAbility::parse("Mode$ ChangesZone | Origin$ Any"), {}, spec));
+    EXPECT_FALSE(CopySpec::parse(ScriptAbility::parse("Count$Valid Creature"), {}, spec));
+}
+
+TEST(CopyPermanent, TargetedPlain)
+{
+    const CopySpec s = parseLine("SP$ CopyPermanent | Cost$ 2 U | ValidTgts$ Creature.YouCtrl | TgtPrompt$ Select a creature");
+    EXPECT_EQ(s.api, CopySpec::Api::CopyPermanent);
+    EXPECT_EQ(s.kind, "SP");
+    EXPECT_EQ(s.validTgts, "Creature.YouCtrl");
+    EXPECT_EQ(s.numCopies, 1);
+    EXPECT_FALSE(s.numCopiesIsExpr);
+    EXPECT_FALSE(s.tapped);
+    EXPECT_EQ(s.duration, CopySpec::Duration::Permanent);
+    EXPECT_TRUE(s.isSupported()) << s.unsupported.join(",").toStdString();
+}
+
+TEST(CopyPermanent, SelfWithTokenFlags)
+{
+    const CopySpec s = parseLine("DB$ CopyPermanent | Defined$ Self | NumCopies$ 2 | TokenTapped$ True | "
+                                 "TokenAttacking$ True | PumpKeywords$ Haste & Flying | PumpDuration$ EOT | "
+                                 "AddTypes$ Artifact & Legendary | SetPower$ 1 | SetToughness$ 4");
+    EXPECT_EQ(s.defined, "Self");
+    EXPECT_EQ(s.numCopies, 2);
+    EXPECT_TRUE(s.tapped);
+    EXPECT_TRUE(s.attacking);
+    EXPECT_EQ(s.pumpKeywords, (QStringList{"Haste", "Flying"}));
+    EXPECT_EQ(s.addTypes, (QStringList{"Artifact", "Legendary"}));
+    EXPECT_TRUE(s.setsPower);
+    EXPECT_EQ(s.setPower, 1);
+    EXPECT_TRUE(s.setsToughness);
+    EXPECT_EQ(s.setToughness, 4);
+    EXPECT_EQ(s.duration, CopySpec::Duration::EndOfTurn);
+    EXPECT_TRUE(s.isSupported()) << s.unsupported.join(",").toStdString();
+}
+
+TEST(CopyPermanent, NumCopiesThroughCountExpr)
+{
+    const QMap<QString, QString> svars{{"X", "Count$Valid Creature.YouCtrl"}, {"Y", "Count$xPaid"}};
+    const CopySpec x = parseLine("SP$ CopyPermanent | ValidTgts$ Creature | NumCopies$ X", svars);
+    EXPECT_TRUE(x.numCopiesIsExpr);
+    EXPECT_TRUE(x.isSupported()) << x.unsupported.join(",").toStdString();
+    BoardView board;
+    CardFacts creature;
+    creature.typesKnown = true;
+    creature.types = {"Creature"};
+    creature.youControl = true;
+    board.battlefield = {creature, creature, creature};
+    EXPECT_EQ(x.numCopiesExpr.evaluate(board), 3);
+
+    const CopySpec y = parseLine("SP$ CopyPermanent | ValidTgts$ Creature | NumCopies$ Y", svars);
+    EXPECT_TRUE(y.numCopiesIsExpr);
+    EXPECT_FALSE(y.isSupported());
+    EXPECT_TRUE(y.unsupported.contains("expr:CopyPermanent.NumCopies"));
+
+    const CopySpec missing = parseLine("SP$ CopyPermanent | ValidTgts$ Creature | NumCopies$ Z", svars);
+    EXPECT_FALSE(missing.isSupported());
+    const CopySpec zero = parseLine("SP$ CopyPermanent | ValidTgts$ Creature | NumCopies$ 0");
+    EXPECT_FALSE(zero.isSupported());
+}
+
+TEST(CopyPermanent, ReasonsForEverythingElse)
+{
+    const CopySpec eot = parseLine("SP$ CopyPermanent | ValidTgts$ Creature | AtEOT$ Sacrifice");
+    EXPECT_EQ(eot.unsupported, (QStringList{"param:CopyPermanent.AtEOT"}));
+    const CopySpec nonLegendary = parseLine("SP$ CopyPermanent | ValidTgts$ Creature | NonLegendary$ True | SetColor$ Black");
+    EXPECT_EQ(nonLegendary.unsupported,
+              (QStringList{"param:CopyPermanent.NonLegendary", "param:CopyPermanent.SetColor"}));
+    const CopySpec remembered = parseLine("DB$ CopyPermanent | Defined$ Remembered");
+    EXPECT_EQ(remembered.unsupported, (QStringList{"defined:CopyPermanent.Remembered"}));
+    const CopySpec xPower = parseLine("DB$ CopyPermanent | Defined$ Self | SetPower$ X");
+    EXPECT_EQ(xPower.unsupported, (QStringList{"expr:CopyPermanent.SetPower"}));
+    const CopySpec longPump = parseLine("DB$ CopyPermanent | Defined$ Self | PumpKeywords$ Haste | PumpDuration$ UntilYourNextTurn");
+    EXPECT_EQ(longPump.duration, CopySpec::Duration::Other);
+    EXPECT_EQ(longPump.durationText, "UntilYourNextTurn");
+    EXPECT_EQ(longPump.unsupported, (QStringList{"duration:UntilYourNextTurn"}));
+    const CopySpec protection = parseLine("DB$ CopyPermanent | Defined$ Self | PumpKeywords$ Protection from red");
+    EXPECT_FALSE(protection.isSupported());
+    const CopySpec colorSelector = parseLine("SP$ CopyPermanent | ValidTgts$ Creature.Red");
+    EXPECT_FALSE(colorSelector.isSupported());
+    const CopySpec manyTargets = parseLine("SP$ CopyPermanent | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 2");
+    EXPECT_EQ(manyTargets.unsupported, (QStringList{"targets:many"}));
+    const CopySpec nothing = parseLine("SP$ CopyPermanent | NumCopies$ 2");
+    EXPECT_EQ(nothing.unsupported, (QStringList{"source:CopyPermanent"}));
+}
+
+TEST(CopyPermanent, AbilityLevelAndAiParamsAreIgnored)
+{
+    const CopySpec s = parseLine("AB$ CopyPermanent | Cost$ 3 W T | ValidTgts$ Artifact.YouCtrl | Defined$ Targeted | "
+                                 "SorcerySpeed$ True | ActivationLimit$ 1 | AILogic$ Always | StackDescription$ None | "
+                                 "SpellDescription$ Copy it. | SubAbility$ DBCleanup");
+    EXPECT_EQ(s.kind, "AB");
+    EXPECT_TRUE(s.isSupported()) << s.unsupported.join(",").toStdString();
+}
+
+TEST(CloneSpec, ChoicesAndCloneTarget)
+{
+    const CopySpec s = parseLine("DB$ Clone | Choices$ Creature.Other | Optional$ True | CloneTarget$ Self | "
+                                 "Duration$ UntilEndOfTurn | AddTypes$ Artifact | SetPower$ 2 | SetToughness$ 2");
+    EXPECT_EQ(s.api, CopySpec::Api::Clone);
+    EXPECT_EQ(s.choices, "Creature.Other");
+    EXPECT_EQ(s.choicesSelector.matches([] {
+        CardFacts c;
+        c.typesKnown = true;
+        c.types = {"Creature"};
+        return c;
+    }()), Match::Yes);
+    EXPECT_TRUE(s.optional);
+    EXPECT_EQ(s.cloneTarget, "Self");
+    EXPECT_EQ(s.duration, CopySpec::Duration::EndOfTurn);
+    EXPECT_EQ(s.addTypes, (QStringList{"Artifact"}));
+    EXPECT_TRUE(s.isSupported()) << s.unsupported.join(",").toStdString();
+}
+
+TEST(CloneSpec, TargetedAndOtherCloneTargets)
+{
+    const CopySpec t = parseLine("AB$ Clone | Cost$ 2 | ValidTgts$ Creature.YouCtrl | CloneTarget$ ParentTarget");
+    EXPECT_TRUE(t.isSupported()) << t.unsupported.join(",").toStdString();
+    const CopySpec replaced = parseLine("DB$ Clone | Defined$ Targeted | CloneTarget$ ReplacedCard");
+    EXPECT_TRUE(replaced.isSupported());
+    const CopySpec valid = parseLine("DB$ Clone | Defined$ Self | CloneTarget$ Valid Creature.YouCtrl+NotDefinedTargeted");
+    EXPECT_EQ(valid.unsupported, (QStringList{"clonetarget:Valid"}));
+    const CopySpec longer = parseLine("DB$ Clone | Choices$ Creature | Duration$ UntilHostLeavesPlay");
+    EXPECT_EQ(longer.unsupported, (QStringList{"duration:UntilHostLeavesPlay"}));
+    const CopySpec zone = parseLine("DB$ Clone | Choices$ Creature | ChoiceZone$ Graveyard | AddKeywords$ Flying | "
+                                    "GainThisAbility$ True | NonLegendary$ True");
+    EXPECT_EQ(zone.unsupported, (QStringList{"param:Clone.ChoiceZone", "param:Clone.AddKeywords",
+                                             "param:Clone.GainThisAbility", "param:Clone.NonLegendary"}));
+    // Token-only flags are not Clone parameters.
+    const CopySpec tokenFlag = parseLine("DB$ Clone | Choices$ Creature | TokenTapped$ True");
+    EXPECT_EQ(tokenFlag.unsupported, (QStringList{"param:Clone.TokenTapped"}));
+}
+
+TEST(CopySpellAbilitySpec, TriggeredAndTargeted)
+{
+    const CopySpec triggered = parseLine("DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | MayChooseTarget$ True | "
+                                         "Amount$ 2");
+    EXPECT_EQ(triggered.api, CopySpec::Api::CopySpellAbility);
+    EXPECT_TRUE(triggered.mayChooseTarget);
+    EXPECT_EQ(triggered.numCopies, 2);
+    EXPECT_TRUE(triggered.isSupported()) << triggered.unsupported.join(",").toStdString();
+
+    const CopySpec targeted = parseLine("SP$ CopySpellAbility | Cost$ 1 U U | TargetType$ Spell | "
+                                        "ValidTgts$ Instant,Sorcery | TgtPrompt$ Select a spell | MayChooseTarget$ True");
+    EXPECT_EQ(targeted.targetType, "Spell");
+    EXPECT_EQ(targeted.validTgts, "Instant,Sorcery");
+    EXPECT_TRUE(targeted.isSupported()) << targeted.unsupported.join(",").toStdString();
+
+    const CopySpec abilities = parseLine("AB$ CopySpellAbility | Cost$ T | TargetType$ Activated.YouCtrl,Triggered.YouCtrl | "
+                                         "ValidTgts$ Card | MayChooseTarget$ False");
+    EXPECT_FALSE(abilities.mayChooseTarget);
+    EXPECT_TRUE(abilities.isSupported()) << abilities.unsupported.join(",").toStdString();
+}
+
+TEST(CopySpellAbilitySpec, AmountExprAndReasons)
+{
+    const QMap<QString, QString> svars{{"X", "Count$Valid Creature.YouCtrl"}};
+    const CopySpec x = parseLine("DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | Amount$ X", svars);
+    EXPECT_TRUE(x.numCopiesIsExpr);
+    EXPECT_TRUE(x.isSupported());
+    const CopySpec other = parseLine("DB$ CopySpellAbility | Defined$ Parent | Controller$ You | UnlessCost$ 2 | "
+                                     "TargetType$ Everything");
+    EXPECT_EQ(other.unsupported, (QStringList{"defined:CopySpellAbility.Parent", "param:CopySpellAbility.Controller",
+                                              "param:CopySpellAbility.UnlessCost", "targettype:Everything"}));
+    // NumCopies is the CopyPermanent spelling.
+    const CopySpec wrongKey = parseLine("DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | NumCopies$ 2");
+    EXPECT_EQ(wrongKey.unsupported, (QStringList{"param:CopySpellAbility.NumCopies"}));
+}
+
+TEST(CopySpecFace, FindsAbilitiesAndSvarChains)
+{
+    const CardFace face = faceOf("Name:Mirror Mage\n"
+                                 "ManaCost:2 U\n"
+                                 "Types:Creature Wizard\n"
+                                 "PT:2/2\n"
+                                 "A:AB$ CopyPermanent | Cost$ T | Defined$ Self | SubAbility$ DBClone\n"
+                                 "SVar:DBClone:DB$ Clone | Choices$ Creature.Other | Optional$ True\n"
+                                 "SVar:X:Count$Valid Creature\n"
+                                 "A:SP$ Draw | NumCards$ 1\n");
+    const QList<CopySpec> specs = CopySpec::parseFace(face);
+    ASSERT_EQ(specs.size(), 2);
+    EXPECT_EQ(specs.at(0).api, CopySpec::Api::CopyPermanent);
+    EXPECT_EQ(specs.at(1).api, CopySpec::Api::Clone);
+    EXPECT_TRUE(specs.at(0).isSupported());
+    EXPECT_TRUE(specs.at(1).isSupported());
+    EXPECT_TRUE(CopySpec::parseFace(faceOf("Name:Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n")).isEmpty());
+}
+
+// Counts, per API, how many real script files have copy abilities and how many of those parse with no reason.
+// A file counts as parsing fully when every copy ability on every face parses supported.
+TEST(CopySpecCorpus, CountsRealFiles)
+{
+    const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+    if (folder.isEmpty()) {
+        GTEST_SKIP() << "set FORGE_CARDSFOLDER to a Forge cardsfolder to count real files";
+    }
+    CardScriptLibrary library;
+    ASSERT_GT(library.index(folder), 0);
+
+    QHash<int, int> filesWith, filesFull, abilitiesAll, abilitiesOk;
+    QHash<QString, int> reasons;
+    for (const QString &path : library.paths()) {
+        const auto script = library.load(path);
+        if (!script) {
+            continue;
+        }
+        QSet<int> apis, badApis;
+        for (const CardFace &face : script->faces) {
+            for (const CopySpec &spec : CopySpec::parseFace(face)) {
+                const int api = static_cast<int>(spec.api);
+                apis.insert(api);
+                ++abilitiesAll[api];
+                if (spec.isSupported()) {
+                    ++abilitiesOk[api];
+                } else {
+                    badApis.insert(api);
+                    for (const QString &r : spec.unsupported) {
+                        ++reasons[r];
+                    }
+                }
+            }
+        }
+        for (const int api : apis) {
+            ++filesWith[api];
+            if (!badApis.contains(api)) {
+                ++filesFull[api];
+            }
+        }
+    }
+    const char *names[] = {"CopyPermanent", "Clone", "CopySpellAbility"};
+    for (int api = 0; api < 3; ++api) {
+        std::cout << "COPYSPEC " << names[api] << ": files " << filesWith[api] << ", parse fully " << filesFull[api]
+                  << "; abilities " << abilitiesAll[api] << ", supported " << abilitiesOk[api] << "\n";
+    }
+    QList<QPair<int, QString>> ranked;
+    for (auto it = reasons.cbegin(); it != reasons.cend(); ++it) {
+        ranked.append({it.value(), it.key()});
+    }
+    std::sort(ranked.begin(), ranked.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
+    for (int i = 0; i < ranked.size() && i < 25; ++i) {
+        std::cout << "COPYSPEC reason " << ranked.at(i).first << " " << ranked.at(i).second.toStdString() << "\n";
+    }
+    EXPECT_GT(filesWith[0] + filesWith[1] + filesWith[2], 0);
+}

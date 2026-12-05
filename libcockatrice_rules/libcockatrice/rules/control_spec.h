@@ -1,0 +1,99 @@
+#ifndef COCKATRICE_RULES_CONTROL_SPEC_H
+#define COCKATRICE_RULES_CONTROL_SPEC_H
+
+#include "card_script.h"
+#include "valid_selector.h"
+
+#include <QList>
+#include <QString>
+#include <QStringList>
+
+namespace rules
+{
+
+/**
+ * What one control-changing script line says (CTRL-S1a). Parsing only: nothing here moves control, untaps or
+ * grants keywords. It reads the `GainControl`, `ExchangeControl` and `ControlPlayer` ability APIs (`AB$`,
+ * `SP$` and `DB$`) and `S:Mode$ Continuous | GainControl$ <player>` statics.
+ *
+ * Anything the spec does not model (mass `AllValid$`, remembered or imprinted cards, conditions, optional or
+ * unless-paid effects, other durations, selectors the server cannot evaluate, ...) is listed in `reasons` and
+ * the line must stay manual. Reasons are stable short codes: `param:<Key>`, `valid:<part>`, `defined:<v>`,
+ * `newController:<v>`, `loseControl:<v>`, `affected:<v>`, `shape:<what>`.
+ */
+struct ControlSpec
+{
+    enum class Api
+    {
+        None,
+        GainControl,
+        ExchangeControl,
+        ControlPlayer,
+        Static, ///< `S:Mode$ Continuous | GainControl$ ...`
+    };
+
+    /// How long the change lasts, derived from `LoseControl$`.
+    enum class Duration
+    {
+        Indefinite,     ///< no LoseControl: lasts until something else changes control
+        UntilEndOfTurn, ///< LoseControl contains EOT
+        WhileSource,    ///< ends with the source leaving, losing control, untapping, or its static check failing
+        NextTurn,       ///< ControlPlayer: the target player's next turn
+    };
+
+    Api api = Api::None;
+    QString kind; ///< `AB`, `SP`, `DB`, or `Mode` for a static
+
+    /// `ValidTgts$` as written, empty when the line does not target.
+    QString validTgts;
+    /// ValidTgts names a player (`Player`, `Opponent`) rather than permanents; `tgts` is then unused.
+    bool targetsPlayer = false;
+    bool opponentOnly = false; ///< `Opponent`
+    ValidSelector tgts;        ///< for permanent targets
+    int targetMin = -1;        ///< `TargetMin$`, -1 when absent
+    int targetMax = -1;        ///< `TargetMax$`, -1 when absent
+    /// `Defined$` as written (`Self`, `Targeted`, `ParentTarget`, `Enchanted`, ...), empty when absent.
+    QString defined;
+
+    /// Who ends up in control, as written: `NewController$` (GainControl), `Controller$` (ControlPlayer) or the
+    /// static's `GainControl$` value. `You` when absent. For a GainControl whose ValidTgts is a player, that
+    /// targeted player is the new controller and this stays `You` (see `controllerIsTarget`).
+    QString newController = QStringLiteral("You");
+    /// GainControl with `ValidTgts$ Opponent|Player` and a `Defined$` card: the target player gets the card.
+    bool controllerIsTarget = false;
+
+    /// `LoseControl$` values as written, in order.
+    QStringList loseControl;
+    bool endOfTurn = false;          ///< `EOT`
+    bool leavesPlay = false;         ///< `LeavesPlay`: the source leaves the battlefield
+    bool loseControlCondition = false; ///< `LoseControl`: the source's controller changes
+    bool untapCondition = false;     ///< `Untap`: the source untaps
+    bool staticCommandCheck = false; ///< `StaticCommandCheck`: the static's condition stops holding
+    Duration duration = Duration::Indefinite;
+
+    bool untap = false;         ///< `Untap$ True`: untap the permanent when control changes
+    QStringList addKeywords;    ///< `AddKWs$ Haste & Flying`, one entry per keyword
+
+    /// Statics: `Affected$` selector and `AffectedDefined$` (`Enchanted`, `Equipped`, `Self`).
+    QString affected;
+    ValidSelector affectedSelector;
+    QString affectedDefined;
+
+    /// Why the server cannot act on this line; empty when it can.
+    QStringList reasons;
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return api != Api::None && reasons.isEmpty();
+    }
+
+    /// One ability or static line. api is None when the line is not one of the control APIs.
+    static ControlSpec parse(const ScriptAbility &line);
+
+    /// Every control line of a face: `A:` abilities, `S:` statics and ability SVars (sub-abilities).
+    static QList<ControlSpec> parseFace(const CardFace &face);
+};
+
+} // namespace rules
+
+#endif
