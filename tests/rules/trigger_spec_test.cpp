@@ -45,6 +45,25 @@ TEST(TriggerSpec, WatcherEntersAndDiesSelectorsAreSupported)
     EXPECT_EQ(dies.validCard.matches(creature(false, false)), Match::Yes);
 }
 
+TEST(TriggerSpec, LeavingTheBattlefieldForAnyOrNamedZonesIsSupported)
+{
+    const TriggerSpec any = specOf("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | "
+                                   "ValidCard$ Card.Self | Execute$ X");
+    EXPECT_TRUE(any.matches(TriggerSpec::Event::Dies));
+    EXPECT_TRUE(any.destinationZones.isEmpty());
+    const TriggerSpec list = specOf("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard,Exile | "
+                                    "ValidCard$ Card.Self | Execute$ X");
+    EXPECT_TRUE(list.matches(TriggerSpec::Event::Dies));
+    EXPECT_EQ(list.destinationZones, (QStringList{"grave", "rfg"}));
+    const TriggerSpec exile = specOf("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Exile | "
+                                     "ValidCard$ Card.Self | Execute$ X");
+    EXPECT_EQ(exile.destinationZones, QStringList{"rfg"});
+    // Origin Any with Destination Any, and a zone a leaver cannot be judged against, stay manual.
+    EXPECT_FALSE(specOf("Mode$ ChangesZone | Destination$ Any | ValidCard$ Card.Self | Execute$ X").supported());
+    EXPECT_FALSE(specOf("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Stack | ValidCard$ Card.Self | "
+                        "Execute$ X").supported());
+}
+
 TEST(TriggerSpec, SelfTriggerStillSaysSelfOnly)
 {
     const TriggerSpec self = specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ X");
