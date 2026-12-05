@@ -3,7 +3,7 @@
 namespace rules
 {
 
-TargetSpec TargetSpec::parse(const QString &text)
+TargetSpec TargetSpec::parse(const QString &text, bool allowX)
 {
     TargetSpec spec;
     QStringList cardParts;
@@ -28,7 +28,7 @@ TargetSpec TargetSpec::parse(const QString &text)
     }
     if (!cardParts.isEmpty()) {
         spec.hasCards = true;
-        spec.cards = ValidSelector::parse(cardParts.join(QLatin1Char(',')));
+        spec.cards = ValidSelector::parse(cardParts.join(QLatin1Char(',')), allowX);
         spec.unsupported.append(spec.cards.unsupported);
     }
     return spec;

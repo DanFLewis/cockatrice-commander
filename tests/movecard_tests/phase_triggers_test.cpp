@@ -31,6 +31,7 @@
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
@@ -152,6 +153,11 @@ const char *kScripts[][2] = {
                 "T:Mode$ Phase | Phase$ End of Turn | ValidPlayer$ You | TriggerZones$ Battlefield | CheckSVar$ X | "
                 "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"
                 "SVar:X:Count$LifeYouGainedThisTurn\n"},
+    {"bear", "Name:Test Bear\nManaCost:1\nTypes:Creature Bear\nPT:2/2\n"},
+    {"morbid", "Name:Test Morbid\nManaCost:2\nTypes:Artifact\n"
+               "T:Mode$ Phase | Phase$ End of Turn | ValidPlayer$ You | TriggerZones$ Battlefield | CheckSVar$ X | "
+               "SVarCompare$ GE1 | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"
+               "SVar:X:Count$Morbid.1.0\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -159,7 +165,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bell", "Test Bell", "Test Clock", "Test Watchman", "Test Herald", "Test Odd",
-                             "Test Sweeper", "Test Swarm Bell", "Test Gated", "Test Landgate", "Test History"}) {
+                             "Test Sweeper", "Test Swarm Bell", "Test Gated", "Test Landgate", "Test History", "Test Bear", "Test Morbid"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -548,23 +554,56 @@ TEST_F(PhaseTriggersTest, CheckSVarIsCheckedAgainOnResolution)
     EXPECT_EQ(players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount(), life);
 }
 
-TEST_F(PhaseTriggersTest, CheckSVarOnHistoryStaysManualWithItsReason)
+TEST_F(PhaseTriggersTest, CheckSVarOnThisTurnHistoryIsSupportedAndGatesTheOffer)
 {
-    const auto found = server.library.find("Test History");
-    ASSERT_TRUE(found);
-    const rules::FaceSupport support = rules::checkSupport(found.script->faces[found.face]);
-    bool seen = false;
-    for (const rules::AbilitySupport &a : support.abilities) {
-        if (a.source == QLatin1String("T:0")) {
-            EXPECT_FALSE(a.supported);
-            seen = a.reasons.contains(QStringLiteral("trigger-param:Phase.CheckSVar"));
+    for (const char *name : {"Test History", "Test Morbid"}) {
+        const auto found = server.library.find(name);
+        ASSERT_TRUE(found);
+        const rules::FaceSupport support = rules::checkSupport(found.script->faces[found.face]);
+        for (const rules::AbilitySupport &a : support.abilities) {
+            if (a.source == QLatin1String("T:0")) {
+                EXPECT_FALSE(a.reasons.contains(QStringLiteral("trigger-param:Phase.CheckSVar"))) << name;
+            }
         }
     }
-    EXPECT_TRUE(seen);
     startGame();
     put(players[0], "Test History");
     ASSERT_EQ(phase(players[0], 10), Response::RespOk);
-    EXPECT_TRUE(offers(players[0]).isEmpty());
+    EXPECT_TRUE(offers(players[0]).isEmpty()); // no life gained this turn: X is 0
+}
+
+TEST_F(PhaseTriggersTest, LifeGainedThisTurnOpensTheGate)
+{
+    startGame();
+    put(players[0], "Test History");
+    Command_IncCounter cmd;
+    cmd.set_counter_id(Server_Player::LIFE_COUNTER_ID);
+    cmd.set_delta(3);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdIncCounter(cmd, rc, ges), Response::RespOk);
+    ASSERT_EQ(phase(players[0], 10), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(PhaseTriggersTest, MorbidGateOpensOnlyAfterACreatureDied)
+{
+    startGame();
+    put(players[0], "Test Morbid");
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    ASSERT_EQ(phase(players[0], 10), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()); // nothing died yet
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
+    ASSERT_EQ(nextTurn(players[1]), Response::RespOk);
+    ASSERT_EQ(nextTurn(players[2]), Response::RespOk);
+    CardToMove move;
+    move.set_card_id(bear->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE), 0,
+                                   0),
+              Response::RespOk);
+    ASSERT_EQ(phase(players[0], 10), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1);
 }
 
 TEST_F(PhaseTriggersTest, CheckSVarOffersNothingWithoutTheFlag)

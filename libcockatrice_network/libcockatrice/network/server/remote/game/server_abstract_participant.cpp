@@ -641,6 +641,7 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &command, Respo
     }
     Server_Game *const g = game;
     g->clearTriggerEvents(); // only events of this command may be offered triggers
+    g->markCommandStart();
     g->clearSagaReadAhead();
     SagaLoreWatch sagaLore(g); // lore counters before the command, whoever changes them
     g->takeResolveEntered();

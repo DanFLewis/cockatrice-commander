@@ -1,0 +1,367 @@
+// Play: the resolve side. The support side is libcockatrice/rules/effects/play.cpp.
+// Casts (or copies and casts) cards remembered earlier in the same resolve without paying their mana costs by
+// placing them (or token copies) on the controller's stack for normal resolution.
+
+#include "../effect_handler.h"
+#include "../effect_support.h"
+#include "../server_card.h"
+#include "../server_cardzone.h"
+#include "../server_game.h"
+#include "../server_player.h"
+#include "../server_rules_support.h"
+
+#include <QPointer>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/utility/zone_names.h>
+#include <utility>
+
+using effecthandlers::findLivePlayer;
+using effecthandlers::nameOf;
+using effectsupport::findOwner;
+using effectsupport::moveCards;
+
+namespace
+{
+
+const QString kFamily = QStringLiteral("Play");
+
+QStringList parseValidZones(const QString &raw)
+{
+    QStringList zones;
+    for (const QString &part : raw.trimmed().split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString name = part.trimmed();
+        if (name == QLatin1String("Exile")) {
+            zones.append(QString::fromLatin1(ZoneNames::EXILE));
+        } else if (name == QLatin1String("Graveyard")) {
+            zones.append(QString::fromLatin1(ZoneNames::GRAVE));
+        } else if (name == QLatin1String("Hand")) {
+            zones.append(QString::fromLatin1(ZoneNames::HAND));
+        } else if (name == QLatin1String("Library")) {
+            zones.append(QString::fromLatin1(ZoneNames::DECK));
+        }
+    }
+    return zones;
+}
+
+bool matchesValidSA(const QStringList &allowedSAs, const rules::CardFacts &facts, bool &unknown)
+{
+    unknown = false;
+    if (allowedSAs.isEmpty()) {
+        return true;
+    }
+    if (!facts.typesKnown) {
+        unknown = true;
+        return false;
+    }
+    for (const QString &sa : allowedSAs) {
+        if (sa == QLatin1String("Spell")) {
+            if (!facts.types.contains(QStringLiteral("Land"))) {
+                return true;
+            }
+        } else if (facts.types.contains(sa)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+class PlayCopyEffect : public PlannedEffect
+{
+public:
+    PlayCopyEffect(Server_Player *_caster, Server_Card *_card, QStringList _allowedZones)
+        : caster(_caster), card(_card), allowedZones(std::move(_allowedZones))
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        if (!caster || !card) {
+            return;
+        }
+        Server_CardZone *zone = card->getZone();
+        if (!zone || (!allowedZones.isEmpty() && !allowedZones.contains(zone->getName()))) {
+            return;
+        }
+        Server_CardZone *stack = caster->getZones().value(ZoneNames::STACK);
+        if (!stack) {
+            return;
+        }
+        const QString name = card->getName();
+        const QString annotation =
+            QStringLiteral("Copy of %1 (cast without paying its mana cost)").arg(name);
+        Server_Card *copy = caster->createTokenCard(stack, {name, card->getProviderId()}, stack->getCards().size(), 0,
+                                                    annotation, true, ges);
+        copy->setCopyOf(name);
+        if (!card->getActiveFace().isEmpty()) {
+            copy->setActiveFace(card->getActiveFace());
+        }
+
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::Handler;
+        undoStep.handler = kFamily;
+        undoStep.playerId = caster->getPlayerId();
+        undoStep.cardId = copy->getId();
+        undoStep.data.insert(QStringLiteral("copy"), true);
+        undoStep.data.insert(QStringLiteral("name"), name);
+        undoSteps.append(undoStep);
+    }
+
+private:
+    Server_Player *caster;
+    QPointer<Server_Card> card;
+    QStringList allowedZones;
+};
+
+class PlayCardEffect : public PlannedEffect
+{
+public:
+    PlayCardEffect(Server_Player *_caster, Server_Card *_card, QStringList _allowedZones)
+        : caster(_caster), card(_card), allowedZones(std::move(_allowedZones))
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        if (!caster || !card) {
+            return;
+        }
+        Server_CardZone *from = card->getZone();
+        Server_CardZone *stack = caster->getZones().value(ZoneNames::STACK);
+        if (!from || !stack || from->getPlayer() != caster || from == stack) {
+            return;
+        }
+        if (!allowedZones.isEmpty() && !allowedZones.contains(from->getName())) {
+            return;
+        }
+        const QString origin = from->getName();
+        const int slot = int(from->getCards().indexOf(card));
+        const int fromId = card->getId();
+        const QString name = card->getName();
+
+        moveCards(ges, caster, from, {card}, stack, stack->getCards().size());
+
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::Handler;
+        undoStep.handler = kFamily;
+        undoStep.playerId = caster->getPlayerId();
+        undoStep.cardId = card->getId();
+        undoStep.data.insert(QStringLiteral("copy"), false);
+        undoStep.data.insert(QStringLiteral("origin"), origin);
+        undoStep.data.insert(QStringLiteral("fromId"), fromId);
+        undoStep.data.insert(QStringLiteral("zone"), QString::fromLatin1(ZoneNames::STACK));
+        undoStep.data.insert(QStringLiteral("slot"), slot);
+        undoStep.data.insert(QStringLiteral("name"), name);
+        undoSteps.append(undoStep);
+    }
+
+private:
+    Server_Player *caster;
+    QPointer<Server_Card> card;
+    QStringList allowedZones;
+};
+
+class PlayHandler : public EffectHandler
+{
+public:
+    QString family() const override
+    {
+        return kFamily;
+    }
+
+    QStringList apis() const override
+    {
+        return {QStringLiteral("Play")};
+    }
+
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        if (!ctx.remembered || !ctx.remembered->produced) {
+            return QStringLiteral("this Play effect reads a remembered card from another resolve; resolve it by hand");
+        }
+        const bool copyCard = link.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True");
+        const bool hasValid = link.has(QStringLiteral("Valid"));
+        const rules::ValidSelector validSel =
+            hasValid ? rules::ValidSelector::parse(link.param(QStringLiteral("Valid"))) : rules::ValidSelector{};
+        if (hasValid && !validSel.isSupported()) {
+            return QStringLiteral("this Play selector is not automated; resolve it by hand");
+        }
+        QStringList allowedSAs;
+        if (link.has(QStringLiteral("ValidSA"))) {
+            for (const QString &part : link.param(QStringLiteral("ValidSA")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                allowedSAs.append(part.trimmed());
+            }
+        }
+        const QStringList allowedZones =
+            link.has(QStringLiteral("ValidZone")) ? parseValidZones(link.param(QStringLiteral("ValidZone"))) : QStringList{};
+
+        struct Candidate
+        {
+            Server_Card *card = nullptr;
+            Server_Player *owner = nullptr;
+            bool isLand = false;
+        };
+        QList<Candidate> candidates;
+        for (Server_Card *card : ctx.remembered->cards) {
+            if (!card) {
+                continue;
+            }
+            if (card->getFaceDown()) {
+                return QStringLiteral("a face-down card can't be cast automatically; resolve it by hand");
+            }
+            Server_CardZone *zone = card->getZone();
+            auto *zoneOwner = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+            Server_Player *owner = zoneOwner;
+            if (zone && zone->getName() == QLatin1String(ZoneNames::TABLE) && zoneOwner) {
+                if (const QString reason = findOwner(ctx.game, card, zoneOwner, owner); !reason.isEmpty()) {
+                    return reason;
+                }
+            }
+            const bool mine = owner == ctx.caster;
+            rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, mine, false);
+            facts.ownerKnown = true;
+            facts.youOwn = mine;
+            facts.rememberedKnown = true;
+            facts.isRemembered = true;
+            if (hasValid) {
+                const rules::Match m = validSel.matches(facts);
+                if (m == rules::Match::No) {
+                    continue;
+                }
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 can be cast; resolve it by hand").arg(nameOf(card));
+                }
+            }
+            bool saUnknown = false;
+            if (!matchesValidSA(allowedSAs, facts, saUnknown)) {
+                if (saUnknown) {
+                    return QStringLiteral("can't tell whether %1 can be cast; resolve it by hand").arg(nameOf(card));
+                }
+                continue;
+            }
+            const bool isLand = facts.typesKnown && facts.types.contains(QStringLiteral("Land"));
+            candidates.append({card, owner, isLand});
+        }
+
+        if (candidates.isEmpty()) {
+            return {};
+        }
+
+        const QString amountParam = link.param(QStringLiteral("Amount"), QStringLiteral("1")).trimmed();
+        const bool castAll = amountParam == QLatin1String("All");
+        int amount = int(candidates.size());
+        if (!castAll) {
+            bool ok = false;
+            amount = amountParam.toInt(&ok);
+            if (!ok || amount < 1) {
+                return QStringLiteral("this Play amount (%1) is not automated; resolve it by hand").arg(amountParam);
+            }
+        }
+
+        QList<Candidate> chosen;
+        if (castAll || candidates.size() <= amount) {
+            chosen = candidates;
+        } else {
+            PromptSpec spec;
+            spec.kind = PromptSpec::PickCards;
+            spec.text = amount == 1 ? QStringLiteral("Choose a card to cast without paying its mana cost")
+                                    : QStringLiteral("Choose %1 cards to cast without paying their mana costs").arg(amount);
+            spec.min = amount;
+            spec.max = amount;
+            for (int i = 0; i < candidates.size(); ++i) {
+                Server_Card *c = candidates[i].card;
+                Server_CardZone *z = c->getZone();
+                const int pid = z && z->getPlayer() ? z->getPlayer()->getPlayerId() : -1;
+                const QString zname = z ? z->getName() : QString();
+                spec.options.append({QStringLiteral("c%1").arg(c->getId()), c->getName(), pid, zname, c->getId()});
+            }
+            QStringList keys;
+            if (!ctx.ask || !ctx.ask(spec, keys)) {
+                return {}; // resolver checks halted / prompt cursor
+            }
+            for (const Candidate &cand : candidates) {
+                if (keys.contains(QStringLiteral("c%1").arg(cand.card->getId()))) {
+                    chosen.append(cand);
+                }
+            }
+        }
+
+        if (copyCard && ctx.tokensPlanned) {
+            if (*ctx.tokensPlanned + chosen.size() > effectsupport::MAX_TOKENS_PER_RESOLVE) {
+                return QStringLiteral("this resolve would create too many copies; resolve it by hand");
+            }
+            *ctx.tokensPlanned += int(chosen.size());
+        }
+
+        for (const Candidate &cand : chosen) {
+            if (cand.isLand) {
+                return QStringLiteral("playing a land (%1) through Play is resolved by hand").arg(nameOf(cand.card));
+            }
+            if (!copyCard && cand.owner != ctx.caster) {
+                return QStringLiteral("casting another player's card (%1) directly onto your stack is resolved by hand")
+                    .arg(nameOf(cand.card));
+            }
+            if (copyCard) {
+                out.effects.append(std::make_shared<PlayCopyEffect>(ctx.caster, cand.card, allowedZones));
+            } else {
+                out.effects.append(std::make_shared<PlayCardEffect>(ctx.caster, cand.card, allowedZones));
+            }
+        }
+        return {};
+    }
+
+    QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
+    {
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        Server_CardZone *stack = p ? p->getZones().value(ZoneNames::STACK) : nullptr;
+        if (!p || !stack) {
+            return QStringLiteral("a player's zones are unavailable");
+        }
+        const QString name = step.data.value(QStringLiteral("name")).toString();
+        if (!stack->getCard(step.cardId)) {
+            return QStringLiteral("%1 is no longer on %2's stack").arg(name, p->getPlayerName());
+        }
+        if (!step.data.value(QStringLiteral("copy")).toBool()) {
+            const QString origin = step.data.value(QStringLiteral("origin")).toString();
+            if (!p->getZones().value(origin)) {
+                return QStringLiteral("a player's zones are unavailable");
+            }
+        }
+        return {};
+    }
+
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
+    {
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        Server_CardZone *stack = p ? p->getZones().value(ZoneNames::STACK) : nullptr;
+        Server_Card *card = stack ? stack->getCard(step.cardId) : nullptr;
+        if (!p || !stack || !card) {
+            return;
+        }
+        if (step.data.value(QStringLiteral("copy")).toBool()) {
+            // Token copy: moving to graveyard destroys it cleanly.
+            moveCards(ges, p, stack, {card}, p->getZones().value(ZoneNames::GRAVE), 0);
+            return;
+        }
+        const QString origin = step.data.value(QStringLiteral("origin")).toString();
+        Server_CardZone *origZone = p->getZones().value(origin);
+        if (!origZone) {
+            return;
+        }
+        const int slot = qMin(step.data.value(QStringLiteral("slot")).toInt(), int(origZone->getCards().size()));
+        moveCards(ges, p, stack, {card}, origZone, slot);
+    }
+};
+
+} // namespace
+
+namespace effecthandlers
+{
+
+std::shared_ptr<const EffectHandler> makePlayHandler()
+{
+    return std::make_shared<PlayHandler>();
+}
+
+} // namespace effecthandlers

@@ -31,7 +31,7 @@ struct TargetSpec
     /// Parts the server can't evaluate, e.g. `Player.Other` or `cmcLE3`.
     QStringList unsupported;
 
-    static TargetSpec parse(const QString &text);
+    static TargetSpec parse(const QString &text, bool allowX = false);
 
     [[nodiscard]] bool isSupported() const
     {

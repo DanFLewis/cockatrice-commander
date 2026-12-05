@@ -11,7 +11,7 @@ set(HEADERS libcockatrice/rules/alt_cast_spec.h libcockatrice/rules/animate_spec
             libcockatrice/rules/trigger_attacks.h libcockatrice/rules/trigger_mode.h libcockatrice/rules/trigger_spec.h libcockatrice/rules/trigger_spellcast.h
             libcockatrice/rules/triggers/chapter.h libcockatrice/rules/triggers/damage_done.h
             libcockatrice/rules/triggers/event_params.h libcockatrice/rules/triggers/blocks.h
-            libcockatrice/rules/unless_spec.h libcockatrice/rules/valid_selector.h libcockatrice/rules/zone_move_spec.h
+            libcockatrice/rules/turn_history.h libcockatrice/rules/unless_spec.h libcockatrice/rules/valid_selector.h libcockatrice/rules/zone_move_spec.h
 )
 
 add_library(
@@ -23,7 +23,7 @@ add_library(
                              libcockatrice/rules/control_spec.cpp libcockatrice/rules/copy_spec.cpp
                              libcockatrice/rules/cost_payment.cpp
                              libcockatrice/rules/effect_registry.cpp libcockatrice/rules/effects/animate.cpp libcockatrice/rules/effects/attach.cpp libcockatrice/rules/effects/counter_pick.cpp libcockatrice/rules/effects/choose.cpp libcockatrice/rules/effects/copy_permanent.cpp libcockatrice/rules/effects/effect_static.cpp libcockatrice/rules/effects/fight.cpp libcockatrice/rules/effects/fixed_tokens.cpp libcockatrice/rules/effects/gain_control.cpp
-                             libcockatrice/rules/effects/dig_until.cpp libcockatrice/rules/effects/library_look.cpp libcockatrice/rules/effects/library_search.cpp libcockatrice/rules/effects/prevent_damage.cpp libcockatrice/rules/effects/regenerate.cpp libcockatrice/rules/effects/set_state.cpp
+                             libcockatrice/rules/effects/dig_until.cpp libcockatrice/rules/effects/immediate_trigger.cpp libcockatrice/rules/effects/library_look.cpp libcockatrice/rules/effects/library_search.cpp libcockatrice/rules/effects/play.cpp libcockatrice/rules/effects/prevent_damage.cpp libcockatrice/rules/effects/regenerate.cpp libcockatrice/rules/effects/set_state.cpp
                              libcockatrice/rules/effects/target_only.cpp libcockatrice/rules/effects/tap_untap.cpp libcockatrice/rules/effects/tap_untap_all.cpp libcockatrice/rules/effects/proliferate.cpp
                              libcockatrice/rules/effects/mana.cpp libcockatrice/rules/effects/zone.cpp libcockatrice/rules/effects/zone_all.cpp
                              libcockatrice/rules/etb_counter.cpp libcockatrice/rules/flow_spec.cpp libcockatrice/rules/keyword_grant.cpp
@@ -37,7 +37,7 @@ add_library(
                              libcockatrice/rules/triggers/phase.cpp libcockatrice/rules/triggers/spell_cast.cpp
                              libcockatrice/rules/triggers/drawn.cpp libcockatrice/rules/triggers/taps.cpp libcockatrice/rules/triggers/untaps.cpp
                              libcockatrice/rules/triggers/life_gained.cpp libcockatrice/rules/triggers/life_lost.cpp libcockatrice/rules/triggers/final_chapter.cpp libcockatrice/rules/triggers/becomes_target.cpp libcockatrice/rules/triggers/changes_zone_all.cpp libcockatrice/rules/triggers/discarded.cpp libcockatrice/rules/triggers/cycled.cpp
-                             libcockatrice/rules/unless_spec.cpp libcockatrice/rules/valid_selector.cpp libcockatrice/rules/zone_move_spec.cpp
+                             libcockatrice/rules/turn_history.cpp libcockatrice/rules/unless_spec.cpp libcockatrice/rules/valid_selector.cpp libcockatrice/rules/zone_move_spec.cpp
 )
 
 target_include_directories(libcockatrice_rules PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
