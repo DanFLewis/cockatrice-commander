@@ -24,6 +24,7 @@
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
+#include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/parsed_specs.h>
@@ -611,12 +612,15 @@ QString CardEffectResolver::resolve(Server_Card *card,
     QStringList fullReasons;
     Server_Card *sourcePermanent = nullptr; // the card an offered trigger came from, if it is still around
     if (card->isOfferedAbility()) {
-        if (support.vetoed) {
+        const int index = card->getOfferedAbility();
+        // Numbers past the `A:` lines are the Equip keywords (ATT-S3), whose attach does not depend on the rest of the face.
+        const bool equipKeyword = index >= face.abilities.size();
+        if (support.vetoed && !equipKeyword) {
             return QStringLiteral("this card has effects the server does not automate (%1)")
                 .arg(support.vetoReasons.join(QStringLiteral(", ")));
         }
-        const int index = card->getOfferedAbility();
-        if (index >= face.abilities.size() || face.abilities[index].kind != QLatin1String("AB")) {
+        rules::ScriptAbility offered;
+        if (!rules::AttachSpec::activatedAbility(face, index, offered) || offered.kind != QLatin1String("AB")) {
             return QStringLiteral("this ability is no longer on the card; move it away");
         }
         const QString source = QStringLiteral("A:%1").arg(index);
@@ -625,7 +629,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 return QStringLiteral("not automated yet (%1)").arg(a.reasons.join(QStringLiteral(", ")));
             }
         }
-        firstLink = face.abilities[index];
+        firstLink = offered;
         sourcePermanent = card->getOfferedTriggerSource();
     } else if (card->isOfferedTrigger()) {
         if (support.vetoed) {

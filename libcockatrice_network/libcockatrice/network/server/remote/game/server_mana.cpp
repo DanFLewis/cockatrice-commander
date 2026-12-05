@@ -11,6 +11,7 @@
 #include <QSet>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
+#include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -548,8 +549,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             if (spell->isOfferedAbility()) {
                 // An ability token owes the ability's own Cost$; spell cost changes don't apply to it.
                 const int index = spell->getOfferedAbility();
-                if (index < spellFace->abilities.size()) {
-                    cost = rules::Cost::parse(spellFace->abilities[index].param(QStringLiteral("Cost")));
+                rules::ScriptAbility offered;
+                if (rules::AttachSpec::activatedAbility(*spellFace, index, offered)) {
+                    cost = rules::Cost::parse(offered.param(QStringLiteral("Cost")));
                 } else {
                     costProblems << QStringLiteral("cost:no-ability");
                 }

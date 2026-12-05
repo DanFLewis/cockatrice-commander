@@ -1351,6 +1351,9 @@ Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseCo
     }
 
     QStringList issues;
+    if (!result.advisory.isEmpty()) {
+        issues << result.advisory;
+    }
     if (cmd.pay_cost()) {
         // The same automatic payment as Command_PayCost with no choices: paid only when there is one way to.
         const CostPayResult paid = CostPayer(game, this, library).pay(result.token, CostPayRequest(), manaHistory, &ges);
