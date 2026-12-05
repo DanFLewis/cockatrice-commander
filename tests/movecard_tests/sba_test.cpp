@@ -18,10 +18,16 @@
 #include <QList>
 #include <QString>
 #include <gtest/gtest.h>
+#include <memory>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_game_say.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -99,6 +105,14 @@ const char *kScripts[][2] = {
     {"shifter", "Name:Test Shifter\nManaCost:2\nTypes:Enchantment\n"
                 "S:Mode$ Continuous | Affected$ Creature | AddType$ Artifact\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"clone", "Name:Test Clone\nManaCost:3 U\nTypes:Creature Shapeshifter\nPT:0/0\n"
+              "K:ETBReplacement:Copy:DBCopy:Optional\n"
+              "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other | SpellDescription$ You may have CARDNAME enter as a copy.\n"},
+    {"walker", "Name:Test Walker\nManaCost:X\nTypes:Artifact Creature Construct\nPT:0/0\n"
+               "K:etbCounter:P1P1:1\n"},
+    {"vanilla", "Name:Test Vanilla Zero\nManaCost:0\nTypes:Creature Spirit\nPT:0/0\n"},
+    {"warden", "Name:Test Warden\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:ETBReplacement:Copy:DBCopy:Optional\n"
+               "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other\n"},
 };
 
 std::string makeDeck()
@@ -106,8 +120,12 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Bear", "Test Legend", "Test Legend", "Test Legend",
                              "Test Other Legend", "Test Mirror", "Test Aura", "Test Aura", "Test Curse", "Test Star",
-                             "Test Shifter"}) {
+                             "Test Shifter", "Test Clone", "Test Walker", "Test Vanilla Zero", "Test Warden",
+                             "Test Warden"}) {
         deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 20; ++i) {
+        deck.addCard("Test Aura", "main");
     }
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Forest", "main");
@@ -150,7 +168,7 @@ protected:
         rng = nullptr;
     }
 
-    void startGame()
+    void startGame(bool automate = true)
     {
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
@@ -168,7 +186,7 @@ protected:
                           .shareDecklistsOnLoad = false,
                           .shufflePlayers = false,
                           .commanderRules = false,
-                          .automateCardEffects = true};
+                          .automateCardEffects = automate};
         game = new Server_Game(config, &room);
         for (auto *ui : uis) {
             game->addPlayer(ui, rc, GameRoleInfo{}, false);
@@ -192,10 +210,80 @@ protected:
         return player->getZones().value(name, nullptr);
     }
 
+    std::unique_ptr<GameEventStorage> last; ///< the events of the last send()
+
     Response::ResponseCode send(Server_Player *player, const GameCommand &command)
     {
-        GameEventStorage ges;
-        return player->processGameCommand(command, rc, ges);
+        last = std::make_unique<GameEventStorage>();
+        return player->processGameCommand(command, rc, *last);
+    }
+
+    /// The notices of type @p type among the events of the last send().
+    QList<Event_GameLogNotice> noticesOf(Event_GameLogNotice::NoticeType type) const
+    {
+        QList<Event_GameLogNotice> out;
+        if (!last) {
+            return out;
+        }
+        for (const auto *item : last->getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext) &&
+                event.GetExtension(Event_GameLogNotice::ext).notice_type() == type) {
+                out.append(event.GetExtension(Event_GameLogNotice::ext));
+            }
+        }
+        return out;
+    }
+
+    /// A command that changes nothing on the board, so any notices in it come from the SBA pass.
+    void say(Server_Player *player)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_GameSay::ext)->set_message("hi");
+        ASSERT_EQ(send(player, command), Response::RespOk);
+    }
+
+    /// Like put(), but without a command, so the server does no SBA pass until the next command.
+    Server_Card *putQuiet(Server_Player *player, const QString &name)
+    {
+        Server_CardZone *deck = zone(player, ZoneNames::DECK);
+        for (int i = 0; i < deck->getCards().size(); ++i) {
+            if (deck->getCards()[i]->getName() == name) {
+                const QList<Server_Card *> before = zone(player, ZoneNames::TABLE)->getCards();
+                CardToMove cardMove;
+                cardMove.set_card_id(i);
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, deck, {&cardMove}, zone(player, ZoneNames::TABLE), 0, 0),
+                          Response::RespOk);
+                for (Server_Card *card : zone(player, ZoneNames::TABLE)->getCards()) {
+                    if (!before.contains(card)) {
+                        return card;
+                    }
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString() << " in the library";
+        return nullptr;
+    }
+
+    void setPt(Server_Player *player, Server_Card *card, const char *value)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_SetCardAttr::ext);
+        cmd->set_zone(ZoneNames::TABLE);
+        cmd->set_card_id(card->getId());
+        cmd->set_attribute(AttrPT);
+        cmd->set_attr_value(value);
+        ASSERT_EQ(send(player, command), Response::RespOk);
+    }
+
+    int countNamed(Server_Player *player, const char *zoneName, const QString &name)
+    {
+        int count = 0;
+        for (const Server_Card *card : zone(player, zoneName)->getCards()) {
+            count += card->getName() == name ? 1 : 0;
+        }
+        return count;
     }
 
     /// Moves a card between zones with a client's Command_MoveCard, so the server recomputes afterwards.
@@ -343,7 +431,7 @@ TEST_F(SbaTest, LegendRuleSkippedWhileSomethingDisablesIt)
 
 TEST_F(SbaTest, ZeroToughnessFromMinusCounters)
 {
-    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *bear = put(players[0], "Test Warden"); // a card the server won't move, so the finding stays
     counter(players[0], bear, "-1/-1", 1);
     EXPECT_EQ(bear->getPT(), "1/1");
     EXPECT_TRUE(sbasOfKind(SbaFinding::ZeroToughness).isEmpty());
@@ -414,7 +502,7 @@ TEST_F(SbaTest, FaceDownCardsAreIgnored)
     Server_Card *a = put(players[0], "Test Legend");
     put(players[0], "Test Legend");
     Server_Card *aura = put(players[0], "Test Aura");
-    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *bear = put(players[0], "Test Warden");
     counter(players[0], bear, "+1/+1", 1);
     counter(players[0], bear, "-1/-1", 4);
     EXPECT_EQ(sbas().size(), 4); // legend, aura, zero toughness, counters
@@ -429,7 +517,7 @@ TEST_F(SbaTest, TypeChangingStaticSkipsTypeChecksButNotCounters)
     put(players[0], "Test Legend");
     put(players[0], "Test Legend");
     put(players[0], "Test Aura");
-    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *bear = put(players[0], "Test Warden");
     counter(players[0], bear, "+1/+1", 1);
     counter(players[0], bear, "-1/-1", 4);
     put(players[1], "Test Shifter");
@@ -472,13 +560,142 @@ TEST_F(SbaTest, ExactlyAtTheCapHasNoMoreEntry)
 
 TEST_F(SbaTest, FindingsAreNotDuplicated)
 {
-    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *bear = put(players[0], "Test Warden");
     counter(players[0], bear, "-1/-1", 2);
     const QList<SbaFinding> got = sbas();
     // 0/0 with -1/-1 counters only: one zero-toughness finding, nothing else, however often it is asked.
     ASSERT_EQ(got.size(), 1);
     EXPECT_EQ(got[0].kind, SbaFinding::ZeroToughness);
     EXPECT_EQ(sbas(), got);
+}
+
+TEST_F(SbaTest, TrustedZeroToughnessMovesAsOneUndoUnit)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    counter(players[0], bear, "-1/-1", 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_TRUE(noticesOf(Event_GameLogNotice::SBA_ZERO_TOUGHNESS).isEmpty());
+    counter(players[0], bear, "-1/-1", 2); // 2/2 with two -1/-1 counters: toughness 0
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bear"), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
+    const auto notices = noticesOf(Event_GameLogNotice::SBA_ZERO_TOUGHNESS);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices[0].card_name(), "Test Bear");
+    EXPECT_EQ(notices[0].value(), 0);
+    EXPECT_TRUE(QString::fromStdString(notices[0].reason()).contains("graveyard"));
+    ASSERT_TRUE(game->hasResolveHistory());
+    EXPECT_EQ(game->lastResolveRecord().steps.size(), 1);
+
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoResolve::ext);
+    ASSERT_EQ(send(players[0], undo), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bear"), 1); // back, and the server leaves it this time
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Bear"), 0);
+    const auto after = noticesOf(Event_GameLogNotice::SBA_ZERO_TOUGHNESS);
+    ASSERT_EQ(after.size(), 1);
+    EXPECT_TRUE(QString::fromStdString(after[0].reason()).contains("move it by hand"));
+    say(players[0]);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_TRUE(noticesOf(Event_GameLogNotice::SBA_ZERO_TOUGHNESS).isEmpty()); // announced once
+}
+
+TEST_F(SbaTest, VanillaZeroZeroDiesOnEntry)
+{
+    put(players[0], "Test Vanilla Zero");
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Vanilla Zero"), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Vanilla Zero"), 1);
+}
+
+TEST_F(SbaTest, EntersAsACopyZeroZeroIsNotMovedButNoticed)
+{
+    Server_Card *clone = put(players[0], "Test Clone");
+    ASSERT_NE(clone, nullptr);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Clone"), 1);
+    const auto notices = noticesOf(Event_GameLogNotice::SBA_ZERO_TOUGHNESS);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices[0].card_id(), clone->getId());
+    EXPECT_TRUE(QString::fromStdString(notices[0].reason()).contains("move it by hand"));
+    EXPECT_FALSE(game->hasResolveHistory());
+    EXPECT_FALSE(ptUntrustedReason(server.library, clone, game->getSbaState()).isEmpty());
+}
+
+TEST_F(SbaTest, EntersWithCountersZeroZeroIsNotMoved)
+{
+    put(players[0], "Test Walker");
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Walker"), 1);
+    EXPECT_EQ(noticesOf(Event_GameLogNotice::SBA_ZERO_TOUGHNESS).size(), 1);
+}
+
+TEST_F(SbaTest, HandSetZeroToughnessIsNotMoved)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    setPt(players[0], bear, "0/0");
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    const auto notices = noticesOf(Event_GameLogNotice::SBA_ZERO_TOUGHNESS);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_TRUE(QString::fromStdString(notices[0].reason()).contains("by hand"));
+    EXPECT_FALSE(game->hasResolveHistory());
+}
+
+TEST_F(SbaTest, AutomationOffAutomatesNothing)
+{
+    delete game;
+    game = nullptr;
+    startGame(false);
+    ASSERT_NE(game, nullptr);
+    put(players[0], "Test Vanilla Zero");
+    put(players[0], "Test Aura");
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Vanilla Zero"), 1);
+    EXPECT_TRUE(noticesOf(Event_GameLogNotice::SBA_ZERO_TOUGHNESS).isEmpty());
+    EXPECT_TRUE(noticesOf(Event_GameLogNotice::SBA_UNATTACHED_AURA).isEmpty());
+    EXPECT_FALSE(game->hasResolveHistory());
+}
+
+TEST_F(SbaTest, LegendRuleAndAuraNoticesComeOnceEach)
+{
+    put(players[0], "Test Legend");
+    EXPECT_TRUE(noticesOf(Event_GameLogNotice::SBA_LEGEND_RULE).isEmpty());
+    put(players[0], "Test Legend");
+    const auto legend = noticesOf(Event_GameLogNotice::SBA_LEGEND_RULE);
+    ASSERT_EQ(legend.size(), 1);
+    EXPECT_EQ(legend[0].value(), 2);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Legend"), 2); // notice only, nothing moves
+    Server_Card *aura = put(players[0], "Test Aura");
+    ASSERT_NE(aura, nullptr);
+    const auto unattached = noticesOf(Event_GameLogNotice::SBA_UNATTACHED_AURA);
+    ASSERT_EQ(unattached.size(), 1);
+    EXPECT_EQ(unattached[0].card_id(), aura->getId());
+    EXPECT_TRUE(noticesOf(Event_GameLogNotice::SBA_LEGEND_RULE).isEmpty()); // not announced again
+    say(players[0]);
+    EXPECT_TRUE(noticesOf(Event_GameLogNotice::SBA_UNATTACHED_AURA).isEmpty());
+}
+
+TEST_F(SbaTest, NoticesAreCappedPerCommandWithOneMore)
+{
+    for (int i = 0; i < 12; ++i) {
+        ASSERT_NE(putQuiet(players[0], "Test Aura"), nullptr);
+    }
+    say(players[0]);
+    const auto notices = noticesOf(Event_GameLogNotice::SBA_UNATTACHED_AURA);
+    int named = 0;
+    int more = 0;
+    int left = 0;
+    for (const auto &notice : notices) {
+        if (notice.card_id() >= 0) {
+            ++named;
+        } else {
+            ++more;
+            left = notice.value();
+        }
+    }
+    EXPECT_EQ(named, SBA_NOTICE_CAP);
+    EXPECT_EQ(more, 1);
+    EXPECT_EQ(left, 2);
+    say(players[0]); // the two left out are announced next
+    const auto rest = noticesOf(Event_GameLogNotice::SBA_UNATTACHED_AURA);
+    ASSERT_EQ(rest.size(), 2);
+    EXPECT_GE(rest[0].card_id(), 0);
+    EXPECT_GE(rest[1].card_id(), 0);
 }
 
 } // namespace
