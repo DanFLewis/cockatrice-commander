@@ -633,7 +633,9 @@ public:
     /// blockers, or combat damage, moves on to the next step when nothing waits on a player; unconfirming moves back.
     /// Only with automated card effects. @p handDraw is true right after the active player drew by hand;
     /// @p combatConfirmed after a confirm or unconfirm of the combat (only then does it move back a step).
-    void autoPassSteps(bool handDraw, bool combatConfirmed = false);
+    /// A player's stop on the draw step or end of combat keeps the game there. Before the first step change the
+    /// command's events queued in @p ges are sent, so clients see them before the new step.
+    void autoPassSteps(GameEventStorage &ges, bool handDraw, bool combatConfirmed = false);
     /// Whether a prompt, a stack item or an un-offered trigger event is waiting on a player.
     bool stepsWaitOnPlayer() const
     {

@@ -1955,7 +1955,7 @@ void Server_Game::setActivePhase(int newPhase)
     turnHooks.runPhaseBegan(*this, previousPhase, newPhase);
 }
 
-void Server_Game::autoPassSteps(bool handDraw, bool combatConfirmed)
+void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool combatConfirmed)
 {
     QMutexLocker locker(&gameMutex);
 
@@ -1970,6 +1970,11 @@ void Server_Game::autoPassSteps(bool handDraw, bool combatConfirmed)
         }
         return false;
     };
+    // The command's own events (the draw, the confirm, the damage) go out before the step changes.
+    const auto advance = [this, &ges](int phase) {
+        ges.flushToGame(this);
+        setActivePhase(phase);
+    };
     constexpr int drawPhase = 2;
     constexpr int main1Phase = 3;
     constexpr int combatDamagePhase = combat::DECLARE_BLOCKERS_PHASE + 1;
@@ -1980,12 +1985,12 @@ void Server_Game::autoPassSteps(bool handDraw, bool combatConfirmed)
     // Unconfirming reopens the earlier step, so what the command was waiting for works again.
     if (combatConfirmed) {
         if (activePhase == combat::DECLARE_BLOCKERS_PHASE && !state.getAttackersConfirmed()) {
-            setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
+            advance(combat::DECLARE_ATTACKERS_PHASE);
             return;
         }
         if (activePhase == combatDamagePhase && state.getAttackersConfirmed() && !state.getBlockersConfirmed() &&
             state.getDamageStep() == 0) {
-            setActivePhase(combat::DECLARE_BLOCKERS_PHASE);
+            advance(combat::DECLARE_BLOCKERS_PHASE);
             return;
         }
     }
@@ -1995,8 +2000,8 @@ void Server_Game::autoPassSteps(bool handDraw, bool combatConfirmed)
     }
     // Each hop is re-checked after the phase hooks ran: a phase trigger offered by the step just entered holds the
     // next hop back.
-    if (handDraw && activePhase == drawPhase) {
-        setActivePhase(main1Phase);
+    if (handDraw && activePhase == drawPhase && !hasStop(drawPhase)) {
+        advance(main1Phase);
         return;
     }
     if (!state.isActive()) {
@@ -2005,21 +2010,21 @@ void Server_Game::autoPassSteps(bool handDraw, bool combatConfirmed)
     if (activePhase == combat::DECLARE_ATTACKERS_PHASE && state.getAttackersConfirmed() &&
         !state.getAttacks().isEmpty() && !state.getBlockersConfirmed() && state.getBlockConfirmedBy().isEmpty() &&
         state.getDamageStep() == 0) {
-        setActivePhase(combat::DECLARE_BLOCKERS_PHASE);
+        advance(combat::DECLARE_BLOCKERS_PHASE);
         return;
     }
     if (activePhase == combat::DECLARE_BLOCKERS_PHASE && state.getAttackersConfirmed() &&
         state.getBlockersConfirmed() && state.getDamageStep() == 0) {
-        setActivePhase(combatDamagePhase);
+        advance(combatDamagePhase);
         return;
     }
     if (activePhase == combatDamagePhase && state.getDamageStep() >= 2) {
-        setActivePhase(endOfCombatPhase);
+        advance(endOfCombatPhase);
     }
     // End of combat passes to the second main phase once it offered nothing, unless someone stops there.
     if (activePhase == endOfCombatPhase && state.isActive() && state.getDamageStep() >= 2 &&
         !hasStop(endOfCombatPhase) && !stepsWaitOnPlayer()) {
-        setActivePhase(main2Phase);
+        advance(main2Phase);
     }
 }
 

@@ -17,6 +17,7 @@
 #include "server_test_helpers.h"
 
 #include <QList>
+#include <QStringList>
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
@@ -37,6 +38,7 @@
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
+#include <libcockatrice/protocol/pb/event_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -84,9 +86,28 @@ public:
     void sendProtocolItem(const SessionEvent &) override
     {
     }
-    void sendProtocolItem(const GameEventContainer &) override
+    void sendProtocolItem(const GameEventContainer &cont) override
     {
+        if (!log) {
+            return;
+        }
+        for (const GameEvent &event : cont.event_list()) {
+            std::vector<const google::protobuf::FieldDescriptor *> fields;
+            event.GetReflection()->ListFields(event, &fields);
+            for (const auto *field : fields) {
+                if (!field->is_extension() || !field->extension_scope()) {
+                    continue;
+                }
+                QString tag = QString::fromStdString(std::string(field->extension_scope()->name()));
+                if (event.HasExtension(Event_SetActivePhase::ext)) {
+                    tag += QStringLiteral(":%1").arg(event.GetExtension(Event_SetActivePhase::ext).phase());
+                }
+                log->append(tag);
+            }
+        }
     }
+    /// When set, every game event this user receives is appended as its event name ("SetActivePhase:<n>" for phases).
+    QStringList *log = nullptr;
     void sendProtocolItem(const RoomEvent &) override
     {
     }
@@ -517,6 +538,77 @@ TEST_F(AutoPassCommands, WithoutAutomationConfirmingMovesNothing)
     game->setActivePhase(kDeclareAttackers);
     EXPECT_EQ(confirmCmd(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespFunctionNotAllowed);
     EXPECT_EQ(phase(), kDeclareAttackers);
+}
+
+TEST_F(AutoPassCommands, AStopOnTheDrawStepHaltsThere)
+{
+    startGame();
+    game->setPhaseStops(1, 1u << kDraw);
+    game->setActivePhase(kDraw);
+    ASSERT_EQ(drawByHand(players[0]), Response::RespOk);
+    EXPECT_EQ(phase(), kDraw);
+}
+
+/// Records the events player 0 receives from here on.
+class AutoPassEventOrder : public AutoPassCommands
+{
+protected:
+    QStringList log;
+    void record()
+    {
+        log.clear();
+        uis[0]->log = &log;
+    }
+    qsizetype at(const QString &tag) const
+    {
+        return log.indexOf(tag);
+    }
+};
+
+TEST_F(AutoPassEventOrder, TheDrawIsSentBeforeTheMoveToMain1)
+{
+    startGame();
+    game->setActivePhase(kDraw);
+    record();
+    ASSERT_EQ(drawByHand(players[0]), Response::RespOk);
+    ASSERT_EQ(phase(), kMain1);
+    SCOPED_TRACE(log.join(' ').toStdString());
+    ASSERT_GE(at("Event_DrawCards"), 0);
+    ASSERT_GE(at("Event_SetActivePhase:3"), 0);
+    EXPECT_LT(at("Event_DrawCards"), at("Event_SetActivePhase:3"));
+}
+
+TEST_F(AutoPassEventOrder, TheConfirmIsSentBeforeTheMoveToBlockers)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    declareOk(put(players[0], "Test Bear"));
+    record();
+    ASSERT_EQ(confirmCmd(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
+    ASSERT_EQ(phase(), kDeclareBlockers);
+    SCOPED_TRACE(log.join(' ').toStdString());
+    ASSERT_GE(at("Event_CombatChanged"), 0);
+    EXPECT_LT(at("Event_CombatChanged"), at("Event_SetActivePhase:6"));
+}
+
+TEST_F(AutoPassEventOrder, DamageIsSentBeforeEndOfCombatAndMain2)
+{
+    startGame();
+    attackWith();
+    ASSERT_EQ(confirmCmd(players[1], Command_ConfirmCombat::BLOCKERS), Response::RespOk);
+    record();
+    ASSERT_EQ(dealCmd(), Response::RespOk);
+    ASSERT_EQ(phase(), kMain2);
+    SCOPED_TRACE(log.join(' ').toStdString());
+    const qsizetype endOfCombat = at("Event_SetActivePhase:8");
+    ASSERT_GE(at("Event_SetCounter"), 0); // player 1's life
+    ASSERT_GE(endOfCombat, 0);
+    EXPECT_LT(at("Event_SetCounter"), endOfCombat);
+    EXPECT_LT(at("Event_CombatChanged"), endOfCombat); // the damage step's own combat update
+    EXPECT_LT(at("Event_GameLogNotice"), endOfCombat);
+    // The combat reset follows end of combat, and main 2 comes last.
+    EXPECT_GT(log.lastIndexOf("Event_CombatChanged"), endOfCombat);
+    EXPECT_EQ(log.last(), "Event_SetActivePhase:9");
 }
 
 } // namespace
