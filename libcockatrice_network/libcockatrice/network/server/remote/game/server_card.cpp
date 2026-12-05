@@ -25,6 +25,7 @@
 #include "libcockatrice/utility/card_ref.h"
 #include "server_cardzone.h"
 
+#include <QHash>
 #include <QMapIterator>
 #include <QSharedPointer>
 #include <QVariant>
@@ -62,6 +63,7 @@ Server_Card::~Server_Card()
 void Server_Card::resetState(bool keepAnnotations)
 {
     counters.clear();
+    counterTypes.clear();
     setTapped(false);
     setAttacking(false);
     setPT(QString());
@@ -136,6 +138,111 @@ QString Server_Card::setAttribute(CardAttribute attribute, const QString &avalue
     return avalue;
 }
 
+namespace
+{
+struct CanonicalCounter
+{
+    int id;
+    const char *name;
+};
+constexpr CanonicalCounter CANONICAL_COUNTERS[] = {
+    {100, "+1/+1"}, {101, "-1/-1"}, {102, "loyalty"}, {103, "lore"}, {104, "defense"}, {105, "charge"},
+    {106, "shield"}, {107, "stun"}, {108, "oil"}, {109, "time"}, {110, "finality"},
+};
+constexpr int MAX_COUNTER_TYPE_LENGTH = 64;
+constexpr int MAX_DYNAMIC_COUNTER_TYPES = 50;
+
+void fillEventType(Event_SetCardCounter *event, const QString &type)
+{
+    if (!type.isEmpty()) {
+        event->set_counter_type(type.toStdString());
+    }
+}
+} // namespace
+
+QString Server_Card::normalizeCounterType(const QString &type)
+{
+    const QString lower = type.trimmed().toLower();
+    static const QHash<QString, QString> aliases = {
+        {"p1p1", "+1/+1"}, {"m1m1", "-1/-1"}, {"+1/+1 counter", "+1/+1"}, {"-1/-1 counter", "-1/-1"},
+    };
+    return aliases.value(lower, lower);
+}
+
+int Server_Card::canonicalCounterId(const QString &normalizedType)
+{
+    for (const CanonicalCounter &c : CANONICAL_COUNTERS) {
+        if (normalizedType == QLatin1String(c.name)) {
+            return c.id;
+        }
+    }
+    return -1;
+}
+
+QString Server_Card::canonicalCounterType(int id)
+{
+    for (const CanonicalCounter &c : CANONICAL_COUNTERS) {
+        if (c.id == id) {
+            return QString::fromLatin1(c.name);
+        }
+    }
+    return {};
+}
+
+QString Server_Card::getCounterType(int id) const
+{
+    // Only counters registered by name count as named: an old client's plain id 100 stays unnamed.
+    return counterTypes.value(id);
+}
+
+QMap<int, QString> Server_Card::getCounterTypes() const
+{
+    QMap<int, QString> result;
+    for (auto it = counters.cbegin(); it != counters.cend(); ++it) {
+        const QString type = getCounterType(it.key());
+        if (!type.isEmpty()) {
+            result.insert(it.key(), type);
+        }
+    }
+    return result;
+}
+
+int Server_Card::counterIdForType(const QString &type) const
+{
+    const QString name = normalizeCounterType(type);
+    if (name.isEmpty() || name.size() > MAX_COUNTER_TYPE_LENGTH) {
+        return -1;
+    }
+    if (const int canonical = canonicalCounterId(name); canonical >= 0) {
+        return canonical;
+    }
+    int next = FIRST_DYNAMIC_COUNTER_ID;
+    for (auto it = counterTypes.cbegin(); it != counterTypes.cend(); ++it) {
+        if (it.value() == name) {
+            return it.key();
+        }
+        next = qMax(next, it.key() + 1);
+    }
+    return next - FIRST_DYNAMIC_COUNTER_ID >= MAX_DYNAMIC_COUNTER_TYPES ? -1 : next;
+}
+
+bool Server_Card::setCounterWithType(int id, const QString &type, int value, Event_SetCardCounter *event)
+{
+    if (!type.isEmpty() && value > 0) {
+        counterTypes.insert(id, normalizeCounterType(type));
+    }
+    return setCounter(id, value, event);
+}
+
+bool Server_Card::setCounterByType(const QString &type, int value, Event_SetCardCounter *event)
+{
+    const int id = counterIdForType(type);
+    if (id < 0) {
+        return false;
+    }
+    return setCounterWithType(id, normalizeCounterType(type), value, event);
+}
+
 bool Server_Card::setCounter(int _id, int value, Event_SetCardCounter *event)
 {
     // Clamp to valid card counter range [0, MAX_COUNTER_VALUE]
@@ -150,11 +257,13 @@ bool Server_Card::setCounter(int _id, int value, Event_SetCardCounter *event)
         counters.insert(_id, value);
     } else {
         counters.remove(_id);
+        counterTypes.remove(_id);
     }
 
     if (event) {
         event->set_counter_id(_id);
         event->set_counter_value(value);
+        fillEventType(event, getCounterType(_id));
     }
 
     return true;
@@ -174,11 +283,13 @@ bool Server_Card::incrementCounter(int counterId, int delta, Event_SetCardCounte
         counters.insert(counterId, newValue);
     } else {
         counters.remove(counterId);
+        counterTypes.remove(counterId);
     }
 
     if (event) {
         event->set_counter_id(counterId);
         event->set_counter_value(newValue);
+        fillEventType(event, getCounterType(counterId));
     }
 
     return true;
@@ -236,6 +347,9 @@ void Server_Card::getInfo(ServerInfo_Card *info)
         ServerInfo_CardCounter *counterInfo = info->add_counter_list();
         counterInfo->set_id(cardCounterIterator.key());
         counterInfo->set_value(cardCounterIterator.value());
+        if (const QString type = getCounterType(cardCounterIterator.key()); !type.isEmpty()) {
+            counterInfo->set_counter_type(type.toStdString());
+        }
     }
 
     if (parentCard) {

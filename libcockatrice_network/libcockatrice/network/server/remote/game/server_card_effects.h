@@ -49,6 +49,7 @@ struct ResolveSnapshotCard
     bool ptOverride = false; ///< the player set P/T by hand, so the server leaves it alone
     QString annotation;
     QMap<int, int> counters;
+    QMap<int, QString> counterTypes; ///< names of the named counters, by id
     QString tokenScript; ///< token script the token was made from, so it stays typed
     int attachPlayerId = -1;
     QString attachZone;
