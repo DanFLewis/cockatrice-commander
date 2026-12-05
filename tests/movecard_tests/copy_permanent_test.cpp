@@ -333,7 +333,7 @@ TEST_F(CopyTest, ACopyOfACopyStaysManual)
 TEST_F(CopyTest, CloneBecomesACopyReadsTheCopiedScriptAndUndoRestores)
 {
     startGame();
-    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(put(players[0], "Test Bear", ZoneNames::TABLE), nullptr);
     Server_Card *shell = put(players[0], "Test Shell", ZoneNames::TABLE);
     // Before: the printed 0/0 face.
     ASSERT_NE(serverrules::faceOf(server.library, shell), nullptr);
