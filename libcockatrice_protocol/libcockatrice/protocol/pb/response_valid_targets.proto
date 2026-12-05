@@ -1,7 +1,7 @@
 syntax = "proto2";
 import "response.proto";
 
-// Answer to Command_QueryValidTargets. Only battlefield cards are ever listed. Any table card or
+// Answer to Command_QueryValidTargets. Battlefield cards are listed, and for a counterspell the stack cards it could counter (zone "stack"). Any table card or
 // player that is not listed is illegal; unknown cards are neither legal nor illegal (the server
 // cannot tell, e.g. a token without a script, or Protection and Ward), so clients should not mark them.
 message Response_ValidTargets {
@@ -17,8 +17,9 @@ message Response_ValidTargets {
     }
 
     message CardRef {
-        optional sint32 player_id = 1 [default = -1]; // owner of the battlefield the card is on
+        optional sint32 player_id = 1 [default = -1]; // owner of the battlefield or stack the card is on
         optional sint32 card_id = 2 [default = -1];
+        optional string zone = 3 [default = "table"];  // "table", or "stack" for a spell a counterspell could counter
     }
 
     optional Status status = 1 [default = OK];

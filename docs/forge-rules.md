@@ -142,6 +142,17 @@ cardsfolder.
    card to its owner's zone, DealDamage and targeted GainLife/LoseLife change a player's life.
    Shroud, Hexproof, Protection and Ward on the target's own script refuse. Tests:
    tests/rules and tests/movecard_tests/card_effects_test.cpp.)*
+5c. Counterspells (`Counter`, stack-effects plan S1).
+   *(done: `SP$ Counter | TargetType$ Spell | ValidTgts$ ...` targets a spell on any player's stack by the
+   same arrow rule. The target must match the selector (`Card`, `Card.nonCreature`, `Instant,Sorcery`, ...), not be
+   the counterspell itself or an offered-trigger token, and not say it can't be countered (`K:CantBeCountered` or
+   `R:Event$ Counter | ValidCard$ Card.Self`); otherwise the resolve is refused. The spell goes to its owner's
+   graveyard, or exile, hand or library per `Destination$`, with notice `SPELL_COUNTERED = 41`. Command_QueryValidTargets
+   lists the legal stack cards with `CardRef.zone = "stack"`. Undo (`ResolveUndoStep::CounterSpell`) puts the
+   countered spell back at its stack and game-wide stack slot, and is refused if it moved again. Not automated:
+   `TargetType$` other than `Spell` (Disallow), `UnlessCost$`, `Defined$ TriggeredSpellAbility`, spells cast from
+   another player's zone, and uncounterability granted by other cards. Replacement effects (Rest in Peace)
+   are not applied yet: TODO until the replacement layer merges.)*
 5b. Damage on permanents.
    *(done: `DealDamage` at creatures, planeswalkers and battles, untargeted `DealDamage` with
    `Defined$`, and `DamageAll`. Creatures get marked damage and, when it is lethal, are destroyed

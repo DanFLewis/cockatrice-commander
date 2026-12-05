@@ -38,6 +38,7 @@ line there when you reserve one.
 | | 21 | `COMBAT_REFUSED` |
 | | 30-31 | `LETHAL_DAMAGE`, `LOYALTY_ZERO` |
 | | 35 | `TRIGGER_FLOOD_CAPPED` |
+| | 41 | `SPELL_COUNTERED` |
 | | 43 | `ENTERED_TAPPED` |
 | | 44-47 | `MANA_ADDED`, `MANA_REFUSED`, `MANA_UNDONE`, `UNDO_MANA_FAILED` |
 | `CardAttribute` | 1-8 | `AttrTapped` through `AttrDamage` |
