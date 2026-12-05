@@ -196,6 +196,21 @@ const char *kScripts[][2] = {
                "S:Mode$ Continuous | AffectedDefined$ Self | AddPower$ X\nSVar:X:Count$Valid Creature.Other+YouCtrl\n"},
     {"maybe", "Name:Test Maybe\nManaCost:B\nTypes:Instant\n"
               "A:SP$ Destroy | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1\n"},
+    {"opt", "Name:Test Opt\nManaCost:U\nTypes:Instant\n"
+            "A:SP$ Scry | ScryNum$ 1 | SubAbility$ DBDraw\n"
+            "SVar:DBDraw:DB$ Draw | NumCards$ 1\n"},
+    {"plow", "Name:Test Plow\nManaCost:W\nTypes:Instant\n"
+             "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature | SubAbility$ DBGain\n"
+             "SVar:DBGain:DB$ GainLife | LifeAmount$ X\n"},
+    {"rollick", "Name:Test Rollick\nManaCost:3 B\nTypes:Instant\n"
+                "S:Mode$ AlternativeCost | ValidSA$ Spell.Self | Cost$ 0\n"
+                "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature\n"},
+    {"scryonly", "Name:Test Scry Only\nManaCost:U\nTypes:Sorcery\n"
+                 "A:SP$ Scry | ScryNum$ 2 | SubAbility$ DBCleanup\n"
+                 "SVar:DBCleanup:DB$ Cleanup\n"},
+    {"zapdraw", "Name:Test Zap Draw\nManaCost:1 R\nTypes:Instant\n"
+                "A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 2 | SubAbility$ DBDraw\n"
+                "SVar:DBDraw:DB$ Draw | NumCards$ 1\n"},
 };
 
 std::string makeDeck()
@@ -204,7 +219,8 @@ std::string makeDeck()
     for (const char *name : {"Test Insight", "Test Bargain", "Test Purge", "Test Bolt", "Test Bear", "Test Bear",
                              "Test Golem", "Test Sword", "Mystery Card", "Test Smite", "Test Banish", "Test Recall",
                              "Test Bury", "Test Tuck", "Test Jab", "Test Ward Bear", "Test Mantle", "Test Maybe",
-                             "Test Chime", "Test Chime", "Test Twin", "Test Reaper", "Test Cobbler", "Test Shrouded",
+                             "Test Opt", "Test Plow", "Test Rollick", "Test Scry Only", "Test Zap Draw", "Test Chime",
+                             "Test Chime", "Test Twin", "Test Reaper", "Test Cobbler", "Test Shrouded",
                              "Test Flame // Test Gale", "Test Banner", "Test Captain", "Test Captain", "Test Blight",
                              "Test Mask", "Test Rally", "Test Shifter", "Test Blade", "Test Elf Lord", "Test Warden",
                              "Test Mood", "Test Swarm", "Test Grower", "Test Scholar", "Test Tyrant", "Test Drain",
@@ -1116,6 +1132,102 @@ TEST_F(CardEffectsTest, UndoTargetedDamageRestoresLife)
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     EXPECT_EQ(life(players[1]), 40);
     EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Bolt"), 1);
+}
+
+TEST_F(CardEffectsTest, PartialResolveRunsSupportedLinksWarnsAndCanBeUndone)
+{
+    startGame();
+    Server_Card *opt = put(players[0], "Test Opt", ZoneNames::STACK);
+    const int handBefore = count(players[0], ZoneNames::HAND);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], opt, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), handBefore + 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Opt"), 1);
+    EXPECT_TRUE(noticesOf(ges, Event_GameLogNotice::CARD_RESOLVED).isEmpty());
+    const auto partial = noticesOf(ges, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+    ASSERT_EQ(partial.size(), 1);
+    EXPECT_EQ(partial.first().card_name(), "Test Opt");
+    EXPECT_TRUE(QString::fromStdString(partial.first().reason()).contains("Scry")) << partial.first().reason();
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), handBefore);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Opt"), 1);
+}
+
+TEST_F(CardEffectsTest, PartialResolveTargetedSpellExilesWarnsAndStillChecksTarget)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *plow = put(players[0], "Test Plow", ZoneNames::STACK);
+
+    // Without an arrow, the supported targeted link still refuses cleanly.
+    GameEventStorage missingArrowGes;
+    EXPECT_EQ(resolve(players[0], plow, missingArrowGes), Response::RespContextError);
+    EXPECT_TRUE(refusalOf(missingArrowGes).contains("draw an arrow"));
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+
+    // With a legal arrow, exile runs, dynamic GainLife is warned, and Undo restores the bear.
+    ASSERT_EQ(arrow(players[0], plow, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], plow, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Plow"), 1);
+    const auto partial = noticesOf(ges, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+    ASSERT_EQ(partial.size(), 1);
+    EXPECT_TRUE(QString::fromStdString(partial.first().reason()).contains("GainLife")) << partial.first().reason();
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Bear"), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Plow"), 1);
+}
+
+TEST_F(CardEffectsTest, PartialResolveWithUnsupportedStaticRunsSupportedEffectAndWarns)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *rollick = put(players[0], "Test Rollick", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], rollick, bear), Response::RespOk);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], rollick, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Bear"), 1);
+    const auto partial = noticesOf(ges, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+    ASSERT_EQ(partial.size(), 1);
+    EXPECT_TRUE(QString::fromStdString(partial.first().reason()).contains("AlternativeCost"))
+        << partial.first().reason();
+}
+
+TEST_F(CardEffectsTest, PureUnsupportedSpellWithCleanupStillRefuses)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Scry Only", ZoneNames::STACK);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Scry Only"), 1);
+    EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).size(), 1);
+    EXPECT_TRUE(noticesOf(ges, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED).isEmpty());
+}
+
+TEST_F(CardEffectsTest, PartialResolveSkipsCreatureDamageAndRunsFollowupDraw)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Zap Draw", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    const int handBefore = count(players[0], ZoneNames::HAND);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), handBefore + 1);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    const auto partial = noticesOf(ges, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+    ASSERT_EQ(partial.size(), 1);
+    EXPECT_TRUE(QString::fromStdString(partial.first().reason()).contains("DealDamage")) << partial.first().reason();
 }
 
 /// Offered triggers (docs/forge-rules.md, build order step 7): a card entering by a hand move leaves a token
