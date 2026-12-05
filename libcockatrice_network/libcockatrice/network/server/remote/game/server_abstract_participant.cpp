@@ -727,7 +727,7 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &original, Resp
         const bool combatConfirmed = type == GameCommand::CONFIRM_COMBAT;
         if (handDraw || combatConfirmed || type == GameCommand::DEAL_COMBAT_DAMAGE ||
             type == GameCommand::RESOLVE_CARD || type == GameCommand::PROMPT_RESPONSE) {
-            g->autoPassSteps(handDraw, combatConfirmed);
+            g->autoPassSteps(ges, handDraw, combatConfirmed);
         }
     }
     return response;

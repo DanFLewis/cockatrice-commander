@@ -87,6 +87,9 @@ public:
                                                                              GameEventStorageItem::SendToOthers,
                           int _privatePlayerId = -1);
     void sendToGame(Server_Game *game);
+    /// Sends the events queued so far and empties the queue, keeping the context, the private player and the judge
+    /// flags for the events queued after it. For a game change that clients must see after what came before it.
+    void flushToGame(Server_Game *game);
 };
 
 class ResponseContainer
