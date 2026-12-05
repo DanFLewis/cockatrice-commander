@@ -1090,11 +1090,13 @@ TEST(CountExpr, DomainCountsDistinctBasicLandTypesYouControl)
 
 TEST(CountExpr, ReportsWhatItCannotCount)
 {
-    EXPECT_TRUE(reasonsFor("Count$CardCounters.TEST").contains("count:CardCounters"));
+    EXPECT_TRUE(reasonsFor("Count$CardCounters.TEST").isEmpty());
+    EXPECT_TRUE(reasonsFor("Count$CardCounters.").contains("count:CardCounters"));
     EXPECT_TRUE(reasonsFor("Count$Devotion.Red").contains("count:Devotion"));
     EXPECT_TRUE(reasonsFor("Count$ValidExile Card.YouOwn").contains("count:ValidExile"));
     EXPECT_TRUE(reasonsFor("Count$Valid Creature.Green").contains("valid:Green"));
-    EXPECT_TRUE(reasonsFor("Count$Valid Card.YouCtrl$GreatestCardManaCost").contains("valid:$GreatestCardManaCost"));
+    EXPECT_TRUE(reasonsFor("Count$Valid Card.YouCtrl$GreatestCardManaCost").isEmpty());
+    EXPECT_TRUE(reasonsFor("Count$Valid Card.YouCtrl$GreatestCardLoyalty").contains("valid:$GreatestCardLoyalty"));
     EXPECT_TRUE(reasonsFor("Count$Valid Creature.YouCtrl/Bogus").contains("count-math:Bogus"));
     EXPECT_TRUE(reasonsFor("Count$Valid Creature.YouCtrl/Plus").contains("count-math:Plus"));
     EXPECT_TRUE(reasonsFor("Count$ValidGraveyard Permanent.YouOwn").contains("valid:Permanent"));
@@ -1102,7 +1104,7 @@ TEST(CountExpr, ReportsWhatItCannotCount)
     EXPECT_TRUE(reasonsFor("SVar$Nope").contains("svar-missing:Nope"));
     EXPECT_TRUE(reasonsFor("Count$Valid Land.YouCtrl/Plus.Nope").contains("svar-missing:Nope"));
     EXPECT_TRUE(reasonsFor("SVar$A", {{"A", "SVar$B"}, {"B", "SVar$A"}}).contains("count:svar-depth"));
-    EXPECT_TRUE(reasonsFor("SVar$A", {{"A", "Count$CardCounters.P1P1"}}).contains("count:CardCounters"));
+    EXPECT_TRUE(reasonsFor("SVar$A", {{"A", "Count$Devotion.Red"}}).contains("count:Devotion"));
     EXPECT_FALSE(CountExpr::parse("", {}).isSupported());
 }
 
@@ -1161,7 +1163,7 @@ TEST(PtStaticParse, CharacteristicDefiningStaticsAreCda)
 
 TEST(PtStaticParse, CdaThatTheServerCannotEvaluateIsUnsupportedAndScopedToItself)
 {
-    const QMap<QString, QString> svars = {{"X", "Count$CardCounters.TEST"}, {"Y", "Count$Valid Land.YouCtrl"}};
+    const QMap<QString, QString> svars = {{"X", "Count$Devotion.Red"}, {"Y", "Count$Valid Land.YouCtrl"}};
     for (const char *line :
          {"Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X",
           "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Missing",
@@ -1182,7 +1184,7 @@ TEST(PtStaticParse, CdaThatTheServerCannotEvaluateIsUnsupportedAndScopedToItself
 
 TEST(PtStaticParse, AdditiveAmountsMayBeCounts)
 {
-    const QMap<QString, QString> svars = {{"X", "Count$Valid Land.YouCtrl/Twice"}, {"Y", "Count$CardCounters.TEST"}};
+    const QMap<QString, QString> svars = {{"X", "Count$Valid Land.YouCtrl/Twice"}, {"Y", "Count$Devotion.Red"}};
     const PtStatic grow = PtStatic::parse(
         ScriptAbility::parse("Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ X"), svars);
     ASSERT_EQ(grow.kind, PtStatic::Additive);
@@ -1199,7 +1201,7 @@ TEST(PtStaticParse, AdditiveAmountsMayBeCounts)
     const PtStatic counters = PtStatic::parse(
         ScriptAbility::parse("Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ Y"), svars);
     EXPECT_EQ(counters.kind, PtStatic::Unsupported);
-    EXPECT_TRUE(counters.reasons.contains("count:CardCounters"));
+    EXPECT_TRUE(counters.reasons.contains("count:Devotion"));
     EXPECT_EQ(PtStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | AddPower$ X"), {}).kind,
               PtStatic::Unsupported);
 }
@@ -1238,7 +1240,7 @@ CardFace cdaFace(const QString &pt, const QStringList &statics, const QMap<QStri
 
 TEST(ScriptSupport, CharacteristicDefiningPtIsSupportedWhenTheServerCanCountIt)
 {
-    const QMap<QString, QString> svars = {{"X", "Count$Valid Creature.YouCtrl"}, {"Y", "Count$CardCounters.TEST"}};
+    const QMap<QString, QString> svars = {{"X", "Count$Valid Creature.YouCtrl"}, {"Y", "Count$Devotion.Red"}};
     const QString cda = "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X | SetToughness$ X";
     EXPECT_FALSE(checkSupport(cdaFace("*/*", {cda}, svars)).vetoed);
     EXPECT_FALSE(checkSupport(cdaFace("*/3", {"Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X"}, svars))
@@ -1255,7 +1257,7 @@ TEST(ScriptSupport, CharacteristicDefiningPtIsSupportedWhenTheServerCanCountIt)
     EXPECT_TRUE(reasons("*/*", cda + " | Condition$ PlayerTurn").contains("cda:param.Condition"));
     EXPECT_TRUE(reasons("*/*", cda + " | EffectZone$ Graveyard").contains("zone:Continuous.EffectZone.Graveyard"));
     EXPECT_TRUE(reasons("*/*", "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Y | SetToughness$ Y")
-                    .contains("count:CardCounters"));
+                    .contains("count:Devotion"));
     EXPECT_TRUE(reasons("*/*", "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Nope | SetToughness$ 1")
                     .contains("svar-missing:Nope"));
     // not characteristic-defining: setting P/T stays unsupported, as before
@@ -1265,10 +1267,10 @@ TEST(ScriptSupport, CharacteristicDefiningPtIsSupportedWhenTheServerCanCountIt)
 
 TEST(ScriptSupport, AdditiveStaticsWithCountsAreSupported)
 {
-    const QMap<QString, QString> svars = {{"X", "Count$Valid Land.YouCtrl"}, {"Y", "Count$CardCounters.TEST"}};
+    const QMap<QString, QString> svars = {{"X", "Count$Valid Land.YouCtrl"}, {"Y", "Count$Devotion.Red"}};
     EXPECT_FALSE(checkSupport(cdaFace("", {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ X"}, svars)).vetoed);
     const auto bad = checkSupport(cdaFace("", {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ Y"}, svars));
-    EXPECT_TRUE(bad.vetoReasons.contains("count:CardCounters"));
+    EXPECT_TRUE(bad.vetoReasons.contains("count:Devotion"));
     EXPECT_TRUE(checkSupport(cdaFace("", {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ Q"}, svars))
                     .vetoReasons.contains("svar-missing:Q"));
 }
