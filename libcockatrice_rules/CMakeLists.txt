@@ -4,7 +4,7 @@ set(HEADERS libcockatrice/rules/alt_cast_spec.h libcockatrice/rules/animate_spec
             libcockatrice/rules/commander_pairing.h libcockatrice/rules/cost.h libcockatrice/rules/cost_modifier.h
             libcockatrice/rules/cost_payment.h
             libcockatrice/rules/count_expr.h libcockatrice/rules/effect_registry.h libcockatrice/rules/etb_counter.h libcockatrice/rules/keyword_grant.h
-            libcockatrice/rules/mana_ability.h libcockatrice/rules/pt_static.h libcockatrice/rules/parsed_specs.h libcockatrice/rules/replacement_spec.h
+            libcockatrice/rules/mana_ability.h libcockatrice/rules/pt_static.h libcockatrice/rules/parsed_specs.h libcockatrice/rules/replacement_spec.h libcockatrice/rules/saga_spec.h
             libcockatrice/rules/script_support.h libcockatrice/rules/target_spec.h libcockatrice/rules/token_effect.h
             libcockatrice/rules/trigger_spec.h libcockatrice/rules/trigger_spellcast.h libcockatrice/rules/valid_selector.h libcockatrice/rules/zone_move_spec.h
 )
@@ -19,7 +19,7 @@ add_library(
                              libcockatrice/rules/effect_registry.cpp libcockatrice/rules/effects/tap_untap.cpp
                              libcockatrice/rules/etb_counter.cpp libcockatrice/rules/keyword_grant.cpp
                              libcockatrice/rules/mana_ability.cpp libcockatrice/rules/pt_static.cpp
-                             libcockatrice/rules/parsed_specs.cpp libcockatrice/rules/replacement_spec.cpp
+                             libcockatrice/rules/parsed_specs.cpp libcockatrice/rules/replacement_spec.cpp libcockatrice/rules/saga_spec.cpp
                              libcockatrice/rules/script_support.cpp libcockatrice/rules/target_spec.cpp
                              libcockatrice/rules/token_effect.cpp libcockatrice/rules/trigger_spec.cpp
                              libcockatrice/rules/trigger_spellcast.cpp

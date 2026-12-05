@@ -15,3 +15,4 @@ cockatrice_add_test(NAME replacement_spec_test SOURCES replacement_spec_test.cpp
 cockatrice_add_test(NAME cost_payment_test SOURCES cost_payment_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME alt_cast_spec_test SOURCES alt_cast_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME animate_spec_test SOURCES animate_spec_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME saga_spec_test SOURCES saga_spec_test.cpp LIBS libcockatrice_rules)
