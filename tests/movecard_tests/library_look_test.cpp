@@ -292,7 +292,9 @@ TEST_F(LibraryLookTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ 1")), QStringList{}); // public pick
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | NoReveal$ True | DestinationZone$ Battlefield"))
                     .contains(QStringLiteral("dig:destination")));
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ All | NoReveal$ True"))
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ All | NoReveal$ True")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ Any | NoReveal$ True")), QStringList{});
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ Some | NoReveal$ True"))
                     .contains(QStringLiteral("expr:Dig.ChangeNum")));
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Scry")), nullptr);
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Surveil")), nullptr);

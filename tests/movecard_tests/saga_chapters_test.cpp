@@ -140,6 +140,39 @@ const char *kScripts[][2] = {
     {"fetch", "Name:Test Fetch\nManaCost:2\nTypes:Sorcery\n"
               "A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Saga | ChangeNum$ 1 | "
               "Optional$ You\n"},
+    {"turning", "Name:Test Turning Saga\n"
+             "ManaCost:2 G\n"
+             "Types:Enchantment Saga\n"
+             "K:Chapter:2:DBOne,DBTurn\n"
+             "SVar:DBOne:DB$ GainLife | LifeAmount$ 1\n"
+             "SVar:DBTurn:DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | RememberChanged$ True | SubAbility$ DBReturn\n"
+             "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield | Transformed$ True | GainControl$ True | SubAbility$ DBCleanup\n"
+             "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+             "AlternateMode:DoubleFaced\n"
+             "\n"
+             "ALTERNATE\n"
+             "\n"
+             "Name:Test Turned Beast\n"
+             "ManaCost:no cost\n"
+             "Colors:green\n"
+             "Types:Enchantment Creature Beast\n"
+             "PT:3/3\n"},
+    {"exiling", "Name:Test Exiling Saga\n"
+             "ManaCost:2 G\n"
+             "Types:Enchantment Saga\n"
+             "K:Chapter:2:DBOne,DBTurn\n"
+             "SVar:DBOne:DB$ GainLife | LifeAmount$ 1\n"
+             "SVar:DBTurn:DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | RememberChanged$ True | SubAbility$ DBReturn\n"
+             "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield | SubAbility$ DBCleanup\n"
+             "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"hollow", "Name:Test Hollow Saga\n"
+             "ManaCost:2 G\n"
+             "Types:Enchantment Saga\n"
+             "K:Chapter:2:DBOne,DBTurn\n"
+             "SVar:DBOne:DB$ GainLife | LifeAmount$ 1\n"
+             "SVar:DBTurn:DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | RememberChanged$ True | SubAbility$ DBReturn\n"
+             "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield | Transformed$ True | GainControl$ True | SubAbility$ DBCleanup\n"
+             "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     {"plain", "Name:Test Plain\nManaCost:2\nTypes:Artifact\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -148,7 +181,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Saga", "Test Saga", "Test Short Saga", "Test Ahead Saga", "Test Bogus Saga",
-                             "Test Plain", "Test Chapter Watcher", "Test Chapter Trigger Watcher", "Test Fetch"}) {
+                             "Test Plain", "Test Turning Saga", "Test Exiling Saga", "Test Hollow Saga", "Test Chapter Watcher", "Test Chapter Trigger Watcher", "Test Fetch"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -662,6 +695,71 @@ TEST_F(SagaChaptersTest, WithAutomationOffNothingIsOfferedOrAnnounced)
     EXPECT_TRUE(offers(players[0]).isEmpty());
     EXPECT_EQ(noticeCount(Event_GameLogNotice::TRIGGER_OFFERED), 0);
     EXPECT_EQ(noticeCount(Event_GameLogNotice::SBA_SAGA_SACRIFICE), 0);
+}
+
+// SAGA-DFC: the last chapter of a double-faced Saga exiles it and returns it transformed.
+
+/// Enters @p name, adds two lore counters, and returns the offered token of the last chapter (chapter II).
+#define SAGA_TO_LAST_CHAPTER(name, saga, chapter)     Server_Card *saga = enter(players[0], name);     ASSERT_NE(saga, nullptr);     ASSERT_EQ(setLore(players[0], saga, 2), Response::RespOk);     Server_Card *chapter = nullptr;     for (Server_Card *token : offers(players[0])) {         if (token->getOfferedTrigger() == rules::kChapterOfferBase + 1) {             chapter = token;         }     }     ASSERT_NE(chapter, nullptr)
+
+TEST_F(SagaChaptersTest, ADoubleFacedSagasLastChapterReturnsItTransformedWithoutASacrificeNotice)
+{
+    startGame();
+    SAGA_TO_LAST_CHAPTER("Test Turning Saga", saga, chapter);
+    const int loreOffersBefore = int(indexes(players[0]).count(rules::kLoreOffer)); // the entry offer, still waiting
+    ASSERT_EQ(resolve(players[0], chapter), Response::RespOk);
+    EXPECT_EQ(saga->getZone(), zone(players[0], ZoneNames::TABLE));
+    EXPECT_EQ(saga->getActiveFace(), QStringLiteral("Test Turned Beast"));
+    EXPECT_EQ(lore(saga), 0); // it is a new object: the lore counters are gone
+    EXPECT_EQ(noticeCount(Event_GameLogNotice::SBA_SAGA_SACRIFICE), 0);
+    // The returned card is not offered a new lore counter.
+    EXPECT_EQ(int(indexes(players[0]).count(rules::kLoreOffer)), loreOffersBefore);
+    ASSERT_EQ(phase(players[0], 1), Response::RespOk);
+    EXPECT_EQ(noticeCount(Event_GameLogNotice::SBA_SAGA_SACRIFICE), 0);
+}
+
+TEST_F(SagaChaptersTest, UndoingTheLastChapterOfADoubleFacedSagaBringsItBackAsASagaWithItsCounters)
+{
+    startGame();
+    SAGA_TO_LAST_CHAPTER("Test Turning Saga", saga, chapter);
+    ASSERT_EQ(resolve(players[0], chapter), Response::RespOk);
+    ASSERT_EQ(saga->getActiveFace(), QStringLiteral("Test Turned Beast"));
+    GameCommand command;
+    command.MutableExtension(Command_UndoResolve::ext);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+    ges.sendToGame(game);
+    EXPECT_EQ(saga->getZone(), zone(players[0], ZoneNames::TABLE));
+    EXPECT_TRUE(saga->getActiveFace().isEmpty());
+    EXPECT_EQ(lore(saga), 2);
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 0);
+    // The chapter is offered again.
+    bool offered = false;
+    for (const int index : indexes(players[0])) {
+        offered = offered || index == rules::kChapterOfferBase + 1;
+    }
+    EXPECT_TRUE(offered);
+}
+
+TEST_F(SagaChaptersTest, ALastChapterThatReturnsTheSagaWithoutTransformingItIsRefused)
+{
+    startGame();
+    SAGA_TO_LAST_CHAPTER("Test Exiling Saga", saga, chapter);
+    EXPECT_NE(resolve(players[0], chapter), Response::RespOk);
+    EXPECT_EQ(noticeCount(Event_GameLogNotice::RESOLVE_REFUSED), 1);
+    EXPECT_EQ(saga->getZone(), zone(players[0], ZoneNames::TABLE)); // nothing moved
+    EXPECT_EQ(lore(saga), 2);
+}
+
+TEST_F(SagaChaptersTest, ALastChapterOfASagaWithNoBackFaceIsRefusedAndMovesNothing)
+{
+    startGame();
+    SAGA_TO_LAST_CHAPTER("Test Hollow Saga", saga, chapter);
+    EXPECT_NE(resolve(players[0], chapter), Response::RespOk);
+    EXPECT_EQ(noticeCount(Event_GameLogNotice::RESOLVE_REFUSED), 1);
+    EXPECT_EQ(saga->getZone(), zone(players[0], ZoneNames::TABLE));
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 0);
+    EXPECT_EQ(lore(saga), 2);
 }
 
 } // namespace

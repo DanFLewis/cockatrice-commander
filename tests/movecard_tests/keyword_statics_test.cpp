@@ -119,7 +119,7 @@ const char *kScripts[][2] = {
     {"sword", "Name:Test Sword\nManaCost:2\nTypes:Artifact Equipment\n"
               "S:Mode$ Continuous | AffectedDefined$ Equipped | AddKeyword$ First Strike\n"},
     {"warding", "Name:Test Warding\nManaCost:2 W\nTypes:Enchantment\n"
-                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Ward:2\n"},
+                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Ward:Sacrifice a creature\n"},
     {"saga",
         "Name:Test Saga\n"
         "ManaCost:2 W\n"

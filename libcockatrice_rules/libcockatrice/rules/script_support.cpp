@@ -1,5 +1,7 @@
 #include "script_support.h"
 
+#include "mana_ability.h"
+
 #include "alt_cast_spec.h"
 #include "attach_spec.h"
 #include "count_expr.h"
@@ -157,7 +159,7 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
                  const QMap<QString, QString> *svars = nullptr)
 {
     if (ability.api == QLatin1String("Token")) {
-        reasons.append(TokenEffect::parse(ability).unsupported);
+        reasons.append(TokenEffect::parse(ability, svars).unsupported);
         return;
     }
     for (const auto &[key, value] : ability.params) {
@@ -492,14 +494,15 @@ void checkChain(const CardFace &face,
 }
 
 /// Keywords a static may grant while the server can still run the card: the ones combat reads, plus the
-/// plain ones that change nothing it checks. Hexproof, Shroud, Protection and Ward are not here: target
-/// legality does not read granted keywords yet (KW-S2c), so a grant of one keeps the face manual.
+/// plain ones that change nothing it checks. Hexproof, Shroud, a fixed Ward, Flash, Convoke and the plain trigger keywords are shown on the card but
+/// target legality does not read granted keywords yet (KW-S2c), so the server does not enforce them.
 bool isGrantableKeyword(const QString &keyword)
 {
     static const QSet<QString> grantable = {"Flying",       "Reach",   "Trample",       "Deathtouch", "Lifelink",
                                             "First Strike", "Double Strike", "Vigilance", "Menace",  "Haste",
-                                            "Defender",     "Indestructible"};
-    return grantable.contains(keyword);
+                                            "Defender",     "Indestructible", "Hexproof", "Shroud",
+                                            "Flash",        "Convoke", "Cascade", "Exalted", "Prowess", "Melee"};
+    return grantable.contains(keyword) || isFixedWard(keyword);
 }
 
 void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList &reasons)
@@ -524,7 +527,9 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
     const bool cda = pt.kind == PtStatic::Cda;
     // A pure keyword grant (no P/T in the same line) the server evaluates from the board each call.
     const KeywordGrant grant = KeywordGrant::parse(ability, face.svars);
-    bool grantOk = grant.supported() && pt.kind == PtStatic::None;
+    // A keyword grant may share its line with additive P/T ("gets +1/+1 and has flying"); PtStatic judges that half.
+    bool grantOk = grant.supported() && (pt.kind == PtStatic::None ||
+                                         (pt.kind == PtStatic::Additive && !pt.defining && pt.reasons.isEmpty()));
     for (const QString &keyword : grant.keywords) {
         if (!isGrantableKeyword(keyword)) {
             grantOk = false;
@@ -557,8 +562,8 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
                                key == QLatin1String("EffectZone"))) {
             continue; // KeywordGrant has checked these
         } else if (key == QLatin1String("AffectedDefined")) {
-            // Only `Self`, alone, on a static that adds to its own P/T.
-            if (pt.defining || value.trimmed() != QLatin1String("Self") || ability.has(QStringLiteral("Affected"))) {
+            // Self, Enchanted or Equipped (PtStatic reads them) on a static that adds to P/T.
+            if (pt.kind != PtStatic::Additive || pt.defining) {
                 reasons.append(QStringLiteral("static-param:Continuous.AffectedDefined"));
             }
         } else if (key == QLatin1String("AffectedZone")) {
@@ -802,7 +807,12 @@ FaceSupport checkSupport(const CardFace &face)
         int targeted = 0;
         bool playerChosen = false;
         ChainFlow flow;
-        checkChain(face, a, entry.reasons, targeted, playerChosen, flow);
+        if (a.kind == QLatin1String("AB") &&
+            (a.api == QLatin1String("Mana") || a.api == QLatin1String("ManaReflected"))) {
+            entry.reasons = manaAbilityReasons(face, i); // the mana path (MANA-S8), not the effect resolver
+        } else {
+            checkChain(face, a, entry.reasons, targeted, playerChosen, flow);
+        }
         entry.supported = entry.reasons.isEmpty() && !result.vetoed;
         result.abilities.append(entry);
     }

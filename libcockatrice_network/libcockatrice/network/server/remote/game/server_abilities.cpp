@@ -57,7 +57,8 @@ AbilityRefusal checkAbility(const rules::CardFace &face, int abilityIndex)
         }
         return r;
     }
-    if (face.abilities[abilityIndex].api == QLatin1String("Mana")) {
+    if (face.abilities[abilityIndex].api == QLatin1String("Mana") ||
+        face.abilities[abilityIndex].api == QLatin1String("ManaReflected")) {
         r.mana = true;
         r.unsupported = true;
         r.reason = QStringLiteral("a mana ability: tap it for mana instead");

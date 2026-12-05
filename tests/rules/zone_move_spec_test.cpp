@@ -99,3 +99,21 @@ TEST(ZoneMoveSpec, AnyOriginAndUnsupported)
     EXPECT_TRUE(parseLine("SP$ Draw | NumCards$ 1").unsupported.contains("api:Draw"));
     EXPECT_TRUE(parseLine("SP$ ChangeZone | Origin$ Graveyard").unsupported.contains("zone-zone:"));
 }
+
+TEST(ZoneMoveSpec, ReturnTransformedFromExile)
+{
+    const auto s = parseLine("DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield | "
+                             "Transformed$ True | GainControl$ True | SubAbility$ DBCleanup");
+    EXPECT_TRUE(s.unsupported.isEmpty());
+    EXPECT_TRUE(s.transformed);
+    EXPECT_TRUE(s.gainControl);
+    EXPECT_EQ(s.defined, QStringLiteral("Remembered"));
+}
+
+TEST(ZoneMoveSpec, TransformedIsNotReadForChangeZoneAll)
+{
+    const auto s = parseLine("DB$ ChangeZoneAll | ChangeType$ Card | Origin$ Exile | Destination$ Battlefield | "
+                             "Transformed$ True");
+    EXPECT_FALSE(s.transformed);
+    EXPECT_TRUE(s.unsupported.contains(QStringLiteral("zone-param:Transformed")));
+}

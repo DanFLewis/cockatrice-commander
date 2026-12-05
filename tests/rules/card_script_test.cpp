@@ -270,7 +270,16 @@ TEST(ScriptSupport, PlainCombatKeywordGrantsDoNotVetoTheFace)
 {
     for (const char *line : {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying & First Strike",
                              "Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Vigilance",
-                             "Mode$ Continuous | AffectedDefined$ Enchanted | AddKeyword$ Lifelink | Description$ x"}) {
+                             "Mode$ Continuous | AffectedDefined$ Enchanted | AddKeyword$ Lifelink | Description$ x",
+                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Hexproof",
+                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying & Shroud",
+                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Ward:2",
+                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Ward:{1}{U}",
+                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | AddPower$ 1",
+                             "Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddPower$ 2 | "
+                             "AddToughness$ 2 | AddKeyword$ Flying & Trample",
+                             "Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddPower$ 1",
+                             "Mode$ Continuous | AffectedDefined$ Enchanted | AddToughness$ 3"}) {
         CardFace face;
         face.statics.append(ScriptAbility::parse(line));
         const FaceSupport s = checkSupport(face);
@@ -279,13 +288,11 @@ TEST(ScriptSupport, PlainCombatKeywordGrantsDoNotVetoTheFace)
     }
 }
 
-TEST(ScriptSupport, TargetingAndParameterisedKeywordGrantsStayVetoed)
+TEST(ScriptSupport, ParameterisedAndUnreadableKeywordGrantsStayVetoed)
 {
-    for (const char *line : {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Hexproof",
-                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying & Shroud",
-                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Ward:2",
-                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Protection from red",
-                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | AddPower$ 1",
+    for (const char *line : {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Protection from red",
+                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Ward:Sacrifice a creature",
+                             "Mode$ Continuous | AffectedDefined$ Remembered | AddKeyword$ Flying",
                              "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | Condition$ Threshold",
                              "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | AffectedZone$ Graveyard"}) {
         CardFace face;
@@ -294,8 +301,8 @@ TEST(ScriptSupport, TargetingAndParameterisedKeywordGrantsStayVetoed)
         EXPECT_TRUE(s.vetoedByStatic) << line;
     }
     CardFace face;
-    face.statics.append(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | AddKeyword$ Hexproof"));
-    EXPECT_TRUE(checkSupport(face).vetoReasons.contains("keyword:Hexproof"));
+    face.statics.append(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | AddKeyword$ Ward:Pay 3 life"));
+    EXPECT_TRUE(checkSupport(face).vetoReasons.contains("keyword:Ward:Pay 3 life"));
 }
 
 TEST(ReplacementSpec, InertEventsDoNotVetoAndOthersDo)
@@ -849,7 +856,7 @@ TEST(PtStaticParse, UnsupportedWhenTheServerCannotEvaluateIt)
                              "Mode$ Continuous | Affected$ Creature | AddPower$ 1 | Condition$ PlayerTurn",
                              "Mode$ Continuous | AddPower$ 1",
                              "Mode$ Continuous | Affected$ Creature.Green | AddPower$ 1",
-                             "Mode$ Continuous | Affected$ Creature | AddPower$ 1 | AddKeyword$ Flying"}) {
+                             "Mode$ Continuous | Affected$ Creature | AddPower$ 1 | AddAbility$ Foo"}) {
         EXPECT_EQ(PtStatic::parse(ScriptAbility::parse(line)).kind, PtStatic::Unsupported) << line;
     }
 }
@@ -1348,10 +1355,18 @@ TEST(PtStaticParse, AffectedDefinedSelfIsASelfPump)
     EXPECT_FALSE(checkSupport(cdaFace("1/1", {"Mode$ Continuous | AffectedDefined$ Self | AddPower$ X"}, svars)).vetoed);
 
     for (const char *line : {"Mode$ Continuous | AffectedDefined$ Self | Affected$ Creature | AddPower$ 1",
-                             "Mode$ Continuous | AffectedDefined$ Enchanted | AddPower$ 1",
-                             "Mode$ Continuous | AffectedDefined$ Equipped | AddPower$ 1"}) {
+                             "Mode$ Continuous | AffectedDefined$ Remembered | AddPower$ 1"}) {
         EXPECT_EQ(PtStatic::parse(ScriptAbility::parse(line), svars).kind, PtStatic::Unsupported) << line;
         EXPECT_TRUE(checkSupport(cdaFace("1/1", {line}, svars)).vetoed) << line;
+    }
+}
+
+TEST(PtStaticParse, EnchantedAndEquippedAreSupported)
+{
+    for (const char *line : {"Mode$ Continuous | AffectedDefined$ Enchanted | AddPower$ 1",
+                             "Mode$ Continuous | AffectedDefined$ Equipped | AddPower$ 1 | AddKeyword$ Flying"}) {
+        EXPECT_EQ(PtStatic::parse(ScriptAbility::parse(line)).kind, PtStatic::Additive) << line;
+        EXPECT_FALSE(checkSupport(cdaFace("1/1", {line}, {})).vetoed) << line;
     }
 }
 

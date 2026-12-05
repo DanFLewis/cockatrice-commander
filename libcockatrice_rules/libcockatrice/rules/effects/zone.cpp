@@ -9,6 +9,7 @@
 #include "../target_spec.h"
 #include "../valid_selector.h"
 
+#include <QMap>
 #include <QSet>
 
 namespace rules
@@ -55,7 +56,8 @@ QStringList checkChangeZoneFromHand(const ScriptAbility &ability, bool playerCho
 /// remembered is the resolver's to know; a link whose remembering comes from another resolve is refused there.
 QStringList checkChangeZoneRemembered(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"Origin", "Destination", "LibraryPosition", "Defined", "Tapped"};
+    static const QSet<QString> allowed = {"Origin",  "Destination", "LibraryPosition", "Defined",
+                                          "Tapped",  "Transformed", "GainControl"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     reasons.removeAll(QStringLiteral("defined:ChangeZone.Remembered")); // read here
     const QString origin = ability.param(QStringLiteral("Origin"), QStringLiteral("(none)")).trimmed();
@@ -72,6 +74,17 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability, bool playerC
     if ((tapped != QLatin1String("True") && tapped != QLatin1String("False")) ||
         (tapped == QLatin1String("True") && destination != QLatin1String("Battlefield"))) {
         reasons.append(QStringLiteral("param:ChangeZone.Tapped"));
+    }
+    // Transformed$ True: the card returns from exile with its back face up. GainControl$ True (the caster controls it
+    // on the battlefield) is only read together with it; on its own it stays manual.
+    const bool transformed = ability.param(QStringLiteral("Transformed")).trimmed() == QLatin1String("True");
+    if (ability.has(QStringLiteral("Transformed")) &&
+        (!transformed || origin != QLatin1String("Exile") || destination != QLatin1String("Battlefield"))) {
+        reasons.append(QStringLiteral("param:ChangeZone.Transformed"));
+    }
+    if (ability.has(QStringLiteral("GainControl")) &&
+        (!transformed || ability.param(QStringLiteral("GainControl")).trimmed() != QLatin1String("True"))) {
+        reasons.append(QStringLiteral("param:ChangeZone.GainControl"));
     }
     return reasons;
 }
@@ -105,6 +118,50 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     return reasons;
 }
 
+/// The untargeted self exile that starts "exile this, then return it transformed": `Origin$ Battlefield |
+/// Destination$ Exile` with no target and no Defined$ (explicit `Defined$ Self` is handled by checkChangeZoneDefined).
+bool isSelfExile(const ScriptAbility &ability)
+{
+    return !ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("Defined")) &&
+           ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Battlefield") &&
+           ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile");
+}
+
+QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen);
+
+/// Exile this permanent, remember it, and have the next link return it transformed (the last chapter of a
+/// double-faced Saga, an "exile CARDNAME, then return it transformed" ability). Only that pair is automated: a
+/// bare self exile without Defined$ whose next link is anything else stays manual. The return link is checked as a
+/// link of its own.
+QStringList checkSelfExileReturn(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+{
+    static const QSet<QString> allowed = {"Origin", "Destination", "RememberChanged", "Defined"};
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    reasons.removeAll(QStringLiteral("defined:ChangeZone.Self"));
+    if (ability.param(QStringLiteral("RememberChanged")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:ChangeZone.RememberChanged"));
+    }
+    const QString sub = ability.param(QStringLiteral("SubAbility")).trimmed();
+    bool returnsTransformed = false;
+    if (svars && svars->contains(sub)) {
+        const ScriptAbility next = ScriptAbility::parse(svars->value(sub));
+        returnsTransformed = next.isValid() && next.api == QLatin1String("ChangeZone") &&
+                             next.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") &&
+                             next.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Exile") &&
+                             next.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield") &&
+                             next.param(QStringLiteral("Transformed")).trimmed() == QLatin1String("True");
+    }
+    if (!returnsTransformed) {
+        reasons.append(QStringLiteral("targets:none"));
+    }
+    return reasons;
+}
+
+QStringList checkChangeZoneWithSvars(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+{
+    return isSelfExile(ability) ? checkSelfExileReturn(ability, playerChosen, svars)
+                                : checkChangeZone(ability, playerChosen);
+}
 QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen)
 {
     if (!ability.has(QStringLiteral("ValidTgts")) && ability.has(QStringLiteral("Defined")) &&
@@ -165,6 +222,7 @@ void registerZoneChecks(EffectRegistry &registry)
 {
     EffectCheck check;
     check.check = checkChangeZone;
+    check.checkWithSvars = checkChangeZoneWithSvars;
     check.changesHand = true;
     check.changesBoard = true;
     registry.add(QStringLiteral("ChangeZone"), check);
