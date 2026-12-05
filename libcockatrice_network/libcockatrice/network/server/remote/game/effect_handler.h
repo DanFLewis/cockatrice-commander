@@ -188,6 +188,7 @@ std::shared_ptr<const EffectHandler> makeTapUntapHandler();
 std::shared_ptr<const EffectHandler> makeTapUntapAllHandler();
 std::shared_ptr<const EffectHandler> makeProliferateHandler();
 std::shared_ptr<const EffectHandler> makeAttachHandler();
+std::shared_ptr<const EffectHandler> makeChooseHandler();
 std::shared_ptr<const EffectHandler> makeLibraryLookHandler();
 std::shared_ptr<const EffectHandler> makeSetStateHandler();
 std::shared_ptr<const EffectHandler> makeZoneHandler();

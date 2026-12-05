@@ -28,6 +28,9 @@ EffectStatic entryOf(const ResolveUndoStep &step)
     entry.sourcePlayerId = step.data.value(QStringLiteral("sourcePlayerId")).toInt();
     entry.sourceCardId = step.cardId;
     entry.svar = step.data.value(QStringLiteral("svar")).toString();
+    entry.id = step.data.value(QStringLiteral("effectId")).toInt();
+    entry.triggers = step.data.value(QStringLiteral("triggers")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
+    entry.permanent = step.data.value(QStringLiteral("permanent")).toBool();
     return entry;
 }
 
@@ -40,7 +43,7 @@ public:
 
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
-        game->addEffectStatic(entry);
+        entry.id = game->addEffectStatic(entry);
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
         undoStep.handler = kFamily;
@@ -48,6 +51,9 @@ public:
         undoStep.cardId = entry.sourceCardId;
         undoStep.data.insert(QStringLiteral("sourcePlayerId"), entry.sourcePlayerId);
         undoStep.data.insert(QStringLiteral("svar"), entry.svar);
+        undoStep.data.insert(QStringLiteral("effectId"), entry.id);
+        undoStep.data.insert(QStringLiteral("triggers"), entry.triggers.join(QLatin1Char(',')));
+        undoStep.data.insert(QStringLiteral("permanent"), entry.permanent);
         undoSteps.append(undoStep);
     }
 
@@ -87,8 +93,13 @@ public:
             return QStringLiteral("the source of this effect has left; apply it by hand");
         }
         const rules::CardFace *sourceFace = serverrules::faceOf(*ctx.library, source);
-        if (!sourceFace || sourceFace->svars.value(spec.svar) != svars->value(spec.svar)) {
+        if (!sourceFace) {
             return QStringLiteral("the face this effect comes from is not known; apply it by hand");
+        }
+        for (const QString &name : spec.triggers + (spec.svar.isEmpty() ? QStringList() : QStringList{spec.svar})) {
+            if (sourceFace->svars.value(name) != svars->value(name)) {
+                return QStringLiteral("the face this effect comes from is not known; apply it by hand");
+            }
         }
         if (!ctx.caster) {
             return QStringLiteral("nobody controls this effect; apply it by hand");
@@ -98,6 +109,8 @@ public:
         entry.sourcePlayerId = source->getZone()->getPlayer()->getPlayerId();
         entry.sourceCardId = source->getId();
         entry.svar = spec.svar;
+        entry.triggers = spec.triggers;
+        entry.permanent = spec.permanent;
         out.effects.append(std::make_shared<EffectStaticEffect>(ctx.game, entry));
         return {};
     }

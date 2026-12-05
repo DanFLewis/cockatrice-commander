@@ -28,6 +28,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeSetStateHandler());
     add(effecthandlers::makeZoneHandler());
     add(effecthandlers::makeAttachHandler());
+    add(effecthandlers::makeChooseHandler());
     add(effecthandlers::makeLibraryLookHandler());
     add(effecthandlers::makeZoneAllHandler());
     add(effecthandlers::makeFixedTokensHandler());
