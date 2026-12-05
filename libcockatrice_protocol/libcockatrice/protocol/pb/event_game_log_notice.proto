@@ -72,7 +72,7 @@ message Event_GameLogNotice {
         // Automated card effects: until-end-of-turn buffs expired at the turn change; value is how many
         EOT_BUFFS_CLEARED = 39;
         // Automated card effects: card_name's ability (card_id is the ability token on the stack) was activated;
-        // reason lists cost issues (empty when none), value is the A: index.
+        // reason lists cost issues (empty when none), value is the A: index, source_card_id the source permanent.
         ABILITY_ACTIVATED = 40;
         // Automated card effects: a counterspell countered card_name (card_id is its id on the stack it left);
         // zone_name is the owner's zone it went to (graveyard, exile, hand or deck). A countered token or ability is just removed.

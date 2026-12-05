@@ -64,6 +64,7 @@ protected:
     QMap<QString, Server_CardZone *> zones;
     bool readyStart;
     int nextCardId;
+    AbilityTokenMark nextTokenMark;
 
     void revealTopCardIfNeeded(Server_CardZone *zone, GameEventStorage &ges);
 
@@ -112,6 +113,13 @@ public:
     }
 
     int newCardId();
+
+    /// Marks the token the next cmdCreateToken makes (an undo rebuilding an ability token on the stack); consumed
+    /// by that command.
+    void setNextTokenMark(const AbilityTokenMark &mark)
+    {
+        nextTokenMark = mark;
+    }
 
     /// Creates a token in @p zone and sends the events for it. Returns the token. Color and P/T are ignored
     /// for a face-down token.

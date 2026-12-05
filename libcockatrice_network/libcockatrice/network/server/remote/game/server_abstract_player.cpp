@@ -1321,7 +1321,9 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
 
     Server_Card *card = createTokenCard(zone, {cardName, cardProviderId}, xCoord, yCoord,
                                         nameFromStdString(cmd.annotation()), cmd.destroy_on_zone_change(), ges,
-                                        cmd.face_down(), nameFromStdString(cmd.color()), nameFromStdString(cmd.pt()));
+                                        cmd.face_down(), nameFromStdString(cmd.color()), nameFromStdString(cmd.pt()),
+                                        nextTokenMark);
+    nextTokenMark = AbilityTokenMark();
 
     // check if the token is a replacement for an existing card
     if (!targetCard) {

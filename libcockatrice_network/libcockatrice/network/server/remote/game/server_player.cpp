@@ -1616,6 +1616,7 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
     game->recomputeStatics(ges);
 
     event.set_card_id(card->getId());
+    event.set_source_card_id(card->getId());
     event.set_notice_type(Event_GameLogNotice::ABILITY_ACTIVATED);
     event.set_zone_name(ZoneNames::TABLE);
     event.set_value(-1);
