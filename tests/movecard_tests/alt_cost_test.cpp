@@ -398,8 +398,6 @@ protected:
     }
 };
 
-} // namespace
-
 #define NEED_SCRIPTS()                                                                                                 \
     if (realScript("f/fierce_guardianship.txt").isEmpty()) {                                                          \
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";                                                                   \
@@ -700,3 +698,5 @@ TEST_F(AltCostTest, AutomationOffRefuses)
     GameEventStorage ges;
     EXPECT_EQ(pay(p, spell, ges, Pay{.alt = true}).code, Response::RespFunctionNotAllowed);
 }
+
+} // namespace
