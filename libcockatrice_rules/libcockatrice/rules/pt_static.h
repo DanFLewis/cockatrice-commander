@@ -1,0 +1,69 @@
+#ifndef COCKATRICE_RULES_PT_STATIC_H
+#define COCKATRICE_RULES_PT_STATIC_H
+
+#include "card_script.h"
+#include "count_expr.h"
+#include "valid_selector.h"
+
+#include <QMap>
+#include <optional>
+
+namespace rules
+{
+
+/// A power or toughness amount: a plain integer, or a count expression (negated for `-X`).
+struct PtAmount
+{
+    int constant = 0;
+    bool negate = false;
+    std::optional<CountExpr> expr;
+
+    /// The amount, or nullopt when its count can't be known right now.
+    [[nodiscard]] std::optional<int> evaluate(const BoardView &board) const
+    {
+        if (!expr) {
+            return constant;
+        }
+        const std::optional<int> value = expr->evaluate(board);
+        return value ? std::optional<int>(negate ? -*value : *value) : std::nullopt;
+    }
+};
+
+/**
+ * What one `S:` line does to power and toughness (docs/forge-rules.md, build order step 6).
+ *
+ * Additive statics (`Mode$ Continuous | Affected$ ... | AddPower$ 1 | AddToughness$ 1`) all commute in
+ * layer 7c, so the server sums them. Cda statics (`CharacteristicDefining$ True | SetPower$ X`) define
+ * their own card's base P/T in layer 7a. Any other static that touches P/T (setting it for other cards,
+ * amounts the server can't count, conditions) is Unsupported: the cards it might affect stay manual.
+ * Statics that do not touch P/T, or that act outside the battlefield, are None.
+ */
+struct PtStatic
+{
+    enum Kind
+    {
+        None,
+        Additive,
+        Cda,
+        Unsupported,
+    };
+
+    Kind kind = None;
+    /// Additive and Unsupported: the cards it applies to (every card without an Affected$, only the
+    /// card itself for a characteristic-defining static, supported or not).
+    ValidSelector affected;
+    PtAmount power;     ///< Additive: bonus to power. Cda: the power, when setsPower
+    PtAmount toughness; ///< Additive: bonus to toughness. Cda: the toughness, when setsToughness
+    bool setsPower = false;     ///< Cda: SetPower$ present
+    bool setsToughness = false; ///< Cda: SetToughness$ present
+    bool defining = false;      ///< CharacteristicDefining$ True, whatever the kind
+    /// Why an amount can't be used (`svar-missing:X`, `count:CardCounters`, ...), for the coverage report.
+    QStringList reasons;
+
+    /// @p svars resolves named amounts (`AddPower$ X` with `SVar:X:Count$Valid ...`).
+    static PtStatic parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
+};
+
+} // namespace rules
+
+#endif

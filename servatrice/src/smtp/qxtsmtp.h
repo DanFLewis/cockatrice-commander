@@ -64,6 +64,9 @@ public:
     QByteArray password() const;
     void setPassword(const QByteArray& password);
 
+    QByteArray ehloDomain() const;
+    void setEhloDomain(const QByteArray& domain);
+
     int send(const QxtMailMessage& message);
     int pendingMessages() const;
     void clearPending();
