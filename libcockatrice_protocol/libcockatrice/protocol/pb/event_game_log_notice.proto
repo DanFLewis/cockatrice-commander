@@ -48,6 +48,9 @@ message Event_GameLogNotice {
         // Automated card effects: a command's trigger offers hit the flood cap; value is how many were left out.
         // Those triggers were not offered; resolve them by hand.
         TRIGGER_FLOOD_CAPPED = 35;
+        // Automated card effects: card_id (in zone_name, the battlefield) entered tapped because its own replacement
+        // effect says so; card_name is the card.
+        ENTERED_TAPPED = 43;
     }
 
     extend GameEvent {
