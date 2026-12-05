@@ -2,8 +2,10 @@
 #define COCKATRICE_RULES_KEYWORD_GRANT_H
 
 #include "card_script.h"
+#include "static_condition.h"
 #include "valid_selector.h"
 
+#include <QMap>
 #include <QStringList>
 
 namespace rules
@@ -15,7 +17,8 @@ namespace rules
  * `Affected$ <selector>` names the cards, `AffectedDefined$ Self` the card itself, and
  * `AffectedDefined$ Enchanted|Equipped` the card the source is attached to (parsed as `.EnchantedBy` or
  * `.EquippedBy` on the `Affected$` base). Only plain keywords are supported (`Flying`, `First Strike`,
- * `Flying & Haste`); parameterised ones (`Protection from black`, `Ward:2`), conditions, other
+ * `Flying & Haste`); a `CheckSVar$` / `IsPresent$` gate is allowed when the server can measure it.
+ * Parameterised keywords (`Protection from black`, `Ward:2`), other conditions, other
  * zones and side effects (`AddTrigger$`, `AddAbility$`, ...) put the line in `unsupported`.
  * `AddPower$` / `AddToughness$` are allowed alongside: PtStatic reads those.
  */
@@ -24,6 +27,8 @@ struct KeywordGrant
     bool present = false; ///< a Continuous static with AddKeyword$
     ValidSelector affected;
     QStringList keywords; ///< each keyword as written, e.g. "First Strike"
+    /// The `CheckSVar$` / `IsPresent$` gate; not conditional for a plain grant. Evaluate it with measure().
+    StaticCondition condition;
     QStringList unsupported; ///< stable reasons (`keyword:...`, `valid:...`, `param:...`, `affected:...`)
 
     [[nodiscard]] bool supported() const
@@ -31,7 +36,8 @@ struct KeywordGrant
         return present && unsupported.isEmpty() && !keywords.isEmpty();
     }
 
-    static KeywordGrant parse(const ScriptAbility &ability);
+    /// @p svars resolves `CheckSVar$ X` (the face's SVars); without them a gated grant is unsupported.
+    static KeywordGrant parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
 };
 
 } // namespace rules

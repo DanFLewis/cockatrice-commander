@@ -50,6 +50,7 @@ struct CountExpr::Node
     bool battlefield = false;
     bool graveyard = false;
     bool oppHands = false;
+    QString counterType; ///< non-empty: add up this counter type (`ALL` for every type) instead of counting cards
     std::shared_ptr<const Node> ref;
     QList<Op> ops;
 };
@@ -71,7 +72,18 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
             if (m == Match::Unknown) {
                 return false;
             }
-            total += m == Match::Yes ? 1 : 0;
+            if (m != Match::Yes) {
+                continue;
+            }
+            if (node.counterType.isEmpty()) {
+                total += 1;
+            } else if (node.counterType == QLatin1String("ALL")) {
+                for (int n : card.counters) {
+                    total += n;
+                }
+            } else {
+                total += card.counters.value(node.counterType, 0);
+            }
         }
         return true;
     };
@@ -349,7 +361,18 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     node->kind = Node::Cards;
     node->battlefield = plain || both;
     node->graveyard = grave || both;
-    if (!parseCountSelector(arg, node->graveyard, *node, reasons)) {
+    // `Count$Valid Saga.YouCtrl$CardCounters.LORE`: the counters of one type on the matching permanents.
+    QString selectorText = arg;
+    const int counterAt = arg.indexOf(QLatin1String("$CardCounters."));
+    if (counterAt >= 0) {
+        node->counterType = arg.mid(counterAt + 14).trimmed().toUpper();
+        selectorText = arg.left(counterAt).trimmed();
+        if (node->counterType.isEmpty() || selectorText.isEmpty() || !plain) {
+            reasons.append(QStringLiteral("valid:") + arg.mid(counterAt));
+            return nullptr;
+        }
+    }
+    if (!parseCountSelector(selectorText, node->graveyard, *node, reasons)) {
         return nullptr;
     }
     return node;

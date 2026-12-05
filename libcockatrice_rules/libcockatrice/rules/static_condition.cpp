@@ -79,6 +79,11 @@ bool holds(const ConditionCompare &cmp, const std::optional<int> &left, const st
     return true;
 }
 
+std::optional<int> evalSVar(const QString &name, const BoardView &board, const QMap<QString, QString> &svars)
+{
+    return CountExpr::parseAmount(name, svars).evaluate(board);
+}
+
 } // namespace
 
 bool ConditionCompare::test(int left, int right) const
@@ -163,6 +168,65 @@ StaticCondition StaticCondition::parse(const ScriptAbility &ability)
         }
     }
     return result;
+}
+
+QStringList StaticCondition::unmeasurable(const QMap<QString, QString> &svars) const
+{
+    QStringList reasons;
+    const auto check = [&](const QString &name) {
+        const CountExpr expr = CountExpr::parseAmount(name, svars);
+        if (!expr.isSupported()) {
+            reasons.append(expr.unsupported.isEmpty() ? QStringList{QStringLiteral("count:?")} : expr.unsupported);
+        }
+    };
+    if (hasSVarCheck && !svarName.isEmpty()) {
+        check(svarName);
+        if (!svarCompare.operandSVar.isEmpty()) {
+            check(svarCompare.operandSVar);
+        }
+    }
+    if (hasPresence && !presentCompare.operandSVar.isEmpty()) {
+        check(presentCompare.operandSVar);
+    }
+    return reasons;
+}
+
+StaticConditionCounts StaticCondition::measure(const BoardView &board, const QMap<QString, QString> &svars) const
+{
+    StaticConditionCounts counts;
+    if (hasSVarCheck) {
+        counts.svar = evalSVar(svarName, board, svars);
+        if (!svarCompare.operandSVar.isEmpty()) {
+            counts.svarOperand = evalSVar(svarCompare.operandSVar, board, svars);
+        }
+    }
+    if (hasPresence) {
+        int total = 0;
+        bool known = true;
+        const auto scan = [&](const QList<CardFacts> &cards) {
+            for (const CardFacts &card : cards) {
+                const Match m = presentSelector.matches(card);
+                if (m == Match::Unknown) {
+                    known = false;
+                } else if (m == Match::Yes) {
+                    ++total;
+                }
+            }
+        };
+        if (presentZone == QLatin1String("Graveyard")) {
+            scan(board.yourGraveyard);
+            scan(board.oppGraveyards);
+        } else {
+            scan(board.battlefield);
+        }
+        if (known) {
+            counts.present = total;
+        }
+        if (!presentCompare.operandSVar.isEmpty()) {
+            counts.presentOperand = evalSVar(presentCompare.operandSVar, board, svars);
+        }
+    }
+    return counts;
 }
 
 Match StaticCondition::evaluate(const StaticConditionCounts &counts) const
