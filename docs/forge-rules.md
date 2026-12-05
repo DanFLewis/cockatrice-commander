@@ -381,9 +381,7 @@ face is read).
 - Card types come from the card's script. A card with no script (most tokens) is a creature if it
   has P/T and otherwise unknown; a `DestroyAll` that can't tell whether such a card matches is
   refused and names the card.
-- Split cards on the stack can't be resolved yet: the server doesn't know which half was cast
-  (fix: an optional face name on `Command_ResolveCard`), and Fire is `DividedAsYouChoose`, which
-  needs the prompt protocol (build order step 4).
+- Split cards: the half cast (`CardToMove.active_face`, or `face_name` on the resolve command) is the one that resolves; one with no face is still refused. Fuse is not automated. An adventure half that resolves is exiled with the note "On an adventure"; casting the creature half from exile is manual (cost payment is not changed). A countered adventure goes to the graveyard.
 - Creating a game with `automate_card_effects` on a server with no cardsfolder is refused, but
   only the resolve-side refusal has a test; the create-game check lives in the protocol handler.
 - The desktop client logs resolve notices but has no Resolve button or create-game toggle yet;

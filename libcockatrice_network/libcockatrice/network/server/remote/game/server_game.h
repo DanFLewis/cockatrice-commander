@@ -588,12 +588,27 @@ public:
     {
         return activePlayer;
     }
+    /// Bumped when each turn begins (PW-LOYALTY reads it for "once per turn").
+    int getTurnEpoch() const
+    {
+        return turnHistoryEpoch;
+    }
     int getActivePhase() const
     {
         return activePhase;
     }
     void setActivePlayer(int newPlayer);
     void setActivePhase(int newPhase);
+    /// Step auto-advance (not priority auto-pass): after a hand draw in the draw step, a confirm of the attackers or
+    /// blockers, or combat damage, moves on to the next step when nothing waits on a player; unconfirming moves back.
+    /// Only with automated card effects. @p handDraw is true right after the active player drew by hand;
+    /// @p combatConfirmed after a confirm or unconfirm of the combat (only then does it move back a step).
+    void autoPassSteps(bool handDraw, bool combatConfirmed = false);
+    /// Whether a prompt, a stack item or an un-offered trigger event is waiting on a player.
+    bool stepsWaitOnPlayer() const
+    {
+        return pendingResolve.has_value() || !stackOrder.isEmpty() || !pendingTriggerEvents.isEmpty();
+    }
     /// The stops a player set (bit n = phase n); 0 for none.
     quint32 getPhaseStops(int playerId) const
     {
