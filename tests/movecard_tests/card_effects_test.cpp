@@ -296,6 +296,11 @@ const char *kScripts[][2] = {
                 "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
                 "ReplaceWith$ ETBTapped | Description$ CARDNAME enters tapped.\n"
                 "SVar:ETBTapped:DB$ Tap | Defined$ Self | ETB$ True\n"},
+    {"mdfcland", "Name:Test Spellside\nManaCost:1 R\nTypes:Sorcery\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 1\n"
+                 "AlternateMode:Modal\n\nALTERNATE\n\nName:Test Landside\nTypes:Land\n"
+                 "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
+                 "ReplaceWith$ ETBTapped | Description$ CARDNAME enters tapped.\n"
+                 "SVar:ETBTapped:DB$ Tap | Defined$ Self | ETB$ True\n"},
     {"tapchime", "Name:Test Tapchime\nTypes:Land\n"
                  "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
                  "ReplaceWith$ ETBTapped | Description$ CARDNAME enters tapped.\n"
@@ -438,7 +443,7 @@ std::string makeDeck()
                              "Test Oddity", "Test Sprawl", "Test Mire", "Test Morpher", "Test Reshaper",
                              "Test Growth", "Test Wither", "Test Oilrain", "Test Toxin",
                              "Test Pumper", "Test Ashen", "Test Voidstone", "Test Oppvoid", "Test Anchor", "Test Limbo", "Test Hush", "Test Shade", "Test Tide",
-                             "Test Dryad Land", "Test Tapland", "Test Tapchime", "Test Checkland", "Test Sloth",
+                             "Test Dryad Land", "Test Tapland", "Test Spellside", "Test Tapchime", "Test Checkland", "Test Sloth",
                              "Test Islandcheck", "Test Fastland", "Test Crowdland", "Test Lifeland", "Test Shockland",
                              "Test Revealland", "Island", "Island", "Island",
                              "Test Mind Rot", "Test Rummage", "Test Loot", "Test Sneer", "Test Cull", "Test Churner",
@@ -3671,6 +3676,30 @@ TEST_F(OfferedTriggersTest, TaplandEntersTappedOnAManualMove)
     ASSERT_EQ(notices.size(), 1);
     EXPECT_EQ(notices[0].card_id(), land->getId());
     EXPECT_EQ(notices[0].card_name(), "Test Tapland");
+}
+
+/// Webatrice #110: the back face of a double-faced land enters tapped when it is played as that face by hand.
+TEST_F(OfferedTriggersTest, BackFaceLandEntersTappedWhenPlayedAsThatFace)
+{
+    startGame();
+    Server_Card *card = inHand(players[0], "Test Spellside");
+    ASSERT_NE(card, nullptr);
+    GameEventStorage ges;
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+    cmd->set_start_player_id(players[0]->getPlayerId());
+    cmd->set_start_zone(ZoneNames::HAND);
+    CardToMove *item = cmd->mutable_cards_to_move()->add_card();
+    item->set_card_id(card->getId());
+    item->set_active_face("Test Landside");
+    cmd->set_target_player_id(players[0]->getPlayerId());
+    cmd->set_target_zone(ZoneNames::TABLE);
+    cmd->set_x(0);
+    cmd->set_y(0);
+    ASSERT_EQ(run(players[0], command, ges), Response::RespOk);
+    EXPECT_EQ(card->getActiveFace(), "Test Landside");
+    EXPECT_TRUE(card->getTapped());
+    EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::ENTERED_TAPPED).size(), 1);
 }
 
 /// PERM-RESOLVE: Resolve on a permanent spell puts it onto the battlefield as Play does, one undo unit.
