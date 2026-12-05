@@ -32,6 +32,7 @@ struct TriggerSpec
         BecomesTarget, ///< a permanent became the target of a spell or ability on a stack (triggers/becomes_target.cpp)
         ChapterResolved,  ///< a Saga's final chapter ability resolved (Mode$ AbilityResolves; triggers/final_chapter.cpp)
         ChapterTriggered, ///< a Saga's final chapter was offered (Mode$ AbilityTriggered; triggers/final_chapter.cpp)
+        ChangesZoneAll, ///< one or more cards moved together between zones (triggers/changes_zone_all.cpp)
     };
     enum class PlayerFilter
     {
@@ -67,6 +68,9 @@ struct TriggerSpec
     AttacksSpec attacks;
     /// DamageDone / DamageDoneOnce triggers: the parsed shape (triggers/damage_done.h); the server offers it from the combat damage deal and the Damage effect.
     DamageDoneSpec damageDone;
+    /// ChangesZoneAll triggers: `Origin$` and `Destination$` as zone names ("table", "grave", ...); empty means any.
+    QStringList originZones;
+    QStringList destinationZones;
 
     [[nodiscard]] bool supported() const
     {

@@ -18,6 +18,7 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerLifeGainedTrigger(*this);
     registerFinalChapterTrigger(*this);
     registerBecomesTargetTrigger(*this);
+    registerChangesZoneAllTrigger(*this);
 }
 
 TriggerModeRegistry &TriggerModeRegistry::instance()

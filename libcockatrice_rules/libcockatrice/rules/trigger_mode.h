@@ -22,6 +22,10 @@ struct TriggerContext
     bool subjectIsController = false;       ///< Drawn / LifeGained events: the player it happened to is the watcher's controller
     bool sourceKnown = false;               ///< BecomesTarget events: the targeting spell or ability's controller is known
     bool sourceIsController = false;        ///< BecomesTarget events: the watcher's controller controls that source
+    // ChangesZoneAll events: one batch of cards moved together from one zone to another.
+    QString originZone;                     ///< zone name the batch left ("table", "grave", ...)
+    QString destinationZone;                ///< zone name it arrived in
+    QList<CardFacts> batch;                 ///< each card as the watcher sees it (youControl, youOwn, isSource set)
     // Attacks events: what the attacker attacked, as the watcher's controller sees it.
     bool attackedKnown = false;             ///< the attacked player or planeswalker is known (a battle is not)
     bool attackedIsPlaneswalker = false;    ///< a planeswalker, otherwise a player
@@ -44,6 +48,7 @@ struct TriggerEventRule
     bool subjectless = false;     ///< no card moved (a phase began): only the context's phase fields are set
     bool subjectIsAttacker = false; ///< the subject is a declared attacker (live) and the context carries what it attacked
     bool subjectIsSpell = false;  ///< the subject is a spell just put on a stack: the context carries its SpellFacts
+    bool subjectIsBatch = false;  ///< the subject is a batch of cards moved together: the context carries the batch
     bool subjectIsPlayer = false; ///< the subject is a player (drew, gained life): the context carries subjectIsController
     bool subjectIsLive = false;   ///< the subject is a card still on a battlefield, read when the offer is made
     bool subjectIsDamage = false; ///< the subject is the source of damage; the event carries what it hit (TriggerEvent damage fields)
@@ -95,6 +100,7 @@ void registerTapsTrigger(TriggerModeRegistry &registry);
 void registerLifeGainedTrigger(TriggerModeRegistry &registry);
 void registerBecomesTargetTrigger(TriggerModeRegistry &registry);
 void registerFinalChapterTrigger(TriggerModeRegistry &registry);
+void registerChangesZoneAllTrigger(TriggerModeRegistry &registry);
 
 } // namespace rules
 

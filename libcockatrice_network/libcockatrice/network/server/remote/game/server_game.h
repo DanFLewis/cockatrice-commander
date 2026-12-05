@@ -393,6 +393,12 @@ public:
     /// Puts a token on the controller's stack for each supported self-enters or self-dies trigger of the
     /// remembered events, then forgets them. Nothing runs until the controller resolves the token.
     void offerTriggers(GameEventStorage &ges);
+    /// Remembers a ChangesZoneAll batch. Cards one command moves from and to the same zone names in several calls
+    /// (an effect moving a graveyard one card at a time) are one batch.
+    void noteZoneBatch(const TriggerEvent &batch);
+    /// Offers only the ChangesZoneAll batches of the command (what a resolve, an ability or combat damage moved),
+    /// and forgets every other event.
+    void offerZoneBatches(GameEventStorage &ges);
     bool isTurnOrderReversed() const
     {
         return turnOrderReversed;
@@ -457,6 +463,10 @@ public:
     /// is what combat math should merge into the card's own keywords.
     void eotDeltaOf(int playerId, int cardId, int &power, int &toughness) const;
     QStringList eotKeywordsOf(int playerId, int cardId) const;
+    /// ANIM-S1b: the base power and toughness the latest Animate buff on the card sets; false when none does.
+    bool eotSetPtOf(int playerId, int cardId, int &power, int &toughness) const;
+    /// ANIM-S1b: the types Animate buffs add to the card.
+    QStringList eotTypesOf(int playerId, int cardId) const;
     /// "+3/+3, Trample" for the card, or an empty string when no buff applies (ServerInfo_Card.eot_buffs).
     QString eotSummaryOf(int playerId, int cardId) const;
     /// Regeneration shields (EndOfTurnBuff::regenShield) on the card. A shield is consumed through
