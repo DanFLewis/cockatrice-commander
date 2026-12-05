@@ -62,7 +62,10 @@ FaceSupport checkSupport(const CardFace &face);
 
 /// Checks one ability link in isolation (without following SubAbility$). Returns the unsupported
 /// reasons for this link, or an empty list when the link can be automated.
-QStringList checkAbilityLink(const ScriptAbility &ability, bool playerChosen = false);
+/// @p svars (the face's SVars) lets amount parameters such as `NumDmg$ X` be judged as computed amounts; without
+/// them only plain integers pass.
+QStringList checkAbilityLink(const ScriptAbility &ability, bool playerChosen = false,
+                             const QMap<QString, QString> *svars = nullptr);
 
 /// True for a Continuous static that adds, removes or sets types (AddType$, RemoveType$, SetType$,
 /// RemoveCardTypes$, AddAllCreatureTypes$ and the like).

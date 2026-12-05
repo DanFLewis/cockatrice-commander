@@ -35,6 +35,7 @@ struct CountExpr::Node
         AllHands,
         Domain,
         Ref,
+        TargetPower,
     };
     struct Op
     {
@@ -175,6 +176,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::Ref:
             value = evaluateNode(*node.ref, board);
             break;
+        case Node::TargetPower:
+            value = board.targetPower;
+            break;
     }
     for (const Node::Op &op : node.ops) {
         if (!value) {
@@ -287,6 +291,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::Number;
         return node;
     }
+    if (head == QLatin1String("Targeted$CardPower")) {
+        node->kind = Node::TargetPower;
+        return node;
+    }
     if (head.startsWith(QLatin1String("SVar$"))) {
         const QString name = head.mid(5).trimmed();
         if (!svars.contains(name)) {
@@ -385,6 +393,38 @@ CountExpr CountExpr::parse(const QString &text, const QMap<QString, QString> &sv
         expr.unsupported.append(QStringLiteral("count:?"));
     }
     return expr;
+}
+
+CountExpr CountExpr::parseAmount(const QString &text, const QMap<QString, QString> &svars)
+{
+    const QString trimmed = text.trimmed();
+    const bool inlineExpr = trimmed.startsWith(QLatin1String("Count$")) || trimmed.startsWith(QLatin1String("Targeted$")) ||
+                            trimmed.startsWith(QLatin1String("Number$")) || trimmed.startsWith(QLatin1String("SVar$"));
+    return parse(inlineExpr ? trimmed : QStringLiteral("SVar$") + trimmed, svars);
+}
+
+namespace
+{
+bool nodeUsesTarget(const Node &node)
+{
+    if (node.kind == Node::TargetPower) {
+        return true;
+    }
+    if (node.ref && nodeUsesTarget(*node.ref)) {
+        return true;
+    }
+    for (const Node::Op &op : node.ops) {
+        if (op.operand && nodeUsesTarget(*op.operand)) {
+            return true;
+        }
+    }
+    return false;
+}
+} // namespace
+
+bool CountExpr::usesTarget() const
+{
+    return root && nodeUsesTarget(*root);
 }
 
 std::optional<int> CountExpr::evaluate(const BoardView &board) const
