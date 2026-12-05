@@ -23,6 +23,8 @@
 #include "../server_response_containers.h"
 #include "libcockatrice/protocol/pb/game_event_context.pb.h"
 #include "server_card_effects.h"
+#include "server_combat.h"
+#include "server_trigger_offers.h"
 
 // IWYU pragma: keep
 // ServerInfo_Game is passed by value to the gameInfoChanged() signal, so the
@@ -112,6 +114,7 @@ private:
     bool commanderRules;
     bool automateCardEffects;
     QList<ResolveRecord> resolveHistory;
+    CombatState combatState;
     // Game-wide stack order, bottom to top. Zones stay the owner of the cards; this only orders
     // them across players. Tracked, never enforced. Maintained by Server_CardZone's stack hooks.
     QList<StackRef> stackOrder;
@@ -120,9 +123,9 @@ private:
     bool hasLastRemovedStack = false;
     StackRef lastRemovedStack;
     int lastRemovedStackIndex = 0;
-    /// Cards that entered their mover's battlefield during the command being processed; offerTriggers() turns
-    /// them into trigger offers once the move is finished.
-    QList<QPointer<QObject>> enteredCards; // Server_Cards, held weakly
+    /// Events of the command being processed that may trigger cards; offerTriggers() turns them into trigger
+    /// offers once the command is finished.
+    QList<TriggerEvent> pendingTriggerEvents;
     static constexpr int MAX_RESOLVE_HISTORY = 10;
     // Commander rules designations: the holder's player id, or -1. A designation whose holder left
     // while active goes to the next active player (rule 800.4a); pendingDesignations marks those.
@@ -259,6 +262,14 @@ public:
             resolveHistory.removeFirst();
         }
     }
+    CombatState &getCombat()
+    {
+        return combatState;
+    }
+    const CombatState &getCombat() const
+    {
+        return combatState;
+    }
     bool hasResolveHistory() const
     {
         return !resolveHistory.isEmpty();
@@ -293,17 +304,25 @@ public:
     {
         resolveHistory.clear();
     }
-    /// Automated card effects: remembers @p card, which just entered its mover's battlefield from another zone.
-    void noteEntered(QObject *card)
+    /// Automated card effects: remembers an event of the command being processed.
+    void noteTriggerEvent(const TriggerEvent &event)
     {
-        enteredCards.append(card);
+        pendingTriggerEvents.append(event);
     }
+    void clearTriggerEvents()
+    {
+        pendingTriggerEvents.clear();
+    }
+    /// Remembers @p card, which just entered its mover's battlefield from another zone.
+    void noteEntered(QObject *card);
     void clearEntered()
     {
-        enteredCards.clear();
+        clearTriggerEvents();
     }
-    /// Puts a token on the controller's stack for each supported self-enters trigger of the remembered cards,
-    /// then forgets them. Nothing runs until the controller resolves the token.
+    /// The cards that entered their mover's battlefield during the command being processed.
+    QList<QPointer<QObject>> enteredCards() const;
+    /// Puts a token on the controller's stack for each supported self-enters or self-dies trigger of the
+    /// remembered events, then forgets them. Nothing runs until the controller resolves the token.
     void offerTriggers(GameEventStorage &ges);
     bool isTurnOrderReversed() const
     {

@@ -17,13 +17,18 @@ line there when you reserve one.
 | | 1300 | `Command_SetDesignation` |
 | | 1301 | `Command_ResolveCard` |
 | | 1302 | `Command_UndoResolve` |
+| | 1310 | `Command_DeclareAttacker` |
+| | 1312 | `Command_ConfirmCombat` |
 | `extend GameEvent` | 2020 | `Event_ChangeZoneProperties` |
 | | 2021 | `Event_ReverseTurn` |
 | | 2022 | `Event_GameLogNotice` |
 | | 2023 | `Event_PlayerOrderChanged` |
+| | 2030 | `Event_CombatChanged` |
 | | 2040 | `Event_StackChanged` |
 | `Event_GameLogNotice.NoticeType` | 1-14 | `UNDO_DRAW_FAILED` through `TRIGGER_OFFERED` |
+| | 21 | `COMBAT_REFUSED` |
 | | 30-31 | `LETHAL_DAMAGE`, `LOYALTY_ZERO` |
+| | 35 | `TRIGGER_FLOOD_CAPPED` |
 | `CardAttribute` | 1-8 | `AttrTapped` through `AttrDamage` |
 
 The older core ranges (1000-1036 for game commands and so on) are not repeated here; the test covers them.
