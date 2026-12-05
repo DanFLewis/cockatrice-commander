@@ -1,0 +1,473 @@
+/** @file dig_until_test.cpp
+ *  @brief Tests for DigUntil and Dig with ChangeValid$ (DIG-S2): the support check, the order prompt, where the
+ *         found and revealed cards go, remembered cards, the reveal cap and undo. Scripts are made-up cards.
+ *  @ingroup Tests
+ */
+
+#include "game/effect_handler.h"
+#include "game/game_config.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_counter.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <algorithm>
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+class LowestRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+};
+
+const char *kScripts[][2] = {
+    {"dighand", "Name:Test Dig Hand\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Card.Land | FoundDestination$ Hand | RevealedDestination$ Library | RevealedLibraryPosition$ -1\n"},
+    {"digfield", "Name:Test Dig Field\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Card.Land | FoundDestination$ Battlefield | RevealedDestination$ Graveyard\n"},
+    {"digrandom", "Name:Test Dig Random\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Card.Land | FoundDestination$ Hand | RevealedDestination$ Library | RevealedLibraryPosition$ -1 | RevealRandomOrder$ True\n"},
+    {"dignone", "Name:Test Dig None\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Card.Planeswalker | FoundDestination$ Hand | RevealedDestination$ Graveyard\n"},
+    {"digremember", "Name:Test Dig Remember\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Card.Land | FoundDestination$ Exile | RevealedDestination$ Graveyard | RememberFound$ True | SubAbility$ DBBack\n"
+                    "SVar:DBBack:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Hand | SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"digland", "Name:Test Dig Land\nManaCost:G\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 4 | ChangeNum$ 1 | ChangeValid$ Card.Land\n"},
+    {"forest", "Name:Test Forest\nTypes:Basic Land Forest\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    for (const char *name : {"Test Dig Hand", "Test Dig Field", "Test Dig Random", "Test Dig None", "Test Dig Remember",
+                             "Test Dig Land"}) {
+        deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 6; ++i) {
+        deck.addCard("Test Forest", "main");
+    }
+    for (int i = 0; i < 70; ++i) {
+        deck.addCard("Test Bear", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+QList<Event_GameLogNotice> noticesOf(const GameEventStorage &ges, Event_GameLogNotice::NoticeType type)
+{
+    QList<Event_GameLogNotice> result;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext) &&
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() == type) {
+            result.append(event.GetExtension(Event_GameLogNotice::ext));
+        }
+    }
+    return result;
+}
+
+Event_PromptRequest requestOf(const GameEventStorage &ges, bool toOthers = false)
+{
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_PromptRequest::ext) &&
+            item->getRecipients().testFlag(GameEventStorageItem::SendToOthers) == toOthers) {
+            return event.GetExtension(Event_PromptRequest::ext);
+        }
+    }
+    return {};
+}
+
+class DigUntilTest : public ::testing::Test
+{
+protected:
+    LowestRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[3];
+    QuietUserInterface *uis[3] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[3] = {};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &script : kScripts) {
+            server.library.addScript(script[0], script[1]);
+        }
+        for (int i = 0; i < 3; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame()
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 3,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = true};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 3; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    /// Moves the first card called @p name from the library to the stack, so only bears are left near the top.
+    static Server_Card *cast(Server_Player *player, const QString &name)
+    {
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+        Server_CardZone *stack = player->getZones().value(ZoneNames::STACK);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() == name) {
+                CardToMove move;
+                move.set_card_id(i); // the library addresses cards by position
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, deck, {&move}, stack, 0, 0), Response::RespOk);
+                return stack->getCards().last();
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    /// Makes the first Test Forest of the library sit at @p index: forests above it go to the bottom, a forest below
+    /// it is moved up. The cards above it are never lands.
+    static void forestAt(Server_Player *player, int index)
+    {
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+        for (int tries = 0; tries < 20; ++tries) {
+            int first = -1;
+            const QList<Server_Card *> cards = deck->getCards();
+            for (int i = 0; i < cards.size(); ++i) {
+                if (cards[i]->getName() == QLatin1String("Test Forest")) {
+                    first = i;
+                    break;
+                }
+            }
+            ASSERT_GE(first, 0);
+            if (first == index) {
+                return;
+            }
+            CardToMove move;
+            move.set_card_id(first);
+            GameEventStorage ges;
+            const int target = first > index ? index : int(cards.size()) - 1;
+            ASSERT_EQ(player->moveCard(ges, deck, {&move}, deck, target, 0), Response::RespOk);
+            if (first > index) {
+                return;
+            }
+        }
+    }
+
+    static QList<int> ids(const Server_CardZone *zone)
+    {
+        QList<int> result;
+        for (const Server_Card *card : zone->getCards()) {
+            result.append(card->getId());
+        }
+        return result;
+    }
+
+    static QList<int> library(Server_Player *player)
+    {
+        return ids(player->getZones().value(ZoneNames::DECK));
+    }
+
+    static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(card->getId());
+        ResponseContainer rc(0);
+        return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode answer(Server_Player *player,
+                                         unsigned promptId,
+                                         std::initializer_list<unsigned> options,
+                                         GameEventStorage &ges)
+    {
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(promptId);
+        for (unsigned o : options) {
+            cmd.add_option(o);
+        }
+        ResponseContainer rc(0);
+        return player->cmdPromptResponse(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode undoResolve(Server_Player *player)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
+    unsigned pendingId() const
+    {
+        return game->getPendingResolve() ? game->getPendingResolve()->promptId : 0;
+    }
+};
+
+TEST_F(DigUntilTest, SupportCheck)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ DigUntil | Valid$ Card.Land | FoundDestination$ Hand | "
+                                                    "RevealedDestination$ Library | RevealedLibraryPosition$ -1 | RevealRandomOrder$ True")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Saga | FoundDestination$ Battlefield | "
+                                                    "RevealedDestination$ Library | RevealedLibraryPosition$ -1 | RevealRandomOrder$ True")),
+              QStringList{});
+    // What stays manual, and why.
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | Defined$ Opponent"))
+                    .contains(QStringLiteral("dig:player")));
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | Amount$ 2"))
+                    .contains(QStringLiteral("dig:amount")));
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | FoundDestination$ PlanarDeck"))
+                    .contains(QStringLiteral("dig:found-destination")));
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | RevealedLibraryPosition$ 0"))
+                    .contains(QStringLiteral("dig:library-position")));
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | GainControl$ True")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | ImprintFound$ True")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | NoMoveRevealed$ True")).isEmpty());
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 4 | ChangeNum$ 1 | ChangeValid$ Card.Land")), QStringList{});
+    EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("DigUntil")), nullptr);
+}
+
+TEST_F(DigUntilTest, FoundCardToHandAndTheRestOrderedOnTheBottom)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Dig Hand");
+    forestAt(players[0], 3);
+    const QList<int> before = library(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest order = requestOf(ges);
+    EXPECT_EQ(order.prompt().kind(), ServerInfo_Prompt::ORDER_CARDS);
+    ASSERT_EQ(order.prompt().options_size(), 3); // the three bears above the forest
+    EXPECT_EQ(library(players[0]), before);      // nothing moves until answered
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], order.prompt().prompt_id(), {2, 0, 1}, done), Response::RespOk);
+    EXPECT_NE(players[0]->getZones().value(ZoneNames::HAND)->getCard(before[3]), nullptr);
+    QList<int> expected = before.mid(4);
+    expected << before[2] << before[0] << before[1];
+    EXPECT_EQ(library(players[0]), expected);
+    const auto notices = noticesOf(done, Event_GameLogNotice::DIG_UNTIL);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices[0].value(), 4);
+    EXPECT_EQ(notices[0].card_id(), before[3]);
+    EXPECT_NE(notices[0].reason().find("Test Forest"), std::string::npos); // the reveal is public
+    // One undo unit puts everything back where it was.
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(library(players[0]), before);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCard(before[3]), nullptr);
+}
+
+TEST_F(DigUntilTest, FoundCardOntoTheBattlefieldAndTheRestToTheGraveyard)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Dig Field");
+    forestAt(players[0], 2);
+    const QList<int> before = library(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u); // the graveyard asks no order
+    EXPECT_NE(players[0]->getZones().value(ZoneNames::TABLE)->getCard(before[2]), nullptr);
+    Server_CardZone *grave = players[0]->getZones().value(ZoneNames::GRAVE);
+    EXPECT_NE(grave->getCard(before[0]), nullptr);
+    EXPECT_NE(grave->getCard(before[1]), nullptr);
+    EXPECT_EQ(library(players[0]), before.mid(3));
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(library(players[0]), before);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCard(before[2]), nullptr);
+}
+
+TEST_F(DigUntilTest, RandomOrderAsksNothingAndKeepsEveryCard)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Dig Random");
+    forestAt(players[0], 4);
+    const QList<int> before = library(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u);
+    const QList<int> after = library(players[0]);
+    ASSERT_EQ(after.size(), before.size() - 1);
+    EXPECT_EQ(after.mid(0, after.size() - 4), before.mid(5));
+    QList<int> bottom = after.mid(after.size() - 4);
+    QList<int> bears = before.mid(0, 4);
+    std::sort(bottom.begin(), bottom.end());
+    std::sort(bears.begin(), bears.end());
+    EXPECT_EQ(bottom, bears);
+}
+
+TEST_F(DigUntilTest, ARevealLongerThanTheCapStaysManual)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Dig None"); // no planeswalker: the whole library would be revealed
+    const QList<int> before = library(players[0]);
+    ASSERT_GT(before.size(), 60);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(library(players[0]), before);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::GRAVE)->getCards().size(), 0);
+}
+
+TEST_F(DigUntilTest, RememberedFoundCardIsHandedToTheNextLink)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Dig Remember");
+    forestAt(players[0], 1);
+    const QList<int> before = library(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    // Exiled by the DigUntil, then returned to the hand by the ChangeZone of the remembered card.
+    EXPECT_NE(players[0]->getZones().value(ZoneNames::HAND)->getCard(before[1]), nullptr);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::EXILE)->getCards().size(), 0);
+    EXPECT_NE(players[0]->getZones().value(ZoneNames::GRAVE)->getCard(before[0]), nullptr);
+}
+
+TEST_F(DigUntilTest, TheTopMovingOnSkipsTheRevealInsteadOfActingOnOtherCards)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Dig Hand");
+    forestAt(players[0], 3);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest order = requestOf(ges);
+    // The top card is drawn by hand while the question is open: the answer no longer fits.
+    Server_CardZone *deck = players[0]->getZones().value(ZoneNames::DECK);
+    CardToMove move;
+    move.set_card_id(0);
+    GameEventStorage manual;
+    ASSERT_EQ(players[0]->moveCard(manual, deck, {&move}, players[0]->getZones().value(ZoneNames::HAND), 0, 0), Response::RespOk);
+    const QList<int> now = library(players[0]);
+    GameEventStorage done;
+    EXPECT_NE(answer(players[0], order.prompt().prompt_id(), {0, 1, 2}, done), Response::RespOk);
+    EXPECT_EQ(library(players[0]), now);
+}
+
+TEST_F(DigUntilTest, DigWithChangeValidOffersOnlyMatchingCardsAndNamesThePickedOne)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Dig Land");
+    forestAt(players[0], 2);
+    const QList<int> before = library(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    // The one forest among the four is taken without a pick; the other three are ordered on the bottom.
+    const Event_PromptRequest order = requestOf(ges);
+    EXPECT_EQ(order.prompt().kind(), ServerInfo_Prompt::ORDER_CARDS);
+    ASSERT_EQ(order.prompt().options_size(), 3);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], order.prompt().prompt_id(), {0, 1, 2}, done), Response::RespOk);
+    EXPECT_NE(players[0]->getZones().value(ZoneNames::HAND)->getCard(before[2]), nullptr);
+    const auto notices = noticesOf(done, Event_GameLogNotice::LIBRARY_LOOKED);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_NE(notices[0].reason().find("Test Forest"), std::string::npos);
+}
+
+} // namespace

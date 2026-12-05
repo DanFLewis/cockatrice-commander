@@ -287,9 +287,9 @@ TEST_F(LibraryLookTest, SupportCheck)
     // What stays manual, and why.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Scry | ScryNum$ X")), QStringList{QStringLiteral("expr:Scry.ScryNum")});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Scry | ScryNum$ 21")), QStringList{QStringLiteral("cap:Scry.ScryNum")});
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 5 | ChangeNum$ 1 | NoReveal$ True | ChangeValid$ Creature"))
-                    .contains(QStringLiteral("param:Dig.ChangeValid")));
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ 1")).contains(QStringLiteral("dig:reveal")));
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 5 | ChangeNum$ 1 | NoReveal$ True | ChangeValid$ Creature")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ 1")), QStringList{}); // public pick
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | NoReveal$ True | DestinationZone$ Battlefield"))
                     .contains(QStringLiteral("dig:destination")));
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ All | NoReveal$ True"))
