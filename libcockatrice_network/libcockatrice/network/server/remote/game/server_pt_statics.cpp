@@ -243,7 +243,7 @@ void recomputePtStatics(Server_Game *game,
             bool manual = false;
             for (const Source &source : sources) {
                 rules::CardFacts facts = serverrules::factsOf(
-                    library, card, source.controller == player, source.card == card, source.card->getParentCard() == card);
+                    library, card, source.controller == player, source.card == card, source.card->getParentCard() == card, source.card);
                 facts.typesMutable = typesMutable;
                 for (const Resolved &resolved : source.statics) {
                     const rules::Match match = resolved.ptStatic.affected.matches(facts);
