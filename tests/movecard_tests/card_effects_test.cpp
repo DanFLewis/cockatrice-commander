@@ -25,12 +25,14 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
@@ -39,10 +41,13 @@
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_move_card.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_player.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_zone.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -106,6 +111,10 @@ public:
     {
         return hasLibrary ? &library : nullptr;
     }
+    int getPromptTimeoutSeconds() const override
+    {
+        return 3;
+    }
 };
 
 const char *kScripts[][2] = {
@@ -133,6 +142,21 @@ const char *kScripts[][2] = {
     {"wardbear", "Name:Test Ward Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Hexproof\n"},
     {"mantle", "Name:Test Mantle\nManaCost:2 W\nTypes:Enchantment\n"
                "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player | Prevent$ True\n"},
+    {"boon", "Name:Test Boon\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 2 | Optional$ True\n"},
+    {"pick", "Name:Test Pick\nManaCost:2 U\nTypes:Sorcery\n"
+             "A:SP$ Charm | Choices$ DBDraw,DBGain\n"
+             "SVar:DBDraw:DB$ Draw | NumCards$ 1 | SpellDescription$ Draw a card.\n"
+             "SVar:DBGain:DB$ GainLife | LifeAmount$ 4 | SpellDescription$ Gain 4 life.\n"},
+    {"twinmode", "Name:Test Twin Mode\nManaCost:2 U\nTypes:Sorcery\n"
+                 "A:SP$ Charm | Choices$ DBDraw,DBGain | CharmNum$ 2\n"
+                 "SVar:DBDraw:DB$ Draw | NumCards$ 1\n"
+                 "SVar:DBGain:DB$ GainLife | LifeAmount$ 4\n"},
+    {"favor", "Name:Test Favor\nManaCost:W\nTypes:Sorcery\n"
+              "A:SP$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent | SubAbility$ DBGive\n"
+              "SVar:DBGive:DB$ GainLife | Defined$ ChosenPlayer | LifeAmount$ 5\n"},
+    {"hollow", "Name:Test Hollow\nManaCost:W\nTypes:Sorcery\nA:SP$ Charm | Choices$ DBNowhere\n"},
+    {"badfavor", "Name:Test Bad Favor\nManaCost:W\nTypes:Sorcery\n"
+                 "A:SP$ GainLife | Defined$ ChosenPlayer | LifeAmount$ 5\n"},
     {"chime", "Name:Test Chime\nManaCost:2\nTypes:Artifact Creature Construct\nPT:1/1\n"
               "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
               "Execute$ TrigDraw | TriggerDescription$ When this enters, draw a card.\n"
@@ -260,7 +284,8 @@ std::string makeDeck()
                              "Test Golem", "Test Sword", "Mystery Card", "Test Smite", "Test Banish", "Test Recall",
                              "Test Bury", "Test Tuck", "Test Jab", "Test Ward Bear", "Test Mantle", "Test Maybe",
                              "Test Shroud Bear", "Test Pro Bear", "Test Warded Bear", "Test Cheap Smite", "Test Modal",
-                             "Test Twice", "Test Ember // Test Frost", "Test Blast", "Test Titan", "Test Phoenix",
+                             "Test Twice", "Test Ember // Test Frost", "Test Boon", "Test Pick", "Test Twin Mode",
+                             "Test Favor", "Test Bad Favor", "Test Hollow", "Test Blast", "Test Titan", "Test Phoenix",
                              "Test Wisp", "Test Walker", "Test Siege", "Test Leech", "Test Fang", "Test Sweep",
                              "Test Scorch", "Test Pinch", "Test Zap", "Test Bolt", "Test Bolt", "Test Bolt", "Test Zap",
                              "Test Siege", "Test Muster", "Test Pair", "Test Study", "Test Ghost", "Test Horde",
@@ -305,6 +330,31 @@ QString refusalOf(const GameEventStorage &ges)
 {
     const QList<Event_GameLogNotice> refused = noticesOf(ges, Event_GameLogNotice::RESOLVE_REFUSED);
     return refused.isEmpty() ? QString() : QString::fromStdString(refused.first().reason());
+}
+
+Event_PromptRequest requestOf(const GameEventStorage &ges, bool toOthers = false)
+{
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_PromptRequest::ext) &&
+            item->getRecipients().testFlag(GameEventStorageItem::SendToOthers) == toOthers) {
+            return event.GetExtension(Event_PromptRequest::ext);
+        }
+    }
+    return {};
+}
+
+int closedCount(const GameEventStorage &ges, Event_PromptClosed::Reason reason)
+{
+    int n = 0;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        n += event.HasExtension(Event_PromptClosed::ext) &&
+                     event.GetExtension(Event_PromptClosed::ext).reason() == reason
+                 ? 1
+                 : 0;
+    }
+    return n;
 }
 
 class CardEffectsTest : public ::testing::Test
@@ -509,6 +559,30 @@ protected:
             }
         }
         return false;
+    }
+
+    static Response::ResponseCode answer(Server_Player *player,
+                                         unsigned promptId,
+                                         std::initializer_list<unsigned> options,
+                                         GameEventStorage &ges,
+                                         bool cancel = false)
+    {
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(promptId);
+        cmd.set_cancel(cancel);
+        for (unsigned o : options) {
+            cmd.add_option(o);
+        }
+        ResponseContainer rc(0);
+        return player->cmdPromptResponse(cmd, rc, ges);
+    }
+
+    /// Resolves @p spell and returns the id of the prompt it opened (0 if none opened).
+    unsigned resolveToPrompt(Server_Player *player, Server_Card *spell)
+    {
+        GameEventStorage ges;
+        EXPECT_EQ(resolve(player, spell, ges), Response::RespOk);
+        return game->getPendingResolve() ? game->getPendingResolve()->promptId : 0;
     }
 
     static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
@@ -1714,6 +1788,239 @@ TEST_F(CardEffectsTest, UndoTargetedDamageRestoresLife)
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     EXPECT_EQ(life(players[1]), 40);
     EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Bolt"), 1);
+}
+
+class PromptTest : public CardEffectsTest
+{
+};
+
+TEST_F(PromptTest, OptionalLinkAsksThenRunsOnYes)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Boon", ZoneNames::STACK);
+    const int hand = count(players[0], ZoneNames::HAND);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest full = requestOf(ges);
+    ASSERT_TRUE(full.has_prompt());
+    EXPECT_EQ(full.prompt().kind(), ServerInfo_Prompt::CONFIRM);
+    EXPECT_EQ(full.prompt().options_size(), 2);
+    EXPECT_EQ(requestOf(ges, true).prompt().options_size(), 0); // others see no options
+    // nothing changed yet
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Boon"), 1);
+    EXPECT_FALSE(game->hasResolveHistory());
+
+    GameEventStorage ges2;
+    ASSERT_EQ(answer(players[0], full.prompt().prompt_id(), {0}, ges2), Response::RespOk);
+    EXPECT_EQ(closedCount(ges2, Event_PromptClosed::ANSWERED), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand + 2);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Boon"), 1);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    GameEventStorage ges3;
+    ASSERT_EQ(undoResolve(players[0], ges3), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand);
+}
+
+TEST_F(PromptTest, OptionalDeclinedStillResolvesTheSpell)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Boon", ZoneNames::STACK);
+    const int hand = count(players[0], ZoneNames::HAND);
+    const unsigned id = resolveToPrompt(players[0], spell);
+    ASSERT_NE(id, 0u);
+    GameEventStorage ges;
+    ASSERT_EQ(answer(players[0], id, {1}, ges), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Boon"), 1);
+}
+
+TEST_F(PromptTest, CancelLeavesEverythingAsItWas)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Boon", ZoneNames::STACK);
+    const int hand = count(players[0], ZoneNames::HAND);
+    const unsigned id = resolveToPrompt(players[0], spell);
+    GameEventStorage ges;
+    ASSERT_EQ(answer(players[0], id, {}, ges, true), Response::RespOk);
+    EXPECT_EQ(closedCount(ges, Event_PromptClosed::CANCELLED), 1);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Boon"), 1);
+}
+
+TEST_F(PromptTest, BadAnswersAreRejectedAndChangeNothing)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Boon", ZoneNames::STACK);
+    const unsigned id = resolveToPrompt(players[0], spell);
+    GameEventStorage ges;
+    EXPECT_NE(answer(players[0], id + 1, {0}, ges), Response::RespOk); // wrong prompt id
+    EXPECT_NE(answer(players[1], id, {0}, ges), Response::RespOk);     // not the responder
+    EXPECT_NE(answer(players[0], id, {5}, ges), Response::RespOk);     // out of range
+    EXPECT_NE(answer(players[0], id, {0, 1}, ges), Response::RespOk);  // max is one
+    EXPECT_NE(answer(players[0], id, {}, ges), Response::RespOk);      // min is one
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Boon"), 1);
+}
+
+TEST_F(PromptTest, TimeoutRefusesWithoutChanges)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Boon", ZoneNames::STACK);
+    const int hand = count(players[0], ZoneNames::HAND);
+    ASSERT_NE(resolveToPrompt(players[0], spell), 0u);
+    for (int i = 0; i < 5; ++i) {
+        QMetaObject::invokeMethod(game, "pingClockTimeout", Qt::DirectConnection);
+    }
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Boon"), 1);
+}
+
+TEST_F(PromptTest, StaleAnswerWhenTheSpellLeftTheStack)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Boon", ZoneNames::STACK);
+    const unsigned id = resolveToPrompt(players[0], spell);
+    // manual play is never blocked: move the spell by hand
+    CardToMove move;
+    move.set_card_id(spell->getId());
+    GameEventStorage mv;
+    ASSERT_EQ(players[0]->moveCard(mv, zone(players[0], ZoneNames::STACK), {&move},
+                                   zone(players[0], ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    GameEventStorage ges;
+    EXPECT_NE(answer(players[0], id, {0}, ges), Response::RespOk);
+    EXPECT_EQ(closedCount(ges, Event_PromptClosed::STALE), 1);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+}
+
+TEST_F(PromptTest, ConcedeCancelsThePrompt)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Boon", ZoneNames::STACK);
+    ASSERT_NE(resolveToPrompt(players[0], spell), 0u);
+    GameEventStorage ges;
+    game->cancelPromptFor(players[0]->getPlayerId(), ges);
+    EXPECT_EQ(closedCount(ges, Event_PromptClosed::CANCELLED), 1);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+}
+
+TEST_F(PromptTest, NewResolveSupersedesAndOthersAreRefused)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Boon", ZoneNames::STACK);
+    Server_Card *other = put(players[1], "Test Insight", ZoneNames::STACK);
+    const unsigned first = resolveToPrompt(players[0], spell);
+    GameEventStorage refused;
+    EXPECT_NE(resolve(players[1], other, refused), Response::RespOk);
+    EXPECT_FALSE(refusalOf(refused).isEmpty());
+    EXPECT_EQ(count(players[1], ZoneNames::STACK, "Test Insight"), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(closedCount(ges, Event_PromptClosed::SUPERSEDED), 1);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_NE(static_cast<unsigned>(game->getPendingResolve()->promptId), first);
+}
+
+TEST_F(PromptTest, FillPromptStripsOptionsForOthers)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Boon", ZoneNames::STACK);
+    ASSERT_NE(resolveToPrompt(players[0], spell), 0u);
+    ServerInfo_Prompt full, stripped;
+    game->fillPrompt(&full, *game->getPendingResolve(), true);
+    game->fillPrompt(&stripped, *game->getPendingResolve(), false);
+    EXPECT_EQ(full.options_size(), 2);
+    EXPECT_EQ(stripped.options_size(), 0);
+    EXPECT_EQ(stripped.source_card_name(), "Test Boon");
+}
+
+TEST_F(PromptTest, CharmPicksOneModeAndRunsOnlyIt)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Pick", ZoneNames::STACK);
+    const int hand = count(players[0], ZoneNames::HAND);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest request = requestOf(ges);
+    EXPECT_EQ(request.prompt().kind(), ServerInfo_Prompt::PICK_MODE);
+    ASSERT_EQ(request.prompt().options_size(), 2);
+    EXPECT_EQ(request.prompt().options(1).label(), "Gain 4 life.");
+    GameEventStorage ges2;
+    ASSERT_EQ(answer(players[0], request.prompt().prompt_id(), {1}, ges2), Response::RespOk);
+    EXPECT_EQ(life(players[0]), 44);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Pick"), 1);
+}
+
+TEST_F(PromptTest, CharmNumTwoNeedsBothModes)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Twin Mode", ZoneNames::STACK);
+    const int hand = count(players[0], ZoneNames::HAND);
+    const unsigned id = resolveToPrompt(players[0], spell);
+    GameEventStorage ges;
+    EXPECT_NE(answer(players[0], id, {0}, ges), Response::RespOk); // min is two
+    ASSERT_EQ(answer(players[0], id, {1, 0}, ges), Response::RespOk);
+    EXPECT_EQ(life(players[0]), 44);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand + 1);
+}
+
+TEST_F(PromptTest, ChoosePlayerThenGainLifeForThem)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Favor", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest request = requestOf(ges);
+    EXPECT_EQ(request.prompt().kind(), ServerInfo_Prompt::PICK_PLAYER);
+    ASSERT_EQ(request.prompt().options_size(), 2); // opponents only
+    const int chosen = request.prompt().options(1).player_id();
+    GameEventStorage ges2;
+    ASSERT_EQ(answer(players[0], request.prompt().prompt_id(), {1}, ges2), Response::RespOk);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(life(players[i]), players[i]->getPlayerId() == chosen ? 45 : 40);
+    }
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Favor"), 1);
+}
+
+TEST_F(PromptTest, ChosenPlayerWithoutChoosePlayerIsNotAutomated)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Bad Favor", ZoneNames::STACK);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_TRUE(refusalOf(ges).contains("ChosenPlayer"));
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+}
+
+TEST_F(PromptTest, StaleAnswerOnReplanClosesAsStale)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Favor", ZoneNames::STACK);
+    const unsigned id = resolveToPrompt(players[0], spell);
+    ASSERT_NE(id, 0u);
+    ResponseContainer rc(0);
+    GameEventStorage cg;
+    ASSERT_EQ(players[1]->cmdConcede(Command_Concede(), rc, cg), Response::RespOk);
+    GameEventStorage ges;
+    EXPECT_NE(answer(players[0], id, {0}, ges), Response::RespOk); // option 0 was the conceded player
+    EXPECT_EQ(closedCount(ges, Event_PromptClosed::STALE), 1);
+    EXPECT_EQ(closedCount(ges, Event_PromptClosed::ANSWERED), 0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Favor"), 1);
+}
+
+TEST_F(PromptTest, CharmWithUnreadableModesIsRefusedWithoutAPrompt)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Hollow", ZoneNames::STACK);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_FALSE(refusalOf(ges).isEmpty());
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
 }
 
 class TokenEffectsTest : public CardEffectsTest

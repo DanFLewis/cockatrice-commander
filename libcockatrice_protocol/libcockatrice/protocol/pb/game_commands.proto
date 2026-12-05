@@ -206,6 +206,11 @@ message GameCommand {
         /// Client: reflected via ordinary card, counter and log notice events
         UNDO_RESOLVE = 1302;
 
+        /// Automated card effects: answer or cancel the question the server asked mid-resolve.
+        /// Server: Server_Player::cmdPromptResponse
+        /// Client: reflected via Event_PromptRequest, Event_PromptClosed and ordinary events
+        PROMPT_RESPONSE = 1303;
+
         /// Automated card effects: ask which battlefield cards and players a spell could legally target.
         /// Server: Server_Player::cmdQueryValidTargets
         /// Client: answered with Response_ValidTargets; no events

@@ -54,6 +54,7 @@ class Command_DeckSelect;
 class Command_SetSideboardLock;
 class Command_SetDesignation;
 class Command_ResolveCard;
+class Command_PromptResponse;
 class Command_QueryValidTargets;
 class Command_UndoResolve;
 class Command_DeclareAttacker;
@@ -146,6 +147,8 @@ public:
     cmdQueryValidTargets(const Command_QueryValidTargets &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer &rc, GameEventStorage &ges);
+    virtual Response::ResponseCode
+    cmdPromptResponse(const Command_PromptResponse &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdDeclareAttacker(const Command_DeclareAttacker &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
