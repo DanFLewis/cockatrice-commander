@@ -1263,9 +1263,9 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
         if (cmd.amount_size() != pending.spec.options.size()) {
             return Response::RespContextError;
         }
-        int sum = 0;
+        qint64 sum = 0;
         for (const qint32 amount : cmd.amount()) {
-            if (amount < pending.spec.min) {
+            if (amount < pending.spec.min || amount > pending.spec.total - sum) {
                 return Response::RespContextError;
             }
             sum += amount;
@@ -1275,15 +1275,15 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
             return Response::RespContextError;
         }
     } else {
-    for (const quint32 index : cmd.option()) {
-        if (index >= quint32(pending.spec.options.size()) || keys.contains(pending.spec.options[index].key)) {
+        for (const quint32 index : cmd.option()) {
+            if (index >= quint32(pending.spec.options.size()) || keys.contains(pending.spec.options[index].key)) {
+                return Response::RespContextError;
+            }
+            keys.append(pending.spec.options[index].key);
+        }
+        if (keys.size() < pending.spec.min || keys.size() > pending.spec.max) {
             return Response::RespContextError;
         }
-        keys.append(pending.spec.options[index].key);
-    }
-    if (keys.size() < pending.spec.min || keys.size() > pending.spec.max) {
-        return Response::RespContextError;
-    }
     }
 
     auto *caster = qobject_cast<Server_Player *>(game->getPlayers().value(pending.casterId, nullptr));

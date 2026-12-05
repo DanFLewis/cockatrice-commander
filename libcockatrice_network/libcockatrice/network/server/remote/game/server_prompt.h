@@ -59,13 +59,15 @@ public:
         if (next < answers.size() && spec.kind == PromptSpec::Divide) {
             // One amount per option, each at least min, adding up to exactly total.
             const QStringList &stored = answers[next];
-            int sum = 0;
+            qint64 sum = 0;
             bool ok = stored.size() == spec.options.size();
             for (const QString &amount : stored) {
                 bool numeric = false;
                 const int value = amount.toInt(&numeric);
-                ok = ok && numeric && value >= spec.min;
-                sum += value;
+                ok = ok && numeric && value >= spec.min && value <= spec.total - sum;
+                if (ok) {
+                    sum += value;
+                }
             }
             if (!ok || sum != spec.total) {
                 refusal = QStringLiteral("an earlier answer no longer fits the board; resolve it by hand");
