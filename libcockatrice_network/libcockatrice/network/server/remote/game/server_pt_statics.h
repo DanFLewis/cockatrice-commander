@@ -1,7 +1,10 @@
 #ifndef SERVER_PT_STATICS_H
 #define SERVER_PT_STATICS_H
 
+#include <QSet>
+
 class GameEventStorage;
+class Server_Card;
 class Server_Game;
 
 namespace rules
@@ -17,7 +20,14 @@ class CardScriptLibrary;
  *
  * A card stays manual, with its P/T untouched, when a player has edited its P/T, it is face down, it has
  * no integer base, or a static the server can't evaluate might affect it.
+ *
+ * When @p uncertain is given it is filled with the cards whose P/T the server could not fully work out: those left
+ * with a stale or printed number because a static or characteristic-defining ability could not be evaluated.
+ * Cards a player set by hand are not in it (they are the player's statement).
  */
-void recomputePtStatics(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges);
+void recomputePtStatics(Server_Game *game,
+                        const rules::CardScriptLibrary &library,
+                        GameEventStorage &ges,
+                        QSet<const Server_Card *> *uncertain = nullptr);
 
 #endif
