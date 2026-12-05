@@ -59,12 +59,17 @@ struct CyclingCheck
     QString reason;
     /// The refusal is "the server does not automate this" rather than "there is nothing to cycle".
     bool unsupported = false;
-    /// The plain `Cycling` cost (valid when @c reason is empty).
+    /// The `Cycling` or `TypeCycling` cost (valid when @c reason is empty).
     rules::Cost cost;
+    /// A TypeCycling keyword was chosen: after the discard the search is put on the stack. @c searchIndex is its
+    /// place among the face's TypeCycling lines and @c cardType what it looks for.
+    bool search = false;
+    int searchIndex = 0;
+    QString cardType;
 };
 
-/// Looks for a plain `Cycling` keyword on @p card (in hand) that the server can pay. TypeCycling stays manual
-/// (it needs a library search the cycle path does not run); several Cycling lines use the first readable one.
-CyclingCheck checkCycling(const rules::CardScriptLibrary &library, Server_Card *card);
+/// Looks for a `Cycling` or `TypeCycling` keyword on @p card (in hand) that the server can pay. @p typeChoice 0 takes the
+/// first readable plain Cycling line, else the first readable TypeCycling line; N > 0 takes the N-th TypeCycling line.
+CyclingCheck checkCycling(const rules::CardScriptLibrary &library, Server_Card *card, int typeChoice = 0);
 
 #endif

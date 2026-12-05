@@ -36,7 +36,7 @@ add_library(
                              libcockatrice/rules/triggers/attacker_blocked_by_creature.cpp libcockatrice/rules/triggers/attacker_unblocked.cpp libcockatrice/rules/triggers/changes_zone.cpp libcockatrice/rules/triggers/chapter.cpp libcockatrice/rules/triggers/damage_done.cpp
                              libcockatrice/rules/triggers/phase.cpp libcockatrice/rules/triggers/spell_cast.cpp
                              libcockatrice/rules/triggers/drawn.cpp libcockatrice/rules/triggers/taps.cpp
-                             libcockatrice/rules/triggers/life_gained.cpp libcockatrice/rules/triggers/final_chapter.cpp libcockatrice/rules/triggers/becomes_target.cpp libcockatrice/rules/triggers/changes_zone_all.cpp
+                             libcockatrice/rules/triggers/life_gained.cpp libcockatrice/rules/triggers/final_chapter.cpp libcockatrice/rules/triggers/becomes_target.cpp libcockatrice/rules/triggers/changes_zone_all.cpp libcockatrice/rules/triggers/cycled.cpp
                              libcockatrice/rules/valid_selector.cpp libcockatrice/rules/zone_move_spec.cpp
 )
 

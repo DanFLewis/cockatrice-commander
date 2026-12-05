@@ -24,6 +24,7 @@
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
+#include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effects/effect_static.h>
@@ -612,6 +613,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     rules::ScriptAbility firstLink;
     QStringList fullReasons;
     Server_Card *sourcePermanent = nullptr; // the card an offered trigger came from, if it is still around
+    bool typeCyclingOffer = false;
     if (card->isOfferedAbility()) {
         const int index = card->getOfferedAbility();
         // Numbers past the `A:` lines are the Equip keywords (ATT-S3), whose attach does not depend on the rest of the face.
@@ -632,6 +634,23 @@ QString CardEffectResolver::resolve(Server_Card *card,
         }
         firstLink = offered;
         sourcePermanent = card->getOfferedTriggerSource();
+    } else if (card->isOfferedTrigger() && rules::isTypeCyclingOffer(card->getOfferedTrigger())) {
+        // The search a TypeCycling card put on the stack when it was cycled (TRIG-CYCLE). It stands for the keyword,
+        // not for anything else on the face, so the rest of the face is not judged.
+        typeCyclingOffer = true;
+        int ordinal = card->getOfferedTrigger() - rules::kTypeCyclingOfferBase;
+        rules::AltCastSpec found;
+        for (const QString &keyword : face.keywords) {
+            const rules::AltCastSpec spec = rules::AltCastSpec::parse(keyword);
+            if (spec.kind == rules::AltCastSpec::TypeCycling && ordinal-- == 0) {
+                found = spec;
+                break;
+            }
+        }
+        if (found.kind != rules::AltCastSpec::TypeCycling || !found.isSupported()) {
+            return QStringLiteral("this typecycling is no longer on the card; move it away");
+        }
+        firstLink = found.typeCyclingLink();
     } else if (card->isOfferedTrigger()) {
         if (support.vetoed) {
             return QStringLiteral("this card has effects the server does not automate (%1)")
@@ -731,7 +750,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     };
 
     QStringList skippedWarnings;
-    if (support.vetoed) {
+    if (support.vetoed && !typeCyclingOffer) {
         skippedWarnings.append(support.vetoReasons);
     }
 
