@@ -1056,7 +1056,17 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
         }
     }
     if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
-        recomputePtStatics(this, *library, ges);
+        recomputePtStatics(this, *library, ges, &sbaState.ptUncertain);
+    }
+}
+
+void Server_Game::applyAdvisorySbas(GameEventStorage &ges, bool afterUndo)
+{
+    if (!automateCardEffects || !gameStarted) {
+        return;
+    }
+    if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
+        runAdvisorySbas(this, *library, ges, afterUndo);
     }
 }
 
@@ -1238,6 +1248,7 @@ void Server_Game::setActivePlayer(int _activePlayer)
         notice.set_value(expired);
         ges.enqueueGameEvent(notice, -1);
         recomputeStatics(ges);
+        applyAdvisorySbas(ges);
         ges.sendToGame(this);
     } else {
         eotBuffs.clear();

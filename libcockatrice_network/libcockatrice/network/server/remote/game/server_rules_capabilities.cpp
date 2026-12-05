@@ -77,6 +77,11 @@ int rank(Response_CardSupport::SupportStatus s)
 
 } // namespace
 
+bool faceFullyAutomated(const rules::CardFace &face)
+{
+    return judge(face).status == Response_CardSupport::AUTOMATED;
+}
+
 bool describeCardSupport(const rules::CardScriptLibrary *library,
                          const QString &cardName,
                          const QString &faceName,

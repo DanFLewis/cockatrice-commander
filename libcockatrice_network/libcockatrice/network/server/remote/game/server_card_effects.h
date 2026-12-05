@@ -152,6 +152,9 @@ struct ResolveRecord
     /// CombatDamage: the whole combat before the deal, so undo can put back attackers and blockers that died
     std::shared_ptr<const CombatState> combatBefore;
     int casterPlayerId = -1;
+    /// A state-based action the server did (zero toughness): there is no spell on the stack to put back, and
+    /// casterPlayerId is the controller of the first creature moved.
+    bool noSpell = false;
     int spellCardId = -1;
     QString spellName;
     bool spellWasToken = false;
@@ -244,6 +247,26 @@ QList<QPair<int, int>> applyLethal(Server_Game *game,
                                    ResolveRecord &record,
                                    GameEventStorage &ges,
                                    int noticePlayerId);
+
+/// A creature moveZeroToughness was asked to move, and what happened to it.
+struct ZeroToughnessMove
+{
+    int controllerId = -1; ///< whose battlefield it was on
+    int cardId = -1;       ///< its id there before the move
+    QString name;
+    bool moved = false;
+    QString reason; ///< when not moved: why the server left it
+};
+
+/// Moves creatures with toughness 0 or less from their controllers' battlefields to their owners' graveyards
+/// through the ordinary move path (so dies triggers are recorded for offerTriggers), as one LeaveBattlefield step
+/// appended to @p record. A creature that can't be moved safely (owner gone, a replacement on the move, attached
+/// to a card of another owner) stays and says why. Indestructible and regeneration don't matter here.
+QList<ZeroToughnessMove> moveZeroToughness(Server_Game *game,
+                                           const rules::CardScriptLibrary &library,
+                                           const QList<QPair<Server_Player *, Server_Card *>> &creatures,
+                                           ResolveRecord &record,
+                                           GameEventStorage &ges);
 
 /// Undo halves for a LeaveBattlefield step: the check (empty when fine) and the move back. The latter
 /// returns the new id of every restored card, keyed by (controller id, card id before it left).

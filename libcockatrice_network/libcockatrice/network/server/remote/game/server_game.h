@@ -25,6 +25,7 @@
 #include "server_card_effects.h"
 #include "server_combat.h"
 #include "server_prompt.h"
+#include "server_sba.h"
 #include "server_trigger_offers.h"
 
 // IWYU pragma: keep
@@ -132,6 +133,7 @@ private:
     /// offers once the command is finished.
     QList<TriggerEvent> pendingTriggerEvents;
     QList<EndOfTurnBuff> eotBuffs;
+    SbaState sbaState; ///< what the advisory state-based actions remember between commands (server_sba.h)
     static constexpr int MAX_RESOLVE_HISTORY = 10;
     // Commander rules designations: the holder's player id, or -1. A designation whose holder left
     // while active goes to the next active player (rule 800.4a); pendingDesignations marks those.
@@ -380,6 +382,14 @@ public:
     /// adds the changes to @p ges. Does nothing unless the game automates card effects, has started and
     /// the server has a cardsfolder. Run after every command.
     void recomputeStatics(GameEventStorage &ges);
+    /// After recomputeStatics: moves trusted zero-toughness creatures to their graveyards as one undo unit and
+    /// sends the legend rule, zero toughness and unattached Aura notices (server_sba.h, runAdvisorySbas). Does
+    /// nothing unless the game automates card effects. @p afterUndo is true for the command that undid a resolve.
+    void applyAdvisorySbas(GameEventStorage &ges, bool afterUndo = false);
+    SbaState &getSbaState()
+    {
+        return sbaState;
+    }
     /// Until-end-of-turn buffs from automated Pump/PumpAll (see EndOfTurnBuff). Cleared when the turn changes,
     /// and a card's buffs are dropped when it leaves the battlefield.
     const QList<EndOfTurnBuff> &getEotBuffs() const

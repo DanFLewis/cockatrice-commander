@@ -2029,7 +2029,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     if (!casterStack || !casterGrave) {
         return QStringLiteral("caster zones are unavailable");
     }
-    if (!record.spellWasToken && !casterGrave->getCard(record.spellCardId)) {
+    if (!record.noSpell && !record.spellWasToken && !casterGrave->getCard(record.spellCardId)) {
         return QStringLiteral("%1 is no longer in the graveyard")
             .arg(record.spellName.isEmpty() ? QStringLiteral("the resolved spell") : record.spellName);
     }
@@ -2185,7 +2185,9 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     }
 
     // Phase 2: apply exact inverse operations in reverse order.
-    if (record.spellWasToken) {
+    if (record.noSpell) {
+        // a state-based action: no spell to put back
+    } else if (record.spellWasToken) {
         Server_Card *restoredSpell = recreateToken(caster, ZoneNames::STACK, record.spellSnapshot, ges);
         restoreCardState(caster, ZoneNames::STACK, restoredSpell, record.spellSnapshot, ges);
         if (restoredSpell != nullptr) {
@@ -2482,6 +2484,84 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
         ges.enqueueGameEvent(notice, noticePlayerId);
     }
     return died;
+}
+
+QList<creaturedamage::ZeroToughnessMove>
+creaturedamage::moveZeroToughness(Server_Game *game,
+                                  const rules::CardScriptLibrary &library,
+                                  const QList<QPair<Server_Player *, Server_Card *>> &creatures,
+                                  ResolveRecord &record,
+                                  GameEventStorage &ges)
+{
+    const QList<Server_Player *> players = livePlayers(game);
+    QList<ZeroToughnessMove> results;
+    QMap<std::pair<Server_Player *, Server_Player *>, QList<Server_Card *>> dying;
+    for (const auto &entry : creatures) {
+        Server_Player *controller = entry.first;
+        Server_Card *card = entry.second;
+        ZeroToughnessMove move;
+        move.controllerId = controller->getPlayerId();
+        move.cardId = card->getId();
+        move.name = nameOf(card);
+        Server_Player *owner = nullptr;
+        QString reason = findOwner(game, card, controller, owner);
+        if (reason.isEmpty()) {
+            if (const Server_Card *replacer = blockingReplacer(library, players, rules::ReplacementSpec::MoveEvent, card,
+                                                               QStringLiteral("Battlefield"), QStringLiteral("Graveyard"))) {
+                reason = QStringLiteral("%1 changes where cards go; move it by hand").arg(nameOf(replacer));
+            }
+        }
+        if (reason.isEmpty()) {
+            dying[{controller, owner}].append(card);
+            move.moved = true;
+        } else {
+            move.reason = reason;
+        }
+        results.append(move);
+    }
+
+    QSet<QPair<int, int>> leavingSet;
+    for (auto it = dying.cbegin(); it != dying.cend(); ++it) {
+        for (const Server_Card *permanent : it.value()) {
+            leavingSet.insert({it.key().first->getPlayerId(), permanent->getId()});
+        }
+    }
+    ResolveUndoStep undoStep;
+    undoStep.kind = ResolveUndoStep::LeaveBattlefield;
+    for (auto it = dying.cbegin(); it != dying.cend(); ++it) {
+        Server_Player *battlefield = it.key().first;
+        Server_Player *owner = it.key().second;
+        const int batchStart = undoStep.leftBattlefield.size();
+        for (Server_Card *permanent : it.value()) {
+            undoStep.leftBattlefield.append(
+                snapshotCard(permanent, battlefield->getPlayerId(), owner->getPlayerId(), ZoneNames::GRAVE, 0));
+            for (Server_Card *attached : permanent->getAttachedCards()) {
+                if (attached->getZone() && attached->getZone()->getPlayer()) {
+                    const int attOwner = attached->getZone()->getPlayer()->getPlayerId();
+                    if (!leavingSet.contains({attOwner, attached->getId()})) {
+                        undoStep.detachedAttachments.append(
+                            {attOwner, attached->getId(), battlefield->getPlayerId(), permanent->getId()});
+                    }
+                }
+            }
+        }
+        if (battlefield != owner) {
+            moveCards(ges, battlefield, battlefield->getZones().value(ZoneNames::TABLE), it.value(),
+                      owner->getZones().value(ZoneNames::TABLE), 0);
+        }
+        moveCards(ges, owner, owner->getZones().value(ZoneNames::TABLE), it.value(),
+                  owner->getZones().value(ZoneNames::GRAVE), 0);
+        for (int k = 0; k < it.value().size(); ++k) {
+            ResolveSnapshotCard &snap = undoStep.leftBattlefield[batchStart + k];
+            if (!snap.wasToken) {
+                snap.movedCardId = it.value().at(k)->getId();
+            }
+        }
+    }
+    if (!undoStep.leftBattlefield.isEmpty()) {
+        record.steps.append(undoStep);
+    }
+    return results;
 }
 
 QString creaturedamage::checkLeaveStep(Server_Game *game, const ResolveUndoStep &step)
