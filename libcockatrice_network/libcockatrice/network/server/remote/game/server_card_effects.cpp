@@ -1,5 +1,6 @@
 #include "server_card_effects.h"
 
+#include "effect_handler.h"
 #include "server_arrow.h"
 #include "server_card.h"
 #include "server_cardzone.h"
@@ -22,6 +23,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
@@ -51,7 +53,6 @@ struct Step
         Life,
         LeaveBattlefield,
         Mill,
-        Tap,
         Designation,
         Damage,
         CardCounter,
@@ -60,10 +61,11 @@ struct Step
         Discard,
         Pump,
         Counter,
+        Handler,
     } kind;
     QList<Server_Player *> players = {};
     int amount = 0;
-    /// Damage, CardCounter, Tap: the permanent (Counter: the spell on the stack of `controller`), whose battlefield it is on, and (CardCounter) which counter
+    /// Damage, CardCounter: the permanent (Counter: the spell on the stack of `controller`), whose battlefield it is on, and (CardCounter) which counter
     Server_Card *card = nullptr;
     Server_Player *controller = nullptr;
     int counterId = 0;
@@ -76,8 +78,6 @@ struct Step
     /// LeaveBattlefield: the owner's zone the cards go to, and where in it (-1 is the bottom)
     QString destination = ZoneNames::GRAVE;
     int x = 0;
-    /// Tap: whether the permanent ends up tapped (amount unused)
-    bool tap = false;
     /// Designation: a Command_SetDesignation::Designation value
     int designation = 0;
     /** CreateTokens: token script names and how many of each, and whether they enter tapped */
@@ -85,6 +85,8 @@ struct Step
     bool tapped = false;
     /// Pump: the until-end-of-turn buffs to add
     QList<EndOfTurnBuff> buffs = {};
+    /// Handler: an effect planned by a registered EffectHandler
+    std::shared_ptr<PlannedEffect> effect = {};
 };
 
 /// The one target an arrow from the spell points at.
@@ -1029,8 +1031,20 @@ QString CardEffectResolver::resolve(Server_Card *card,
     // that hand or battlefield can't be asked (checkSupport reports it as prompt:after-<api>).
     QString handChangedBy;
     QString boardChangedBy;
+    EffectPlanContext handlerContext;
+    handlerContext.game = game;
+    handlerContext.caster = caster;
+    handlerContext.library = &library;
+    handlerContext.spell = card;
+    handlerContext.sourcePermanent = sourcePermanent;
+    handlerContext.players = players;
+    handlerContext.definedPlayers = definedPlayers;
+    handlerContext.targetPlayer = target.player;
+    handlerContext.targetCard = target.card;
+    handlerContext.targetController = target.controller;
     for (const rules::ScriptAbility &link : supportedLinks) {
         const QString api = link.api;
+        const rules::EffectCheck *registeredCheck = rules::EffectRegistry::instance().find(api);
         const QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
         const bool targeted = link.has(QStringLiteral("ValidTgts"));
         auto blocked = [&](int events) -> QString {
@@ -1043,15 +1057,34 @@ QString CardEffectResolver::resolve(Server_Card *card,
             return QStringLiteral("%1 depends on what %2 did first (prompt:after-%2); resolve it by hand")
                 .arg(api, api == QLatin1String("Discard") ? handChangedBy : boardChangedBy);
         }
-        if ((api == QLatin1String("Draw") || api == QLatin1String("ChangeZone") || api == QLatin1String("Discard")) &&
+        if ((api == QLatin1String("Draw") || api == QLatin1String("ChangeZone") || api == QLatin1String("Discard") ||
+             (registeredCheck && registeredCheck->changesHand)) &&
             handChangedBy.isEmpty()) {
             handChangedBy = api.toLower();
         }
         if ((api == QLatin1String("ChangeZone") || api == QLatin1String("Destroy") ||
              api == QLatin1String("DestroyAll") || api == QLatin1String("Token") || api == QLatin1String("DealDamage") ||
-             api == QLatin1String("DamageAll") || api == QLatin1String("Sacrifice")) &&
+             api == QLatin1String("DamageAll") || api == QLatin1String("Sacrifice") ||
+             (registeredCheck && registeredCheck->changesBoard)) &&
             boardChangedBy.isEmpty()) {
             boardChangedBy = api.toLower();
+        }
+        // Registered families (effect_handler.h) first; the built-in effects below are the fallback.
+        if (const EffectHandler *handler = EffectHandlerRegistry::instance().find(api)) {
+            handlerContext.targeted = targeted;
+            EffectPlan plan;
+            if (const QString reason = handler->plan(link, handlerContext, plan); !reason.isEmpty()) {
+                return reason;
+            }
+            for (const std::shared_ptr<PlannedEffect> &effect : plan.effects) {
+                Step step{Step::Handler, {}, 0};
+                step.effect = effect;
+                steps.append(step);
+            }
+            if (plan.counts) {
+                ++supportedEffects;
+            }
+            continue;
         }
         if (api == QLatin1String("Draw") && !targeted) {
             if (const QString reason = blocked(rules::ReplacementSpec::DrawEvent); !reason.isEmpty()) {
@@ -1081,16 +1114,6 @@ QString CardEffectResolver::resolve(Server_Card *card,
             Step step{Step::Designation, holders, 0};
             step.designation = api == QLatin1String("BecomeMonarch") ? int(Command_SetDesignation::MONARCH)
                                                                       : int(Command_SetDesignation::INITIATIVE);
-            steps.append(step);
-            ++supportedEffects;
-        } else if ((api == QLatin1String("Tap") || api == QLatin1String("Untap")) && targeted) {
-            if (!target.card) {
-                return QStringLiteral("this spell targets a card, not a player");
-            }
-            Step step{Step::Tap, {}, 0};
-            step.card = target.card;
-            step.controller = target.controller;
-            step.tap = api == QLatin1String("Tap");
             steps.append(step);
             ++supportedEffects;
         } else if (api == QLatin1String("GainLife") || api == QLatin1String("LoseLife")) {
@@ -1682,17 +1705,8 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 }
                 break;
             }
-            case Step::Tap:
-                if (step.card->getTapped() != step.tap) {
-                    ResolveUndoStep undoStep;
-                    undoStep.kind = ResolveUndoStep::Tap;
-                    undoStep.playerId = step.controller->getPlayerId();
-                    undoStep.cardId = step.card->getId();
-                    undoStep.tappedBefore = step.card->getTapped();
-                    step.controller->setCardAttrHelper(ges, undoStep.playerId, ZoneNames::TABLE, undoStep.cardId,
-                                                       AttrTapped, step.tap ? QStringLiteral("1") : QStringLiteral("0"));
-                    record.steps.append(undoStep);
-                }
+            case Step::Handler:
+                step.effect->execute(ges, record.steps);
                 break;
             case Step::Designation: {
                 Server_Player *holder = step.players.first();
@@ -2116,15 +2130,13 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 }
                 break;
             }
-            case ResolveUndoStep::Tap: {
-                Server_Player *p = findLivePlayer(game, step.playerId);
-                Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-                const Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr;
-                if (!permanent) {
-                    return QStringLiteral("a tapped or untapped permanent is no longer on the battlefield");
+            case ResolveUndoStep::Handler: {
+                const EffectHandler *handler = EffectHandlerRegistry::instance().findFamily(step.handler);
+                if (!handler) {
+                    return QStringLiteral("this resolve used an effect (%1) the server no longer has").arg(step.handler);
                 }
-                if (permanent->getTapped() == step.tappedBefore) {
-                    return QStringLiteral("%1 has been tapped or untapped since the resolve").arg(nameOf(permanent));
+                if (const QString reason = handler->checkUndo(game, step); !reason.isEmpty()) {
+                    return reason;
                 }
                 break;
             }
@@ -2163,32 +2175,9 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 break;
             }
             case ResolveUndoStep::LeaveBattlefield: {
-                for (const ResolveSnapshotCard &snap : step.leftBattlefield) {
-                    Server_Player *controller = findLivePlayer(game, snap.playerId);
-                    Server_Player *owner = findLivePlayer(game, snap.ownerId);
-                    if (!controller || !owner) {
-                        return QStringLiteral("an affected player is no longer in the game");
-                    }
-                    const QString destName =
-                        snap.destinationZone.isEmpty() ? QString::fromLatin1(ZoneNames::GRAVE) : snap.destinationZone;
-                    Server_CardZone *destZone = owner->getZones().value(destName);
-                    Server_CardZone *controllerTable = controller->getZones().value(ZoneNames::TABLE);
-                    if (!destZone || !controllerTable) {
-                        return QStringLiteral("%1's zones are unavailable").arg(owner->getPlayerName());
-                    }
-                    if (!snap.wasToken) {
-                        if (destName == QLatin1String(ZoneNames::DECK)) {
-                            const QList<Server_Card *> &deckCards = destZone->getCards();
-                            const int idx = snap.destinationX == -1 ? deckCards.size() - 1 : 0;
-                            if (deckCards.isEmpty() || idx < 0 || deckCards.at(idx)->getName() != snap.name) {
-                                return QStringLiteral("%1 is no longer at its expected position in %2's library")
-                                    .arg(snap.name, owner->getPlayerName());
-                            }
-                        } else if (!destZone->getCard(snap.movedCardId)) {
-                            return QStringLiteral("%1 is no longer in %2's %3")
-                                .arg(snap.name, owner->getPlayerName(), destName);
-                        }
-                    }
+                const QString problem = creaturedamage::checkLeaveStep(game, step);
+                if (!problem.isEmpty()) {
+                    return problem;
                 }
                 break;
             }
@@ -2215,102 +2204,9 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     for (int i = record.steps.size() - 1; i >= 0; --i) {
         const ResolveUndoStep &step = record.steps.at(i);
         switch (step.kind) {
-            case ResolveUndoStep::LeaveBattlefield: {
-                // Map original (controllerId, cardId) -> restored card id (tokens, library cards,
-                // and stolen cards moving back to another player's table receive a fresh id).
-                QMap<QPair<int, int>, int> restoredIds;
-                for (const ResolveSnapshotCard &snap : step.leftBattlefield) {
-                    Server_Player *controller = findLivePlayer(game, snap.playerId);
-                    Server_Player *owner = findLivePlayer(game, snap.ownerId);
-                    const QString destName =
-                        snap.destinationZone.isEmpty() ? QString::fromLatin1(ZoneNames::GRAVE) : snap.destinationZone;
-                    Server_CardZone *destZone = owner->getZones().value(destName);
-                    Server_CardZone *controllerTable = controller->getZones().value(ZoneNames::TABLE);
-                    Server_Card *restored = nullptr;
-                    if (snap.wasToken) {
-                        restored = recreateToken(controller, ZoneNames::TABLE, snap, ges);
-                    } else {
-                        QSet<int> beforeIds;
-                        for (const Server_Card *c : controllerTable->getCards()) {
-                            beforeIds.insert(c->getId());
-                        }
-                        CardToMove ret;
-                        if (destName == QLatin1String(ZoneNames::DECK)) {
-                            const int idx = snap.destinationX == -1 ? destZone->getCards().size() - 1 : 0;
-                            ret.set_card_id(idx);
-                        } else {
-                            ret.set_card_id(snap.movedCardId);
-                        }
-                        ret.set_face_down(snap.faceDown);
-                        ret.set_tapped(snap.tapped);
-                        if (!snap.pt.isEmpty()) {
-                            ret.set_pt((snap.basePT.isEmpty() ? snap.pt : snap.basePT).toStdString());
-                        }
-                        owner->moveCard(ges, destZone, {&ret}, controllerTable, snap.x, snap.y, false);
-                        for (Server_Card *c : controllerTable->getCards()) {
-                            if (!beforeIds.contains(c->getId())) {
-                                restored = c;
-                                break;
-                            }
-                        }
-                        if (!restored) {
-                            restored = controllerTable->getCard(snap.movedCardId);
-                        }
-                    }
-                    if (restored) {
-                        restoreCardState(controller, ZoneNames::TABLE, restored, snap, ges);
-                        restoredIds.insert({snap.playerId, snap.cardId}, restored->getId());
-                    }
-                }
-
-                // Re-attach cards that were attached to permanents that left the battlefield
-                // (both affected auras and surviving equipment/auras).
-                ResponseContainer rc(0);
-                for (const ResolveSnapshotCard &snap : step.leftBattlefield) {
-                    if (snap.attachPlayerId < 0 || snap.attachCardId < 0 || snap.attachZone != ZoneNames::TABLE) {
-                        continue;
-                    }
-                    const int newChildId = restoredIds.value({snap.playerId, snap.cardId}, -1);
-                    const int newParentId =
-                        restoredIds.value({snap.attachPlayerId, snap.attachCardId}, snap.attachCardId);
-                    Server_Player *childOwner = findLivePlayer(game, snap.playerId);
-                    Server_Player *parentOwner = findLivePlayer(game, snap.attachPlayerId);
-                    if (!childOwner || !parentOwner || newChildId < 0) {
-                        continue;
-                    }
-                    Server_CardZone *parentTable = parentOwner->getZones().value(ZoneNames::TABLE);
-                    if (parentTable && parentTable->getCard(newParentId)) {
-                        Command_AttachCard cmd;
-                        cmd.set_start_zone(ZoneNames::TABLE);
-                        cmd.set_card_id(newChildId);
-                        cmd.set_target_player_id(snap.attachPlayerId);
-                        cmd.set_target_zone(ZoneNames::TABLE);
-                        cmd.set_target_card_id(newParentId);
-                        childOwner->cmdAttachCard(cmd, rc, ges);
-                    }
-                }
-                for (const ResolveDetachedAttachment &att : step.detachedAttachments) {
-                    Server_Player *attOwner = findLivePlayer(game, att.attachedPlayerId);
-                    Server_Player *parentOwner = findLivePlayer(game, att.parentPlayerId);
-                    const int newParentId = restoredIds.value({att.parentPlayerId, att.parentCardId}, -1);
-                    if (!attOwner || !parentOwner || newParentId < 0) {
-                        continue;
-                    }
-                    Server_CardZone *attTable = attOwner->getZones().value(ZoneNames::TABLE);
-                    Server_CardZone *parentTable = parentOwner->getZones().value(ZoneNames::TABLE);
-                    if (attTable && attTable->getCard(att.attachedCardId) && parentTable &&
-                        parentTable->getCard(newParentId)) {
-                        Command_AttachCard cmd;
-                        cmd.set_start_zone(ZoneNames::TABLE);
-                        cmd.set_card_id(att.attachedCardId);
-                        cmd.set_target_player_id(att.parentPlayerId);
-                        cmd.set_target_zone(ZoneNames::TABLE);
-                        cmd.set_target_card_id(newParentId);
-                        attOwner->cmdAttachCard(cmd, rc, ges);
-                    }
-                }
+            case ResolveUndoStep::LeaveBattlefield:
+                creaturedamage::undoLeaveStep(game, step, ges);
                 break;
-            }
             case ResolveUndoStep::CounterSpell: {
                 const ResolveSnapshotCard &snap = step.countered;
                 Server_Player *holder = findLivePlayer(game, snap.playerId);
@@ -2388,28 +2284,18 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 }
                 break;
             }
-            case ResolveUndoStep::Tap: {
-                Server_Player *p = findLivePlayer(game, step.playerId);
-                p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrTapped,
-                                     step.tappedBefore ? QStringLiteral("1") : QStringLiteral("0"));
+            case ResolveUndoStep::Handler:
+                EffectHandlerRegistry::instance().findFamily(step.handler)->undo(game, step, ges);
                 break;
-            }
             case ResolveUndoStep::Counter:
                 undoCounterStep(game, step, ges);
                 break;
             case ResolveUndoStep::Designation:
                 game->setDesignationHolder(step.designation, step.previousHolder, ges);
                 break;
-            case ResolveUndoStep::Damage: {
-                Server_Player *p = findLivePlayer(game, step.playerId);
-                Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-                const Server_Card *c = table ? table->getCard(step.cardId) : nullptr;
-                if (c && c->getDamage() > 0) {
-                    p->setCardAttrHelper(ges, p->getPlayerId(), ZoneNames::TABLE, step.cardId, AttrDamage,
-                                         QString::number(qMax(0, c->getDamage() - step.delta)));
-                }
+            case ResolveUndoStep::Damage:
+                creaturedamage::undoDamageStep(game, step, ges);
                 break;
-            }
             case ResolveUndoStep::CardCounter: {
                 Server_Player *p = findLivePlayer(game, step.playerId);
                 Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
@@ -2448,4 +2334,294 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     }
 
     return {};
+}
+
+bool creaturedamage::toughnessOf(const rules::CardScriptLibrary &library, const Server_Card *card, int &toughness)
+{
+    return ::toughnessOf(library, card, toughness);
+}
+
+QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
+                                                   const rules::CardScriptLibrary &library,
+                                                   const QList<Damaged> &damaged,
+                                                   ResolveRecord &record,
+                                                   GameEventStorage &ges,
+                                                   int noticePlayerId)
+{
+    // One entry per creature, in the order they were first damaged.
+    QList<Damaged> merged;
+    for (const Damaged &d : damaged) {
+        if (!d.card || !d.controller) {
+            continue;
+        }
+        bool found = false;
+        for (Damaged &m : merged) {
+            if (m.card == d.card) {
+                m.dealt += d.dealt;
+                m.deathtouch |= d.deathtouch && d.dealt > 0;
+                found = true;
+            }
+        }
+        if (!found) {
+            merged.append(d);
+            merged.last().deathtouch = d.deathtouch && d.dealt > 0;
+        }
+    }
+
+    const QList<Server_Player *> players = livePlayers(game);
+    struct Flag
+    {
+        Server_Card *card;
+        QString reason;
+    };
+    QList<Flag> flags;
+    QMap<std::pair<Server_Player *, Server_Player *>, QList<Server_Card *>> dying;
+    QSet<const Server_Card *> killed;
+    QList<QPair<int, int>> died;
+    for (const Damaged &m : merged) {
+        int toughness = 0;
+        const bool known = ::toughnessOf(library, m.card, toughness);
+        const bool lethal = m.deathtouch || (known && m.card->getDamage() >= toughness);
+        if (!lethal) {
+            if (!known && m.dealt > 0) {
+                flags.append({m.card, QStringLiteral("its toughness is not known")});
+            }
+            continue;
+        }
+        if (isIndestructible(library, m.card)) {
+            flags.append({m.card, QStringLiteral("it is indestructible")});
+            continue;
+        }
+        if (hasRegenerate(library, m.card)) {
+            flags.append({m.card, QStringLiteral("it can regenerate")});
+            continue;
+        }
+        Server_Player *owner = nullptr;
+        QString reason = findOwner(game, m.card, m.controller, owner);
+        if (reason.isEmpty()) {
+            if (const Server_Card *replacer =
+                    blockingReplacer(library, players, rules::ReplacementSpec::MoveEvent, m.card,
+                                     QStringLiteral("Battlefield"), QStringLiteral("Graveyard"))) {
+                reason = QStringLiteral("%1 changes where cards go; move it by hand").arg(nameOf(replacer));
+            }
+        }
+        if (!reason.isEmpty()) {
+            flags.append({m.card, reason});
+            continue;
+        }
+        dying[{m.controller, owner}].append(m.card);
+        killed.insert(m.card);
+        died.append({m.controller->getPlayerId(), m.card->getId()});
+    }
+
+    QMap<const Server_Card *, int> dealt;
+    for (const Damaged &m : merged) {
+        dealt[m.card] = m.dealt;
+        if (m.dealt > 0 && !killed.contains(m.card)) {
+            ResolveUndoStep undoStep;
+            undoStep.kind = ResolveUndoStep::Damage;
+            undoStep.playerId = m.controller->getPlayerId();
+            undoStep.cardId = m.card->getId();
+            undoStep.delta = m.dealt;
+            record.steps.append(undoStep);
+        }
+    }
+
+    // The creatures that died leave as one step (the same move as a resolve's lethal pass).
+    QSet<QPair<int, int>> leavingSet;
+    for (auto it = dying.cbegin(); it != dying.cend(); ++it) {
+        for (const Server_Card *permanent : it.value()) {
+            leavingSet.insert({it.key().first->getPlayerId(), permanent->getId()});
+        }
+    }
+    ResolveUndoStep undoStep;
+    undoStep.kind = ResolveUndoStep::LeaveBattlefield;
+    for (auto it = dying.cbegin(); it != dying.cend(); ++it) {
+        Server_Player *battlefield = it.key().first;
+        Server_Player *owner = it.key().second;
+        const int batchStart = undoStep.leftBattlefield.size();
+        for (Server_Card *permanent : it.value()) {
+            undoStep.leftBattlefield.append(
+                snapshotCard(permanent, battlefield->getPlayerId(), owner->getPlayerId(), ZoneNames::GRAVE, 0));
+            // The damage dealt now is undone with the move; what was marked before comes back.
+            undoStep.leftBattlefield.last().damage = qMax(0, permanent->getDamage() - dealt.value(permanent, 0));
+            for (Server_Card *attached : permanent->getAttachedCards()) {
+                if (attached->getZone() && attached->getZone()->getPlayer()) {
+                    const int attOwner = attached->getZone()->getPlayer()->getPlayerId();
+                    if (!leavingSet.contains({attOwner, attached->getId()})) {
+                        undoStep.detachedAttachments.append(
+                            {attOwner, attached->getId(), battlefield->getPlayerId(), permanent->getId()});
+                    }
+                }
+            }
+        }
+        if (battlefield != owner) {
+            moveCards(ges, battlefield, battlefield->getZones().value(ZoneNames::TABLE), it.value(),
+                      owner->getZones().value(ZoneNames::TABLE), 0);
+        }
+        moveCards(ges, owner, owner->getZones().value(ZoneNames::TABLE), it.value(),
+                  owner->getZones().value(ZoneNames::GRAVE), 0);
+        for (int k = 0; k < it.value().size(); ++k) {
+            ResolveSnapshotCard &snap = undoStep.leftBattlefield[batchStart + k];
+            if (!snap.wasToken) {
+                snap.movedCardId = it.value().at(k)->getId();
+            }
+        }
+    }
+    if (!undoStep.leftBattlefield.isEmpty()) {
+        record.steps.append(undoStep);
+    }
+
+    for (const Flag &flag : flags) {
+        Event_GameLogNotice notice;
+        notice.set_notice_type(Event_GameLogNotice::LETHAL_DAMAGE);
+        notice.set_card_id(flag.card->getId());
+        notice.set_card_name(nameOf(flag.card).toStdString());
+        notice.set_value(flag.card->getDamage());
+        notice.set_reason(flag.reason.toStdString());
+        ges.enqueueGameEvent(notice, noticePlayerId);
+    }
+    return died;
+}
+
+QString creaturedamage::checkLeaveStep(Server_Game *game, const ResolveUndoStep &step)
+{
+    for (const ResolveSnapshotCard &snap : step.leftBattlefield) {
+        Server_Player *controller = findLivePlayer(game, snap.playerId);
+        Server_Player *owner = findLivePlayer(game, snap.ownerId);
+        if (!controller || !owner) {
+            return QStringLiteral("an affected player is no longer in the game");
+        }
+        const QString destName =
+            snap.destinationZone.isEmpty() ? QString::fromLatin1(ZoneNames::GRAVE) : snap.destinationZone;
+        Server_CardZone *destZone = owner->getZones().value(destName);
+        Server_CardZone *controllerTable = controller->getZones().value(ZoneNames::TABLE);
+        if (!destZone || !controllerTable) {
+            return QStringLiteral("%1's zones are unavailable").arg(owner->getPlayerName());
+        }
+        if (!snap.wasToken) {
+            if (destName == QLatin1String(ZoneNames::DECK)) {
+                const QList<Server_Card *> &deckCards = destZone->getCards();
+                const int idx = snap.destinationX == -1 ? deckCards.size() - 1 : 0;
+                if (deckCards.isEmpty() || idx < 0 || deckCards.at(idx)->getName() != snap.name) {
+                    return QStringLiteral("%1 is no longer at its expected position in %2's library")
+                        .arg(snap.name, owner->getPlayerName());
+                }
+            } else if (!destZone->getCard(snap.movedCardId)) {
+                return QStringLiteral("%1 is no longer in %2's %3")
+                    .arg(snap.name, owner->getPlayerName(), destName);
+            }
+        }
+    }
+    return {};
+}
+
+QMap<QPair<int, int>, int>
+creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges)
+{
+    // Map original (controllerId, cardId) -> restored card id (tokens, library cards,
+    // and stolen cards moving back to another player's table receive a fresh id).
+    QMap<QPair<int, int>, int> restoredIds;
+    for (const ResolveSnapshotCard &snap : step.leftBattlefield) {
+        Server_Player *controller = findLivePlayer(game, snap.playerId);
+        Server_Player *owner = findLivePlayer(game, snap.ownerId);
+        const QString destName =
+            snap.destinationZone.isEmpty() ? QString::fromLatin1(ZoneNames::GRAVE) : snap.destinationZone;
+        Server_CardZone *destZone = owner->getZones().value(destName);
+        Server_CardZone *controllerTable = controller->getZones().value(ZoneNames::TABLE);
+        Server_Card *restored = nullptr;
+        if (snap.wasToken) {
+            restored = recreateToken(controller, ZoneNames::TABLE, snap, ges);
+        } else {
+            QSet<int> beforeIds;
+            for (const Server_Card *c : controllerTable->getCards()) {
+                beforeIds.insert(c->getId());
+            }
+            CardToMove ret;
+            if (destName == QLatin1String(ZoneNames::DECK)) {
+                const int idx = snap.destinationX == -1 ? destZone->getCards().size() - 1 : 0;
+                ret.set_card_id(idx);
+            } else {
+                ret.set_card_id(snap.movedCardId);
+            }
+            ret.set_face_down(snap.faceDown);
+            ret.set_tapped(snap.tapped);
+            if (!snap.pt.isEmpty()) {
+                ret.set_pt((snap.basePT.isEmpty() ? snap.pt : snap.basePT).toStdString());
+            }
+            owner->moveCard(ges, destZone, {&ret}, controllerTable, snap.x, snap.y, false);
+            for (Server_Card *c : controllerTable->getCards()) {
+                if (!beforeIds.contains(c->getId())) {
+                    restored = c;
+                    break;
+                }
+            }
+            if (!restored) {
+                restored = controllerTable->getCard(snap.movedCardId);
+            }
+        }
+        if (restored) {
+            restoreCardState(controller, ZoneNames::TABLE, restored, snap, ges);
+            restoredIds.insert({snap.playerId, snap.cardId}, restored->getId());
+        }
+    }
+
+    // Re-attach cards that were attached to permanents that left the battlefield
+    // (both affected auras and surviving equipment/auras).
+    ResponseContainer rc(0);
+    for (const ResolveSnapshotCard &snap : step.leftBattlefield) {
+        if (snap.attachPlayerId < 0 || snap.attachCardId < 0 || snap.attachZone != ZoneNames::TABLE) {
+            continue;
+        }
+        const int newChildId = restoredIds.value({snap.playerId, snap.cardId}, -1);
+        const int newParentId =
+            restoredIds.value({snap.attachPlayerId, snap.attachCardId}, snap.attachCardId);
+        Server_Player *childOwner = findLivePlayer(game, snap.playerId);
+        Server_Player *parentOwner = findLivePlayer(game, snap.attachPlayerId);
+        if (!childOwner || !parentOwner || newChildId < 0) {
+            continue;
+        }
+        Server_CardZone *parentTable = parentOwner->getZones().value(ZoneNames::TABLE);
+        if (parentTable && parentTable->getCard(newParentId)) {
+            Command_AttachCard cmd;
+            cmd.set_start_zone(ZoneNames::TABLE);
+            cmd.set_card_id(newChildId);
+            cmd.set_target_player_id(snap.attachPlayerId);
+            cmd.set_target_zone(ZoneNames::TABLE);
+            cmd.set_target_card_id(newParentId);
+            childOwner->cmdAttachCard(cmd, rc, ges);
+        }
+    }
+    for (const ResolveDetachedAttachment &att : step.detachedAttachments) {
+        Server_Player *attOwner = findLivePlayer(game, att.attachedPlayerId);
+        Server_Player *parentOwner = findLivePlayer(game, att.parentPlayerId);
+        const int newParentId = restoredIds.value({att.parentPlayerId, att.parentCardId}, -1);
+        if (!attOwner || !parentOwner || newParentId < 0) {
+            continue;
+        }
+        Server_CardZone *attTable = attOwner->getZones().value(ZoneNames::TABLE);
+        Server_CardZone *parentTable = parentOwner->getZones().value(ZoneNames::TABLE);
+        if (attTable && attTable->getCard(att.attachedCardId) && parentTable &&
+            parentTable->getCard(newParentId)) {
+            Command_AttachCard cmd;
+            cmd.set_start_zone(ZoneNames::TABLE);
+            cmd.set_card_id(att.attachedCardId);
+            cmd.set_target_player_id(att.parentPlayerId);
+            cmd.set_target_zone(ZoneNames::TABLE);
+            cmd.set_target_card_id(newParentId);
+            attOwner->cmdAttachCard(cmd, rc, ges);
+        }
+    }
+    return restoredIds;
+}
+
+void creaturedamage::undoDamageStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges)
+{
+    Server_Player *p = findLivePlayer(game, step.playerId);
+    Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+    const Server_Card *c = table ? table->getCard(step.cardId) : nullptr;
+    if (c && c->getDamage() > 0) {
+        p->setCardAttrHelper(ges, p->getPlayerId(), ZoneNames::TABLE, step.cardId, AttrDamage,
+                             QString::number(qMax(0, c->getDamage() - step.delta)));
+    }
 }

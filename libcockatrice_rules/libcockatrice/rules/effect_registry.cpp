@@ -1,0 +1,39 @@
+#include "effect_registry.h"
+
+namespace rules
+{
+
+EffectRegistry::EffectRegistry()
+{
+    // One line per built-in family; each family's checks live in its own file under effects/.
+    registerTapUntapChecks(*this);
+}
+
+EffectRegistry &EffectRegistry::instance()
+{
+    static EffectRegistry registry;
+    return registry;
+}
+
+void EffectRegistry::add(const QString &api, EffectCheck check)
+{
+    checks.insert(api, std::move(check));
+}
+
+void EffectRegistry::remove(const QString &api)
+{
+    checks.remove(api);
+}
+
+const EffectCheck *EffectRegistry::find(const QString &api) const
+{
+    const auto it = checks.constFind(api);
+    return it == checks.constEnd() ? nullptr : &it.value();
+}
+
+QStringList EffectRegistry::apis() const
+{
+    return checks.keys();
+}
+
+} // namespace rules

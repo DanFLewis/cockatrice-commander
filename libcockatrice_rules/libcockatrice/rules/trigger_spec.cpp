@@ -62,6 +62,10 @@ TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
         spec.phaseReady = ready;
         return spec;
     }
+    if (trigger.api == QLatin1String("SpellCast")) {
+        parseSpellCast(trigger, spec);
+        return spec;
+    }
     if (trigger.api != QLatin1String("ChangesZone")) {
         spec.unsupported.append(QStringLiteral("trigger:") + trigger.api);
         return spec;
