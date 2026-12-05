@@ -114,6 +114,12 @@ const char *kScripts[][2] = {
                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying & Haste\n"},
     {"self", "Name:Test Selfish\nManaCost:2\nTypes:Creature Cat\nPT:1/1\n"
              "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Vigilance\n"},
+    {"charger", "Name:Test Charger\nManaCost:2\nTypes:Creature Cat\nPT:1/1\n"
+                "S:Mode$ Continuous | AffectedDefined$ Self | Affected$ Card.attacking | AddKeyword$ Trample\n"},
+    {"grower", "Name:Test Grower\nManaCost:2\nTypes:Creature Cat\nPT:1/1\n"
+               "S:Mode$ Continuous | AffectedDefined$ Self | Affected$ Card.counters_GE1_P1P1 | AddKeyword$ Reach\n"},
+    {"hive", "Name:Test Hive\nManaCost:2\nTypes:Creature Sliver\nPT:1/1\n"
+             "S:Mode$ Continuous | Affected$ Permanent.Sliver | AddKeyword$ Haste\n"},
     {"aura", "Name:Test Aura\nManaCost:1 W\nTypes:Enchantment Aura\n"
              "S:Mode$ Continuous | AffectedDefined$ Enchanted | AddKeyword$ Lifelink\n"},
     {"sword", "Name:Test Sword\nManaCost:2\nTypes:Artifact Equipment\n"
@@ -165,7 +171,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Anthem", "Test Selfish", "Test Aura", "Test Aura", "Test Sword",
+    for (const char *name : {"Test Bear", "Test Bear", "Test Anthem", "Test Selfish", "Test Charger", "Test Grower", "Test Hive", "Test Aura", "Test Aura", "Test Sword",
                              "Test Warding", "Test Saga", "Test Saga", "Test Bombadil", "Test Thrall", "Test Banner",
                              "Test Mystery", "Test Lorebanner", "Test Dimbanner"}) {
         deck.addCard(name, "main");
@@ -356,6 +362,35 @@ TEST_F(KeywordStaticsTest, SelfGrantReachesOnlyItself)
     Server_Card *cat = put(players[0], "Test Selfish", ZoneNames::TABLE);
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     EXPECT_EQ(kw(cat).keywords, (QStringList{"Vigilance"}));
+    EXPECT_TRUE(kw(bear).keywords.isEmpty());
+}
+
+TEST_F(KeywordStaticsTest, SelfWhileAttackingGrantsOnlyWhileAttacking)
+{
+    startGame();
+    Server_Card *cat = put(players[0], "Test Charger", ZoneNames::TABLE);
+    EXPECT_TRUE(kw(cat).keywords.isEmpty());
+    EXPECT_FALSE(kw(cat).unknown);
+    cat->setAttacking(true);
+    EXPECT_EQ(kw(cat).keywords, (QStringList{"Trample"}));
+}
+
+TEST_F(KeywordStaticsTest, SelfWithCounterGrantsOnceItHasTheCounter)
+{
+    startGame();
+    Server_Card *cat = put(players[0], "Test Grower", ZoneNames::TABLE);
+    EXPECT_TRUE(kw(cat).keywords.isEmpty());
+    EXPECT_FALSE(kw(cat).unknown); // no counters at all: every counter is known
+    ASSERT_TRUE(cat->setCounterWithType(1, QStringLiteral("+1/+1"), 1));
+    EXPECT_EQ(kw(cat).keywords, (QStringList{"Reach"}));
+}
+
+TEST_F(KeywordStaticsTest, TribalSubtypeGrantReachesOnlyThatType)
+{
+    startGame();
+    Server_Card *sliver = put(players[0], "Test Hive", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    EXPECT_EQ(kw(sliver).keywords, (QStringList{"Haste"}));
     EXPECT_TRUE(kw(bear).keywords.isEmpty());
 }
 
