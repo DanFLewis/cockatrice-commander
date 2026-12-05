@@ -171,7 +171,7 @@ TEST(TriggerSpecPhase, ChangesZoneAndOtherModesUnchanged)
     EXPECT_TRUE(etb.supported());
     EXPECT_FALSE(etb.phaseReady);
     EXPECT_EQ(etb.phase, -1);
-    EXPECT_EQ(specOf("Mode$ Attacks | ValidCard$ Card.Self").unsupported, QStringList{"trigger:Attacks"});
+    EXPECT_TRUE(specOf("Mode$ Attacks | ValidCard$ Card.Self").unsupported.isEmpty());
 }
 
 TEST(TriggerSpecPhase, CheckSupportChecksTheExecuteChain)

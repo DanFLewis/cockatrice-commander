@@ -534,7 +534,24 @@ QString CardEffectResolver::resolve(Server_Card *card,
     rules::ScriptAbility firstLink;
     QStringList fullReasons;
     Server_Card *sourcePermanent = nullptr; // the card an offered trigger came from, if it is still around
-    if (card->isOfferedTrigger()) {
+    if (card->isOfferedAbility()) {
+        if (support.vetoed) {
+            return QStringLiteral("this card has effects the server does not automate (%1)")
+                .arg(support.vetoReasons.join(QStringLiteral(", ")));
+        }
+        const int index = card->getOfferedAbility();
+        if (index >= face.abilities.size() || face.abilities[index].kind != QLatin1String("AB")) {
+            return QStringLiteral("this ability is no longer on the card; move it away");
+        }
+        const QString source = QStringLiteral("A:%1").arg(index);
+        for (const rules::AbilitySupport &a : support.abilities) {
+            if (a.source == source && !a.supported) {
+                return QStringLiteral("not automated yet (%1)").arg(a.reasons.join(QStringLiteral(", ")));
+            }
+        }
+        firstLink = face.abilities[index];
+        sourcePermanent = card->getOfferedTriggerSource();
+    } else if (card->isOfferedTrigger()) {
         if (support.vetoed) {
             return QStringLiteral("this card has effects the server does not automate (%1)")
                 .arg(support.vetoReasons.join(QStringLiteral(", ")));

@@ -169,6 +169,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  activate_ability_test
+  SOURCES
+  activate_ability_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   mana_test
   SOURCES
   mana_test.cpp
@@ -289,6 +302,19 @@ cockatrice_add_test(
   phase_triggers_test
   SOURCES
   phase_triggers_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  attacks_triggers_test
+  SOURCES
+  attacks_triggers_test.cpp
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng

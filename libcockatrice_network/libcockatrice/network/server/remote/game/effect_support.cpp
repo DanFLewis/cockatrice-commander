@@ -223,6 +223,7 @@ ResolveSnapshotCard snapshotCard(const Server_Card *card,
     snap.wasToken = card->getDestroyOnZoneChange();
     if (card->isOfferedTrigger()) {
         snap.offeredTrigger = card->getOfferedTrigger();
+        snap.offeredAbility = card->getOfferedAbility();
         if (const Server_Card *source = card->getOfferedTriggerSource()) {
             snap.offeredTriggerSourceId = source->getId();
             if (source->getZone() && source->getZone()->getPlayer()) {
@@ -353,14 +354,18 @@ Server_Card *recreateToken(Server_Player *owner,
     for (Server_Card *c : zone->getCards()) {
         if (!beforeIds.contains(c->getId())) {
             c->setTokenScript(snap.tokenScript);
-            if (snap.offeredTrigger >= 0) {
+            if (snap.offeredTrigger >= 0 || snap.offeredAbility >= 0) {
                 Server_Card *source = nullptr;
                 if (Server_Player *sourceController = findLivePlayer(owner->getGame(), snap.offeredTriggerSourcePlayerId)) {
                     if (Server_CardZone *table = sourceController->getZones().value(ZoneNames::TABLE)) {
                         source = table->getCard(snap.offeredTriggerSourceId);
                     }
                 }
-                c->setOfferedTrigger(snap.offeredTrigger, source);
+                if (snap.offeredAbility >= 0) {
+                    c->setOfferedAbility(snap.offeredAbility, source);
+                } else {
+                    c->setOfferedTrigger(snap.offeredTrigger, source);
+                }
             }
             return c;
         }
