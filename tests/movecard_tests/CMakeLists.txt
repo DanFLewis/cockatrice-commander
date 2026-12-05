@@ -26,6 +26,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  combat_restrictions_test
+  SOURCES
+  combat_restrictions_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   commander_rules_test
   SOURCES
   commander_rules_test.cpp
