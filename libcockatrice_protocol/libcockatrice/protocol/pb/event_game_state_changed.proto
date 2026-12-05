@@ -49,4 +49,7 @@ message Event_GameStateChanged {
 
     // Game-wide stack order, bottom to top, sent on every state refresh (empty means an empty stack).
     repeated StackEntry stack_order = 21;
+
+    // The recipient's own phase stops as a bitmask (bit n = phase n); absent when none or for other recipients.
+    optional uint32 phase_stops = 30;
 }
