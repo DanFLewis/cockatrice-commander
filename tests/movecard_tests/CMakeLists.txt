@@ -559,6 +559,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  prevent_damage_test
+  SOURCES
+  prevent_damage_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   animate_test
   SOURCES
   animate_test.cpp
