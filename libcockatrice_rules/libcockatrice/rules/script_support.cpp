@@ -120,7 +120,8 @@ bool takesDefinedCards(const QString &api)
 {
     return api == QLatin1String("Pump") || api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone") ||
            api == QLatin1String("Animate") || api == QLatin1String("Fight") ||
-           api == QLatin1String("GainControl") || api == QLatin1String("SetState");
+           api == QLatin1String("GainControl") || api == QLatin1String("SetState") || api == QLatin1String("Tap") ||
+           api == QLatin1String("Untap");
 }
 
 /// `Valid <selector>` forms of Defined$ for the effects that act on any number of permanents.
