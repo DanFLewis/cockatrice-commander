@@ -97,7 +97,8 @@ bool isInteger(const QString &value)
 /// The effects that act on each of several targets, one arrow per target (TargetMin$ / TargetMax$ above 1).
 bool takesSeveralTargets(const QString &api)
 {
-    return api == QLatin1String("DealDamage") || api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone");
+    return api == QLatin1String("DealDamage") || api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone") ||
+           api == QLatin1String("Fight");
 }
 
 /// Players a non-targeted effect may name with Defined$.

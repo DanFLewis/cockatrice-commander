@@ -31,6 +31,10 @@ struct ReplacementSpec
         SelfEntersTapped,
         /// `Event$ Untap | ValidCard$ Card.Self | ValidStepTurnToController$ You | Layer$ CantHappen`
         SelfDoesntUntap,
+        /// `Event$ Moved | Destination$ Graveyard | ReplaceWith$ <SVar: DB$ ChangeZone | Defined$ ReplacedCard | Destination$ Exile/Hand/Library>`
+        /// whose `redirect` is supported (self "would die", or a global graveyard-to-exile line). The server applies it
+        /// to automated moves to a graveyard (blockingReplacer / moveVerdict); manual moves never pass through it.
+        GraveyardRedirect,
     };
 
     /// Events an automated resolve can cause, as a bit set (see events).
@@ -57,10 +61,9 @@ struct ReplacementSpec
 
     /**
      * Description of a "would go to the graveyard, goes elsewhere instead" line (self "would die ->
-     * exile / hand / library", or Rest in Peace / Leyline of the Void style global redirects). It is
-     * only a description: `kind` stays Unsupported and isApplied() stays false for these lines, so the
-     * face stays manual and the server's blockingReplacer keeps refusing automated moves next to it.
-     * The resolver layer that applies it is a later slice.
+     * exile / hand / library", or Rest in Peace / Leyline of the Void style global redirects). When
+     * supported() the kind is GraveyardRedirect and the server applies it to automated moves to a
+     * graveyard; otherwise (reasons not empty) the kind stays Unsupported and the server keeps refusing.
      */
     struct Redirect
     {
@@ -90,7 +93,7 @@ struct ReplacementSpec
     /// True for the kinds the server applies itself (they do not keep the face manual).
     [[nodiscard]] bool isApplied() const
     {
-        return kind == SelfEntersTapped || kind == SelfDoesntUntap;
+        return kind == SelfEntersTapped || kind == SelfDoesntUntap || kind == GraveyardRedirect;
     }
     [[nodiscard]] QString reason() const
     {
