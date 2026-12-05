@@ -1,0 +1,62 @@
+#ifndef COCKATRICE_RULES_EFFECT_REGISTRY_H
+#define COCKATRICE_RULES_EFFECT_REGISTRY_H
+
+#include "card_script.h"
+
+#include <QHash>
+#include <QSet>
+#include <QString>
+#include <QStringList>
+#include <functional>
+
+namespace rules
+{
+
+/**
+ * The support side of one effect API (docs/forge-rules.md, "Effect handlers"). The resolve side lives in
+ * the network library (game/effect_handler.h), which this library can't see, so a family supplies the two
+ * halves from two files: a check here, and plan/execute/undo there, registered under the same API names.
+ */
+struct EffectCheck
+{
+    /// The reasons one link with this API can't be automated, or an empty list when it can. Replaces the
+    /// built-in parameter and target checks for the API; checkLinkParams() covers the common parameters.
+    std::function<QStringList(const ScriptAbility &ability, bool playerChosen)> check;
+    /// Running the link may change a player's hand or the battlefield, so a later Discard or Sacrifice pick
+    /// in the same chain can't be asked up front (reported as `prompt:after-<api>`).
+    bool changesHand = false;
+    bool changesBoard = false;
+};
+
+/**
+ * Effect checks by API name. checkAbilityLink() asks here first and falls back to the built-in table
+ * in script_support.cpp. The built-in families are registered when the registry is first used (see
+ * effect_registry.cpp); tests may add and remove their own.
+ */
+class EffectRegistry
+{
+public:
+    static EffectRegistry &instance();
+
+    /// Registers @p check for @p api, replacing any earlier registration.
+    void add(const QString &api, EffectCheck check);
+    void remove(const QString &api);
+    [[nodiscard]] const EffectCheck *find(const QString &api) const;
+    [[nodiscard]] QStringList apis() const;
+
+private:
+    EffectRegistry();
+    QHash<QString, EffectCheck> checks;
+};
+
+/// The parameter checks every built-in API gets: unknown parameters (`param:<api>.<key>`), non-numeric
+/// amounts (`expr:`), unsupported Defined$/ValidTgts$/ValidCards$ values and target counts. @p allowed
+/// lists the API's own parameters; Cost$, SubAbility$, Optional$ and OptionalDecider$ are always allowed.
+QStringList checkLinkParams(const ScriptAbility &ability, const QSet<QString> &allowed, bool playerChosen);
+
+/// Built-in families, one file each under effects/. Called once by EffectRegistry's constructor.
+void registerTapUntapChecks(EffectRegistry &registry);
+
+} // namespace rules
+
+#endif

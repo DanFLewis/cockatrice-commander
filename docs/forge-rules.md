@@ -99,6 +99,23 @@ cardsfolder.
   support per card, per ability and per whitelisted API, ranked by unknown API types and parameters.
   That ranking is the work queue. Planned: weight it by how often cards see play in Commander, not
   just corpus frequency.
+- **Effect handlers:** a new effect API family lives in its own two files instead of growing
+  `script_support.cpp` and `server_card_effects.cpp`. The rules library can't see the network library, so:
+  - Support side: `libcockatrice/rules/effects/<family>.cpp` defines `register<Family>Checks(EffectRegistry &)`,
+    which adds a `rules::EffectCheck` per API (`check(ability, playerChosen)` returning the reasons, plus
+    `changesHand`/`changesBoard` for the `prompt:after-<api>` pick-order check). `checkLinkParams()` gives the
+    common parameter checks. Declare the function in `effect_registry.h` and call it from the
+    `EffectRegistry` constructor (one line each).
+  - Resolve side: `game/effects/<family>_handler.cpp` implements `EffectHandler` (`family()`, `apis()`,
+    `plan()` returning `PlannedEffect`s that `execute()` after the whole chain is planned, and
+    `checkUndo()`/`undo()` for the `ResolveUndoStep::Handler` steps it recorded, with `handler` set to its
+    family and extra state in `data`). Declare `make<Family>Handler()` in `effect_handler.h` and add it in
+    the `EffectHandlerRegistry` constructor. Add both `.cpp` files to their library's CMakeLists.
+  - `checkAbilityLink()` and `CardEffectResolver::resolve()`/`undo()` consult the registries first and fall
+    back to the built-in code. Tap/Untap (`effects/tap_untap.cpp`, `effects/tap_untap_handler.cpp`) is the
+    worked example; `tests/movecard_tests/effect_handler_test.cpp` registers a fake family. Handlers don't
+    yet see the resolver's cross-link state (cards already leaving, planned damage); a family that needs it
+    extends `EffectPlanContext`.
 
 ## Build order
 
