@@ -191,15 +191,6 @@ protected:
         return nullptr;
     }
 
-    static int tappedCount(Server_Player *player)
-    {
-        int n = 0;
-        for (const Server_Card *card : player->getZones().value(ZoneNames::TABLE)->getCards()) {
-            n += card->getTapped() ? 1 : 0;
-        }
-        return n;
-    }
-
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card)
     {
         Command_ResolveCard cmd;
@@ -257,7 +248,7 @@ TEST_F(ManaEffectTest, SeveralColoursAndUndoRefusesWhenSpent)
     EXPECT_EQ(pool(players[0], "u"), 1);
     for (Server_Counter *c : players[0]->getCounters()) {
         if (c->getName() == QLatin1String("w")) {
-            c->setCount(0); // spent
+            EXPECT_TRUE(c->setCount(0)); // spent
         }
     }
     EXPECT_EQ(undoResolve(players[0]), Response::RespContextError);
