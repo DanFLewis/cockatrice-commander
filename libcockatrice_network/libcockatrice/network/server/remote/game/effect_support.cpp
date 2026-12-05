@@ -377,6 +377,7 @@ ResolveSnapshotCard snapshotCard(const Server_Card *card,
     snap.attacking = card->getAttacking();
     snap.doesntUntap = card->getDoesntUntap();
     snap.damage = card->getDamage();
+    snap.summoningSick = card->getSummoningSick();
     snap.color = card->getColor();
     snap.pt = card->getPT();
     snap.basePT = card->getBasePT();
@@ -422,6 +423,10 @@ void restoreCardState(Server_Player *owner,
     }
     if (snap.doesntUntap && !card->getDoesntUntap()) {
         owner->setCardAttrHelper(ges, ownerId, zoneName, cardId, AttrDoesntUntap, QStringLiteral("1"));
+    }
+    if (zoneName == ZoneNames::TABLE && card->getSummoningSick() != snap.summoningSick) {
+        owner->setCardAttrHelper(ges, ownerId, zoneName, cardId, AttrSummoningSick,
+                                 snap.summoningSick ? QStringLiteral("1") : QStringLiteral("0"));
     }
     if (snap.damage > 0 && card->getDamage() != snap.damage) {
         owner->setCardAttrHelper(ges, ownerId, zoneName, cardId, AttrDamage, QString::number(snap.damage));
