@@ -321,9 +321,9 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
         return supportForTrigger(line, svar).abilities[0].reasons;
     };
     EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | Execute$ TrigDraw"), QStringList{"trigger:Attacks"});
-    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.Other+YouCtrl | "
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.Green | "
                       "Execute$ TrigDraw"),
-              QStringList{"trigger-valid:Creature.Other+YouCtrl"});
+              QStringList{"trigger-valid:Creature.Green"});
     EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self+kicked | "
                       "Execute$ TrigDraw"),
               QStringList{"trigger-valid:Card.Self+kicked"});
@@ -336,8 +336,8 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
                       "Execute$ TrigDraw"),
               (QStringList{"trigger-zone:Destination.Exile", "trigger-zone:Origin.Battlefield"}));
     EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | "
-                      "ValidCard$ Creature.Other+YouCtrl | Execute$ TrigDraw"),
-              QStringList{"trigger-valid:Creature.Other+YouCtrl"});
+                      "ValidCard$ Creature.Green | Execute$ TrigDraw"),
+              QStringList{"trigger-valid:Creature.Green"});
     EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw | "
                       "Static$ True"),
               QStringList{"trigger-param:ChangesZone.Static"});
@@ -394,11 +394,11 @@ TEST(ScriptSupport, DefinedPlayersAndValidCardsAreChecked)
     CardFace face;
     face.abilities.append(ScriptAbility::parse("SP$ Draw | NumCards$ 2 | Defined$ Player"));
     face.abilities.append(ScriptAbility::parse("SP$ Draw | NumCards$ 2 | Defined$ Player.controlsCreature"));
-    face.abilities.append(ScriptAbility::parse("SP$ DestroyAll | ValidCards$ Creature.cmcLE3"));
+    face.abilities.append(ScriptAbility::parse("SP$ DestroyAll | ValidCards$ Creature.Green"));
     const FaceSupport s = checkSupport(face);
     EXPECT_TRUE(s.abilities[0].supported);
     EXPECT_EQ(s.abilities[1].reasons, QStringList{"defined:Draw.Player.controlsCreature"});
-    EXPECT_EQ(s.abilities[2].reasons, QStringList{"valid:cmcLE3"});
+    EXPECT_EQ(s.abilities[2].reasons, QStringList{"valid:Green"});
 }
 
 // TakeInitiative and BecomeMonarch without Defined$ default to the caster, as in Forge.
@@ -437,7 +437,7 @@ TEST(ScriptSupport, SingleTargetEffectsAreChecked)
         "SP$ Destroy | NoRegen$ True",
         "SP$ Destroy | ValidTgts$ Creature | SubAbility$ DBBounce",
         "SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature",
-        "SP$ Destroy | ValidTgts$ Creature.cmcLE3",
+        "SP$ Destroy | ValidTgts$ Creature.Green",
         "SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2",
         "SP$ ChangeZone | Origin$ Battlefield | Destination$ Library | LibraryPosition$ 2 | ValidTgts$ Creature",
         "SP$ ChangeZone | Origin$ Battlefield | Destination$ Library | LibraryPosition$ -1 | ValidTgts$ Creature",
@@ -455,7 +455,7 @@ TEST(ScriptSupport, SingleTargetEffectsAreChecked)
     EXPECT_EQ(s.abilities[1].reasons, QStringList{"targets:many"}) << "arrows give one target per spell";
     EXPECT_EQ(s.abilities[2].reasons,
               (QStringList{"zone:ChangeZone.Origin.Graveyard", "zone:ChangeZone.Destination.Battlefield"}));
-    EXPECT_EQ(s.abilities[3].reasons, QStringList{"valid:cmcLE3"});
+    EXPECT_EQ(s.abilities[3].reasons, QStringList{"valid:Green"});
     EXPECT_TRUE(s.abilities[4].supported) << s.abilities[4].reasons.join(", ").toStdString();
     EXPECT_EQ(s.abilities[5].reasons, QStringList{"expr:ChangeZone.LibraryPosition"});
     EXPECT_TRUE(s.abilities[6].supported) << s.abilities[6].reasons.join(", ").toStdString();
@@ -549,7 +549,7 @@ TEST(ValidSelector, UnknownTypesGiveUnknownUnlessSettled)
 TEST(ValidSelector, ReportsWhatItCannotEvaluate)
 {
     EXPECT_TRUE(ValidSelector::parse("Permanent.nonLand+OppCtrl").isSupported());
-    EXPECT_EQ(ValidSelector::parse("Creature.powerGE3").unsupported, QStringList{"powerGE3"});
+    EXPECT_TRUE(ValidSelector::parse("Creature.powerGE3").isSupported());
     EXPECT_EQ(ValidSelector::parse("Creature.Green").unsupported, QStringList{"Green"});
     EXPECT_FALSE(ValidSelector::parse("Player").isSupported());
 }
@@ -583,12 +583,12 @@ TEST(TargetSpec, SplitsPlayersFromCards)
     EXPECT_EQ(cards.cards.matches(known({"Creature"}, false)), Match::Yes);
     EXPECT_EQ(cards.cards.matches(known({"Creature"}, true)), Match::No);
 
-    const TargetSpec anyUnsupported = TargetSpec::parse("Any,Creature.cmcLE3");
+    const TargetSpec anyUnsupported = TargetSpec::parse("Any,Creature.Green");
     EXPECT_FALSE(anyUnsupported.isSupported());
-    EXPECT_EQ(anyUnsupported.unsupported, QStringList{"cmcLE3"});
+    EXPECT_EQ(anyUnsupported.unsupported, QStringList{"Green"});
 
     EXPECT_EQ(TargetSpec::parse("Player.Other").unsupported, QStringList{"Player.Other"});
-    EXPECT_EQ(TargetSpec::parse("Creature.cmcLE3").unsupported, QStringList{"cmcLE3"});
+    EXPECT_EQ(TargetSpec::parse("Creature.Green").unsupported, QStringList{"Green"});
 }
 
 namespace
@@ -750,7 +750,7 @@ TEST(PtStaticParse, UnsupportedWhenTheServerCannotEvaluateIt)
                              "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ X",
                              "Mode$ Continuous | Affected$ Creature | AddPower$ 1 | Condition$ PlayerTurn",
                              "Mode$ Continuous | AddPower$ 1",
-                             "Mode$ Continuous | Affected$ Creature.powerGE4 | AddPower$ 1",
+                             "Mode$ Continuous | Affected$ Creature.Green | AddPower$ 1",
                              "Mode$ Continuous | Affected$ Creature | AddPower$ 1 | AddKeyword$ Flying"}) {
         EXPECT_EQ(PtStatic::parse(ScriptAbility::parse(line)).kind, PtStatic::Unsupported) << line;
     }
@@ -916,7 +916,7 @@ TEST(CountExpr, ReportsWhatItCannotCount)
     EXPECT_TRUE(reasonsFor("Count$Devotion.Red").contains("count:Devotion"));
     EXPECT_TRUE(reasonsFor("Count$xPaid").contains("count:xPaid"));
     EXPECT_TRUE(reasonsFor("Count$ValidExile Card.YouOwn").contains("count:ValidExile"));
-    EXPECT_TRUE(reasonsFor("Count$Valid Creature.cmcLE3").contains("valid:cmcLE3"));
+    EXPECT_TRUE(reasonsFor("Count$Valid Creature.Green").contains("valid:Green"));
     EXPECT_TRUE(reasonsFor("Count$Valid Card.YouCtrl$GreatestCardManaCost").contains("valid:$GreatestCardManaCost"));
     EXPECT_TRUE(reasonsFor("Count$Valid Creature.YouCtrl/Bogus").contains("count-math:Bogus"));
     EXPECT_TRUE(reasonsFor("Count$Valid Creature.YouCtrl/Plus").contains("count-math:Plus"));
@@ -1099,12 +1099,12 @@ TEST(ScriptSupport, AdditiveStaticsWithCountsAreSupported)
 TEST(ScriptSupport, ContinuousStaticReasons)
 {
     CardFace face;
-    face.statics.append(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature.powerGE4 | AddPower$ 1"));
+    face.statics.append(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature.Green | AddPower$ 1"));
     face.statics.append(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | AddPower$ 1 | AffectedZone$ Hand"));
     face.statics.append(ScriptAbility::parse("Mode$ Continuous | AddPower$ 1"));
     face.statics.append(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | SetPower$ 1"));
     const FaceSupport s = checkSupport(face);
-    EXPECT_TRUE(s.vetoReasons.contains("valid:powerGE4"));
+    EXPECT_TRUE(s.vetoReasons.contains("valid:Green"));
     EXPECT_TRUE(s.vetoReasons.contains("zone:Continuous.AffectedZone.Hand"));
     EXPECT_TRUE(s.vetoReasons.contains("static:Continuous.no-Affected"));
     EXPECT_TRUE(s.vetoReasons.contains("static-param:Continuous.SetPower"));
@@ -1136,7 +1136,7 @@ TEST(ValidSelector, NegatedWordsMustBeTypesNotColoursOrTokens)
     EXPECT_EQ(ValidSelector::parse("Creature.nonGreen").unsupported, QStringList{"nonGreen"});
     EXPECT_EQ(ValidSelector::parse("Permanent.nonBlack").unsupported, QStringList{"nonBlack"});
     EXPECT_EQ(ValidSelector::parse("Permanent.nonColorless").unsupported, QStringList{"nonColorless"});
-    EXPECT_EQ(ValidSelector::parse("Card.nonToken").unsupported, QStringList{"nonToken"});
+    EXPECT_TRUE(ValidSelector::parse("Card.nonToken").isSupported());
 }
 
 TEST(ValidSelector, ChangelingMatchesCreatureSubtypesOnly)
