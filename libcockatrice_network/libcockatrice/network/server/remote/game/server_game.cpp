@@ -1310,6 +1310,7 @@ void Server_Game::offerPhaseTriggers(int fromPhase, int toPhase, int turnPlayerI
     }
     GameEventStorage ges;
     ::offerTriggers(this, events, ges);
+    flushRulesState(ges);
     ges.sendToGame(this);
 }
 
