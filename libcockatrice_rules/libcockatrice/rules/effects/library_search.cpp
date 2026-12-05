@@ -42,11 +42,24 @@ QStringList checkChangeNum(const ScriptAbility &ability, const QMap<QString, QSt
 QStringList checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen,
                                        const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"Origin",   "Destination", "ChangeType", "ChangeNum",    "Tapped",
-                                          "Reveal",   "Shuffle",     "Hidden",     "Mandatory",    "SelectPrompt",
-                                          "ChangeTypeDesc"};
+    static const QSet<QString> allowed = {"Origin",      "Destination", "ChangeType",         "ChangeNum",
+                                          "Tapped",      "Reveal",      "Shuffle",            "ShuffleNonMandatory",
+                                          "Hidden",      "Mandatory",   "SelectPrompt",       "ChangeTypeDesc",
+                                          "DefinedPlayer"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     reasons.append(checkChangeNum(ability, svars));
+    if (ability.has(QStringLiteral("DefinedPlayer"))) {
+        const QString who = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
+        if (who != QLatin1String("You") && who != QLatin1String("TargetedController")) {
+            reasons.append(QStringLiteral("param:ChangeZone.DefinedPlayer"));
+        }
+    }
+    if (ability.has(QStringLiteral("ShuffleNonMandatory"))) {
+        const QString val = ability.param(QStringLiteral("ShuffleNonMandatory")).trimmed();
+        if (val != QLatin1String("True") && val != QLatin1String("False")) {
+            reasons.append(QStringLiteral("param:ChangeZone.ShuffleNonMandatory"));
+        }
+    }
     if (ability.has(QStringLiteral("Hidden")) && ability.param(QStringLiteral("Hidden")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:ChangeZone.Hidden"));
     }

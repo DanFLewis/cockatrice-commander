@@ -20,6 +20,8 @@
 #ifndef SERVERGAME_H
 #define SERVERGAME_H
 
+#include <utility>
+
 #include "../server_response_containers.h"
 #include "libcockatrice/protocol/pb/game_event_context.pb.h"
 #include "server_card_effects.h"
@@ -136,6 +138,7 @@ private:
     /// Events of the command being processed that may trigger cards; offerTriggers() turns them into trigger
     /// offers once the command is finished.
     QList<TriggerEvent> pendingTriggerEvents;
+    bool resolveEntered = false;
     /// Per-player spells cast this turn, in cast order, for `ActivatorThisTurnCast$` triggers. Reset in setActivePlayer.
     QHash<int, QList<rules::SpellFacts>> spellsCastThisTurn;
     static constexpr int MAX_TURN_CAST_HISTORY = 200;
@@ -414,8 +417,8 @@ public:
     /// Remembers that @p card, a Server_Card now in @p playerId's graveyard, was discarded from that player's hand by an
     /// effect or cycling. Nothing when automation is off. A card moved from hand to graveyard by hand is not noted.
     void noteDiscard(QObject *card, int playerId);
-    /// Remembers an event that happened to a player (drew a card, gained life). Nothing when automation is off.
-    void notePlayerEvent(rules::TriggerSpec::Event kind, int playerId);
+    /// Remembers an event that happened to a player (drew a card, gained or lost life). Nothing when automation is off.
+    void notePlayerEvent(rules::TriggerSpec::Event kind, int playerId, int amount = -1);
     void clearEntered()
     {
         clearTriggerEvents();
@@ -430,15 +433,25 @@ public:
     answerEnterTapUnlessLife(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
     /// Forgets the "entered" event of @p card, so its enters triggers wait until it has become what it copies.
     void dropEnteredEvent(const QObject *card);
+    /// A Resolve put a permanent spell onto the battlefield: the command handler then applies its enters
+    /// replacements and offers its enters triggers, as it does after a move by hand. Cleared by takeResolveEntered().
+    void noteResolveEntered()
+    {
+        resolveEntered = true;
+    }
+    bool takeResolveEntered()
+    {
+        return std::exchange(resolveEntered, false);
+    }
     /// Puts a token on the controller's stack for each supported self-enters or self-dies trigger of the
     /// remembered events, then forgets them. Nothing runs until the controller resolves the token.
-    void offerTriggers(GameEventStorage &ges);
+    void offerTriggers(GameEventStorage &ges, QList<QPair<int, int>> *created = nullptr);
     /// Remembers a ChangesZoneAll batch. Cards one command moves from and to the same zone names in several calls
     /// (an effect moving a graveyard one card at a time) are one batch.
     void noteZoneBatch(const TriggerEvent &batch);
-    /// Offers only the ChangesZoneAll batches and discards of the command (what a resolve, an ability or combat damage
-    /// moved), and forgets every other event.
-    void offerZoneBatches(GameEventStorage &ges);
+    /// Offers the automated-command events (ChangesZoneAll, ZoneChanged, Discarded, Cycled, LifeLost, Untaps) and
+    /// forgets every other event. Appends created (playerId, cardId) offers to @p createdOut when provided.
+    void offerZoneBatches(GameEventStorage &ges, QList<QPair<int, int>> *createdOut = nullptr);
     bool isTurnOrderReversed() const
     {
         return turnOrderReversed;

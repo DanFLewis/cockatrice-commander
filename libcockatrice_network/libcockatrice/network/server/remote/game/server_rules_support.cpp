@@ -158,9 +158,9 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
         facts.tokenKnown = true;
         facts.isToken = true;
         facts.cmcKnown = true; // a token has no mana cost
-    } else if (!card->getCopyOf().isEmpty() && card->getDestroyOnZoneChange()) {
+    } else if (card->getDestroyOnZoneChange()) {
         facts.tokenKnown = true;
-        facts.isToken = true; // a token copy: it has the copied mana cost, so cmc stays as the face says
+        facts.isToken = true; // a token copy or manual token; copies keep their copied mana cost
     }
     if (card->getFaceDown()) {
         facts.typesKnown = true; // a face-down permanent is a 2/2 creature with no other types
@@ -172,6 +172,15 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
         facts.cmc = rules::ManaCost::parse(face->manaCost).manaValue();
         facts.keywordsKnown = true;
         facts.keywords = face->keywords;
+        if (!facts.powerKnown && card->getPT().isEmpty()) {
+            int p = 0;
+            int t = 0;
+            if (face->basePowerToughness(p, t)) {
+                facts.powerKnown = true;
+                facts.power = p;
+                facts.toughness = t;
+            }
+        }
         if (card->getTokenScript().isEmpty() && !facts.tokenKnown) {
             facts.tokenKnown = true; // a scripted card that isn't from a token script is a real card
         }
@@ -281,6 +290,9 @@ rules::BoardView buildBoard(const QList<Server_Player *> &players,
                             bool typesMutable)
 {
     rules::BoardView board;
+    if (controller && controller->getGame()) {
+        board.yourTurn = controller->getGame()->getActivePlayer() == controller->getPlayerId();
+    }
     for (const Server_Player *player : players) {
         const bool mine = player == controller;
         if (const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE)) {
@@ -348,7 +360,19 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
                 continue;
             }
             for (const rules::ScriptAbility &ability : face->statics) {
+                // A plain AddType$ of subtypes only (a land type, Angel) is read by grantedTypesOf, which feeds factsOf,
+                // so it leaves card-type tests (Creature, Land ...) answerable. A card type, or anything else, does not.
                 if (rules::changesTypes(ability)) {
+                    const rules::TypeGrant grant = rules::TypeGrant::parse(ability);
+                    static const QStringList cardTypes = {"Artifact", "Battle", "Creature", "Enchantment", "Instant",
+                                                          "Kindred",  "Land",   "Planeswalker", "Sorcery", "Tribal"};
+                    bool subtypesOnly = grant.supported();
+                    for (const QString &type : grant.types) {
+                        subtypesOnly = subtypesOnly && !cardTypes.contains(type);
+                    }
+                    if (subtypesOnly) {
+                        continue;
+                    }
                     return true;
                 }
             }

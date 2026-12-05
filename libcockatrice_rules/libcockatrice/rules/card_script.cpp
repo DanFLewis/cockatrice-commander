@@ -36,6 +36,37 @@ namespace
 /// Forge reads a missing Defined$ (with no ValidTgts$) as Self for the effects that act on a card. Make that explicit
 /// so the support check and the resolver see one form. Effects that choose their subject another way (Choices$,
 /// Bolster$, Adapt$ and similar) keep their own refusal reasons.
+void addImplicitSelfZone(ScriptAbility &ability)
+{
+    // ZONE-SELF: "return this card to its owner's hand", "put this card onto the battlefield" from the battlefield or a
+    // graveyard. Searches and picks (ChangeType$, Hidden$, chooser/player params) name their cards another way, and
+    // the self exile that is followed by a return of the remembered card keeps its own reading.
+    static const QStringList other = {"ValidTgts", "Defined", "ChangeType", "Hidden", "Choices", "DefinedPlayer",
+                                      "Chooser",   "Tgt",     "AllDefined", "ChangeNum", "Mandatory"};
+    QString origin;
+    QString destination;
+    bool remember = false;
+    for (const auto &pair : ability.params) {
+        if (other.contains(pair.first)) {
+            return;
+        }
+        if (pair.first == QLatin1String("Origin")) {
+            origin = pair.second.trimmed();
+        } else if (pair.first == QLatin1String("Destination")) {
+            destination = pair.second.trimmed();
+        } else if (pair.first == QLatin1String("RememberChanged")) {
+            remember = pair.second.trimmed() == QLatin1String("True");
+        }
+    }
+    if (origin != QLatin1String("Battlefield") && origin != QLatin1String("Graveyard")) {
+        return;
+    }
+    if (origin == QLatin1String("Battlefield") && destination == QLatin1String("Exile") && remember) {
+        return;
+    }
+    ability.params.append({QStringLiteral("Defined"), QStringLiteral("Self")});
+}
+
 void addImplicitSelf(ScriptAbility &ability)
 {
     if (ability.kind != QLatin1String("SP") && ability.kind != QLatin1String("AB") && ability.kind != QLatin1String("DB")) {
@@ -44,6 +75,10 @@ void addImplicitSelf(ScriptAbility &ability)
     const QString &api = ability.api;
     const bool selfDefault = api == QLatin1String("Pump") || api == QLatin1String("PutCounter") ||
                              api == QLatin1String("RemoveCounter");
+    if (api == QLatin1String("ChangeZone")) {
+        addImplicitSelfZone(ability);
+        return;
+    }
     if (!selfDefault) {
         return;
     }

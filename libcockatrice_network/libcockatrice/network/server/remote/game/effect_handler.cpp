@@ -29,6 +29,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeSetStateHandler());
     add(effecthandlers::makeZoneHandler());
     add(effecthandlers::makeAttachHandler());
+    add(effecthandlers::makePermanentEntersHandler());
     add(effecthandlers::makeChooseHandler());
     add(effecthandlers::makeLibraryLookHandler());
     add(effecthandlers::makeDigUntilHandler());
@@ -36,6 +37,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeFixedTokensHandler());
     add(effecthandlers::makeGainControlHandler());
     add(effecthandlers::makeFightHandler());
+    add(effecthandlers::makeTargetOnlyHandler());
     add(effecthandlers::makeEffectStaticHandler());
     add(effecthandlers::makeDelayedTriggerHandler());
     add(effecthandlers::makeRegenerateHandler());

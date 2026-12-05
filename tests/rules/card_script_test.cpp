@@ -293,7 +293,7 @@ TEST(ScriptSupport, ParameterisedAndUnreadableKeywordGrantsStayVetoed)
     for (const char *line : {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Protection from red",
                              "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Ward:Sacrifice a creature",
                              "Mode$ Continuous | AffectedDefined$ Remembered | AddKeyword$ Flying",
-                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | Condition$ Threshold",
+                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | Condition$ Blessing",
                              "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | AffectedZone$ Graveyard"}) {
         CardFace face;
         face.statics.append(ScriptAbility::parse(line));
@@ -432,11 +432,11 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
     EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self+kicked | "
                       "Execute$ TrigDraw"),
               QStringList{"trigger-valid:Card.Self+kicked"});
-    EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Graveyard | Destination$ Battlefield | ValidCard$ Card.Self | "
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Ante | Destination$ Battlefield | ValidCard$ Card.Self | "
                       "Execute$ TrigDraw"),
-              QStringList{"trigger-zone:Origin.Graveyard"});
-    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Graveyard | ValidCard$ Card.Self | Execute$ TrigDraw"),
-              QStringList{"trigger-zone:Origin.Any"});
+              QStringList{"trigger-zone:Origin.Ante"});
+    EXPECT_EQ(reasons("Mode$ ChangesZone | ValidCard$ Card.Self | Execute$ TrigDraw"),
+              QStringList{"trigger-zone:Destination.(none)"});
     // Leaving the battlefield for Exile or any zone is supported; a zone no leaver can be judged against is not.
     EXPECT_TRUE(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Exile | ValidCard$ Card.Self | "
                         "Execute$ TrigDraw").isEmpty());
@@ -444,7 +444,10 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
                         "Execute$ TrigDraw").isEmpty());
     EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Stack | ValidCard$ Card.Self | "
                       "Execute$ TrigDraw"),
-              (QStringList{"trigger-zone:Destination.Stack", "trigger-zone:Origin.Battlefield"}));
+              QStringList{"trigger-zone:Destination.Stack"});
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Ante | ValidCard$ Card.Self | "
+                      "Execute$ TrigDraw"),
+              QStringList{"trigger-zone:Destination.Ante"});
     EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | "
                       "ValidCard$ Creature.Green | Execute$ TrigDraw"),
               QStringList{"trigger-valid:Creature.Green"});
@@ -462,6 +465,56 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
     EXPECT_EQ(reasons(kSelfEtb, "DB$ Clash"), QStringList{"api:Clash"});
     EXPECT_EQ(reasons(kSelfEtb, "DB$ Destroy | ValidTgts$ Creature | SubAbility$ TrigDraw2"),
               QStringList{"svar-missing:TrigDraw2"});
+}
+
+TEST(ScriptSupport, TriggerScopeGatesTriggeredPlayersAndLifeAmount)
+{
+    CardFace untapMill;
+    untapMill.triggers.append(
+        ScriptAbility::parse("Mode$ Untaps | ValidCard$ Card | TriggerZones$ Battlefield | Execute$ TrigMill"));
+    untapMill.svars.insert("TrigMill", "DB$ Mill | Defined$ TriggeredCardController | NumCards$ 1");
+    EXPECT_TRUE(checkSupport(untapMill).abilities[0].supported);
+
+    CardFace lifeLostMill;
+    lifeLostMill.triggers.append(
+        ScriptAbility::parse("Mode$ LifeLost | ValidPlayer$ Opponent | TriggerZones$ Battlefield | Execute$ TrigMill"));
+    lifeLostMill.svars.insert("TrigMill", "DB$ Mill | Defined$ TriggeredPlayer | NumCards$ X");
+    lifeLostMill.svars.insert("X", "TriggerCount$LifeAmount");
+    EXPECT_TRUE(checkSupport(lifeLostMill).abilities[0].supported);
+
+    CardFace ownerLose;
+    ownerLose.triggers.append(ScriptAbility::parse(
+        "Mode$ ChangesZone | Origin$ Any | Destination$ Graveyard | ValidCard$ Card.!token+OppOwn | Execute$ TrigLose"));
+    ownerLose.svars.insert("TrigLose", "DB$ LoseLife | Defined$ TriggeredCardOwner | LifeAmount$ 1");
+    EXPECT_TRUE(checkSupport(ownerLose).abilities[0].supported);
+
+    // Outside matching triggers, triggered players and TriggerCount$LifeAmount stay unsupported.
+    CardFace spell;
+    spell.abilities.append(ScriptAbility::parse("SP$ Mill | Defined$ TriggeredPlayer | NumCards$ X"));
+    spell.svars.insert("X", "TriggerCount$LifeAmount");
+    const AbilitySupport spellSupport = checkSupport(spell).abilities[0];
+    EXPECT_FALSE(spellSupport.supported);
+    EXPECT_TRUE(spellSupport.reasons.contains("defined:Mill.TriggeredPlayer"));
+    EXPECT_TRUE(spellSupport.reasons.contains("expr:Mill.NumCards"));
+
+    CardFace untapWrong;
+    untapWrong.triggers.append(
+        ScriptAbility::parse("Mode$ Untaps | ValidCard$ Card | TriggerZones$ Battlefield | Execute$ TrigMill"));
+    untapWrong.svars.insert("TrigMill", "DB$ Mill | Defined$ TriggeredCardOwner | NumCards$ X");
+    untapWrong.svars.insert("X", "TriggerCount$LifeAmount");
+    const AbilitySupport wrongSupport = checkSupport(untapWrong).abilities[0];
+    EXPECT_FALSE(wrongSupport.supported);
+    EXPECT_TRUE(wrongSupport.reasons.contains("defined:Mill.TriggeredCardOwner"));
+    EXPECT_TRUE(wrongSupport.reasons.contains("expr:Mill.NumCards"));
+
+    // CountExpr evaluates TriggerCount$LifeAmount from BoardView::triggerLifeAmount.
+    const CountExpr expr = CountExpr::parseAmount("X", {{"X", "TriggerCount$LifeAmount"}});
+    ASSERT_TRUE(expr.isSupported());
+    EXPECT_TRUE(expr.usesTriggerLifeAmount());
+    BoardView board;
+    EXPECT_EQ(expr.evaluate(board), std::nullopt);
+    board.triggerLifeAmount = 4;
+    EXPECT_EQ(expr.evaluate(board), 4);
 }
 
 TEST(ScriptSupport, TriggerChainsMayHaveSeveralTargetedLinks)
@@ -882,7 +935,7 @@ TEST(PtStaticParse, UnsupportedWhenTheServerCannotEvaluateIt)
 {
     for (const char *line : {"Mode$ Continuous | Affected$ Creature | SetPower$ 1 | SetToughness$ 1",
                              "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ X",
-                             "Mode$ Continuous | Affected$ Creature | AddPower$ 1 | Condition$ PlayerTurn",
+                             "Mode$ Continuous | Affected$ Creature | AddPower$ 1 | Condition$ Blessing",
                              "Mode$ Continuous | AddPower$ 1",
                              "Mode$ Continuous | Affected$ Creature.Green | AddPower$ 1",
                              "Mode$ Continuous | Affected$ Creature | AddPower$ 1 | AddAbility$ Foo"}) {
@@ -1481,4 +1534,90 @@ TEST(ReplacementClassTest, SelfEnterStateLinesAreSupportedAndOthersAreNot)
     CardFace others = face("Event$ Untap | ActiveZones$ Battlefield | ValidCard$ Creature.EnchantedBy | "
                            "ValidStepTurnToController$ You | Layer$ CantHappen", {});
     EXPECT_TRUE(checkSupport(others).vetoed);
+}
+
+TEST(ScriptSupport, TargetedControllerChainedAndStandaloneGating)
+{
+    // Exile target creature; its controller gains life equal to its power (Targeted$CardPower across a subability).
+    CardFace plow;
+    plow.abilities.append(ScriptAbility::parse(
+        "SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | SubAbility$ DBGain"));
+    plow.svars.insert("DBGain", "DB$ GainLife | Defined$ TargetedController | LifeAmount$ X");
+    plow.svars.insert("X", "Targeted$CardPower");
+    EXPECT_TRUE(checkSupport(plow).abilities[0].supported);
+
+    // Counter target noncreature spell; its controller creates 2 tokens.
+    CardFace offer;
+    offer.abilities.append(ScriptAbility::parse(
+        "SP$ Counter | TargetType$ Spell | ValidTgts$ Card.nonCreature | SubAbility$ DBToken"));
+    offer.svars.insert("DBToken", "DB$ Token | TokenAmount$ 2 | TokenScript$ c_a_rock_test | TokenOwner$ TargetedController");
+    EXPECT_TRUE(checkSupport(offer).abilities[0].supported);
+
+    // Exile target creature; its controller may search for a basic land onto the battlefield tapped.
+    CardFace path;
+    path.abilities.append(ScriptAbility::parse(
+        "SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature | SubAbility$ DBSearch"));
+    path.svars.insert("DBSearch",
+                      "DB$ ChangeZone | Optional$ True | Origin$ Library | Destination$ Battlefield | Tapped$ True | "
+                      "ChangeType$ Land.Basic | DefinedPlayer$ TargetedController | ShuffleNonMandatory$ True");
+    EXPECT_TRUE(checkSupport(path).abilities[0].supported);
+
+    // Standalone links with no prior target stay unsupported.
+    CardFace noTargetGain;
+    noTargetGain.abilities.append(ScriptAbility::parse("SP$ GainLife | Defined$ TargetedController | LifeAmount$ X"));
+    noTargetGain.svars.insert("X", "Targeted$CardPower");
+    const AbilitySupport gainSup = checkSupport(noTargetGain).abilities[0];
+    EXPECT_FALSE(gainSup.supported);
+    EXPECT_TRUE(gainSup.reasons.contains("defined:GainLife.TargetedController"));
+    EXPECT_TRUE(gainSup.reasons.contains("expr:GainLife.LifeAmount"));
+
+    CardFace noTargetToken;
+    noTargetToken.abilities.append(
+        ScriptAbility::parse("SP$ Token | TokenAmount$ 1 | TokenScript$ c_a_rock_test | TokenOwner$ TargetedController"));
+    EXPECT_TRUE(checkSupport(noTargetToken).abilities[0].reasons.contains("token-owner:TargetedController"));
+
+    CardFace noTargetSearch;
+    noTargetSearch.abilities.append(ScriptAbility::parse(
+        "SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land.Basic | "
+        "DefinedPlayer$ TargetedController | ShuffleNonMandatory$ True"));
+    EXPECT_TRUE(checkSupport(noTargetSearch).abilities[0].reasons.contains("param:ChangeZone.DefinedPlayer"));
+
+    // ChangeZoneAll GainControl$ True is supported for Graveyard -> Battlefield, not for non-Battlefield destinations.
+    CardFace rise;
+    rise.abilities.append(ScriptAbility::parse(
+        "SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Graveyard | Destination$ Battlefield | GainControl$ True"));
+    EXPECT_TRUE(checkSupport(rise).abilities[0].supported);
+
+    CardFace badRise;
+    badRise.abilities.append(ScriptAbility::parse(
+        "SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Graveyard | Destination$ Exile | GainControl$ True"));
+    EXPECT_TRUE(checkSupport(badRise).abilities[0].reasons.contains("param:ChangeZoneAll.GainControl"));
+}
+
+TEST(ScriptSupport, ContinuousLayersAddTypeConditionAddAbility)
+{
+    const auto reasons = [](const char *line) {
+        CardFace face;
+        face.statics.append(ScriptAbility::parse(QString::fromLatin1(line)));
+        return checkSupport(face);
+    };
+    // A plain type grant, alone or with P/T and keywords, and a named condition on a grant, are supported.
+    for (const char *line :
+         {"Mode$ Continuous | Affected$ Land | AddType$ Swamp",
+          "Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddPower$ 4 | AddToughness$ 4 | "
+          "AddKeyword$ Flying | AddType$ Angel",
+          "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | Condition$ PlayerTurn",
+          "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1 | Condition$ Threshold"}) {
+        EXPECT_FALSE(reasons(line).vetoedByStatic) << line;
+    }
+    // A type the server cannot read, or one that depends on a condition, stays manual and says why.
+    EXPECT_TRUE(reasons("Mode$ Continuous | Affected$ Creature | AddType$ ChosenType").vetoReasons.contains("type:ChosenType"));
+    EXPECT_TRUE(reasons("Mode$ Continuous | Affected$ Creature | AddType$ Angel | Condition$ Threshold")
+                    .vetoReasons.contains("static-param:Continuous.Condition"));
+    EXPECT_TRUE(reasons("Mode$ Continuous | Affected$ Creature | AddKeyword$ Flying | Condition$ Blessing").vetoedByStatic);
+    // A granted ability is not run: the reason names its kind when the SVar is there.
+    CardFace face;
+    face.svars.insert("Ping", "AB$ Damage | Cost$ T | NumDmg$ 1");
+    face.statics.append(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ Ping"));
+    EXPECT_TRUE(checkSupport(face).vetoReasons.contains("static-param:Continuous.AddAbility.Damage"));
 }
