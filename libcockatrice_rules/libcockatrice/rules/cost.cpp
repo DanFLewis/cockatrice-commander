@@ -265,6 +265,9 @@ Cost Cost::withX(int x) const
 Cost Cost::plus(const Cost &extra, int times) const
 {
     Cost out = *this;
+    if (times <= 0) {
+        return out;
+    }
     for (int i = 0; i < times; ++i) {
         out.mana.shards.append(extra.mana.shards);
         out.mana.valid = out.mana.valid && extra.mana.valid;

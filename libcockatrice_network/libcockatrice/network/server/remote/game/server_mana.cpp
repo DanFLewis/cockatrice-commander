@@ -822,11 +822,15 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             if (unreadableKicker) {
                 result.issues << QStringLiteral("a kicker or Buyback line the server can't read: pay by hand");
             }
+            constexpr int kMaxKicks = 1000;
             int kicks = 0;
             if (ok && request.hasKicks) {
                 if (request.kicks < 0) {
                     ok = false;
                     result.issues << QStringLiteral("negative kicks");
+                } else if (request.kicks > kMaxKicks) {
+                    ok = false;
+                    result.issues << QStringLiteral("kicks must be at most %1").arg(kMaxKicks);
                 } else if (request.kicks == 0) {
                     kicks = 0;
                 } else if (multi.kind == rules::AltCastSpec::Multikicker) {
