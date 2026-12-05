@@ -204,6 +204,17 @@ QString libraryUndoRefusal(const ResolveUndoStep &step);
 /// (effects/zone_handler.cpp).
 QString entersBattlefieldReason(const EffectPlanContext &ctx, const Server_Card *card);
 
+/// Why the server can't copy @p card (not on the battlefield, face down, a token or a copy, no script), or an empty
+/// string (effects/copy_permanent_handler.cpp).
+QString copyBlockReason(const rules::CardScriptLibrary &library, const Server_Card *card);
+/// Makes @p card, on @p controller's battlefield, a copy of the card named @p copiedName and appends the undo step
+/// (the Clone effect, and a card entering as a copy).
+void applyCloneCopy(Server_Card *card,
+                    Server_Player *controller,
+                    const QString &copiedName,
+                    GameEventStorage &ges,
+                    QList<ResolveUndoStep> &undoSteps);
+
 /// Built-in families, one file each under effects/.
 std::shared_ptr<const EffectHandler> makeTapUntapHandler();
 std::shared_ptr<const EffectHandler> makeTapUntapAllHandler();

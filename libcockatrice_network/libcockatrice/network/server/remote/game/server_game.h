@@ -391,6 +391,8 @@ public:
     /// Applies the self enter-state replacements (enters tapped, doesn't untap) of the cards that entered. Run before
     /// offerTriggers so the offers see the final state.
     void applyEnterReplacements(GameEventStorage &ges);
+    /// Forgets the "entered" event of @p card, so its enters triggers wait until it has become what it copies.
+    void dropEnteredEvent(const QObject *card);
     /// Puts a token on the controller's stack for each supported self-enters or self-dies trigger of the
     /// remembered events, then forgets them. Nothing runs until the controller resolves the token.
     void offerTriggers(GameEventStorage &ges);

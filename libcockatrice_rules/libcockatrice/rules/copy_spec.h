@@ -95,6 +95,27 @@ struct CopySpec
     static bool isCopyApi(const QString &api);
 };
 
+/**
+ * A card's own "enters as a copy" replacement (ETB-COPY): `K:ETBReplacement:Copy:<SVar>[:Optional]` where the SVar is a
+ * plain `DB$ Clone | Choices$ <selector>`. Only that shape is readable: a mandatory variant with a zone or a condition
+ * (`Mandatory:Battlefield:...`), a Clone with Defined$, AddTypes$, SetPower$ and the like, or an SVar that is not a
+ * Clone leaves a reason in `unsupported` and the copy stays manual.
+ */
+struct EtbCopySpec
+{
+    bool present = false;  ///< the face has a `K:ETBReplacement:Copy` keyword
+    bool optional = false; ///< "you may"
+    QString svar;          ///< the SVar the keyword names
+    CopySpec clone;        ///< the parsed Clone; valid when `unsupported` is empty
+    QStringList unsupported;
+
+    [[nodiscard]] bool isReadable() const
+    {
+        return present && unsupported.isEmpty();
+    }
+    static EtbCopySpec parse(const CardFace &face);
+};
+
 } // namespace rules
 
 #endif

@@ -124,6 +124,9 @@ struct PendingResolve
     QList<QStringList> answers;
     PromptSpec spec;
     int deadline = 0; ///< Server_Game::secondsElapsed at which it times out
+    /// ETB-COPY: the question is a card's enters-as-a-copy choice. casterId is the card's controller and cardId the
+    /// card, which is on the battlefield, not the stack; the answer applies the copy (server_enter_copy.h).
+    bool enterCopy = false;
 };
 
 #endif

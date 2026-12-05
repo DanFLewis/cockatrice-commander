@@ -1,0 +1,184 @@
+// Enters-as-a-copy (ETB-COPY): see server_enter_copy.h.
+
+#include "server_enter_copy.h"
+
+#include "../server.h"
+#include "effect_handler.h"
+#include "server_card.h"
+#include "server_card_effects.h"
+#include "server_cardzone.h"
+#include "server_game.h"
+#include "server_player.h"
+#include "server_prompt.h"
+#include "server_rules_support.h"
+
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/copy_spec.h>
+#include <libcockatrice/utility/zone_names.h>
+
+namespace
+{
+
+QString keyOf(const Server_Card *card)
+{
+    return QStringLiteral("c%1").arg(card->getId());
+}
+
+void refuse(Server_Game *game, Server_Player *controller, const Server_Card *card, const QString &reason, GameEventStorage &ges)
+{
+    Q_UNUSED(game);
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+    notice.set_card_id(card->getId());
+    notice.set_card_name(card->getName().toStdString());
+    notice.set_zone_name(ZoneNames::TABLE);
+    notice.set_reason(QStringLiteral("enters as a copy by hand: %1").arg(reason).toStdString());
+    ges.enqueueGameEvent(notice, controller->getPlayerId());
+}
+
+/// The permanents @p entering could become a copy of, and whether some permanent the choice allows is one the server
+/// can't copy.
+QList<Server_Card *> candidatesFor(Server_Game *game,
+                                   const rules::CardScriptLibrary &library,
+                                   const rules::EtbCopySpec &spec,
+                                   Server_Player *controller,
+                                   Server_Card *entering,
+                                   bool &blocked)
+{
+    QList<Server_Card *> candidates;
+    blocked = false;
+    for (Server_Player *player : serverrules::livePlayers(game)) {
+        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            const rules::CardFacts facts = serverrules::factsOf(library, card, player == controller, card == entering);
+            if (spec.clone.choicesSelector.matches(facts) != rules::Match::Yes) {
+                continue;
+            }
+            if (effecthandlers::copyBlockReason(library, card).isEmpty()) {
+                candidates.append(card);
+            } else {
+                blocked = true;
+            }
+        }
+    }
+    return candidates;
+}
+
+} // namespace
+
+void offerEnterCopies(Server_Game *game, GameEventStorage &ges)
+{
+    const rules::CardScriptLibrary *library =
+        game->getAutomateCardEffects() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+    if (!library) {
+        return;
+    }
+    bool asked = false;
+    for (const QPointer<QObject> &enteredCard : game->enteredCards()) {
+        auto *card = qobject_cast<Server_Card *>(enteredCard.data());
+        Server_CardZone *table = card ? card->getZone() : nullptr;
+        auto *controller = table ? qobject_cast<Server_Player *>(table->getPlayer()) : nullptr;
+        if (!controller || controller->getConceded() || table->getName() != QLatin1String(ZoneNames::TABLE) ||
+            card->getFaceDown() || card->isOfferedTrigger() || card->getEtbReplacementApplied() ||
+            !card->getCopyOf().isEmpty() || !card->getTokenScript().isEmpty()) {
+            continue;
+        }
+        const rules::CardFace *face = serverrules::faceOf(*library, card);
+        if (!face) {
+            continue;
+        }
+        const rules::EtbCopySpec spec = rules::EtbCopySpec::parse(*face);
+        if (!spec.present || rules::checkSupport(*face).vetoed) {
+            continue;
+        }
+        if (!spec.isReadable()) {
+            refuse(game, controller, card, spec.unsupported.join(QStringLiteral(", ")), ges);
+            continue;
+        }
+        if (game->getPendingResolve() || asked) {
+            refuse(game, controller, card, QStringLiteral("another question is waiting for an answer"), ges);
+            continue;
+        }
+        bool blocked = false;
+        const QList<Server_Card *> candidates = candidatesFor(game, *library, spec, controller, card, blocked);
+        if (candidates.isEmpty()) {
+            if (blocked) {
+                refuse(game, controller, card, QStringLiteral("the server can't copy what is on the battlefield"), ges);
+            } else {
+                card->setEtbReplacementApplied(true); // nothing to copy: it stays what it is
+            }
+            continue;
+        }
+        PendingResolve pending;
+        pending.promptId = game->newPromptId();
+        pending.casterId = controller->getPlayerId();
+        pending.responderId = controller->getPlayerId();
+        pending.cardId = card->getId();
+        pending.cardName = card->getName();
+        pending.enterCopy = true;
+        pending.spec.kind = PromptSpec::PickCards;
+        pending.spec.min = spec.optional ? 0 : 1;
+        pending.spec.max = 1;
+        pending.spec.text = QStringLiteral("Choose a permanent for %1 to enter as a copy of").arg(card->getName());
+        for (const Server_Card *candidate : candidates) {
+            PromptOption o;
+            o.key = keyOf(candidate);
+            o.label = candidate->getName();
+            o.playerId = candidate->getZone()->getPlayer()->getPlayerId();
+            o.zoneName = ZoneNames::TABLE;
+            o.cardId = candidate->getId();
+            pending.spec.options.append(o);
+        }
+        pending.deadline = game->promptDeadline();
+        game->openPrompt(pending, ges);
+        game->dropEnteredEvent(card); // its enters triggers wait for what it becomes
+        asked = true;
+    }
+}
+
+Response::ResponseCode answerEnterCopy(Server_Game *game,
+                                       const PendingResolve &pending,
+                                       const QStringList &keys,
+                                       GameEventStorage &ges)
+{
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    auto *controller = qobject_cast<Server_Player *>(game->getPlayers().value(pending.casterId, nullptr));
+    Server_CardZone *table = controller ? controller->getZones().value(ZoneNames::TABLE) : nullptr;
+    Server_Card *card = table ? table->getCard(pending.cardId) : nullptr;
+    const rules::CardFace *face = card && library ? serverrules::faceOf(*library, card) : nullptr;
+    if (!card || !face || controller->getConceded() || !card->getCopyOf().isEmpty() || card->getFaceDown()) {
+        game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the card is no longer on the battlefield"), ges);
+        return Response::RespContextError;
+    }
+    const rules::EtbCopySpec spec = rules::EtbCopySpec::parse(*face);
+    Server_Card *chosen = nullptr;
+    if (!keys.isEmpty()) {
+        bool blocked = false;
+        for (Server_Card *candidate : candidatesFor(game, *library, spec, controller, card, blocked)) {
+            if (keyOf(candidate) == keys.first()) {
+                chosen = candidate;
+            }
+        }
+        if (!chosen) {
+            game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the chosen permanent can no longer be copied"), ges);
+            return Response::RespContextError;
+        }
+    }
+    game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+    if (chosen) {
+        ResolveRecord record;
+        record.noSpell = true;
+        record.spellName = QStringLiteral("Enters as a copy");
+        record.casterPlayerId = controller->getPlayerId();
+        effecthandlers::applyCloneCopy(card, controller, chosen->getName(), ges, record.steps);
+        game->pushResolveRecord(record);
+    }
+    card->setEtbReplacementApplied(true);
+    // The card is now what it is: its enter-state replacements and enters triggers go on from here.
+    game->noteEntered(card);
+    game->applyEnterReplacements(ges);
+    game->offerTriggers(ges);
+    return Response::RespOk;
+}
