@@ -1070,6 +1070,40 @@ TEST_F(CardEffectsTest, MillTargetedPlayerMovesTheTopCardsToTheGraveyard)
     EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Churn"), 1);
 }
 
+TEST_F(CardEffectsTest, MillTakesTheTopCardsEvenWhenTheirIdsAreNotZero)
+{
+    startGame();
+    // Put a Bear back on top of the library; it keeps its (non-zero) id, which is not its position.
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::HAND);
+    CardToMove back;
+    back.set_card_id(bear->getId());
+    GameEventStorage setup;
+    ASSERT_EQ(players[1]->moveCard(setup, zone(players[1], ZoneNames::HAND), {&back},
+                                   zone(players[1], ZoneNames::DECK), 0, 0),
+              Response::RespOk);
+    const QList<Server_Card *> deckBefore = zone(players[1], ZoneNames::DECK)->getCards();
+    ASSERT_NE(deckBefore[0]->getId(), 0);
+    const QString top0 = deckBefore[0]->getName();
+    const QString top1 = deckBefore[1]->getName();
+    const int id0 = deckBefore[0]->getId();
+    const int id1 = deckBefore[1]->getId();
+    EXPECT_EQ(top0, "Test Bear");
+
+    Server_Card *spell = put(players[0], "Test Churn", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const QList<Server_Card *> grave = zone(players[1], ZoneNames::GRAVE)->getCards();
+    ASSERT_EQ(grave.size(), 2);
+    QSet<int> ids{grave[0]->getId(), grave[1]->getId()};
+    EXPECT_TRUE(ids.contains(id0));
+    EXPECT_TRUE(ids.contains(id1));
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, top0) + count(players[1], ZoneNames::GRAVE, top1) >= 2 ||
+                  top0 == top1,
+              true);
+    EXPECT_EQ(zone(players[1], ZoneNames::DECK)->getCards().size(), deckBefore.size() - 2);
+}
+
 TEST_F(CardEffectsTest, MillYourselfByDefinedAndUndoRefusedWhenAMilledCardMoved)
 {
     startGame();

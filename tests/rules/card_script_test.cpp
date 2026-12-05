@@ -227,6 +227,7 @@ TEST(ScriptSupport, DefinedPlayersAndValidCardsAreChecked)
     EXPECT_EQ(s.abilities[2].reasons, QStringList{"valid:cmcLE3"});
 }
 
+// TakeInitiative and BecomeMonarch without Defined$ default to the caster, as in Forge.
 TEST(ScriptSupport, SimpleEffectsAreChecked)
 {
     CardFace face;
