@@ -109,3 +109,4 @@ extendee, so the same number may appear under different extendees.
 - ABILITY-MARK (ability-mark): ServerInfo_Card fields 28 `ability_token`, 29 `ability_source_id`, 30 `ability_index`. Message-local: Event_CreateToken fields 12-14 (same names), Event_GameLogNotice field 7 `source_card_id`. No others.
 - ALT-COST (alt-cost): message-local only: Command_PayCost field 9 alt_cost; Response_PayCost field 18 alt_cost_paid. No global numbers.
 - PICK-AMOUNTS (per-option bounded amount prompt, e.g. MoveCounter CounterNum$ Any): message-local only: ServerInfo_Prompt.Kind PICK_AMOUNTS = 8, ServerInfo_Prompt.Option field 8 `max` (reuses `Command_PromptResponse.amount` and `ServerInfo_Prompt.Option.suggested`). No global numbers.
+- ALT-COST-PICK (alt-cost-pick): no new numbers. Reuses ServerInfo_Prompt.Kind PICK_CARDS = 2 / PICK_MODE = 3 and Command_PayCost.alt_cost = 9 (the pick is asked with a prompt, not a new field).

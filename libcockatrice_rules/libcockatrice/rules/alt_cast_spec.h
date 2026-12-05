@@ -4,6 +4,7 @@
 #include "card_script.h"
 #include "cost.h"
 #include "static_condition.h"
+#include "valid_selector.h"
 
 #include <QString>
 #include <QStringList>
@@ -92,12 +93,30 @@ struct AltCastSpec
  * Supported: `ValidSA$ Spell` or `Spell.Self` on the card itself (`ValidCard$ Card.Self`, `ValidPlayer$ You`), a `Cost$`
  * that is `0` or a cost the server can pay from the pool (mana, `PayLife<n>`), an `EffectZone$`, and a condition
  * (`IsPresent$` with `PresentCompare$`, `Condition$ PlayerTurn|NotPlayerTurn`, `CheckSVar$`) that StaticCondition reads.
- * Anything else (a cost with `ExileFromHand`, `Sac`, `Return`, `tapXType` parts, `ManaRestriction$`, `Secondary$`, an
+ * ALT-COST-PICK: one `ExileFromHand<N/valid>`, `Sac<N/valid>`, `Return<N/valid>` or `GainLife<N/Player.Opponent>` part is read
+ * into `picks` (the payer is asked which cards or which opponent). Anything else (other cost parts such as `tapXType`, `ManaRestriction$`, `Secondary$`, an
  * unreadable condition) keeps the kind but is not supported: the reasons say why and the card stays manual.
  */
+/// ALT-COST-PICK: a part of an alternative cost that needs the payer's choice and moves cards or life when it is paid.
+struct AltCostPick
+{
+    enum Kind
+    {
+        ExileFromHand,    ///< `ExileFromHand<N/valid>`: exile N matching cards from the payer's hand
+        Sacrifice,        ///< `Sac<N/valid>`: sacrifice N matching permanents the payer controls
+        ReturnToHand,     ///< `Return<N/valid>`: return N matching permanents the payer controls to its owner's hand
+        OpponentGainsLife ///< `GainLife<N/Player.Opponent>`: an opponent of the payer's choice gains N life
+    } kind = ExileFromHand;
+    int count = 1;
+    ValidSelector selector;   ///< the cards that may be picked (card kinds), without the colour words
+    QStringList colors;       ///< colour words the card must have (`Blue`): all of them
+    QString raw;              ///< the part as written
+};
+
 struct AlternativeCostStatic
 {
     bool valid = false;
+    QList<AltCostPick> picks;   ///< the parts of the cost that need a pick; at most one, `cost` has no such part
     Cost cost;                  ///< what is paid instead of the mana cost; empty for `Cost$ 0`
     bool free = false;          ///< `Cost$ 0`
     QString effectZone = QStringLiteral("All"); ///< `EffectZone$`: where the card can be cast from this way
