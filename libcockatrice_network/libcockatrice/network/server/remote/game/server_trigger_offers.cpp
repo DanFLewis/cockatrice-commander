@@ -42,6 +42,7 @@ struct Watcher
     QString providerId;
     QString activeFace; ///< the face of a transforming or modal card that was up
     Server_Player *controller = nullptr;
+    int leaverCard = -1; ///< ChangesZoneAll leaver: index into the event's batch
     // FX-S3: a watcher that stands for a resolved Effect with triggers (no card of its own; the name is its source's).
     int effectId = -1;
     QStringList effectSvars; ///< the trigger SVars of the source face, parallel to effectPrep.specs
@@ -174,6 +175,17 @@ void offerTriggers(Server_Game *game,
     for (int e = 0; e < events.size(); ++e) {
         const TriggerEvent &event = events[e];
         const rules::TriggerEventRule *rule = rules::TriggerModeRegistry::instance().ruleFor(event.kind);
+        if (rule && rule->subjectIsBatch && rule->watchesLeavers) {
+            // Every face-up card of the batch that left a battlefield sees the others leave with it.
+            for (int b = 0; b < event.batch.size(); ++b) {
+                const ZoneBatchCard &entry = event.batch[b];
+                auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(entry.controllerId));
+                if (entry.leftBattlefield && player && !player->getConceded()) {
+                    watchers.append({nullptr, e, entry.name, entry.providerId, entry.activeFace, player, b});
+                }
+            }
+            continue;
+        }
         if (!rule || !rule->watchesLeavers || event.faceDown) {
             continue;
         }
@@ -222,6 +234,13 @@ void offerTriggers(Server_Game *game,
         const int count = rule->watchesLeavers ? watchers.size() : tableWatchers;
         for (int w = 0; w < count; ++w) {
             const Watcher &watcher = watchers[w];
+            // A leaver of a ChangesZoneAll batch watches batches only, and a dies leaver watches the other events only,
+            // so a card leaving the battlefield is never counted twice.
+            if (watcher.leaverEvent >= 0 &&
+                (events[watcher.leaverEvent].kind == rules::TriggerSpec::Event::ChangesZoneAll) !=
+                    rule->subjectIsBatch) {
+                continue;
+            }
             const Prepared &prep = watcher.effectId >= 0 ? watcher.effectPrep : prepare(watcher.name, watcher.activeFace);
             if (!prep.face) {
                 continue;
@@ -230,6 +249,23 @@ void offerTriggers(Server_Game *game,
                 context.casterIsController = event.controllerId == watcher.controller->getPlayerId();
                 context.spell.card.youControl = context.casterIsController;
                 context.controllerIsTurnPlayer = watcher.controller->getPlayerId() == event.turnPlayerId;
+            } else if (rule->subjectIsBatch) {
+                // Cards moved together: each is judged as this watcher's controller sees it.
+                const int watcherId = watcher.controller->getPlayerId();
+                context.originZone = event.originZone;
+                context.destinationZone = event.destinationZone;
+                context.controllerIsTurnPlayer = watcherId == event.turnPlayerId;
+                context.batch.clear();
+                for (int b = 0; b < event.batch.size(); ++b) {
+                    const ZoneBatchCard &entry = event.batch[b];
+                    rules::CardFacts facts = entry.facts;
+                    facts.youControl = entry.controllerId == watcherId;
+                    facts.ownerKnown = entry.ownerId >= 0;
+                    facts.youOwn = entry.ownerId == watcherId;
+                    facts.isSource = watcher.card ? (entry.card && entry.card.data() == watcher.card.data())
+                                                  : (watcher.leaverEvent == e && watcher.leaverCard == b);
+                    context.batch.append(facts);
+                }
             } else if (rule->subjectIsPlayer) {
                 // A player drew or gained life: no card is named, only whose it happened to.
                 context.subjectIsController = event.controllerId == watcher.controller->getPlayerId();

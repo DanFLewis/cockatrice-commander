@@ -139,6 +139,26 @@ const char *kScripts[][2] = {
     {"target_first", "Name:Test Target First\nManaCost:2\nTypes:Artifact\n"
                      "T:Mode$ BecomesTarget | ValidTarget$ Card.Self | FirstTime$ True | TriggerZones$ Battlefield | "
                      "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"zall_enter", "Name:Test Zall Enter\nManaCost:2\nTypes:Artifact\n"
+                   "T:Mode$ ChangesZoneAll | ValidCards$ Land.YouCtrl | Destination$ Battlefield | "
+                   "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"zall_gy", "Name:Test Zall Graveyard\nManaCost:2\nTypes:Artifact\n"
+                "T:Mode$ ChangesZoneAll | ValidCards$ Card.YouOwn | Origin$ Graveyard | Destination$ Any | "
+                "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"zall_dies", "Name:Test Zall Dies\nManaCost:2\nTypes:Artifact\n"
+                  "T:Mode$ ChangesZoneAll | ValidCards$ Card.YouCtrl | Origin$ Battlefield | Destination$ Graveyard | "
+                  "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"zall_limit", "Name:Test Zall Limit\nManaCost:2\nTypes:Artifact\n"
+                   "T:Mode$ ChangesZoneAll | ValidCards$ Land.YouCtrl | Destination$ Battlefield | ActivationLimit$ 1 | "
+                   "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"zall_draw_any", "Name:Test Zall Draw Any\nManaCost:2\nTypes:Artifact\n"
+                      "T:Mode$ ChangesZoneAll | ValidCards$ Card.YouOwn | Origin$ Library | Destination$ Hand | "
+                      "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"zall_draw_land", "Name:Test Zall Draw Land\nManaCost:2\nTypes:Artifact\n"
+                       "T:Mode$ ChangesZoneAll | ValidCards$ Land.YouOwn | Origin$ Library | Destination$ Hand | "
+                       "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"zall_exile", "Name:Test Zall Exile\nManaCost:2\nTypes:Sorcery\n"
+                   "A:SP$ ChangeZoneAll | ChangeType$ Land | Origin$ Graveyard | Destination$ Exile\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -147,7 +167,9 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Draw Mine", "Test Draw Any", "Test Draw Second", "Test Taps Self", "Test Taps Opp",
-                             "Test Life You", "Test Life Opp", "Test Target Self", "Test Target First", "Test Bolt"}) {
+                             "Test Life You", "Test Life Opp", "Test Target Self", "Test Target First", "Test Bolt",
+                             "Test Zall Enter", "Test Zall Graveyard", "Test Zall Dies", "Test Zall Limit",
+                             "Test Zall Draw Any", "Test Zall Draw Land", "Test Zall Exile"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -284,6 +306,32 @@ protected:
         return send(player, command);
     }
 
+    /// A client's Command_MoveCard of @p cards in one command, from @p from to the same player's @p to.
+    Response::ResponseCode moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from,
+                                   const char *to)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(from);
+        for (const Server_Card *card : cards) {
+            cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        }
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(to);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        return send(player, command);
+    }
+
+    Response::ResponseCode resolveCmd(Server_Player *player, Server_Card *card)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_ResolveCard::ext);
+        cmd->set_card_id(card->getId());
+        return send(player, command);
+    }
+
     Response::ResponseCode lifeCmd(Server_Player *player, int delta)
     {
         GameCommand command;
@@ -394,6 +442,93 @@ TEST_F(EventTriggersTest, BecomesTargetNeedsAnArrowFromAStackCard)
     ASSERT_EQ(offers(players[0]).size(), 1);
     EXPECT_EQ(offers(players[0])[0]->getName(), "Test Target Self");
     EXPECT_EQ(offers(players[0])[0]->getOfferedTriggerSource(), watcher);
+}
+
+TEST_F(EventTriggersTest, ChangesZoneAllOffersOncePerBatch)
+{
+    startGame();
+    place(players[0], "Test Zall Enter", ZoneNames::TABLE);
+    place(players[0], "Test Zall Limit", ZoneNames::TABLE);
+    place(players[1], "Test Zall Enter", ZoneNames::TABLE);
+    Server_Card *a = place(players[0], "Forest", ZoneNames::HAND);
+    Server_Card *b = place(players[0], "Forest", ZoneNames::HAND);
+    Server_Card *c = place(players[0], "Forest", ZoneNames::HAND);
+
+    ASSERT_EQ(moveCmd(players[0], {a, b}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1) << "two lands moved together are one batch; ActivationLimit$ stays manual";
+    EXPECT_EQ(offers(players[0])[0]->getName(), "Test Zall Enter");
+    EXPECT_TRUE(offers(players[1]).isEmpty()) << "my lands are not 'lands you control' for them";
+
+    ASSERT_EQ(moveCmd(players[0], {c}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 2) << "the next batch is another offer";
+
+    ASSERT_EQ(moveCmd(players[0], {a}, ZoneNames::TABLE, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 2) << "reordering inside the battlefield changes no zone";
+}
+
+TEST_F(EventTriggersTest, ChangesZoneAllReadsOriginDestinationAndOwner)
+{
+    startGame();
+    place(players[0], "Test Zall Graveyard", ZoneNames::TABLE);
+    Server_Card *a = place(players[0], "Forest", ZoneNames::GRAVE);
+    Server_Card *b = place(players[0], "Forest", ZoneNames::GRAVE);
+    Server_Card *theirs = place(players[1], "Forest", ZoneNames::GRAVE);
+
+    ASSERT_EQ(moveCmd(players[1], {theirs}, ZoneNames::GRAVE, ZoneNames::EXILE), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "their graveyard card is not 'one of your cards'";
+
+    ASSERT_EQ(moveCmd(players[0], {a, b}, ZoneNames::GRAVE, ZoneNames::EXILE), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+
+    Server_Card *c = place(players[0], "Forest", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {c}, ZoneNames::HAND, ZoneNames::GRAVE), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "entering a graveyard is not leaving one";
+}
+
+TEST_F(EventTriggersTest, ChangesZoneAllLeaversSeeTheBatchTheyLeaveWith)
+{
+    startGame();
+    Server_Card *watcher = place(players[0], "Test Zall Dies", ZoneNames::TABLE);
+    Server_Card *land = place(players[0], "Forest", ZoneNames::TABLE);
+
+    ASSERT_EQ(moveCmd(players[0], {watcher, land}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1) << "the watcher saw itself and the land leave in one batch";
+    EXPECT_EQ(offers(players[0])[0]->getName(), "Test Zall Dies");
+}
+
+TEST_F(EventTriggersTest, ChangesZoneAllHidesWhatAHiddenMoveHolds)
+{
+    startGame();
+    place(players[0], "Test Zall Draw Any", ZoneNames::TABLE);
+    place(players[0], "Test Zall Draw Land", ZoneNames::TABLE);
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1) << "a draw names no card, so only the card-agnostic watcher offers";
+    EXPECT_EQ(offers(players[0])[0]->getName(), "Test Zall Draw Any");
+}
+
+TEST_F(EventTriggersTest, ChangesZoneAllOffersAfterAResolve)
+{
+    startGame();
+    place(players[0], "Test Zall Graveyard", ZoneNames::TABLE);
+    place(players[0], "Test Zall Enter", ZoneNames::TABLE);
+    place(players[0], "Forest", ZoneNames::GRAVE);
+    place(players[0], "Forest", ZoneNames::GRAVE);
+    Server_Card *spell = place(players[0], "Test Zall Exile", ZoneNames::STACK);
+
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 2);
+    ASSERT_EQ(offers(players[0]).size(), 1) << "both lands left the graveyard in one effect";
+    EXPECT_EQ(offers(players[0])[0]->getName(), "Test Zall Graveyard");
+}
+
+TEST_F(EventTriggersTest, ChangesZoneAllAutomationOffOffersNothing)
+{
+    startGame(false);
+    place(players[0], "Test Zall Enter", ZoneNames::TABLE);
+    Server_Card *land = place(players[0], "Forest", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {land}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 2) << "manual play still works";
 }
 
 TEST_F(EventTriggersTest, AutomationOffOffersNothing)

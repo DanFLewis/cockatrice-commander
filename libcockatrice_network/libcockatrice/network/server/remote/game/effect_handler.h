@@ -23,6 +23,7 @@ namespace rules
 {
 class CardScriptLibrary;
 struct ScriptAbility;
+struct ZoneMoveSpec;
 } // namespace rules
 
 /**
@@ -170,6 +171,18 @@ Server_Player *findLivePlayer(Server_Game *game, int playerId);
 /// A card's name for a notice everyone sees; a face-down card's name is hidden.
 QString nameOf(const Server_Card *card);
 
+/// A library search (SEARCH-S3, effects/library_search_handler.cpp): the untargeted `ChangeZone` out of the caster's
+/// own library, which ZoneHandler hands over. Returns the refusal reason, or an empty string with @p out filled.
+QString planLibrarySearch(const rules::ScriptAbility &link,
+                          const rules::ZoneMoveSpec &spec,
+                          const EffectPlanContext &ctx,
+                          EffectPlan &out);
+/// The reason a ChangeZone undo step of a library search can't be undone (always, once it ran), else an empty string.
+QString libraryUndoRefusal(const ResolveUndoStep &step);
+/// Why a card can't be put onto the battlefield by the server (an Aura, counters, a veto), or an empty string
+/// (effects/zone_handler.cpp).
+QString entersBattlefieldReason(const EffectPlanContext &ctx, const Server_Card *card);
+
 /// Built-in families, one file each under effects/.
 std::shared_ptr<const EffectHandler> makeTapUntapHandler();
 std::shared_ptr<const EffectHandler> makeTapUntapAllHandler();
@@ -185,6 +198,7 @@ void returnGainedControl(Server_Game &game);
 std::shared_ptr<const EffectHandler> makeFightHandler();
 std::shared_ptr<const EffectHandler> makeEffectStaticHandler();
 std::shared_ptr<const EffectHandler> makeRegenerateHandler();
+std::shared_ptr<const EffectHandler> makeAnimateHandler();
 } // namespace effecthandlers
 
 #endif

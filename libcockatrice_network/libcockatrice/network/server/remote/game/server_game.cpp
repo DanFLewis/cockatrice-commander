@@ -1014,6 +1014,30 @@ void Server_Game::offerTriggers(GameEventStorage &ges)
     ::offerTriggers(this, events, ges);
 }
 
+void Server_Game::noteZoneBatch(const TriggerEvent &batch)
+{
+    for (TriggerEvent &event : pendingTriggerEvents) {
+        if (event.kind == rules::TriggerSpec::Event::ChangesZoneAll && event.originZone == batch.originZone &&
+            event.destinationZone == batch.destinationZone) {
+            event.batch.append(batch.batch);
+            return;
+        }
+    }
+    noteTriggerEvent(batch);
+}
+
+void Server_Game::offerZoneBatches(GameEventStorage &ges)
+{
+    QList<TriggerEvent> events;
+    for (const TriggerEvent &event : pendingTriggerEvents) {
+        if (event.kind == rules::TriggerSpec::Event::ChangesZoneAll) {
+            events.append(event);
+        }
+    }
+    pendingTriggerEvents.clear();
+    ::offerTriggers(this, events, ges);
+}
+
 void Server_Game::removeEotBuffs(const QList<EndOfTurnBuff> &buffs)
 {
     for (const EndOfTurnBuff &buff : buffs) {
@@ -1068,6 +1092,34 @@ QStringList Server_Game::eotKeywordsOf(int playerId, int cardId) const
     return keywords;
 }
 
+bool Server_Game::eotSetPtOf(int playerId, int cardId, int &power, int &toughness) const
+{
+    bool found = false;
+    for (const EndOfTurnBuff &buff : eotBuffs) {
+        if (buff.setsPT && buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
+            power = buff.setPower;
+            toughness = buff.setToughness;
+            found = true;
+        }
+    }
+    return found;
+}
+
+QStringList Server_Game::eotTypesOf(int playerId, int cardId) const
+{
+    QStringList types;
+    for (const EndOfTurnBuff &buff : eotBuffs) {
+        if (buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
+            for (const QString &type : buff.addTypes) {
+                if (!types.contains(type)) {
+                    types.append(type);
+                }
+            }
+        }
+    }
+    return types;
+}
+
 QString Server_Game::eotSummaryOf(int playerId, int cardId) const
 {
     int power = 0;
@@ -1080,6 +1132,15 @@ QString Server_Game::eotSummaryOf(int playerId, int cardId) const
                          .arg(power)
                          .arg(toughness >= 0 ? QStringLiteral("+") : QString())
                          .arg(toughness));
+    }
+    int setPower = 0;
+    int setToughness = 0;
+    if (eotSetPtOf(playerId, cardId, setPower, setToughness)) {
+        parts.append(QStringLiteral("becomes %1/%2").arg(setPower).arg(setToughness));
+    }
+    const QStringList types = eotTypesOf(playerId, cardId);
+    if (!types.isEmpty()) {
+        parts.append(QStringLiteral("is also ") + types.join(QLatin1Char(' ')));
     }
     parts.append(eotKeywordsOf(playerId, cardId));
     if (regenShieldsOf(playerId, cardId) > 0) {
