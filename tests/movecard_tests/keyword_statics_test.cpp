@@ -8,7 +8,6 @@
 #include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_combat.h"
-#include "game/server_combat.h"
 #include "game/server_keyword_statics.h"
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include "game/server_cardzone.h"
