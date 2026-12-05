@@ -20,6 +20,7 @@ set(HEADERS
     game/server_pt_statics.h
     game/server_trigger_offers.h
     game/server_rules_support.h
+    game/server_sba.h
     game/server_spectator.h
     server.h
     server_abstractuserinterface.h
@@ -49,6 +50,7 @@ add_library(
   game/server_player.cpp
   game/server_pt_statics.cpp
   game/server_rules_support.cpp
+  game/server_sba.cpp
   game/server_spectator.cpp
   game/server_trigger_offers.cpp
   server.cpp
