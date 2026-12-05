@@ -70,6 +70,7 @@ void registerChangesZoneTrigger(TriggerModeRegistry &registry);
 void registerPhaseTrigger(TriggerModeRegistry &registry);
 void registerAttacksTrigger(TriggerModeRegistry &registry);
 void registerSpellCastTrigger(TriggerModeRegistry &registry);
+void registerDamageDoneTrigger(TriggerModeRegistry &registry);
 
 } // namespace rules
 

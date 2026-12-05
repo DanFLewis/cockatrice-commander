@@ -219,8 +219,8 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
             events.insert(int(rule.event));
         }
     }
-    EXPECT_EQ(names, (QSet<QString>{"ChangesZone", "Phase", "Attacks", "SpellCast"}));
-    EXPECT_EQ(apis, (QSet<QString>{"ChangesZone", "Phase", "Attacks", "AttackersDeclared", "SpellCast"}));
+    EXPECT_EQ(names, (QSet<QString>{"ChangesZone", "Phase", "Attacks", "SpellCast", "DamageDone"}));
+    EXPECT_EQ(apis, (QSet<QString>{"ChangesZone", "Phase", "Attacks", "AttackersDeclared", "SpellCast", "DamageDone", "DamageDoneOnce"}));
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Entered), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Dies), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Phase), nullptr);
@@ -229,9 +229,9 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
 
 TEST(TriggerModeTable, UnknownModeStaysUnsupportedWithTheSameReason)
 {
-    EXPECT_EQ(TriggerModeRegistry::instance().find("DamageDone"), nullptr);
-    const TriggerSpec spec = specOf("Mode$ DamageDone | Execute$ X");
+    EXPECT_EQ(TriggerModeRegistry::instance().find("NoSuchMode"), nullptr);
+    const TriggerSpec spec = specOf("Mode$ NoSuchMode | Execute$ X");
     EXPECT_FALSE(spec.supported());
     EXPECT_EQ(spec.event, TriggerSpec::Event::None);
-    EXPECT_EQ(spec.unsupported, QStringList{"trigger:DamageDone"});
+    EXPECT_EQ(spec.unsupported, QStringList{"trigger:NoSuchMode"});
 }
