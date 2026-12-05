@@ -27,6 +27,8 @@ struct TriggerContext
     bool attackedIsPlaneswalker = false;    ///< a planeswalker, otherwise a player
     bool attackedYours = false;             ///< the attacked player is the watcher's controller, or controls the planeswalker
     bool attackAlone = false;               ///< the attacker is the only creature declared
+    // AttackerBlocked / AttackerBlockedByCreature events: `facts` is the attacker; this is the blocker.
+    CardFacts blocker;                      ///< the blocker, with youControl / isSource set for the watcher
     // DamageDone events: `facts` is the damage source; these describe what it hit.
     bool damageToPlayer = false;            ///< the damaged thing is a player (otherwise a card, `damageTarget`)
     bool damageTargetYours = false;         ///< damaged player is the watcher's controller
@@ -42,6 +44,15 @@ struct TriggerEventRule
     /// True when the spec, which already matches `event` and is otherwise supported, also accepts this occurrence.
     bool (*matches)(const TriggerSpec &spec, const TriggerContext &context) = nullptr;
     bool subjectless = false;     ///< no card moved (a phase began): only the context's phase fields are set
+    /// How often one watcher's trigger is offered within one command's events.
+    enum class Once
+    {
+        Never,      ///< once per event
+        PerWatcher, ///< once however many events match (one declaration, many attackers)
+        PerSubject  ///< once per subject card (an attacker blocked by several creatures)
+    };
+    Once once = Once::Never;
+    bool subjectHasBlocker = false; ///< the event carries a blocker (TriggerEvent blocker fields) judged as TriggerContext::blocker
     bool subjectIsAttacker = false; ///< the subject is a declared attacker (live) and the context carries what it attacked
     bool subjectIsSpell = false;  ///< the subject is a spell just put on a stack: the context carries its SpellFacts
     bool subjectIsPlayer = false; ///< the subject is a player (drew, gained life): the context carries subjectIsController
@@ -88,6 +99,10 @@ private:
 void registerChangesZoneTrigger(TriggerModeRegistry &registry);
 void registerPhaseTrigger(TriggerModeRegistry &registry);
 void registerAttacksTrigger(TriggerModeRegistry &registry);
+void registerAttackersDeclaredTrigger(TriggerModeRegistry &registry);
+void registerAttackerBlockedTrigger(TriggerModeRegistry &registry);
+void registerAttackerBlockedByCreatureTrigger(TriggerModeRegistry &registry);
+void registerAttackerUnblockedTrigger(TriggerModeRegistry &registry);
 void registerSpellCastTrigger(TriggerModeRegistry &registry);
 void registerDamageDoneTrigger(TriggerModeRegistry &registry);
 void registerDrawnTrigger(TriggerModeRegistry &registry);

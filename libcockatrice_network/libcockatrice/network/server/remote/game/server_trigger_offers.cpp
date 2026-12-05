@@ -231,6 +231,11 @@ void offerTriggers(Server_Game *game,
                     context.attackedYours = event.defenderPlayerId == watcherId;
                     context.attackAlone = event.attackAlone;
                 }
+                if (rule->subjectHasBlocker) {
+                    context.blocker = event.blockerFacts;
+                    context.blocker.youControl = event.blockerControllerId == watcher.controller->getPlayerId();
+                    context.blocker.isSource = watcher.card && watcher.card.data() == event.blockerCard.data();
+                }
             }
             for (int i = 0; i < prep.specs.size(); ++i) {
                 const rules::TriggerSpec &spec = prep.specs[i];
@@ -243,6 +248,19 @@ void offerTriggers(Server_Game *game,
                                                 .arg(event.damageBatch)
                                                 .arg(event.damageToPlayer ? event.damagedPlayerId : -1)
                                                 .arg(quintptr(event.damagedCard.data()));
+                        if (offeredOnce.contains(key)) {
+                            continue;
+                        }
+                        offeredOnce.insert(key);
+                    }
+                    if (rule->once != rules::TriggerEventRule::Once::Never) {
+                        const QString key = QStringLiteral("once/%1/%2/%3/%4")
+                                                .arg(int(event.kind))
+                                                .arg(w)
+                                                .arg(i)
+                                                .arg(rule->once == rules::TriggerEventRule::Once::PerSubject
+                                                         ? quintptr(event.subject.data())
+                                                         : quintptr(0));
                         if (offeredOnce.contains(key)) {
                             continue;
                         }

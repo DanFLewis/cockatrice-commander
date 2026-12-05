@@ -82,11 +82,11 @@ TEST(TriggerAttacks, AttackersDeclaredBatch)
 {
     const TriggerSpec spec = specOf("Mode$ AttackersDeclared | AttackingPlayer$ You | ValidAttackers$ Creature.YouCtrl | "
                                     "AttackedTarget$ Opponent,Planeswalker.OppCtrl | Execute$ X");
-    EXPECT_EQ(spec.event, TriggerSpec::Event::Attacks);
+    EXPECT_EQ(spec.event, TriggerSpec::Event::AttackersDeclared);
     EXPECT_TRUE(spec.attacks.declaredBatch);
     EXPECT_TRUE(spec.attacks.unsupported.isEmpty());
     EXPECT_EQ(spec.attacks.attackingPlayer, AttacksSpec::Who::You);
-    EXPECT_EQ(spec.unsupported, QStringList{"trigger:AttackersDeclared"});
+    EXPECT_TRUE(spec.unsupported.isEmpty());
     EXPECT_TRUE(spec.attacks.attacked.accepts(AttackTargets::Kind::Player, false));
     EXPECT_TRUE(spec.attacks.attacked.accepts(AttackTargets::Kind::Planeswalker, false));
     EXPECT_FALSE(spec.attacks.attacked.accepts(AttackTargets::Kind::Planeswalker, true));
