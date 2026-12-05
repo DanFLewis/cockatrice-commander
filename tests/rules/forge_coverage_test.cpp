@@ -367,12 +367,12 @@ TEST(ForgeCoverage, Report)
           << " of those parse completely. Informational: these never veto a face or count toward the "
           << "automated totals.\n\n"
           << "| Lines | Parsed | Keyword | Parser reasons |\n|---:|---:|---|---|\n";
-        QHash<QString, int> byLines;
+        QHash<QString, int> keywordLines;
         for (auto it = keywordTally.cbegin(); it != keywordTally.cend(); ++it) {
-            byLines[it.key()] = it.value().lines;
+            keywordLines[it.key()] = it.value().lines;
         }
         int others = 0, otherLines = 0;
-        for (const auto &[family, lines] : ranked(byLines)) {
+        for (const auto &[family, lines] : ranked(keywordLines)) {
             const KeywordTally &t = keywordTally[family];
             if (t.parsed == 0 && t.reasons.isEmpty()) {
                 ++others;
