@@ -844,11 +844,29 @@ TEST(ScriptSupport, TokenSpellIsSupportedAloneAndAfterDraw)
     face.abilities.append(ScriptAbility::parse("SP$ Draw | NumCards$ 1 | SubAbility$ DBToken"));
     face.abilities.append(ScriptAbility::parse("SP$ Draw | NumCards$ 1 | SubAbility$ DBBad"));
     face.svars.insert("DBToken", "DB$ Token | TokenScript$ w_1_1_test");
-    face.svars.insert("DBBad", "DB$ Token | TokenScript$ w_1_1_test | TokenAttacking$ True");
+    face.svars.insert("DBBad", "DB$ Token | TokenScript$ w_1_1_test | TokenAttacking$ Bogus");
     const FaceSupport s = checkSupport(face);
     EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(", ").toStdString();
     EXPECT_TRUE(s.abilities[1].supported) << s.abilities[1].reasons.join(", ").toStdString();
     EXPECT_EQ(s.abilities[2].reasons, QStringList{"token-param:TokenAttacking"});
+}
+
+TEST(ScriptSupport, TokenAttackingFormsAreParsed)
+{
+    const auto parse = [](const char *text) { return TokenEffect::parse(ScriptAbility::parse(QString::fromLatin1(text))); };
+    using Attacking = TokenEffect::Attacking;
+    EXPECT_EQ(parse("DB$ Token | TokenScript$ a | TokenAttacking$ True").attacking, Attacking::Source);
+    EXPECT_EQ(parse("DB$ Token | TokenScript$ a | TokenAttacking$ TriggeredAttackedTarget").attacking,
+              Attacking::TriggeredTarget);
+    EXPECT_EQ(parse("DB$ Token | TokenScript$ a | TokenAttacking$ TriggeredDefender").attacking,
+              Attacking::TriggeredDefender);
+    const TokenEffect player = parse("DB$ Token | TokenScript$ a | TokenAttacking$ RepeatEachPlayer:3&PW");
+    EXPECT_EQ(player.attacking, Attacking::Player);
+    EXPECT_EQ(player.attackPlayerId, 3);
+    EXPECT_TRUE(player.attackPlaneswalkers);
+    EXPECT_TRUE(player.unsupported.isEmpty());
+    EXPECT_FALSE(parse("DB$ Token | TokenScript$ a | TokenAttacking$ Remembered").unsupported.isEmpty())
+        << "a bare Remembered outside a RepeatEach has no player";
 }
 
 TEST(TokenAppearance, ColorsPtAnnotationAndRow)

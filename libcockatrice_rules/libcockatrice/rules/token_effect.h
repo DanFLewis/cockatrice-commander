@@ -20,6 +20,17 @@ struct TokenEffect
     QStringList scripts; ///< Token script names (file base names), trimmed.
     int amount = 1;      ///< How many of each script.
     bool tapped = false;
+    /// `TokenAttacking$`: the tokens enter attacking (rule 508.4) when made during combat.
+    enum class Attacking
+    {
+        None,
+        Source,           ///< `True`: whoever the source attacks, else the only opponent, else asked
+        Player,           ///< `Remembered` / `RememberedPlayer` inside a RepeatEach: attackPlayerId (or its planeswalkers)
+        TriggeredTarget,  ///< `TriggeredAttackedTarget`: what the triggering attacker attacks
+        TriggeredDefender ///< `TriggeredDefender`: the player the triggering attacker attacks
+    } attacking = Attacking::None;
+    int attackPlayerId = -1;       ///< Attacking::Player: the remembered player (-1 until a RepeatEach fills it in)
+    bool attackPlaneswalkers = false; ///< "...that player or a planeswalker they control"
     bool ownerIsTargetedController = false; ///< `TokenOwner$ TargetedController`: created for the targeted card/spell's controller.
     /// Non-empty when `TokenAmount$` is an expression the server computes at resolve time (the text as written);
     /// `amount` is then unused.

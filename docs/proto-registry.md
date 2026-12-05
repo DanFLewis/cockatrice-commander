@@ -69,6 +69,7 @@ line there when you reserve one.
 | | 60 | `DAMAGE_PREVENTED` |
 | | 61 | `ALT_CAST_EXILED` |
 | | 62 | `DIG_UNTIL` |
+| | 63 | `ENTERED_ATTACKING` |
 | `CardAttribute` | 1-8 | `AttrTapped` through `AttrDamage` |
 | | 10 | `AttrActiveFace` |
 | `CardToMove` field | 5 | `active_face` |

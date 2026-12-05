@@ -481,6 +481,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  token_attacking_test
+  SOURCES
+  token_attacking_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   attacks_triggers_test
   SOURCES
   attacks_triggers_test.cpp
