@@ -1316,12 +1316,19 @@ void Server_Game::notifyPhaseStops(int fromPhase, int toPhase)
             Event_GameLogNotice notice;
             notice.set_notice_type(Event_GameLogNotice::PHASE_STOP);
             notice.set_value(phase);
-            // The stopper and the active player each get one, the stopper's id on it; a stop on your own turn is one.
-            const int recipients[2] = {it.key(), activePlayer};
-            for (int i = 0; i < (it.key() == activePlayer ? 1 : 2); ++i) {
-                sendGameEventContainer(prepareGameEvent(notice, it.key()), GameEventStorageItem::SendToPrivate,
-                                       recipients[i]);
+            // One container for the stopper and the active player (one notice if they are the same), the stopper's id
+            // on it; the replay records it once.
+            GameEventContainer *cont = prepareGameEvent(notice, it.key());
+            cont->set_game_id(gameId);
+            for (auto *participant : participants.values()) {
+                if (canSeePrivateEventsFor(participant, it.key()) || canSeePrivateEventsFor(participant, activePlayer)) {
+                    participant->sendGameEvent(*cont);
+                }
             }
+            cont->set_seconds_elapsed(secondsElapsed - startTimeOfThisGame);
+            cont->clear_game_id();
+            currentReplay->add_event_list()->CopyFrom(*cont);
+            delete cont;
         }
     }
 }
@@ -1507,6 +1514,8 @@ void Server_Game::nextTurn()
         Server_AbstractPlayer *outgoing = players.value(activePlayer);
         if (outgoing && !outgoing->getConceded()) {
             offerPhaseTriggers(activePhase, END_PHASE, activePlayer);
+            // Stops for the phases it skips too (the end step); Cockatrice has no phase number for cleanup.
+            notifyPhaseStops(activePhase, END_PHASE);
         }
     }
 

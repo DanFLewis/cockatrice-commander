@@ -471,6 +471,23 @@ TEST_F(PhaseTriggersTest, SkippingAheadPassesThroughStopsAndClearingStopsStopsTh
     EXPECT_EQ(stopCount(2), 2);
 }
 
+TEST_F(PhaseTriggersTest, PassingTheTurnFromMainTwoStillStopsAtTheEndStepOnce)
+{
+    startGame();
+    ASSERT_EQ(setStops(players[1], 1u << 10), Response::RespOk);
+    ASSERT_EQ(phase(players[0], 9), Response::RespOk);
+    EXPECT_EQ(stopCount(1), 0);
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
+    EXPECT_EQ(stopCount(1), 1) << "the skipped end step";
+    EXPECT_EQ(stopCount(0), 1);
+
+    // Reaching the end step first and then passing sends it only once.
+    ASSERT_EQ(phase(players[1], 10), Response::RespOk);
+    EXPECT_EQ(stopCount(1), 2);
+    ASSERT_EQ(nextTurn(players[1]), Response::RespOk);
+    EXPECT_EQ(stopCount(1), 2);
+}
+
 TEST_F(PhaseTriggersTest, StopsWorkWithAutomationOff)
 {
     startGame(false);
