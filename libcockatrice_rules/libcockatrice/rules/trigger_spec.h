@@ -2,6 +2,7 @@
 #define COCKATRICE_RULES_TRIGGER_SPEC_H
 
 #include "card_script.h"
+#include "valid_selector.h"
 
 #include <QStringList>
 
@@ -21,7 +22,8 @@ struct TriggerSpec
     };
 
     Event event = Event::None;
-    bool selfOnly = false; ///< `ValidCard$ Card.Self`
+    bool selfOnly = false; ///< `ValidCard$ Card.Self` exactly: only the card itself can set it off
+    ValidSelector validCard; ///< `ValidCard$`, judged against the card that entered or died
     QString mode;          ///< the Mode$ value, or "(unparsed)"
     QStringList unsupported;
 
