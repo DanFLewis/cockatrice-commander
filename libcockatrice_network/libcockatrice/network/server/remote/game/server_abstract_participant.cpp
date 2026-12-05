@@ -8,6 +8,8 @@
 #include "libcockatrice/protocol/pb/event_leave.pb.h"
 #include "libcockatrice/protocol/pb/game_commands.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h"
+#include "server_card.h"
+#include "server_cardzone.h"
 #include "server_enter_copy.h"
 #include "server_game.h"
 #include "server_saga.h"
@@ -78,6 +80,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_player.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/utility/string_limits.h>
+#include <libcockatrice/utility/zone_names.h>
 #include <string>
 
 Server_AbstractParticipant::Server_AbstractParticipant(Server_Game *_game,
@@ -631,11 +634,38 @@ bool commandOffersZoneBatches(GameCommand::GameCommandType type)
            type == GameCommand::PROMPT_RESPONSE || type == GameCommand::PAY_COST ||
            type == GameCommand::TAP_FOR_MANA || type == GameCommand::DEAL_COMBAT_DAMAGE;
 }
+
+/// The ability token (an activated ability or a trigger offer, ServerInfo_Card.ability_token) that @p command plays
+/// from @p playerId's own stack onto a battlefield, or -1. An ability is never a permanent: a client that plays one
+/// like a spell (e.g. one that takes the source's name for a permanent card) means "resolve it".
+int abilityPlayedToTable(Server_Game *game, int playerId, const GameCommand &command)
+{
+    if (!game->getAutomateCardEffects() || !command.HasExtension(Command_MoveCard::ext)) {
+        return -1;
+    }
+    const Command_MoveCard &move = command.GetExtension(Command_MoveCard::ext);
+    const int startId = move.has_start_player_id() ? move.start_player_id() : playerId;
+    if (startId != playerId || move.start_zone() != ZoneNames::STACK || move.target_zone() != ZoneNames::TABLE ||
+        move.cards_to_move().card_size() != 1) {
+        return -1;
+    }
+    Server_AbstractPlayer *player = game->getPlayer(playerId);
+    Server_CardZone *stack = player ? player->getZones().value(ZoneNames::STACK, nullptr) : nullptr;
+    const Server_Card *card = stack ? stack->getCard(move.cards_to_move().card(0).card_id()) : nullptr;
+    return card && card->isOfferedTrigger() ? card->getId() : -1;
+}
 } // namespace
 
 Response::ResponseCode
-Server_AbstractParticipant::processGameCommand(const GameCommand &command, ResponseContainer &rc, GameEventStorage &ges)
+Server_AbstractParticipant::processGameCommand(const GameCommand &original, ResponseContainer &rc, GameEventStorage &ges)
 {
+    GameCommand rewritten;
+    const GameCommand *effective = &original;
+    if (const int abilityId = abilityPlayedToTable(game, getPlayerId(), original); abilityId >= 0) {
+        rewritten.MutableExtension(Command_ResolveCard::ext)->set_card_id(abilityId);
+        effective = &rewritten;
+    }
+    const GameCommand &command = *effective;
     const auto type = (GameCommand::GameCommandType)getPbExtension(command);
     if (type == GameCommand::LEAVE_GAME || type == GameCommand::KICK_FROM_GAME) {
         return dispatchGameCommand(command, rc, ges);

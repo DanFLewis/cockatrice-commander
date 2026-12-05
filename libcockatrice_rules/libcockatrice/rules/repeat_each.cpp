@@ -6,6 +6,7 @@
 #include "effect_registry.h"
 #include "flow_spec.h"
 #include "script_support.h"
+#include "valid_selector.h"
 
 #include <QRegularExpression>
 #include <QSet>
@@ -76,25 +77,61 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         return plan;
     }
     static const QSet<QString> allowed = {"RepeatPlayers", "RepeatSubAbility", "SubAbility", "DamageMap",
-                                          "ChangeZoneTable", "Cost"};
+                                          "ChangeZoneTable", "Cost", "RepeatCards", "DefinedCards", "Zone", "ChooseOrder"};
     for (const auto &[key, value] : link.params) {
         if (key.endsWith(QLatin1String("Description")) || key.startsWith(QLatin1String("AI"))) {
             continue;
         }
-        if (key == QLatin1String("RepeatCards") || key == QLatin1String("DefinedCards")) {
-            r << QStringLiteral("param:RepeatEach.%1").arg(key);
-        } else if (!allowed.contains(key)) {
+        if (!allowed.contains(key)) {
             r << QStringLiteral("param:RepeatEach.%1").arg(key);
         }
     }
     const QString players = link.param(QStringLiteral("RepeatPlayers")).trimmed();
-    if (players == QLatin1String("Player")) {
+    const QString cards = link.param(QStringLiteral("RepeatCards")).trimmed();
+    const QString defined = link.param(QStringLiteral("DefinedCards")).trimmed();
+    if (int(!players.isEmpty()) + int(!cards.isEmpty()) + int(!defined.isEmpty()) > 1) {
+        r << QStringLiteral("param:RepeatEach.what:ambiguous");
+    } else if (!cards.isEmpty()) {
+        plan.over = Over::Cards;
+        plan.cardsValid = cards;
+        const ValidSelector selector = ValidSelector::parse(cards);
+        for (const QString &part : selector.unsupported) {
+            r << QStringLiteral("valid:") + part;
+        }
+        const QString zone = link.param(QStringLiteral("Zone"), QStringLiteral("Battlefield")).trimmed();
+        if (zone == QLatin1String("Battlefield")) {
+            plan.zone = QStringLiteral("table");
+        } else if (zone == QLatin1String("Graveyard")) {
+            plan.zone = QStringLiteral("grave");
+        } else if (zone == QLatin1String("Hand")) {
+            plan.zone = QStringLiteral("hand");
+        } else {
+            r << QStringLiteral("param:RepeatEach.Zone:%1").arg(zone);
+        }
+    } else if (!defined.isEmpty()) {
+        plan.over = Over::DefinedCards;
+        if (defined != QLatin1String("Self")) {
+            // Remembered, Targeted, ChosenCard and the like read state the planner holds only after the chain is expanded.
+            r << QStringLiteral("param:RepeatEach.DefinedCards:%1").arg(defined);
+        }
+    } else if (players == QLatin1String("Player")) {
         plan.who = Who::Players;
     } else if (players == QLatin1String("Opponent") || players == QLatin1String("Player.Opponent")) {
         plan.who = Who::Opponents;
     } else {
         r << QStringLiteral("param:RepeatEach.RepeatPlayers:%1").arg(players.isEmpty() ? QStringLiteral("missing") : players);
     }
+    if (link.has(QStringLiteral("ChooseOrder"))) {
+        const QString order = link.param(QStringLiteral("ChooseOrder")).trimmed();
+        if (plan.over == Over::Players) {
+            r << QStringLiteral("param:RepeatEach.ChooseOrder");
+        } else if (order == QLatin1String("True")) {
+            plan.chooseOrder = true;
+        } else if (order != QLatin1String("False")) {
+            r << QStringLiteral("param:RepeatEach.ChooseOrder:%1").arg(order);
+        }
+    }
+    const bool overCards = plan.over != Over::Players;
     QString name = link.param(QStringLiteral("RepeatSubAbility")).trimmed();
     if (name.isEmpty()) {
         r << QStringLiteral("param:RepeatEach.RepeatSubAbility:missing");
@@ -127,7 +164,24 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             if (key == QLatin1String("SubAbility")) {
                 continue; // the chain is flattened here
             }
-            if (key == QLatin1String("Defined") && isRememberedForm(value)) {
+            if (overCards) {
+                // The remembered thing is a card: only its controller and "it deals the damage" are read.
+                if (key == QLatin1String("Defined") && value.trimmed() == QLatin1String("RememberedController")) {
+                    value = QString::fromLatin1(kRememberedController);
+                } else if (sub.api == QLatin1String("DealDamage") && key == QLatin1String("DamageSource") &&
+                           value.trimmed() == QLatin1String("Remembered")) {
+                    plan.damageFromCard = true;
+                    continue;
+                } else if (key.startsWith(QLatin1String("Remember")) || key.startsWith(QLatin1String("Forget"))) {
+                    if (value.trimmed() != QLatin1String("False")) {
+                        r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
+                    }
+                } else if (value.contains(QLatin1String("Remembered"))) {
+                    r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
+                } else if (svars.contains(value.trimmed()) && svars.value(value.trimmed()).contains(QLatin1String("Remembered"))) {
+                    r << QStringLiteral("repeat:%1.%2.expr").arg(sub.api, key);
+                }
+            } else if (key == QLatin1String("Defined") && isRememberedForm(value)) {
                 value = QString::fromLatin1(kRememberedPlayer);
             } else if (sub.api == QLatin1String("Token") && key == QLatin1String("TokenAttacking") &&
                        (value.trimmed() == QLatin1String("Remembered") ||
@@ -160,6 +214,20 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
     }
     r.removeDuplicates();
     return plan;
+}
+
+QList<ScriptAbility> RepeatEachPlan::instantiateCard(int controllerId) const
+{
+    QList<ScriptAbility> out = chain;
+    for (ScriptAbility &sub : out) {
+        for (auto &pair : sub.params) {
+            if (pair.first == QLatin1String("Defined") && pair.second == QLatin1String(kRememberedController)) {
+                pair.second = controllerId >= 0 ? QStringLiteral("%1:%2").arg(QLatin1String(kRememberedPlayer)).arg(controllerId)
+                                                : QString::fromLatin1(kRememberedPlayer);
+            }
+        }
+    }
+    return out;
 }
 
 QList<ScriptAbility> RepeatEachPlan::instantiate(int playerId, const std::function<int(const QString &)> &stat) const
@@ -203,7 +271,9 @@ QStringList checkRepeatEach(const ScriptAbility &ability, bool playerChosen, con
         reasons.removeDuplicates();
         return reasons;
     }
-    const QList<ScriptAbility> chain = plan.instantiate(-1, [](const QString &) { return 1; });
+    const QList<ScriptAbility> chain = plan.over == RepeatEachPlan::Over::Players
+                                           ? plan.instantiate(-1, [](const QString &) { return 1; })
+                                           : plan.instantiateCard(-1);
     bool targeted = false;
     for (const ScriptAbility &sub : chain) {
         if (sub.has(QStringLiteral("ValidTgts"))) {

@@ -504,8 +504,10 @@ TEST_F(EffectHandlerTest, TapAndUntapAreRegisteredBuiltIns)
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Untap")), nullptr);
     // Same reasons as before the move into effects/tap_untap.cpp.
     EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse("SP$ Tap | ValidTgts$ Creature")), QStringList{});
-    EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse("SP$ Tap | Defined$ Self")),
-              (QStringList{QStringLiteral("param:Tap.Defined"), QStringLiteral("targets:none")}));
+    // TAP-DEFINED: Defined$ Self is read now; a form the resolver does not read keeps a reason naming it.
+    EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse("SP$ Tap | Defined$ Self")), QStringList{});
+    EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse("SP$ Tap | Defined$ ChosenCard")),
+              QStringList{QStringLiteral("defined:Tap.ChosenCard")});
     EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse("SP$ Untap | ValidTgts$ Player")),
               QStringList{QStringLiteral("valid:Player")});
 }
