@@ -387,6 +387,15 @@ const Server_Card *damageReplacer(const rules::CardScriptLibrary &library, const
     return nullptr;
 }
 
+QString describeSkippedLink(const rules::ScriptAbility &link, const QStringList &reasons)
+{
+    const QString api = link.api.isEmpty() ? QStringLiteral("effect") : link.api;
+    if (reasons.size() == 1 && reasons.first() == QStringLiteral("api:") + api) {
+        return api;
+    }
+    return QStringLiteral("%1 (%2)").arg(api, reasons.join(QStringLiteral(", ")));
+}
+
 } // namespace
 
 CardEffectResolver::CardEffectResolver(Server_Game *_game,
@@ -399,8 +408,12 @@ CardEffectResolver::CardEffectResolver(Server_Game *_game,
 QString CardEffectResolver::resolve(Server_Card *card,
                                     Server_CardZone *stack,
                                     GameEventStorage &ges,
-                                    ResolveRecord *recordOut)
+                                    ResolveRecord *recordOut,
+                                    QString *warningOut)
 {
+    if (warningOut) {
+        warningOut->clear();
+    }
     if (card->getFaceDown()) {
         return QStringLiteral("face-down spells are resolved by hand");
     }
@@ -413,14 +426,15 @@ QString CardEffectResolver::resolve(Server_Card *card,
     }
     const rules::CardFace &face = lookup.script->faces[lookup.face];
     const rules::FaceSupport support = rules::checkSupport(face);
-    if (support.vetoed) {
-        return QStringLiteral("this card has effects the server does not automate (%1)")
-            .arg(support.vetoReasons.join(QStringLiteral(", ")));
-    }
 
     rules::ScriptAbility firstLink;
+    QStringList fullReasons;
     Server_Card *sourcePermanent = nullptr; // the card an offered trigger came from, if it is still around
     if (card->isOfferedTrigger()) {
+        if (support.vetoed) {
+            return QStringLiteral("this card has effects the server does not automate (%1)")
+                .arg(support.vetoReasons.join(QStringLiteral(", ")));
+        }
         const int index = card->getOfferedTrigger();
         if (index >= face.triggers.size()) {
             return QStringLiteral("this trigger is no longer on the card; move it away");
@@ -448,18 +462,24 @@ QString CardEffectResolver::resolve(Server_Card *card,
             }
         }
         if (spell == -1) {
+            if (support.vetoed) {
+                return QStringLiteral("this card has effects the server does not automate (%1)")
+                    .arg(support.vetoReasons.join(QStringLiteral(", ")));
+            }
             return QStringLiteral("not a spell with an effect to resolve");
         }
         const QString source = QStringLiteral("A:%1").arg(spell);
         for (const rules::AbilitySupport &a : support.abilities) {
-            if (a.source == source && !a.supported) {
-                return QStringLiteral("not automated yet (%1)").arg(a.reasons.join(QStringLiteral(", ")));
+            if (a.source == source) {
+                fullReasons = a.reasons;
+                break;
             }
         }
         firstLink = face.abilities[spell];
     }
 
-    // Plan every step before changing anything.
+    // Plan every step before changing anything. Links that are not automated yet are skipped and
+    // reported as a partial-resolve warning as long as at least one non-Cleanup link can run.
     const QList<Server_Player *> players = livePlayers(game);
     auto definedPlayers = [&](const QString &defined) {
         QList<Server_Player *> result;
@@ -473,20 +493,55 @@ QString CardEffectResolver::resolve(Server_Card *card,
         return result;
     };
 
+    QStringList skippedWarnings;
+    if (support.vetoed) {
+        skippedWarnings.append(support.vetoReasons);
+    }
+
     QList<rules::ScriptAbility> chain;
-    for (rules::ScriptAbility link = firstLink; link.isValid() && chain.size() <= 16;) {
+    for (rules::ScriptAbility link = firstLink; link.isValid();) {
+        if (chain.size() > 16) {
+            skippedWarnings.append(QStringLiteral("remaining chained effects (chain too deep)"));
+            break;
+        }
         chain.append(link);
         const QString sub = link.param(QStringLiteral("SubAbility"));
         if (sub.isEmpty()) {
             break;
         }
+        if (!face.svars.contains(sub)) {
+            skippedWarnings.append(QStringLiteral("missing SubAbility %1").arg(sub));
+            break;
+        }
         link = rules::ScriptAbility::parse(face.svars.value(sub));
+        if (!link.isValid()) {
+            skippedWarnings.append(QStringLiteral("unparsed SubAbility %1").arg(sub));
+            break;
+        }
     }
 
-    // Targets come from the caster's arrows, and only for one link (checkSupport refuses more).
+    // Partition chain into links the server can automate vs. links to finish by hand.
+    QList<rules::ScriptAbility> supportedLinks;
+    int supportedTargetedLinks = 0;
+    for (const rules::ScriptAbility &link : chain) {
+        const QStringList linkReasons = rules::checkAbilityLink(link);
+        if (!linkReasons.isEmpty()) {
+            skippedWarnings.append(describeSkippedLink(link, linkReasons));
+            continue;
+        }
+        if (link.has(QStringLiteral("ValidTgts"))) {
+            ++supportedTargetedLinks;
+        }
+        supportedLinks.append(link);
+    }
+    if (supportedTargetedLinks > 1) {
+        return QStringLiteral("only one effect of a spell can have a target; resolve it by hand");
+    }
+
+    // Targets come from the caster's arrows for the one supported targeted link.
     // Arrows are deleted as soon as their cards move, so the target is read once, here.
     Target target;
-    for (const rules::ScriptAbility &link : chain) {
+    for (const rules::ScriptAbility &link : supportedLinks) {
         if (link.has(QStringLiteral("ValidTgts"))) {
             const QString reason = findTarget(library, caster, card, sourcePermanent, link, target);
             if (!reason.isEmpty()) {
@@ -510,16 +565,15 @@ QString CardEffectResolver::resolve(Server_Card *card,
         }
         return reason;
     };
-    int targetedLinks = 0;
-    for (const rules::ScriptAbility &link : chain) {
+    int supportedEffects = 0;
+    QString firstUnmodelledReason;
+    for (const rules::ScriptAbility &link : supportedLinks) {
         const QString api = link.api;
         const QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
         const bool targeted = link.has(QStringLiteral("ValidTgts"));
-        if (targeted && ++targetedLinks > 1) {
-            return QStringLiteral("only one effect of a spell can have a target; resolve it by hand");
-        }
         if (api == QLatin1String("Draw") && !targeted) {
             steps.append({Step::Draw, definedPlayers(defined), link.param(QStringLiteral("NumCards"), "1").toInt()});
+            ++supportedEffects;
         } else if (api == QLatin1String("GainLife") || api == QLatin1String("LoseLife")) {
             if (targeted && !target.player) {
                 return QStringLiteral("this spell targets a player, not a card");
@@ -533,6 +587,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 }
             }
             steps.append({Step::Life, affected, api == QLatin1String("GainLife") ? amount : -amount});
+            ++supportedEffects;
         } else if (api == QLatin1String("DestroyAll") && !targeted) {
             const QString valid = link.param(QStringLiteral("ValidCards"));
             const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
@@ -555,6 +610,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 }
             }
             steps.append(step);
+            ++supportedEffects;
         } else if ((api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone")) && targeted) {
             if (!target.card) {
                 return QStringLiteral("this spell targets a card, not a player");
@@ -569,6 +625,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 // Forge's library positions: 0 is the top, -1 the bottom.
                 step.x = link.param(QStringLiteral("LibraryPosition")).trimmed() == QLatin1String("-1") ? -1 : 0;
             } else if (isIndestructible(library, target.card)) {
+                ++supportedEffects;
                 continue; // the spell still resolves; the target survives
             }
             const QString reason = leave(target.card, target.controller, step);
@@ -576,9 +633,14 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 return reason;
             }
             steps.append(step);
+            ++supportedEffects;
         } else if (api == QLatin1String("DealDamage") && targeted) {
             if (!target.player) {
-                return QStringLiteral("damage to creatures is not modelled yet; resolve it by hand");
+                if (firstUnmodelledReason.isEmpty()) {
+                    firstUnmodelledReason = QStringLiteral("damage to creatures is not modelled yet; resolve it by hand");
+                }
+                skippedWarnings.append(QStringLiteral("DealDamage (damage to creatures is not modelled yet)"));
+                continue;
             }
             for (const QString &keyword : {QStringLiteral("Lifelink"), QStringLiteral("Infect")}) {
                 if (face.keywords.contains(keyword)) {
@@ -598,11 +660,23 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 return QStringLiteral("this spell has no damage amount the server can read");
             }
             steps.append({Step::Life, {target.player}, -amount});
+            ++supportedEffects;
         } else if (targeted) {
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(api);
         } else if (api != QLatin1String("Cleanup")) {
             return QStringLiteral("%1 is not resolved by the server yet").arg(api);
         }
+    }
+
+    if (supportedEffects == 0) {
+        if (!firstUnmodelledReason.isEmpty()) {
+            return firstUnmodelledReason;
+        }
+        if (support.vetoed) {
+            return QStringLiteral("this card has effects the server does not automate (%1)")
+                .arg(support.vetoReasons.join(QStringLiteral(", ")));
+        }
+        return QStringLiteral("not automated yet (%1)").arg(fullReasons.join(QStringLiteral(", ")));
     }
 
     ResolveRecord record;
@@ -712,6 +786,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
 
     if (recordOut) {
         *recordOut = std::move(record);
+    }
+    if (warningOut && !skippedWarnings.isEmpty()) {
+        *warningOut = QStringLiteral("finish by hand: %1").arg(skippedWarnings.join(QStringLiteral("; ")));
     }
     return {};
 }

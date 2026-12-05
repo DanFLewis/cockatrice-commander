@@ -106,11 +106,14 @@ public:
 
     /// Resolves @p card, which is on the caster's stack. Returns an empty string on success, or
     /// the reason nothing happened. When @p recordOut is provided and resolve succeeds, it is
-    /// populated with everything needed to undo the resolve.
+    /// populated with everything needed to undo the resolve. When only part of the spell's effect
+    /// chain is automated, supported links still resolve and @p warningOut receives a human-readable
+    /// summary of the unautomated parts to finish by hand.
     QString resolve(Server_Card *card,
                     Server_CardZone *stack,
                     GameEventStorage &ges,
-                    ResolveRecord *recordOut = nullptr);
+                    ResolveRecord *recordOut = nullptr,
+                    QString *warningOut = nullptr);
 
     /// Undoes @p record as a single unit. Checks all preconditions before mutating anything;
     /// returns an empty string on success, or the reason nothing happened.

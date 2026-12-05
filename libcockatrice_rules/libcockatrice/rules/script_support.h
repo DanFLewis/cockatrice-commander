@@ -39,6 +39,10 @@ struct FaceSupport
 
 FaceSupport checkSupport(const CardFace &face);
 
+/// Checks one ability link in isolation (without following SubAbility$). Returns the unsupported
+/// reasons for this link, or an empty list when the link can be automated.
+QStringList checkAbilityLink(const ScriptAbility &ability);
+
 /// True for a Continuous static that adds, removes or sets types (AddType$, RemoveType$, SetType$,
 /// RemoveCardTypes$, AddAllCreatureTypes$ and the like).
 bool changesTypes(const ScriptAbility &ability);
