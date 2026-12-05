@@ -267,7 +267,12 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 continue;
             }
             const ReplacementSpec parsed = ReplacementSpec::parse(scratch, line);
-            if (parsed.kind != ReplacementSpec::GraveyardRedirect || parsed.redirect.selfOnly) {
+            if (parsed.prevention.present) {
+                if (!parsed.prevention.supported()) {
+                    spec.reasons.append(QStringLiteral("replacement:") + parsed.prevention.reasons.first());
+                    continue;
+                }
+            } else if (parsed.kind != ReplacementSpec::GraveyardRedirect || parsed.redirect.selfOnly) {
                 spec.reasons.append(parsed.reason());
                 continue;
             }
