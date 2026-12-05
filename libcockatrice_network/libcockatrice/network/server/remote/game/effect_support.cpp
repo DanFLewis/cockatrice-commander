@@ -88,6 +88,18 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
     }
     const Server_Card *source = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
     rules::BoardView board;
+    if (ctx.game && ctx.caster) {
+        board.yourTurn = ctx.game->getActivePlayer() == ctx.caster->getPlayerId();
+        if (ctx.game->getAutomateCardEffects()) {
+            board.turnHistory = ctx.game->getTurnHistory();
+            board.viewerId = ctx.caster->getPlayerId();
+            for (const Server_Player *player : ctx.players) {
+                if (player != ctx.caster) {
+                    board.opponentIds.append(player->getPlayerId());
+                }
+            }
+        }
+    }
     for (const Server_Player *player : ctx.players) {
         const bool mine = player == ctx.caster;
         if (const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE)) {

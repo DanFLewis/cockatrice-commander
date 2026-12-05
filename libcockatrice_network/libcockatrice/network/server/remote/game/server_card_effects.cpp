@@ -109,6 +109,8 @@ struct Step
     int x = 0;
     /// LeaveBattlefield: the permanent whose graveyard redirect sent these cards to `destination` (one notice per step)
     const Server_Card *redirector = nullptr;
+    /// LeaveBattlefield: true when this move is a Sacrifice effect (recorded in TurnHistory::sacrifices)
+    bool isSacrifice = false;
     /// Designation: a Command_SetDesignation::Designation value
     int designation = 0;
     /** CreateTokens: token script names and how many of each, and whether they enter tapped */
@@ -1563,7 +1565,10 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     redirected.destination = verdict.zone;
                     redirected.x = verdict.libraryPosition;
                     redirected.redirector = verdict.redirector;
+                    redirected.isSacrifice = step.isSacrifice;
                     it = redirectedSteps.insert(key, redirected);
+                } else if (step.isSacrifice) {
+                    it->isSacrifice = true;
                 }
                 it->cards[{battlefield, owner}].append(permanent);
             } else {
@@ -2372,6 +2377,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     }
                 } else {
                     Step step{Step::LeaveBattlefield, {}, 0};
+                    step.isSacrifice = true;
                     for (Server_Card *c : chosen) {
                         const QString reason = leave(c, p, step);
                         if (!reason.isEmpty()) {
@@ -2863,6 +2869,14 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     Server_Player *owner = it.key().second;
                     const int batchStart = undoStep.leftBattlefield.size();
                     for (Server_Card *permanent : it.value()) {
+                        if (step.isSacrifice) {
+                            rules::CardFacts sacFacts = factsOf(library, permanent, true, false);
+                            if (permanent->getFaceDown()) {
+                                sacFacts.typesKnown = false;
+                                sacFacts.types.clear();
+                            }
+                            game->noteSacrificed(battlefield->getPlayerId(), owner->getPlayerId(), sacFacts);
+                        }
                         undoStep.leftBattlefield.append(snapshotCard(permanent, battlefield->getPlayerId(),
                                                                      owner->getPlayerId(), step.destination, step.x));
                         // Damage this resolve marked is undone with the move; what was there before comes back.

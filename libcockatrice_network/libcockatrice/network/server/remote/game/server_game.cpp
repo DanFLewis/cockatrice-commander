@@ -1005,6 +1005,18 @@ void Server_Game::noteCardsDrawn(int playerId, int count, bool undo)
     drawn = undo ? qMax(0, drawn - count) : drawn + count;
 }
 
+void Server_Game::noteSacrificed(int playerId, int ownerId, const rules::CardFacts &facts)
+{
+    if (!automateCardEffects) {
+        return;
+    }
+    rules::TurnSacrifice sac;
+    sac.playerId = playerId;
+    sac.ownerId = ownerId;
+    sac.facts = facts;
+    editTurnHistory().addSacrifice(sac);
+}
+
 void Server_Game::recordTurnHistory(const TriggerEvent &event)
 {
     if (!automateCardEffects) {

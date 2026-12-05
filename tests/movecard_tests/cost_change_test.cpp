@@ -21,6 +21,10 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
@@ -103,6 +107,18 @@ const char *kScripts[][2] = {
              "A:AB$ Draw | Cost$ 2 | NumCards$ 1\n"},
     {"hag", "Name:Test Hag\nManaCost:1\nTypes:Artifact\n"
             "S:Mode$ ReduceCost | ValidCard$ Instant | Type$ Spell | Activator$ Hexed | Amount$ 1\n"},
+    {"demon", "Name:Test Demon\nManaCost:5 B R\nTypes:Legendary Creature Demon\nPT:7/5\n"
+              "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X | EffectZone$ All\n"
+              "SVar:X:PlayerCount$SacrificedThisTurn Permanent\n"},
+    {"wrecker", "Name:Test Wrecker\nManaCost:6 R\nTypes:Creature Giant\nPT:7/5\n"
+                "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X | EffectZone$ All\n"
+                "SVar:X:PlayerCountPropertyYou$SacrificedThisTurn Creature/Times.2\n"},
+    {"petal", "Name:Test Petal\nManaCost:0\nTypes:Artifact\n"
+              "A:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ R\n"},
+    {"edict", "Name:Test Edict\nManaCost:1 B\nTypes:Sorcery\n"
+              "A:SP$ Sacrifice | Defined$ Opponent | SacValid$ Creature | Amount$ 1\n"},
+    {"masssac", "Name:Test Mass Sac\nManaCost:3 B\nTypes:Sorcery\n"
+                "A:SP$ SacrificeAll | ValidCards$ Creature\n"},
 };
 
 std::string makeDeck(bool withBanner)
@@ -111,7 +127,8 @@ std::string makeDeck(bool withBanner)
     if (withBanner) {
         deck.setBannerCard(CardRef{"Test Leader"});
     }
-    for (const char *name : {"Test Charm", "Test Bear", "Test Crowd", "Test Pricey", "Test Tool", "Test Hag"}) {
+    for (const char *name : {"Test Charm", "Test Bear", "Test Crowd", "Test Pricey", "Test Tool", "Test Hag",
+                             "Test Demon", "Test Wrecker", "Test Petal", "Test Edict", "Test Mass Sac"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -414,6 +431,105 @@ TEST_F(CostChangeTest, SpellStaticsDoNotPriceAbilities)
     Paid planned = pay(p, stack.last(), preview, Pay{.preview = true});
     ASSERT_EQ(planned.code, Response::RespOk);
     EXPECT_FALSE(planned.hasIssueContaining("Test Crowd"));
+}
+
+TEST_F(CostChangeTest, ReduceCostCountsSacrificesFromManaTapAndEffectsWithUndo)
+{
+    startGame();
+    Server_Player *p0 = players[0];
+    Server_Player *p1 = players[1];
+
+    Server_Card *demon = put(p0, "Test Demon", ZoneNames::STACK);
+    Server_Card *petal = put(p0, "Test Petal");
+    put(p1, "Test Bear");
+
+    auto previewCost = [&]() {
+        GameEventStorage preview;
+        Paid planned = pay(p0, demon, preview, Pay{.preview = true});
+        EXPECT_EQ(planned.code, Response::RespOk);
+        EXPECT_FALSE(planned.hasIssueContaining("Test Demon"));
+        return planned.response.cost();
+    };
+
+    // 0 sacrifices this turn: base cost 5 B R.
+    EXPECT_EQ(previewCost(), "5 B R");
+
+    // Sacrifice Test Petal via Command_TapForMana -> 1 sacrifice -> 4 B R.
+    {
+        Command_TapForMana tap;
+        tap.set_card_id(petal->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(p0->cmdTapForMana(tap, rc, ges), Response::RespOk);
+    }
+    EXPECT_EQ(previewCost(), "4 B R");
+
+    // Resolve Test Edict so opponent sacrifices Test Bear -> 2 sacrifices -> 3 B R.
+    Server_Card *edict = put(p0, "Test Edict", ZoneNames::STACK);
+    {
+        game->markCommandStart();
+        Command_ResolveCard res;
+        res.set_card_id(edict->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(p0->cmdResolveCard(res, rc, ges), Response::RespOk);
+    }
+    EXPECT_EQ(previewCost(), "3 B R");
+
+    // Undo Test Edict -> back to 1 sacrifice -> 4 B R.
+    {
+        Command_UndoResolve undo;
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(p0->cmdUndoResolve(undo, rc, ges), Response::RespOk);
+    }
+    EXPECT_EQ(previewCost(), "4 B R");
+
+    // Undo Test Petal sacrifice -> back to 0 sacrifices -> 5 B R.
+    {
+        Command_UndoMana undoMana;
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(p0->cmdUndoMana(undoMana, rc, ges), Response::RespOk);
+    }
+    EXPECT_EQ(previewCost(), "5 B R");
+
+    // Re-sacrifice Test Petal, then end turn -> TurnHistory resets -> back to 5 B R.
+    Server_Card *petal2 = put(p0, "Test Petal");
+    {
+        Command_TapForMana tap;
+        tap.set_card_id(petal2->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(p0->cmdTapForMana(tap, rc, ges), Response::RespOk);
+    }
+    EXPECT_EQ(previewCost(), "4 B R");
+    game->nextTurn();
+    EXPECT_EQ(previewCost(), "5 B R");
+}
+
+TEST_F(CostChangeTest, ReduceCostYouScopeIgnoresOpponentSacrificesAndTracksSacrificeAll)
+{
+    startGame();
+    Server_Player *p0 = players[0];
+    Server_Player *p1 = players[1];
+
+    Server_Card *wrecker = put(p0, "Test Wrecker", ZoneNames::STACK);
+    put(p0, "Test Bear");
+    put(p1, "Test Bear");
+    Server_Card *massSac = put(p0, "Test Mass Sac", ZoneNames::STACK);
+
+    Command_ResolveCard res;
+    res.set_card_id(massSac->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(p0->cmdResolveCard(res, rc, ges), Response::RespOk);
+
+    // P0 sacrificed 1 creature (1 * 2 = 2 reduction) and P1 sacrificed 1 creature (ignored by You scope).
+    GameEventStorage preview;
+    Paid planned = pay(p0, wrecker, preview, Pay{.preview = true});
+    ASSERT_EQ(planned.code, Response::RespOk);
+    EXPECT_EQ(planned.response.cost(), "4 R");
 }
 
 } // namespace

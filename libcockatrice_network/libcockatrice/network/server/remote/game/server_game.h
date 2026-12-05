@@ -402,6 +402,17 @@ public:
     {
         return turnHistory;
     }
+    int getTurnHistoryEpoch() const
+    {
+        return turnHistoryEpoch;
+    }
+    /// Restores @p snapshot when it belongs to the current turn (used by mana-sacrifice undo).
+    void restoreTurnHistory(const std::shared_ptr<const rules::TurnHistory> &snapshot, int epoch)
+    {
+        if (snapshot && epoch == turnHistoryEpoch) {
+            turnHistory = std::make_shared<rules::TurnHistory>(*snapshot);
+        }
+    }
     /// A command is about to run: remembers the history so a resolve it records can give it back on undo.
     void markCommandStart()
     {
@@ -411,6 +422,8 @@ public:
     /// Life @p playerId gained where no LifeGained event is noted (an effect's gain); the history counts it.
     void noteLifeGained(int playerId, int amount);
     void noteCardsDrawn(int playerId, int count, bool undo = false);
+    /// Automated sacrifice of a permanent by @p playerId (with last-known @p facts and @p ownerId).
+    void noteSacrificed(int playerId, int ownerId, const rules::CardFacts &facts);
     /// Automated card effects: records a spell cast by @p playerId this turn and returns the snapshot up to and
     /// including this cast (used by `ActivatorThisTurnCast$` triggers). Bounded per player per turn.
     QList<rules::SpellFacts> recordSpellCast(int playerId, const rules::SpellFacts &spell)
