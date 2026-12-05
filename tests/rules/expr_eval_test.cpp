@@ -178,8 +178,7 @@ TEST(ExprEval, SacrificedThisTurnScopesSelectorsAndTruncation)
     BoardView emptyBoard;
     const CountExpr allPerm = CountExpr::parseAmount("AllPerm", svars);
     EXPECT_TRUE(allPerm.usesSacrificedThisTurn());
-    EXPECT_FALSE(allPerm.isSupported()); // parser-only slice: gated until server records sacrifices
-    EXPECT_TRUE(allPerm.unsupported.contains("count:SacrificedThisTurn"));
+    EXPECT_TRUE(allPerm.isSupported());
     EXPECT_EQ(allPerm.evaluate(emptyBoard), std::nullopt);
 
     auto history = std::make_shared<TurnHistory>();
