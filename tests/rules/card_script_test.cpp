@@ -853,7 +853,7 @@ TEST(PtStaticParse, UnsupportedWhenTheServerCannotEvaluateIt)
 {
     for (const char *line : {"Mode$ Continuous | Affected$ Creature | SetPower$ 1 | SetToughness$ 1",
                              "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ X",
-                             "Mode$ Continuous | Affected$ Creature | AddPower$ 1 | Condition$ PlayerTurn",
+                             "Mode$ Continuous | Affected$ Creature | AddPower$ 1 | Condition$ Blessing",
                              "Mode$ Continuous | AddPower$ 1",
                              "Mode$ Continuous | Affected$ Creature.Green | AddPower$ 1",
                              "Mode$ Continuous | Affected$ Creature | AddPower$ 1 | AddAbility$ Foo"}) {

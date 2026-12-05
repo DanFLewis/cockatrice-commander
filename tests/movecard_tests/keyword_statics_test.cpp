@@ -167,36 +167,22 @@ const char *kScripts[][2] = {
         "PT:1/1\n"
         "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying | CheckSVar$ Missing | SVarCompare$ GE1\n"},
     {"dasher",
-        "Name:Test Dasher
-"
-        "ManaCost:1 R
-"
-        "Types:Creature Elf
-"
-        "PT:1/1
-"
-        "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Haste | Condition$ PlayerTurn
-"},
+        "Name:Test Dasher\n"
+        "ManaCost:1 R\n"
+        "Types:Creature Elf\n"
+        "PT:1/1\n"
+        "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Haste | Condition$ PlayerTurn\n"},
     {"hellbender",
-        "Name:Test Hellbender
-"
-        "ManaCost:1 R
-"
-        "Types:Creature Elf
-"
-        "PT:2/2
-"
-        "S:Mode$ Continuous | AffectedDefined$ Self | AddPower$ 3 | AddToughness$ 1 | Condition$ Hellbent
-"},
+        "Name:Test Hellbender\n"
+        "ManaCost:1 R\n"
+        "Types:Creature Elf\n"
+        "PT:2/2\n"
+        "S:Mode$ Continuous | AffectedDefined$ Self | AddPower$ 3 | AddToughness$ 1 | Condition$ Hellbent\n"},
     {"halo",
-        "Name:Test Halo
-"
-        "ManaCost:2 W
-"
-        "Types:Enchantment Aura
-"
-        "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddPower$ 2 | AddToughness$ 2 | AddKeyword$ Flying | AddType$ Angel
-"},
+        "Name:Test Halo\n"
+        "ManaCost:2 W\n"
+        "Types:Enchantment Aura\n"
+        "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddPower$ 2 | AddToughness$ 2 | AddKeyword$ Flying | AddType$ Angel\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
