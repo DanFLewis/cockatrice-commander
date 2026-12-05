@@ -16,7 +16,7 @@ QStringList checkPreventDamage(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Amount"};
     ScriptAbility rest = ability;
-    rest.params.removeIf([](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Defined"); });
+    rest.params.removeIf([](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Defined") || pair.first == QLatin1String("Amount"); });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
     const QString amount = ability.param(QStringLiteral("Amount"), QStringLiteral("1")).trimmed();
     bool ok = false;
