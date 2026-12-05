@@ -92,38 +92,12 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"ward", "Name:Test Ward
-ManaCost:W
-Types:Instant
-A:SP$ PreventDamage | ValidTgts$ Creature | Amount$ 2
-"},
-    {"bigward", "Name:Test Big Ward
-ManaCost:W
-Types:Instant
-A:SP$ PreventDamage | ValidTgts$ Creature | Amount$ 5
-"},
-    {"bolt", "Name:Test Bolt
-ManaCost:R
-Types:Instant
-A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 3
-"},
-    {"vampire", "Name:Test Vampire
-ManaCost:2 B
-Types:Creature Vampire
-PT:2/3
-K:Lifelink
-"},
-    {"wall", "Name:Test Wall
-ManaCost:1 W
-Types:Creature Wall
-PT:0/4
-K:Defender
-"},
-    {"bear", "Name:Test Bear
-ManaCost:1 G
-Types:Creature Bear
-PT:2/2
-"},
+    {"ward", "Name:Test Ward\nManaCost:W\nTypes:Instant\nA:SP$ PreventDamage | ValidTgts$ Creature | Amount$ 2\n"},
+    {"bigward", "Name:Test Big Ward\nManaCost:W\nTypes:Instant\nA:SP$ PreventDamage | ValidTgts$ Creature | Amount$ 5\n"},
+    {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 3\n"},
+    {"vampire", "Name:Test Vampire\nManaCost:2 B\nTypes:Creature Vampire\nPT:2/3\nK:Lifelink\n"},
+    {"wall", "Name:Test Wall\nManaCost:1 W\nTypes:Creature Wall\nPT:0/4\nK:Defender\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
