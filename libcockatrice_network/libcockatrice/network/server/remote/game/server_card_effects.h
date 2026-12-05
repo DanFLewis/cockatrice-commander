@@ -158,6 +158,8 @@ struct ResolveRecord
     int spellCardId = -1;
     QString spellName;
     bool spellWasToken = false;
+    /// A handler put the spell on the battlefield itself (EffectPlan::placesSpell), so it is not in the graveyard.
+    bool spellPlaced = false;
     int originalStackIndex = 0;
     int globalStackIndex = -1; ///< slot in the game-wide stack order, bottom to top; -1 if unknown
     ResolveSnapshotCard spellSnapshot;

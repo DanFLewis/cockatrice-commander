@@ -9,6 +9,7 @@
 #include "game/server_card.h"
 #include "game/server_combat.h"
 #include "game/server_keyword_statics.h"
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
@@ -392,4 +393,36 @@ TEST_F(KeywordStaticsTest, MovingTheSourceAwayRemovesTheGrantOnTheNextCall)
     EXPECT_EQ(kw(bear).keywords, (QStringList{"Flying", "Haste"}));
     move(players[0], anthem, ZoneNames::HAND);
     EXPECT_TRUE(kw(bear).keywords.isEmpty());
+}
+
+TEST_F(KeywordStaticsTest, CombatKeywordsIncludeStaticGrantsAndTheirUnknownFlag)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    bool unknown = true;
+    EXPECT_TRUE(combatKeywordsOf(server.library, bear, &unknown).isEmpty());
+    EXPECT_FALSE(unknown);
+    Server_Card *anthem = put(players[0], "Test Anthem", ZoneNames::TABLE);
+    EXPECT_EQ(combatKeywordsOf(server.library, bear), (QStringList{"Flying", "Haste"}));
+    move(players[0], anthem, ZoneNames::HAND);
+    EXPECT_TRUE(combatKeywordsOf(server.library, bear).isEmpty());
+    put(players[0], "Test Warding", ZoneNames::TABLE);
+    EXPECT_TRUE(combatKeywordsOf(server.library, bear, &unknown).isEmpty());
+    EXPECT_TRUE(unknown);
+}
+
+TEST_F(KeywordStaticsTest, GrantsReachTheCardInfoAndFollowTheBoard)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *anthem = put(players[0], "Test Anthem", ZoneNames::TABLE);
+    ServerInfo_Card info;
+    bear->getInfo(&info);
+    ASSERT_EQ(info.granted_keywords_size(), 2);
+    EXPECT_EQ(info.granted_keywords(0), "Flying");
+    EXPECT_EQ(info.granted_keywords(1), "Haste");
+    move(players[0], anthem, ZoneNames::HAND);
+    ServerInfo_Card after;
+    bear->getInfo(&after);
+    EXPECT_EQ(after.granted_keywords_size(), 0);
 }

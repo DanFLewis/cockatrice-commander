@@ -1026,6 +1026,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     };
     int tokensPlanned = 0;
     int supportedEffects = 0;
+    bool spellPlaced = false; // a handler moves the spell itself (EffectPlan::placesSpell)
     QString firstUnmodelledReason;
     // Picks are asked against the board as it is before any link runs, so a pick that follows a link that changed
     // that hand or battlefield can't be asked (checkSupport reports it as prompt:after-<api>).
@@ -1083,6 +1084,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
             }
             if (plan.counts) {
                 ++supportedEffects;
+            }
+            if (plan.placesSpell) {
+                spellPlaced = true;
             }
             continue;
         }
@@ -1531,7 +1535,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     if (!card->isOfferedTrigger()) {
         if (const Server_Card *replacer =
                 blockingReplacer(library, players, rules::ReplacementSpec::MoveEvent, card, QStringLiteral("Stack"),
-                                 QStringLiteral("Graveyard"))) {
+                                 spellPlaced ? QStringLiteral("Battlefield") : QStringLiteral("Graveyard"))) {
             return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
         }
     }
@@ -1541,6 +1545,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     record.spellCardId = card->getId();
     record.spellName = card->getFaceDown() ? QString() : card->getName();
     record.spellWasToken = card->getDestroyOnZoneChange();
+    record.spellPlaced = spellPlaced;
     record.originalStackIndex = qMax(0, stack->getCards().indexOf(card));
     record.globalStackIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
     record.spellSnapshot = snapshotCard(card, caster->getPlayerId(), caster->getPlayerId(), ZoneNames::GRAVE, 0);
@@ -1854,9 +1859,11 @@ QString CardEffectResolver::resolve(Server_Card *card,
         ges.enqueueGameEvent(notice, caster->getPlayerId());
     }
 
-    CardToMove spellMove;
-    spellMove.set_card_id(card->getId());
-    caster->moveCard(ges, stack, {&spellMove}, caster->getZones().value(ZoneNames::GRAVE), 0, 0);
+    if (!spellPlaced) {
+        CardToMove spellMove;
+        spellMove.set_card_id(card->getId());
+        caster->moveCard(ges, stack, {&spellMove}, caster->getZones().value(ZoneNames::GRAVE), 0, 0);
+    }
 
     if (recordOut) {
         *recordOut = std::move(record);
@@ -2029,7 +2036,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     if (!casterStack || !casterGrave) {
         return QStringLiteral("caster zones are unavailable");
     }
-    if (!record.noSpell && !record.spellWasToken && !casterGrave->getCard(record.spellCardId)) {
+    if (!record.noSpell && !record.spellPlaced && !record.spellWasToken && !casterGrave->getCard(record.spellCardId)) {
         return QStringLiteral("%1 is no longer in the graveyard")
             .arg(record.spellName.isEmpty() ? QStringLiteral("the resolved spell") : record.spellName);
     }
@@ -2187,6 +2194,8 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     // Phase 2: apply exact inverse operations in reverse order.
     if (record.noSpell) {
         // a state-based action: no spell to put back
+    } else if (record.spellPlaced) {
+        // The handler that placed the spell brings it back to the stack when its own step is undone.
     } else if (record.spellWasToken) {
         Server_Card *restoredSpell = recreateToken(caster, ZoneNames::STACK, record.spellSnapshot, ges);
         restoreCardState(caster, ZoneNames::STACK, restoredSpell, record.spellSnapshot, ges);

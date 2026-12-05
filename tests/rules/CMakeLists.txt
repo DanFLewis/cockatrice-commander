@@ -2,6 +2,7 @@ cockatrice_add_test(NAME card_script_test SOURCES card_script_test.cpp LIBS libc
 # Skips itself unless FORGE_CARDSFOLDER is set; see docs/forge-rules.md.
 cockatrice_add_test(NAME forge_coverage_test SOURCES forge_coverage_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME trigger_spec_test SOURCES trigger_spec_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME trigger_attacks_test SOURCES trigger_attacks_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME trigger_spellcast_test SOURCES trigger_spellcast_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME cost_test SOURCES cost_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME attach_spec_test SOURCES attach_spec_test.cpp LIBS libcockatrice_rules)
@@ -16,5 +17,6 @@ cockatrice_add_test(NAME cost_payment_test SOURCES cost_payment_test.cpp LIBS li
 cockatrice_add_test(NAME control_spec_test SOURCES control_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME copy_spec_test SOURCES copy_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME set_state_spec_test SOURCES set_state_spec_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME flow_spec_test SOURCES flow_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME alt_cast_spec_test SOURCES alt_cast_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME animate_spec_test SOURCES animate_spec_test.cpp LIBS libcockatrice_rules)
