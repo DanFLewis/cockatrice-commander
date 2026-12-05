@@ -10,6 +10,7 @@ EffectRegistry::EffectRegistry()
     registerTapUntapAllChecks(*this);
     registerZoneAllChecks(*this);
     registerAttachChecks(*this);
+    registerLibraryLookChecks(*this);
     registerSetStateChecks(*this);
     registerFixedTokensChecks(*this);
 }
