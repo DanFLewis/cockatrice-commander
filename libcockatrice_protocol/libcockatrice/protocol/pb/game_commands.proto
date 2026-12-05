@@ -246,6 +246,12 @@ message GameCommand {
         /// Client: reflected via ordinary attribute, counter and log notice events
         UNDO_MANA = 1351;
 
+        /// Automated card effects: pay (or preview paying) the cost of a spell on the sender's stack.
+        /// Server: Server_Player::cmdPayCost
+        /// Client: answered with Response_PayCost; a payment is reflected via ordinary attribute, counter
+        /// and log notice events (COST_PAID)
+        PAY_COST = 1352;
+
         /// Automated card effects: deal (or preview) the combat damage of the current step to players.
         /// Server: Server_Player::cmdDealCombatDamage
         /// Client: preview answered with Response_CombatDamagePlan; a deal is reflected via ordinary

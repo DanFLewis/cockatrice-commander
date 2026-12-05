@@ -54,8 +54,9 @@ QString annotationFor(const rules::ScriptAbility &trigger, const QString &name, 
     text.replace(QLatin1String("CARDNAME"), name);
     text.replace(QLatin1String("NICKNAME"), name);
     if (text.isEmpty()) {
-        text = kind == rules::TriggerSpec::Event::Dies ? QStringLiteral("When a permanent dies.")
-                                                        : QStringLiteral("When a permanent enters.");
+        text = kind == rules::TriggerSpec::Event::Dies    ? QStringLiteral("When a permanent dies.")
+               : kind == rules::TriggerSpec::Event::Phase ? QStringLiteral("At the beginning of a step.")
+                                                          : QStringLiteral("When a permanent enters.");
     }
     text = QStringLiteral("Trigger: %1 Resolve to run it, or move it away to decline.").arg(text);
     return text.left(MAX_TEXT_LENGTH);
@@ -154,6 +155,28 @@ void offerTriggers(Server_Game *game, const QList<TriggerEvent> &events, GameEve
     QList<Candidate> candidates;
     for (int e = 0; e < events.size(); ++e) {
         const TriggerEvent &event = events[e];
+        if (event.kind == rules::TriggerSpec::Event::Phase) {
+            // A phase began: every permanent on a battlefield whose trigger names that phase and whose player
+            // filter accepts the turn player. No card moved, so there is no subject and no ValidCard$ to judge.
+            for (int w = 0; w < tableWatchers; ++w) {
+                const Watcher &watcher = watchers[w];
+                const Prepared &prep = prepare(watcher.name, watcher.activeFace);
+                if (!prep.face || !watcher.controller->getZones().value(ZoneNames::STACK)) {
+                    continue;
+                }
+                const bool yours = watcher.controller->getPlayerId() == event.turnPlayerId;
+                for (int i = 0; i < prep.specs.size(); ++i) {
+                    const rules::TriggerSpec &spec = prep.specs[i];
+                    if (!spec.matches(event.kind) || spec.phase != event.phase ||
+                        (spec.player == rules::TriggerSpec::PlayerFilter::You && !yours) ||
+                        (spec.player == rules::TriggerSpec::PlayerFilter::Opponent && yours)) {
+                        continue;
+                    }
+                    candidates.append({e, w, i, rankOf(watcher.controller->getPlayerId())});
+                }
+            }
+            continue;
+        }
         auto *subject = qobject_cast<Server_Card *>(event.subject.data());
         int subjectController = event.controllerId;
         rules::CardFacts subjectFacts = event.facts;
