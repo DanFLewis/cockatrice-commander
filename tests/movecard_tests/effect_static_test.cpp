@@ -1,6 +1,6 @@
-/** @file fight_test.cpp
- *  @brief Tests for Fight (MASS-S4): two targeted creatures deal damage equal to their power to each other,
- *         the support check, unknown power and deathtouch refusals, the arrow count and undo. Made-up cards.
+/** @file effect_static_test.cpp
+ *  @brief Tests for Effect statics until end of turn (FX-S1): support check, P/T, keyword grants, combat
+ *         restrictions, turn-end expiry, undo, unsupported refusals, and controller concession. Made-up cards.
  *  @ingroup Tests
  */
 

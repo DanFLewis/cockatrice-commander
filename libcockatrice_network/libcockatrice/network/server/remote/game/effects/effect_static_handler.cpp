@@ -83,7 +83,7 @@ public:
         // The card whose script the computes will read the static from: the spell itself, or for an offered
         // trigger the permanent it came from.
         const Server_Card *source = ctx.spell && !ctx.spell->isOfferedTrigger() ? ctx.spell : ctx.sourcePermanent;
-        if (!source || !source->getZone()) {
+        if (!source || !source->getZone() || !source->getZone()->getPlayer()) {
             return QStringLiteral("the source of this effect has left; apply it by hand");
         }
         const rules::CardFace *sourceFace = serverrules::faceOf(*ctx.library, source);

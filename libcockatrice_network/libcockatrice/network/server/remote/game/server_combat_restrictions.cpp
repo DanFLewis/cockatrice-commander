@@ -115,7 +115,6 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
     {
         Server_Player *controller;
         const Server_Card *source;
-        const rules::CardFace *face;
         QList<rules::ScriptAbility> statics;
         bool fromEffect;
     };
@@ -128,12 +127,12 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
         for (const Server_Card *source : table->getCards()) {
             const rules::CardFace *face = source->getFaceDown() ? nullptr : serverrules::faceOf(library, source);
             if (face) {
-                holders.append({controller, source, face, face->statics, false});
+                holders.append({controller, source, face->statics, false});
             }
         }
     }
     for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, library)) {
-        holders.append({effect.controller, effect.card, effect.face, {effect.ability}, true});
+        holders.append({effect.controller, effect.card, {effect.ability}, true});
     }
     {
         for (const Holder &holder : holders) {
