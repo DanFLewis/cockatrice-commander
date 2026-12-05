@@ -57,6 +57,10 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen)
         ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Hand")) {
         return checkChangeZoneFromHand(ability, playerChosen);
     }
+    if (!ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("Defined")) &&
+        ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library")) {
+        return checkChangeZoneFromLibrary(ability, playerChosen);
+    }
     static const QSet<QString> allowed = {"ValidTgts", "Origin",    "Destination", "LibraryPosition",
                                           "TargetMin", "TargetMax", "ChangeNum"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
