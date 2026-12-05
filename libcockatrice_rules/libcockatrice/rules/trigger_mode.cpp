@@ -20,6 +20,7 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerDrawnTrigger(*this);
     registerTapsTrigger(*this);
     registerLifeGainedTrigger(*this);
+    registerFinalChapterTrigger(*this);
     registerBecomesTargetTrigger(*this);
     registerChangesZoneAllTrigger(*this);
 }

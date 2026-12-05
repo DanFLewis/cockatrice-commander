@@ -32,7 +32,10 @@
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -126,6 +129,17 @@ const char *kScripts[][2] = {
               "SVar:DBTwo:DB$ GainLife | LifeAmount$ 1\n"},
     {"bogus", "Name:Test Bogus Saga\nManaCost:W\nTypes:Enchantment Saga\n"
               "K:Chapter:1:DBOne\nSVar:DBOne:DB$ Bogus\n"},
+    {"watcher", "Name:Test Chapter Watcher\nManaCost:2\nTypes:Enchantment\n"
+                "T:Mode$ AbilityResolves | ValidSource$ Saga.YouCtrl | ValidSpellAbility$ Ability.LastChapter | "
+                "TriggerZones$ Battlefield | ActivationLimit$ 1 | Execute$ TrigGain | TriggerDescription$ Final chapter resolved.\n"
+                "SVar:TrigGain:DB$ GainLife | LifeAmount$ 5\n"},
+    {"twatcher", "Name:Test Chapter Trigger Watcher\nManaCost:2\nTypes:Enchantment\n"
+                 "T:Mode$ AbilityTriggered | ValidMode$ CounterAdded | ValidSource$ Saga.YouCtrl | "
+                 "ValidSpellAbility$ Triggered.LastChapter | TriggerZones$ Battlefield | Execute$ TrigGain\n"
+                 "SVar:TrigGain:DB$ GainLife | LifeAmount$ 5\n"},
+    {"fetch", "Name:Test Fetch\nManaCost:2\nTypes:Sorcery\n"
+              "A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Saga | ChangeNum$ 1 | "
+              "Optional$ You\n"},
     {"plain", "Name:Test Plain\nManaCost:2\nTypes:Artifact\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -134,7 +148,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Saga", "Test Saga", "Test Short Saga", "Test Ahead Saga", "Test Bogus Saga",
-                             "Test Plain"}) {
+                             "Test Plain", "Test Chapter Watcher", "Test Chapter Trigger Watcher", "Test Fetch"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -292,6 +306,67 @@ protected:
         return code;
     }
 
+    /// Puts the first card called @p name from the library into @p to without any trigger processing.
+    Server_Card *put(Server_Player *player, const QString &name, const char *to)
+    {
+        Server_CardZone *deck = zone(player, ZoneNames::DECK);
+        Server_CardZone *dest = zone(player, to);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() == name) {
+                const QList<Server_Card *> before = dest->getCards();
+                CardToMove move;
+                move.set_card_id(i);
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, deck, {&move}, dest, 0, 0), Response::RespOk);
+                for (Server_Card *moved : dest->getCards()) {
+                    if (!before.contains(moved)) {
+                        return moved;
+                    }
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    /// Resolves @p token through the command path and returns the prompt it asked (id 0 when none).
+    ServerInfo_Prompt lastPrompt;
+
+    unsigned resolveAsking(Server_Player *player, Server_Card *token, int *optionCount = nullptr)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(token->getId());
+        GameEventStorage ges;
+        EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+        ges.sendToGame(game);
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_PromptRequest::ext) &&
+                !item->getRecipients().testFlag(GameEventStorageItem::SendToOthers)) {
+                const auto &request = event.GetExtension(Event_PromptRequest::ext);
+                lastPrompt = request.prompt();
+                if (optionCount) {
+                    *optionCount = request.prompt().options_size();
+                }
+                return request.prompt().prompt_id();
+            }
+        }
+        return 0;
+    }
+
+    Response::ResponseCode answer(Server_Player *player, unsigned promptId, unsigned option)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
+        cmd->set_prompt_id(promptId);
+        cmd->add_option(option);
+        GameEventStorage ges;
+        const Response::ResponseCode code = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return code;
+    }
+
     static QList<Server_Card *> offers(Server_Player *player)
     {
         QList<Server_Card *> result;
@@ -419,15 +494,110 @@ TEST_F(SagaChaptersTest, TheMainPhaseOffersALoreCounterOnlyForSagasWithChaptersL
     EXPECT_TRUE(offers(players[1]).isEmpty());
 }
 
-TEST_F(SagaChaptersTest, ReadAheadSagasAreNotOfferedALoreCounterOnEntry)
+TEST_F(SagaChaptersTest, ReadAheadSagasAreOfferedAChapterChoiceOnEntryNotALoreCounter)
 {
     startGame();
     Server_Card *saga = enter(players[0], "Test Ahead Saga");
     ASSERT_NE(saga, nullptr);
-    EXPECT_TRUE(offers(players[0]).isEmpty());
-    // Their controller picks the chapter by hand, which offers it.
+    EXPECT_EQ(indexes(players[0]), (QList<int>{rules::kReadAheadOffer}));
+    EXPECT_EQ(lore(saga), 0);
+    // Declining it leaves the choice to the controller's hand: a hand-made lore counter still offers its chapter.
+    zone(players[0], ZoneNames::STACK)->removeCard(offers(players[0])[0]);
     ASSERT_EQ(setLore(players[0], saga, 1), Response::RespOk);
     EXPECT_EQ(indexes(players[0]), (QList<int>{rules::kChapterOfferBase}));
+}
+
+TEST_F(SagaChaptersTest, ResolvingTheReadAheadOfferStartsOnTheChosenChapterWithoutTheSkippedOnes)
+{
+    startGame();
+    Server_Card *saga = enter(players[0], "Test Ahead Saga");
+    ASSERT_NE(saga, nullptr);
+    int options = 0;
+    const unsigned id = resolveAsking(players[0], offers(players[0])[0], &options);
+    ASSERT_NE(id, 0u);
+    EXPECT_EQ(options, 2);
+    EXPECT_EQ(lore(saga), 0); // nothing changes until the answer
+    ASSERT_EQ(answer(players[0], id, 1), Response::RespOk); // chapter II
+    EXPECT_EQ(lore(saga), 2);
+    // Only the chosen chapter is offered; chapter I is skipped.
+    EXPECT_EQ(indexes(players[0]), (QList<int>{rules::kChapterOfferBase + 1}));
+}
+
+TEST_F(SagaChaptersTest, TheFirstChapterCanBeChosenToo)
+{
+    startGame();
+    Server_Card *saga = enter(players[0], "Test Ahead Saga");
+    ASSERT_NE(saga, nullptr);
+    const unsigned id = resolveAsking(players[0], offers(players[0])[0]);
+    ASSERT_NE(id, 0u);
+    ASSERT_EQ(answer(players[0], id, 0), Response::RespOk);
+    EXPECT_EQ(lore(saga), 1);
+    EXPECT_EQ(indexes(players[0]), (QList<int>{rules::kChapterOfferBase}));
+}
+
+TEST_F(SagaChaptersTest, ASagaPutOntoTheBattlefieldByAResolveIsOfferedItsLoreCounter)
+{
+    startGame();
+    Server_Card *saga = put(players[0], "Test Saga", ZoneNames::HAND);
+    Server_Card *ahead = put(players[0], "Test Ahead Saga", ZoneNames::HAND);
+    Server_Card *spell = put(players[0], "Test Fetch", ZoneNames::STACK);
+    ASSERT_TRUE(saga && ahead && spell);
+    const unsigned id = resolveAsking(players[0], spell);
+    ASSERT_NE(id, 0u);
+    int pick = -1;
+    for (int i = 0; i < lastPrompt.options_size(); ++i) {
+        pick = lastPrompt.options(i).card().id() == saga->getId() ? i : pick;
+    }
+    ASSERT_GE(pick, 0);
+    ASSERT_EQ(answer(players[0], id, unsigned(pick)), Response::RespOk);
+    ASSERT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1);
+    const QList<Server_Card *> tokens = offers(players[0]);
+    ASSERT_EQ(tokens.size(), 1);
+    EXPECT_EQ(tokens[0]->getOfferedTrigger(), rules::kLoreOffer);
+    EXPECT_EQ(tokens[0]->getOfferedTriggerSource()->getName(), QStringLiteral("Test Saga"));
+}
+
+TEST_F(SagaChaptersTest, AFinalChapterThatResolvesOffersTheTriggersWaitingForIt)
+{
+    startGame();
+    Server_Card *watcher = enter(players[0], "Test Chapter Watcher");
+    Server_Card *saga = enter(players[0], "Test Short Saga");
+    ASSERT_TRUE(watcher && saga);
+    ASSERT_EQ(resolve(players[0], offers(players[0])[0]), Response::RespOk); // lore counter, offers chapter I
+    ASSERT_EQ(indexes(players[0]), (QList<int>{rules::kChapterOfferBase}));
+    ASSERT_EQ(resolve(players[0], offers(players[0])[0]), Response::RespOk); // the final chapter resolves
+    const QList<Server_Card *> tokens = offers(players[0]);
+    ASSERT_EQ(tokens.size(), 1);
+    EXPECT_EQ(tokens[0]->getOfferedTriggerSource(), watcher);
+    EXPECT_EQ(tokens[0]->getOfferedTrigger(), 0);
+    // Resolving it runs the watcher's effect.
+    const int lifeBefore = players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
+    ASSERT_EQ(resolve(players[0], tokens[0]), Response::RespOk);
+    EXPECT_EQ(players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount(), lifeBefore + 5);
+}
+
+TEST_F(SagaChaptersTest, AChapterBeforeTheLastOffersNoFinalChapterTrigger)
+{
+    startGame();
+    ASSERT_TRUE(enter(players[0], "Test Chapter Watcher"));
+    ASSERT_TRUE(enter(players[0], "Test Saga"));
+    ASSERT_EQ(resolve(players[0], offers(players[0])[0]), Response::RespOk); // lore counter
+    ASSERT_EQ(resolve(players[0], offers(players[0])[0]), Response::RespOk); // chapter I of III
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+TEST_F(SagaChaptersTest, TheFinalChapterTriggeringOffersItsWatchers)
+{
+    startGame();
+    Server_Card *watcher = enter(players[0], "Test Chapter Trigger Watcher");
+    ASSERT_TRUE(enter(players[0], "Test Short Saga"));
+    ASSERT_EQ(resolve(players[0], offers(players[0])[0]), Response::RespOk); // lore counter reaches the last chapter
+    QList<int> sources;
+    for (const Server_Card *token : offers(players[0])) {
+        sources.append(token->getOfferedTriggerSource() == watcher ? 1 : 0);
+    }
+    EXPECT_EQ(indexes(players[0]).size(), 2); // chapter I and the watcher
+    EXPECT_TRUE(sources.contains(1));
 }
 
 TEST_F(SagaChaptersTest, AChapterTheServerCannotRunIsStillOfferedAndRefusedOnResolve)

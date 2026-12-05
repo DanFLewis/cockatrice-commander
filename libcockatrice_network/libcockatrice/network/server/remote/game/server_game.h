@@ -135,6 +135,7 @@ private:
     /// Events of the command being processed that may trigger cards; offerTriggers() turns them into trigger
     /// offers once the command is finished.
     QList<TriggerEvent> pendingTriggerEvents;
+    QHash<const QObject *, int> sagaReadAhead; ///< see noteSagaReadAhead
     QList<EndOfTurnBuff> eotBuffs;
     int nextEffectId = 0;
     QList<EffectStatic> effectStatics; ///< FX-S1: Effect statics until end of turn (server_effect_statics.h)
@@ -360,6 +361,20 @@ public:
     void clearTriggerEvents()
     {
         pendingTriggerEvents.clear();
+    }
+    /// A Read ahead Saga resolved its chapter choice during this command: chapters before @p firstChapter (0-based)
+    /// are skipped, not offered, when its lore counters go up. Forgotten when the next command starts.
+    void noteSagaReadAhead(const QObject *saga, int firstChapter)
+    {
+        sagaReadAhead.insert(saga, firstChapter);
+    }
+    int sagaReadAheadOf(const QObject *saga) const
+    {
+        return sagaReadAhead.value(saga, 0);
+    }
+    void clearSagaReadAhead()
+    {
+        sagaReadAhead.clear();
     }
     /// Remembers @p card, which just entered its mover's battlefield from another zone.
     void noteEntered(QObject *card);

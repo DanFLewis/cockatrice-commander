@@ -23,9 +23,12 @@ struct CardFace;
  *
  * - A lore counter that goes up by any route (a hand edit, an effect, the lore offer itself) offers each chapter it
  *   reaches. Counters stay hand-editable.
- * - As a Saga enters, and at the start of its controller's precombat main phase (after the draw step), a lore
- *   counter is offered while the Saga has fewer lore counters than chapters. A Read ahead Saga is not offered one on
- *   entry, since its controller picks the chapter by hand.
+ * - As a Saga enters (by a move, or put onto the battlefield by a resolve), and at the start of its controller's
+ *   precombat main phase (after the draw step), a lore counter is offered while the Saga has fewer lore counters than
+ *   chapters. A Read ahead Saga is offered a chapter choice instead on entry (rules::kReadAheadOffer): resolving it
+ *   asks which chapter to start on, puts that many lore counters on the Saga, and offers only that chapter.
+ * - A final chapter that is offered raises the ChapterTriggered trigger event; when its token resolves, the resolver
+ *   raises ChapterResolved (rules/triggers/final_chapter.cpp), which other cards' triggers can key on.
  * - A Saga with its last chapter reached and no chapter of it waiting on the stack gets an advisory notice
  *   (SBA_SAGA_SACRIFICE, from computeAdvisorySbas); the server never sacrifices it.
  *
