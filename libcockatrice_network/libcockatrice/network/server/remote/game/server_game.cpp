@@ -1014,6 +1014,30 @@ void Server_Game::offerTriggers(GameEventStorage &ges)
     ::offerTriggers(this, events, ges);
 }
 
+void Server_Game::noteZoneBatch(const TriggerEvent &batch)
+{
+    for (TriggerEvent &event : pendingTriggerEvents) {
+        if (event.kind == rules::TriggerSpec::Event::ChangesZoneAll && event.originZone == batch.originZone &&
+            event.destinationZone == batch.destinationZone) {
+            event.batch.append(batch.batch);
+            return;
+        }
+    }
+    noteTriggerEvent(batch);
+}
+
+void Server_Game::offerZoneBatches(GameEventStorage &ges)
+{
+    QList<TriggerEvent> events;
+    for (const TriggerEvent &event : pendingTriggerEvents) {
+        if (event.kind == rules::TriggerSpec::Event::ChangesZoneAll) {
+            events.append(event);
+        }
+    }
+    pendingTriggerEvents.clear();
+    ::offerTriggers(this, events, ges);
+}
+
 void Server_Game::removeEotBuffs(const QList<EndOfTurnBuff> &buffs)
 {
     for (const EndOfTurnBuff &buff : buffs) {
