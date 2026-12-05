@@ -86,6 +86,15 @@ cardsfolder.
   are read and checked against `ValidTgts$` at Resolve; an illegal or missing target refuses the
   resolve with a reason. Arrows have no order, amounts or target slots, and are deleted when cards
   move or the phase changes, so multi-target and divided spells go through the prompt protocol.
+- **Valid-target query:** `Command_QueryValidTargets` (the caster's own stack or hand card) answers
+  with `Response_ValidTargets`: the battlefield cards and players the spell could target, plus
+  cards the server can't judge. It runs the same legality helpers as Resolve (`TargetSpec`,
+  `ValidSelector`, Shroud, Hexproof) and queues no game events, so nothing reaches other players,
+  spectators or the replay. It is advisory: arrows to any target stay allowed and Resolve checks
+  again. Only table cards are evaluated, and a face-down permanent is a typeless 2/2 with its
+  keywords skipped, so the answer can't reveal it. The status is `OK`, `NO_SCRIPT`, `NO_TARGETS`
+  or `UNSUPPORTED` (unparsed target part, several spell abilities or targeted effects, split card,
+  face-down spell).
 - **Coverage tool:** an opt-in test (set `FORGE_CARDSFOLDER`) parses the whole corpus and reports
   support per card, per ability and per whitelisted API, ranked by unknown API types and parameters.
   That ranking is the work queue. Planned: weight it by how often cards see play in Commander, not
@@ -139,6 +148,8 @@ cardsfolder.
    in a final step of the same Resolve; the server never destroys anything outside a Resolve.
    Protocol: `AttrDamage = 8`, `ServerInfo_Card.damage = 18`, notices `LETHAL_DAMAGE = 30` and
    `LOYALTY_ZERO = 31`. Tests: tests/rules and tests/movecard_tests/card_effects_test.cpp.)*
+5c. Valid-target query for client highlighting (`Command_QueryValidTargets` /
+   `Response_ValidTargets`), sharing Resolve's target legality checks. *(done, server side)*
 6. Additive P/T statics (`S:Mode$ Continuous` with `AddPower`/`AddToughness`) with the base
    and override fields above.
    *(done; no protocol change, the displayed P/T string and `Event_SetCardAttr` carry the result. After
@@ -307,8 +318,13 @@ face is read).
   flood the stack with offers; there is no cap yet.
 - Offers are logged as "creates token: <name>" by clients, and webatrice needs a Resolve action on stack
   tokens and to render `TRIGGER_OFFERED` (separate PR).
-- Valid-target highlighting and the stack with conditional auto-pass and priority are later work
-  that builds on `ValidSelector`, the prompt protocol and Resolve.
+- Valid-target query: Protection, Ward and cards whose type the server doesn't know (tokens without
+  a script) come back as `unknown_cards`; granted keywords, player hexproof and colour-based
+  protection are not seen, as in Resolve. Hand, library, graveyard and exile targets are never
+  listed. The webatrice highlighting that consumes the query is a separate change; the desktop
+  client doesn't send it.
+- The stack with conditional auto-pass and priority is later work that builds on `ValidSelector`,
+  the prompt protocol and Resolve.
 
 ## Global stack order
 
@@ -319,4 +335,3 @@ Stack zones stay per player: a spell lives in its owner's stack zone and every e
 - Changes only mark the order dirty. `Server_Game::flushRulesState` emits one `Event_StackChanged` (GameEvent extension 2040, the full list, so applying it is idempotent) after the command's own events. `Server_AbstractParticipant::processGameCommand` calls it after every command (including judge-forwarded ones); `removeParticipant` flushes on its own.
 - `Event_GameStateChanged.stack_order` (field 21) carries the same list on join, reconnect and every state refresh.
 - `ResolveRecord.globalStackIndex` remembers the spell's slot so `Command_UndoResolve` puts it back where it was, not on top.
-

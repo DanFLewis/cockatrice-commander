@@ -19,6 +19,7 @@
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/target_spec.h>
@@ -380,6 +381,82 @@ QString zoneFor(const QString &destination)
     return {};
 }
 
+enum class Legality
+{
+    Legal,
+    Illegal,
+    Unknown, ///< the server can't tell; resolve refuses and the query leaves the card unmarked
+};
+
+/// Whether @p player can be targeted by a spell with @p spec (written as @p valid). Fills @p reason when not.
+Legality playerTargetLegality(const rules::TargetSpec &spec,
+                              const QString &valid,
+                              const Server_Player *caster,
+                              const Server_Player *player,
+                              QString &reason)
+{
+    if (spec.players == rules::TargetSpec::None) {
+        reason = QStringLiteral("this spell can't target a player (%1)").arg(valid);
+        return Legality::Illegal;
+    }
+    if (player->getConceded()) {
+        reason = QStringLiteral("the targeted player has left the game");
+        return Legality::Illegal;
+    }
+    if (spec.players == rules::TargetSpec::OpponentsOnly && player == caster) {
+        reason = QStringLiteral("this spell targets an opponent, not you");
+        return Legality::Illegal;
+    }
+    return Legality::Legal;
+}
+
+/// Whether @p card can be targeted by a spell with @p spec (written as @p valid): it must be on a live
+/// player's battlefield, match the selector and not have Shroud or (for opponents) Hexproof. Fills
+/// @p reason when not. @p controller receives whose battlefield it is on, when known.
+Legality cardTargetLegality(const rules::CardScriptLibrary &library,
+                            const Server_Player *caster,
+                            const rules::TargetSpec &spec,
+                            const QString &valid,
+                            const Server_Card *card,
+                            Server_Player *&controller,
+                            QString &reason,
+                            const Server_Card *source = nullptr)
+{
+    Server_CardZone *zone = card->getZone();
+    if (!zone || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
+        reason = QStringLiteral("%1 is not on the battlefield").arg(nameOf(card));
+        return Legality::Illegal;
+    }
+    controller = dynamic_cast<Server_Player *>(zone->getPlayer());
+    if (!controller || controller->getConceded()) {
+        reason = QStringLiteral("the controller of %1 has left the game; resolve it by hand").arg(nameOf(card));
+        return Legality::Unknown;
+    }
+    const rules::Match m = spec.cards.matches(factsOf(library, card, controller == caster, source && card == source));
+    if (m == rules::Match::No) {
+        reason = QStringLiteral("%1 is not a legal target (%2)").arg(nameOf(card), valid);
+        return Legality::Illegal;
+    }
+    if (m == rules::Match::Unknown) {
+        reason = QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(nameOf(card), valid);
+        return Legality::Unknown;
+    }
+    // Keywords that stop targeting are only read from the card's own script; granted ones are not seen.
+    const rules::CardFace *face = card->getFaceDown() ? nullptr : faceOf(library, card);
+    for (const QString &keyword : face ? face->keywords : QStringList()) {
+        const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
+        if (name == QLatin1String("Shroud") || (name.startsWith(QLatin1String("Hexproof")) && controller != caster)) {
+            reason = QStringLiteral("%1 has %2 and can't be targeted").arg(nameOf(card), name);
+            return Legality::Illegal;
+        }
+        if (name.startsWith(QLatin1String("Protection")) || name.startsWith(QLatin1String("Ward"))) {
+            reason = QStringLiteral("%1 has %2; resolve it by hand").arg(nameOf(card), name);
+            return Legality::Unknown;
+        }
+    }
+    return Legality::Legal;
+}
+
 /// Reads the target of @p link from the caster's arrows that start at @p spell. Arrows give one
 /// target with no slots or amounts, so exactly one arrow is needed. Returns the reason there is no
 /// legal target, or an empty string.
@@ -411,14 +488,9 @@ QString findTarget(const rules::CardScriptLibrary &library,
 
     Server_ArrowTarget *item = arrows.first()->getTargetItem();
     if (auto *player = dynamic_cast<Server_Player *>(item)) {
-        if (spec.players == rules::TargetSpec::None) {
-            return QStringLiteral("this spell can't target a player (%1)").arg(valid);
-        }
-        if (player->getConceded()) {
-            return QStringLiteral("the targeted player has left the game");
-        }
-        if (spec.players == rules::TargetSpec::OpponentsOnly && player == caster) {
-            return QStringLiteral("this spell targets an opponent, not you");
+        QString reason;
+        if (playerTargetLegality(spec, valid, caster, player, reason) != Legality::Legal) {
+            return reason;
         }
         target.player = player;
         return {};
@@ -430,31 +502,10 @@ QString findTarget(const rules::CardScriptLibrary &library,
     if (!spec.hasCards) {
         return QStringLiteral("this spell can't target a card (%1)").arg(valid);
     }
-    Server_CardZone *zone = card->getZone();
-    if (!zone || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
-        return QStringLiteral("%1 is not on the battlefield").arg(nameOf(card));
-    }
-    auto *controller = dynamic_cast<Server_Player *>(zone->getPlayer());
-    if (!controller || controller->getConceded()) {
-        return QStringLiteral("the controller of %1 has left the game; resolve it by hand").arg(nameOf(card));
-    }
-    const rules::Match m = spec.cards.matches(factsOf(library, card, controller == caster, source && card == source));
-    if (m == rules::Match::No) {
-        return QStringLiteral("%1 is not a legal target (%2)").arg(nameOf(card), valid);
-    }
-    if (m == rules::Match::Unknown) {
-        return QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(nameOf(card), valid);
-    }
-    // Keywords that stop targeting are only read from the card's own script; granted ones are not seen.
-    const rules::CardFace *face = card->getFaceDown() ? nullptr : faceOf(library, card);
-    for (const QString &keyword : face ? face->keywords : QStringList()) {
-        const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
-        if (name == QLatin1String("Shroud") || (name.startsWith(QLatin1String("Hexproof")) && controller != caster)) {
-            return QStringLiteral("%1 has %2 and can't be targeted").arg(nameOf(card), name);
-        }
-        if (name.startsWith(QLatin1String("Protection")) || name.startsWith(QLatin1String("Ward"))) {
-            return QStringLiteral("%1 has %2; resolve it by hand").arg(nameOf(card), name);
-        }
+    Server_Player *controller = nullptr;
+    QString reason;
+    if (cardTargetLegality(library, caster, spec, valid, card, controller, reason, source) != Legality::Legal) {
+        return reason;
     }
     target.card = card;
     target.controller = controller;
@@ -1323,6 +1374,109 @@ QString CardEffectResolver::resolve(Server_Card *card,
         *warningOut = QStringLiteral("finish by hand: %1").arg(skippedWarnings.join(QStringLiteral("; ")));
     }
     return {};
+}
+
+/// The one link of @p face's spell ability chain that has a target, for the valid-target query.
+/// Returns false with @p status and @p reason set when there is none or it can't be told.
+static bool targetedLink(const rules::CardFace &face,
+                         rules::ScriptAbility &link,
+                         Response_ValidTargets::Status &status,
+                         QString &reason)
+{
+    int spell = -1;
+    for (int i = 0; i < face.abilities.size(); ++i) {
+        if (face.abilities[i].kind == QLatin1String("SP")) {
+            if (spell != -1) {
+                status = Response_ValidTargets::UNSUPPORTED;
+                reason = QStringLiteral("this spell has several modes");
+                return false;
+            }
+            spell = i;
+        }
+    }
+    status = Response_ValidTargets::NO_TARGETS;
+    if (spell == -1) {
+        reason = QStringLiteral("not a spell with an effect");
+        return false;
+    }
+    int found = 0;
+    int length = 0;
+    for (rules::ScriptAbility step = face.abilities[spell]; step.isValid() && length < 16; ++length) {
+        if (step.has(QStringLiteral("ValidTgts")) && ++found == 1) {
+            link = step;
+        }
+        const QString sub = step.param(QStringLiteral("SubAbility"));
+        if (sub.isEmpty()) {
+            break;
+        }
+        step = rules::ScriptAbility::parse(face.svars.value(sub));
+    }
+    if (found == 0) {
+        reason = QStringLiteral("this spell has no target");
+        return false;
+    }
+    if (found > 1) {
+        status = Response_ValidTargets::UNSUPPORTED;
+        reason = QStringLiteral("only one effect of a spell can have a target");
+        return false;
+    }
+    return true;
+}
+
+void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTargets &out) const
+{
+    auto refuse = [&out](Response_ValidTargets::Status status, const QString &reason) {
+        out.set_status(status);
+        out.set_reason(reason.toStdString());
+    };
+    if (spell->getFaceDown()) {
+        refuse(Response_ValidTargets::UNSUPPORTED, QStringLiteral("face-down spells are resolved by hand"));
+        return;
+    }
+    const auto lookup = library.find(spell->getName());
+    if (!lookup) {
+        refuse(Response_ValidTargets::NO_SCRIPT, QStringLiteral("no card script for this card"));
+        return;
+    }
+    if (lookup.face < 0) {
+        refuse(Response_ValidTargets::UNSUPPORTED, QStringLiteral("split card: resolve the half you cast by hand"));
+        return;
+    }
+    rules::ScriptAbility link;
+    Response_ValidTargets::Status status = Response_ValidTargets::OK;
+    QString reason;
+    if (!targetedLink(lookup.script->faces[lookup.face], link, status, reason)) {
+        refuse(status, reason);
+        return;
+    }
+    const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
+    const rules::TargetSpec spec = rules::TargetSpec::parse(valid);
+    if (!spec.isSupported()) {
+        refuse(Response_ValidTargets::UNSUPPORTED,
+               QStringLiteral("the target %1 is not understood yet").arg(spec.unsupported.join(QStringLiteral(", "))));
+        return;
+    }
+
+    out.set_status(Response_ValidTargets::OK);
+    for (Server_Player *player : livePlayers(game)) {
+        QString ignored;
+        if (spec.players != rules::TargetSpec::None &&
+            playerTargetLegality(spec, valid, caster, player, ignored) == Legality::Legal) {
+            out.add_legal_player_ids(player->getPlayerId());
+        }
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        for (const Server_Card *card : spec.hasCards && table ? table->getCards() : QList<Server_Card *>()) {
+            Server_Player *controller = nullptr;
+            const Legality legality = cardTargetLegality(library, caster, spec, valid, card, controller, ignored);
+            if (legality == Legality::Illegal) {
+                continue;
+            }
+            Response_ValidTargets::CardRef *ref =
+                legality == Legality::Legal ? out.add_legal_cards() : out.add_unknown_cards();
+            ref->set_player_id(player->getPlayerId());
+            ref->set_card_id(card->getId());
+        }
+    }
 }
 
 QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record, GameEventStorage &ges)
