@@ -413,6 +413,14 @@ public:
         unsupported.removeAll(QStringLiteral("zone-param:Shuffle"));
         unsupported.removeAll(QStringLiteral("zone-param:ShuffleNonMandatory"));
         unsupported.removeAll(QStringLiteral("zone-param:DefinedPlayer"));
+        // RAMP-SEARCH: a library move reads these itself (planLibrarySearch, planLibraryRemembered).
+        if (spec.origins.size() == 1 && spec.origins.first() == rules::ZoneMoveSpec::Zone::Library) {
+            for (const QString &key : {QStringLiteral("NoLooking"), QStringLiteral("ForgetChanged"),
+                                       QStringLiteral("ConditionDefined"), QStringLiteral("ConditionPresent"),
+                                       QStringLiteral("ConditionCompare")}) {
+                unsupported.removeAll(QStringLiteral("zone-param:") + key);
+            }
+        }
         // ZONE-S3: a pick from the caster's hand, graveyard or library reads ChangeNum$ as an X / Count$ amount itself.
         if (!ctx.targeted && spec.defined.isEmpty() && spec.origins.size() == 1 &&
             (spec.origins.first() == rules::ZoneMoveSpec::Zone::Hand ||
@@ -428,6 +436,9 @@ public:
         const QString destination = zoneNameFor(spec.destination);
         if (spec.transformed && (spec.defined != QLatin1String("Remembered") || ctx.targeted)) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
+        }
+        if (!ctx.targeted && spec.defined == QLatin1String("Remembered") && origin == QLatin1String(ZoneNames::DECK)) {
+            return effecthandlers::planLibraryRemembered(link, spec, ctx, out);
         }
         if (!ctx.targeted && spec.defined == QLatin1String("Remembered")) {
             return planRemembered(spec, ctx, origin, destination, libraryX(spec), out);

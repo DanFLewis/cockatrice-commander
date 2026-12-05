@@ -227,6 +227,11 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
         return checkChangeZoneDefined(ability, playerChosen);
     }
     if (!ability.has(QStringLiteral("ValidTgts")) &&
+        ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") &&
+        ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library")) {
+        return checkChangeZoneRememberedFromLibrary(ability, playerChosen); // RAMP-SEARCH
+    }
+    if (!ability.has(QStringLiteral("ValidTgts")) &&
         ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered")) {
         return checkChangeZoneRemembered(ability, playerChosen);
     }
