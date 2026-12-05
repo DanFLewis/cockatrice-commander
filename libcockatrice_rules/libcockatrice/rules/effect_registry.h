@@ -76,6 +76,7 @@ void registerGainControlChecks(EffectRegistry &registry);
 void registerFightChecks(EffectRegistry &registry);
 void registerEffectStaticChecks(EffectRegistry &registry);
 void registerRegenerateChecks(EffectRegistry &registry);
+void registerAnimateChecks(EffectRegistry &registry);
 
 } // namespace rules
 

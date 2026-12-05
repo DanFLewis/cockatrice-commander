@@ -448,6 +448,10 @@ public:
     /// is what combat math should merge into the card's own keywords.
     void eotDeltaOf(int playerId, int cardId, int &power, int &toughness) const;
     QStringList eotKeywordsOf(int playerId, int cardId) const;
+    /// ANIM-S1b: the base power and toughness the latest Animate buff on the card sets; false when none does.
+    bool eotSetPtOf(int playerId, int cardId, int &power, int &toughness) const;
+    /// ANIM-S1b: the types Animate buffs add to the card.
+    QStringList eotTypesOf(int playerId, int cardId) const;
     /// "+3/+3, Trample" for the card, or an empty string when no buff applies (ServerInfo_Card.eot_buffs).
     QString eotSummaryOf(int playerId, int cardId) const;
     /// Regeneration shields (EndOfTurnBuff::regenShield) on the card. A shield is consumed through
