@@ -1,0 +1,47 @@
+syntax = "proto2";
+import "response.proto";
+import "serverinfo_combat_assignment.proto";
+
+// Answer to Command_DealCombatDamage with preview set: what the deal would do. Changes nothing.
+message Response_CombatDamagePlan {
+    extend Response {
+        optional Response_CombatDamagePlan ext = 1311;
+    }
+
+    message Issue {
+        enum Severity {
+            // Said for information; the deal goes ahead
+            INFO = 0;
+            // Left to the players (blocked attackers, blockers, planeswalkers); the rest of the deal goes ahead
+            MANUAL = 1;
+            // The server can't tell what to do; the automatic deal is refused until assignments are sent
+            REFUSED = 2;
+        }
+        optional Severity severity = 1;
+        optional sint32 player_id = 2 [default = -1];
+        optional sint32 card_id = 3 [default = -1];
+        optional string reason = 4;
+    }
+
+    message CommanderDamage {
+        optional sint32 source_player_id = 1 [default = -1];
+        optional sint32 source_card_id = 2 [default = -1];
+        optional sint32 amount = 3;
+    }
+
+    message PlayerTotal {
+        optional sint32 player_id = 1 [default = -1];
+        // Change of the life total, damage and lifelink together (commander damage included)
+        optional sint32 life_delta = 2;
+        optional sint32 poison_delta = 3;
+        repeated CommanderDamage commander_damage = 4;
+    }
+
+    // 1 = first-strike damage, 2 = regular damage (the damage_step that follows the deal)
+    optional sint32 step = 1;
+    // False when there is nothing to deal or a REFUSED issue stops the automatic deal
+    optional bool can_deal = 2;
+    repeated CombatAssignment assignment = 3;
+    repeated Issue issue = 4;
+    repeated PlayerTotal total = 5;
+}

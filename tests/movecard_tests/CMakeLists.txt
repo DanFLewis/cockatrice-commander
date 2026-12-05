@@ -65,6 +65,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  combat_damage_test
+  SOURCES
+  combat_damage_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   reconnect_test
   SOURCES
   reconnect_test.cpp

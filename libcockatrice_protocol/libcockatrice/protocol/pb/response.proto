@@ -91,6 +91,7 @@ message Response {
         TAP_FOR_MANA = 1310;            // Response asking for the mana choices of a tap for mana
         CARD_ART_RULE_LIST = 1200;      // Response containing a list of card art rules
         VALID_TARGETS = 1300;           // Response with the legal targets of a spell
+        COMBAT_DAMAGE_PLAN = 1311;      // Response with the combat damage a deal would cause
     }
 
     required uint64 cmd_id = 1;              // Command ID that this response corresponds to
