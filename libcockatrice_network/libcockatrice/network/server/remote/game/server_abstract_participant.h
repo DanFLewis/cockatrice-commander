@@ -196,8 +196,8 @@ public:
     virtual Response::ResponseCode
     cmdChangeZoneProperties(const Command_ChangeZoneProperties &cmd, ResponseContainer &rc, GameEventStorage &ges);
 
-    /// Runs one command, offers any triggered abilities, and recomputes what the server derives from the board
-    /// (Server_Game::recomputeStatics), so manual actions can't desync automation.
+    /// Runs one command, offers any triggered abilities, recomputes what the server derives from the board
+    /// (Server_Game::recomputeStatics), and flushes derived rules state (the stack order) into the event storage.
     Response::ResponseCode processGameCommand(const GameCommand &command, ResponseContainer &rc, GameEventStorage &ges);
     void sendGameEvent(const GameEventContainer &event);
 

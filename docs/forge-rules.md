@@ -218,3 +218,14 @@ cd forge-cards && git sparse-checkout set forge-gui/res/cardsfolder
   `Token` effect is the largest single blocker left for triggers, so it is the next step.
 - Valid-target highlighting and the stack with conditional auto-pass and priority are later work
   that builds on `ValidSelector`, the prompt protocol and Resolve.
+
+## Global stack order
+
+Stack zones stay per player: a spell lives in its owner's stack zone and every existing command (move, resolve, undo, arrows) keeps working on it. On top of that the server tracks one game-wide order across all players' stacks, bottom to top, as a list of (player id, card id) pairs. Card ids are only unique per player, so the pair is the identity.
+
+- Tracked, never enforced. No command is refused because of the order, and manual play is unchanged.
+- Maintained at the one choke point, `Server_CardZone` insert/remove on a zone named `stack`, so moves, tokens, destroy-on-move, concede and undo are all covered. A card that leaves and re-enters a stack in the same command (an owner reordering) keeps its global slot instead of jumping to the top.
+- Changes only mark the order dirty. `Server_Game::flushRulesState` emits one `Event_StackChanged` (GameEvent extension 2040, the full list, so applying it is idempotent) after the command's own events. `Server_AbstractParticipant::processGameCommand` calls it after every command (including judge-forwarded ones); `removeParticipant` flushes on its own.
+- `Event_GameStateChanged.stack_order` (field 21) carries the same list on join, reconnect and every state refresh.
+- `ResolveRecord.globalStackIndex` remembers the spell's slot so `Command_UndoResolve` puts it back where it was, not on top.
+
