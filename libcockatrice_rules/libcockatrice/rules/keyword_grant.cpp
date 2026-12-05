@@ -14,6 +14,15 @@ bool isFixedWard(const QString &keyword)
     return fixed.match(keyword).hasMatch();
 }
 
+bool wardCostOf(const QString &keyword, QString &cost)
+{
+    if (!keyword.startsWith(QLatin1String("Ward:"))) {
+        return false;
+    }
+    cost = keyword.mid(5).trimmed();
+    return !cost.isEmpty();
+}
+
 QString continuousAffectedSelector(const ScriptAbility &ability, QStringList &unsupported)
 {
     const bool hasAffected = ability.has(QStringLiteral("Affected"));

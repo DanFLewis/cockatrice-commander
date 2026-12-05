@@ -396,7 +396,8 @@ public:
     /// Remembers @p card, which just entered its mover's battlefield from another zone.
     void noteEntered(QObject *card);
     /// Remembers an event about @p card (a Server_Card) as it is now, e.g. it became tapped or targeted.
-    void noteCardEvent(rules::TriggerSpec::Event kind, QObject *card, int sourceControllerId = -1);
+    void noteCardEvent(rules::TriggerSpec::Event kind, QObject *card, int sourceControllerId = -1,
+                       QObject *sourceCard = nullptr);
     /// Remembers that @p card, a Server_Card now in @p playerId's graveyard, was discarded from that player's hand by an
     /// effect or cycling. Nothing when automation is off. A card moved from hand to graveyard by hand is not noted.
     void noteDiscard(QObject *card, int playerId);
