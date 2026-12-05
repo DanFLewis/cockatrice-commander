@@ -110,7 +110,7 @@ struct Step
     /// LeaveBattlefield: the owner's zone the cards go to, and where in it (-1 is the bottom)
     QString destination = ZoneNames::GRAVE;
     int x = 0;
-    /// LeaveBattlefield: the cards are sacrificed (Mode$ Sacrificed triggers are noted before the move)
+    /// LeaveBattlefield: the cards are sacrificed (noted for Mode$ Sacrificed triggers and TurnHistory::sacrifices)
     bool sacrificed = false;
     /// LeaveBattlefield: the permanent whose graveyard redirect sent these cards to `destination` (one notice per step)
     const Server_Card *redirector = nullptr;
@@ -1757,7 +1757,10 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     redirected.destination = verdict.zone;
                     redirected.x = verdict.libraryPosition;
                     redirected.redirector = verdict.redirector;
+                    redirected.sacrificed = step.sacrificed;
                     it = redirectedSteps.insert(key, redirected);
+                } else if (step.sacrificed) {
+                    it->sacrificed = true;
                 }
                 it->cards[{battlefield, owner}].append(permanent);
             } else {
@@ -3256,6 +3259,14 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     Server_Player *owner = it.key().second;
                     const int batchStart = undoStep.leftBattlefield.size();
                     for (Server_Card *permanent : it.value()) {
+                        if (step.sacrificed) {
+                            rules::CardFacts sacFacts = factsOf(library, permanent, true, false);
+                            if (permanent->getFaceDown()) {
+                                sacFacts.typesKnown = false;
+                                sacFacts.types.clear();
+                            }
+                            game->noteSacrificed(battlefield->getPlayerId(), owner->getPlayerId(), sacFacts);
+                        }
                         undoStep.leftBattlefield.append(snapshotCard(permanent, battlefield->getPlayerId(),
                                                                      owner->getPlayerId(), step.destination, step.x));
                         // Damage this resolve marked is undone with the move; what was there before comes back.

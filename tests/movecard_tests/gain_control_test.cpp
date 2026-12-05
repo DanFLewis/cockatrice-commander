@@ -93,13 +93,16 @@ const char *kScripts[][2] = {
     {"aurasteal", "Name:Test Aura Steal\nManaCost:3 U\nTypes:Sorcery\n"
                   "A:SP$ GainControl | ValidTgts$ Creature | LoseControl$ LeavesPlay\n"},
     {"giver", "Name:Test Giver\nManaCost:3 U\nTypes:Sorcery\nA:SP$ GainControl | ValidTgts$ Opponent | Defined$ Self\n"},
+    {"chainsteal", "Name:Test Chain Steal\nManaCost:3 U\nTypes:Sorcery\n"
+        "A:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ DBSteal\n"
+        "SVar:DBSteal:DB$ GainControl | Defined$ Targeted\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Threaten", "Test Steal", "Test Borrow", "Test Aura Steal", "Test Giver", "Test Bear"}) {
+    for (const char *name : {"Test Threaten", "Test Steal", "Test Borrow", "Test Aura Steal", "Test Giver", "Test Chain Steal", "Test Bear"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -281,7 +284,14 @@ TEST_F(GainControlTest, SupportCheck)
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | LoseControl$ LeavesPlay")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | AddKWs$ Haste")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Opponent | Defined$ Self")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ GainControl | Defined$ Self")).isEmpty());
+    // TARGETS-NONE-2: the card comes from Defined$ when the link has no ValidTgts.
+    for (const char *form : {"Self", "Targeted", "ParentTarget", "Enchanted", "Equipped", "Remembered"}) {
+        EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(QStringLiteral("DB$ GainControl | Defined$ %1").arg(form))),
+                  QStringList{})
+            << form;
+    }
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ GainControl | Defined$ TriggeredCard")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ GainControl")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | NewController$ Opponent")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | Bogus$ 1")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ ExchangeControl | ValidTgts$ Creature")).isEmpty());
@@ -379,6 +389,18 @@ TEST_F(GainControlTest, UnsupportedShapesStayManual)
     EXPECT_EQ(castAt(players[0], "Test Giver", bear), Response::RespContextError);      // player target
     EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
+}
+
+TEST_F(GainControlTest, ADefinedTargetedStealTakesTheEarlierLinksTargetAndUndoGivesItBack)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(castAt(players[0], "Test Chain Steal", bear), Response::RespOk);
+    ASSERT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().first(), bear);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
 }
 
 } // namespace

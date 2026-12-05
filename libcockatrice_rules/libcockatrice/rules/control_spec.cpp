@@ -172,7 +172,7 @@ ControlSpec parseGainControl(const ScriptAbility &line)
             addReason(s, QStringLiteral("newController:") + s.newController);
         }
     }
-    if (!s.defined.isEmpty() && !isCardRef(s.defined)) {
+    if (!s.defined.isEmpty() && !isCardRef(s.defined) && s.defined != QLatin1String("Remembered")) {
         addReason(s, QStringLiteral("defined:") + s.defined);
     }
     if (s.targetsPlayer) {

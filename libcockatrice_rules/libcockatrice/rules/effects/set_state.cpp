@@ -27,9 +27,8 @@ QStringList checkSetState(const ScriptAbility &ability, bool)
         reasons.append(QStringLiteral("condition:SetState"));
     }
     if (spec.target == SetStateSpec::Targeted) {
-        if (spec.validTgts.isEmpty()) {
-            reasons.append(QStringLiteral("targets:none"));
-        } else if (TargetSpec::parse(spec.validTgts).players != TargetSpec::None) {
+        // No ValidTgts$ means `Defined$ Targeted`: the target of an earlier link (TARGETS-NONE-2).
+        if (!spec.validTgts.isEmpty() && TargetSpec::parse(spec.validTgts).players != TargetSpec::None) {
             reasons.append(QStringLiteral("valid:Player"));
         }
     }

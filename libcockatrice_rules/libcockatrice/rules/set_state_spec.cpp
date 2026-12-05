@@ -1,4 +1,5 @@
 #include "set_state_spec.h"
+#include "defined_spec.h"
 
 #include "script_support.h"
 
@@ -105,11 +106,15 @@ bool SetStateSpec::parseAbility(const CardFace *, const ScriptAbility &line, Set
         }
     } else if (out.defined.isEmpty() || out.defined == QLatin1String("Self")) {
         out.target = Self;
-    } else if (out.defined == QLatin1String("Targeted")) {
+    } else if (out.defined == QLatin1String("Targeted") || out.defined == QLatin1String("ParentTarget")) {
         out.target = Targeted;
     } else {
+        // Enchanted, Equipped and Remembered are read by the server's Defined$ resolver (TARGETS-NONE-2).
         out.target = Other;
-        out.reasons.append(QStringLiteral("defined:") + out.defined);
+        const DefinedSpec named = DefinedSpec::parse(out.defined);
+        if (!named.isSupported() || named.kind == DefinedSpec::ValidCards || named.kind == DefinedSpec::Self) {
+            out.reasons.append(QStringLiteral("defined:") + out.defined);
+        }
     }
     if (isMeld && !out.defined.isEmpty()) {
         out.reasons.append(QStringLiteral("param:Meld.Defined"));
