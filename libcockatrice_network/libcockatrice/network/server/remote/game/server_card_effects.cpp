@@ -5,6 +5,7 @@
 #include "server_cardzone.h"
 #include "server_game.h"
 #include "server_player.h"
+#include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include "server_response_containers.h"
 #include "server_rules_support.h"
 
@@ -255,6 +256,7 @@ ResolveSnapshotCard snapshotCard(const Server_Card *card,
     snap.ptOverride = card->getPtOverride();
     snap.annotation = card->getAnnotation();
     snap.counters = card->getCounters();
+    snap.counterTypes = card->getCounterTypes();
     snap.tokenScript = card->getTokenScript();
     if (Server_Card *parent = card->getParentCard()) {
         if (parent->getZone() && parent->getZone()->getPlayer()) {
@@ -306,6 +308,16 @@ void restoreCardState(Server_Player *owner,
     ResponseContainer rc(0);
     for (auto it = snap.counters.cbegin(); it != snap.counters.cend(); ++it) {
         if (it.value() == 0) {
+            continue;
+        }
+        if (const QString type = snap.counterTypes.value(it.key()); !type.isEmpty()) {
+            // Restore under the original id as well as the type, so ids stay stable across undo.
+            Event_SetCardCounter event;
+            event.set_zone_name(zoneName.toStdString());
+            event.set_card_id(cardId);
+            if (card->setCounterWithType(it.key(), type, it.value(), &event)) {
+                ges.enqueueGameEvent(event, ownerId);
+            }
             continue;
         }
         Command_SetCardCounter cmd;

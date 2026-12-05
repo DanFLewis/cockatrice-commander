@@ -1237,7 +1237,9 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
                 _event.set_zone_name(card->getZone()->getName().toStdString());
                 _event.set_card_id(card->getId());
 
-                if (card->setCounter(i.key(), i.value(), &_event)) {
+                // Reuses each counter's id and type. A clone that already holds other named counters could end up with
+                // different dynamic ids than the source, so ids are only guaranteed stable for undo, not for clones.
+                if (card->setCounterWithType(i.key(), targetCard->getCounterType(i.key()), i.value(), &_event)) {
                     ges.enqueueGameEvent(_event, playerId);
                 }
             }
@@ -1522,6 +1524,17 @@ Response::ResponseCode Server_AbstractPlayer::cmdSetCardCounter(const Command_Se
     Event_SetCardCounter event;
     event.set_zone_name(zone->getName().toStdString());
     event.set_card_id(card->getId());
+    // A named counter picks its own id; an unnamed one behaves exactly as before.
+    if (cmd.has_counter_type() && !cmd.counter_type().empty()) {
+        const QString type = QString::fromStdString(cmd.counter_type());
+        if (card->counterIdForType(type) < 0) {
+            return Response::RespInvalidData;
+        }
+        if (card->setCounterByType(type, cmd.counter_value(), &event)) {
+            ges.enqueueGameEvent(event, playerId);
+        }
+        return Response::RespOk;
+    }
     if (card->setCounter(cmd.counter_id(), cmd.counter_value(), &event)) {
         ges.enqueueGameEvent(event, playerId);
     }
@@ -1625,6 +1638,9 @@ Server_AbstractPlayer::cmdDumpZone(const Command_DumpZone &cmd, ResponseContaine
                 ServerInfo_CardCounter *counterInfo = cardInfo->add_counter_list();
                 counterInfo->set_id(cardCounterIterator.key());
                 counterInfo->set_value(cardCounterIterator.value());
+                if (const QString type = card->getCounterType(cardCounterIterator.key()); !type.isEmpty()) {
+                    counterInfo->set_counter_type(type.toStdString());
+                }
             }
 
             if (card->getParentCard()) {
@@ -1799,6 +1815,9 @@ Response::ResponseCode Server_AbstractPlayer::revealCards(Server_CardZone *zone,
             ServerInfo_CardCounter *counterInfo = cardInfo->add_counter_list();
             counterInfo->set_id(cardCounterIterator.key());
             counterInfo->set_value(cardCounterIterator.value());
+            if (const QString type = card->getCounterType(cardCounterIterator.key()); !type.isEmpty()) {
+                counterInfo->set_counter_type(type.toStdString());
+            }
         }
 
         if (card->getParentCard()) {
