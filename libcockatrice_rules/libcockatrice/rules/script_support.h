@@ -39,6 +39,10 @@ struct FaceSupport
 
 FaceSupport checkSupport(const CardFace &face);
 
+/// Checks one ability link in isolation (without following SubAbility$). Returns the unsupported
+/// reasons for this link, or an empty list when the link can be automated.
+QStringList checkAbilityLink(const ScriptAbility &ability);
+
 /// Parameter keys that never change what a card does (AI hints, display text).
 bool isIgnoredParam(const QString &key);
 

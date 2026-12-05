@@ -262,6 +262,14 @@ TEST(ScriptSupport, SingleTargetEffectsAreChecked)
     EXPECT_EQ(s.abilities[10].reasons, QStringList{"expr:DealDamage.NumDmg"}) << "no damage amount";
 }
 
+TEST(ScriptSupport, CheckAbilityLinkEvaluatesSingleLink)
+{
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ Draw | NumCards$ 1")).isEmpty());
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Scry | ScryNum$ 1")), QStringList{"api:Scry"});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ GainLife | LifeAmount$ X")),
+              QStringList{"expr:GainLife.LifeAmount"});
+}
+
 namespace
 {
 CardFacts known(const QStringList &types, bool youControl = true)
