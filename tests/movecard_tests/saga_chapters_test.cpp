@@ -790,8 +790,6 @@ TEST_F(SagaChaptersTest, ALastChapterOfASagaWithNoBackFaceIsRefusedAndMovesNothi
     EXPECT_EQ(lore(saga), 2);
 }
 
-} // namespace
-
 TEST_F(SagaChaptersTest, ABindingSagasChaptersRunInOrderAndItIsSacrificedAfterThree)
 {
     startGame();
@@ -813,3 +811,5 @@ TEST_F(SagaChaptersTest, ABindingSagasChaptersRunInOrderAndItIsSacrificedAfterTh
     EXPECT_EQ(saga->getZone()->getName(), QString(ZoneNames::TABLE));
     EXPECT_EQ(victim->getZone()->getName(), QString(ZoneNames::TABLE));
 }
+
+} // namespace
