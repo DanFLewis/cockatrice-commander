@@ -40,8 +40,9 @@ class SagaLoreWatch
 {
 public:
     explicit SagaLoreWatch(Server_Game *game);
-    /// Offers every chapter a lore counter reached since the snapshot. Does nothing if nothing went up.
-    void offerChapters(GameEventStorage &ges);
+    /// Offers every chapter a lore counter reached since the snapshot. Does nothing if nothing went up. @p made
+    /// collects the offers' (player id, stack card id), as for offerSagaEntry.
+    void offerChapters(GameEventStorage &ges, QList<QPair<int, int>> *made = nullptr);
 
 private:
     Server_Game *game;
@@ -49,8 +50,10 @@ private:
     QList<QPair<QPointer<Server_Card>, int>> before;
 };
 
-/// Offers a lore counter for each of @p entered (cards that just entered a battlefield) that is a Saga.
-void offerSagaEntry(Server_Game *game, const QList<QPointer<QObject>> &entered, GameEventStorage &ges);
+/// Offers a lore counter for each of @p entered (cards that just entered a battlefield) that is a Saga. When @p made
+/// is set, each offer's (player id, stack card id) is appended so a resolve's undo can withdraw it.
+void offerSagaEntry(Server_Game *game, const QList<QPointer<QObject>> &entered, GameEventStorage &ges,
+                    QList<QPair<int, int>> *made = nullptr);
 
 /// Offers a lore counter for each Saga @p turnPlayerId controls: their precombat main phase has begun.
 void offerSagaDrawLore(Server_Game *game, int turnPlayerId, GameEventStorage &ges);

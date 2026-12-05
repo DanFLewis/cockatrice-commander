@@ -311,8 +311,6 @@ protected:
     }
 };
 
-} // namespace
-
 TEST_F(DigUntilTest, SupportCheck)
 {
     using rules::checkAbilityLink;
@@ -471,3 +469,5 @@ TEST_F(DigUntilTest, DigWithChangeValidOffersOnlyMatchingCardsAndNamesThePickedO
     ASSERT_EQ(notices.size(), 1);
     EXPECT_NE(notices[0].reason().find("Test Forest"), std::string::npos);
 }
+
+} // namespace

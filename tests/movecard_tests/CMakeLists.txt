@@ -195,6 +195,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  flashback_test
+  SOURCES
+  flashback_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   mana_test
   SOURCES
   mana_test.cpp
@@ -354,6 +367,19 @@ cockatrice_add_test(
   event_triggers_test
   SOURCES
   event_triggers_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  discard_trigger_test
+  SOURCES
+  discard_trigger_test.cpp
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng
