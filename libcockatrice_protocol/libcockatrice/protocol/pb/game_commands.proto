@@ -221,6 +221,11 @@ message GameCommand {
         /// Client: reflected via Event_CombatChanged and ordinary attribute events
         DECLARE_ATTACKER = 1310;
 
+        /// Automated card effects: declare a blocker for an attacking creature, or take it out of combat.
+        /// Server: Server_Player::cmdDeclareBlocker
+        /// Client: reflected via Event_CombatChanged
+        DECLARE_BLOCKER = 1311;
+
         /// Automated card effects: confirm (or unconfirm) the attackers of this combat.
         /// Server: Server_Player::cmdConfirmCombat
         /// Client: reflected via Event_CombatChanged and ordinary attribute events

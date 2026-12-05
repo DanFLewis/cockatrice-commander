@@ -20,6 +20,7 @@ line there when you reserve one.
 | | 1303 | `Command_PromptResponse` |
 | | 1304 | `Command_QueryValidTargets` |
 | | 1310 | `Command_DeclareAttacker` |
+| | 1311 | `Command_DeclareBlocker` |
 | | 1312 | `Command_ConfirmCombat` |
 | `extend Response` | 1300 | `Response_ValidTargets` |
 | `extend GameEvent` | 2020 | `Event_ChangeZoneProperties` |

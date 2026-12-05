@@ -1,5 +1,5 @@
 /** @file combat_test.cpp
- *  @brief Tests for combat slice S1: Command_DeclareAttacker, Command_ConfirmCombat, the combat state's
+ *  @brief Tests for combat slices S1 and S2: Command_DeclareAttacker, Command_DeclareBlocker, Command_ConfirmCombat, the combat state's
  *         pruning hooks and its snapshot on reconnect. Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -22,6 +22,7 @@
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/event_combat_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
@@ -104,13 +105,19 @@ const char *kScripts[][2] = {
     {"wall", "Name:Test Wall\nManaCost:1 W\nTypes:Creature Wall\nPT:0/4\nK:Defender\n"},
     {"knight", "Name:Test Knight\nManaCost:2 W\nTypes:Creature Knight\nPT:2/2\nK:Vigilance\n"},
     {"walker", "Name:Test Walker\nManaCost:3 U\nTypes:Legendary Planeswalker Tester\nLoyalty:4\n"},
+    {"flyer", "Name:Test Flyer\nManaCost:2 U\nTypes:Creature Bird\nPT:1/1\nK:Flying\n"},
+    {"spider", "Name:Test Spider\nManaCost:2 G\nTypes:Creature Spider\nPT:1/3\nK:Reach\n"},
+    {"ogre", "Name:Test Ogre\nManaCost:3 R\nTypes:Creature Ogre\nPT:3/3\nK:Menace\n"},
+    {"shade", "Name:Test Shade\nManaCost:2 B\nTypes:Creature Shade\nPT:1/1\nK:Shadow\n"},
+    {"fog", "Name:Test Fog Bank\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantBlock | ValidCard$ Creature.Other\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Wall", "Test Knight", "Test Walker"}) {
+    for (const char *name : {"Test Bear", "Test Bear", "Test Wall", "Test Knight", "Test Walker", "Test Flyer", "Test Spider", "Test Ogre", "Test Shade",
+                              "Test Fog Bank"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -144,6 +151,7 @@ QList<Event_CombatChanged> combatEventsOf(const GameEventStorage &ges)
 }
 
 constexpr int kDeclareAttackers = 5;
+constexpr int kDeclareBlockers = 6;
 constexpr int kMain1 = 3;
 constexpr int kMain2 = 9;
 
@@ -274,6 +282,44 @@ protected:
         cmd.set_unconfirm(unconfirm);
         ResponseContainer rc(0);
         return player->cmdConfirmCombat(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode
+    block(Server_Player *player, const Server_Card *card, int attackerPlayer, int attackerCard, GameEventStorage &ges,
+          bool force = false, bool remove = false)
+    {
+        Command_DeclareBlocker cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_attacker_player_id(attackerPlayer);
+        cmd.set_attacker_card_id(attackerCard);
+        cmd.set_force(force);
+        cmd.set_remove(remove);
+        ResponseContainer rc(0);
+        return player->cmdDeclareBlocker(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode
+    confirmBlocks(Server_Player *player, GameEventStorage &ges, bool unconfirm = false, bool force = false)
+    {
+        Command_ConfirmCombat cmd;
+        cmd.set_step(Command_ConfirmCombat::BLOCKERS);
+        cmd.set_unconfirm(unconfirm);
+        cmd.set_force(force);
+        ResponseContainer rc(0);
+        return player->cmdConfirmCombat(cmd, rc, ges);
+    }
+
+    /// Declares @p attacker (player 0) at player 1, confirms the attackers and moves to declare blockers.
+    void attackAndAdvance(const QList<Server_Card *> &attackers)
+    {
+        game->setActivePhase(kDeclareAttackers);
+        for (Server_Card *card : attackers) {
+            declareOk(card);
+        }
+        GameEventStorage ges;
+        ASSERT_EQ(confirm(players[0], ges), Response::RespOk);
+        game->setActivePhase(kDeclareBlockers);
+        ASSERT_TRUE(game->getCombat().isActive());
     }
 
     /// Declares @p card against player 1 and expects it to work.
@@ -643,3 +689,215 @@ TEST_F(CombatTest, ReconnectCarriesTheCombat)
 }
 
 } // namespace
+
+TEST_F(CombatTest, BlockersAreRecordedAndSent)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *wall = put(players[1], "Test Wall");
+    Server_Card *theirBear = put(players[1], "Test Bear");
+    attackAndAdvance({bear});
+
+    GameEventStorage ges;
+    ASSERT_EQ(block(players[1], wall, 0, bear->getId(), ges), Response::RespOk);
+    ASSERT_EQ(block(players[1], theirBear, 0, bear->getId(), ges), Response::RespOk);
+    const CombatAttack *attack = game->getCombat().findAttack(0, bear->getId());
+    ASSERT_NE(attack, nullptr);
+    ASSERT_EQ(attack->blockers.size(), 2);
+    EXPECT_EQ(attack->blockers[0], qMakePair(1, wall->getId()));
+    EXPECT_EQ(attack->blockers[1], qMakePair(1, theirBear->getId()));
+    const auto changed = combatEventsOf(ges);
+    ASSERT_EQ(changed.size(), 2);
+    EXPECT_EQ(changed.last().combat().attack(0).blocker_size(), 2);
+
+    GameEventStorage removal;
+    ASSERT_EQ(block(players[1], wall, 0, bear->getId(), removal, false, true), Response::RespOk);
+    EXPECT_EQ(game->getCombat().findAttack(0, bear->getId())->blockers.size(), 1);
+}
+
+TEST_F(CombatTest, BlockRefusalsAreNoticesThatChangeNothing)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *wall = put(players[1], "Test Wall");
+    Server_Card *land = put(players[1], "Forest");
+    Server_Card *thirdWall = put(players[2], "Test Wall");
+    Server_Card *idle = put(players[0], "Test Knight");
+    attackAndAdvance({bear});
+
+    auto refused = [&](Server_Player *who, const Server_Card *card, int ap, int ac) {
+        GameEventStorage ges;
+        EXPECT_EQ(block(who, card, ap, ac, ges), Response::RespContextError);
+        EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::COMBAT_REFUSED).size(), 1);
+        EXPECT_TRUE(combatEventsOf(ges).isEmpty());
+    };
+    refused(players[1], land, 0, bear->getId());               // not a creature
+    refused(players[2], thirdWall, 0, bear->getId());          // not the attacked player
+    refused(players[1], wall, 0, idle->getId());               // not attacking
+    refused(players[0], idle, 0, bear->getId());               // blocking your own attacker
+    wall->setTapped(true);
+    refused(players[1], wall, 0, bear->getId());               // tapped
+    wall->setTapped(false);
+    refused(players[1], wall, 0, bear->getId() + 100); // no such attacker
+    GameEventStorage wrongStep;
+    game->setActivePhase(kDeclareAttackers);
+    EXPECT_EQ(block(players[1], wall, 0, bear->getId(), wrongStep), Response::RespContextError);
+    GameEventStorage forced;
+    EXPECT_EQ(block(players[1], wall, 0, bear->getId(), forced, true), Response::RespOk);
+    EXPECT_EQ(game->getCombat().findAttack(0, bear->getId())->blockers.size(), 1);
+}
+
+TEST_F(CombatTest, RefusedWhenBlockingDoesNotAutomate)
+{
+    startGame(false);
+    Server_Card *wall = put(players[1], "Test Wall");
+    GameEventStorage ges;
+    EXPECT_EQ(block(players[1], wall, 0, 1, ges), Response::RespFunctionNotAllowed);
+    EXPECT_EQ(confirmBlocks(players[1], ges), Response::RespFunctionNotAllowed);
+}
+
+TEST_F(CombatTest, FlyingNeedsFlyingOrReach)
+{
+    startGame();
+    Server_Card *flyer = put(players[0], "Test Flyer");
+    Server_Card *wall = put(players[1], "Test Wall");
+    Server_Card *spider = put(players[1], "Test Spider");
+    attackAndAdvance({flyer});
+    GameEventStorage no;
+    EXPECT_EQ(block(players[1], wall, 0, flyer->getId(), no), Response::RespContextError);
+    EXPECT_EQ(noticesOf(no, Event_GameLogNotice::COMBAT_REFUSED).size(), 1);
+    GameEventStorage yes;
+    EXPECT_EQ(block(players[1], spider, 0, flyer->getId(), yes), Response::RespOk);
+}
+
+TEST_F(CombatTest, AnotherBlockMovesTheBlocker)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *knight = put(players[0], "Test Knight");
+    Server_Card *wall = put(players[1], "Test Wall");
+    attackAndAdvance({bear, knight});
+    GameEventStorage ges;
+    ASSERT_EQ(block(players[1], wall, 0, bear->getId(), ges), Response::RespOk);
+    ASSERT_EQ(block(players[1], wall, 0, knight->getId(), ges), Response::RespOk);
+    EXPECT_TRUE(game->getCombat().findAttack(0, bear->getId())->blockers.isEmpty());
+    EXPECT_EQ(game->getCombat().findAttack(0, knight->getId())->blockers.size(), 1);
+}
+
+TEST_F(CombatTest, MenaceIsCheckedAtConfirm)
+{
+    startGame();
+    Server_Card *ogre = put(players[0], "Test Ogre");
+    Server_Card *wall = put(players[1], "Test Wall");
+    Server_Card *theirBear = put(players[1], "Test Bear");
+    attackAndAdvance({ogre});
+    GameEventStorage ges;
+    ASSERT_EQ(block(players[1], wall, 0, ogre->getId(), ges), Response::RespOk);
+
+    GameEventStorage refusedGes;
+    EXPECT_EQ(confirmBlocks(players[1], refusedGes), Response::RespContextError);
+    EXPECT_EQ(noticesOf(refusedGes, Event_GameLogNotice::COMBAT_REFUSED).size(), 1);
+    EXPECT_FALSE(game->getCombat().getBlockersConfirmed());
+
+    ASSERT_EQ(block(players[1], theirBear, 0, ogre->getId(), ges), Response::RespOk);
+    GameEventStorage ok;
+    ASSERT_EQ(confirmBlocks(players[1], ok), Response::RespOk);
+    EXPECT_TRUE(game->getCombat().getBlockersConfirmed());
+    ASSERT_EQ(combatEventsOf(ok).size(), 1);
+    EXPECT_TRUE(combatEventsOf(ok).first().combat().blockers_confirmed());
+}
+
+TEST_F(CombatTest, ForceConfirmsDespiteMenace)
+{
+    startGame();
+    Server_Card *ogre = put(players[0], "Test Ogre");
+    Server_Card *wall = put(players[1], "Test Wall");
+    attackAndAdvance({ogre});
+    GameEventStorage ges;
+    ASSERT_EQ(block(players[1], wall, 0, ogre->getId(), ges), Response::RespOk);
+    EXPECT_EQ(confirmBlocks(players[1], ges, false, true), Response::RespOk);
+    EXPECT_TRUE(game->getCombat().getBlockersConfirmed());
+}
+
+TEST_F(CombatTest, ConfirmLocksBlocksAndUnconfirmReopens)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *wall = put(players[1], "Test Wall");
+    attackAndAdvance({bear});
+    GameEventStorage ges;
+    ASSERT_EQ(block(players[1], wall, 0, bear->getId(), ges), Response::RespOk);
+    ASSERT_EQ(confirmBlocks(players[1], ges), Response::RespOk);
+
+    GameEventStorage again;
+    EXPECT_EQ(confirmBlocks(players[1], again), Response::RespContextError);
+    GameEventStorage locked;
+    EXPECT_EQ(block(players[1], wall, 0, bear->getId(), locked, false, true), Response::RespContextError);
+    EXPECT_EQ(game->getCombat().findAttack(0, bear->getId())->blockers.size(), 1);
+    // The attackers can't be unconfirmed once blocks are locked
+    GameEventStorage attackers;
+    EXPECT_EQ(confirm(players[0], attackers, true), Response::RespContextError);
+
+    GameEventStorage undo;
+    ASSERT_EQ(confirmBlocks(players[1], undo, true), Response::RespOk);
+    EXPECT_FALSE(game->getCombat().getBlockersConfirmed());
+    GameEventStorage removal;
+    EXPECT_EQ(block(players[1], wall, 0, bear->getId(), removal, false, true), Response::RespOk);
+}
+
+TEST_F(CombatTest, OnlyAnAttackedPlayerConfirmsBlocksAfterTheAttackers)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    game->setActivePhase(kDeclareAttackers);
+    declareOk(bear);
+    game->setActivePhase(kDeclareBlockers);
+    GameEventStorage early;
+    EXPECT_EQ(confirmBlocks(players[1], early), Response::RespContextError); // attackers not confirmed
+    game->setActivePhase(kDeclareAttackers);
+    declareOk(bear);
+    GameEventStorage ges;
+    ASSERT_EQ(confirm(players[0], ges), Response::RespOk);
+    game->setActivePhase(kDeclareBlockers);
+    GameEventStorage bystander;
+    EXPECT_EQ(confirmBlocks(players[2], bystander), Response::RespContextError);
+    GameEventStorage active;
+    EXPECT_EQ(confirmBlocks(players[0], active), Response::RespContextError);
+    GameEventStorage defender;
+    EXPECT_EQ(confirmBlocks(players[1], defender), Response::RespOk);
+}
+
+TEST_F(CombatTest, UncheckedEvasionAndStaticsAreIssuesThatNeverBlock)
+{
+    startGame();
+    Server_Card *shade = put(players[0], "Test Shade");
+    Server_Card *wall = put(players[1], "Test Wall");
+    Server_Card *fog = put(players[2], "Test Fog Bank");
+    attackAndAdvance({shade});
+    GameEventStorage ges;
+    ASSERT_EQ(block(players[1], wall, 0, shade->getId(), ges), Response::RespOk);
+    const auto changed = combatEventsOf(ges);
+    ASSERT_EQ(changed.size(), 1);
+    const ServerInfo_Combat &info = changed.first().combat();
+    ASSERT_EQ(info.issue_size(), 2);
+    EXPECT_EQ(info.issue(0).card_id(), shade->getId());
+    EXPECT_NE(QString::fromStdString(info.issue(0).reason()).indexOf("Shadow"), -1);
+    EXPECT_EQ(info.issue(1).player_id(), 2);
+    EXPECT_EQ(info.issue(1).card_id(), fog->getId());
+    GameEventStorage confirmed;
+    EXPECT_EQ(confirmBlocks(players[1], confirmed), Response::RespOk);
+}
+
+TEST_F(CombatTest, ABlockerThatLeavesDropsOutOfTheBlock)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *wall = put(players[1], "Test Wall");
+    attackAndAdvance({bear});
+    GameEventStorage ges;
+    ASSERT_EQ(block(players[1], wall, 0, bear->getId(), ges), Response::RespOk);
+    GameEventStorage left;
+    combat::cardLeft(game, left, 1, wall->getId());
+    EXPECT_TRUE(game->getCombat().findAttack(0, bear->getId())->blockers.isEmpty());
+    EXPECT_EQ(combatEventsOf(left).size(), 1);
+}
