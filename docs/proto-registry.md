@@ -25,11 +25,13 @@ line there when you reserve one.
 | | 1342 | `Command_QueryCardSupport` |
 | | 1350 | `Command_TapForMana` |
 | | 1351 | `Command_UndoMana` |
+| | 1352 | `Command_PayCost` |
 | | 1313 | `Command_DealCombatDamage` |
 | `extend Response` | 1300 | `Response_ValidTargets` |
 | | 1305 | `Response_CardSupport` |
 | | 1310 | `Response_TapForMana` (`TAP_FOR_MANA`) |
 | | 1311 | `Response_CombatDamagePlan` |
+| | 1312 | `Response_PayCost` (`PAY_COST`) |
 | `extend GameEvent` | 2020 | `Event_ChangeZoneProperties` |
 | | 2021 | `Event_ReverseTurn` |
 | | 2022 | `Event_GameLogNotice` |
@@ -46,6 +48,7 @@ line there when you reserve one.
 | | 41 | `SPELL_COUNTERED` |
 | | 43 | `ENTERED_TAPPED` |
 | | 44-47 | `MANA_ADDED`, `MANA_REFUSED`, `MANA_UNDONE`, `UNDO_MANA_FAILED` |
+| | 49 | `COST_PAID` |
 | `CardAttribute` | 1-8 | `AttrTapped` through `AttrDamage` |
 | | 10 | `AttrActiveFace` |
 | `CardToMove` field | 5 | `active_face` |

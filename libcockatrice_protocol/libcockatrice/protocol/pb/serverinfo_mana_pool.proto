@@ -1,0 +1,11 @@
+syntax = "proto2";
+
+// Mana in a pool or mana taken from it, one count per type (the six stock pool counters; c is colourless).
+message ServerInfo_ManaPool {
+    optional sint32 w = 1;
+    optional sint32 u = 2;
+    optional sint32 b = 3;
+    optional sint32 r = 4;
+    optional sint32 g = 5;
+    optional sint32 c = 6;
+}
