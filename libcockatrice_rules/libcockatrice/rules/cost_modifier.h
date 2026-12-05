@@ -3,6 +3,7 @@
 
 #include "card_script.h"
 #include "cost.h"
+#include "count_expr.h"
 #include "valid_selector.h"
 
 #include <QList>
@@ -51,6 +52,11 @@ struct CostModifier
     /// Reduce: how many times `colors` (or one generic mana when there is none) is removed. Raise: the
     /// extra generic mana. Always 0 when amountReason is set.
     int amount = 0;
+    /// `Amount$ X` where X is a count the server can evaluate at cast time (COST-S1): the caller evaluates
+    /// `count` against the board of the static's source and stores the result in `amount`. Never set together
+    /// with an amount reason.
+    bool counted = false;
+    CountExpr count;
     /// `Color$`: shards removed (reduce) or added (raise), amount times. When set, amount does not add generic mana.
     ManaCost colors;
     /// Raise: the mana shards of `Cost$` (`B`), added once.
