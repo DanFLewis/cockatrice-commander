@@ -12,6 +12,16 @@ message Event_GameLogNotice {
         UNDO_DRAW_FAILED = 1;
         // Commander rules: a player has taken 21 or more combat damage from a single commander
         COMMANDER_DAMAGE_LETHAL = 2;
+        // Commander rules: a player's life total dropped to 0 or less
+        LIFE_LETHAL = 3;
+        // Commander rules: a player has 10 or more poison counters
+        POISON_LETHAL = 4;
+        // Commander rules: the active player ends the turn with more than 7 cards in hand; value holds the hand size
+        HAND_SIZE_EXCEEDED = 5;
+        // Commander rules: a commander moved to a graveyard, exile, hand or library; card_id, card_name and zone_name say where
+        COMMANDER_ZONE_CHANGE = 6;
+        // Commander rules: the monarch drew a card at the end step
+        MONARCH_DRAW = 7;
     }
 
     extend GameEvent {
@@ -19,4 +29,8 @@ message Event_GameLogNotice {
     }
 
     optional NoticeType notice_type = 1;
+    optional sint32 card_id = 2 [default = -1];
+    optional string card_name = 3;
+    optional string zone_name = 4;
+    optional sint32 value = 5;
 }

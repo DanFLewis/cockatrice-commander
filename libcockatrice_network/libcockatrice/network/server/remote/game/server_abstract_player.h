@@ -24,13 +24,15 @@ template <typename T> class QList;
 class Server_AbstractPlayer : public Server_AbstractParticipant
 {
     Q_OBJECT
+protected:
+    void getPlayerProperties(ServerInfo_PlayerProperties &result) override;
+
 private:
     class MoveCardCompareFunctor;
 
     QMap<int, Server_Arrow *> arrows;
 
     void sendCreateTokenEvents(Server_CardZone *zone, Server_Card *card, int xCoord, int yCoord, GameEventStorage &ges);
-    void getPlayerProperties(ServerInfo_PlayerProperties &result) override;
 
     /// Validates the preconditions shared by every reveal and resolves the source zone.
     Response::ResponseCode

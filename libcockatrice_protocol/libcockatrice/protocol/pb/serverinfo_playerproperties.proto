@@ -21,4 +21,7 @@ message ServerInfo_PlayerProperties {
     optional bool sideboard_locked = 8;
     optional bool judge = 9;
     optional PlaymatParams playmat_params = 10;
+    // Commander rules designations; at most one player holds each
+    optional bool monarch = 11;
+    optional bool initiative = 12;
 }
