@@ -99,7 +99,6 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                     continue;
                 }
                 using R = rules::CombatRestriction;
-                const QString by = QStringLiteral(" (%1)").arg(nameOf(source));
                 for (const CombatAttack &attack : attacks) {
                     const Server_Card *attacker = cardOf(game, attack.attackerPlayerId, attack.attackerCardId);
                     const bool attackerMatches =
@@ -145,7 +144,7 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                             }
                             break;
                         case R::BlockerCount: {
-                            const int count = attack.blockers.size();
+                            const int count = int(attack.blockers.size());
                             if (attackerMatches && blockersDeclared && count > 0 &&
                                 ((restriction.hasMin && count < restriction.minBlockers) ||
                                  (restriction.hasMax && count > restriction.maxBlockers))) {
