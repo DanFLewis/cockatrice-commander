@@ -26,18 +26,71 @@ bool endOfTurnDuration(const QString &value)
 
 } // namespace
 
+ScriptAbility effectTriggerLine(const QString &svarValue)
+{
+    ScriptAbility line = ScriptAbility::parse(svarValue);
+    for (int i = line.params.size() - 1; i >= 0; --i) {
+        if (line.params[i].first == QLatin1String("TriggerZones") && line.params[i].second.trimmed() == QLatin1String("Command")) {
+            line.params.removeAt(i);
+        }
+    }
+    return line;
+}
+
 EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<QString, QString> &svars)
 {
     EffectStaticSpec spec;
-    static const QSet<QString> allowed = {"StaticAbilities", "Duration", "Name", "Defined"};
+    static const QSet<QString> allowed = {"StaticAbilities", "Triggers", "Duration", "Name", "Defined", "Image"};
     spec.reasons = checkLinkParams(link, allowed, false);
     if (link.has(QStringLiteral("Defined")) && link.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
         spec.reasons.append(QStringLiteral("param:Effect.Defined"));
     }
-    if (!endOfTurnDuration(link.param(QStringLiteral("Duration")))) {
-        spec.reasons.append(QStringLiteral("duration:") + link.param(QStringLiteral("Duration")).trimmed());
+
+    // Triggers$: each named SVar is a trigger line. A mode the server can't offer, or an Execute chain it can't run,
+    // keeps the whole Effect manual (the reason is the trigger's own).
+    static thread_local int depth = 0; // a trigger whose chain holds another Effect is read, not recursed forever
+    if (link.has(QStringLiteral("Triggers"))) {
+        const QStringList names = link.param(QStringLiteral("Triggers")).split(QLatin1Char(','), Qt::SkipEmptyParts);
+        if (names.isEmpty() || names.size() >= kEffectTriggerStride || depth > 2) {
+            spec.reasons.append(QStringLiteral("trigger:count"));
+        } else {
+            CardFace scratch; // checkChain reads only the SVars of the face the trigger came from
+            scratch.svars = svars;
+            ++depth;
+            for (const QString &raw : names) {
+                const QString triggerName = raw.trimmed();
+                if (triggerName.isEmpty() || triggerName.contains(QLatin1Char(' ')) || spec.triggers.contains(triggerName)) {
+                    spec.reasons.append(QStringLiteral("trigger:count"));
+                    continue;
+                }
+                if (!svars.contains(triggerName)) {
+                    spec.reasons.append(QStringLiteral("svar-missing:") + triggerName);
+                    continue;
+                }
+                const ScriptAbility trigger = effectTriggerLine(svars.value(triggerName));
+                if (!trigger.isValid() || trigger.kind != QLatin1String("Mode")) {
+                    spec.reasons.append(QStringLiteral("trigger:unparsed"));
+                    continue;
+                }
+                spec.reasons.append(checkTriggerLine(scratch, trigger));
+                spec.triggers.append(triggerName);
+            }
+            --depth;
+        }
     }
+
+    const QString duration = link.param(QStringLiteral("Duration")).trimmed();
+    if (duration == QLatin1String("Permanent") && !spec.triggers.isEmpty()) {
+        spec.permanent = true; // an emblem: the triggers stay for the rest of the game
+    } else if (!endOfTurnDuration(duration)) {
+        spec.reasons.append(QStringLiteral("duration:") + duration);
+    }
+
     const QString name = link.param(QStringLiteral("StaticAbilities")).trimmed();
+    if (name.isEmpty() && !spec.triggers.isEmpty()) {
+        spec.reasons.removeDuplicates();
+        return spec;
+    }
     if (name.isEmpty() || name.contains(QLatin1Char(',')) || name.contains(QLatin1Char(' '))) {
         spec.reasons.append(QStringLiteral("static:count"));
         return spec;
@@ -75,7 +128,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             spec.reasons.append(QStringLiteral("static:combat"));
         }
     }
-    if (!usable && spec.reasons.isEmpty()) {
+    if (!usable && spec.triggers.isEmpty() && spec.reasons.isEmpty()) {
         spec.reasons.append(QStringLiteral("static:mode.") + spec.ability.api);
     }
     spec.reasons.removeDuplicates();

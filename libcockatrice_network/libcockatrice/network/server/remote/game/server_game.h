@@ -136,6 +136,7 @@ private:
     /// offers once the command is finished.
     QList<TriggerEvent> pendingTriggerEvents;
     QList<EndOfTurnBuff> eotBuffs;
+    int nextEffectId = 0;
     QList<EffectStatic> effectStatics; ///< FX-S1: Effect statics until end of turn (server_effect_statics.h)
     void clearEffectStaticsAtTurnEnd();
     SbaState sbaState; ///< what the advisory state-based actions remember between commands (server_sba.h)
@@ -429,9 +430,12 @@ public:
     {
         return effectStatics;
     }
-    void addEffectStatic(const EffectStatic &entry)
+    /// Adds @p entry under a fresh id (FX-S3) and returns it.
+    int addEffectStatic(EffectStatic entry)
     {
+        entry.id = nextEffectId++;
         effectStatics.append(entry);
+        return entry.id;
     }
     void removeEffectStatic(const EffectStatic &entry)
     {
