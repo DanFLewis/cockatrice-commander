@@ -5,6 +5,7 @@ set(HEADERS libcockatrice/rules/card_script.h libcockatrice/rules/card_script_li
             libcockatrice/rules/script_support.h libcockatrice/rules/target_spec.h libcockatrice/rules/token_effect.h
             libcockatrice/rules/trigger_spec.h
             libcockatrice/rules/valid_selector.h
+            libcockatrice/rules/zone_move_spec.h
 )
 
 add_library(
@@ -16,6 +17,7 @@ add_library(
                              libcockatrice/rules/script_support.cpp libcockatrice/rules/target_spec.cpp
                              libcockatrice/rules/token_effect.cpp libcockatrice/rules/trigger_spec.cpp
                              libcockatrice/rules/valid_selector.cpp
+                             libcockatrice/rules/zone_move_spec.cpp
 )
 
 target_include_directories(libcockatrice_rules PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
