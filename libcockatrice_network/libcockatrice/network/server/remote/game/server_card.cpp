@@ -34,6 +34,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/utility/clamped_arithmetic.h>
 #include <libcockatrice/utility/counter_limits.h>
+#include <libcockatrice/utility/string_limits.h>
 #include <string>
 
 Server_Card::Server_Card(const CardRef &cardRef, int _id, int _coord_x, int _coord_y, Server_CardZone *_zone)
@@ -72,6 +73,7 @@ void Server_Card::resetState(bool keepAnnotations)
     }
     setDoesntUntap(false);
     damage = 0;
+    setActiveFace(QString());
 }
 
 void Server_Card::setDamage(int _damage)
@@ -129,6 +131,12 @@ QString Server_Card::setAttribute(CardAttribute attribute, const QString &avalue
             }
             return QString::number(damage);
         }
+        case AttrActiveFace:
+            if (avalue.size() > MAX_NAME_LENGTH) {
+                return QString(); // too long to be a face name; null means invalid
+            }
+            setActiveFace(avalue);
+            break;
     }
     if (event) {
         event->set_attr_value(avalue.toStdString());
@@ -228,6 +236,9 @@ void Server_Card::getInfo(ServerInfo_Card *info)
     }
     if (damage > 0) {
         info->set_damage(damage);
+    }
+    if (!facedown && !activeFace.isEmpty()) {
+        info->set_active_face(activeFace.toStdString());
     }
 
     QMapIterator<int, int> cardCounterIterator(counters);
