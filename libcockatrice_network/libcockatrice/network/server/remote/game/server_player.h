@@ -9,6 +9,8 @@
 #include <QMap>
 #include <qtmetamacros.h>
 
+struct PendingResolve;
+
 class GameEventStorage;
 class ServerInfo_User;
 class Server_AbstractUserInterface;
@@ -194,6 +196,9 @@ public:
                                           const QList<QStringList> &answers,
                                           GameEventStorage &ges,
                                           const QString &faceName = {});
+    /// PROMPT-AFTER: @p pending (already closed unanswered) listed cards an earlier Draw link would draw. Performs the
+    /// links up to and including that draw as one undoable resolve and leaves the spell on the stack for the rest.
+    void drawThenManual(const PendingResolve &pending, const QString &why, GameEventStorage &ges);
     Response::ResponseCode cmdChangeZoneProperties(const Command_ChangeZoneProperties &cmd,
                                                    ResponseContainer &rc,
                                                    GameEventStorage &ges) override;

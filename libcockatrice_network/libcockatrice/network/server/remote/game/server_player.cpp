@@ -1176,6 +1176,34 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
     return advanceResolve(card, stack, {}, ges, nameFromStdString(cmd.face_name()));
 }
 
+void Server_Player::drawThenManual(const PendingResolve &pending, const QString &why, GameEventStorage &ges)
+{
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    Server_CardZone *stack = zones.value(ZoneNames::STACK);
+    Server_Card *card = stack ? stack->getCard(pending.cardId) : nullptr;
+    if (!library || !card || conceded || game->getPendingResolve()) {
+        return;
+    }
+    ResolveRecord record;
+    PromptCursor cursor(pending.answers);
+    cursor.truncateAtReveal = true;
+    QString warning;
+    const QString reason = CardEffectResolver(game, this, *library)
+                               .resolve(card, stack, ges, &record, &warning, &cursor, pending.faceName);
+    if (!reason.isEmpty() || !cursor.truncated) {
+        return; // nothing was drawn: the spell waits on the stack as it did
+    }
+    game->pushResolveRecord(record);
+    Event_GameLogNotice event;
+    event.set_card_name(pending.cardName.toStdString());
+    event.set_card_id(card->getId());
+    event.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+    event.set_reason(QStringLiteral("%1 (the question was not answered: %2); the spell stays on the stack")
+                         .arg(warning, why)
+                         .toStdString());
+    ges.enqueueGameEvent(event, playerId);
+}
+
 Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
                                                      Server_CardZone *stack,
                                                      const QList<QStringList> &answers,
@@ -1216,6 +1244,7 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
         pending.responderId = cursor.needed.responderId >= 0 ? cursor.needed.responderId : playerId;
         pending.answers = answers;
         pending.spec = cursor.needed;
+        pending.revealsDraw = cursor.revealsDraw;
         pending.deadline = game->promptDeadline();
         game->openPrompt(pending, ges);
         return Response::RespOk;

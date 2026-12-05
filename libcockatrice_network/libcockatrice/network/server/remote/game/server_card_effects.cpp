@@ -2273,8 +2273,18 @@ QString CardEffectResolver::resolve(Server_Card *card,
                         o.cardId = c->getId();
                         spec.options.append(o);
                     }
+                    bool revealsDrawn = false;
+                    for (const Server_Card *c : candidates) {
+                        revealsDrawn = revealsDrawn || plannedDrawn.value(p).contains(const_cast<Server_Card *>(c));
+                    }
+                    if (revealsDrawn && prompts.truncateAtReveal && prompts.wouldAsk()) {
+                        // The caster never answered: keep the draw, leave this pick and the rest for the players.
+                        prompts.truncated = true;
+                        break;
+                    }
                     QStringList keys;
                     if (!ask(spec, keys)) {
+                        prompts.revealsDraw = revealsDrawn && prompts.needed.valid;
                         return prompts.refusal; // empty when cursor->needed holds the question to ask
                     }
                     chosen.clear();
@@ -2306,6 +2316,11 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 }
             }
             ++supportedEffects;
+            if (prompts.truncated) {
+                skippedWarnings.append(QStringLiteral("the discard that depends on the cards just drawn, and everything "
+                                                      "after it"));
+                break;
+            }
         } else if ((api == QLatin1String("Pump") && (targeted || link.has(QStringLiteral("Defined")))) ||
                    (api == QLatin1String("PumpAll") && !targeted)) {
             EndOfTurnBuff proto;
@@ -2849,7 +2864,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
         ges.enqueueGameEvent(notice, caster->getPlayerId());
     }
 
-    if (!spellPlaced) {
+    if (prompts.truncated) {
+        record.noSpell = true; // the spell stays on the stack for the players to finish by hand
+    } else if (!spellPlaced) {
         if (flashbackExile) {
             const QString name = nameOf(card);
             moveCards(ges, caster, stack, {card}, caster->getZones().value(ZoneNames::EXILE), 0);
