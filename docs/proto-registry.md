@@ -34,6 +34,7 @@ line there when you reserve one.
 | | 21 | `COMBAT_REFUSED` |
 | | 30-31 | `LETHAL_DAMAGE`, `LOYALTY_ZERO` |
 | | 35 | `TRIGGER_FLOOD_CAPPED` |
+| | 43 | `ENTERED_TAPPED` |
 | `CardAttribute` | 1-8 | `AttrTapped` through `AttrDamage` |
 
 The older core ranges (1000-1036 for game commands and so on) are not repeated here; the test covers them.
