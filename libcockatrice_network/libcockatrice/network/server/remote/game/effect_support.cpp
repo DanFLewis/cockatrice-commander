@@ -81,6 +81,9 @@ QString planTokens(const rules::CardScriptLibrary &library,
             .arg(effect.unsupported.join(QStringLiteral(", ")));
     }
     plan.tapped = effect.tapped;
+    plan.attacking = effect.attacking;
+    plan.attackPlayerId = effect.attackPlayerId;
+    plan.attackPlaneswalkers = effect.attackPlaneswalkers;
     plan.ownerIsTargetedController = effect.ownerIsTargetedController;
     if (!effect.amountExpr.isEmpty()) {
         int computed = 0;

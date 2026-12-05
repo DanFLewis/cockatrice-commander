@@ -129,6 +129,12 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             }
             if (key == QLatin1String("Defined") && isRememberedForm(value)) {
                 value = QString::fromLatin1(kRememberedPlayer);
+            } else if (sub.api == QLatin1String("Token") && key == QLatin1String("TokenAttacking") &&
+                       (value.trimmed() == QLatin1String("Remembered") ||
+                        value.trimmed().startsWith(QLatin1String("RememberedPlayer")))) {
+                // Tokens that enter attacking the player this iteration is on (and, when written so, their planeswalkers).
+                value = QString::fromLatin1(kRememberedPlayer) +
+                        (value.contains(QLatin1String("Planeswalker")) ? QStringLiteral("&PW") : QString());
             } else if (key.startsWith(QLatin1String("Remember")) || key.startsWith(QLatin1String("Forget"))) {
                 if (value.trimmed() != QLatin1String("False")) {
                     r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
@@ -164,6 +170,10 @@ QList<ScriptAbility> RepeatEachPlan::instantiate(int playerId, const std::functi
             for (auto &pair : sub.params) {
                 if (pair.first == QLatin1String("Defined") && pair.second == QLatin1String(kRememberedPlayer)) {
                     pair.second = QStringLiteral("%1:%2").arg(QLatin1String(kRememberedPlayer)).arg(playerId);
+                } else if (pair.first == QLatin1String("TokenAttacking") &&
+                           pair.second.startsWith(QLatin1String(kRememberedPlayer)) && !pair.second.contains(QLatin1Char(':'))) {
+                    // "RepeatEachPlayer" or "RepeatEachPlayer&PW" -> "RepeatEachPlayer:<id>[&PW]"
+                    pair.second.insert(QByteArray(kRememberedPlayer).size(), QStringLiteral(":%1").arg(playerId));
                 }
             }
         }

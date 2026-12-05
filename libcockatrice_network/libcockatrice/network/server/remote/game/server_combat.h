@@ -41,6 +41,8 @@ struct CombatAttack
     /// Blockers were declared for it. Stays set when they leave combat (rule 509.1h), so the attacker then
     /// deals no combat damage unless it has trample.
     bool blocked = false;
+    /// Put onto the battlefield attacking (rule 508.4): never declared as an attacker, so no attack triggers.
+    bool enteredAttacking = false;
 };
 
 /// Something combat can't check, named after the card it concerns (shown to the players, never enforced).
@@ -220,6 +222,11 @@ QString confirmCombat(Server_Game *game,
                       GameEventStorage &ges);
 
 void sendChanged(Server_Game *game, GameEventStorage &ges);
+/// A token (or other permanent) put onto the battlefield attacking (rule 508.4): joins the combat as attacking
+/// the player (and their planeswalker or battle, or -1), flagged so it never counts as a declared attacker.
+/// Returns the name of what it attacks, or an empty string when the defender is gone (nothing changes).
+QString enterAttacking(Server_Game *game, GameEventStorage &ges, Server_Player *owner, Server_Card *token,
+                       int defenderPlayerId, int defenderCardId);
 /// A card left the battlefield, or a hand edit took it out of combat as an attacker (@p asAttackerOnly).
 void cardLeft(Server_Game *game, GameEventStorage &ges, int playerId, int cardId, bool asAttackerOnly = false);
 void playerLeft(Server_Game *game, GameEventStorage &ges, int playerId);

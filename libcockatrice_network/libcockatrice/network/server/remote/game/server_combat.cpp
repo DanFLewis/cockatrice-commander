@@ -369,6 +369,41 @@ static void lockBlocksIfAllConfirmed(Server_Game *game, GameEventStorage &ges)
     }
 }
 
+QString enterAttacking(Server_Game *game,
+                       GameEventStorage &ges,
+                       Server_Player *owner,
+                       Server_Card *token,
+                       int defenderPlayerId,
+                       int defenderCardId)
+{
+    Server_Player *defender = findLivePlayer(game, defenderPlayerId);
+    if (!defender || defender == owner) {
+        return {};
+    }
+    QString name = QString::fromStdString(defender->getUserInfo()->name());
+    if (defenderCardId != -1) {
+        Server_CardZone *defenderTable = defender->getZones().value(ZoneNames::TABLE);
+        const Server_Card *target = defenderTable ? defenderTable->getCard(defenderCardId) : nullptr;
+        if (!target) {
+            defenderCardId = -1; // the planeswalker is gone: the token attacks its controller
+        } else {
+            name = target->getName();
+        }
+    }
+    CombatAttack attack;
+    attack.attackerPlayerId = owner->getPlayerId();
+    attack.attackerCardId = token->getId();
+    attack.defenderPlayerId = defenderPlayerId;
+    attack.defenderCardId = defenderCardId;
+    attack.enteredAttacking = true;
+    game->getCombat().setAttack(attack);
+    if (!token->getAttacking()) {
+        setAttr(ges, owner, token->getId(), AttrAttacking, "1");
+    }
+    sendChanged(game, ges);
+    return name;
+}
+
 void cardLeft(Server_Game *game, GameEventStorage &ges, int playerId, int cardId, bool asAttackerOnly)
 {
     CombatState &state = game->getCombat();
@@ -730,6 +765,9 @@ static void offerAttackTriggers(Server_Game *game, const rules::CardScriptLibrar
     CombatState &state = game->getCombat();
     QList<TriggerEvent> events;
     for (const CombatAttack &attack : state.getAttacks()) {
+        if (attack.enteredAttacking) {
+            continue; // never declared as an attacker: no "whenever attacks" trigger
+        }
         Server_Player *attacker = findLivePlayer(game, attack.attackerPlayerId);
         Server_CardZone *table = attacker ? attacker->getZones().value(ZoneNames::TABLE) : nullptr;
         Server_Card *card = table ? table->getCard(attack.attackerCardId) : nullptr;
@@ -744,7 +782,11 @@ static void offerAttackTriggers(Server_Game *game, const rules::CardScriptLibrar
         event.providerId = card->getProviderId();
         event.controllerId = attack.attackerPlayerId;
         event.defenderPlayerId = attack.defenderPlayerId;
-        event.attackAlone = state.getAttacks().size() == 1;
+        int declaredAttackers = 0;
+        for (const CombatAttack &other : state.getAttacks()) {
+            declaredAttackers += other.enteredAttacking ? 0 : 1;
+        }
+        event.attackAlone = declaredAttackers == 1;
         if (attack.defenderCardId != -1) {
             Server_Player *defender = findLivePlayer(game, attack.defenderPlayerId);
             Server_CardZone *defenderTable = defender ? defender->getZones().value(ZoneNames::TABLE) : nullptr;
