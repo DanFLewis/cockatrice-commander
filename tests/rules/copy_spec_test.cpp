@@ -3,6 +3,7 @@
 
 #include <QHash>
 #include <QSet>
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <iostream>
 #include <libcockatrice/rules/card_script.h>
