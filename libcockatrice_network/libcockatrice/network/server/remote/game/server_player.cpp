@@ -1320,6 +1320,11 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
     const PendingResolve pending = *current;
     if (cmd.cancel()) {
         game->closePrompt(Event_PromptClosed::CANCELLED, QStringLiteral("cancelled"), ges);
+        if (pending.spec.declinesOffer) {
+            // OFFER-TARGET: declining the target of an offered trigger declines the trigger; the ability token leaves
+            // the stack and nothing else changes.
+            effectsupport::withdrawOffers(game, {{pending.casterId, pending.cardId}}, ges);
+        }
         return Response::RespOk;
     }
 

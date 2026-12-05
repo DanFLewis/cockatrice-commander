@@ -590,6 +590,9 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         Event_DestroyCard event;
         event.set_zone_name(startzone->getName().toStdString());
         event.set_card_id(static_cast<google::protobuf::uint32>(card->getId()));
+        if (card->isOfferedTrigger()) {
+            event.set_ability_token(true);
+        }
         ges.enqueueGameEvent(event, playerId);
 
         if (Server_Card *stashedCard = card->takeStashedCard()) {
