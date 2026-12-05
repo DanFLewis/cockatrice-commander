@@ -176,8 +176,8 @@ QString Server_Card::canonicalCounterType(int id)
 
 QString Server_Card::getCounterType(int id) const
 {
-    const QString canonical = canonicalCounterType(id);
-    return canonical.isEmpty() ? counterTypes.value(id) : canonical;
+    // Only counters registered by name count as named: an old client's plain id 100 stays unnamed.
+    return counterTypes.value(id);
 }
 
 QMap<int, QString> Server_Card::getCounterTypes() const
@@ -208,12 +208,12 @@ int Server_Card::counterIdForType(const QString &type) const
         }
         next = qMax(next, it.key() + 1);
     }
-    return counterTypes.size() >= MAX_DYNAMIC_COUNTER_TYPES ? -1 : next;
+    return next - FIRST_DYNAMIC_COUNTER_ID >= MAX_DYNAMIC_COUNTER_TYPES ? -1 : next;
 }
 
 bool Server_Card::setCounterWithType(int id, const QString &type, int value, Event_SetCardCounter *event)
 {
-    if (id >= FIRST_DYNAMIC_COUNTER_ID && !type.isEmpty() && value > 0) {
+    if (!type.isEmpty() && value > 0) {
         counterTypes.insert(id, normalizeCounterType(type));
     }
     return setCounter(id, value, event);

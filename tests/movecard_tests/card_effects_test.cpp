@@ -2056,3 +2056,46 @@ TEST_F(NamedCountersTest, LeavingTheBattlefieldClearsNamedCounters)
         EXPECT_TRUE(card->getCounterTypes().isEmpty());
     }
 }
+
+TEST_F(NamedCountersTest, PlainIdOneHundredFromAnOldClientDoesNotChangePT)
+{
+    startGame();
+    Server_Card *bear = enter(players[0], "Test Bear");
+    GameEventStorage ges;
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_SetCardCounter::ext);
+    cmd->set_zone(ZoneNames::TABLE);
+    cmd->set_card_id(bear->getId());
+    cmd->set_counter_id(100);
+    cmd->set_counter_value(3);
+    ASSERT_EQ(send(players[0], command, ges), Response::RespOk);
+    EXPECT_EQ(bear->getCounter(100), 3);
+    EXPECT_TRUE(bear->getCounterType(100).isEmpty());
+    EXPECT_EQ(pt(bear), "2/2");
+    cmd->set_counter_id(101);
+    ASSERT_EQ(send(players[0], command, ges), Response::RespOk);
+    EXPECT_EQ(pt(bear), "2/2");
+}
+
+TEST_F(NamedCountersTest, UndoKeepsDynamicCounterIdsStable)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_EQ(setNamed(players[1], bear, "Brick", 2), Response::RespOk);
+    ASSERT_EQ(setNamed(players[1], bear, "Gold", 4), Response::RespOk);
+    const int gold = bear->counterIdForType("gold");
+    ASSERT_GE(gold, 200);
+    ASSERT_EQ(setNamed(players[1], bear, "Brick", 0), Response::RespOk); // frees the lower id
+    ASSERT_EQ(bear->counterIdForType("gold"), gold);
+    Server_Card *spell = put(players[0], "Test Purge", ZoneNames::STACK);
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(players[0], spell, resolveGes), Response::RespOk);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    Server_Card *restored = zone(players[1], ZoneNames::TABLE)->getCard(bear->getId());
+    ASSERT_NE(restored, nullptr);
+    EXPECT_EQ(restored->getCounter(gold), 4);
+    EXPECT_EQ(restored->getCounterType(gold), "gold");
+    EXPECT_EQ(restored->getCounters().size(), 1);
+}

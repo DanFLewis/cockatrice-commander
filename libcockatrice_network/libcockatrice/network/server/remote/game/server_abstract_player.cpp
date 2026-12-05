@@ -1172,6 +1172,8 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
                 _event.set_zone_name(card->getZone()->getName().toStdString());
                 _event.set_card_id(card->getId());
 
+                // Reuses each counter's id and type. A clone that already holds other named counters could end up with
+                // different dynamic ids than the source, so ids are only guaranteed stable for undo, not for clones.
                 if (card->setCounterWithType(i.key(), targetCard->getCounterType(i.key()), i.value(), &_event)) {
                     ges.enqueueGameEvent(_event, playerId);
                 }
