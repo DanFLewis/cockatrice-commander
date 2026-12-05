@@ -51,6 +51,8 @@ message Event_GameLogNotice {
         // Automated card effects: card_id (in zone_name, the battlefield) entered tapped because its own replacement
         // effect says so; card_name is the card.
         ENTERED_TAPPED = 43;
+        // Automated card effects: until-end-of-turn buffs expired at the turn change; value is how many
+        EOT_BUFFS_CLEARED = 39;
     }
 
     extend GameEvent {

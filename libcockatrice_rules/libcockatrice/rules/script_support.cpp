@@ -40,6 +40,9 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"TakeInitiative", {"Defined"}},
         {"Tap", {"ValidTgts", "TargetMin", "TargetMax"}},
         {"Untap", {"ValidTgts", "TargetMin", "TargetMax"}},
+        // Until-end-of-turn buffs with fixed amounts and plain keywords; the server keeps them in EndOfTurnBuff.
+        {"Pump", {"ValidTgts", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax"}},
+        {"PumpAll", {"ValidCards", "NumAtt", "NumDef", "KW"}},
         // Clears Forge's remembered/imprinted bookkeeping, which the server does not keep.
         {"Cleanup", {}},
         // Prompts (docs/forge-rules.md, step 4): the caster picks modes or a player.
@@ -62,7 +65,7 @@ const QSet<QString> &commonParams()
 const QSet<QString> &numericParams()
 {
     static const QSet<QString> params = {"NumCards",   "LifeAmount", "NumDmg", "AddPower",
-                                         "AddToughness", "CharmNum",  "MinCharmNum"};
+                                         "AddToughness", "CharmNum",  "MinCharmNum", "NumAtt", "NumDef"};
     return params;
 }
 
@@ -154,6 +157,14 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             }
             continue;
         }
+        if (key == QLatin1String("KW") && allowed.contains(key)) {
+            QStringList unsupported;
+            pumpKeywords(value, &unsupported);
+            for (const QString &keyword : unsupported) {
+                reasons.append(QStringLiteral("pump-param:KW.") + keyword);
+            }
+            continue;
+        }
         if (key == QLatin1String("LibraryPosition") && allowed.contains(key) && value.trimmed() != QLatin1String("0") &&
             value.trimmed() != QLatin1String("-1")) {
             reasons.append(QStringLiteral("expr:%1.%2").arg(ability.api, key));
@@ -173,7 +184,8 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
 {
     const QString &api = ability.api;
     const bool moves = api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone") ||
-                       api == QLatin1String("Tap") || api == QLatin1String("Untap");
+                       api == QLatin1String("Tap") || api == QLatin1String("Untap") ||
+                       api == QLatin1String("Pump");
     const bool damages = api == QLatin1String("DealDamage");
     if (api == QLatin1String("DamageAll")) {
         if (!ability.has(QStringLiteral("NumDmg"))) {
@@ -384,6 +396,26 @@ QStringList checkAbilityLink(const ScriptAbility &ability, bool playerChosen)
     }
     return reasons;
 }
+
+QStringList pumpKeywords(const QString &kw, QStringList *unsupported)
+{
+    static const QSet<QString> simple = {"Flying",     "Trample",   "Deathtouch",    "Lifelink",
+                                         "First Strike", "Double Strike", "Vigilance", "Menace",
+                                         "Indestructible", "Hexproof", "Reach",       "Haste"};
+    QStringList result;
+    for (const QString &part : kw.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
+        const QString keyword = part.trimmed();
+        if (simple.contains(keyword)) {
+            if (!result.contains(keyword)) {
+                result.append(keyword);
+            }
+        } else if (unsupported) {
+            unsupported->append(keyword);
+        }
+    }
+    return result;
+}
+
 bool changesTypes(const ScriptAbility &ability)
 {
     if (!ability.isValid() || ability.api != QLatin1String("Continuous")) {

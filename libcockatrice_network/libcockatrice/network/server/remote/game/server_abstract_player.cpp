@@ -461,6 +461,10 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
     }
 
     if (startzone != targetzone) {
+        // A card that leaves the battlefield (or goes to another player's) loses its until-end-of-turn buffs
+        if (startzone->getName() == ZoneNames::TABLE && startzone->getPlayer()) {
+            game->pruneEotBuffsOf(startzone->getPlayer()->getPlayerId(), card->getId());
+        }
         // Delete all arrows from and to the card
         for (auto *player : game->getPlayers().values()) {
             QList<int> arrowsToDelete;

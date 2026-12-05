@@ -20,11 +20,22 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
     if (card->getFaceDown()) {
         return {};
     }
+    QStringList keywords;
     const auto lookup = library.find(card->getName());
-    if (!lookup) {
-        return {};
+    if (lookup) {
+        keywords = lookup.script->faces[qMax(0, lookup.face)].keywords;
     }
-    return lookup.script->faces[qMax(0, lookup.face)].keywords;
+    // Keywords granted until end of turn by Pump and PumpAll.
+    const Server_CardZone *zone = card->getZone();
+    if (zone && zone->getPlayer() && zone->getPlayer()->getGame()) {
+        for (const QString &granted : zone->getPlayer()->getGame()->eotKeywordsOf(zone->getPlayer()->getPlayerId(),
+                                                                                 card->getId())) {
+            if (!keywords.contains(granted)) {
+                keywords.append(granted);
+            }
+        }
+    }
+    return keywords;
 }
 
 const CombatAttack *CombatState::findAttack(int attackerPlayerId, int attackerCardId) const
