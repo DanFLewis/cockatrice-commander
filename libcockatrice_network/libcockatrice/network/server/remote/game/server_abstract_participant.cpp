@@ -508,8 +508,9 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &command, Respo
     } else {
         g->clearEntered(); // resolves, undos and other commands that move cards never offer
     }
-    // Leaving removes this participant and may close the game; removeParticipant recomputes for itself.
+    // Leaving removes this participant and may close the game; removeParticipant recomputes and flushes for itself.
     g->recomputeStatics(ges);
+    g->flushRulesState(ges);
     return response;
 }
 

@@ -685,6 +685,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     record.spellName = card->getFaceDown() ? QString() : card->getName();
     record.spellWasToken = card->getDestroyOnZoneChange();
     record.originalStackIndex = qMax(0, stack->getCards().indexOf(card));
+    record.globalStackIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
     record.spellSnapshot = snapshotCard(card, caster->getPlayerId(), caster->getPlayerId(), ZoneNames::GRAVE, 0);
 
     for (const Step &step : steps) {
@@ -876,6 +877,9 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     if (record.spellWasToken) {
         Server_Card *restoredSpell = recreateToken(caster, ZoneNames::STACK, record.spellSnapshot, ges);
         restoreCardState(caster, ZoneNames::STACK, restoredSpell, record.spellSnapshot, ges);
+        if (restoredSpell != nullptr) {
+            game->setStackSlot(caster->getPlayerId(), restoredSpell->getId(), record.globalStackIndex);
+        }
     } else {
         CardToMove spellReturn;
         spellReturn.set_card_id(record.spellCardId);
@@ -883,6 +887,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         const int stackPos = qMin(record.originalStackIndex, casterStack->getCards().size());
         caster->moveCard(ges, casterGrave, {&spellReturn}, casterStack, stackPos, 0, false);
         restoreCardState(caster, ZoneNames::STACK, casterStack->getCard(record.spellCardId), record.spellSnapshot, ges);
+        game->setStackSlot(caster->getPlayerId(), record.spellCardId, record.globalStackIndex);
     }
 
     for (int i = record.steps.size() - 1; i >= 0; --i) {
