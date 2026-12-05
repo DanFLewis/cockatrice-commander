@@ -30,7 +30,9 @@ line there when you reserve one.
 | | 2040 | `Event_StackChanged` |
 | `Event_GameLogNotice.NoticeType` | 1-14 | `UNDO_DRAW_FAILED` through `TRIGGER_OFFERED` |
 | | 21 | `COMBAT_REFUSED` |
-| `CardAttribute` | 1-7 | `AttrTapped` through `AttrDoesntUntap` |
+| | 30-31 | `LETHAL_DAMAGE`, `LOYALTY_ZERO` |
+| | 35 | `TRIGGER_FLOOD_CAPPED` |
+| `CardAttribute` | 1-8 | `AttrTapped` through `AttrDamage` |
 
 The older core ranges (1000-1036 for game commands and so on) are not repeated here; the test covers them.
 The `extend` blocks for `Response`, `SessionCommand`, `ModeratorCommand` and the rest are likewise checked per

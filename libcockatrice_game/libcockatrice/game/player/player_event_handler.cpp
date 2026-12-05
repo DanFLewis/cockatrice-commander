@@ -259,6 +259,10 @@ void PlayerEventHandler::setCardAttrHelper(const GameEventContext &context,
             card->setDoesntUntap(value);
             break;
         }
+        case AttrDamage: {
+            // Marked damage has no board UI in the desktop client yet; it must never fall through to tapping.
+            break;
+        }
         case AttrPT: {
             emit logSetPT(player, card, avalue);
             card->setPT(avalue);
@@ -621,6 +625,10 @@ void PlayerEventHandler::eventGameLogNotice(const Event_GameLogNotice &event)
         case Event_GameLogNotice::RESOLVE_REFUSED:
             emit logResolveRefused(player, QString::fromStdString(event.card_name()),
                                    QString::fromStdString(event.reason()));
+            break;
+        case Event_GameLogNotice::LETHAL_DAMAGE:
+        case Event_GameLogNotice::LOYALTY_ZERO:
+            // Shown in the replay history; the desktop client has no board highlight for them yet.
             break;
         default:
             qWarning() << "Received Event_GameLogNotice with unknown noticeType: " << type;

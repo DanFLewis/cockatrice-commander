@@ -17,6 +17,7 @@ set(HEADERS
     game/server_match_game_factory.h
     game/server_player.h
     game/server_pt_statics.h
+    game/server_trigger_offers.h
     game/server_rules_support.h
     game/server_spectator.h
     server.h
@@ -47,6 +48,7 @@ add_library(
   game/server_pt_statics.cpp
   game/server_rules_support.cpp
   game/server_spectator.cpp
+  game/server_trigger_offers.cpp
   server.cpp
   server_abstractuserinterface.cpp
   server_database_interface.cpp

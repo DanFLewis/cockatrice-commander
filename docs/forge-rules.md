@@ -43,6 +43,7 @@ cardsfolder.
 | Coverage | Per ability chain. An ability is fully automated when everything its `SubAbility$`/`Execute$`/SVar chain uses is supported. When a spell's `SubAbility$` chain has at least one supported non-`Cleanup` link alongside unautomated links (or a spell-level static/replacement), `Command_ResolveCard` runs the supported parts, records them for Undo Resolve, and emits `CARD_PARTIALLY_RESOLVED` with a warning listing what to finish by hand. Spells with zero supported effects are refused (`RESOLVE_REFUSED`). |
 | Hidden info | Anything that reads a hidden zone (`PeekAndReveal`, library searches, `Dig`) is unsupported until it goes through the existing private-reveal paths (`cmdRevealCards`, zone visibility) and that is reviewed. |
 | Undo | Each Resolve emits one batch of ordinary game events and can be undone as a unit ("undo last resolve"). |
+| Damage | Marked damage is a `Server_Card` field (`AttrDamage`, `ServerInfo_Card.damage`), not a counter or the annotation; any zone change zeroes it. Toughness is the displayed P/T (else the script's base). Damage destroys a creature only inside the Resolve that dealt it (one last `LeaveBattlefield` step of the same record, so undo brings it back); everywhere else lethal damage is only flagged (`LETHAL_DAMAGE`). With card effects automated, `setActivePlayer` clears all damage. Planeswalkers and battles lose their one counter kind. |
 | Drift | No shadow rules state. Statics are recomputed from the live board after every command, so manual actions can't desync automation. |
 
 ## Script format (what the parser handles)
@@ -132,6 +133,12 @@ cardsfolder.
    card to its owner's zone, DealDamage and targeted GainLife/LoseLife change a player's life.
    Shroud, Hexproof, Protection and Ward on the target's own script refuse. Tests:
    tests/rules and tests/movecard_tests/card_effects_test.cpp.)*
+5b. Damage on permanents.
+   *(done: `DealDamage` at creatures, planeswalkers and battles, untargeted `DealDamage` with
+   `Defined$`, and `DamageAll`. Creatures get marked damage and, when it is lethal, are destroyed
+   in a final step of the same Resolve; the server never destroys anything outside a Resolve.
+   Protocol: `AttrDamage = 8`, `ServerInfo_Card.damage = 18`, notices `LETHAL_DAMAGE = 30` and
+   `LOYALTY_ZERO = 31`. Tests: tests/rules and tests/movecard_tests/card_effects_test.cpp.)*
 6. Additive P/T statics (`S:Mode$ Continuous` with `AddPower`/`AddToughness`) with the base
    and override fields above.
    *(done; no protocol change, the displayed P/T string and `Event_SetCardAttr` carry the result. After
@@ -205,8 +212,10 @@ face is read).
 ## Known gaps
 
 - No mana, priority or combat model on the server; costs are not paid or checked.
-- Damage marked on creatures is not modelled, so creature damage (Fire // Ice, Lightning Bolt at a
-  creature) needs that first.
+- Damage: no combat damage, no prevention shields, and granted keywords (indestructible, deathtouch,
+  regeneration) are not seen. Lethal damage from a later toughness drop is only highlighted by
+  clients, never acted on. The loyalty rule for planeswalkers and battles is a heuristic: a target with
+  zero or several kinds of counter is refused. Regeneration is unsupported (`NoRegen` is ignored).
 - Choices and prompts: Optional, Charm and ChoosePlayer only (step 4, slice S1); Discard, Sacrifice,
   Scry, Surveil, Dig, ChooseType/Color and divided damage are not built yet.
 - Hidden information: peeks and library searches are unsupported until reviewed.
@@ -214,11 +223,15 @@ face is read).
   (restoring the spell to the stack, reversing draws in library order, reversing life and player
   damage changes, and restoring permanents moved by `DestroyAll`, `Destroy`, or `ChangeZone` —
   including stolen permanents, counters, tokens and attachments), refusing with
-  `UNDO_RESOLVE_FAILED` if any affected card has moved since resolution.
+  `UNDO_RESOLVE_FAILED` if any affected card has moved since resolution. Damage and loyalty changes
+  are reversed too; damage that a turn change cleared or whose card was moved by hand is skipped, not
+  a refusal, while a damaged planeswalker or battle that left the battlefield does refuse.
 - Card types come from the card's script. A card with no script (most tokens) is a creature if it
   has P/T and otherwise unknown; a `DestroyAll` that can't tell whether such a card matches is
   refused and names the card.
-- Split cards on the stack can't be resolved yet: the server doesn't know which half was cast.
+- Split cards on the stack can't be resolved yet: the server doesn't know which half was cast
+  (fix: an optional face name on `Command_ResolveCard`), and Fire is `DividedAsYouChoose`, which
+  needs the prompt protocol (build order step 4).
 - Creating a game with `automate_card_effects` on a server with no cardsfolder is refused, but
   only the resolve-side refusal has a test; the create-game check lives in the protocol handler.
 - The desktop client logs resolve notices but has no Resolve button or create-game toggle yet;
@@ -261,10 +274,11 @@ face is read).
   `TargetMin$ 0` spell with no arrow is refused, so a spell cast with no target is moved by hand.
 - Targeting restrictions are read only from the target's own script: keywords granted by other
   cards, and tokens without a script, are not seen. Protection and Ward always refuse.
-- DealDamage resolves only at players. `ValidTgts$ Any` counts as supported in the coverage report
-  although an arrow at a creature, planeswalker or battle is refused. Lifelink and Infect spells are
-  refused, and so is any damage while a face-up permanent has an `R:` line for `DamageDone`; other
-  prevention (emblems, command-zone effects) is not seen.
+- DealDamage resolves at players, creatures, and planeswalkers or battles with one kind of counter;
+  `DamageAll` hits every matching permanent and `ValidPlayers`. `ValidTgts$ Any` is now honest in the
+  coverage report. Lifelink, Infect, Wither and Deathtouch sources are refused, and so is any damage
+  while a face-up permanent has an `R:` line for `DamageDone`; other prevention (emblems,
+  command-zone effects) is not seen.
 - A commander moved by Destroy or ChangeZone is not redirected to the command zone; the usual
   commander zone-change notice is raised and its owner moves it by hand.
 - Tokens: only the `Token` effect with the params listed in build step 7b. Other params (`RememberTokens`,

@@ -424,6 +424,24 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
     Server_Card *card = cardStruct.card;
     int originalPosition = cardStruct.position;
 
+    // Automated card effects: a permanent going from a battlefield to a graveyard dies. Noted before the card is
+    // removed, while it is still what it was; a token is destroyed below and the later hooks never see it.
+    if (game->getAutomateCardEffects() && startzone->getName() == ZoneNames::TABLE &&
+        targetzone->getName() == ZoneNames::GRAVE && !card->isOfferedTrigger()) {
+        TriggerEvent event;
+        event.kind = rules::TriggerSpec::Event::Dies;
+        event.subject = card;
+        event.name = card->getName();
+        event.providerId = card->getProviderId();
+        event.faceDown = card->getFaceDown();
+        event.token = card->getDestroyOnZoneChange();
+        event.controllerId = startzone->getPlayer()->getPlayerId();
+        if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
+            event.facts = serverrules::factsOf(*library, card, true, true);
+        }
+        game->noteTriggerEvent(event);
+    }
+
     bool sourceBeingLookedAt;
     int position = startzone->removeCard(card, sourceBeingLookedAt);
 
@@ -1204,6 +1222,12 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
                 ges.enqueueGameEvent(event, playerId);
             }
 
+            // The token replaces the card in place, so marked damage stays with it
+            if (card->getDamage() != targetCard->getDamage()) {
+                card->setAttribute(AttrDamage, QString::number(targetCard->getDamage()), &event);
+                ges.enqueueGameEvent(event, playerId);
+            }
+
             // Copy counters
             QMapIterator<int, int> i(targetCard->getCounters());
             while (i.hasNext()) {
@@ -1591,6 +1615,9 @@ Server_AbstractPlayer::cmdDumpZone(const Command_DumpZone &cmd, ResponseContaine
             cardInfo->set_annotation(card->getAnnotation().toStdString());
             cardInfo->set_destroy_on_zone_change(card->getDestroyOnZoneChange());
             cardInfo->set_doesnt_untap(card->getDoesntUntap());
+            if (card->getDamage() > 0) {
+                cardInfo->set_damage(card->getDamage());
+            }
 
             QMapIterator<int, int> cardCounterIterator(card->getCounters());
             while (cardCounterIterator.hasNext()) {
@@ -1762,6 +1789,9 @@ Response::ResponseCode Server_AbstractPlayer::revealCards(Server_CardZone *zone,
         cardInfo->set_annotation(card->getAnnotation().toStdString());
         cardInfo->set_destroy_on_zone_change(card->getDestroyOnZoneChange());
         cardInfo->set_doesnt_untap(card->getDoesntUntap());
+        if (card->getDamage() > 0) {
+            cardInfo->set_damage(card->getDamage());
+        }
 
         QMapIterator<int, int> cardCounterIterator(card->getCounters());
         while (cardCounterIterator.hasNext()) {
