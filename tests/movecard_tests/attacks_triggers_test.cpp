@@ -1,4 +1,4 @@
-/** @file spell_cast_triggers_test.cpp
+/** @file attacks_triggers_test.cpp
  *  @brief Attacks triggers offered when the attackers are confirmed (TRIG-S5b).
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
@@ -351,8 +351,6 @@ protected:
     }
 };
 
-} // namespace
-
 TEST_F(AttacksTriggersTest, SelfTriggerIsOfferedWhenTheAttackersAreConfirmed)
 {
     startGame();
@@ -493,3 +491,5 @@ TEST_F(AttacksTriggersTest, OfferCapsApply)
     EXPECT_EQ(offers(players[0]).size(), 25) << "per-player cap";
     EXPECT_EQ(noticeCount(Event_GameLogNotice::TRIGGER_FLOOD_CAPPED), 1);
 }
+
+} // namespace
