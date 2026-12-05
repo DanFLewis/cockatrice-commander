@@ -1,6 +1,7 @@
 set(HEADERS
     game/dump_zone_range.h
     game/effect_handler.h
+    game/defined_resolver.h
     game/effect_support.h
     game/server_abstract_participant.h
     game/server_abstract_player.h
@@ -47,6 +48,7 @@ add_library(
   ${HEADERS}
   game/dump_zone_range.cpp
   game/effect_handler.cpp
+  game/defined_resolver.cpp
   game/effect_support.cpp
   game/effects/animate_handler.cpp
   game/effects/copy_permanent_handler.cpp
