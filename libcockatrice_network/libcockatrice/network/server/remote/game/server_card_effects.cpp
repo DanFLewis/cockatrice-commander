@@ -548,47 +548,49 @@ void targetRange(const rules::ScriptAbility &link, int &min, int &max, int maxOv
     min = qMin(min, max);
 }
 
-/// Reads what one arrow points at, for @p link. Returns the reason it is not a legal target, or an empty string.
-QString readTarget(const rules::CardScriptLibrary &library,
-                   Server_Player *caster,
-                   const Server_Card *spell,
-                   const Server_Card *source,
-                   const rules::ScriptAbility &link,
-                   const Server_Arrow *arrow,
-                   Target &target,
-                   const QStringList &otherZones)
+/// Reads what one arrow points at, for @p link. Sets @p reasonOut when not Legal.
+Legality readTarget(const rules::CardScriptLibrary &library,
+                    Server_Player *caster,
+                    const Server_Card *spell,
+                    const Server_Card *source,
+                    const rules::ScriptAbility &link,
+                    const Server_Arrow *arrow,
+                    Target &target,
+                    const QStringList &otherZones,
+                    QString &reasonOut)
 {
     const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
     const rules::TargetSpec spec = rules::TargetSpec::parse(valid);
     Server_ArrowTarget *item = arrow->getTargetItem();
     if (auto *player = dynamic_cast<Server_Player *>(item)) {
-        QString reason;
-        if (playerTargetLegality(spec, valid, caster, player, reason) != Legality::Legal) {
-            return reason;
+        const Legality legality = playerTargetLegality(spec, valid, caster, player, reasonOut);
+        if (legality != Legality::Legal) {
+            return legality;
         }
         target.player = player;
-        return {};
+        return Legality::Legal;
     }
     auto *card = dynamic_cast<Server_Card *>(item);
     if (!card) {
-        return QStringLiteral("can't tell what the arrow points at; resolve it by hand");
+        reasonOut = QStringLiteral("can't tell what the arrow points at; resolve it by hand");
+        return Legality::Unknown;
     }
     if (!spec.hasCards) {
-        return QStringLiteral("this spell can't target a card (%1)").arg(valid);
+        reasonOut = QStringLiteral("this spell can't target a card (%1)").arg(valid);
+        return Legality::Illegal;
     }
     Server_Player *controller = nullptr;
-    QString reason;
     const Legality legality = link.api == QLatin1String("Counter")
-                                  ? stackTargetLegality(library, caster, spec, valid, card, spell, controller, reason)
-                                  : cardTargetLegality(library, caster, spec, valid, card, controller, reason, source,
+                                  ? stackTargetLegality(library, caster, spec, valid, card, spell, controller, reasonOut)
+                                  : cardTargetLegality(library, caster, spec, valid, card, controller, reasonOut, source,
                                                        otherZones, spell);
     if (legality != Legality::Legal) {
-        return reason;
+        return legality;
     }
     target.card = card;
     target.controller = controller;
     target.zone = card->getZone()->getName();
-    return {};
+    return Legality::Legal;
 }
 
 /// The refusal for @p count arrows on a link that takes @p min..@p max, or an empty string.
@@ -617,10 +619,10 @@ QString arrowCountReason(const rules::ScriptAbility &link, int min, int max, int
     return {};
 }
 
-/// Reads what each of @p arrows points at, for @p link. An arrow whose target is no longer legal is dropped
-/// (TGT-LINKS: the spell still acts on the legal ones; a spell with none left fizzles); its reason goes to
-/// @p dropped. Returns a refusal for a declaration that can't be read at all (two arrows to one target, targets
-/// that break TargetsWithSameController / TargetsWithDifferentControllers), or an empty string.
+/// Reads what each of @p arrows points at, for @p link. When @p dropIllegal is true (a spell with several arrows),
+/// an arrow whose target is definitely illegal is dropped (TGT-LINKS: the spell still acts on the legal ones; a spell
+/// with none left fizzles) and its reason goes to @p dropped. Targets whose legality is Unknown, single-arrow illegal
+/// targets, or declarations that can't be read at all (duplicate targets, controller constraints) return a refusal.
 QString readLinkTargets(const rules::CardScriptLibrary &library,
                         Server_Player *caster,
                         const Server_Card *spell,
@@ -629,13 +631,21 @@ QString readLinkTargets(const rules::CardScriptLibrary &library,
                         const QList<Server_Arrow *> &arrows,
                         QList<Target> &targets,
                         QStringList &dropped,
-                        const QStringList &otherZones)
+                        const QStringList &otherZones,
+                        bool dropIllegal)
 {
     QList<Target> seenTargets;
     for (const Server_Arrow *arrow : arrows) {
         Target target;
-        if (const QString reason = readTarget(library, caster, spell, source, link, arrow, target, otherZones);
-            !reason.isEmpty()) {
+        QString reason;
+        const Legality legality = readTarget(library, caster, spell, source, link, arrow, target, otherZones, reason);
+        if (legality == Legality::Unknown) {
+            return reason;
+        }
+        if (legality == Legality::Illegal) {
+            if (!dropIllegal) {
+                return reason;
+            }
             dropped.append(reason);
             continue;
         }
@@ -1272,9 +1282,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
                         assigned[i] = rest;
                         break;
                     }
-                    const int lo = qMax(range.min, rest.size() - maxAfter);
-                    const int hi = qMin(range.max, rest.size() - minAfter);
-                    if (allFixed || (lo == hi && lo == rest.size())) {
+                    const int lo = qMax(range.min, int(rest.size()) - maxAfter);
+                    const int hi = qMin(range.max, int(rest.size()) - minAfter);
+                    if (allFixed || (lo == hi && lo == int(rest.size()))) {
                         // Unambiguous: each link takes the next arrows in the order they were declared.
                         assigned[i] = rest.mid(0, hi);
                         rest = rest.mid(hi);
@@ -1311,16 +1321,17 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     }
                 }
             }
+            const bool dropIllegal = arrows.size() > 1;
             int legalTotal = 0;
             for (int i = 0; i < ranges.size(); ++i) {
                 QList<Target> found;
                 if (const QString reason = readLinkTargets(library, caster, card, sourcePermanent,
                                                            supportedLinks.at(ranges.at(i).index), assigned.at(i), found,
-                                                           droppedTargets, ranges.at(i).otherZones);
+                                                           droppedTargets, ranges.at(i).otherZones, dropIllegal);
                     !reason.isEmpty()) {
                     return reason;
                 }
-                legalTotal += found.size();
+                legalTotal += int(found.size());
                 linkTargets[ranges.at(i).index] = found;
             }
             if (legalTotal == 0) {
@@ -2251,7 +2262,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     // ALT-S3: a spell whose Buyback cost was paid returns to its owner's hand instead of the graveyard. Flashback's exile
     // wins; a spell that is a copy has nothing to return; a replacement that already moves it is left to the player.
     bool buybackToHand = false;
-    if (!card->isOfferedTrigger() && !spellPlaced && !flashbackExile && card->isBuybackPaid() &&
+    if (!card->isOfferedTrigger() && !spellPlaced && !flashbackExile && !fizzled && card->isBuybackPaid() &&
         !card->getDestroyOnZoneChange()) {
         if (spellVerdict.redirector) {
             return QStringLiteral("%1 changes where the spell goes and it has Buyback; resolve it by hand")
