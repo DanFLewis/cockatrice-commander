@@ -27,6 +27,9 @@ private:
     // Commander rules bookkeeping. Server_Card objects persist across zone changes, so card pointers
     // stay valid until their owner's clearZones() (concede, game end) deletes the cards. Before that,
     // the owner detaches them from every opponent's damage map (see detachCommanderDamage).
+    // Owned commanders are tracked separately from commanderTaxCounters so deleting a tax counter
+    // never drops ownership or leaves dangling pointers in opponents' damage maps.
+    QList<const Server_Card *> commanders;
     QMap<const Server_Card *, int> commanderTaxCounters;    // own commander -> tax counter id
     QMap<const Server_Card *, int> commanderDamageCounters; // opposing commander -> damage counter id
     // Damage counters for commanders whose owner conceded, keyed by (owner player id, card name), so an
@@ -36,8 +39,10 @@ private:
 
     Server_Counter *createCounter(const QString &name, const color &counterColor, int value, GameEventStorage *ges);
     void setCounterValue(Server_Counter *counter, int value, GameEventStorage &ges);
+    bool isCommanderDamageCounter(int counterId) const;
     void onCounterChanged(int counterId, int oldValue, int newValue, GameEventStorage &ges);
     void checkLossThresholds(int counterId, int oldValue, int newValue, GameEventStorage &ges);
+    void notifyCommanderZoneChange(const Server_Card *card, Server_CardZone *targetzone, GameEventStorage &ges) const;
     void seedCommanderFromDeck(Server_CardZone *deckZone, Server_CardZone *commandZone);
     void detachCommanderDamage(const Server_Player *owner);
 
@@ -74,9 +79,13 @@ public:
      */
     void registerCommander(Server_Card *card, GameEventStorage *ges, bool linkOpponents);
     void addCommanderDamageCounter(const Server_Card *commander, const Server_Player *owner, GameEventStorage *ges);
-    QList<const Server_Card *> getCommanders() const
+    const QList<const Server_Card *> &getCommanders() const
     {
-        return commanderTaxCounters.keys();
+        return commanders;
+    }
+    bool ownsCommander(const Server_Card *commander) const
+    {
+        return commanders.contains(commander);
     }
     int getCommanderTaxCounterId(const Server_Card *commander) const
     {
@@ -98,6 +107,10 @@ public:
                           Server_CardZone *startzone,
                           Server_CardZone *targetzone,
                           bool undoingDraw) override;
+    void onCardsMoved(GameEventStorage &ges,
+                      const QList<Server_Card *> &movedCards,
+                      Server_CardZone *startzone,
+                      Server_CardZone *targetzone) override;
 
     Response::ResponseCode
     cmdDeckSelect(const Command_DeckSelect &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
