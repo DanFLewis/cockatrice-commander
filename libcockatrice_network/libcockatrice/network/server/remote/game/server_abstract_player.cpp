@@ -705,6 +705,7 @@ Server_AbstractPlayer::cmdConcede(const Command_Concede & /*cmd*/, ResponseConta
     game->returnCardsFromPlayer(ges, this);
 
     clearZones();
+    game->passDesignationsFrom(playerId, ges);
 
     Event_PlayerPropertiesChanged event;
     event.mutable_player_properties()->set_conceded(true);
