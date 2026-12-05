@@ -142,6 +142,31 @@ TEST(CardScriptLibrary, FindsByFaceAndJoinedNameCaseInsensitively)
     EXPECT_FALSE(library.find("No Such Card"));
 }
 
+TEST(ScriptSupport, KeywordLinesAreReportedAndNeverVeto)
+{
+    CardFace face;
+    face.name = "Kw";
+    face.keywords = {"Flying", "Enchant:Creature:creature", "Equip:2", "Cycling:2", "Flashback:Foo", "etbCounter:P1P1:2",
+                     "etbCounter:P1P1:X", "Protection from black"};
+    const FaceSupport s = checkSupport(face);
+    EXPECT_FALSE(s.vetoed);
+    EXPECT_FALSE(s.anythingAutomated(face));
+    ASSERT_EQ(s.keywordLines.size(), 8);
+    EXPECT_EQ(s.keywordLines[0].source, QStringLiteral("K:0"));
+    EXPECT_FALSE(s.keywordLines[0].recognised);
+    EXPECT_TRUE(s.keywordLines[1].parsed);
+    EXPECT_EQ(s.keywordLines[1].family, QStringLiteral("Enchant"));
+    EXPECT_TRUE(s.keywordLines[2].parsed);
+    EXPECT_TRUE(s.keywordLines[3].parsed);
+    EXPECT_TRUE(s.keywordLines[4].recognised);
+    EXPECT_FALSE(s.keywordLines[4].parsed);
+    EXPECT_FALSE(s.keywordLines[4].reasons.isEmpty());
+    EXPECT_TRUE(s.keywordLines[5].parsed);
+    EXPECT_TRUE(s.keywordLines[6].recognised);
+    EXPECT_FALSE(s.keywordLines[6].parsed);
+    EXPECT_EQ(s.keywordLines[7].family, QStringLiteral("Protection from black"));
+}
+
 TEST(ScriptSupport, SimpleSpellIsSupportedIgnoringAiAndText)
 {
     const FaceSupport s = checkSupport(CardScript::parse(kSpark).faces[0]);

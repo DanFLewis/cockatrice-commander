@@ -1,7 +1,8 @@
 // Coverage report over a real Forge cardsfolder (docs/forge-rules.md, "Coverage tool").
 // Skipped unless FORGE_CARDSFOLDER points at forge-gui/res/cardsfolder. The report goes to
 // FORGE_COVERAGE_REPORT if set, else to stdout. FORGE_COVERAGE_OUT=path also writes the
-// sole-blocker ranking as Markdown (docs/forge-coverage.md).
+// sole-blocker ranking as Markdown (docs/forge-coverage.md). FORGE_COVERAGE_NAMES=path (one card name per
+// line, kept outside the repo) adds a per-name support section to the plain-text report only.
 
 #include <QFile>
 #include <QHash>
@@ -98,6 +99,14 @@ TEST(ForgeCoverage, Report)
     QHash<QString, ReplacementTally> replacementTally; // by Event$
     int vetoedOnlyByReplacement = 0, replacementFaces = 0, replacementFacesAutomated = 0;
 
+    // K: lines (KCOV): informational, never part of the automated counts above.
+    struct KeywordTally
+    {
+        int lines = 0, parsed = 0;
+        QHash<QString, int> reasons;
+    };
+    QHash<QString, KeywordTally> keywordTally; // by family (text before the first ':')
+    int kLines = 0, kRecognised = 0, kParsed = 0, kFaces = 0;
     int rLines = 0, rEntersTapped = 0, rDoesntUntap = 0, rUnsupported = 0;
     int facesUnvetoedByR = 0;      // vetoed before S1 only by R: lines, no longer vetoed
     int facesStillVetoedByR = 0;   // still vetoed by an unsupported R: line
@@ -168,6 +177,18 @@ TEST(ForgeCoverage, Report)
             }
             facesUnvetoedByR += (hasSupportedR && !hasUnsupportedR && !otherVeto) ? 1 : 0;
             automated += support.anythingAutomated(face) ? 1 : 0;
+            kFaces += support.keywordLines.isEmpty() ? 0 : 1;
+            for (const KeywordSupport &k : support.keywordLines) {
+                ++kLines;
+                kRecognised += k.recognised ? 1 : 0;
+                kParsed += k.parsed ? 1 : 0;
+                KeywordTally &t = keywordTally[k.family];
+                ++t.lines;
+                t.parsed += k.parsed ? 1 : 0;
+                for (const QString &r : k.reasons) {
+                    t.reasons[r]++;
+                }
+            }
 
             bool all = !support.vetoed;
             QSet<QString> seen(support.vetoReasons.cbegin(), support.vetoReasons.cend());
@@ -337,6 +358,105 @@ TEST(ForgeCoverage, Report)
     for (int i = 0; i < std::min<qsizetype>(list.size(), 80); ++i) {
         s << "  " << list[i].second << "\t" << list[i].first << "\n";
     }
+    // K: lines. Families with a spec parser come first, then the most common others.
+    QString kmd;
+    {
+        QTextStream k(&kmd);
+        k << "## Keyword lines (`K:`)\n\n"
+          << kLines << " `K:` lines on " << kFaces << " faces; " << kRecognised << " have a spec parser, " << kParsed
+          << " of those parse completely. Informational: these never veto a face or count toward the "
+          << "automated totals.\n\n"
+          << "| Lines | Parsed | Keyword | Parser reasons |\n|---:|---:|---|---|\n";
+        QHash<QString, int> byLines;
+        for (auto it = keywordTally.cbegin(); it != keywordTally.cend(); ++it) {
+            byLines[it.key()] = it.value().lines;
+        }
+        int others = 0, otherLines = 0;
+        for (const auto &[family, lines] : ranked(byLines)) {
+            const KeywordTally &t = keywordTally[family];
+            if (t.parsed == 0 && t.reasons.isEmpty()) {
+                ++others;
+                otherLines += lines;
+                continue;
+            }
+            k << "| " << lines << " | " << t.parsed << " | `" << cell(family) << "` | ";
+            const auto rs = ranked(t.reasons);
+            for (int j = 0; j < std::min<qsizetype>(rs.size(), 4); ++j) {
+                k << (j ? ", " : "") << "`" << cell(rs[j].first) << "` " << rs[j].second;
+            }
+            k << " |\n";
+        }
+        k << "\n"
+          << otherLines << " further `K:` lines (" << others << " keyword names) have no spec parser yet.\n\n";
+        k << "### Top 25 keyword names without a spec parser\n\n| Lines | Keyword |\n|---:|---|\n";
+        int shown = 0;
+        for (const auto &[family, lines] : ranked(byLines)) {
+            const KeywordTally &t = keywordTally[family];
+            if ((t.parsed == 0 && t.reasons.isEmpty()) && shown < 25) {
+                k << "| " << lines << " | `" << cell(family) << "` |\n";
+                ++shown;
+            }
+        }
+        k << "\n";
+    }
+    s << "\n" << kmd;
+
+    // Per-name support for a names file (one card name per line), so plans can be gated on facts.
+    const QString namesPath = qEnvironmentVariable("FORGE_COVERAGE_NAMES");
+    if (!namesPath.isEmpty()) {
+        QFile names(namesPath);
+        ASSERT_TRUE(names.open(QIODevice::ReadOnly | QIODevice::Text)) << "cannot read FORGE_COVERAGE_NAMES";
+        int found = 0, missing = 0, namesAutomated = 0;
+        QString lines;
+        QTextStream n(&lines);
+        while (!names.atEnd()) {
+            const QString name = QString::fromUtf8(names.readLine()).trimmed();
+            if (name.isEmpty() || name.startsWith(QLatin1Char('#'))) {
+                continue;
+            }
+            const auto lookup = library.find(name);
+            if (!lookup) {
+                ++missing;
+                n << "  " << name << ": not found\n";
+                continue;
+            }
+            ++found;
+            for (int fi = 0; fi < lookup.script->faces.size(); ++fi) {
+                if (lookup.face >= 0 && fi != lookup.face) {
+                    continue;
+                }
+                const CardFace &face = lookup.script->faces[fi];
+                const FaceSupport support = checkSupport(face);
+                const bool isAutomated = support.anythingAutomated(face);
+                namesAutomated += isAutomated ? 1 : 0;
+                n << "  " << face.name << ": " << (isAutomated ? "automated" : "manual")
+                  << (support.vetoed ? " (vetoed)" : "");
+                QStringList why = support.vetoReasons;
+                for (const AbilitySupport &a : support.abilities) {
+                    why += a.reasons;
+                }
+                why.removeDuplicates();
+                if (!why.isEmpty()) {
+                    n << "; blockers: " << why.join(QLatin1String(", "));
+                }
+                QStringList ks;
+                for (const KeywordSupport &k : support.keywordLines) {
+                    if (k.recognised) {
+                        ks << k.family + (k.parsed ? QString() : QStringLiteral(" [") + k.reasons.join(QLatin1Char(',')) +
+                                                                       QLatin1Char(']'));
+                    }
+                }
+                if (!ks.isEmpty()) {
+                    n << "; K: " << ks.join(QLatin1String(", "));
+                }
+                n << "\n";
+            }
+        }
+        s << "Names file: " << found << " found, " << missing << " not found, " << namesAutomated
+          << " faces with anything automated\n"
+          << lines << "\n";
+    }
+
     s << "\nUnknown line keys:\n";
     for (const auto &[key, count] : ranked(unknownKeys)) {
         s << "  " << count << "\t" << key << "\n";
@@ -407,7 +527,7 @@ TEST(ForgeCoverage, Report)
           << percent(abilitiesSupported, abilities) << ")\n"
           << "- Spell abilities (SP$) supported: " << spellsSupported << " / " << spells << " ("
           << percent(spellsSupported, spells) << ")\n\n"
-          << md;
+          << md << kmd;
     }
 
     const QString reportPath = qEnvironmentVariable("FORGE_COVERAGE_REPORT");
