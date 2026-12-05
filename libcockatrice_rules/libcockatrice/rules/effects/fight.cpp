@@ -1,5 +1,6 @@
 // Fight: the support side. The resolve side is game/effects/fight_handler.cpp in the network library.
 
+#include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
 
@@ -9,23 +10,41 @@ namespace rules
 namespace
 {
 
-/// `Fight` with two creature targets (`TargetMin$ 2 | TargetMax$ 2`): each deals damage equal to its power to the
-/// other. Fights against Defined$ creatures, extra target restrictions and anything else stay manual.
+/// `Fight`: two creatures each deal damage equal to their power to the other. The fighters are two targets
+/// (`TargetMin$ 2 | TargetMax$ 2`), or `Defined$` cards (Self, Targeted, Enchanted, Equipped, Remembered) with or
+/// without one more target (`Defined$ Self | ValidTgts$ ...`). The server refuses a resolve that does not end up
+/// with exactly two creatures. Extra target restrictions and other Defined$ forms stay manual.
 QStringList checkFight(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax"};
+    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Defined"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
-    if (!ability.has(QStringLiteral("ValidTgts"))) {
+    const bool hasTgts = ability.has(QStringLiteral("ValidTgts"));
+    const bool hasDefined = ability.has(QStringLiteral("Defined"));
+    if (!hasTgts && !hasDefined) {
         reasons.append(QStringLiteral("targets:none"));
         return reasons;
     }
-    if (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
-        reasons.append(QStringLiteral("valid:Player"));
+    if (hasDefined) {
+        const DefinedSpec defined = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
+        reasons.append(defined.reasons(QStringLiteral("Fight"), false));
+        if (hasTgts && defined.kind == DefinedSpec::Targeted) {
+            reasons.append(QStringLiteral("targets:Fight.count"));
+        }
     }
-    if (ability.param(QStringLiteral("TargetMin")).trimmed() != QLatin1String("2") ||
-        ability.param(QStringLiteral("TargetMax")).trimmed() != QLatin1String("2")) {
-        reasons.append(QStringLiteral("targets:Fight.count"));
+    if (hasTgts) {
+        if (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
+            reasons.append(QStringLiteral("valid:Player"));
+        }
+        const QString min = ability.param(QStringLiteral("TargetMin")).trimmed();
+        const QString max = ability.param(QStringLiteral("TargetMax")).trimmed();
+        const bool countOk = hasDefined ? ((min.isEmpty() || min == QLatin1String("0") || min == QLatin1String("1")) &&
+                                           (max.isEmpty() || max == QLatin1String("1")))
+                                        : (min == QLatin1String("2") && max == QLatin1String("2"));
+        if (!countOk) {
+            reasons.append(QStringLiteral("targets:Fight.count"));
+        }
     }
+    reasons.removeDuplicates();
     return reasons;
 }
 

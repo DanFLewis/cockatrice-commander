@@ -4,6 +4,7 @@
 // cards, other new controllers, other durations, ExchangeControl, ControlPlayer and control statics stay manual.
 
 #include "../control_spec.h"
+#include "../defined_spec.h"
 #include "../effect_registry.h"
 
 namespace rules
@@ -22,7 +23,12 @@ QStringList checkGainControl(const ScriptAbility &ability, bool)
     if (spec.targetsPlayer) {
         reasons.append(QStringLiteral("valid:Player"));
     } else if (spec.validTgts.isEmpty()) {
-        reasons.append(QStringLiteral("targets:none"));
+        // No ValidTgts$: the card comes from Defined$ (TARGETS-NONE-2); none at all is `shape:noSubject`.
+        if (spec.defined.isEmpty()) {
+            reasons.append(QStringLiteral("targets:none"));
+        } else {
+            reasons.append(DefinedSpec::parse(spec.defined).reasons(QStringLiteral("GainControl"), false));
+        }
     }
     if (spec.newController != QLatin1String("You")) {
         reasons.append(QStringLiteral("newController:") + spec.newController);
