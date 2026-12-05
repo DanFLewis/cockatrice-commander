@@ -1,0 +1,10 @@
+syntax = "proto2";
+import "game_commands.proto";
+
+// Automated card effects: undo the sender's most recent tap for mana (untaps the permanent and takes the
+// mana back). Nothing changes, and an UNDO_MANA_FAILED notice is sent, if the permanent or the mana moved.
+message Command_UndoMana {
+    extend GameCommand {
+        optional Command_UndoMana ext = 1351;
+    }
+}

@@ -230,6 +230,16 @@ message GameCommand {
         /// Server: Server_Player::cmdConfirmCombat
         /// Client: reflected via Event_CombatChanged and ordinary attribute events
         CONFIRM_COMBAT = 1312;
+
+        /// Automated card effects: tap a permanent for mana from its Forge mana ability.
+        /// Server: Server_Player::cmdTapForMana
+        /// Client: reflected via ordinary attribute, counter and log notice events; Response_TapForMana when a choice is needed
+        TAP_FOR_MANA = 1350;
+
+        /// Automated card effects: undo the sender's most recent tap for mana.
+        /// Server: Server_Player::cmdUndoMana
+        /// Client: reflected via ordinary attribute, counter and log notice events
+        UNDO_MANA = 1351;
     }
 
     extensions 100 to max;

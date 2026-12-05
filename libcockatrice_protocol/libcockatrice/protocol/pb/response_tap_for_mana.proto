@@ -1,0 +1,18 @@
+syntax = "proto2";
+import "response.proto";
+
+// Answer to Command_TapForMana when the server needs a choice or refuses without a notice-only path.
+message Response_TapForMana {
+    extend Response {
+        optional Response_TapForMana ext = 1310;
+    }
+    optional bool needs_choice = 1;
+    // Letters (W U B R G C) each mana can be chosen from.
+    repeated string options = 2;
+    // How many mana the ability adds, so how many choices to send.
+    optional sint32 amount = 3;
+    optional sint32 ability_index = 4;
+    // Set when the mana carries a restriction the counters cannot keep; it is added as plain mana.
+    optional bool restriction_not_tracked = 5;
+    optional string reason = 6;
+}

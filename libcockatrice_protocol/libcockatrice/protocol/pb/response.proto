@@ -88,6 +88,7 @@ message Response {
         DECK_SHARE_LIST_MINE = 1106;    // Response listing the caller's own shares
         DECK_SYNC_STATUS = 1107;        // Response with changed decks since a timestamp
         DECK_HISTORY_LIST = 1108;       // Response listing deck versions
+        TAP_FOR_MANA = 1310;            // Response asking for the mana choices of a tap for mana
         CARD_ART_RULE_LIST = 1200;      // Response containing a list of card art rules
         VALID_TARGETS = 1300;           // Response with the legal targets of a spell
     }
