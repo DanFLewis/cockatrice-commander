@@ -12,3 +12,4 @@ cockatrice_add_test(NAME zone_move_spec_test SOURCES zone_move_spec_test.cpp LIB
 cockatrice_add_test(NAME valid_selector_test SOURCES valid_selector_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME replacement_spec_test SOURCES replacement_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME cost_payment_test SOURCES cost_payment_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME animate_spec_test SOURCES animate_spec_test.cpp LIBS libcockatrice_rules)
