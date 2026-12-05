@@ -146,6 +146,9 @@ cardsfolder.
    keywords and oracle text as annotation, so they are typed for selectors and `DestroyAll`. Undo removes them.
    Tokens never create offered triggers. A missing script refuses the whole resolve before anything changes.
 8. Then the frequency list from the coverage tool.
+   *(done; [forge-coverage.md](forge-coverage.md) ranks reasons by sole-blocker count, for spells,
+   abilities and triggers, and by effect API. A dated snapshot, counts only; regenerate with
+   `FORGE_COVERAGE_OUT`.)*
 
 ## Known gaps
 
