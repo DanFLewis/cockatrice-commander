@@ -210,6 +210,16 @@ message GameCommand {
         /// Server: Server_Player::cmdQueryValidTargets
         /// Client: answered with Response_ValidTargets; no events
         QUERY_VALID_TARGETS = 1304;
+
+        /// Automated card effects: declare an attacker, retarget it or take it out of combat.
+        /// Server: Server_Player::cmdDeclareAttacker
+        /// Client: reflected via Event_CombatChanged and ordinary attribute events
+        DECLARE_ATTACKER = 1310;
+
+        /// Automated card effects: confirm (or unconfirm) the attackers of this combat.
+        /// Server: Server_Player::cmdConfirmCombat
+        /// Client: reflected via Event_CombatChanged and ordinary attribute events
+        CONFIRM_COMBAT = 1312;
     }
 
     extensions 100 to max;

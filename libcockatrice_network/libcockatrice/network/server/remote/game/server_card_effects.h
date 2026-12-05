@@ -27,6 +27,11 @@ struct ResolveSnapshotCard
     QString destinationZone;
     int destinationX = 0;   ///< library position (0 = top, -1 = bottom) when destinationZone is deck
     bool wasToken = false;
+    /// An offered trigger token (see Server_Card::isOfferedTrigger): its index in the source face's triggers, the
+    /// source's id and the player whose battlefield it was on, so undo can restore the marker.
+    int offeredTrigger = -1;
+    int offeredTriggerSourceId = -1;
+    int offeredTriggerSourcePlayerId = -1;
     QString name;
     QString providerId;
     int x = 0;
@@ -35,10 +40,14 @@ struct ResolveSnapshotCard
     bool tapped = false;
     bool attacking = false;
     bool doesntUntap = false;
+    int damage = 0; ///< damage marked before the resolve
     QString color;
     QString pt;
+    QString basePT;         ///< the base automated P/T computes from (Server_Card::getBasePT)
+    bool ptOverride = false; ///< the player set P/T by hand, so the server leaves it alone
     QString annotation;
     QMap<int, int> counters;
+    QString tokenScript; ///< token script the token was made from, so it stays typed
     int attachPlayerId = -1;
     QString attachZone;
     int attachCardId = -1;
@@ -61,12 +70,19 @@ struct ResolveUndoStep
         Draw,
         Life,
         LeaveBattlefield,
+        Damage,      ///< damage marked on a creature that stayed (cardId, delta)
+        CardCounter, ///< a loyalty or defense counter on a planeswalker or battle (cardId, counterId, delta)
+        CreateTokens,
     } kind = Draw;
     int playerId = -1;
     int lifeDelta = 0;
+    int cardId = -1;    ///< Damage, CardCounter: the card on playerId's battlefield
+    int counterId = 0;  ///< CardCounter
+    int delta = 0;      ///< Damage: damage added; CardCounter: change in the counter (negative)
     QList<int> drawnCardIds;
     QList<ResolveSnapshotCard> leftBattlefield;
     QList<ResolveDetachedAttachment> detachedAttachments;
+    QList<int> createdTokenIds; ///< CreateTokens: ids on the caster's battlefield
 };
 
 /// Complete record of a single resolved spell so Command_UndoResolve can reverse it as a unit.
@@ -77,13 +93,15 @@ struct ResolveRecord
     QString spellName;
     bool spellWasToken = false;
     int originalStackIndex = 0;
+    int globalStackIndex = -1; ///< slot in the game-wide stack order, bottom to top; -1 if unknown
     ResolveSnapshotCard spellSnapshot;
     QList<ResolveUndoStep> steps;
 };
 
 /**
  * Runs a spell's Forge script on the server (docs/forge-rules.md, build order steps 3 and 5), and
- * can undo a recorded resolve as a single atomic unit.
+ * can undo a recorded resolve as a single atomic unit. An offered trigger (build order step 7) is resolved
+ * the same way, from the Execute$ chain of the trigger it stands for.
  *
  * Supported today: spells with exactly one spell ability whose chain uses only Draw, GainLife,
  * LoseLife, DestroyAll, Destroy, ChangeZone (battlefield to graveyard, exile, hand or library),
@@ -99,11 +117,14 @@ public:
 
     /// Resolves @p card, which is on the caster's stack. Returns an empty string on success, or
     /// the reason nothing happened. When @p recordOut is provided and resolve succeeds, it is
-    /// populated with everything needed to undo the resolve.
+    /// populated with everything needed to undo the resolve. When only part of the spell's effect
+    /// chain is automated, supported links still resolve and @p warningOut receives a human-readable
+    /// summary of the unautomated parts to finish by hand.
     QString resolve(Server_Card *card,
                     Server_CardZone *stack,
                     GameEventStorage &ges,
-                    ResolveRecord *recordOut = nullptr);
+                    ResolveRecord *recordOut = nullptr,
+                    QString *warningOut = nullptr);
 
     /// Fills @p out with the battlefield cards and players the spell @p spell (on the caster's stack
     /// or in their hand) could legally target, using the same checks as resolve(). Changes nothing.

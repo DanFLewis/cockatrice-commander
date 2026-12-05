@@ -7,4 +7,6 @@ enum CardAttribute {
     AttrPT = 5;
     AttrAnnotation = 6;
     AttrDoesntUntap = 7;
+    // Damage marked on a creature (integer as text); cleared at turn change and on any zone change
+    AttrDamage = 8;
 }

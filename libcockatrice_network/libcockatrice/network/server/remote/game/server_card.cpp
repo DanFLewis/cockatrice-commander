@@ -38,7 +38,7 @@
 
 Server_Card::Server_Card(const CardRef &cardRef, int _id, int _coord_x, int _coord_y, Server_CardZone *_zone)
     : zone(_zone), id(_id), coord_x(_coord_x), coord_y(_coord_y), cardRef(cardRef), tapped(false), attacking(false),
-      facedown(false), destroyOnZoneChange(false), doesntUntap(false), commander(false), parentCard(nullptr), stashedCard(nullptr)
+      facedown(false), ptOverride(false), destroyOnZoneChange(false), doesntUntap(false), commander(false), parentCard(nullptr), stashedCard(nullptr)
 {
 }
 
@@ -65,10 +65,18 @@ void Server_Card::resetState(bool keepAnnotations)
     setTapped(false);
     setAttacking(false);
     setPT(QString());
+    setBasePT(QString());
+    setPtOverride(false);
     if (!keepAnnotations) {
         setAnnotation(QString());
     }
     setDoesntUntap(false);
+    damage = 0;
+}
+
+void Server_Card::setDamage(int _damage)
+{
+    damage = qBound(0, _damage, MAX_COUNTER_VALUE);
 }
 
 QString Server_Card::setAttribute(CardAttribute attribute, const QString &avalue, bool allCards)
@@ -112,6 +120,15 @@ QString Server_Card::setAttribute(CardAttribute attribute, const QString &avalue
         case AttrDoesntUntap:
             setDoesntUntap(avalue == "1");
             break;
+        case AttrDamage: {
+            bool ok = false;
+            const int parsed = avalue.toInt(&ok);
+            setDamage(ok ? parsed : 0);
+            if (event) {
+                event->set_attr_value(QString::number(damage).toStdString());
+            }
+            return QString::number(damage);
+        }
     }
     if (event) {
         event->set_attr_value(avalue.toStdString());
@@ -208,6 +225,9 @@ void Server_Card::getInfo(ServerInfo_Card *info)
     }
     if (doesntUntap) {
         info->set_doesnt_untap(true);
+    }
+    if (damage > 0) {
+        info->set_damage(damage);
     }
 
     QMapIterator<int, int> cardCounterIterator(counters);

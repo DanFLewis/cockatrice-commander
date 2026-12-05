@@ -44,6 +44,8 @@
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/command_set_sideboard_lock.pb.h>
 #include <libcockatrice/protocol/pb/command_set_sideboard_plan.pb.h>
@@ -480,6 +482,14 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
     Server_AbstractPlayer::onCardBeingMoved(ges, cardStruct, startzone, targetzone, undoingDraw);
 
     Server_Card *card = cardStruct.card;
+
+    // Automated card effects: remember cards that enter this player's own battlefield by their own move, so
+    // the command handler can offer their enters-the-battlefield triggers once the whole move is done.
+    if (game->getAutomateCardEffects() && targetzone->getName() == ZoneNames::TABLE &&
+        startzone->getName() != ZoneNames::TABLE && targetzone->getPlayer() == this && !card->getFaceDown() &&
+        !card->getDestroyOnZoneChange() && !card->isOfferedTrigger()) {
+        game->noteEntered(card);
+    }
 
     if (game->getCommanderRules()) {
         // Casting a commander from the command zone increases its tax. Only displayed, not enforced.
@@ -992,7 +1002,9 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
 
     const QString cardName = card->getFaceDown() ? QString() : card->getName();
     ResolveRecord record;
-    const QString reason = CardEffectResolver(game, this, *library).resolve(card, stack, ges, &record);
+    QString partialWarning;
+    const QString reason =
+        CardEffectResolver(game, this, *library).resolve(card, stack, ges, &record, &partialWarning);
     Event_GameLogNotice event;
     event.set_card_name(cardName.toStdString());
     if (!reason.isEmpty()) {
@@ -1002,7 +1014,12 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
         return Response::RespContextError;
     }
     game->pushResolveRecord(record);
-    event.set_notice_type(Event_GameLogNotice::CARD_RESOLVED);
+    if (!partialWarning.isEmpty()) {
+        event.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+        event.set_reason(partialWarning.toStdString());
+    } else {
+        event.set_notice_type(Event_GameLogNotice::CARD_RESOLVED);
+    }
     ges.enqueueGameEvent(event, playerId);
     return Response::RespOk;
 }
@@ -1085,6 +1102,62 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve & /*cmd*/, ResponseConta
     event.set_notice_type(Event_GameLogNotice::RESOLVE_UNDONE);
     ges.enqueueGameEvent(event, playerId);
     return Response::RespOk;
+}
+
+Response::ResponseCode
+Server_Player::cmdDeclareAttacker(const Command_DeclareAttacker &cmd, ResponseContainer & /*rc*/, GameEventStorage &ges)
+{
+    if (!game->getAutomateCardEffects()) {
+        return Response::RespFunctionNotAllowed;
+    }
+    if (!game->getGameStarted()) {
+        return Response::RespGameNotStarted;
+    }
+    if (conceded) {
+        return Response::RespContextError;
+    }
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return Response::RespFunctionNotAllowed;
+    }
+    QString cardName;
+    const QString reason = combat::declareAttacker(game, this, *library, cmd, ges, cardName);
+    if (reason.isEmpty()) {
+        return Response::RespOk;
+    }
+    Event_GameLogNotice event;
+    event.set_notice_type(Event_GameLogNotice::COMBAT_REFUSED);
+    event.set_card_name(cardName.toStdString());
+    event.set_reason(reason.toStdString());
+    ges.enqueueGameEvent(event, playerId);
+    return Response::RespContextError;
+}
+
+Response::ResponseCode
+Server_Player::cmdConfirmCombat(const Command_ConfirmCombat &cmd, ResponseContainer & /*rc*/, GameEventStorage &ges)
+{
+    if (!game->getAutomateCardEffects()) {
+        return Response::RespFunctionNotAllowed;
+    }
+    if (!game->getGameStarted()) {
+        return Response::RespGameNotStarted;
+    }
+    if (conceded) {
+        return Response::RespContextError;
+    }
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return Response::RespFunctionNotAllowed;
+    }
+    const QString reason = combat::confirmCombat(game, this, *library, cmd, ges);
+    if (reason.isEmpty()) {
+        return Response::RespOk;
+    }
+    Event_GameLogNotice event;
+    event.set_notice_type(Event_GameLogNotice::COMBAT_REFUSED);
+    event.set_reason(reason.toStdString());
+    ges.enqueueGameEvent(event, playerId);
+    return Response::RespContextError;
 }
 
 void Server_Player::getPlayerProperties(ServerInfo_PlayerProperties &result)

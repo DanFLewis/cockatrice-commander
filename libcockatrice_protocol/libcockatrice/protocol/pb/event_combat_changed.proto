@@ -1,0 +1,13 @@
+syntax = "proto2";
+import "game_event.proto";
+import "serverinfo_combat.proto";
+
+// Automated card effects: the combat changed. Carries the whole combat after the change; an empty
+// combat with nothing confirmed means there is no combat.
+message Event_CombatChanged {
+    extend GameEvent {
+        optional Event_CombatChanged ext = 2030;
+    }
+
+    optional ServerInfo_Combat combat = 1;
+}
