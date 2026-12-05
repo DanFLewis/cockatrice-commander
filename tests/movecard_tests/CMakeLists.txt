@@ -455,6 +455,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  x_paid_test
+  SOURCES
+  x_paid_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   commander_pairing_notice_test
   SOURCES
   commander_pairing_notice_test.cpp
@@ -666,6 +679,19 @@ cockatrice_add_test(
   proliferate_test
   SOURCES
   proliferate_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  defined_resolver_test
+  SOURCES
+  defined_resolver_test.cpp
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng

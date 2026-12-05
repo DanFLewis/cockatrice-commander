@@ -47,4 +47,5 @@ message Response_PayCost {
     optional bool needs_tap = 12;             // the cost includes {T}
     optional string base_cost = 13;           // the cost before cost modifiers (commander tax included), set when `adjustments` is not empty
     repeated Adjustment adjustments = 14;     // modifiers applied to get `cost`, in board order
+    optional sint32 x_paid = 15;              // the X charged in `cost` (set when the request carried x and the cost has X); a Paid response recorded it on the spell
 }

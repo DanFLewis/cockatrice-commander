@@ -13,6 +13,7 @@
 //    gets the prompt without options); the pick is stored as a card id and checked against the hand when the resolve
 //    is planned again. Library origins are searches (library_search_handler.cpp).
 
+#include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_card.h"
@@ -29,6 +30,7 @@
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/set_state_spec.h>
@@ -406,23 +408,41 @@ public:
         if (!ctx.targeted && spec.defined == QLatin1String("Remembered")) {
             return planRemembered(spec, ctx, origin, destination, libraryX(spec), out);
         }
-        if (!ctx.targeted && (spec.defined.isEmpty() || spec.defined == QLatin1String("Self")) &&
+        if (!ctx.targeted && spec.defined.isEmpty() &&
             origin == QLatin1String(ZoneNames::TABLE) && destination == QLatin1String(ZoneNames::EXILE)) {
             return planSelfExile(spec, ctx, out);
         }
-        if (!ctx.targeted && origin == QLatin1String(ZoneNames::HAND)) {
+        // DEFINED-S1: the card(s) come from Defined$ (Self, Targeted, Enchanted, Equipped) instead of an arrow of
+        // this link, then move exactly like targeted ones.
+        QList<EffectTarget> named;
+        const bool useDefined = !ctx.targeted && !spec.defined.isEmpty();
+        if (useDefined) {
+            if (origin != QLatin1String(ZoneNames::TABLE) && origin != QLatin1String(ZoneNames::GRAVE)) {
+                return QStringLiteral("ChangeZone from %1 is not resolved by the server yet")
+                    .arg(link.param(QStringLiteral("Origin")));
+            }
+            const rules::DefinedSpec defined = rules::DefinedSpec::parse(spec.defined);
+            if (defined.kind == rules::DefinedSpec::ValidCards || !defined.isSupported()) {
+                return QStringLiteral("Defined$ %1 is not resolved by the server yet").arg(spec.defined);
+            }
+            if (const QString reason = definedresolver::resolveCards(defined, ctx, origin, named); !reason.isEmpty()) {
+                return reason;
+            }
+        }
+        if (!useDefined && !ctx.targeted && origin == QLatin1String(ZoneNames::HAND)) {
             return planFromHand(link, spec, ctx, destination, libraryX(spec), out);
         }
-        if (!ctx.targeted && origin == QLatin1String(ZoneNames::DECK)) {
+        if (!useDefined && !ctx.targeted && origin == QLatin1String(ZoneNames::DECK)) {
             return effecthandlers::planLibrarySearch(link, spec, ctx, out);
         }
-        if (!ctx.targeted) {
+        if (!ctx.targeted && !useDefined) {
             return QStringLiteral("a ChangeZone without a target is not resolved by the server yet");
         }
         const int x = libraryX(spec);
         const QList<EffectTarget> targets =
-            !ctx.targets.isEmpty() ? ctx.targets
-                                   : QList<EffectTarget>{{ctx.targetPlayer, ctx.targetCard, ctx.targetController}};
+            useDefined ? named
+                       : (!ctx.targets.isEmpty() ? ctx.targets
+                                                 : QList<EffectTarget>{{ctx.targetPlayer, ctx.targetCard, ctx.targetController}});
         for (const EffectTarget &each : targets) {
             if (!each.card) {
                 return QStringLiteral("this spell targets a card, not a player");
