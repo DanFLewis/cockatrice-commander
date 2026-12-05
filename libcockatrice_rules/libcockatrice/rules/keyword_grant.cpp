@@ -1,11 +1,44 @@
 #include "keyword_grant.h"
 
+#include <QRegularExpression>
 #include <QSet>
 
 #include "script_support.h"
 
 namespace rules
 {
+
+bool isFixedWard(const QString &keyword)
+{
+    static const QRegularExpression fixed(QStringLiteral(R"(^Ward:(\d+|(\{[0-9WUBRGCX/P]+\})+)$)"));
+    return fixed.match(keyword).hasMatch();
+}
+
+QString continuousAffectedSelector(const ScriptAbility &ability, QStringList &unsupported)
+{
+    const bool hasAffected = ability.has(QStringLiteral("Affected"));
+    const QString affected = ability.param(QStringLiteral("Affected")).trimmed();
+    QString selector;
+    if (ability.has(QStringLiteral("AffectedDefined"))) {
+        const QString defined = ability.param(QStringLiteral("AffectedDefined")).trimmed();
+        if (defined == QLatin1String("Self") && !hasAffected) {
+            selector = QStringLiteral("Card.Self");
+        } else if ((defined == QLatin1String("Enchanted") || defined == QLatin1String("Equipped")) &&
+                   !affected.contains(QLatin1Char(','))) {
+            const QString attached = defined == QLatin1String("Enchanted") ? QStringLiteral("EnchantedBy")
+                                                                            : QStringLiteral("EquippedBy");
+            const QString base = hasAffected ? affected : QStringLiteral("Card");
+            selector = base + (base.contains(QLatin1Char('.')) ? QStringLiteral("+") : QStringLiteral(".")) + attached;
+        } else {
+            unsupported.append(QStringLiteral("affected:") + defined);
+        }
+    } else if (hasAffected) {
+        selector = affected;
+    } else {
+        unsupported.append(QStringLiteral("affected:missing"));
+    }
+    return selector;
+}
 
 KeywordGrant KeywordGrant::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
 {
@@ -41,27 +74,7 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability, const QMap<QStrin
         result.unsupported.append(QStringLiteral("param:EffectZone"));
     }
 
-    const bool hasAffected = ability.has(QStringLiteral("Affected"));
-    const QString affected = ability.param(QStringLiteral("Affected")).trimmed();
-    QString selector;
-    if (ability.has(QStringLiteral("AffectedDefined"))) {
-        const QString defined = ability.param(QStringLiteral("AffectedDefined")).trimmed();
-        if (defined == QLatin1String("Self") && !hasAffected) {
-            selector = QStringLiteral("Card.Self");
-        } else if ((defined == QLatin1String("Enchanted") || defined == QLatin1String("Equipped")) &&
-                   !affected.contains(QLatin1Char(','))) {
-            const QString attached = defined == QLatin1String("Enchanted") ? QStringLiteral("EnchantedBy")
-                                                                            : QStringLiteral("EquippedBy");
-            const QString base = hasAffected ? affected : QStringLiteral("Card");
-            selector = base + (base.contains(QLatin1Char('.')) ? QStringLiteral("+") : QStringLiteral(".")) + attached;
-        } else {
-            result.unsupported.append(QStringLiteral("affected:") + defined);
-        }
-    } else if (hasAffected) {
-        selector = affected;
-    } else {
-        result.unsupported.append(QStringLiteral("affected:missing"));
-    }
+    const QString selector = continuousAffectedSelector(ability, result.unsupported);
     if (!selector.isEmpty()) {
         result.affected = ValidSelector::parse(selector);
         for (const QString &part : result.affected.unsupported) {
@@ -76,7 +89,7 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability, const QMap<QStrin
         }
         // Parameterised keywords (`Ward:2`, `Protection from black`, `MustBeBlockedBy Creature.X`) need more
         // than a name to enforce.
-        if (keyword.contains(QLatin1Char(':')) || keyword.contains(QLatin1Char('.')) ||
+        if ((!isFixedWard(keyword) && keyword.contains(QLatin1Char(':'))) || keyword.contains(QLatin1Char('.')) ||
             keyword.startsWith(QLatin1String("Protection")) || keyword.startsWith(QLatin1String("MustBe"))) {
             result.unsupported.append(QStringLiteral("keyword:") + keyword);
         }

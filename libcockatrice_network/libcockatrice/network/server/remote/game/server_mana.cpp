@@ -286,6 +286,9 @@ void ManaTapper::apply(const ManaTapResult &checked, GameEventStorage &ges) cons
     for (auto it = checked.record.counterDeltas.cbegin(); it != checked.record.counterDeltas.cend(); ++it) {
         addToCounter(player, it.key(), it.value(), ges);
     }
+    if (checked.record.lifePaid > 0) {
+        player->changeLife(-checked.record.lifePaid, ges);
+    }
 }
 
 ManaTapResult ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &choice) const
@@ -319,6 +322,9 @@ ManaTapResult ManaTapper::check(Server_Card *card, int abilityIndex, const QStri
     const QString changer = manaChangingPermanent(game, library);
     if (!changer.isEmpty()) {
         return refused(QStringLiteral("%1 may change what this taps for; tap it by hand").arg(changer), true);
+    }
+    if (ability.lifeCost > 0 && player->getLifeTotal() < ability.lifeCost) {
+        return refused(QStringLiteral("you have %1 life and it costs %2 to tap").arg(player->getLifeTotal()).arg(ability.lifeCost));
     }
 
     QString options;
@@ -383,6 +389,7 @@ ManaTapResult ManaTapper::check(Server_Card *card, int abilityIndex, const QStri
     ManaRecord record;
     record.cardId = card->getId();
     record.cardName = card->getName();
+    record.lifePaid = ability.lifeCost;
     for (const QChar letter : produced) {
         const int id = counterIdFor(player, letter);
         if (id < 0) {
@@ -423,8 +430,8 @@ QList<ManaSource> ManaTapper::sources() const
             rules::manaAbilities(chosen.script->faces[chosen.face], serverrules::grantedTypesOf(library, card));
         for (int i = 0; i < abilities.size(); ++i) {
             const rules::ManaAbility &ability = abilities[i];
-            if (!ability.isSupported()) {
-                continue;
+            if (!ability.isSupported() || ability.lifeCost > 0) {
+                continue; // paying life is never done for the player by the auto-payer
             }
             ManaSource source;
             source.cardId = card->getId();
@@ -905,6 +912,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         ManaTapper(game, player, *library).apply(tap, *ges);
         record.tappedIds << tap.record.cardId;
         record.tappedNames << tap.record.cardName;
+        record.lifePaid += tap.record.lifePaid;
         for (auto it = tap.record.counterDeltas.cbegin(); it != tap.record.counterDeltas.cend(); ++it) {
             record.counterDeltas[it.key()] += it.value();
         }
