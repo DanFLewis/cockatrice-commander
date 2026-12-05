@@ -203,6 +203,10 @@ void offerTriggers(Server_Game *game,
                 context.casterIsController = event.controllerId == watcher.controller->getPlayerId();
                 context.spell.card.youControl = context.casterIsController;
                 context.controllerIsTurnPlayer = watcher.controller->getPlayerId() == event.turnPlayerId;
+            } else if (rule->subjectIsPlayer) {
+                // A player drew or gained life: no card is named, only whose it happened to.
+                context.subjectIsController = event.controllerId == watcher.controller->getPlayerId();
+                context.controllerIsTurnPlayer = watcher.controller->getPlayerId() == event.turnPlayerId;
             } else if (rule->subjectless) {
                 // No card moved: there is no subject to judge, only whose turn it is.
                 context.controllerIsTurnPlayer = watcher.controller->getPlayerId() == event.turnPlayerId;
@@ -218,6 +222,8 @@ void offerTriggers(Server_Game *game,
                     context.damageTarget.youControl = context.damageTargetYours;
                     context.damageTarget.isSource = watcher.card && watcher.card.data() == event.damagedCard.data();
                 }
+                context.sourceKnown = event.sourceControllerId >= 0;
+                context.sourceIsController = event.sourceControllerId == watcher.controller->getPlayerId();
                 if (rule->subjectIsAttacker) {
                     const int watcherId = watcher.controller->getPlayerId();
                     context.attackedKnown = !event.defenderIsBattle;

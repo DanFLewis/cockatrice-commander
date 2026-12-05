@@ -1,10 +1,13 @@
 // ChangeZone: the support side. The resolve side is game/effects/zone_handler.cpp in the network library.
 // One targeted card moves out of the battlefield (to the graveyard, exile, hand or library: what the resolver
 // always did) or out of a graveyard (to exile, hand, library or the battlefield: ZONE-S2). Hand, library and exile
-// origins, several cards (`ChangeNum$` above 1) and untargeted moves stay manual.
+// origins, several cards (`ChangeNum$` above 1) and untargeted moves stay manual. Exception (ZONE-S4): an untargeted
+// move out of the caster's own hand to the battlefield or the top or bottom of their library, one card picked by the
+// caster from the cards matching `ChangeType$`.
 
 #include "../effect_registry.h"
 #include "../target_spec.h"
+#include "../valid_selector.h"
 
 #include <QSet>
 
@@ -14,8 +17,46 @@ namespace rules
 namespace
 {
 
+/// The untargeted hand-origin move: one card of the caster's hand, picked by the caster, to the battlefield or the
+/// library (top or bottom). `Optional$ You` and `Mandatory$` only decide whether the caster may decline.
+QStringList checkChangeZoneFromHand(const ScriptAbility &ability, bool playerChosen)
+{
+    static const QSet<QString> allowed = {"Origin",   "Destination", "LibraryPosition", "ChangeNum",
+                                          "ChangeType", "Mandatory", "Tapped"};
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    if (ability.param(QStringLiteral("Optional")).trimmed() == QLatin1String("You")) {
+        reasons.removeAll(QStringLiteral("param:ChangeZone.Optional"));
+    }
+    if (ability.has(QStringLiteral("ChangeNum"))) {
+        bool ok = false;
+        const int n = ability.param(QStringLiteral("ChangeNum")).trimmed().toInt(&ok);
+        if (!ok || n != 1) {
+            reasons.append(QStringLiteral("zone:ChangeZone.ChangeNum"));
+        }
+    }
+    if (ability.has(QStringLiteral("ChangeType"))) {
+        for (const QString &part : ValidSelector::parse(ability.param(QStringLiteral("ChangeType"))).unsupported) {
+            reasons.append(QStringLiteral("valid:") + part);
+        }
+    }
+    const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
+    if (destination != QLatin1String("Battlefield") && destination != QLatin1String("Library")) {
+        reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
+    }
+    const QString tapped = ability.param(QStringLiteral("Tapped"), QStringLiteral("False")).trimmed();
+    if ((tapped != QLatin1String("True") && tapped != QLatin1String("False")) ||
+        (tapped == QLatin1String("True") && destination != QLatin1String("Battlefield"))) {
+        reasons.append(QStringLiteral("param:ChangeZone.Tapped"));
+    }
+    return reasons;
+}
+
 QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen)
 {
+    if (!ability.has(QStringLiteral("ValidTgts")) &&
+        ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Hand")) {
+        return checkChangeZoneFromHand(ability, playerChosen);
+    }
     static const QSet<QString> allowed = {"ValidTgts", "Origin",    "Destination", "LibraryPosition",
                                           "TargetMin", "TargetMax", "ChangeNum"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);

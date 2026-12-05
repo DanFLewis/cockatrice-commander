@@ -1,0 +1,56 @@
+// GainControl: the support side. The resolve side is game/effects/gain_control_handler.cpp in the network library.
+// The parsing is rules::ControlSpec (CTRL-S1a). Only a targeted permanent that the caster gains, for good or until
+// end of turn, is resolved (`Untap$` and, for until-end-of-turn, `AddKWs$` included). Player targets, `Defined$`
+// cards, other new controllers, other durations, ExchangeControl, ControlPlayer and control statics stay manual.
+
+#include "../control_spec.h"
+#include "../effect_registry.h"
+
+namespace rules
+{
+
+namespace
+{
+
+QStringList checkGainControl(const ScriptAbility &ability, bool)
+{
+    const ControlSpec spec = ControlSpec::parse(ability);
+    if (spec.api != ControlSpec::Api::GainControl) {
+        return {QStringLiteral("unparsed")};
+    }
+    QStringList reasons = spec.reasons;
+    if (spec.targetsPlayer) {
+        reasons.append(QStringLiteral("valid:Player"));
+    } else if (spec.validTgts.isEmpty()) {
+        reasons.append(QStringLiteral("targets:none"));
+    }
+    if (spec.newController != QLatin1String("You")) {
+        reasons.append(QStringLiteral("newController:") + spec.newController);
+    }
+    if (spec.duration != ControlSpec::Duration::Indefinite && spec.duration != ControlSpec::Duration::UntilEndOfTurn) {
+        reasons.append(QStringLiteral("duration:GainControl"));
+    }
+    if (spec.endOfTurn && spec.loseControl.size() > 1) {
+        reasons.append(QStringLiteral("loseControl:combined"));
+    }
+    if (!spec.addKeywords.isEmpty() && !spec.endOfTurn) {
+        reasons.append(QStringLiteral("param:GainControl.AddKWs"));
+    }
+    if (spec.targetMin > 1 || spec.targetMax > 1) {
+        reasons.append(QStringLiteral("targets:many"));
+    }
+    reasons.removeDuplicates();
+    return reasons;
+}
+
+} // namespace
+
+void registerGainControlChecks(EffectRegistry &registry)
+{
+    EffectCheck check;
+    check.check = checkGainControl;
+    check.changesBoard = true;
+    registry.add(QStringLiteral("GainControl"), check);
+}
+
+} // namespace rules

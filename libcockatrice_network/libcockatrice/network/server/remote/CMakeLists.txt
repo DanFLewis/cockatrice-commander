@@ -24,6 +24,7 @@ set(HEADERS
     game/server_match_game_factory.h
     game/server_player.h
     game/server_pt_statics.h
+    game/server_saga.h
     game/server_trigger_offers.h
     game/server_rules_support.h
     game/server_sba.h
@@ -49,6 +50,7 @@ add_library(
   game/effects/fight_handler.cpp
   game/effects/library_look_handler.cpp
   game/effects/fixed_tokens_handler.cpp
+  game/effects/gain_control_handler.cpp
   game/effects/set_state_handler.cpp
   game/effects/tap_untap_handler.cpp
   game/effects/tap_untap_all_handler.cpp
@@ -74,6 +76,7 @@ add_library(
   game/server_sba.cpp
   game/server_rules_capabilities.cpp
   game/server_spectator.cpp
+  game/server_saga.cpp
   game/server_trigger_offers.cpp
   server.cpp
   server_abstractuserinterface.cpp

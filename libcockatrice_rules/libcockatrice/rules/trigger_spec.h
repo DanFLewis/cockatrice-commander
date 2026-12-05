@@ -26,6 +26,10 @@ struct TriggerSpec
         Attacks, ///< a creature was declared as an attacker (Mode$ Attacks; AttackersDeclared stays manual)
         SpellCast, ///< a card was cast from a hand or command zone (trigger_spellcast.h)
         DamageDone, ///< a card dealt damage to a player or a permanent (triggers/damage_done.h)
+        Drawn,     ///< a player drew a card (the card is never named; triggers/drawn.cpp)
+        Taps,      ///< a permanent became tapped (triggers/taps.cpp)
+        LifeGained, ///< a player's life total went up (triggers/life_gained.cpp)
+        BecomesTarget, ///< a permanent became the target of a spell or ability on a stack (triggers/becomes_target.cpp)
     };
     enum class PlayerFilter
     {
