@@ -1,0 +1,173 @@
+// Static lines below are `S:` values as they appear in Forge scripts; the cards are not copied.
+
+#include <gtest/gtest.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/cost.h>
+#include <libcockatrice/rules/cost_modifier.h>
+
+using namespace rules;
+
+namespace
+{
+CostModifier mod(const char *line)
+{
+    return CostModifier::parse(ScriptAbility::parse(QString::fromLatin1(line)));
+}
+Cost cost(const char *text)
+{
+    return Cost::parse(QString::fromLatin1(text));
+}
+} // namespace
+
+TEST(CostModifierParse, GenericReductionForYourSpells)
+{
+    const CostModifier m = mod("Mode$ ReduceCost | ValidCard$ Instant,Sorcery | Type$ Spell | Activator$ You | Amount$ 1 | "
+                               "Description$ Instant and sorcery spells you cast cost {1} less to cast.");
+    EXPECT_TRUE(m.isSupported());
+    EXPECT_EQ(m.kind, CostModifier::Kind::Reduce);
+    EXPECT_EQ(m.applies, CostModifier::Applies::Spell);
+    EXPECT_EQ(m.activator, CostModifier::Activator::You);
+    EXPECT_EQ(m.amount, 1);
+    EXPECT_TRUE(m.colors.isEmpty());
+    EXPECT_EQ(m.validCardText, "Instant,Sorcery");
+}
+
+TEST(CostModifierParse, SelfReductionIsParsedAndConditionIsFlagged)
+{
+    const CostModifier plain = mod("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | EffectZone$ All");
+    EXPECT_TRUE(plain.isSupported());
+    const CostModifier conditional =
+        mod("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | EffectZone$ All | IsPresent$ Wizard.YouCtrl");
+    EXPECT_FALSE(conditional.isSupported());
+    EXPECT_TRUE(conditional.reasons.contains("cond:IsPresent"));
+}
+
+TEST(CostModifierParse, CountedAmountIsUnsupported)
+{
+    const CostModifier m = mod("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X | EffectZone$ All");
+    EXPECT_FALSE(m.isSupported());
+    EXPECT_TRUE(m.reasons.contains("amount:X"));
+    EXPECT_EQ(m.amount, 0);
+}
+
+TEST(CostModifierParse, ColorReduction)
+{
+    const CostModifier m = mod("Mode$ ReduceCost | ValidCard$ Legendary | Type$ Spell | Activator$ You | Amount$ 1 | Color$ R G | "
+                               "IgnoreGeneric$ True | Secondary$ True");
+    EXPECT_TRUE(m.isSupported());
+    EXPECT_TRUE(m.ignoreGeneric);
+    EXPECT_EQ(m.colors.shards.size(), 2);
+}
+
+TEST(CostModifierParse, RaiseWithAmountAndWithCost)
+{
+    const CostModifier opp = mod("Mode$ RaiseCost | ValidCard$ Card | Activator$ Opponent | Type$ Spell | Amount$ 1");
+    EXPECT_EQ(opp.kind, CostModifier::Kind::Raise);
+    EXPECT_EQ(opp.activator, CostModifier::Activator::Opponent);
+    const CostModifier black = mod("Mode$ RaiseCost | ValidCard$ Card.Black | Activator$ You | Type$ Spell | Cost$ B | "
+                                   "Description$ Black spells you cast cost {B} more to cast.");
+    EXPECT_FALSE(black.isSupported()); // Card.Black: colours are not a selector the server can match
+    EXPECT_EQ(black.reasons.size(), 1);
+    EXPECT_EQ(black.addMana.shards.size(), 1);
+    EXPECT_EQ(black.amount, 0);
+    const CostModifier life = mod("Mode$ RaiseCost | ValidTarget$ Card.Self | Activator$ Opponent | Type$ Spell | Cost$ PayLife<3>");
+    EXPECT_EQ(life.extraParts.size(), 1);
+    EXPECT_FALSE(life.isSupported()); // ValidTarget$
+}
+
+TEST(CostModifierParse, AbilityModifiers)
+{
+    const CostModifier equip = mod("Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Activated.Equip | Activator$ You | Amount$ 1");
+    EXPECT_EQ(equip.applies, CostModifier::Applies::Ability);
+    EXPECT_EQ(equip.validSpell, "Activated.Equip");
+    const CostModifier floor =
+        mod("Mode$ ReduceCost | ValidCard$ Card.YouOwn | Type$ Ability | Amount$ 2 | MinMana$ 1 | AffectedZone$ Graveyard");
+    EXPECT_EQ(floor.minMana, 1);
+    EXPECT_EQ(floor.affectedZone, "Graveyard");
+}
+
+TEST(CostModifierParse, OtherModesAreNotModifiers)
+{
+    const ScriptAbility cont = ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | AddPower$ 1");
+    EXPECT_FALSE(CostModifier::isCostModifier(cont));
+    EXPECT_FALSE(CostModifier::parse(cont).isSupported());
+}
+
+TEST(CostModifierParse, FromFaceUsesSvarAmount)
+{
+    const CardScript script = CardScript::parse("Name:Test\nManaCost:3 U\nTypes:Artifact\n"
+                                                "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ N\n"
+                                                "S:Mode$ Continuous | Affected$ Creature | AddPower$ 1\n"
+                                                "SVar:N:2\n");
+    const QList<CostModifier> mods = CostModifier::fromFace(script.faces.value(0));
+    ASSERT_EQ(mods.size(), 1);
+    EXPECT_EQ(mods[0].amount, 2);
+}
+
+TEST(CostModifierApply, GenericReductionNeverBelowZero)
+{
+    const CostModifier one = mod("Mode$ ReduceCost | Type$ Spell | Activator$ You | Amount$ 1");
+    const CostModifier three = mod("Mode$ ReduceCost | Type$ Spell | Activator$ You | Amount$ 3");
+    EXPECT_EQ(applyCostModifiers(cost("2 W"), {one}).mana.manaValue(), 2);
+    const Cost r = applyCostModifiers(cost("2 W"), {three});
+    EXPECT_EQ(r.mana.genericAmount(), 0);
+    EXPECT_EQ(r.mana.coloredCount('W'), 1); // coloured mana is untouched by a generic reduction
+    EXPECT_EQ(applyCostModifiers(cost("W"), {one}).mana.manaValue(), 1);
+}
+
+TEST(CostModifierApply, ColoredReductionAndGenericSpillover)
+{
+    const CostModifier b = mod("Mode$ ReduceCost | ValidCard$ Card | Activator$ You | Type$ Spell | Amount$ 1 | Color$ B");
+    EXPECT_EQ(applyCostModifiers(cost("1 B B"), {b}).mana.coloredCount('B'), 1);
+    const Cost spill = applyCostModifiers(cost("3 R"), {b});
+    EXPECT_EQ(spill.mana.genericAmount(), 2); // no black pip: reduces generic
+    const CostModifier ignore =
+        mod("Mode$ ReduceCost | ValidCard$ Legendary | Type$ Spell | Amount$ 1 | Color$ R G | IgnoreGeneric$ True");
+    const Cost kept = applyCostModifiers(cost("3 R"), {ignore});
+    EXPECT_EQ(kept.mana.genericAmount(), 3);
+    EXPECT_EQ(kept.mana.coloredCount('R'), 0);
+    const CostModifier five = mod("Mode$ ReduceCost | Type$ Spell | Amount$ 1 | Color$ W U B R G");
+    EXPECT_EQ(applyCostModifiers(cost("2 W U"), {five}).mana.manaValue(), 0);
+}
+
+TEST(CostModifierApply, RaiseAddsPipsGenericAndLife)
+{
+    const CostModifier black = mod("Mode$ RaiseCost | ValidCard$ Card.Black | Activator$ You | Type$ Spell | Cost$ B");
+    const Cost r = applyCostModifiers(cost("1 B"), {black});
+    EXPECT_EQ(r.mana.coloredCount('B'), 2);
+    EXPECT_EQ(r.mana.genericAmount(), 1);
+    const CostModifier two = mod("Mode$ RaiseCost | Activator$ Opponent | Type$ Spell | Amount$ 2");
+    EXPECT_EQ(applyCostModifiers(cost("W"), {two}).mana.genericAmount(), 2);
+    EXPECT_EQ(applyCostModifiers(cost("2 W"), {two}).mana.genericAmount(), 4);
+    const CostModifier life = mod("Mode$ RaiseCost | Type$ Spell | Cost$ PayLife<3>");
+    const Cost withLife = applyCostModifiers(cost("U"), {life});
+    ASSERT_EQ(withLife.parts.size(), 1);
+    EXPECT_EQ(withLife.parts[0].amount, 3);
+}
+
+TEST(CostModifierApply, RaisesBeforeReductionsAndFreeCost)
+{
+    const CostModifier up = mod("Mode$ RaiseCost | Type$ Spell | Amount$ 2");
+    const CostModifier down = mod("Mode$ ReduceCost | Type$ Spell | Amount$ 3");
+    EXPECT_EQ(applyCostModifiers(cost("W"), {down, up}).mana.genericAmount(), 0);
+    EXPECT_EQ(applyCostModifiers(cost("W"), {down, up}).mana.manaValue(), 1);
+    const Cost free = applyCostModifiers(cost(""), {up});
+    EXPECT_EQ(free.mana.genericAmount(), 2);
+    EXPECT_FALSE(free.empty);
+    EXPECT_TRUE(applyCostModifiers(cost(""), {down}).mana.isEmpty());
+}
+
+TEST(CostModifierApply, MinManaAndUntouchedShards)
+{
+    const CostModifier floor = mod("Mode$ ReduceCost | Type$ Ability | Amount$ 2 | MinMana$ 1");
+    EXPECT_EQ(applyCostModifiers(cost("1"), {floor}).mana.manaValue(), 1);
+    EXPECT_EQ(applyCostModifiers(cost("3"), {floor}).mana.manaValue(), 1);
+    const CostModifier any = mod("Mode$ ReduceCost | Type$ Spell | Amount$ 2");
+    const Cost x = applyCostModifiers(cost("X 3"), {any});
+    EXPECT_EQ(x.mana.xCount(), 1);
+    EXPECT_EQ(x.mana.genericAmount(), 1);
+    Cost none;
+    none.mana.noCost = true;
+    EXPECT_TRUE(applyCostModifiers(none, {any}).mana.noCost);
+    EXPECT_TRUE(applyCostModifiers(none, {any}).mana.isEmpty());
+}

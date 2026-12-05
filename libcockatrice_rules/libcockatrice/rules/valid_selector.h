@@ -24,6 +24,18 @@ struct CardFacts
     bool sourceAttachedTo = false; ///< the source is attached to this card (EquippedBy, EnchantedBy)
     bool changeling = false;       ///< K:Changeling: is every creature type
     bool typesMutable = false;     ///< a static on the battlefield may change types, so type tests can't be answered
+    bool powerKnown = false;       ///< power and toughness are meaningful (not `*`, and the card has a P/T)
+    int power = 0;
+    int toughness = 0;
+    bool cmcKnown = false; ///< cmc is meaningful (the card's script is known, or it is a token or face-down: 0)
+    int cmc = 0;
+    bool keywordsKnown = false; ///< keywords lists the card's printed K: lines (granted keywords are not included)
+    QStringList keywords;       ///< keyword names as written after `K:`, e.g. "Flying", "Protection:Card.Red"
+    bool attacking = false;
+    bool blockingKnown = false; ///< blocking is meaningful; the server's combat state is not visible to factsOf
+    bool blocking = false;
+    bool tokenKnown = false;    ///< isToken is meaningful
+    bool isToken = false;
 };
 
 enum class Match
@@ -36,7 +48,7 @@ enum class Match
 /**
  * Forge's `Valid...` card expressions, the subset the server understands: comma-separated
  * alternatives of `Base[.prop+prop...]`, e.g. `Creature`, `Artifact,Enchantment`,
- * `Permanent.nonLand+OppCtrl`. Anything else (cmcLE3, powerGE4, colors, X) makes the selector
+ * `Permanent.nonLand+OppCtrl`. Numeric tests (powerGE3, toughnessLE2, cmcGE4), withFlying style keyword tests, attacking, blocking and nonToken are understood. Anything else (colors, X) makes the selector
  * unsupported, and the ability stays manual.
  */
 class ValidSelector

@@ -123,14 +123,14 @@ ManaTapper::tap(Server_Card *card, int abilityIndex, const QStringList &choice, 
     if (card->getTapped()) {
         return refused(QStringLiteral("it is already tapped"));
     }
-    const auto lookup = library.find(card->getName());
-    if (!lookup) {
+    const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card);
+    if (!chosen.script) {
         return refused(QStringLiteral("no card script for this card"), true);
     }
-    if (lookup.face < 0) {
+    if (!chosen) {
         return refused(QStringLiteral("split card: tap it for mana by hand"), true);
     }
-    const QList<rules::ManaAbility> abilities = rules::manaAbilities(lookup.script->faces[lookup.face]);
+    const QList<rules::ManaAbility> abilities = rules::manaAbilities(chosen.script->faces[chosen.face]);
     if (abilities.isEmpty()) {
         return refused(QStringLiteral("this card has no mana ability the server knows"), true);
     }
