@@ -404,7 +404,7 @@ const char *kScripts[][2] = {
              "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature | SubAbility$ DBGain\n"
              "SVar:DBGain:DB$ GainLife | LifeAmount$ X\n"},
     {"rollick", "Name:Test Rollick\nManaCost:3 B\nTypes:Instant\n"
-                "S:Mode$ AlternativeCost | ValidSA$ Spell.Self | Cost$ Sac<1/Creature>\n"
+                "S:Mode$ AlternativeCost | ValidSA$ Spell.Self | Cost$ Discard<2/Card>\n"
                 "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature\n"},
     {"scryonly", "Name:Test Scry Only\nManaCost:U\nTypes:Sorcery\n"
                  "A:SP$ Scry | ScryNum$ X | SubAbility$ DBCleanup\n"
@@ -4051,7 +4051,10 @@ TEST_F(OfferedTriggersTest, TargetedTriggerNeedsAnArrowFromTheToken)
 TEST_F(OfferedTriggersTest, MovingTheTokenAnywhereDestroysItAndRunsNothing)
 {
     startGame();
-    for (const char *to : {ZoneNames::TABLE, ZoneNames::GRAVE, ZoneNames::HAND}) {
+    // Moving an offer token away (grave, hand, exile) declines it and runs nothing.
+    // Playing a single offer token onto the battlefield resolves it instead (AERID-LIVE, webatrice #120) without
+    // creating a permanent.
+    for (const char *to : {ZoneNames::TABLE, ZoneNames::GRAVE, ZoneNames::HAND, ZoneNames::EXILE}) {
         GameEventStorage ges;
         const QList<Server_Card *> tokens = enter("Test Chime", ges);
         ASSERT_EQ(tokens.size(), 1) << to;
@@ -4062,7 +4065,9 @@ TEST_F(OfferedTriggersTest, MovingTheTokenAnywhereDestroysItAndRunsNothing)
         EXPECT_EQ(offerCount(players[0]), 0) << to;
         EXPECT_EQ(count(players[0], ZoneNames::STACK), 0) << to;
         EXPECT_EQ(count(players[0], ZoneNames::TABLE), tableBefore) << "no permanent appeared: " << to;
-        EXPECT_EQ(handSize(players[0]), handBefore) << "nothing ran: " << to;
+        const bool playedToTable = qstrcmp(to, ZoneNames::TABLE) == 0;
+        EXPECT_EQ(handSize(players[0]), playedToTable ? handBefore + 1 : handBefore)
+            << (playedToTable ? "resolved: " : "nothing ran: ") << to;
         EXPECT_TRUE(noticesOf(moveGes, Event_GameLogNotice::TRIGGER_OFFERED).isEmpty()) << to;
         // Take the chime off the battlefield so the next round enters it again.
         Server_Card *chime = zone(players[0], ZoneNames::TABLE)->getCards().last();
