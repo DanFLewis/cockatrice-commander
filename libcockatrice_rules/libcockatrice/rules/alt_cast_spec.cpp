@@ -121,4 +121,21 @@ ScriptAbility AltCastSpec::typeCyclingLink() const
                                     .arg(type));
 }
 
+bool hasKickedCondition(const ScriptAbility &link)
+{
+    return link.isValid() && link.param(QStringLiteral("Condition")).trimmed() == QLatin1String("Kicked");
+}
+
+ScriptAbility withoutKickedCondition(const ScriptAbility &link)
+{
+    ScriptAbility result = link;
+    result.params.clear();
+    for (const auto &pair : link.params) {
+        if (pair.first != QLatin1String("Condition")) {
+            result.params.append(pair);
+        }
+    }
+    return result;
+}
+
 } // namespace rules

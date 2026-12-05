@@ -41,6 +41,8 @@ struct CountExpr::Node
         SourceToughness,
         YourLife,
         XPaid,
+        TimesKicked,
+        Kicked,
         Compare,
     };
     struct Op
@@ -52,6 +54,7 @@ struct CountExpr::Node
 
     Kind kind = Number;
     int number = 0;
+    int number2 = 0; ///< Kicked: the amount when not kicked
     ValidSelector selector;
     bool battlefield = false;
     bool graveyard = false;
@@ -213,6 +216,14 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::XPaid:
             value = board.xPaid;
             break;
+        case Node::TimesKicked:
+            value = board.timesKicked;
+            break;
+        case Node::Kicked:
+            if (board.timesKicked) {
+                value = *board.timesKicked > 0 ? node.number : node.number2;
+            }
+            break;
         case Node::Compare: {
             const std::optional<int> tested = evaluateNode(*node.ref, board);
             if (!tested) {
@@ -372,6 +383,26 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (keyword == QLatin1String("CardToughness") && arg.isEmpty()) {
         node->kind = Node::SourceToughness;
+        return node;
+    }
+    if (keyword == QLatin1String("TimesKicked") && arg.isEmpty()) {
+        node->kind = Node::TimesKicked;
+        return node;
+    }
+    if (keyword.startsWith(QLatin1String("Kicked.")) && arg.isEmpty()) {
+        // Count$Kicked.<if kicked>.<if not>
+        const QStringList amounts = keyword.mid(7).split(QLatin1Char('.'));
+        bool okA = false;
+        bool okB = false;
+        const int a = amounts.size() == 2 ? amounts[0].toInt(&okA) : 0;
+        const int b = amounts.size() == 2 ? amounts[1].toInt(&okB) : 0;
+        if (!okA || !okB) {
+            reasons.append(QStringLiteral("count:Kicked"));
+            return nullptr;
+        }
+        node->kind = Node::Kicked;
+        node->number = a;
+        node->number2 = b;
         return node;
     }
     if (keyword == QLatin1String("xPaid") && arg.isEmpty()) {

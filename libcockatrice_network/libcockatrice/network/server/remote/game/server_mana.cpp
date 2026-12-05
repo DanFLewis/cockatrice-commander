@@ -518,10 +518,15 @@ QString ManaTapper::undo(Server_Game * /*game*/, Server_Player *player, const Ma
     if (record.lifePaid != 0) {
         player->changeLife(record.lifePaid, ges);
     }
-    if (record.xRecorded && record.kind == ManaRecord::PayCost) {
+    if ((record.xRecorded || record.kickRecorded) && record.kind == ManaRecord::PayCost) {
         if (Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr)) {
             if (Server_Card *spell = stack->getCard(record.cardId)) {
-                spell->setXPaid(-1);
+                if (record.xRecorded) {
+                    spell->setXPaid(-1);
+                }
+                if (record.kickRecorded) {
+                    spell->setKickerPaid(-1, false);
+                }
             }
         }
     }
@@ -649,12 +654,17 @@ CostChanges costChanges(Server_Game *game,
                         const rules::CardScriptLibrary &library,
                         const Server_Card *spell,
                         const Server_Player *caster,
-                        const rules::CardFace &spellFace)
+                        const rules::CardFace &spellFace,
+                        bool optionalCostsChosen = false)
 {
     CostChanges out;
     for (const QString &keyword : spellFace.keywords) {
         for (const QString &costKeyword : kCostKeywords) {
-            if (keyword.startsWith(costKeyword)) {
+            // ALT-S3: when the payer said how many times they kick (and whether to buy back), those optional costs are
+            // in the plan and no longer make the cost uncertain.
+            const bool optional = costKeyword == QLatin1String("Kicker") || costKeyword == QLatin1String("Multikicker") ||
+                                  costKeyword == QLatin1String("Buyback");
+            if (keyword.startsWith(costKeyword) && !(optional && optionalCostsChosen)) {
                 out.vetoer = spell->getName();
             }
         }
@@ -769,7 +779,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                               : QStringLiteral("priced with its Flashback cost"));
                     }
                 }
-                changes = costChanges(game, *library, spell, player, *spellFace);
+                changes = costChanges(game, *library, spell, player, *spellFace, request.hasKicks || request.buyback);
                 if (!changes.vetoer.isEmpty()) {
                     result.costMayChange = true;
                     result.issues << QStringLiteral("cost may be changed by %1; check the payment").arg(changes.vetoer);
@@ -789,6 +799,76 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         result.xValue = request.x;
     } else if (costProblems.isEmpty() && cost.mana.xCount() > 0 && !request.hasPayment) {
         result.issues << QStringLiteral("the cost has X: send x to choose it, or pay by hand");
+    }
+    if ((request.hasKicks || request.buyback) && costProblems.isEmpty() && !request.hasCost) {
+        // ALT-S3: the optional additional costs the payer chose, added to the cost before it is planned.
+        if (!spellFace || spell->isOfferedAbility()) {
+            result.issues << QStringLiteral("kicker and Buyback are for spells: pay by hand");
+        } else {
+            const rules::AltCastSpec kicker = rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Kicker);
+            const rules::AltCastSpec multi = rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Multikicker);
+            const rules::AltCastSpec buyback = rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Buyback);
+            bool unreadableKicker = false;
+            for (const QString &line : spellFace->keywords) {
+                const rules::AltCastSpec any = rules::AltCastSpec::parse(line);
+                if ((any.kind == rules::AltCastSpec::Kicker || any.kind == rules::AltCastSpec::Multikicker ||
+                     any.kind == rules::AltCastSpec::Buyback) &&
+                    !any.isSupported()) {
+                    unreadableKicker = true;
+                }
+            }
+            rules::Cost extra = cost;
+            bool ok = !unreadableKicker;
+            if (unreadableKicker) {
+                result.issues << QStringLiteral("a kicker or Buyback line the server can't read: pay by hand");
+            }
+            constexpr int kMaxKicks = 1000;
+            int kicks = 0;
+            if (ok && request.hasKicks) {
+                if (request.kicks < 0) {
+                    ok = false;
+                    result.issues << QStringLiteral("negative kicks");
+                } else if (request.kicks > kMaxKicks) {
+                    ok = false;
+                    result.issues << QStringLiteral("kicks must be at most %1").arg(kMaxKicks);
+                } else if (request.kicks == 0) {
+                    kicks = 0;
+                } else if (multi.kind == rules::AltCastSpec::Multikicker) {
+                    extra = extra.plus(multi.cost, request.kicks);
+                    kicks = request.kicks;
+                } else if (kicker.kind == rules::AltCastSpec::Kicker && !kicker.hasSecondCost) {
+                    if (request.kicks > 1) {
+                        ok = false;
+                        result.issues << QStringLiteral("this spell can be kicked once");
+                    } else {
+                        extra = extra.plus(kicker.cost);
+                        kicks = 1;
+                    }
+                } else if (kicker.kind == rules::AltCastSpec::Kicker) {
+                    ok = false;
+                    result.issues << QStringLiteral("kicker:two-costs: this spell has two kicker costs, pay by hand");
+                } else {
+                    ok = false;
+                    result.issues << QStringLiteral("this spell has no kicker");
+                }
+            }
+            if (ok && request.buyback) {
+                if (buyback.kind == rules::AltCastSpec::Buyback) {
+                    extra = extra.plus(buyback.cost);
+                } else {
+                    ok = false;
+                    result.issues << QStringLiteral("this spell has no Buyback");
+                }
+            }
+            if (ok) {
+                cost = extra;
+                result.kickCharged = request.hasKicks;
+                result.kicksValue = kicks;
+                result.buybackCharged = request.buyback;
+            } else {
+                costProblems << QStringLiteral("cost:kicker");
+            }
+        }
     }
     if (spell->getCastFromZone() == QLatin1String(ZoneNames::COMMAND)) {
         result.commanderTax = spell->getCastTaxOwed();
@@ -940,6 +1020,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (result.xCharged) {
         spell->setXPaid(result.xValue);
         record.xRecorded = true;
+    }
+    if (result.kickCharged || result.buybackCharged) {
+        spell->setKickerPaid(result.kickCharged ? result.kicksValue : spell->getTimesKicked(), result.buybackCharged);
+        record.kickRecorded = true;
     }
     result.record = record;
     result.outcome = CostPayResult::Paid;

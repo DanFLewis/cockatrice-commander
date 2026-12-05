@@ -102,6 +102,9 @@ struct Cost
     [[nodiscard]] const CostPart *part(const QString &kind) const;
     /// This cost with every `X` mana shard charged as @p x generic mana (X >= 0); the same cost when it has none.
     [[nodiscard]] Cost withX(int x) const;
+    /// This cost with @p extra added @p times over (an additional cost such as Kicker or Buyback): mana shards and parts
+    /// are appended, so what the server can't pay in @p extra shows in unsupportedReasons().
+    [[nodiscard]] Cost plus(const Cost &extra, int times = 1) const;
 
     /// Why the server cannot pay this by itself yet (v1: generic, WUBRG, C, two-colour hybrid, `T`,
     /// `PayLife<int>`): `cost:X`, `cost:Sac`, `cost:Phyrexian`, `cost:TwoBrid`, `cost:Snow`, `cost:Q`,
