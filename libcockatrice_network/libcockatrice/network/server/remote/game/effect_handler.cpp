@@ -25,6 +25,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeTapUntapHandler());
     add(effecthandlers::makeTapUntapAllHandler());
     add(effecthandlers::makeAttachHandler());
+    add(effecthandlers::makeZoneAllHandler());
 }
 
 EffectHandlerRegistry &EffectHandlerRegistry::instance()
