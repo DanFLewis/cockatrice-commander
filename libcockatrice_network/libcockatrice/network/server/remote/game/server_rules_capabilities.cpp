@@ -5,6 +5,7 @@
 #include <QSet>
 #include <QStringList>
 #include <libcockatrice/protocol/pb/response_card_support.pb.h>
+#include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/string_limits.h>
@@ -80,8 +81,9 @@ int rank(Response_CardSupport::SupportStatus s)
 
 void listAbilities(const rules::CardFace &face, Response_CardSupport &out)
 {
-    for (int i = 0; i < face.abilities.size(); ++i) {
-        const rules::ScriptAbility &ability = face.abilities[i];
+    for (int i = 0; i < rules::AttachSpec::activatedAbilityCount(face); ++i) {
+        rules::ScriptAbility ability;
+        rules::AttachSpec::activatedAbility(face, i, ability);
         if (ability.kind != QLatin1String("AB")) {
             continue;
         }
