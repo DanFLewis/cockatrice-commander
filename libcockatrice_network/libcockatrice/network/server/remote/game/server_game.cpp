@@ -969,6 +969,71 @@ void Server_Game::noteDiscard(QObject *card, int playerId)
     noteTriggerEvent(event);
 }
 
+rules::TurnHistory &Server_Game::editTurnHistory()
+{
+    if (turnHistory.use_count() > 1) {
+        turnHistory = std::make_shared<rules::TurnHistory>(*turnHistory); // someone holds a snapshot
+    }
+    return *turnHistory;
+}
+
+void Server_Game::noteLifeGained(int playerId, int amount)
+{
+    if (automateCardEffects && amount > 0) {
+        editTurnHistory().lifeGained[playerId] += amount;
+    }
+}
+
+void Server_Game::noteCardsDrawn(int playerId, int count, bool undo)
+{
+    if (!automateCardEffects || count <= 0) {
+        return;
+    }
+    int &drawn = editTurnHistory().drawn[playerId];
+    drawn = undo ? qMax(0, drawn - count) : drawn + count;
+}
+
+void Server_Game::recordTurnHistory(const TriggerEvent &event)
+{
+    if (!automateCardEffects) {
+        return;
+    }
+    switch (event.kind) {
+        case rules::TriggerSpec::Event::LifeGained:
+            if (event.eventAmount > 0) {
+                editTurnHistory().lifeGained[event.controllerId] += event.eventAmount;
+            }
+            break;
+        case rules::TriggerSpec::Event::LifeLost:
+            if (event.eventAmount > 0) {
+                editTurnHistory().lifeLost[event.controllerId] += event.eventAmount;
+            }
+            break;
+        case rules::TriggerSpec::Event::Attacks:
+            ++editTurnHistory().attackersDeclared[event.controllerId];
+            break;
+        case rules::TriggerSpec::Event::SpellCast: {
+            rules::TurnCast cast;
+            cast.casterId = event.controllerId;
+            cast.spell = event.spell;
+            editTurnHistory().addCast(cast);
+            break;
+        }
+        case rules::TriggerSpec::Event::ZoneChanged: {
+            rules::TurnMove move;
+            move.from = event.originZone;
+            move.to = event.destinationZone;
+            move.controllerId = event.controllerId;
+            move.ownerId = event.ownerId;
+            move.facts = event.facts; // typesKnown is false for a hidden or face-down card
+            editTurnHistory().addMove(move);
+            break;
+        }
+        default:
+            break;
+    }
+}
+
 void Server_Game::notePlayerEvent(rules::TriggerSpec::Event kind, int playerId, int amount)
 {
     if (!automateCardEffects) {
@@ -1727,6 +1792,9 @@ void Server_Game::setActivePlayer(int _activePlayer)
     offeredPhasesThisTurn = 0;
     stopsNotifiedThisTurn = 0;
     spellsCastThisTurn.clear();
+    turnHistory = std::make_shared<rules::TurnHistory>();
+    historyAtCommandStart = turnHistory;
+    ++turnHistoryEpoch;
 
     // Damage wears off at the end of every turn; with card effects automated the server clears it here.
     if (automateCardEffects) {

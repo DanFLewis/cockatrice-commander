@@ -1,0 +1,93 @@
+#include "turn_history.h"
+
+namespace rules
+{
+
+void TurnHistory::addMove(const TurnMove &move)
+{
+    if (moves.size() >= kMaxEntries) {
+        movesTruncated = true;
+        return;
+    }
+    moves.append(move);
+}
+
+void TurnHistory::addCast(const TurnCast &cast)
+{
+    if (casts.size() >= kMaxEntries) {
+        castsTruncated = true;
+        return;
+    }
+    casts.append(cast);
+}
+
+std::optional<int> TurnHistory::countMoves(const QString &to, const QString &from, const ValidSelector &selector,
+                                           int viewerId) const
+{
+    int total = 0;
+    bool unknown = false;
+    for (const TurnMove &move : moves) {
+        if (move.to != to || (!from.isEmpty() && move.from != from)) {
+            continue;
+        }
+        CardFacts facts = move.facts;
+        facts.youControl = move.controllerId == viewerId;
+        facts.ownerKnown = move.ownerId >= 0;
+        facts.youOwn = move.ownerId == viewerId;
+        const Match m = selector.matches(facts);
+        if (m == Match::Unknown) {
+            unknown = true;
+        } else if (m == Match::Yes) {
+            ++total;
+        }
+    }
+    // A move that could not be judged may or may not have counted: only an answer that no unknown can change stands.
+    if (unknown || movesTruncated) {
+        return std::nullopt;
+    }
+    return total;
+}
+
+std::optional<bool> TurnHistory::anyMove(const QString &to, const QString &from, const ValidSelector &selector,
+                                         int viewerId) const
+{
+    bool unknown = movesTruncated;
+    for (const TurnMove &move : moves) {
+        if (move.to != to || (!from.isEmpty() && move.from != from)) {
+            continue;
+        }
+        CardFacts facts = move.facts;
+        facts.youControl = move.controllerId == viewerId;
+        facts.ownerKnown = move.ownerId >= 0;
+        facts.youOwn = move.ownerId == viewerId;
+        const Match m = selector.matches(facts);
+        if (m == Match::Yes) {
+            return true;
+        }
+        unknown = unknown || m == Match::Unknown;
+    }
+    if (unknown) {
+        return std::nullopt;
+    }
+    return false;
+}
+
+std::optional<int> TurnHistory::countCasts(const SpellFilter &filter, int viewerId) const
+{
+    int total = 0;
+    for (const TurnCast &cast : casts) {
+        SpellFacts spell = cast.spell;
+        spell.card.youControl = cast.casterId == viewerId;
+        const Match m = filter.matches(spell);
+        if (m == Match::Unknown) {
+            return std::nullopt;
+        }
+        total += m == Match::Yes ? 1 : 0;
+    }
+    if (castsTruncated) {
+        return std::nullopt;
+    }
+    return total;
+}
+
+} // namespace rules
