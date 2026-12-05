@@ -460,6 +460,7 @@ void offerTriggers(Server_Game *game,
         offer->setOfferedTrigger(fromEffect ? rules::effectTriggerOfferIndex(watcher.effectId, c.trigger) : c.trigger,
                                  fromEffect ? nullptr : watcher.card.data());
         offer->setOfferedEventPlayer(event.controllerId);
+        offer->setOfferedEventCmc(event.eventCmc);
         offer->setOfferedEventOwner(event.ownerId);
         offer->setOfferedEventAmount(event.eventAmount);
         if (event.kind == rules::TriggerSpec::Event::Entered) {

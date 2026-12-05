@@ -494,6 +494,7 @@ Response::ResponseCode Server_Player::drawCards(GameEventStorage &ges, int numbe
         notifyCommanderZoneChange(commander, handZone, ges);
     }
 
+    game->noteCardsDrawn(playerId, number);
     if (number > 0) {
         revealTopCardIfNeeded(deckZone, ges);
         int currentKnownCards = deckZone->getCardsBeingLookedAt();
@@ -578,6 +579,7 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                 event.controllerId = getPlayerId();
                 event.turnPlayerId = game->getActivePlayer();
                 event.spell = serverrules::spellFactsOf(*library, card, true);
+                event.eventCmc = event.spell.card.cmcKnown ? event.spell.card.cmc : -1;
                 event.castHistory = game->recordSpellCast(getPlayerId(), event.spell);
                 game->noteTriggerEvent(event);
             }
@@ -869,6 +871,9 @@ Server_Player::cmdUndoDraw(const Command_UndoDraw & /*cmd*/, ResponseContainer &
     retVal = moveCard(ges, zones.value(ZoneNames::HAND), QList<const CardToMove *>() << cardToMove,
                       zones.value(ZoneNames::DECK), 0, 0, false, true);
     delete cardToMove;
+    if (retVal == Response::RespOk) {
+        game->noteCardsDrawn(playerId, 1, true);
+    }
 
     return retVal;
 }
@@ -1112,6 +1117,8 @@ void Server_Player::changeLife(int delta, GameEventStorage &ges)
         if (c->incrementCount(delta)) {
             if (c->getCount() < oldValue) {
                 game->notePlayerEvent(rules::TriggerSpec::Event::LifeLost, playerId, oldValue - c->getCount());
+            } else {
+                game->noteLifeGained(playerId, c->getCount() - oldValue); // history only: no gain trigger is offered from here
             }
             Event_SetCounter event;
             event.set_counter_id(c->getId());
@@ -1176,6 +1183,34 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
     return advanceResolve(card, stack, {}, ges, nameFromStdString(cmd.face_name()));
 }
 
+void Server_Player::drawThenManual(const PendingResolve &pending, const QString &why, GameEventStorage &ges)
+{
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    Server_CardZone *stack = zones.value(ZoneNames::STACK);
+    Server_Card *card = stack ? stack->getCard(pending.cardId) : nullptr;
+    if (!library || !card || conceded || game->getPendingResolve()) {
+        return;
+    }
+    ResolveRecord record;
+    PromptCursor cursor(pending.answers);
+    cursor.truncateAtReveal = true;
+    QString warning;
+    const QString reason = CardEffectResolver(game, this, *library)
+                               .resolve(card, stack, ges, &record, &warning, &cursor, pending.faceName);
+    if (!reason.isEmpty() || !cursor.truncated) {
+        return; // nothing was drawn: the spell waits on the stack as it did
+    }
+    game->pushResolveRecord(record);
+    Event_GameLogNotice event;
+    event.set_card_name(pending.cardName.toStdString());
+    event.set_card_id(card->getId());
+    event.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+    event.set_reason(QStringLiteral("%1 (the question was not answered: %2); the spell stays on the stack")
+                         .arg(warning, why)
+                         .toStdString());
+    ges.enqueueGameEvent(event, playerId);
+}
+
 Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
                                                      Server_CardZone *stack,
                                                      const QList<QStringList> &answers,
@@ -1216,6 +1251,7 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
         pending.responderId = cursor.needed.responderId >= 0 ? cursor.needed.responderId : playerId;
         pending.answers = answers;
         pending.spec = cursor.needed;
+        pending.revealsDraw = cursor.revealsDraw;
         pending.deadline = game->promptDeadline();
         game->openPrompt(pending, ges);
         return Response::RespOk;
@@ -1695,6 +1731,24 @@ Server_Player::cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &r
     for (const QString &option : result.options) {
         re->add_options(option.toStdString());
     }
+    for (const ManaChoiceOption &opt : result.detailedOptions) {
+        Response_TapForMana::Option *pb = re->add_detailed_options();
+        pb->set_ability_index(opt.abilityIndex);
+        pb->set_mana(opt.mana.toStdString());
+        pb->set_amount(opt.amount);
+        if (opt.selfDamage > 0) {
+            pb->set_self_damage(opt.selfDamage);
+        }
+        if (opt.lifeCost > 0) {
+            pb->set_life_cost(opt.lifeCost);
+        }
+        if (opt.sacrificesSelf) {
+            pb->set_sacrifices_self(true);
+        }
+        if (opt.triggerDamage > 0) {
+            pb->set_trigger_damage(opt.triggerDamage);
+        }
+    }
     Event_GameLogNotice event;
     event.set_card_name(cardName.toStdString());
     switch (result.status) {
@@ -1713,6 +1767,7 @@ Server_Player::cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &r
             break;
     }
     manaHistory.append(result.record);
+    ++manaActionsRecorded;
     while (manaHistory.size() > MAX_MANA_HISTORY) {
         manaHistory.removeFirst();
     }
@@ -1894,6 +1949,7 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
     }
     if (result.outcome == CostPayResult::Paid) {
         manaHistory.append(result.record);
+        ++manaActionsRecorded;
         while (manaHistory.size() > MAX_MANA_HISTORY) {
             manaHistory.removeFirst();
         }

@@ -113,17 +113,21 @@ bool parseCounterProp(const QString &prop, QString &op, int &value, QString &kin
     return true;
 }
 
-/// `powerGE3`, `toughnessLE2`, `cmcGE4`: stat name, comparison and the number.
-bool parseNumeric(const QString &prop, QString &stat, bool &greater, int &value)
+/// `powerGE3`, `toughnessLE2`, `cmcGE4`, or (when @p allowX) `cmcLEX`, `powerGEX`.
+bool parseNumeric(const QString &prop, QString &stat, bool &greater, int &value, bool &isX, bool allowX)
 {
-    static const QRegularExpression shape(QStringLiteral("^(power|toughness|cmc)(GE|LE)([0-9]+)$"));
+    static const QRegularExpression shape(QStringLiteral("^(power|toughness|cmc)(GE|LE)([0-9]+|X)$"));
     const QRegularExpressionMatch m = shape.match(prop);
     if (!m.hasMatch()) {
         return false;
     }
+    isX = m.captured(3) == QLatin1String("X");
+    if (isX && !allowX) {
+        return false;
+    }
     stat = m.captured(1);
     greater = m.captured(2) == QLatin1String("GE");
-    value = m.captured(3).toInt();
+    value = isX ? 0 : m.captured(3).toInt();
     return true;
 }
 
@@ -163,7 +167,7 @@ Match notType(Match m)
 
 } // namespace
 
-ValidSelector ValidSelector::parse(const QString &text)
+ValidSelector ValidSelector::parse(const QString &text, bool allowX)
 {
     static const QSet<QString> props = {"YouCtrl", "OppCtrl", "YouDontCtrl", "Other",
                                         "Self",    "tapped",  "untapped", "EquippedBy",
@@ -186,9 +190,14 @@ ValidSelector ValidSelector::parse(const QString &text)
             const bool negatedType = prop.startsWith(QLatin1String("non")) && typeProps().contains(prop.mid(3));
             QString stat, keyword, counterOp, counterKind;
             bool flag = false;
+            bool isX = false;
             int number = 0;
+            const bool numeric = parseNumeric(prop, stat, flag, number, isX, allowX);
+            if (numeric && isX) {
+                selector.hasX = true;
+            }
             if (!props.contains(prop) && !negatedType && !typeProps().contains(prop) && !subtypeProps().contains(prop) &&
-                !parseCounterProp(prop, counterOp, number, counterKind) && !parseNumeric(prop, stat, flag, number) &&
+                !parseCounterProp(prop, counterOp, number, counterKind) && !numeric &&
                 !parseKeywordProp(prop, keyword, flag)) {
                 selector.unsupported.append(prop);
             }
@@ -248,13 +257,20 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
             m = !card.tokenKnown ? Match::Unknown : card.isToken ? Match::Yes : Match::No;
         } else if (QString stat, keyword; true) {
             bool flag = false;
+            bool isX = false;
             int number = 0;
-            if (parseNumeric(prop, stat, flag, number)) {
-                const bool known = stat == QLatin1String("cmc") ? card.cmcKnown : card.powerKnown;
+            if (parseNumeric(prop, stat, flag, number, isX, true)) {
+                const bool known = (stat == QLatin1String("cmc") ? card.cmcKnown : card.powerKnown) &&
+                                   (!isX || card.xValue.has_value());
                 const int have = stat == QLatin1String("cmc")     ? card.cmc
                                  : stat == QLatin1String("power") ? card.power
                                                                   : card.toughness;
-                m = !known ? Match::Unknown : (flag ? have >= number : have <= number) ? Match::Yes : Match::No;
+                if (!known) {
+                    m = Match::Unknown;
+                } else {
+                    const int rhs = isX ? *card.xValue : number;
+                    m = (flag ? have >= rhs : have <= rhs) ? Match::Yes : Match::No;
+                }
             } else if (parseKeywordProp(prop, keyword, flag)) {
                 m = flag ? notType(hasKeywordFact(card, keyword)) : hasKeywordFact(card, keyword);
             } else if (QString op, kind; parseCounterProp(prop, op, number, kind)) {
