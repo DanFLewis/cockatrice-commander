@@ -6,6 +6,9 @@
  */
 
 #include "game/effect_handler.h"
+#include "game/effect_support.h"
+#include "game/server_arrow.h"
+#include "game/server_card_effects.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -19,10 +22,12 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -151,10 +156,101 @@ public:
     }
 };
 
+const char *kProbe = "Name:Test Probe\nManaCost:W\nTypes:Sorcery\n"
+                     "A:SP$ TestProbe | ValidTgts$ Card | Amount$ 3 | Ask$ True\n";
+const char *kProbeAnswer = "Name:Test Probe Answer\nManaCost:W\nTypes:Sorcery\n"
+                           "A:SP$ TestProbe | ValidTgts$ Player | Answer$ True\n";
+
+/// What the probe family saw in its context.
+struct ProbeLog
+{
+    int plans = 0;
+    int targets = -1;
+    QString targetZone;
+    bool targetCardMatches = false;
+    int arrows = -1;
+    int amount = -1;
+    bool amountOk = false;
+    bool badAmountOk = true;
+    bool leavingBefore = true;
+    bool leavingAfter = false;
+    bool damagedBefore = true;
+    bool damagedAfter = false;
+    QString answer;
+} probeLog;
+
+class ProbeHandler : public EffectHandler
+{
+public:
+    QString family() const override
+    {
+        return QStringLiteral("TestProbeFamily");
+    }
+    QStringList apis() const override
+    {
+        return {QStringLiteral("TestProbe")};
+    }
+    QStringList targetZones() const override
+    {
+        return {QString::fromLatin1(ZoneNames::TABLE), QString::fromLatin1(ZoneNames::GRAVE)};
+    }
+    bool legalTargets(const rules::ScriptAbility &link,
+                      const EffectPlanContext &ctx,
+                      const Server_Card *,
+                      Response_ValidTargets &out) const override
+    {
+        if (!link.has(QStringLiteral("Answer"))) {
+            return false;
+        }
+        out.set_status(Response_ValidTargets::OK);
+        out.add_legal_player_ids(ctx.caster->getPlayerId());
+        return true;
+    }
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        if (link.has(QStringLiteral("Ask"))) {
+            PromptSpec spec;
+            spec.kind = PromptSpec::PickMode;
+            spec.text = QStringLiteral("Pick");
+            spec.options = {{QStringLiteral("a"), QStringLiteral("A")}, {QStringLiteral("b"), QStringLiteral("B")}};
+            QStringList keys;
+            if (!ctx.ask(spec, keys)) {
+                return {};
+            }
+            probeLog.answer = keys.first();
+        }
+        ++probeLog.plans;
+        probeLog.targets = ctx.targets.size();
+        probeLog.targetZone = ctx.targetZone;
+        probeLog.targetCardMatches = ctx.targetCard && !ctx.targets.isEmpty() && ctx.targets.first().card == ctx.targetCard;
+        probeLog.arrows = ctx.arrows.size();
+        probeLog.amountOk = effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &probeLog.amount);
+        int ignored = 0;
+        probeLog.badAmountOk = effectsupport::amountOf(link, QStringLiteral("Ask"), ctx, &ignored);
+        if (ctx.targetCard) {
+            probeLog.leavingBefore = ctx.isLeaving(ctx.targetCard);
+            ctx.markLeaving(ctx.targetCard);
+            probeLog.leavingAfter = ctx.isLeaving(ctx.targetCard);
+            probeLog.damagedBefore = ctx.isDamaged(ctx.targetCard);
+            ctx.markDamaged(ctx.targetCard, 2);
+            probeLog.damagedAfter = ctx.isDamaged(ctx.targetCard);
+        }
+        out.effects.append(std::make_shared<FizzEffect>(ctx.caster, probeLog.amount));
+        return {};
+    }
+    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
+    {
+        return {};
+    }
+    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
+    {
+    }
+};
+
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Fizz", "Test Fizz Sac"}) {
+    for (const char *name : {"Test Fizz", "Test Fizz Sac", "Test Probe", "Test Probe Answer"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -178,8 +274,11 @@ protected:
     {
         rng = &testRng;
         fizzLog = {};
+        probeLog = {};
         server.library.addScript("fizz", kFizz);
         server.library.addScript("fizzsac", kFizzSac);
+        server.library.addScript("probe", kProbe);
+        server.library.addScript("probeanswer", kProbeAnswer);
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -214,6 +313,49 @@ protected:
     {
         rules::EffectRegistry::instance().remove(QStringLiteral("TestFizz"));
         EffectHandlerRegistry::instance().remove(QStringLiteral("TestFizzFamily"));
+        rules::EffectRegistry::instance().remove(QStringLiteral("TestProbe"));
+        EffectHandlerRegistry::instance().remove(QStringLiteral("TestProbeFamily"));
+    }
+
+    static void registerProbe()
+    {
+        rules::EffectCheck check;
+        check.check = [](const rules::ScriptAbility &, bool) { return QStringList{}; };
+        rules::EffectRegistry::instance().add(QStringLiteral("TestProbe"), check);
+        EffectHandlerRegistry::instance().add(std::make_shared<ProbeHandler>());
+    }
+
+    /// Moves the first card called @p name from @p player's library to their @p zone.
+    static Server_Card *put(Server_Player *player, const QString &name, const QString &zone)
+    {
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+        Server_CardZone *to = player->getZones().value(zone);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() == name) {
+                CardToMove move;
+                move.set_card_id(i);
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, deck, {&move}, to, 0, 0), Response::RespOk);
+                return to->getCards().last();
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    static Response::ResponseCode arrow(Server_Player *player, const Server_Card *spell, const Server_Card *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(spell->getZone()->getPlayer()->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(target->getZone()->getName().toStdString());
+        cmd.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
     }
 
     const rules::CardFace &face(const QString &name) const
@@ -366,6 +508,103 @@ TEST_F(EffectHandlerTest, TapAndUntapAreRegisteredBuiltIns)
               (QStringList{QStringLiteral("param:Tap.Defined"), QStringLiteral("targets:none")}));
     EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse("SP$ Untap | ValidTgts$ Player")),
               QStringList{QStringLiteral("valid:Player")});
+}
+
+TEST_F(EffectHandlerTest, ContextCarriesTargetsZoneArrowsAmountsAndCrossLinkSets)
+{
+    registerProbe();
+    startGame();
+    Server_Card *dead = put(players[1], "Forest", ZoneNames::GRAVE);
+    Server_Card *probe = cast(players[0], "Test Probe");
+    ASSERT_NE(dead, nullptr);
+    ASSERT_NE(probe, nullptr);
+    ASSERT_EQ(arrow(players[0], probe, dead), Response::RespOk);
+    // Resolving through the resolver with a stored answer reaches the handler with the full context.
+    GameEventStorage ges;
+    ResolveRecord record;
+    QString warning;
+    PromptCursor cursor({{QStringLiteral("b")}});
+    Server_CardZone *stack = players[0]->getZones().value(ZoneNames::STACK);
+    CardEffectResolver resolver(game, players[0], server.library);
+    EXPECT_EQ(resolver.resolve(probe, stack, ges, &record, &warning, &cursor), QString());
+    EXPECT_FALSE(cursor.needed.valid);
+    EXPECT_EQ(probeLog.answer, QStringLiteral("b"));
+    EXPECT_EQ(probeLog.plans, 1);
+    EXPECT_EQ(probeLog.targets, 1);
+    EXPECT_EQ(probeLog.targetZone, QString::fromLatin1(ZoneNames::GRAVE)); // a handler-allowed zone, not the battlefield
+    EXPECT_TRUE(probeLog.targetCardMatches);
+    EXPECT_EQ(probeLog.arrows, 1);
+    EXPECT_TRUE(probeLog.amountOk);
+    EXPECT_EQ(probeLog.amount, 3);
+    EXPECT_FALSE(probeLog.badAmountOk); // "True" is not an integer
+    EXPECT_FALSE(probeLog.leavingBefore);
+    EXPECT_TRUE(probeLog.leavingAfter);
+    EXPECT_FALSE(probeLog.damagedBefore);
+    EXPECT_TRUE(probeLog.damagedAfter);
+    EXPECT_EQ(life(players[0]), 43);
+}
+
+TEST_F(EffectHandlerTest, AQuestionTheHandlerAsksStopsThePlanBeforeAnyChange)
+{
+    registerProbe();
+    startGame();
+    Server_Card *dead = put(players[1], "Forest", ZoneNames::GRAVE);
+    Server_Card *probe = cast(players[0], "Test Probe");
+    ASSERT_EQ(arrow(players[0], probe, dead), Response::RespOk);
+    GameEventStorage ges;
+    PromptCursor cursor;
+    CardEffectResolver resolver(game, players[0], server.library);
+    EXPECT_EQ(resolver.resolve(probe, players[0]->getZones().value(ZoneNames::STACK), ges, nullptr, nullptr, &cursor),
+              QString());
+    EXPECT_TRUE(cursor.needed.valid);
+    EXPECT_EQ(cursor.needed.options.size(), 2);
+    EXPECT_EQ(fizzLog.executes, 0);
+    EXPECT_EQ(life(players[0]), 40);
+    // A stale answer is a refusal.
+    PromptCursor stale({{QStringLiteral("zzz")}});
+    EXPECT_NE(resolver.resolve(probe, players[0]->getZones().value(ZoneNames::STACK), ges, nullptr, nullptr, &stale),
+              QString());
+}
+
+TEST_F(EffectHandlerTest, TargetsOutsideTheHandlersZonesAreStillRefused)
+{
+    registerProbe();
+    startGame();
+    Server_Card *inHand = put(players[1], "Forest", ZoneNames::EXILE);
+    Server_Card *probe = cast(players[0], "Test Probe");
+    ASSERT_EQ(arrow(players[0], probe, inHand), Response::RespOk);
+    GameEventStorage ges;
+    PromptCursor cursor({{QStringLiteral("a")}});
+    CardEffectResolver resolver(game, players[0], server.library);
+    EXPECT_NE(resolver.resolve(probe, players[0]->getZones().value(ZoneNames::STACK), ges, nullptr, nullptr, &cursor),
+              QString());
+    EXPECT_EQ(probeLog.plans, 0);
+}
+
+TEST_F(EffectHandlerTest, ValidTargetQueryListsTheHandlersZonesAndCanBeAnsweredByTheHandler)
+{
+    registerProbe();
+    startGame();
+    Server_Card *dead = put(players[1], "Forest", ZoneNames::GRAVE);
+    Server_Card *probe = cast(players[0], "Test Probe");
+    CardEffectResolver resolver(game, players[0], server.library);
+    Response_ValidTargets out;
+    resolver.validTargets(probe, out);
+    EXPECT_EQ(out.status(), Response_ValidTargets::OK);
+    bool found = false;
+    for (const auto &ref : out.legal_cards()) {
+        found = found || (ref.player_id() == players[1]->getPlayerId() && ref.card_id() == dead->getId() &&
+                          ref.zone() == ZoneNames::GRAVE);
+    }
+    EXPECT_TRUE(found);
+
+    Server_Card *answered = cast(players[0], "Test Probe Answer");
+    Response_ValidTargets answer;
+    resolver.validTargets(answered, answer);
+    EXPECT_EQ(answer.status(), Response_ValidTargets::OK);
+    ASSERT_EQ(answer.legal_player_ids_size(), 1);
+    EXPECT_EQ(answer.legal_player_ids(0), players[0]->getPlayerId());
+    EXPECT_EQ(answer.legal_cards_size(), 0);
 }
 
 } // namespace

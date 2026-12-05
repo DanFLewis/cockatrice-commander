@@ -1,0 +1,337 @@
+#include "effect_support.h"
+
+#include "server_card.h"
+#include "server_cardzone.h"
+#include "server_game.h"
+#include "server_player.h"
+#include "server_response_containers.h"
+#include "server_rules_support.h"
+
+#include <QRegularExpression>
+#include <QSet>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_create_token.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/parsed_specs.h>
+#include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/token_effect.h>
+#include <libcockatrice/utility/zone_names.h>
+
+using effecthandlers::findLivePlayer;
+using effecthandlers::nameOf;
+using serverrules::faceOf;
+
+namespace effectsupport
+{
+
+QString planTokens(const rules::CardScriptLibrary &library, const rules::ScriptAbility &link, TokenPlan &plan)
+{
+    const rules::TokenEffect effect = rules::TokenEffect::parse(link);
+    if (!effect.unsupported.isEmpty()) {
+        return QStringLiteral("Token is not resolved by the server yet (%1)")
+            .arg(effect.unsupported.join(QStringLiteral(", ")));
+    }
+    plan.tapped = effect.tapped;
+    for (const QString &name : effect.scripts) {
+        if (!library.findToken(name)) {
+            return QStringLiteral("no token script '%1' on this server; create the tokens by hand").arg(name);
+        }
+        plan.tokens.append({name, effect.amount});
+        plan.total += effect.amount;
+        if (plan.total > MAX_TOKENS_PER_RESOLVE) {
+            return QStringLiteral("this spell would create more than %1 tokens; create them by hand")
+                .arg(MAX_TOKENS_PER_RESOLVE);
+        }
+    }
+    return {};
+}
+
+bool amountOf(const rules::ScriptAbility &link,
+              const QString &key,
+              const EffectPlanContext &,
+              int *out,
+              const QString &fallback)
+{
+    // Integers only for now. A later slice resolves X and SVar amounts here, through the context.
+    bool ok = false;
+    const int value = link.param(key, fallback).trimmed().toInt(&ok);
+    if (out) {
+        *out = ok ? value : 0;
+    }
+    return ok;
+}
+
+/// The card's owner. A card that moved to another player's zone carries an "Owner: name" line in its
+/// annotation (see Server_AbstractPlayer::onCardBeingMoved); otherwise the battlefield's player owns it.
+/// Returns nullptr when the annotation names nobody in the game.
+static Server_Player *ownerOf(Server_Game *game, const Server_Card *card, Server_Player *battlefield)
+{
+    static const QRegularExpression ownerRegex{QStringLiteral("Owner: ?([^\n]+)")};
+    const QRegularExpressionMatch match = ownerRegex.match(card->getAnnotation());
+    if (!match.hasMatch()) {
+        return battlefield;
+    }
+    const QString name = match.captured(1).trimmed();
+    for (Server_AbstractPlayer *p : game->getPlayers()) {
+        auto *player = qobject_cast<Server_Player *>(p);
+        if (player && player->getUserInfo() &&
+            QString::compare(QString::fromStdString(player->getUserInfo()->name()), name, Qt::CaseInsensitive) == 0) {
+            return player;
+        }
+    }
+    return nullptr;
+}
+
+/// Finds the owner of @p permanent on @p battlefield and checks that it can go to one of the owner's
+/// zones. Returns the reason it can't, or an empty string.
+QString findOwner(Server_Game *game, const Server_Card *permanent, Server_Player *battlefield, Server_Player *&owner)
+{
+    owner = ownerOf(game, permanent, battlefield);
+    if (!owner) {
+        return QStringLiteral("can't find the owner of %1 named in its annotation").arg(nameOf(permanent));
+    }
+    if (owner->getConceded()) {
+        return QStringLiteral("the owner of %1 has left the game; remove it by hand").arg(nameOf(permanent));
+    }
+    // The way back to the owner's battlefield refuses cards that are attached or have attachments, which
+    // would leave the card behind and stop the rest of the move.
+    if (owner != battlefield && (permanent->getParentCard() || !permanent->getAttachedCards().isEmpty())) {
+        return QStringLiteral("%1 is attached or has attachments; resolve it by hand").arg(nameOf(permanent));
+    }
+    return {};
+}
+
+void moveCards(GameEventStorage &ges,
+               Server_Player *mover,
+               Server_CardZone *from,
+               const QList<Server_Card *> &cards,
+               Server_CardZone *to,
+               int x)
+{
+    QList<CardToMove *> moves;
+    for (const Server_Card *card : cards) {
+        auto *move = new CardToMove;
+        move->set_card_id(card->getId());
+        moves.append(move);
+    }
+    mover->moveCard(ges, from, QList<const CardToMove *>(moves.cbegin(), moves.cend()), to, x, 0);
+    qDeleteAll(moves);
+}
+
+ResolveSnapshotCard snapshotCard(const Server_Card *card,
+                                 int controllerId,
+                                 int ownerId,
+                                 const QString &destinationZone,
+                                 int destinationX)
+{
+    ResolveSnapshotCard snap;
+    snap.playerId = controllerId;
+    snap.ownerId = ownerId;
+    snap.cardId = card->getId();
+    snap.movedCardId = card->getId();
+    snap.destinationZone = destinationZone;
+    snap.destinationX = destinationX;
+    snap.wasToken = card->getDestroyOnZoneChange();
+    if (card->isOfferedTrigger()) {
+        snap.offeredTrigger = card->getOfferedTrigger();
+        if (const Server_Card *source = card->getOfferedTriggerSource()) {
+            snap.offeredTriggerSourceId = source->getId();
+            if (source->getZone() && source->getZone()->getPlayer()) {
+                snap.offeredTriggerSourcePlayerId = source->getZone()->getPlayer()->getPlayerId();
+            }
+        }
+    }
+    snap.name = card->getName();
+    snap.activeFace = card->getActiveFace();
+    snap.providerId = card->getProviderId();
+    snap.x = card->getX();
+    snap.y = card->getY();
+    snap.faceDown = card->getFaceDown();
+    snap.tapped = card->getTapped();
+    snap.attacking = card->getAttacking();
+    snap.doesntUntap = card->getDoesntUntap();
+    snap.damage = card->getDamage();
+    snap.color = card->getColor();
+    snap.pt = card->getPT();
+    snap.basePT = card->getBasePT();
+    snap.ptOverride = card->getPtOverride();
+    snap.annotation = card->getAnnotation();
+    snap.counters = card->getCounters();
+    snap.counterTypes = card->getCounterTypes();
+    snap.tokenScript = card->getTokenScript();
+    if (Server_Card *parent = card->getParentCard()) {
+        if (parent->getZone() && parent->getZone()->getPlayer()) {
+            snap.attachPlayerId = parent->getZone()->getPlayer()->getPlayerId();
+            snap.attachZone = parent->getZone()->getName();
+            snap.attachCardId = parent->getId();
+        }
+    }
+    return snap;
+}
+
+void restoreCardState(Server_Player *owner,
+                      const QString &zoneName,
+                      Server_Card *card,
+                      const ResolveSnapshotCard &snap,
+                      GameEventStorage &ges)
+{
+    if (!card) {
+        return;
+    }
+    const int ownerId = owner->getPlayerId();
+    const int cardId = card->getId();
+    if (zoneName == ZoneNames::TABLE) {
+        // Entering the battlefield made the P/T the card was sent with its base; put the real base back.
+        card->setBasePT(snap.basePT);
+        card->setPtOverride(snap.ptOverride);
+    }
+    if (!snap.activeFace.isEmpty() && card->getActiveFace() != snap.activeFace) {
+        owner->setCardAttrHelper(ges, ownerId, zoneName, cardId, AttrActiveFace, snap.activeFace);
+    }
+    if (snap.tapped && !card->getTapped()) {
+        owner->setCardAttrHelper(ges, ownerId, zoneName, cardId, AttrTapped, QStringLiteral("1"));
+    }
+    if (snap.attacking && !card->getAttacking()) {
+        owner->setCardAttrHelper(ges, ownerId, zoneName, cardId, AttrAttacking, QStringLiteral("1"));
+    }
+    if (snap.doesntUntap && !card->getDoesntUntap()) {
+        owner->setCardAttrHelper(ges, ownerId, zoneName, cardId, AttrDoesntUntap, QStringLiteral("1"));
+    }
+    if (snap.damage > 0 && card->getDamage() != snap.damage) {
+        owner->setCardAttrHelper(ges, ownerId, zoneName, cardId, AttrDamage, QString::number(snap.damage));
+    }
+    if (!snap.annotation.isEmpty() && card->getAnnotation() != snap.annotation) {
+        owner->setCardAttrHelper(ges, ownerId, zoneName, cardId, AttrAnnotation, snap.annotation);
+    }
+    if (!snap.pt.isEmpty() && card->getPT() != snap.pt) {
+        owner->setCardAttrHelper(ges, ownerId, zoneName, cardId, AttrPT, snap.pt);
+    }
+    if (!snap.color.isEmpty() && card->getColor() != snap.color) {
+        owner->setCardAttrHelper(ges, ownerId, zoneName, cardId, AttrColor, snap.color);
+    }
+    ResponseContainer rc(0);
+    for (auto it = snap.counters.cbegin(); it != snap.counters.cend(); ++it) {
+        if (it.value() == 0) {
+            continue;
+        }
+        if (const QString type = snap.counterTypes.value(it.key()); !type.isEmpty()) {
+            // Restore under the original id as well as the type, so ids stay stable across undo.
+            Event_SetCardCounter event;
+            event.set_zone_name(zoneName.toStdString());
+            event.set_card_id(cardId);
+            if (card->setCounterWithType(it.key(), type, it.value(), &event)) {
+                ges.enqueueGameEvent(event, ownerId);
+            }
+            continue;
+        }
+        Command_SetCardCounter cmd;
+        cmd.set_zone(zoneName.toStdString());
+        cmd.set_card_id(cardId);
+        cmd.set_counter_id(it.key());
+        cmd.set_counter_value(it.value());
+        owner->cmdSetCardCounter(cmd, rc, ges);
+    }
+}
+
+Server_Card *recreateToken(Server_Player *owner,
+                           const QString &zoneName,
+                           const ResolveSnapshotCard &snap,
+                           GameEventStorage &ges)
+{
+    Server_CardZone *zone = owner->getZones().value(zoneName);
+    if (!zone) {
+        return nullptr;
+    }
+    QSet<int> beforeIds;
+    for (const Server_Card *c : zone->getCards()) {
+        beforeIds.insert(c->getId());
+    }
+    Command_CreateToken cmd;
+    cmd.set_zone(zoneName.toStdString());
+    cmd.set_card_name(snap.name.toStdString());
+    cmd.set_card_provider_id(snap.providerId.toStdString());
+    cmd.set_color(snap.color.toStdString());
+    cmd.set_pt((snap.basePT.isEmpty() ? snap.pt : snap.basePT).toStdString());
+    cmd.set_annotation(snap.annotation.toStdString());
+    cmd.set_destroy_on_zone_change(true);
+    cmd.set_face_down(snap.faceDown);
+    cmd.set_x(snap.x);
+    cmd.set_y(snap.y);
+    ResponseContainer rc(0);
+    if (owner->cmdCreateToken(cmd, rc, ges) != Response::RespOk) {
+        return nullptr;
+    }
+    for (Server_Card *c : zone->getCards()) {
+        if (!beforeIds.contains(c->getId())) {
+            c->setTokenScript(snap.tokenScript);
+            if (snap.offeredTrigger >= 0) {
+                Server_Card *source = nullptr;
+                if (Server_Player *sourceController = findLivePlayer(owner->getGame(), snap.offeredTriggerSourcePlayerId)) {
+                    if (Server_CardZone *table = sourceController->getZones().value(ZoneNames::TABLE)) {
+                        source = table->getCard(snap.offeredTriggerSourceId);
+                    }
+                }
+                c->setOfferedTrigger(snap.offeredTrigger, source);
+            }
+            return c;
+        }
+    }
+    return nullptr;
+}
+
+/// Forge's name for one of our zones, for matching `Origin$` / `Destination$`.
+QString forgeZone(const QString &zone)
+{
+    if (zone == QLatin1String(ZoneNames::GRAVE)) {
+        return QStringLiteral("Graveyard");
+    }
+    if (zone == QLatin1String(ZoneNames::EXILE)) {
+        return QStringLiteral("Exile");
+    }
+    if (zone == QLatin1String(ZoneNames::HAND)) {
+        return QStringLiteral("Hand");
+    }
+    if (zone == QLatin1String(ZoneNames::DECK)) {
+        return QStringLiteral("Library");
+    }
+    if (zone == QLatin1String(ZoneNames::STACK)) {
+        return QStringLiteral("Stack");
+    }
+    if (zone == QLatin1String(ZoneNames::TABLE)) {
+        return QStringLiteral("Battlefield");
+    }
+    return {};
+}
+
+/// A face-up permanent with a replacement effect the server can't apply, for any of the event kinds
+/// in @p events (rules::ReplacementSpec::EventKind bits). Lines that only concern their own card
+/// (`Card.Self`) count only when that card is @p affected. Moved lines count only when @p origin and
+/// @p destination (Forge zone names, empty = any) match their Origin$ / Destination$. Inert lines never block.
+const Server_Card *blockingReplacer(const rules::CardScriptLibrary &library,
+                                    const QList<Server_Player *> &players,
+                                    int events,
+                                    const Server_Card *affected,
+                                    const QString &origin,
+                                    const QString &destination)
+{
+    for (Server_Player *p : players) {
+        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+            const rules::CardFace *face = permanent->getFaceDown() ? nullptr : faceOf(library, permanent);
+            for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
+                if (spec.kind == rules::ReplacementSpec::Unsupported && (spec.events & events) &&
+                    (!spec.selfOnly || permanent == affected) && spec.matchesMove(origin, destination)) {
+                    return permanent;
+                }
+            }
+        }
+    }
+    return nullptr;
+}
+
+} // namespace effectsupport

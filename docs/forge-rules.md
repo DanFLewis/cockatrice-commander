@@ -113,9 +113,21 @@ cardsfolder.
     the `EffectHandlerRegistry` constructor. Add both `.cpp` files to their library's CMakeLists.
   - `checkAbilityLink()` and `CardEffectResolver::resolve()`/`undo()` consult the registries first and fall
     back to the built-in code. Tap/Untap (`effects/tap_untap.cpp`, `effects/tap_untap_handler.cpp`) is the
-    worked example; `tests/movecard_tests/effect_handler_test.cpp` registers a fake family. Handlers don't
-    yet see the resolver's cross-link state (cards already leaving, planned damage); a family that needs it
-    extends `EffectPlanContext`.
+    worked example; `tests/movecard_tests/effect_handler_test.cpp` registers a fake family. What a handler sees
+    (`EffectPlanContext`, `game/effect_handler.h`):
+    - the target as `targets` (a list, still at most one), `targetZone` and the raw `arrows` the caster drew;
+    - the cross-link sets as callbacks: `isLeaving`/`markLeaving` (cards an earlier link sends off the
+      battlefield) and `isDamaged`/`markDamaged` (planned damage). Mark what you plan so later links refuse
+      to act on the same card twice. Nothing is stored; the context is rebuilt on every resolve;
+    - `ask(spec, keys)`: the resolver's own stateless prompt (plan-prompt-protocol.md). It returns the stored
+      answer, or false when `plan()` must return an empty string so the resolver can ask (or refuse a stale
+      answer) with nothing changed. Ask the same questions in the same order on every re-plan;
+    - `effectsupport::amountOf(link, key, ctx, &out, fallback)` reads an amount (integers only for now).
+    Optional `EffectHandler::targetZones()` lets a family accept card targets in zones other than the
+    battlefield (same `ValidTgts$` selector; the controller is the zone's player), and `legalTargets()` lets it
+    answer the valid-target query itself. `game/effect_support.h` exports the helpers the resolver also uses:
+    `snapshotCard`, `restoreCardState`, `recreateToken`, `moveCards`, `findOwner`, `blockingReplacer`,
+    `forgeZone` and the Token planner `planTokens`.
 
 ## Build order
 

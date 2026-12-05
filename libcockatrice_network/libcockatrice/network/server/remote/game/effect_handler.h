@@ -2,6 +2,7 @@
 #define SERVER_EFFECT_HANDLER_H
 
 #include "server_card_effects.h"
+#include "server_prompt.h"
 
 #include <QHash>
 #include <QList>
@@ -11,6 +12,8 @@
 #include <memory>
 
 class GameEventStorage;
+class Response_ValidTargets;
+class Server_Arrow;
 class Server_Card;
 class Server_Game;
 class Server_Player;
@@ -32,6 +35,14 @@ struct ScriptAbility;
  * to it: checkUndo() for every step first, then undo() in reverse order.
  */
 
+/// One target of a link: a player, or a card in the zone EffectPlanContext::targetZone.
+struct EffectTarget
+{
+    Server_Player *player = nullptr;
+    Server_Card *card = nullptr;
+    Server_Player *controller = nullptr; ///< whose zone the card is in
+};
+
 /// What a handler sees while it plans one link. Valid only for the duration of the plan() call.
 struct EffectPlanContext
 {
@@ -47,7 +58,27 @@ struct EffectPlanContext
     bool targeted = false;
     Server_Player *targetPlayer = nullptr;
     Server_Card *targetCard = nullptr;
-    Server_Player *targetController = nullptr; ///< whose battlefield targetCard is on
+    Server_Player *targetController = nullptr; ///< whose zone targetCard is in (the battlefield, unless targetZone says otherwise)
+    /// The link's targets as a list: still at most one, the same one as targetPlayer / targetCard. Empty when
+    /// the link isn't targeted.
+    QList<EffectTarget> targets;
+    /// The zone targetCard is in (ZoneNames): the battlefield, or another zone the handler named in targetZones().
+    QString targetZone;
+    /// Every arrow the caster drew from the spell, as drawn (not only the one the link's target came from).
+    /// Valid only during plan(); arrows are deleted when their cards move.
+    QList<Server_Arrow *> arrows;
+    /// What earlier links of this resolve already planned, so a handler doesn't act on a card twice. Marking is
+    /// planning-time bookkeeping only: nothing is stored, and the context is rebuilt on every resolve.
+    std::function<bool(const Server_Card *)> isLeaving;     ///< a card an earlier link sends off the battlefield
+    std::function<void(const Server_Card *)> markLeaving;   ///< records that this link does so
+    std::function<bool(const Server_Card *)> isDamaged;     ///< a card an earlier link damages
+    std::function<void(Server_Card *, int amount)> markDamaged; ///< records damage this link deals
+    /// Asks the caster (or a named responder) a question, with the same stateless re-plan as the resolver's own
+    /// choices (plan-prompt-protocol.md): returns true with the chosen option keys when the question was
+    /// answered earlier. When it returns false plan() must stop and return an empty string; the resolver then
+    /// reports the question, or the refusal for a stale answer, and nothing has changed. Questions are asked in
+    /// plan order, so a handler must ask the same ones in the same order every time.
+    std::function<bool(const PromptSpec &spec, QStringList &keys)> ask;
 };
 
 /// One board change a handler planned. Runs after every link of the chain has been planned.
@@ -79,6 +110,17 @@ public:
     /// Plans @p link without changing anything. Returns the reason the whole resolve is refused, or an empty
     /// string with @p out filled.
     virtual QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const = 0;
+    /// The zones (ZoneNames) a card target of this handler's links may be in. Defaults to the battlefield only.
+    /// Cards in the other zones named here pass the resolver's target check and the valid-target query with the
+    /// same selector (`ValidTgts$`) matching as battlefield cards, and the controller is the zone's player.
+    [[nodiscard]] virtual QStringList targetZones() const;
+    /// Answers the valid-target query for @p link of @p spell itself, for targets the generic query can't list.
+    /// Returns true when it filled @p out (status included); false leaves the query to the generic code.
+    /// @p ctx has no targets, arrows or callbacks: it is built for the query, not a resolve.
+    virtual bool legalTargets(const rules::ScriptAbility &link,
+                              const EffectPlanContext &ctx,
+                              const Server_Card *spell,
+                              Response_ValidTargets &out) const;
     /// Undo, phase 1: the reason @p step can't be undone now, or an empty string. Changes nothing.
     virtual QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const = 0;
     /// Undo, phase 2: reverses @p step. Only called after checkUndo() passed for every step of the record.
