@@ -47,6 +47,7 @@ add_library(
   game/dump_zone_range.cpp
   game/effect_handler.cpp
   game/effect_support.cpp
+  game/effects/animate_handler.cpp
   game/effects/attach_handler.cpp
   game/effects/effect_static_handler.cpp
   game/effects/fight_handler.cpp
