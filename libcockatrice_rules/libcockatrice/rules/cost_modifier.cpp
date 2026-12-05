@@ -201,9 +201,9 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
                                                 "SVarCompare", "CheckSecondSVar", "ConditionDescription",
                                                 "ManaColor", "CostFor", "ValidActivator", "OnlyFirst", "FirstOnly",
                                                 "IsOnly"};
-    for (const auto &[k, v] : ability.params) {
-        if (conditionKeys.contains(k)) {
-            mod.reasons.append(QStringLiteral("cond:") + k);
+    for (const auto &param : ability.params) {
+        if (conditionKeys.contains(param.first)) {
+            mod.reasons.append(QStringLiteral("cond:") + param.first);
         }
     }
     mod.reasons.removeDuplicates();
