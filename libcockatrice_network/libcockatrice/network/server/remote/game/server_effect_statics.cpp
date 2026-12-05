@@ -18,8 +18,11 @@ Server_Card *findCardInAnyZone(Server_Game *game, int playerId, int cardId)
         return nullptr;
     }
     for (Server_CardZone *zone : player->getZones()) {
-        if (Server_Card *card = zone->getCard(cardId)) {
-            return card;
+        // Hidden zones index by position, not id, so look at ids explicitly.
+        for (Server_Card *card : zone->getCards()) {
+            if (card->getId() == cardId) {
+                return card;
+            }
         }
     }
     return nullptr;
@@ -39,7 +42,7 @@ QList<EffectStaticSource> effectStaticSources(Server_Game *game, const rules::Ca
             continue;
         }
         const rules::ScriptAbility ability = rules::ScriptAbility::parse(face->svars.value(entry.svar));
-        if (!ability.isValid()) {
+        if (!ability.isValid() || ability.kind != QLatin1String("Mode")) {
             continue;
         }
         QString what = ability.param(QStringLiteral("Description")).trimmed();

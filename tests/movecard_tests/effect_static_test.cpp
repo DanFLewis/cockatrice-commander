@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+#include "game/server_effect_statics.h"
 #include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
@@ -90,7 +91,8 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"rally", "Name:Test Rally\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Pump\nSVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1 | AddKeyword$ Trample\n"},
+    {"rally", "Name:Test Rally\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Pump\nSVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
+    {"gust", "Name:Test Gust\nManaCost:1 G\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Wings\nSVar:Wings:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Trample\n"},
     {"smoke", "Name:Test Smoke\nManaCost:1 R\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ NoBlock\nSVar:NoBlock:Mode$ CantBlockBy | ValidAttacker$ Creature.YouCtrl\n"},
     {"junk", "Name:Test Junk\nManaCost:1 R\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Hand | Duration$ Permanent\nSVar:Hand:Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -99,7 +101,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Rally", "Test Smoke", "Test Junk"}) {
+    for (const char *name : {"Test Rally", "Test Rally", "Test Rally", "Test Smoke", "Test Junk", "Test Gust"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -314,7 +316,7 @@ TEST_F(EffectStaticTest, GrantsKeywordsAndRestrictsCombat)
     startGame();
     Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
     GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], put(players[0], "Test Rally", ZoneNames::STACK), ges), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Gust", ZoneNames::STACK), ges), Response::RespOk);
     const rules::CardScriptLibrary &library = server.library;
     EXPECT_TRUE(grantedKeywordsOf(game, library, mine).keywords.contains("Trample"));
     ASSERT_EQ(resolve(players[0], put(players[0], "Test Smoke", ZoneNames::STACK), ges), Response::RespOk);
@@ -349,3 +351,5 @@ TEST_F(EffectStaticTest, EndsWhenItsControllerLeaves)
     game->recomputeStatics(ges);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
+
+} // namespace
