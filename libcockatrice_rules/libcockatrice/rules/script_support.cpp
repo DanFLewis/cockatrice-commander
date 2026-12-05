@@ -34,7 +34,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"Draw", {"NumCards", "Defined"}},
         {"GainLife", {"LifeAmount", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         {"LoseLife", {"LifeAmount", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
-        // Regeneration is not modelled, so "can't be regenerated" changes nothing.
+        // NoRegen ("can't be regenerated") is honoured by the resolver: such a creature is destroyed through a shield.
         {"DestroyAll", {"ValidCards", "NoRegen"}},
         {"Destroy", {"ValidTgts", "NoRegen", "TargetMin", "TargetMax"}},
         {"ChangeZone", {"ValidTgts", "Origin", "Destination", "LibraryPosition", "TargetMin", "TargetMax"}},
@@ -592,7 +592,8 @@ QStringList checkAbilityLink(const ScriptAbility &ability, bool playerChosen, co
         return reasons;
     }
     if (const EffectCheck *registered = EffectRegistry::instance().find(ability.api)) {
-        reasons.append(registered->check(ability, playerChosen));
+        reasons.append(registered->checkWithSvars ? registered->checkWithSvars(ability, playerChosen, svars)
+                                                  : registered->check(ability, playerChosen));
         return reasons;
     }
     const auto api = supportedApis().constFind(ability.api);

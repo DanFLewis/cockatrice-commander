@@ -3,6 +3,7 @@
 
 #include "effect_handler.h"
 #include "server_card_effects.h"
+#include "server_trigger_offers.h"
 
 #include <QList>
 #include <QPair>
@@ -122,6 +123,25 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                         const Server_Player *affectedOwner,
                         const QString &origin,
                         const QString &destination);
+
+/// The DamageDone event for @p source dealing damage to @p victim (a player) or to @p victimCard on @p victim's
+/// battlefield. Facts are captured now, so a creature that dies of it is still judged as it was. @p sourceController
+/// is the player whose side the source is on; @p sourceAttacking marks an attacking creature in combat damage.
+TriggerEvent damageEvent(const rules::CardScriptLibrary &library,
+                         Server_Card *source,
+                         int sourceController,
+                         Server_Player *victim,
+                         Server_Card *victimCard,
+                         bool combat,
+                         bool sourceAttacking = false);
+
+/// Offers the DamageDone triggers (Mode$ DamageDone / DamageDoneOnce) the @p events of one simultaneous damage deal
+/// set off, ahead of anything that dies of it. Returns the (player id, card id) of every token put on a stack.
+/// Games without card automation get nothing.
+QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events, GameEventStorage &ges);
+
+/// Removes the offered-trigger tokens in @p offers that are still on a stack (an undone deal or resolve).
+void withdrawOffers(Server_Game *game, const QList<QPair<int, int>> &offers, GameEventStorage &ges);
 
 } // namespace effectsupport
 

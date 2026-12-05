@@ -2,6 +2,7 @@
 
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_effect_statics.h"
 #include "server_game.h"
 #include "server_player.h"
 #include "server_rules_support.h"
@@ -20,6 +21,15 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     }
     const QList<Server_Player *> players = serverrules::livePlayers(game);
     std::optional<bool> typesMutable; // only worked out when a gated grant needs a board
+    // The statics of every face-up permanent, then those of each Effect that lasts until end of turn (FX-S1).
+    struct Holder
+    {
+        const Server_Player *player;
+        const Server_Card *source;
+        const rules::CardFace *face;
+        QList<rules::ScriptAbility> statics;
+    };
+    QList<Holder> holders;
     for (const Server_Player *player : players) {
         const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
         if (!table) {
@@ -27,12 +37,22 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         }
         for (const Server_Card *source : table->getCards()) {
             const rules::CardFace *face = source->getFaceDown() ? nullptr : serverrules::faceOf(library, source);
-            if (!face) {
-                continue;
+            if (face) {
+                holders.append({player, source, face, face->statics});
             }
+        }
+    }
+    for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, library)) {
+        holders.append({effect.controller, effect.card, effect.face, {effect.ability}});
+    }
+    {
+        for (const Holder &holder : holders) {
+            const Server_Player *player = holder.player;
+            const Server_Card *source = holder.source;
+            const rules::CardFace *face = holder.face;
             const bool youControl = card->getZone() && card->getZone()->getPlayer() == player;
             std::optional<rules::BoardView> board;
-            for (const rules::ScriptAbility &ability : face->statics) {
+            for (const rules::ScriptAbility &ability : holder.statics) {
                 const rules::KeywordGrant grant = rules::KeywordGrant::parse(ability, face->svars);
                 if (!grant.present) {
                     continue;

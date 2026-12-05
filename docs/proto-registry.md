@@ -63,6 +63,8 @@ line there when you reserve one.
 | | 54 | `GRAVEYARD_REDIRECTED` |
 | | 55 | `SBA_SAGA_SACRIFICE` |
 | | 56 | `CONTROL_CHANGED` |
+| | 57 | `EFFECT_STATICS_ENDED` |
+| | 58 | `REGENERATED` |
 | `CardAttribute` | 1-8 | `AttrTapped` through `AttrDamage` |
 | | 10 | `AttrActiveFace` |
 | `CardToMove` field | 5 | `active_face` |
@@ -71,6 +73,7 @@ line there when you reserve one.
 | | 22 | `eot_buffs` |
 | | 23 | `granted_keywords` |
 | `Event_GameStateChanged` field | 30 | `phase_stops` |
+| | 31 | `effect_statics` |
 | `Command_ResolveCard` field | 2 | `face_name` |
 | `ServerInfo_Game` field | 25 | `rules_capabilities` |
 

@@ -24,6 +24,7 @@
 #include "libcockatrice/protocol/pb/game_event_context.pb.h"
 #include "server_card_effects.h"
 #include "server_combat.h"
+#include "server_effect_statics.h"
 #include "server_prompt.h"
 #include "server_sba.h"
 #include "server_turn_hooks.h"
@@ -135,6 +136,8 @@ private:
     /// offers once the command is finished.
     QList<TriggerEvent> pendingTriggerEvents;
     QList<EndOfTurnBuff> eotBuffs;
+    QList<EffectStatic> effectStatics; ///< FX-S1: Effect statics until end of turn (server_effect_statics.h)
+    void clearEffectStaticsAtTurnEnd();
     SbaState sbaState; ///< what the advisory state-based actions remember between commands (server_sba.h)
     Server_TurnHooks turnHooks;
     void registerTurnHooks();
@@ -419,12 +422,31 @@ public:
     /// Removes one buff per entry of @p buffs (the exact ones, as an undo needs).
     void removeEotBuffs(const QList<EndOfTurnBuff> &buffs);
     void pruneEotBuffsOf(int playerId, int cardId);
+    /// FX-S1: the statics of resolved Effects that last until end of turn (ids only; see EffectStatic). Read by the
+    /// P/T, keyword and combat-restriction computes, dropped when the turn ends and when their source or
+    /// controller leaves.
+    const QList<EffectStatic> &getEffectStatics() const
+    {
+        return effectStatics;
+    }
+    void addEffectStatic(const EffectStatic &entry)
+    {
+        effectStatics.append(entry);
+    }
+    void removeEffectStatic(const EffectStatic &entry)
+    {
+        effectStatics.removeOne(entry);
+    }
+    void pruneEffectStatics();
     /// Total (power, toughness) the active buffs add to the card, and the keywords they grant it. The keyword list
     /// is what combat math should merge into the card's own keywords.
     void eotDeltaOf(int playerId, int cardId, int &power, int &toughness) const;
     QStringList eotKeywordsOf(int playerId, int cardId) const;
     /// "+3/+3, Trample" for the card, or an empty string when no buff applies (ServerInfo_Card.eot_buffs).
     QString eotSummaryOf(int playerId, int cardId) const;
+    /// Regeneration shields (EndOfTurnBuff::regenShield) on the card. A shield is consumed through
+    /// effectsupport-style helpers in server_card_effects.cpp, and cleared with the other EOT buffs.
+    int regenShieldsOf(int playerId, int cardId) const;
     bool kickParticipant(int playerId);
     void startGameIfReady(bool forceStartGame);
     void stopGameIfFinished();
