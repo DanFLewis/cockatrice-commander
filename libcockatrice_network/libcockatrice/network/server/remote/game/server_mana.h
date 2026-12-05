@@ -36,6 +36,14 @@ struct ManaRecord
     int lifePaid = 0;
     bool kickRecorded = false; ///< PayCost: the payment set the spell's kick count or Buyback; undoing it clears them
     bool xRecorded = false; ///< PayCost: the payment set the spell's xPaid; undoing it clears it
+    /// PayCost (PW-LOYALTY): the payment moved the loyalty counters of permanent `loyaltySourceId` by `loyaltyDelta`
+    /// (from `loyaltyBefore`) and used its turn's loyalty activation (`loyaltyPrevEpoch` is what it held before).
+    bool loyaltyRecorded = false;
+    int loyaltySourceId = -1;
+    QString loyaltySourceName;
+    int loyaltyDelta = 0;
+    int loyaltyBefore = 0;
+    int loyaltyPrevEpoch = -1;
     /// TapForMana (MANA-S9): the ability's cost had no `T`, so nothing was tapped (and undo untaps nothing).
     bool notTapped = false;
     /// TapForMana (MANA-S9): the cost sacrificed the permanent. The step is the resolver's own LeaveBattlefield undo

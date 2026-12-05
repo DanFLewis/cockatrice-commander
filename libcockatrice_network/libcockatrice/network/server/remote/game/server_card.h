@@ -116,6 +116,9 @@ private:
     // or sent no count) and whether it charged Buyback. Cleared like xPaid.
     int timesKicked = -1;
     bool buybackPaid = false;
+    // PW-LOYALTY, server-only: the game's turn epoch when a loyalty cost was last paid for this permanent (-1: never).
+    // One loyalty ability per planeswalker per turn is read from it; cleared when it leaves the battlefield.
+    int loyaltyPaidEpoch = -1;
 
 public:
     Server_Card(const CardRef &cardRef, int _id, int _coord_x, int _coord_y, Server_CardZone *_zone = nullptr);
@@ -218,6 +221,14 @@ public:
     void setXPaid(int value)
     {
         xPaid = value;
+    }
+    int getLoyaltyPaidEpoch() const
+    {
+        return loyaltyPaidEpoch;
+    }
+    void setLoyaltyPaidEpoch(int epoch)
+    {
+        loyaltyPaidEpoch = epoch;
     }
     int getTimesKicked() const
     {
