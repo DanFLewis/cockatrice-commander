@@ -1,0 +1,120 @@
+// Lines below are real `S:` lines from Forge's cardsfolder (card named in each comment); the cards are not copied.
+
+#include <gtest/gtest.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/keyword_grant.h>
+
+using namespace rules;
+
+namespace
+{
+KeywordGrant grant(const char *line)
+{
+    return KeywordGrant::parse(ScriptAbility::parse(QString::fromLatin1(line)));
+}
+
+CardFacts creature(bool youControl = true)
+{
+    CardFacts c;
+    c.typesKnown = true;
+    c.types = {"Creature"};
+    c.youControl = youControl;
+    return c;
+}
+} // namespace
+
+TEST(KeywordGrant, ControlledCreatures)
+{
+    // Samut, Haztoret's Champion
+    const KeywordGrant g = grant("Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Haste | "
+                                 "Description$ Creatures you control have haste.");
+    EXPECT_TRUE(g.supported());
+    EXPECT_EQ(g.keywords, QStringList({"Haste"}));
+    EXPECT_EQ(g.affected.matches(creature(true)), Match::Yes);
+    EXPECT_EQ(g.affected.matches(creature(false)), Match::No);
+}
+
+TEST(KeywordGrant, EnchantedCreature)
+{
+    // Air Bladder
+    const KeywordGrant g = grant("Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | "
+                                 "AddKeyword$ Flying | Description$ Enchanted creature has flying.");
+    EXPECT_TRUE(g.supported());
+    CardFacts c = creature();
+    EXPECT_EQ(g.affected.matches(c), Match::No);
+    c.sourceAttachedTo = true;
+    EXPECT_EQ(g.affected.matches(c), Match::Yes);
+}
+
+TEST(KeywordGrant, EquippedCreatureWithPowerBonus)
+{
+    // Aegis of the Legion
+    const KeywordGrant g = grant("Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | "
+                                 "AddPower$ 1 | AddToughness$ 1 | AddKeyword$ Mentor | "
+                                 "Description$ Equipped creature gets +1/+1 and has mentor.");
+    EXPECT_TRUE(g.supported());
+    EXPECT_EQ(g.keywords, QStringList({"Mentor"}));
+    CardFacts c = creature();
+    c.sourceAttachedTo = true;
+    EXPECT_EQ(g.affected.matches(c), Match::Yes);
+}
+
+TEST(KeywordGrant, EquippedByInSelector)
+{
+    const KeywordGrant g = grant("Mode$ Continuous | Affected$ Creature.EquippedBy | AddKeyword$ Flying");
+    EXPECT_TRUE(g.supported());
+    CardFacts c = creature();
+    EXPECT_EQ(g.affected.matches(c), Match::No);
+    c.sourceAttachedTo = true;
+    EXPECT_EQ(g.affected.matches(c), Match::Yes);
+}
+
+TEST(KeywordGrant, SelfWithoutCondition)
+{
+    const KeywordGrant g = grant("Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying");
+    EXPECT_TRUE(g.supported());
+    CardFacts c = creature();
+    EXPECT_EQ(g.affected.matches(c), Match::No);
+    c.isSource = true;
+    EXPECT_EQ(g.affected.matches(c), Match::Yes);
+}
+
+TEST(KeywordGrant, SeveralKeywords)
+{
+    // Akroma's Memorial
+    const KeywordGrant g = grant("Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying & First Strike & "
+                                 "Vigilance & Trample & Haste & Protection from black & Protection from red | "
+                                 "Description$ Creatures you control have flying, first strike, and more.");
+    EXPECT_EQ(g.keywords.size(), 7);
+    EXPECT_EQ(g.keywords.at(1), QString("First Strike"));
+    EXPECT_FALSE(g.supported()); // protection needs its colour enforced
+    EXPECT_TRUE(g.unsupported.contains("keyword:Protection from black"));
+}
+
+TEST(KeywordGrant, ConditionKeepsItManual)
+{
+    // Bladewing's Thrall
+    const KeywordGrant g = grant("Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying | "
+                                 "IsPresent$ Dragon.YouCtrl | Description$ CARDNAME has flying as long as you "
+                                 "control a Dragon.");
+    EXPECT_TRUE(g.present);
+    EXPECT_FALSE(g.supported());
+    EXPECT_TRUE(g.unsupported.contains("param:IsPresent"));
+}
+
+TEST(KeywordGrant, UnsupportedSelectorOrAffected)
+{
+    // Angelic Cub
+    const KeywordGrant g = grant("Mode$ Continuous | AffectedDefined$ Self | Affected$ Card.counters_GE3_P1P1 | "
+                                 "AddKeyword$ Flying | Description$ x");
+    EXPECT_FALSE(g.supported());
+    EXPECT_FALSE(grant("Mode$ Continuous | AddKeyword$ Flying").supported());
+}
+
+TEST(KeywordGrant, NotAKeywordStatic)
+{
+    EXPECT_FALSE(grant("Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1").present);
+    EXPECT_FALSE(grant("Mode$ CantBlockBy | AddKeyword$ Flying").present);
+    EXPECT_FALSE(grant("SP$ Draw | AddKeyword$ Flying").present);
+    EXPECT_FALSE(KeywordGrant::parse(ScriptAbility()).present);
+}
