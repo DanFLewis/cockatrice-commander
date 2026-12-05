@@ -332,6 +332,14 @@ face is read).
   permanent refuses the link; face-down permanents never match. At most 200 permanents change per link (a notice
   says how many were left); one undo step lists every permanent changed, and undo is refused if one has left or
   changed state again.
+  `ChangeZoneAll`/`SacrificeAll` (`effects/zone_all.cpp`, `effects/zone_all_handler.cpp`) move every card matching
+  `ChangeType$`/`ValidCards$` from the battlefield or the graveyards (`Origin$` is one of them) to the battlefield,
+  a graveyard, exile or a hand, chosen from the live zones at resolve and sent to their owners' zones. Hand and
+  library origins, library destinations, `Tapped$`, `GainControl$`, `ChangeNum$` and `Defined$` stay manual. Auras
+  returning to the battlefield need a host, so they stay in the graveyard and a partial-resolve notice says how many
+  (until ATT-S3). At most 100 cards move per link (`ZONE_ALL_CAPPED` says how many were left). Battlefield
+  origins undo like `DestroyAll`; graveyard origins record each card's slot, and undo is refused if a moved card has
+  left its destination.
 - Hidden information: peeks and library searches are unsupported until reviewed.
 - Undo: `Command_UndoResolve` undoes the most recent resolved spell or trigger as a single atomic unit
   (restoring the spell to the stack, reversing draws in library order, reversing life and player

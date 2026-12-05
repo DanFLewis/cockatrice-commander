@@ -25,8 +25,9 @@ struct TriggerEvent
     bool token = false;      ///< destroyed instead of moved (a created token)
     int controllerId = -1;   ///< the battlefield the card entered or left
     rules::CardFacts facts;  ///< last-known facts (for watchers, later slices)
+    rules::SpellFacts spell; ///< SpellCast events: the spell as cast; controllerId is the caster
     int phase = -1;          ///< Phase events: the Cockatrice phase number that began
-    int turnPlayerId = -1;   ///< Phase events: whose turn it is ("your upkeep")
+    int turnPlayerId = -1;   ///< Phase and SpellCast events: whose turn it is ("your upkeep")
     // Attacks events: the subject is the attacker; controllerId is its controller.
     int defenderPlayerId = -1;           ///< the attacked player, or the controller of the attacked planeswalker
     bool defenderIsPlaneswalker = false; ///< a planeswalker was attacked (a player is the default)

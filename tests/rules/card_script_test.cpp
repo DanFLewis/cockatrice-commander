@@ -51,7 +51,7 @@ const char *kSplit = "Name:Ember\n"
                      "Name:Frost\n"
                      "ManaCost:U\n"
                      "Types:Instant\n"
-                     "A:SP$ Scry | ScryNum$ 1 | SpellDescription$ y\n"
+                     "A:SP$ Clash | SpellDescription$ y\n"
                      "Oracle:y\n";
 
 } // namespace
@@ -190,7 +190,7 @@ TEST(ScriptSupport, ChainIsJudgedThroughSubAbilities)
 
     const FaceSupport frost = checkSupport(script.faces[1]);
     EXPECT_FALSE(frost.abilities[0].supported);
-    EXPECT_EQ(frost.abilities[0].reasons, QStringList{"api:Scry"});
+    EXPECT_EQ(frost.abilities[0].reasons, QStringList{"api:Clash"});
 }
 
 TEST(ScriptSupport, UnknownParamOrExpressionBlocksTheAbility)
@@ -447,7 +447,7 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
               QStringList{"trigger-param:ChangesZone.OptionalDecider"});
     EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ Nope"),
               QStringList{"svar-missing:Nope"});
-    EXPECT_EQ(reasons(kSelfEtb, "DB$ Dig | DigNum$ 3"), QStringList{"api:Dig"});
+    EXPECT_EQ(reasons(kSelfEtb, "DB$ Clash"), QStringList{"api:Clash"});
     EXPECT_EQ(reasons(kSelfEtb, "DB$ Destroy | ValidTgts$ Creature | SubAbility$ TrigDraw2"),
               QStringList{"svar-missing:TrigDraw2"});
 }
@@ -534,7 +534,7 @@ TEST(ScriptSupport, SingleTargetEffectsAreChecked)
     const char *lines[] = {
         "SP$ Destroy | NoRegen$ True",
         "SP$ Destroy | ValidTgts$ Creature | SubAbility$ DBBounce",
-        "SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature",
+        "SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ValidTgts$ Creature",
         "SP$ Destroy | ValidTgts$ Creature.Green",
         "SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2",
         "SP$ ChangeZone | Origin$ Battlefield | Destination$ Library | LibraryPosition$ 2 | ValidTgts$ Creature",
@@ -552,7 +552,7 @@ TEST(ScriptSupport, SingleTargetEffectsAreChecked)
     EXPECT_EQ(s.abilities[0].reasons, QStringList{"targets:none"});
     EXPECT_EQ(s.abilities[1].reasons, QStringList{"targets:many"}) << "arrows give one target per spell";
     EXPECT_EQ(s.abilities[2].reasons,
-              (QStringList{"zone:ChangeZone.Origin.Graveyard", "zone:ChangeZone.Destination.Battlefield"}));
+              (QStringList{"zone:ChangeZone.Origin.Hand", "zone:ChangeZone.Destination.Battlefield"}));
     EXPECT_EQ(s.abilities[3].reasons, QStringList{"valid:Green"});
     EXPECT_TRUE(s.abilities[4].supported) << s.abilities[4].reasons.join(", ").toStdString();
     EXPECT_EQ(s.abilities[5].reasons, QStringList{"expr:ChangeZone.LibraryPosition"});
@@ -594,7 +594,7 @@ TEST(ScriptSupport, DamageToCreaturesDamageAllAndDefinedDamage)
 TEST(ScriptSupport, CheckAbilityLinkEvaluatesSingleLink)
 {
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ Draw | NumCards$ 1")).isEmpty());
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Scry | ScryNum$ 1")), QStringList{"api:Scry"});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Clash")), QStringList{"api:Clash"});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ GainLife | LifeAmount$ X")),
               QStringList{"expr:GainLife.LifeAmount"});
 }

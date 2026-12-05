@@ -169,6 +169,10 @@ void offerTriggers(Server_Game *game,
         auto *subject = qobject_cast<Server_Card *>(event.subject.data());
         int subjectController = event.controllerId;
         rules::CardFacts subjectFacts = event.facts;
+        if (rule->subjectIsSpell) {
+            // A spell on the stack is not a permanent: its facts were captured when it was cast.
+            context.spell = event.spell;
+        }
         if (rule->subjectIsLive) {
             // Still on its mover's battlefield, and not itself an offer.
             Server_CardZone *table = subject ? subject->getZone() : nullptr;
@@ -189,7 +193,11 @@ void offerTriggers(Server_Game *game,
             if (!prep.face) {
                 continue;
             }
-            if (rule->subjectless) {
+            if (rule->subjectIsSpell) {
+                context.casterIsController = event.controllerId == watcher.controller->getPlayerId();
+                context.spell.card.youControl = context.casterIsController;
+                context.controllerIsTurnPlayer = watcher.controller->getPlayerId() == event.turnPlayerId;
+            } else if (rule->subjectless) {
                 // No card moved: there is no subject to judge, only whose turn it is.
                 context.controllerIsTurnPlayer = watcher.controller->getPlayerId() == event.turnPlayerId;
             } else {
