@@ -285,7 +285,7 @@ void Server_Game::fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pendi
     out->set_text(pending.spec.text.toStdString());
     out->set_min(pending.spec.min);
     out->set_max(pending.spec.max);
-    out->set_total(pending.spec.options.size());
+    out->set_total(pending.spec.kind == PromptSpec::Divide ? pending.spec.total : pending.spec.options.size());
     out->set_seconds_left(qMax(0, pending.deadline - secondsElapsed));
     out->set_step(pending.spec.step);
     if (!withOptions) {
@@ -295,6 +295,9 @@ void Server_Game::fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pendi
         ServerInfo_Prompt::Option *option = out->add_options();
         option->set_label(o.label.toStdString());
         option->set_player_id(o.playerId);
+        if (pending.spec.kind == PromptSpec::Divide) {
+            option->set_suggested(o.suggested);
+        }
         if (o.cardId >= 0) {
             option->set_zone_name(o.zoneName.toStdString());
             option->set_card_id(o.cardId);

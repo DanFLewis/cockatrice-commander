@@ -39,7 +39,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"Destroy", {"ValidTgts", "NoRegen", "TargetMin", "TargetMax"}},
         {"ChangeZone", {"ValidTgts", "Origin", "Destination", "LibraryPosition", "TargetMin", "TargetMax"}},
         // Damage prevention is not modelled, so "can't be prevented" changes nothing.
-        {"DealDamage", {"ValidTgts", "Defined", "NumDmg", "NoPrevention", "TargetMin", "TargetMax"}},
+        // DividedAsYouChoose: the caster divides the damage among the targets through a DIVIDE prompt.
+        {"DealDamage", {"ValidTgts", "Defined", "NumDmg", "NoPrevention", "TargetMin", "TargetMax", "DividedAsYouChoose"}},
         {"DamageAll", {"ValidCards", "ValidPlayers", "NumDmg", "NoPrevention"}},
         // Fixed-size mill of the library's top cards into the graveyard (Destination$ other than the
         // graveyard is refused as an unknown param).
@@ -83,7 +84,7 @@ const QSet<QString> &numericParams()
 {
     static const QSet<QString> params = {"NumCards",   "LifeAmount", "NumDmg",     "AddPower", "AddToughness",
                                          "CharmNum",   "MinCharmNum", "CounterNum", "NumAtt",   "NumDef",
-                                         "Amount"};
+                                         "Amount", "DividedAsYouChoose"};
     return params;
 }
 
@@ -244,7 +245,9 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             reasons.append(QStringLiteral("expr:%1.%2").arg(ability.api, key));
             continue;
         }
-        if (!allowed.contains(key) && !commonParams().contains(key)) {
+        if (key == QLatin1String("DividedAsYouChoose") && allowed.contains(key) && !ability.has(QStringLiteral("ValidTgts"))) {
+            reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key)); // only divided among targets
+        } else if (!allowed.contains(key) && !commonParams().contains(key)) {
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
         } else if (numericParams().contains(key) && !isInteger(value) &&
                    !amountIsComputable(ability, key, value, svars)) {

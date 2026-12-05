@@ -1280,6 +1280,74 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 if (link.has(QStringLiteral("ValidPlayers"))) {
                     reason = damagePlayers(definedPlayers(link.param(QStringLiteral("ValidPlayers")).trimmed()));
                 }
+            } else if (targeted && link.has(QStringLiteral("DividedAsYouChoose"))) {
+                // Divided damage: the caster splits the total among the targets (at least 1 each) through a DIVIDE
+                // prompt. One target takes it all without asking. Answers are replayed like any other prompt.
+                int total = 0;
+                if (!effectsupport::amountOf(link, QStringLiteral("DividedAsYouChoose"), handlerContext, &total) ||
+                    total < 0) {
+                    return QStringLiteral("this spell has no divided amount the server can read");
+                }
+                QList<Target> hit;
+                for (const Target &each : allTargets) {
+                    if (each.card || each.player) {
+                        hit.append(each);
+                    }
+                }
+                if (hit.size() > total) {
+                    return QStringLiteral("%1 targets share only %2 damage, but each needs at least 1; resolve it by hand")
+                        .arg(hit.size())
+                        .arg(total);
+                }
+                QList<int> split;
+                if (hit.size() == 1) {
+                    split.append(total);
+                } else if (hit.size() > 1) {
+                    PromptSpec spec;
+                    spec.kind = PromptSpec::Divide;
+                    spec.min = 1; // the least any one target may get
+                    spec.max = total;
+                    spec.total = total;
+                    spec.text = QStringLiteral("Divide %1 damage among the targets").arg(total);
+                    for (int i = 0; i < hit.size(); ++i) {
+                        PromptOption o;
+                        o.suggested = total / hit.size() + (i < total % hit.size() ? 1 : 0);
+                        if (hit[i].card) {
+                            o.key = QStringLiteral("c%1").arg(hit[i].card->getId());
+                            o.label = hit[i].card->getName();
+                            o.playerId = hit[i].controller ? hit[i].controller->getPlayerId() : -1;
+                            o.zoneName = hit[i].zone.isEmpty() ? QString(ZoneNames::TABLE) : hit[i].zone;
+                            o.cardId = hit[i].card->getId();
+                        } else {
+                            o.key = QStringLiteral("p%1").arg(hit[i].player->getPlayerId());
+                            o.label = hit[i].player->getPlayerName();
+                            o.playerId = hit[i].player->getPlayerId();
+                        }
+                        spec.options.append(o);
+                    }
+                    QStringList amounts;
+                    if (!ask(spec, amounts)) {
+                        return prompts.refusal; // empty when cursor->needed holds the question to ask
+                    }
+                    for (const QString &each : amounts) {
+                        split.append(each.toInt());
+                    }
+                }
+                for (int i = 0; i < hit.size() && i < split.size(); ++i) {
+                    if (hit[i].card) {
+                        reason = damageCard(hit[i].card, hit[i].controller, split[i]);
+                        if (!reason.isEmpty()) {
+                            return reason;
+                        }
+                    } else if (split[i] > 0) {
+                        if (!hit[i].player->hasLifeCounter()) {
+                            return QStringLiteral("%1 has no life counter").arg(hit[i].player->getPlayerName());
+                        }
+                        Step hurt{Step::Life, {hit[i].player}, -split[i]};
+                        hurt.dealsDamage = true;
+                        steps.append(hurt);
+                    }
+                }
             } else if (targeted) {
                 // Every arrow's target takes the damage: cards one by one, then the players together.
                 QList<Server_Player *> hurtPlayers;
