@@ -66,6 +66,9 @@ struct EffectPlan
     QList<std::shared_ptr<PlannedEffect>> effects;
     /// Whether the link counts as a supported effect (a resolve with none is refused as "not automated").
     bool counts = true;
+    /// The handler moves the resolving spell itself (an Aura goes to the battlefield), so the resolver neither
+    /// sends it to the graveyard nor brings it back from there on undo; the handler's undo returns it to the stack.
+    bool placesSpell = false;
 };
 
 class EffectHandler
@@ -117,6 +120,7 @@ QString nameOf(const Server_Card *card);
 
 /// Built-in families, one file each under effects/.
 std::shared_ptr<const EffectHandler> makeTapUntapHandler();
+std::shared_ptr<const EffectHandler> makeAttachHandler();
 } // namespace effecthandlers
 
 #endif
