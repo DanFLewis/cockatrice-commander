@@ -46,6 +46,19 @@ struct EffectTarget
 };
 
 /// What a handler sees while it plans one link. Valid only for the duration of the plan() call.
+/// The cards "remembered" across the links of one resolve (Forge `RememberChanged$`, `RememberMilled$`,
+/// `Defined$ Remembered`). Planning-time bookkeeping only, like the leaving and damage marks: it lives in the
+/// resolver's one plan pass, is never stored past the resolve, and a remembering that a later resolve (imprint,
+/// "exiled with", delayed triggers) would read stays manual. The cards are held by pointer: a card keeps its
+/// object across zone changes, so a card remembered while it is still in the library is found later in the graveyard.
+struct RememberedCards
+{
+    QList<Server_Card *> cards;
+    /// An earlier link of this resolve remembered (possibly nothing). A `Defined$ Remembered` link with no earlier
+    /// producer reads a remembering from another resolve, which the server doesn't keep, so it is refused.
+    bool produced = false;
+};
+
 struct EffectPlanContext
 {
     Server_Game *game = nullptr;
@@ -74,6 +87,8 @@ struct EffectPlanContext
     QList<Server_Arrow *> arrows;
     /// What earlier links of this resolve already planned, so a handler doesn't act on a card twice. Marking is
     /// planning-time bookkeeping only: nothing is stored, and the context is rebuilt on every resolve.
+    /// The remembered cards of this resolve; null in a context built for a valid-target query.
+    RememberedCards *remembered = nullptr;
     std::function<bool(const Server_Card *)> isLeaving;     ///< a card an earlier link sends off the battlefield
     std::function<void(const Server_Card *)> markLeaving;   ///< records that this link does so
     std::function<bool(const Server_Card *)> isDamaged;     ///< a card an earlier link damages
@@ -207,7 +222,9 @@ void returnGainedControl(Server_Game &game);
 std::shared_ptr<const EffectHandler> makeFightHandler();
 std::shared_ptr<const EffectHandler> makeEffectStaticHandler();
 std::shared_ptr<const EffectHandler> makeRegenerateHandler();
+std::shared_ptr<const EffectHandler> makePreventDamageHandler();
 std::shared_ptr<const EffectHandler> makeAnimateHandler();
+std::shared_ptr<const EffectHandler> makeCopyHandler();
 } // namespace effecthandlers
 
 #endif

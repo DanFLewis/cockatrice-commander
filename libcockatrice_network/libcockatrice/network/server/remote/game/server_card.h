@@ -66,6 +66,9 @@ private:
     QString activeFace;
     // The type and colour chosen for this permanent by ChooseType / ChooseColor (server/rules: statics read them as
     // `ChosenType` / `ChosenColor`). Cleared with the annotation, which also shows them as a "Chosen:" line.
+    // Name of the card this permanent is a copy of (COPY-S1b), empty when it is not a copy. faceOf reads that card's
+    // script instead of the card's own name. Cleared by resetState().
+    QString copyOf;
     QString chosenType;
     QString chosenColor;
     // Commander format: set when the card is designated a commander. Survives zone changes
@@ -315,6 +318,14 @@ public:
             }
         }
         return parts.join(QStringLiteral(", "));
+    }
+    const QString &getCopyOf() const
+    {
+        return copyOf;
+    }
+    void setCopyOf(const QString &value)
+    {
+        copyOf = value;
     }
     const QString &getTokenScript() const
     {

@@ -74,6 +74,10 @@ struct EndOfTurnBuff
     int addToughness = 0;
     QStringList addKeywords;
     QString sourceName;
+    /// REPL-S4: a damage prevention shield: the next this much damage dealt to the permanent this turn is prevented
+    /// (PreventDamage; "All" is a very large number). 0 for every other buff.
+    int preventAmount = 0;
+    static constexpr int kPreventAll = 1000000; ///< preventAmount of a shield that prevents all damage
     bool regenShield = false; ///< a regeneration shield: the next destruction this turn is replaced (MASS-S5)
     /// ANIM-S1b: Animate. The permanent becomes a creature (or has these types added) with this base power and
     /// toughness (layer 7b, before statics and counters). Later buffs win over earlier ones.
@@ -85,7 +89,7 @@ struct EndOfTurnBuff
     {
         return targetPlayerId == o.targetPlayerId && targetCardId == o.targetCardId && addPower == o.addPower &&
                addToughness == o.addToughness && addKeywords == o.addKeywords && sourceName == o.sourceName &&
-               regenShield == o.regenShield && setsPT == o.setsPT && setPower == o.setPower &&
+               regenShield == o.regenShield && preventAmount == o.preventAmount && setsPT == o.setsPT && setPower == o.setPower &&
                setToughness == o.setToughness && addTypes == o.addTypes;
     }
 };

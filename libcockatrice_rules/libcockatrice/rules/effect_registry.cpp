@@ -20,8 +20,10 @@ EffectRegistry::EffectRegistry()
     registerFightChecks(*this);
     registerEffectStaticChecks(*this);
     registerRegenerateChecks(*this);
+    registerPreventDamageChecks(*this);
     registerAnimateChecks(*this);
     registerCounterPickChecks(*this);
+    registerCopyPermanentChecks(*this);
 }
 
 EffectRegistry &EffectRegistry::instance()

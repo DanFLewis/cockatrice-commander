@@ -28,7 +28,10 @@
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -105,13 +108,15 @@ const char *kScripts[][2] = {
     {"cycler", "Name:Test Cycler\nManaCost:3 G\nTypes:Creature Beast\nPT:3/3\nK:Cycling:2\n"},
     {"fetcher", "Name:Test Fetcher\nManaCost:2\nTypes:Artifact\nK:TypeCycling:Basic:1\n"},
     {"plain", "Name:Test Plain\nManaCost:1\nTypes:Artifact\n"},
+    {"watcher", "Name:Test Watcher\nManaCost:2\nTypes:Enchantment\nT:Mode$ Cycled | ValidCard$ Card.YouOwn | TriggerZones$ Battlefield | Execute$ TrigLife | TriggerDescription$ Whenever you cycle a card, gain 1 life.\nSVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"selfcycler", "Name:Test Self Cycler\nManaCost:2\nTypes:Artifact\nK:Cycling:1\nT:Mode$ Cycled | ValidCard$ Card.Self | Execute$ TrigLife | TriggerDescription$ When you cycle this, gain 1 life.\nSVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     {"odd", "Name:Test Odd\nManaCost:2\nTypes:Artifact\nK:Cycling:PayLife<2>\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Cycler", "Test Fetcher", "Test Plain", "Test Odd"}) {
+    for (const char *name : {"Test Cycler", "Test Fetcher", "Test Plain", "Test Odd", "Test Watcher", "Test Self Cycler"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -131,6 +136,17 @@ QList<Event_GameLogNotice> noticesOf(const GameEventStorage &ges, Event_GameLogN
         }
     }
     return result;
+}
+
+Event_PromptRequest requestOf(const GameEventStorage &ges)
+{
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_PromptRequest::ext)) {
+            return event.GetExtension(Event_PromptRequest::ext);
+        }
+    }
+    return Event_PromptRequest();
 }
 
 class ActivateAbilityTest : public ::testing::Test
@@ -336,6 +352,25 @@ protected:
         return players[0]->cmdActivateAbility(cmd, rc, ges);
     }
 
+    Response::ResponseCode resolve(Server_Card *card, GameEventStorage &ges)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(card->getId());
+        ResponseContainer rc(0);
+        return players[0]->cmdResolveCard(cmd, rc, ges);
+    }
+
+    Response::ResponseCode answer(unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
+    {
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(promptId);
+        for (unsigned o : options) {
+            cmd.add_option(o);
+        }
+        ResponseContainer rc(0);
+        return players[0]->cmdPromptResponse(cmd, rc, ges);
+    }
+
     void addPool(const char *counter, int n)
     {
         for (Server_Counter *c : players[0]->getCounters()) {
@@ -394,22 +429,89 @@ TEST_F(CyclingTest, PayCostOffIsAdvisory)
     EXPECT_FALSE(notices[0].reason().empty());
 }
 
-TEST_F(CyclingTest, TypeCyclingAndOthersStayManual)
+TEST_F(CyclingTest, PlainCardsStayManual)
 {
     startGame();
-    for (const char *name : {"Test Fetcher", "Test Plain"}) {
-        Server_Card *card = inHand(QString::fromLatin1(name));
-        ASSERT_NE(card, nullptr);
-        GameEventStorage ges;
-        EXPECT_NE(cycle(card, ges, false), Response::RespOk) << name;
-        EXPECT_TRUE(noticesOf(ges, Event_GameLogNotice::CYCLED).isEmpty()) << name;
-        EXPECT_FALSE(reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty()) << name;
-        EXPECT_NE(zone(players[0], ZoneNames::HAND)->getCard(card->getId()), nullptr) << name;
-    }
+    Server_Card *card = inHand(QStringLiteral("Test Plain"));
+    ASSERT_NE(card, nullptr);
     GameEventStorage ges;
-    Server_Card *fetcher = inHand(QStringLiteral("Test Fetcher"));
-    cycle(fetcher, ges, false);
-    EXPECT_NE(reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).indexOf(QStringLiteral("typecycling")), -1);
+    EXPECT_NE(cycle(card, ges, false), Response::RespOk);
+    EXPECT_TRUE(noticesOf(ges, Event_GameLogNotice::CYCLED).isEmpty());
+    EXPECT_FALSE(reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
+    EXPECT_NE(zone(players[0], ZoneNames::HAND)->getCard(card->getId()), nullptr);
+}
+
+TEST_F(CyclingTest, TypeCyclingPutsTheSearchOnTheStackAndFindsALand)
+{
+    startGame();
+    Server_Card *card = inHand(QStringLiteral("Test Fetcher"));
+    ASSERT_NE(card, nullptr);
+    const int id = card->getId();
+    addPool("g", 1);
+    addPool("g", 1);
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(cycle(card, ges, true), Response::RespOk) << reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).toStdString();
+    const auto notices = noticesOf(ges, Event_GameLogNotice::CYCLED);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices[0].value(), 0); // nothing drawn: the search waits on the stack
+    EXPECT_NE(zone(players[0], ZoneNames::GRAVE)->getCard(id), nullptr);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore - 1);
+    Server_CardZone *stack = zone(players[0], ZoneNames::STACK);
+    ASSERT_EQ(stack->getCards().size(), 1);
+    Server_Card *token = stack->getCards().first();
+    EXPECT_TRUE(token->isOfferedTrigger());
+
+    GameEventStorage resolved;
+    ASSERT_EQ(resolve(token, resolved), Response::RespOk);
+    const Event_PromptRequest request = requestOf(resolved);
+    EXPECT_EQ(request.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    EXPECT_GT(request.prompt().options_size(), 0);
+    GameEventStorage done;
+    ASSERT_EQ(answer(request.prompt().prompt_id(), {0}, done), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
+    EXPECT_EQ(noticesOf(done, Event_GameLogNotice::LIBRARY_SEARCHED).size(), 1);
+    EXPECT_TRUE(stack->getCards().isEmpty());
+}
+
+TEST_F(CyclingTest, CycledSelfTriggerAndWatcherAreOffered)
+{
+    startGame();
+    Server_Card *watcher = put(players[0], QStringLiteral("Test Watcher"));
+    ASSERT_NE(watcher, nullptr);
+    Server_Card *card = inHand(QStringLiteral("Test Self Cycler"));
+    ASSERT_NE(card, nullptr);
+    addPool("g", 1);
+    game->clearTriggerEvents();
+    GameEventStorage ges;
+    ASSERT_EQ(cycle(card, ges, true), Response::RespOk);
+    GameEventStorage offers;
+    game->offerTriggers(offers);
+    Server_CardZone *stack = zone(players[0], ZoneNames::STACK);
+    QStringList names;
+    for (const Server_Card *c : stack->getCards()) {
+        EXPECT_TRUE(c->isOfferedTrigger());
+        names << c->getName();
+    }
+    names.sort();
+    EXPECT_EQ(names, (QStringList{QStringLiteral("Test Self Cycler"), QStringLiteral("Test Watcher")}));
+}
+
+TEST_F(CyclingTest, CycledWatcherIgnoresOpponentsCycling)
+{
+    startGame();
+    Server_Card *watcher = put(players[1], QStringLiteral("Test Watcher"));
+    ASSERT_NE(watcher, nullptr);
+    Server_Card *card = inHand(QStringLiteral("Test Cycler"));
+    ASSERT_NE(card, nullptr);
+    addPool("g", 2);
+    game->clearTriggerEvents();
+    GameEventStorage ges;
+    ASSERT_EQ(cycle(card, ges, true), Response::RespOk);
+    GameEventStorage offers;
+    game->offerTriggers(offers);
+    EXPECT_TRUE(zone(players[1], ZoneNames::STACK)->getCards().isEmpty());
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty());
 }
 
 TEST_F(CyclingTest, LifeCostIsPaid)
@@ -471,8 +573,8 @@ TEST_F(CyclingTest, CardSupportListsCyclingWithTheIndexActivationExpects)
     EXPECT_TRUE(fetcher.abilities(0).is_cycling());
     EXPECT_EQ(fetcher.abilities(0).ability_index(), 1u);
     EXPECT_EQ(fetcher.abilities(0).text(), "Basic landcycling {1}");
-    EXPECT_FALSE(fetcher.abilities(0).automated());
-    EXPECT_FALSE(fetcher.abilities(0).reason().empty());
+    EXPECT_TRUE(fetcher.abilities(0).automated());
+    EXPECT_TRUE(fetcher.abilities(0).reason().empty());
 
     query("Test Odd", odd);
     ASSERT_EQ(odd.abilities_size(), 1);

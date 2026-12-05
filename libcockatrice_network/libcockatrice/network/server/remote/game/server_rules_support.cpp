@@ -54,6 +54,12 @@ const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Ser
         const auto token = library.findToken(card->getTokenScript());
         return token ? &token->faces[0] : nullptr;
     }
+    if (!card->getCopyOf().isEmpty()) {
+        // COPY-S1b: a copy has the copied card's characteristics. A copied card with no script leaves it unknown; the
+        // printed face of a Clone is never read in its place.
+        const auto lookup = library.find(card->getCopyOf());
+        return lookup ? &lookup.script->faces[lookup.face] : nullptr;
+    }
     const FaceChoice choice = chooseFace(library, card);
     return choice ? &choice.script->faces[choice.face] : nullptr;
 }
@@ -97,6 +103,9 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
         facts.tokenKnown = true;
         facts.isToken = true;
         facts.cmcKnown = true; // a token has no mana cost
+    } else if (!card->getCopyOf().isEmpty() && card->getDestroyOnZoneChange()) {
+        facts.tokenKnown = true;
+        facts.isToken = true; // a token copy: it has the copied mana cost, so cmc stays as the face says
     }
     if (card->getFaceDown()) {
         facts.typesKnown = true; // a face-down permanent is a 2/2 creature with no other types
@@ -108,7 +117,7 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
         facts.cmc = rules::ManaCost::parse(face->manaCost).manaValue();
         facts.keywordsKnown = true;
         facts.keywords = face->keywords;
-        if (card->getTokenScript().isEmpty()) {
+        if (card->getTokenScript().isEmpty() && !facts.tokenKnown) {
             facts.tokenKnown = true; // a scripted card that isn't from a token script is a real card
         }
         facts.types = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);

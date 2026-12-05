@@ -161,7 +161,16 @@ void listCycling(const rules::CardFace &face, Response_CardSupport &out)
             }
         } else {
             ++typeIndex;
-            reason = QStringLiteral("typecycling searches the library: do it by hand");
+            // The same test checkCycling applies to the line the player picks.
+            QStringList problems = spec.reasons;
+            if (typeIndex > rules::kTypeCyclingOfferLimit - rules::kTypeCyclingOfferBase) {
+                problems << QStringLiteral("too many typecycling lines");
+            } else if (spec.isSupported()) {
+                problems << rules::checkAbilityLink(spec.typeCyclingLink());
+            }
+            if (!problems.isEmpty()) {
+                reason = QStringLiteral("a typecycling line the server cannot run (%1)").arg(problems.join(QStringLiteral(", ")));
+            }
         }
         Response_CardSupport::Ability *entry = out.add_abilities();
         entry->set_ability_index(plain ? 0u : static_cast<quint32>(typeIndex));
