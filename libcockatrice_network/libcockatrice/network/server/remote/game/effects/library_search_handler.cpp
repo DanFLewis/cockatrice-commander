@@ -22,7 +22,7 @@
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
-#include <libcockatrice/protocol/pb/event_shuffle.pb.h>
+#include <libcockatrice/protocol/pb/command_shuffle.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/replacement_spec.h>
@@ -98,13 +98,10 @@ public:
         }
 
         // The shuffle comes last, so the library's order says nothing about where the card was.
-        deck->shuffle();
-        Event_Shuffle shuffle;
+        Command_Shuffle shuffle;
         shuffle.set_zone_name(ZoneNames::DECK);
-        shuffle.set_start(0);
-        shuffle.set_end(-1);
-        ges.enqueueGameEvent(shuffle, player->getPlayerId());
-        player->revealTopCardIfNeeded(deck, ges);
+        ResponseContainer shuffleRc(0);
+        player->cmdShuffle(shuffle, shuffleRc, ges); // the shuffle event, and a revealed top card, as by hand
 
         ResolveUndoStep step;
         step.kind = ResolveUndoStep::Handler;
