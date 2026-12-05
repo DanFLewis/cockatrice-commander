@@ -34,7 +34,9 @@
 #include "qxthmac.h"
 #include "qxtsmtp_p.h"
 
+#include <QHostInfo>
 #include <QNetworkInterface>
+#include <QRegularExpression>
 #include <QSslSocket>
 #include <QStringList>
 #include <QTcpSocket>
@@ -78,6 +80,16 @@ QByteArray QxtSmtp::password() const
 void QxtSmtp::setPassword(const QByteArray &password)
 {
     qxt_d().password = password;
+}
+
+QByteArray QxtSmtp::ehloDomain() const
+{
+    return qxt_d().ehloDomain;
+}
+
+void QxtSmtp::setEhloDomain(const QByteArray &domain)
+{
+    qxt_d().ehloDomain = domain.trimmed();
 }
 
 int QxtSmtp::send(const QxtMailMessage &message)
@@ -297,16 +309,47 @@ void QxtSmtpPrivate::socketRead()
     }
 }
 
+static bool isValidEhloDomain(const QByteArray &candidate)
+{
+    if (candidate.isEmpty() || candidate.size() > 255 || !candidate.contains('.')) {
+        return false;
+    }
+    static const QRegularExpression validDomain(QStringLiteral("^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$"));
+    return validDomain.match(QString::fromLatin1(candidate)).hasMatch();
+}
+
+QByteArray QxtSmtpPrivate::resolveEhloDomain() const
+{
+    const QByteArray configured = ehloDomain.trimmed();
+    if (!configured.isEmpty() && !configured.contains('\r') && !configured.contains('\n') && !configured.contains(' ')) {
+        return configured;
+    }
+
+    const QByteArray localHost = QHostInfo::localHostName().trimmed().toLatin1();
+    if (isValidEhloDomain(localHost)) {
+        return localHost;
+    }
+
+    for (const QHostAddress &addr : QNetworkInterface::allAddresses()) {
+        if (addr == QHostAddress::LocalHost || addr == QHostAddress::LocalHostIPv6 || addr.isNull()) {
+            continue;
+        }
+        if (addr.protocol() == QAbstractSocket::IPv4Protocol) {
+            return "[" + addr.toString().toLatin1() + "]";
+        }
+        if (addr.protocol() == QAbstractSocket::IPv6Protocol) {
+            QHostAddress cleanAddr = addr;
+            cleanAddr.setScopeId(QString());
+            return "[IPv6:" + cleanAddr.toString().toLatin1() + "]";
+        }
+    }
+    return "[127.0.0.1]";
+}
+
 void QxtSmtpPrivate::ehlo()
 {
-    QByteArray address = "127.0.0.1";
-    for (const QHostAddress &addr : QNetworkInterface::allAddresses()) {
-        if (addr == QHostAddress::LocalHost || addr == QHostAddress::LocalHostIPv6)
-            continue;
-        address = addr.toString().toLatin1();
-        break;
-    }
-    socket->write("ehlo " + address + "\r\n");
+    const QByteArray domain = resolveEhloDomain();
+    socket->write("ehlo " + domain + "\r\n");
     extensions.clear();
     state = EhloSent;
 }
@@ -316,8 +359,8 @@ void QxtSmtpPrivate::parseEhlo(const QByteArray &code, bool cont, const QString 
     if (code != "250") {
         // error!
         if (state != HeloSent) {
-            // maybe let's try HELO
-            socket->write("helo\r\n");
+            // maybe let's try HELO with a valid RFC 5321 domain argument
+            socket->write("helo " + resolveEhloDomain() + "\r\n");
             state = HeloSent;
         } else {
             // nope
