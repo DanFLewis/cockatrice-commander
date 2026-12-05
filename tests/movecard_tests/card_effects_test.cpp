@@ -407,6 +407,13 @@ const char *kScripts[][2] = {
     {"zapdraw", "Name:Test Zap Draw\nManaCost:1 R\nTypes:Instant\n"
                 "A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 2 | SubAbility$ DBDraw\n"
                 "SVar:DBDraw:DB$ Draw | NumCards$ 1\n"},
+    {"plowshares", "Name:Test Plowshares\nManaCost:W\nTypes:Instant\n"
+                   "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | SubAbility$ DBGain\n"
+                   "SVar:DBGain:DB$ GainLife | Defined$ TargetedController | LifeAmount$ X\n"
+                   "SVar:X:Targeted$CardPower\n"},
+    {"offer", "Name:Test Offer\nManaCost:U\nTypes:Instant\n"
+              "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card.nonCreature | SubAbility$ DBToken\n"
+              "SVar:DBToken:DB$ Token | TokenAmount$ 2 | TokenScript$ c_a_rock_test | TokenOwner$ TargetedController\n"},
 };
 
 std::string makeDeck()
@@ -436,7 +443,8 @@ std::string makeDeck()
                              "Test Revealland", "Island", "Island", "Island",
                              "Test Mind Rot", "Test Rummage", "Test Loot", "Test Sneer", "Test Cull", "Test Churner",
                              "Test Edict", "Test Mandate", "Test Counterspell", "Test Negate", "Test Denial",
-                             "Test Lapse", "Test Decay", "Test Sequester", "Test Volley", "Test Lash", "Test Siphon"}) {
+                             "Test Lapse", "Test Decay", "Test Sequester", "Test Volley", "Test Lash", "Test Siphon",
+                             "Test Plowshares", "Test Offer"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -3158,6 +3166,42 @@ TEST_F(TokenEffectsTest, CreatesTypedFaceUpTokensAndSpellGoesToGraveyard)
     }
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Muster"), 1);
     EXPECT_EQ(count(players[0], ZoneNames::STACK), 0);
+}
+
+TEST_F(TokenEffectsTest, TargetedControllerGainsPowerLifeAndCreatesTokensWithUndo)
+{
+    addTokens();
+    startGame();
+
+    // Test Plowshares: exiles opponent's 2/2 creature, opponent gains 2 life, undo restores both.
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *plow = put(players[0], "Test Plowshares", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], plow, bear), Response::RespOk);
+    const int p1LifeBefore = players[1]->getLifeTotal();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], plow, ges), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Bear"), 1);
+    EXPECT_EQ(players[1]->getLifeTotal(), p1LifeBefore + 2);
+    GameEventStorage undo1;
+    ASSERT_EQ(undoResolve(players[0], undo1), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(players[1]->getLifeTotal(), p1LifeBefore);
+
+    // Test Offer: counters opponent's noncreature spell, gives opponent 2 rock tokens, undo restores spell & removes tokens.
+    Server_Card *bolt = put(players[1], "Test Bolt", ZoneNames::STACK);
+    Server_Card *offer = put(players[0], "Test Offer", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], offer, bolt), Response::RespOk);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], offer, ges2), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::STACK, "Test Bolt"), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bolt"), 1);
+    EXPECT_EQ(tokensOn(players[1], "Test Rock Token").size(), 2);
+    EXPECT_TRUE(tokensOn(players[0], "Test Rock Token").isEmpty());
+    GameEventStorage undo2;
+    ASSERT_EQ(undoResolve(players[0], undo2), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::STACK, "Test Bolt"), 1);
+    EXPECT_TRUE(tokensOn(players[1], "Test Rock Token").isEmpty());
 }
 
 TEST_F(TokenEffectsTest, TokenAmountCountsYourCreaturesWhenItResolves)

@@ -78,7 +78,8 @@ TriggerScope triggerScopeFor(const ScriptAbility &trigger);
 /// them only plain integers pass.
 QStringList checkAbilityLink(const ScriptAbility &ability, bool playerChosen = false,
                              const QMap<QString, QString> *svars = nullptr,
-                             const TriggerScope &triggerScope = {});
+                             const TriggerScope &triggerScope = {},
+                             bool hasTarget = false);
 
 /// True for a Continuous static that adds, removes or sets types (AddType$, RemoveType$, SetType$,
 /// RemoveCardTypes$, AddAllCreatureTypes$ and the like).

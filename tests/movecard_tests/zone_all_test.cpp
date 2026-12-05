@@ -88,6 +88,8 @@ const char *kScripts[][2] = {
     {"bury", "Name:Test Exile Graves\nManaCost:3 W\nTypes:Sorcery\nA:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Graveyard | Destination$ Exile\n"},
     {"bounce", "Name:Test Bounce All\nManaCost:3 U\nTypes:Sorcery\nA:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Battlefield | Destination$ Hand\n"},
     {"sac", "Name:Test Sacrifice All\nManaCost:3 B\nTypes:Sorcery\nA:SP$ SacrificeAll | ValidCards$ Creature\n"},
+    {"rise", "Name:Test Rise\nManaCost:7 B B\nTypes:Sorcery\n"
+             "A:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Graveyard | Destination$ Battlefield | GainControl$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"ench", "Name:Test Enchantment\nManaCost:1 W\nTypes:Enchantment\n"},
     {"aura", "Name:Test Aura\nManaCost:1 W\nTypes:Enchantment Aura\nK:Enchant creature\n"},
@@ -96,8 +98,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Replenish", "Test Exile Graves", "Test Bounce All", "Test Sacrifice All", "Test Aura",
-                             "Mystery Card"}) {
+    for (const char *name : {"Test Replenish", "Test Exile Graves", "Test Bounce All", "Test Sacrifice All", "Test Rise",
+                             "Test Aura", "Mystery Card"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 3; ++i) {
@@ -370,6 +372,38 @@ TEST_F(ZoneAllTest, CapsAtOneHundredCards)
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE) + count(players[2], ZoneNames::GRAVE), 20);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(count(players[1], ZoneNames::EXILE) + count(players[2], ZoneNames::EXILE), 0);
+}
+
+TEST_F(ZoneAllTest, GainControlReanimatesAllGraveyardsUnderCasterControlAndUndoes)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::GRAVE);
+    put(players[1], "Test Bear", ZoneNames::GRAVE);
+    put(players[1], "Test Enchantment", ZoneNames::GRAVE);
+    put(players[2], "Test Bear", ZoneNames::GRAVE);
+
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Rise", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bear"), 3)
+        << "all three creatures enter under caster's control";
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE), 0);
+    EXPECT_EQ(count(players[2], ZoneNames::TABLE), 0);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Enchantment"), 1) << "noncreatures stay in graveyard";
+
+    // Opponent-owned creatures carry Owner: annotations on caster's battlefield.
+    int ownedByOpponents = 0;
+    for (const Server_Card *card : players[0]->getZones().value(ZoneNames::TABLE)->getCards()) {
+        if (card->getAnnotation().contains("Owner: B") || card->getAnnotation().contains("Owner: C")) {
+            ++ownedByOpponents;
+        }
+    }
+    EXPECT_EQ(ownedByOpponents, 2);
+
+    // Undo returns every creature back to its true owner's graveyard.
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(countNamed(players[2], ZoneNames::GRAVE, "Test Bear"), 1);
 }
 
 } // namespace
