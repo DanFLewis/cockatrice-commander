@@ -62,6 +62,80 @@ ReplacementSpec::Kind classifyApplied(const CardFace &face, const ScriptAbility 
     }
     return ReplacementSpec::Unsupported;
 }
+
+/// Describes `Event$ Moved | Destination$ Graveyard` lines whose ReplaceWith$ SVar is a
+/// `DB$ ChangeZone | Defined$ ReplacedCard` with a fixed destination. Description only.
+ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbility &r)
+{
+    ReplacementSpec::Redirect out;
+    if (r.api != QLatin1String("Moved") || r.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Graveyard")) {
+        return out;
+    }
+    const QString body = face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed());
+    if (body.isEmpty()) {
+        return out;
+    }
+    const ScriptAbility change = ScriptAbility::parse(body);
+    const QString dest = change.param(QStringLiteral("Destination")).trimmed();
+    if (!change.isValid() || change.kind != QLatin1String("DB") || change.api != QLatin1String("ChangeZone") ||
+        change.param(QStringLiteral("Defined")).trimmed() != QLatin1String("ReplacedCard") || dest.isEmpty()) {
+        return out;
+    }
+    out.present = true;
+    out.newDestination = dest;
+
+    static const QSet<QString> lineKeys = {"Event", "ValidCard", "Destination", "Origin", "ReplaceWith", "ReplacementResult"};
+    for (const auto &[key, value] : r.params) {
+        if (key == QLatin1String("ActiveZones") && value.trimmed() == QLatin1String("Battlefield")) {
+            continue; // the normal case for a permanent's own replacement effect
+        }
+        if (!lineKeys.contains(key) && !isIgnoredParam(key)) {
+            out.reasons.append(QStringLiteral("param.") + key);
+        }
+    }
+    if (r.param(QStringLiteral("ReplacementResult"), QStringLiteral("Updated")).trimmed() != QLatin1String("Updated")) {
+        out.reasons.append(QStringLiteral("param.ReplacementResult"));
+    }
+    static const QSet<QString> bodyKeys = {"Defined", "Destination", "Origin", "Hidden", "LibraryPosition"};
+    for (const auto &[key, value] : change.params) {
+        if (!bodyKeys.contains(key) && !isIgnoredParam(key)) {
+            out.reasons.append(QStringLiteral("body.") + key);
+        }
+    }
+    if (dest != QLatin1String("Exile") && dest != QLatin1String("Hand") && dest != QLatin1String("Library")) {
+        out.reasons.append(QStringLiteral("destination.") + dest);
+    }
+    if (dest == QLatin1String("Library")) {
+        bool ok = false;
+        const int pos = change.param(QStringLiteral("LibraryPosition"), QStringLiteral("0")).trimmed().toInt(&ok);
+        if (ok && (pos == 0 || pos == -1)) {
+            out.libraryPosition = pos;
+        } else {
+            out.reasons.append(QStringLiteral("body.LibraryPosition"));
+        }
+    } else if (change.has(QStringLiteral("LibraryPosition"))) {
+        out.reasons.append(QStringLiteral("body.LibraryPosition"));
+    }
+
+    const QString subject = r.param(QStringLiteral("ValidCard")).trimmed();
+    if (subject == QLatin1String("Card.Self")) {
+        out.selfOnly = true;
+    } else if (subject.isEmpty()) {
+        out.reasons.append(QStringLiteral("valid:missing"));
+    } else {
+        out.validCard = ValidSelector::parse(subject);
+        for (const QString &part : out.validCard.unsupported) {
+            out.reasons.append(QStringLiteral("valid:") + part);
+        }
+        for (const QString &alt : subject.split(QLatin1Char(','))) {
+            const int dot = alt.indexOf(QLatin1Char('.'));
+            if (dot >= 0 && alt.mid(dot + 1).split(QLatin1Char('+')).contains(QStringLiteral("OppOwn"))) {
+                out.ownerFilterOpponent = true;
+            }
+        }
+    }
+    return out;
+}
 } // namespace
 
 ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility &line)
@@ -110,6 +184,9 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
     if (spec.isApplied()) {
         return spec;
     }
+
+    // Description only: kind stays Unsupported (and isApplied() false) whatever the redirect says.
+    spec.redirect = parseRedirect(face, line);
 
     // Anything else is Unsupported; the label says what would be needed.
     const QString with = line.param(QStringLiteral("ReplaceWith")).trimmed();

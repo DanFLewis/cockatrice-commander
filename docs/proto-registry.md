@@ -22,10 +22,12 @@ line there when you reserve one.
 | | 1310 | `Command_DeclareAttacker` |
 | | 1311 | `Command_DeclareBlocker` |
 | | 1312 | `Command_ConfirmCombat` |
+| | 1342 | `Command_QueryCardSupport` |
 | | 1350 | `Command_TapForMana` |
 | | 1351 | `Command_UndoMana` |
 | | 1313 | `Command_DealCombatDamage` |
 | `extend Response` | 1300 | `Response_ValidTargets` |
+| | 1305 | `Response_CardSupport` |
 | | 1310 | `Response_TapForMana` (`TAP_FOR_MANA`) |
 | | 1311 | `Response_CombatDamagePlan` |
 | `extend GameEvent` | 2020 | `Event_ChangeZoneProperties` |
@@ -51,6 +53,7 @@ line there when you reserve one.
 | | 21 | `active_face` |
 | | 22 | `eot_buffs` |
 | `Command_ResolveCard` field | 2 | `face_name` |
+| `ServerInfo_Game` field | 25 | `rules_capabilities` |
 
 The older core ranges (1000-1036 for game commands and so on) are not repeated here; the test covers them.
 The `extend` blocks for `Response`, `SessionCommand`, `ModeratorCommand` and the rest are likewise checked per
