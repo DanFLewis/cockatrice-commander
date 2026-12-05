@@ -34,6 +34,8 @@
 #include <libcockatrice/protocol/pb/event_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_player.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_zone.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -1134,6 +1136,22 @@ TEST_F(CardEffectsTest, UndoAfterATurnChangeOrAManualMoveSucceedsWithoutTouching
     GameEventStorage undoGes2;
     EXPECT_EQ(undoResolve(players[0], undoGes2), Response::RespOk);
     EXPECT_EQ(count(players[1], ZoneNames::HAND, "Test Titan"), 1);
+}
+
+TEST_F(CardEffectsTest, StateDumpCarriesMarkedDamage)
+{
+    startGame();
+    Server_Card *titan = put(players[1], "Test Titan", ZoneNames::TABLE);
+    titan->setDamage(2);
+    ServerInfo_Player info;
+    players[1]->getInfo(&info, players[0], true, false);
+    int seen = -1;
+    for (const auto &z : info.zone_list()) {
+        for (const auto &c : z.card_list()) {
+            seen = c.id() == titan->getId() && z.name() == ZoneNames::TABLE ? c.damage() : seen;
+        }
+    }
+    EXPECT_EQ(seen, 2);
 }
 
 TEST_F(CardEffectsTest, ActivePlayerChangeClearsDamageOnlyWhenCardEffectsAreAutomated)

@@ -742,8 +742,10 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 }
             } else if (targeted && target.card) {
                 reason = damageCard(target.card, target.controller, amount);
-            } else if (targeted) {
+            } else if (targeted && target.player) {
                 reason = damagePlayers({target.player});
+            } else if (targeted) {
+                // no player and no card: nothing to damage
             } else {
                 reason = damagePlayers(definedPlayers(defined));
             }
@@ -1186,8 +1188,8 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
             }
             case ResolveUndoStep::CardCounter: {
                 Server_Player *p = findLivePlayer(game, step.playerId);
-                Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-                const Server_Card *c = table->getCard(step.cardId);
+                Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+                const Server_Card *c = table ? table->getCard(step.cardId) : nullptr;
                 if (c) {
                     Command_SetCardCounter cmd;
                     cmd.set_zone(ZoneNames::TABLE);
