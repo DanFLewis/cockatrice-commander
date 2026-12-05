@@ -660,8 +660,9 @@ ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice)
         const int trigDmg = a.taps ? cardTapTrigDmg : 0;
         if (r.status == ManaTapResult::NeedsChoice) {
             for (const ManaChoiceOption &opt : r.detailedOptions) {
-                if (!seenSingle.contains(opt.mana)) {
-                    seenSingle.insert(opt.mana);
+                const QString dedupKey = QStringLiteral("%1:%2").arg(opt.mana).arg(opt.amount);
+                if (!seenSingle.contains(dedupKey)) {
+                    seenSingle.insert(dedupKey);
                     combined.options << opt.mana;
                     combined.detailedOptions.append(opt);
                 }
@@ -671,13 +672,15 @@ ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice)
             const QString mana = r.produced.size() == 1 ? r.produced : r.produced.left(1);
             const bool uniform = r.produced == QString(r.produced.size(), r.produced.at(0));
             const QString key = uniform ? mana : r.produced;
-            if (!seenSingle.contains(key)) {
-                seenSingle.insert(key);
+            const int amt = uniform ? static_cast<int>(r.produced.size()) : 1;
+            const QString dedupKey = QStringLiteral("%1:%2").arg(key).arg(amt);
+            if (!seenSingle.contains(dedupKey)) {
+                seenSingle.insert(dedupKey);
                 combined.options << key;
                 ManaChoiceOption opt;
                 opt.abilityIndex = idx;
                 opt.mana = key;
-                opt.amount = uniform ? r.produced.size() : 1;
+                opt.amount = amt;
                 opt.selfDamage = a.selfDamage;
                 opt.lifeCost = a.lifeCost;
                 opt.sacrificesSelf = a.sacrificesSelf;

@@ -4,7 +4,9 @@
 #include "../serverinfo_user_container.h"
 #include "server_arrowtarget.h"
 
+#include <QList>
 #include <QMutex>
+#include <QPair>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <qtmetamacros.h>
