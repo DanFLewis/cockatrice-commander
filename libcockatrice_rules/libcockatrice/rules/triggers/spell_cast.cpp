@@ -9,7 +9,8 @@ namespace rules
 namespace
 {
 
-/// The spell passes the trigger's ValidCard$ (a clear yes only), its ValidActivatingPlayer$ and its turn filter.
+/// The spell passes the trigger's ValidCard$ (a clear yes only), its ValidActivatingPlayer$, its turn filter,
+/// and any `ActivatorThisTurnCast$` count against the activator's matching spells cast this turn.
 bool spellMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
     using Filter = TriggerSpec::PlayerFilter;
@@ -22,7 +23,23 @@ bool spellMatches(const TriggerSpec &spec, const TriggerContext &context)
         (spec.turn == TriggerSpec::TurnFilter::OpponentTurn && context.controllerIsTurnPlayer)) {
         return false;
     }
-    return spec.spellFilter.matches(context.spell) == Match::Yes;
+    if (spec.spellFilter.matches(context.spell) != Match::Yes) {
+        return false;
+    }
+    if (spec.hasCastCount) {
+        int matched = 0;
+        for (const SpellFacts &past : context.castHistory) {
+            const Match m = spec.spellFilter.matches(past);
+            if (m == Match::Unknown) {
+                return false; // unsure whether an earlier spell counted: stay manual
+            }
+            if (m == Match::Yes) {
+                ++matched;
+            }
+        }
+        return spec.castCountCompare.test(matched, spec.castCountCompare.value);
+    }
+    return true;
 }
 
 } // namespace
@@ -31,7 +48,7 @@ void registerSpellCastTrigger(TriggerModeRegistry &registry)
 {
     TriggerMode mode;
     mode.name = QStringLiteral("SpellCast");
-    mode.apis = {QStringLiteral("SpellCast")};
+    mode.apis = {QStringLiteral("SpellCast"), QStringLiteral("SpellCastOrCopy")};
     mode.parse = parseSpellCast;
     mode.checksChain = true;
 

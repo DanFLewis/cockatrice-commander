@@ -158,6 +158,19 @@ const char *kScripts[][2] = {
     {"gold", "Name:Test Gold\nManaCost:R G\nTypes:Creature Elemental\nPT:2/2\n"},
     {"devoid", "Name:Test Devoid\nManaCost:3 U\nColors:colorless\nTypes:Creature Eldrazi\nPT:3/3\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"second", "Name:Test Second Bell\nManaCost:2\nTypes:Artifact\n"
+               "T:Mode$ SpellCast | ValidCard$ Card.YouCtrl | ValidActivatingPlayer$ You | ActivatorThisTurnCast$ EQ2 | "
+               "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"opp_second", "Name:Test Tax Bell\nManaCost:3\nTypes:Artifact\n"
+                   "T:Mode$ SpellCast | ValidActivatingPlayer$ Opponent | ActivatorThisTurnCast$ EQ2 | "
+                   "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"first_inst", "Name:Test First Instant Bell\nManaCost:2\nTypes:Artifact\n"
+                   "T:Mode$ SpellCast | ValidCard$ Instant | ValidActivatingPlayer$ You | ActivatorThisTurnCast$ EQ1 | "
+                   "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"more_inst", "Name:Test Extra Instant Bell\nManaCost:2\nTypes:Artifact\n"
+                  "T:Mode$ SpellCast | ValidCard$ Instant | ValidActivatingPlayer$ Player.Opponent | "
+                  "ActivatorThisTurnCast$ GT1 | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                  "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
@@ -166,7 +179,8 @@ std::string makeDeck()
     for (const char *name :
          {"Test Prowess Bell", "Test Any Watcher", "Test Red Watcher", "Test Colorless Watcher", "Test Multi Watcher",
           "Test Turn Watcher", "Test Odd Watcher", "Test Bad Chain Watcher", "Test Storm Spell", "Test Swarm Watcher",
-          "Test Bolt", "Test Ritual", "Test Bear", "Test Rock", "Test Gold", "Test Devoid"}) {
+          "Test Second Bell", "Test Tax Bell", "Test First Instant Bell", "Test Extra Instant Bell",
+          "Test Mystery Spell", "Test Bolt", "Test Ritual", "Test Bear", "Test Rock", "Test Gold", "Test Devoid"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 3; ++i) {
@@ -460,6 +474,115 @@ TEST_F(SpellCastTriggersTest, FloodCapLimitsOneCast)
     ASSERT_EQ(cast(players[0], "Test Bolt"), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 25);
     EXPECT_EQ(noticeCount(Event_GameLogNotice::TRIGGER_FLOOD_CAPPED), 1);
+}
+
+TEST_F(SpellCastTriggersTest, SecondSpellTriggerFiresOnlyOnSecondCastAndResetsNextTurn)
+{
+    startGame();
+    place(players[0], "Test Second Bell", ZoneNames::TABLE);
+
+    ASSERT_EQ(cast(players[0], "Test Rock"), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "first spell does not trigger EQ2";
+
+    ASSERT_EQ(cast(players[0], "Test Bear"), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1) << "second spell triggers EQ2";
+    EXPECT_EQ(offers(players[0])[0]->getName(), "Test Second Bell");
+
+    ASSERT_EQ(cast(players[0], "Test Bolt"), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "third spell does not trigger EQ2 again";
+
+    // Next turn clears per-player cast counts so the second spell of the new turn offers again.
+    game->nextTurn();
+    ASSERT_EQ(cast(players[0], "Test Rock"), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(cast(players[0], "Test Bear"), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 2);
+}
+
+TEST_F(SpellCastTriggersTest, OpponentSecondSpellWithOmittedValidCardCountsPerPlayer)
+{
+    startGame();
+    place(players[0], "Test Tax Bell", ZoneNames::TABLE);
+
+    // Player 1 casts one spell and player 2 casts one spell: neither reached their own second spell.
+    ASSERT_EQ(cast(players[1], "Test Rock"), Response::RespOk);
+    ASSERT_EQ(cast(players[2], "Test Rock"), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+
+    // Player 1's own second spell triggers the opponent watcher.
+    ASSERT_EQ(cast(players[1], "Test Bear"), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[0])[0]->getName(), "Test Tax Bell");
+}
+
+TEST_F(SpellCastTriggersTest, FilteredTurnCastCountOnlyCountsMatchingSpells)
+{
+    startGame();
+    place(players[0], "Test First Instant Bell", ZoneNames::TABLE);
+    place(players[1], "Test Extra Instant Bell", ZoneNames::TABLE);
+
+    // Casting a creature does not consume the first-instant slot.
+    ASSERT_EQ(cast(players[0], "Test Bear"), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    EXPECT_TRUE(offers(players[1]).isEmpty());
+
+    // First instant triggers EQ1 for player 0, not GT1 for player 1.
+    ASSERT_EQ(cast(players[0], "Test Bolt"), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_TRUE(offers(players[1]).isEmpty());
+
+    // Second instant triggers GT1 for player 1, not EQ1 again for player 0.
+    ASSERT_EQ(cast(players[0], "Test Bolt"), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(offers(players[1]).size(), 1);
+    EXPECT_EQ(offers(players[1])[0]->getName(), "Test Extra Instant Bell");
+}
+
+TEST_F(SpellCastTriggersTest, MultiCardMoveCastEvaluatesCountsInOrder)
+{
+    startGame();
+    place(players[0], "Test First Instant Bell", ZoneNames::TABLE);
+    place(players[0], "Test Second Bell", ZoneNames::TABLE);
+
+    Server_Card *first = place(players[0], "Test Bolt", ZoneNames::HAND);
+    Server_Card *second = place(players[0], "Test Bear", ZoneNames::HAND);
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(second, nullptr);
+
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+    cmd->set_start_player_id(players[0]->getPlayerId());
+    cmd->set_start_zone(ZoneNames::HAND);
+    cmd->mutable_cards_to_move()->add_card()->set_card_id(first->getId());
+    cmd->mutable_cards_to_move()->add_card()->set_card_id(second->getId());
+    cmd->set_target_player_id(players[0]->getPlayerId());
+    cmd->set_target_zone(ZoneNames::STACK);
+    cmd->set_x(0);
+    cmd->set_y(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+    ges.sendToGame(game);
+
+    const QList<Server_Card *> offered = offers(players[0]);
+    ASSERT_EQ(offered.size(), 2);
+    EXPECT_EQ(offered[0]->getName(), "Test First Instant Bell");
+    EXPECT_EQ(offered[1]->getName(), "Test Second Bell");
+}
+
+TEST_F(SpellCastTriggersTest, UnknownEarlierSpellStaysManualForTypedTurnCastFilter)
+{
+    startGame();
+    place(players[0], "Test First Instant Bell", ZoneNames::TABLE);
+    place(players[0], "Test Second Bell", ZoneNames::TABLE);
+
+    // An unscripted card has unknown types: it counts toward `Card.YouCtrl` (EQ2),
+    // but keeps the typed `Instant` EQ1 watcher safely manual.
+    ASSERT_EQ(cast(players[0], "Test Mystery Spell"), Response::RespOk);
+    ASSERT_EQ(cast(players[0], "Test Bolt"), Response::RespOk);
+
+    const QList<Server_Card *> offered = offers(players[0]);
+    ASSERT_EQ(offered.size(), 1);
+    EXPECT_EQ(offered[0]->getName(), "Test Second Bell");
 }
 
 } // namespace

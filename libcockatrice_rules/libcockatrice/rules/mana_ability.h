@@ -2,6 +2,7 @@
 #define COCKATRICE_RULES_MANA_ABILITY_H
 
 #include "card_script.h"
+#include "cost.h"
 #include "count_expr.h"
 #include "static_condition.h"
 #include "valid_selector.h"
@@ -11,9 +12,10 @@
 #include <QStringList>
 
 /**
- * Mana abilities read from a Forge face (plan-mana-costs.md, decision 5): `AB$ Mana` lines whose `Cost$` is
- * exactly `T`, plus the intrinsic ability of each basic land subtype in `Types:`. Parsing only; the server
- * decides whether the board allows it (Blood Moon and friends) and does the tapping.
+ * Mana abilities read from a Forge face (plan-mana-costs.md, decision 5): `AB$ Mana` lines whose `Cost$` is `T`
+ * with optional `PayLife<N>`, `Sac<1/CARDNAME>` and a plain mana part (MANA-S9: `1 T`, `T Sac<1/CARDNAME>`,
+ * `Sac<1/CARDNAME>` alone), plus the intrinsic ability of each basic land subtype in `Types:`. Parsing only; the
+ * server decides whether the board allows it (Blood Moon and friends) and does the tapping and paying.
  */
 namespace rules
 {
@@ -30,6 +32,10 @@ struct ManaAbility
     int lifeCost = 0;               ///< `PayLife<N>` in the cost: life lost when it is tapped for mana
     int selfDamage = 0;             ///< `SubAbility$` `DB$ DealDamage | NumDmg$ N | Defined$ You` (painlands, talismans)
     StaticCondition condition;      ///< `IsPresent$` / `CheckSVar$` activation condition (verges, conditional dorks)
+    bool taps = true;               ///< the cost has `T` (false for `Sac<1/CARDNAME>` alone and the like)
+    bool sacrificesSelf = false;    ///< `Sac<1/CARDNAME>` in the cost: the permanent goes to its owner's graveyard
+    bool hasManaCost = false;       ///< the cost has a mana part (`1 T`): paid from the pool when it is used
+    Cost manaCost;                  ///< that mana part alone (no `T`, no parts), for planPayment
     QStringList unsupported;        ///< why the server cannot run it (`produced:Chosen`, `amount:X`, ...)
     /// MANA-S7: `Amount$ X` with a count in the face's SVars. `amount` is then 1 and the server multiplies
     /// (fixed) or picks (choose) `count` mana, read from the board at tap time.
@@ -52,7 +58,8 @@ struct ManaAbility
 QList<ManaAbility> manaAbilities(const CardFace &face, const QStringList &extraTypes = {});
 
 /// Why ability @p abilityIndex of the face (an `AB$ Mana` or `ManaReflected` line) is not run by the mana path: a
-/// `mana-cost:<cost>` for a cost it does not pay, else the parse reasons. Empty when the server taps it for mana, and
+/// `mana-cost:<part>` naming the cost part it does not pay (`mana-cost:tapXType<1/Creature>`, `mana-cost:X`), else the
+/// parse reasons. Empty when the server taps it for mana, and
 /// for abilities that are not mana abilities.
 QStringList manaAbilityReasons(const CardFace &face, int abilityIndex);
 

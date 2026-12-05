@@ -177,8 +177,20 @@ QString effecthandlers::planLibrarySearch(const rules::ScriptAbility &link,
                                 : spec.destination == Zone::Hand       ? QString(ZoneNames::HAND)
                                 : spec.destination == Zone::Graveyard  ? QString(ZoneNames::GRAVE)
                                                                        : QString(ZoneNames::EXILE);
-    Server_Player *caster = ctx.caster;
-    Server_CardZone *deck = caster ? caster->getZones().value(ZoneNames::DECK) : nullptr;
+    const QString definedPlayer = link.param(QStringLiteral("DefinedPlayer")).trimmed();
+    Server_Player *searcher = ctx.caster;
+    if (definedPlayer == QLatin1String("TargetedController")) {
+        if (ctx.targets.size() > 1 || !ctx.targetController) {
+            return QStringLiteral("this library search needs a targeted permanent or spell's controller");
+        }
+        searcher = ctx.targetController;
+        if (searcher->getConceded()) {
+            return {};
+        }
+    } else if (!definedPlayer.isEmpty() && definedPlayer != QLatin1String("You")) {
+        return manual;
+    }
+    Server_CardZone *deck = searcher ? searcher->getZones().value(ZoneNames::DECK) : nullptr;
     if (!deck) {
         return QStringLiteral("the library is unavailable");
     }
@@ -208,8 +220,8 @@ QString effecthandlers::planLibrarySearch(const rules::ScriptAbility &link,
     if (!candidates.isEmpty()) {
         PromptSpec prompt;
         prompt.kind = PromptSpec::PickCards;
-        prompt.responderId = caster->getPlayerId(); // only the searcher sees the library's cards
-        prompt.min = 0;                              // failing to find is always allowed
+        prompt.responderId = searcher->getPlayerId(); // only the searcher sees the library's cards
+        prompt.min = 0;                                // failing to find is always allowed
         prompt.max = qMin(wanted, int(candidates.size()));
         prompt.text = QStringLiteral("Search your library: choose %1 to put %2, or none")
                           .arg(wanted == 1 ? QStringLiteral("a card") : QStringLiteral("up to %1 cards").arg(wanted),
@@ -221,7 +233,7 @@ QString effecthandlers::planLibrarySearch(const rules::ScriptAbility &link,
             PromptOption o;
             o.key = QStringLiteral("c%1").arg(card->getId());
             o.label = card->getName();
-            o.playerId = caster->getPlayerId();
+            o.playerId = searcher->getPlayerId();
             o.zoneName = ZoneNames::DECK;
             o.cardId = positionOf(deck, card->getId());
             prompt.options.append(o);
@@ -258,7 +270,7 @@ QString effecthandlers::planLibrarySearch(const rules::ScriptAbility &link,
             }
         }
     }
-    out.effects.append(std::make_shared<LibrarySearchEffect>(ctx.game, caster, chosenIds,
+    out.effects.append(std::make_shared<LibrarySearchEffect>(ctx.game, searcher, chosenIds,
                                                              destination, spec.tapped, paramTrue(link, QStringLiteral("Reveal")),
                                                              nameOf(ctx.spell)));
     return {};

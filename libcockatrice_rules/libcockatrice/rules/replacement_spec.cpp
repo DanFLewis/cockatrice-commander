@@ -3,6 +3,7 @@
 #include "script_support.h"
 
 #include <QHash>
+#include <QRegularExpression>
 
 namespace rules
 {
@@ -26,10 +27,37 @@ bool onlyKeys(const ScriptAbility &a, const QSet<QString> &allowed)
     return true;
 }
 
-/// Self enters-tapped and self doesn't-untap. Every key must be understood (or ignored); conditions
-/// (`ConditionPresent$`, `UnlessCost$`, `ActiveZones$`, ...), sub-abilities and other ReplaceWith
-/// bodies are not these kinds.
-ReplacementSpec::Kind classifyApplied(const CardFace &face, const ScriptAbility &r)
+bool parseLiteralCompare(const QString &text, ConditionCompare &out)
+{
+    static const QRegularExpression form(QStringLiteral("^(GE|GT|LE|LT|EQ|NE)(\\d+)$"));
+    const QRegularExpressionMatch match = form.match(text.trimmed());
+    if (!match.hasMatch()) {
+        return false;
+    }
+    const QString op = match.captured(1);
+    if (op == QLatin1String("GE")) {
+        out.op = ConditionCompare::GE;
+    } else if (op == QLatin1String("GT")) {
+        out.op = ConditionCompare::GT;
+    } else if (op == QLatin1String("LE")) {
+        out.op = ConditionCompare::LE;
+    } else if (op == QLatin1String("LT")) {
+        out.op = ConditionCompare::LT;
+    } else if (op == QLatin1String("EQ")) {
+        out.op = ConditionCompare::EQ;
+    } else {
+        out.op = ConditionCompare::NE;
+    }
+    bool ok = false;
+    out.value = match.captured(2).toInt(&ok);
+    out.operandSVar.clear();
+    return ok;
+}
+
+/// Self enters-tapped (unconditional, conditional on battlefield/opponents/life, or unless pay life) and self
+/// doesn't-untap. Every key must be understood (or ignored); sub-abilities, reveal costs and other ReplaceWith bodies
+/// stay Unsupported.
+ReplacementSpec::Kind classifyApplied(const CardFace &face, const ScriptAbility &r, ReplacementSpec::EnterTapped &enterTapped)
 {
     if (r.kind != QLatin1String("Event") || r.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self")) {
         return ReplacementSpec::Unsupported;
@@ -53,12 +81,70 @@ ReplacementSpec::Kind classifyApplied(const CardFace &face, const ScriptAbility 
         return ReplacementSpec::Unsupported;
     }
     const ScriptAbility tap = ScriptAbility::parse(body);
-    static const QSet<QString> tapKeys = {"Defined", "ETB"};
     const QString defined = tap.param(QStringLiteral("Defined"), QStringLiteral("Self")).trimmed();
-    if (tap.isValid() && tap.kind == QLatin1String("DB") && tap.api == QLatin1String("Tap") && onlyKeys(tap, tapKeys) &&
-        tap.param(QStringLiteral("ETB")).trimmed() == QLatin1String("True") &&
-        (defined == QLatin1String("Self") || defined == QLatin1String("ReplacedCard"))) {
+    if (!tap.isValid() || tap.kind != QLatin1String("DB") || tap.api != QLatin1String("Tap") ||
+        tap.param(QStringLiteral("ETB")).trimmed() != QLatin1String("True") ||
+        (defined != QLatin1String("Self") && defined != QLatin1String("ReplacedCard"))) {
+        return ReplacementSpec::Unsupported;
+    }
+    static const QSet<QString> plainTapKeys = {"Defined", "ETB"};
+    if (onlyKeys(tap, plainTapKeys)) {
+        enterTapped.mode = ReplacementSpec::EnterTapped::Unconditional;
         return ReplacementSpec::SelfEntersTapped;
+    }
+    static const QSet<QString> presentTapKeys = {"Defined", "ETB", "ConditionPresent", "ConditionCompare"};
+    if (tap.has(QStringLiteral("ConditionPresent")) && onlyKeys(tap, presentTapKeys)) {
+        const QString present = tap.param(QStringLiteral("ConditionPresent")).trimmed();
+        const ValidSelector selector = ValidSelector::parse(present);
+        ConditionCompare cmp;
+        const bool cmpOk = tap.has(QStringLiteral("ConditionCompare"))
+                               ? parseLiteralCompare(tap.param(QStringLiteral("ConditionCompare")), cmp)
+                               : true; // Forge default: GE1
+        if (!present.isEmpty() && selector.isSupported() && cmpOk) {
+            enterTapped.mode = ReplacementSpec::EnterTapped::ConditionPresent;
+            enterTapped.selector = selector;
+            enterTapped.compare = cmp;
+            return ReplacementSpec::SelfEntersTapped;
+        }
+        return ReplacementSpec::Unsupported;
+    }
+    static const QSet<QString> svarTapKeys = {"Defined", "ETB", "ConditionCheckSVar", "ConditionSVarCompare"};
+    if (tap.has(QStringLiteral("ConditionCheckSVar")) && tap.has(QStringLiteral("ConditionSVarCompare")) &&
+        onlyKeys(tap, svarTapKeys)) {
+        const QString svarName = tap.param(QStringLiteral("ConditionCheckSVar")).trimmed();
+        const QString svarExpr = face.svars.value(svarName).trimmed();
+        ConditionCompare cmp;
+        if (!parseLiteralCompare(tap.param(QStringLiteral("ConditionSVarCompare")), cmp)) {
+            return ReplacementSpec::Unsupported;
+        }
+        if (svarExpr == QLatin1String("PlayerCountOpponents$Amount")) {
+            enterTapped.mode = ReplacementSpec::EnterTapped::ConditionOpponents;
+            enterTapped.compare = cmp;
+            return ReplacementSpec::SelfEntersTapped;
+        }
+        if (svarExpr == QLatin1String("PlayerCountPlayers$LowestLifeTotal")) {
+            enterTapped.mode = ReplacementSpec::EnterTapped::ConditionLowestLife;
+            enterTapped.compare = cmp;
+            return ReplacementSpec::SelfEntersTapped;
+        }
+        return ReplacementSpec::Unsupported;
+    }
+    static const QSet<QString> unlessTapKeys = {"Defined", "ETB", "UnlessCost", "UnlessPayer"};
+    if (tap.has(QStringLiteral("UnlessCost")) && onlyKeys(tap, unlessTapKeys)) {
+        const QString payer = tap.param(QStringLiteral("UnlessPayer"), QStringLiteral("You")).trimmed();
+        if (payer != QLatin1String("You")) {
+            return ReplacementSpec::Unsupported;
+        }
+        static const QRegularExpression payLife(QStringLiteral("^PayLife<(\\d+)>$"));
+        const QRegularExpressionMatch m = payLife.match(tap.param(QStringLiteral("UnlessCost")).trimmed());
+        bool ok = false;
+        const int amount = m.hasMatch() ? m.captured(1).toInt(&ok) : 0;
+        if (ok && amount > 0) {
+            enterTapped.mode = ReplacementSpec::EnterTapped::UnlessPayLife;
+            enterTapped.payLife = amount;
+            return ReplacementSpec::SelfEntersTapped;
+        }
+        return ReplacementSpec::Unsupported;
     }
     return ReplacementSpec::Unsupported;
 }
@@ -138,6 +224,74 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
 }
 } // namespace
 
+/// `Event$ DamageDone | Prevent$ True` with filters the selector code reads.
+static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r)
+{
+    ReplacementSpec::Prevention out;
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("DamageDone") ||
+        r.param(QStringLiteral("Prevent")).trimmed() != QLatin1String("True") || r.has(QStringLiteral("ReplaceWith"))) {
+        return out;
+    }
+    out.present = true;
+    static const QSet<QString> keys = {"Event", "Prevent", "IsCombat", "ActiveZones", "ValidSource", "ValidTarget",
+                                       "Description", "Secondary"};
+    for (const auto &[key, value] : r.params) {
+        if (!keys.contains(key)) {
+            out.reasons.append(QStringLiteral("prevent:") + key);
+        }
+    }
+    const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
+    if (!zones.isEmpty() && zones != QLatin1String("Command")) {
+        out.reasons.append(QStringLiteral("prevent:ActiveZones"));
+    }
+    const QString isCombat = r.param(QStringLiteral("IsCombat")).trimmed();
+    if (isCombat == QLatin1String("True")) {
+        out.combatOnly = true;
+    } else if (!isCombat.isEmpty()) {
+        out.reasons.append(QStringLiteral("prevent:IsCombat"));
+    }
+    const QString source = r.param(QStringLiteral("ValidSource")).trimmed();
+    if (!source.isEmpty()) {
+        out.anySource = false;
+        out.source = ValidSelector::parse(source);
+        if (!out.source.isSupported() || source.contains(QLatin1String("Remembered")) || source.contains(QLatin1String("Chosen")) ||
+            source.contains(QLatin1String("Self")) || source.contains(QLatin1String("EffectSource")) ||
+            source.contains(QLatin1String("Player")) || source.contains(QLatin1String("You"))) {
+            out.reasons.append(QStringLiteral("prevent:ValidSource"));
+        }
+    }
+    const QString target = r.param(QStringLiteral("ValidTarget")).trimmed();
+    if (!target.isEmpty()) {
+        out.anyTarget = false;
+        QStringList cards;
+        for (const QString &raw : target.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            const QString alt = raw.trimmed();
+            if (alt == QLatin1String("You")) {
+                out.targetYou = true;
+            } else if (alt == QLatin1String("Player")) {
+                out.targetPlayer = true;
+            } else if (alt == QLatin1String("Opponent")) {
+                out.targetOpponent = true;
+            } else if (alt.startsWith(QLatin1String("Player.")) || alt.startsWith(QLatin1String("Opponent.")) ||
+                       alt.contains(QLatin1String("Remembered")) || alt.contains(QLatin1String("Chosen")) ||
+                       alt.contains(QLatin1String("Self")) || alt.contains(QLatin1String("EffectSource"))) {
+                out.reasons.append(QStringLiteral("prevent:ValidTarget"));
+            } else {
+                cards.append(alt);
+            }
+        }
+        if (!cards.isEmpty()) {
+            out.hasTargetCard = true;
+            out.targetCard = ValidSelector::parse(cards.join(QLatin1Char(',')));
+            if (!out.targetCard.isSupported()) {
+                out.reasons.append(QStringLiteral("prevent:ValidTarget"));
+            }
+        }
+    }
+    out.reasons.removeDuplicates();
+    return out;
+}
+
 ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility &line)
 {
     ReplacementSpec spec;
@@ -180,10 +334,12 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         spec.destinations = zones(QStringLiteral("Destination"));
     }
 
-    spec.kind = classifyApplied(face, line);
+    spec.kind = classifyApplied(face, line, spec.enterTapped);
     if (spec.isApplied()) {
         return spec;
     }
+
+    spec.prevention = parsePrevention(line);
 
     // A supported redirect is applied by the server's replacement layer; the others stay Unsupported.
     spec.redirect = parseRedirect(face, line);

@@ -45,6 +45,25 @@ TEST(TriggerSpec, WatcherEntersAndDiesSelectorsAreSupported)
     EXPECT_EQ(dies.validCard.matches(creature(false, false)), Match::Yes);
 }
 
+TEST(TriggerSpec, LeavingTheBattlefieldForAnyOrNamedZonesIsSupported)
+{
+    const TriggerSpec any = specOf("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | "
+                                   "ValidCard$ Card.Self | Execute$ X");
+    EXPECT_TRUE(any.matches(TriggerSpec::Event::Dies));
+    EXPECT_TRUE(any.destinationZones.isEmpty());
+    const TriggerSpec list = specOf("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard,Exile | "
+                                    "ValidCard$ Card.Self | Execute$ X");
+    EXPECT_TRUE(list.matches(TriggerSpec::Event::Dies));
+    EXPECT_EQ(list.destinationZones, (QStringList{"grave", "rfg"}));
+    const TriggerSpec exile = specOf("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Exile | "
+                                     "ValidCard$ Card.Self | Execute$ X");
+    EXPECT_EQ(exile.destinationZones, QStringList{"rfg"});
+    // Origin Any with Destination Any, and a zone a leaver cannot be judged against, stay manual.
+    EXPECT_FALSE(specOf("Mode$ ChangesZone | Destination$ Any | ValidCard$ Card.Self | Execute$ X").supported());
+    EXPECT_FALSE(specOf("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Stack | ValidCard$ Card.Self | "
+                        "Execute$ X").supported());
+}
+
 TEST(TriggerSpec, SelfTriggerStillSaysSelfOnly)
 {
     const TriggerSpec self = specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ X");
@@ -240,14 +259,16 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
     }
     EXPECT_EQ(names, (QSet<QString>{"ChangesZone", "Phase", "Attacks", "AttackersDeclared", "AttackerBlocked",
                                      "AttackerBlockedByCreature", "AttackerUnblocked", "SpellCast", "DamageDone",
-                                     "Drawn", "Taps", "LifeGained", "BecomesTarget", "ChangesZoneAll",
-                                     "Cycled", "FinalChapter", "Discarded"}));
+                                     "Drawn", "Taps", "Untaps", "LifeGained", "LifeLost", "BecomesTarget",
+                                     "ChangesZoneAll", "Cycled", "FinalChapter", "Discarded"}));
     EXPECT_EQ(apis, (QSet<QString>{"ChangesZone", "Phase", "Attacks", "AttackersDeclared", "AttackerBlocked",
-                                    "AttackerBlockedByCreature", "AttackerUnblocked", "SpellCast", "DamageDone",
-                                    "DamageDoneOnce", "Drawn", "Taps", "LifeGained", "BecomesTarget", "ChangesZoneAll",
-                                    "Cycled", "AbilityResolves", "AbilityTriggered", "Discarded"}));
+                                    "AttackerBlockedByCreature", "AttackerUnblocked", "SpellCast", "SpellCastOrCopy",
+                                    "DamageDone", "DamageDoneOnce", "Drawn", "Taps", "Untaps", "LifeGained",
+                                    "LifeLost", "BecomesTarget", "ChangesZoneAll", "Cycled", "AbilityResolves",
+                                    "AbilityTriggered", "Discarded"}));
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Entered), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Dies), nullptr);
+    EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::ZoneChanged), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Phase), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::AttackersDeclared), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::AttackerBlocked), nullptr);
@@ -255,7 +276,9 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::AttackerUnblocked), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Drawn), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Taps), nullptr);
+    EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Untaps), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::LifeGained), nullptr);
+    EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::LifeLost), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::BecomesTarget), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::ChapterResolved), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::ChapterTriggered), nullptr);
@@ -304,6 +327,49 @@ TEST(TriggerModeTable, ChangesZoneAllReadsZonesAndKeepsLimitsManual)
     EXPECT_FALSE(limited.supported());
     EXPECT_TRUE(limited.unsupported.contains("trigger-param:ChangesZoneAll.ActivationLimit"));
     const TriggerSpec ante = specOf("Mode$ ChangesZoneAll | ValidCards$ Card | Destination$ Ante | Execute$ X");
+    EXPECT_TRUE(ante.unsupported.contains("trigger-zone:Destination.Ante"));
+}
+
+TEST(TriggerModeTable, UntapsLifeLostSpellCastOrCopyAndZoneChangedParse)
+{
+    const TriggerSpec untaps = specOf("Mode$ Untaps | ValidCard$ Card | TriggerZones$ Battlefield | Execute$ X");
+    EXPECT_EQ(untaps.event, TriggerSpec::Event::Untaps);
+    EXPECT_TRUE(untaps.supported());
+
+    const TriggerSpec lifeLost = specOf("Mode$ LifeLost | ValidPlayer$ Opponent | PlayerTurn$ True | "
+                                        "TriggerZones$ Battlefield | Execute$ X");
+    EXPECT_EQ(lifeLost.event, TriggerSpec::Event::LifeLost);
+    EXPECT_EQ(lifeLost.player, TriggerSpec::PlayerFilter::Opponent);
+    EXPECT_EQ(lifeLost.turn, TriggerSpec::TurnFilter::YourTurn);
+    EXPECT_TRUE(lifeLost.supported());
+    EXPECT_FALSE(specOf("Mode$ LifeLost | ValidPlayer$ Opponent | FirstTime$ True | Execute$ X").supported());
+
+    const TriggerSpec magecraft = specOf("Mode$ SpellCastOrCopy | ValidCard$ Instant,Sorcery | "
+                                         "ValidActivatingPlayer$ You | TriggerZones$ Battlefield | Execute$ X");
+    EXPECT_EQ(magecraft.event, TriggerSpec::Event::SpellCast);
+    EXPECT_TRUE(magecraft.supported());
+
+    const TriggerSpec toGrave = specOf("Mode$ ChangesZone | Origin$ Any | Destination$ Graveyard | "
+                                       "ValidCard$ Creature.!token+OppOwn | TriggerZones$ Battlefield | Execute$ X");
+    EXPECT_EQ(toGrave.event, TriggerSpec::Event::ZoneChanged);
+    EXPECT_TRUE(toGrave.originZones.isEmpty());
+    EXPECT_EQ(toGrave.destinationZones, QStringList{"grave"});
+    EXPECT_TRUE(toGrave.supported());
+
+    const TriggerSpec multiOrigin = specOf("Mode$ ChangesZone | Origin$ Hand,Graveyard,Exile,Stack,Library,Command | "
+                                           "Destination$ Graveyard | ValidCard$ Creature.Other | Execute$ X");
+    EXPECT_EQ(multiOrigin.event, TriggerSpec::Event::ZoneChanged);
+    EXPECT_EQ(multiOrigin.originZones.size(), 6);
+    EXPECT_EQ(multiOrigin.destinationZones, QStringList{"grave"});
+    EXPECT_TRUE(multiOrigin.supported());
+
+    const TriggerSpec leaveTable = specOf("Mode$ ChangesZone | Origin$ Battlefield | ValidCard$ Card.Self | Execute$ X");
+    EXPECT_EQ(leaveTable.event, TriggerSpec::Event::Dies);
+    EXPECT_TRUE(leaveTable.destinationZones.isEmpty());
+    EXPECT_TRUE(leaveTable.supported());
+
+    const TriggerSpec ante = specOf("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Ante | ValidCard$ Card | Execute$ X");
+    EXPECT_FALSE(ante.supported());
     EXPECT_TRUE(ante.unsupported.contains("trigger-zone:Destination.Ante"));
 }
 

@@ -104,18 +104,28 @@ const char *kScripts[][2] = {
              "TriggerDescription$ At the beginning of your upkeep, you gain 2 life.\nSVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
     {"odd", "Name:Test Odd\nManaCost:1 W\nTypes:Sorcery\nA:SP$ Effect | Triggers$ Odd | Duration$ EOT\n"
             "SVar:Odd:Mode$ Exploited | ValidCard$ Creature.YouCtrl | TriggerZones$ Command | Execute$ Heal\nSVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
+    // FX-REPL: an Effect that redirects graveyard moves to exile until end of turn, and one with two statics.
+    {"pall", "Name:Test Pall\nManaCost:1 B\nTypes:Sorcery\nA:SP$ Effect | ReplacementEffects$ Void | Duration$ EOT\n"
+             "SVar:Void:Event$ Moved | ValidCard$ Card | Destination$ Graveyard | ReplaceWith$ Exiled | Description$ Cards go to exile instead.\n"
+             "SVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
+    {"twin", "Name:Test Twin\nManaCost:1 G\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Pump,Wings\n"
+             "SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"
+             "SVar:Wings:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Trample\n"},
     // FX-S4: an effect that remembers what it targets, and ends or forgets when that card moves.
     {"boon", "Name:Test Boon\nManaCost:1 G\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | RememberObjects$ Targeted | ExileOnMoved$ Battlefield | StaticAbilities$ Big\n"
              "SVar:Big:Mode$ Continuous | Affected$ Card.IsRemembered | AddPower$ 2 | AddToughness$ 2\n"},
     {"gift", "Name:Test Gift\nManaCost:1 G\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | RememberObjects$ Targeted | ForgetOnMoved$ Battlefield | StaticAbilities$ Big\n"
              "SVar:Big:Mode$ Continuous | Affected$ Card.IsRemembered | AddPower$ 2 | AddToughness$ 2\n"},
+    {"hush", "Name:Test Hush\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | ReplacementEffects$ Stop | Duration$ EOT\n"
+             "SVar:Stop:Event$ DamageDone | Prevent$ True | ActiveZones$ Command | ValidTarget$ Creature.YouCtrl | Description$ Prevent all damage to your creatures.\n"},
+    {"spark", "Name:Test Spark\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Rally", "Test Rally", "Test Rally", "Test Vow", "Test Seal", "Test Odd", "Test Smoke", "Test Junk", "Test Gust", "Test Boon", "Test Gift"}) {
+    for (const char *name : {"Test Rally", "Test Rally", "Test Rally", "Test Vow", "Test Seal", "Test Odd", "Test Smoke", "Test Junk", "Test Gust", "Test Boon", "Test Gift", "Test Pall", "Test Twin", "Test Hush", "Test Spark", "Test Spark", "Test Spark", "Test Spark", "Test Spark", "Test Spark"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -357,6 +367,118 @@ TEST_F(EffectStaticTest, ForgettingAMovedCardKeepsTheEffectAndUndoTakesItBack)
     game->recomputeStatics(ges3);
     ASSERT_EQ(game->getEffectStatics().size(), 1);
     EXPECT_TRUE(game->getEffectStatics()[0].remembered.isEmpty());
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+
+TEST_F(EffectStaticTest, ReplacementAndMultiStaticSupportCheck)
+{
+    using rules::ScriptAbility;
+    using rules::EffectStaticSpec;
+    const QMap<QString, QString> svars = {
+        {"Pump", "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1"},
+        {"Wings", "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Trample"},
+        {"Hand", "Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited"},
+        {"Cost", "Mode$ RaiseCost | ValidCard$ Card | Type$ Spell | Amount$ 1"},
+        {"Void", "Event$ Moved | ValidCard$ Card | Destination$ Graveyard | ReplaceWith$ Exiled"},
+        {"Self", "Event$ Moved | ValidCard$ Card.Self | Destination$ Graveyard | ReplaceWith$ Exiled"},
+        {"Exiled", "DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard"},
+        {"Shield", "Event$ DamageDone | Prevent$ True | ValidTarget$ You"},
+    };
+    auto parse = [&](const char *text) { return EffectStaticSpec::parse(ScriptAbility::parse(text), svars); };
+    const EffectStaticSpec twin = parse("SP$ Effect | StaticAbilities$ Pump,Wings");
+    EXPECT_TRUE(twin.supported()) << twin.reasons.join(",").toStdString().c_str();
+    EXPECT_EQ(twin.statics, (QStringList{"Pump", "Wings"}));
+    EXPECT_FALSE(parse("SP$ Effect | StaticAbilities$ Pump,Hand").supported());
+    EXPECT_FALSE(parse("SP$ Effect | StaticAbilities$ Pump,Cost").supported());
+    EXPECT_FALSE(parse("SP$ Effect | StaticAbilities$ Pump,Pump").supported());
+    const EffectStaticSpec pall = parse("SP$ Effect | ReplacementEffects$ Void | IsCurse$ True");
+    EXPECT_TRUE(pall.supported()) << pall.reasons.join(",").toStdString().c_str();
+    EXPECT_EQ(pall.replacements, QStringList{"Void"});
+    EXPECT_TRUE(parse("SP$ Effect | ReplacementEffects$ Void | Duration$ Permanent").permanent);
+    EXPECT_TRUE(parse("SP$ Effect | ReplacementEffects$ Void | StaticAbilities$ Pump").supported());
+    EXPECT_FALSE(parse("SP$ Effect | ReplacementEffects$ Void | Duration$ UntilHostLeavesPlay").supported());
+    const EffectStaticSpec self = parse("SP$ Effect | ReplacementEffects$ Self");
+    EXPECT_FALSE(self.supported());
+    const EffectStaticSpec shield = parse("SP$ Effect | ReplacementEffects$ Shield");
+    EXPECT_TRUE(shield.supported()) << shield.reasons.join(",").toStdString().c_str();
+    EXPECT_TRUE(parse("SP$ Effect | ReplacementEffects$ Void,Shield").supported());
+    const QMap<QString, QString> odd = {
+        {"Fog", "Event$ DamageDone | Prevent$ True | IsCombat$ True"},
+        {"Mine", "Event$ DamageDone | Prevent$ True | ValidTarget$ Card.IsRemembered"},
+        {"Turn", "Event$ DamageDone | Prevent$ True | PlayerTurn$ True | ValidTarget$ Creature.YouCtrl"},
+        {"Next", "Event$ DamageDone | ValidTarget$ You | ReplaceWith$ Shield | PreventionEffect$ True"},
+        {"Color", "Event$ DamageDone | Prevent$ True | ValidSource$ Card.Red"},
+    };
+    auto parseOdd = [&](const char *text) { return EffectStaticSpec::parse(ScriptAbility::parse(text), odd); };
+    EXPECT_TRUE(parseOdd("SP$ Effect | ReplacementEffects$ Fog").supported());
+    EXPECT_FALSE(parseOdd("SP$ Effect | ReplacementEffects$ Mine").supported());
+    EXPECT_TRUE(parseOdd("SP$ Effect | ReplacementEffects$ Turn").reasons.contains("replacement:prevent:PlayerTurn"));
+    EXPECT_FALSE(parseOdd("SP$ Effect | ReplacementEffects$ Next").supported());
+    EXPECT_FALSE(parseOdd("SP$ Effect | ReplacementEffects$ Color").supported());
+    EXPECT_FALSE(parse("SP$ Effect | ReplacementEffects$ Missing").supported());
+}
+
+TEST_F(EffectStaticTest, PreventEffectStopsSpellDamageToMyCreaturesUntilUndone)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Hush", ZoneNames::STACK), ges), Response::RespOk)
+        << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    Server_Card *bolt = put(players[0], "Test Spark", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], bolt, mine), Response::RespOk);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], bolt, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    EXPECT_EQ(mine->getDamage(), 0);
+    Server_Card *bolt2 = put(players[0], "Test Spark", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], bolt2, theirs), Response::RespOk);
+    GameEventStorage ges3;
+    ASSERT_EQ(resolve(players[0], bolt2, ges3), Response::RespOk) << refusalOf(ges3).toStdString();
+    EXPECT_EQ(theirs->getDamage(), 1) << "the effect only covers the controller's creatures";
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+    Server_Card *bolt3 = put(players[0], "Test Spark", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], bolt3, mine), Response::RespOk);
+    GameEventStorage ges4;
+    ASSERT_EQ(resolve(players[0], bolt3, ges4), Response::RespOk) << refusalOf(ges4).toStdString();
+    EXPECT_EQ(mine->getDamage(), 1);
+}
+TEST_F(EffectStaticTest, TwoStaticsBothApplyAndUndoRemovesBoth)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Twin", ZoneNames::STACK), ges), Response::RespOk)
+        << refusalOf(ges).toStdString();
+    EXPECT_EQ(serverrules::effectStaticSources(game, server.library).size(), 2);
+    EXPECT_TRUE(grantedKeywordsOf(game, server.library, mine).keywords.contains("Trample"));
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+    EXPECT_FALSE(grantedKeywordsOf(game, server.library, mine).keywords.contains("Trample"));
+}
+
+TEST_F(EffectStaticTest, EffectReplacementSendsLaterGraveyardMovesToExileUntilUndone)
+{
+    startGame();
+    GameEventStorage ges;
+    Server_Card *pall = put(players[0], "Test Pall", ZoneNames::STACK);
+    ASSERT_EQ(resolve(players[0], pall, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_FALSE(serverrules::effectDescriptions(game, server.library).isEmpty());
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Rally", ZoneNames::STACK), ges2), Response::RespOk)
+        << refusalOf(ges2).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Rally"), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, "Test Rally"), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Rally"), 1);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }

@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 #include <iostream>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/static_condition.h>
 
 using namespace rules;
@@ -139,7 +140,7 @@ TEST(StaticCondition, BothPartsMustHold)
 
 TEST(StaticCondition, NamedConditionIsUnsupportedAndUnknown)
 {
-    const StaticCondition c = parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | Condition$ Threshold");
+    const StaticCondition c = parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | Condition$ Blessing");
     EXPECT_TRUE(c.conditional);
     EXPECT_FALSE(c.isSupported());
     EXPECT_TRUE(c.reasons.contains("param:Condition"));
@@ -259,4 +260,60 @@ TEST(StaticCondition, MissingSVarIsUnmeasurable)
         ScriptAbility::parse("Mode$ Continuous | AddPower$ 1 | CheckSVar$ Nope | SVarCompare$ GE1"));
     EXPECT_FALSE(condition.unmeasurable({}).isEmpty());
     EXPECT_EQ(condition.evaluate(condition.measure(BoardView(), {})), Match::Unknown);
+}
+
+TEST(StaticCondition, UnknownNamedConditionNamesItself)
+{
+    const StaticCondition c = parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | Condition$ Blessing");
+    EXPECT_TRUE(c.reasons.contains("condition:Blessing"));
+}
+
+TEST(StaticCondition, PlayerTurnAndNotPlayerTurn)
+{
+    const StaticCondition mine = parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | Condition$ PlayerTurn");
+    const StaticCondition theirs = parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | Condition$ NotPlayerTurn");
+    ASSERT_TRUE(mine.isSupported());
+    BoardView board;
+    EXPECT_EQ(mine.evaluate(mine.measure(board, {})), Match::Unknown); // the server did not say whose turn it is
+    board.yourTurn = true;
+    EXPECT_EQ(mine.evaluate(mine.measure(board, {})), Match::Yes);
+    EXPECT_EQ(theirs.evaluate(theirs.measure(board, {})), Match::No);
+    board.yourTurn = false;
+    EXPECT_EQ(mine.evaluate(mine.measure(board, {})), Match::No);
+    EXPECT_EQ(theirs.evaluate(theirs.measure(board, {})), Match::Yes);
+}
+
+TEST(StaticCondition, ThresholdHellbentMetalcraftDelirium)
+{
+    BoardView board;
+    const StaticCondition threshold = parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | Condition$ Threshold");
+    const StaticCondition hellbent = parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | Condition$ Hellbent");
+    const StaticCondition metal = parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | Condition$ Metalcraft");
+    const StaticCondition delirium = parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | Condition$ Delirium");
+    EXPECT_EQ(threshold.evaluate(threshold.measure(board, {})), Match::No);
+    EXPECT_EQ(hellbent.evaluate(hellbent.measure(board, {})), Match::Yes);
+    board.yourHandSize = 1;
+    EXPECT_EQ(hellbent.evaluate(hellbent.measure(board, {})), Match::No);
+    for (const char *type : {"Land", "Creature", "Artifact", "Instant", "Land", "Land", "Land"}) {
+        CardFacts card;
+        card.typesKnown = true;
+        card.types = {QString::fromLatin1(type)};
+        board.yourGraveyard.append(card);
+    }
+    EXPECT_EQ(threshold.evaluate(threshold.measure(board, {})), Match::Yes);
+    EXPECT_EQ(delirium.evaluate(delirium.measure(board, {})), Match::Yes); // land, creature, artifact, instant
+    board.yourGraveyard.removeLast();
+    board.yourGraveyard.removeLast();
+    board.yourGraveyard.removeLast();
+    board.yourGraveyard.removeLast(); // land, creature, artifact left
+    EXPECT_EQ(delirium.evaluate(delirium.measure(board, {})), Match::No);
+    EXPECT_EQ(threshold.evaluate(threshold.measure(board, {})), Match::No);
+    for (int i = 0; i < 3; ++i) {
+        CardFacts artifact;
+        artifact.typesKnown = true;
+        artifact.types = {QStringLiteral("Artifact")};
+        artifact.youControl = true;
+        board.battlefield.append(artifact);
+        EXPECT_EQ(metal.evaluate(metal.measure(board, {})), i == 2 ? Match::Yes : Match::No);
+    }
 }

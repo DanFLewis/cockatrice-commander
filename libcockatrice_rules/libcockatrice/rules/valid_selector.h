@@ -51,6 +51,7 @@ struct CardFacts
     bool isRemembered = false;
     /// Counters on the card by Forge name (`P1P1`, `LORE`, upper case); only counters registered by name appear.
     QMap<QString, int> counters;
+    bool countersKnown = false; ///< every counter on the card appears in counters (none unnamed)
 };
 
 enum class Match
