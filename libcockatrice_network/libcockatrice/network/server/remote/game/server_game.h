@@ -97,6 +97,7 @@ private:
     bool shareDecklistsOnLoad;
     bool shufflePlayers;
     bool commanderRules;
+    bool automateCardEffects;
     // Commander rules designations: the holder's player id, or -1. A designation whose holder left
     // while active goes to the next active player (rule 800.4a); pendingDesignations marks those.
     int monarchId = -1;
@@ -219,6 +220,10 @@ public:
     bool getCommanderRules() const
     {
         return commanderRules;
+    }
+    bool getAutomateCardEffects() const
+    {
+        return automateCardEffects;
     }
     /// Commander rules: designation is a Command_SetDesignation::Designation value.
     int getDesignationHolder(int designation) const;

@@ -329,6 +329,20 @@ bool Servatrice::initServer()
 
     serverId = getServerID();
 
+    // Forge card scripts for "automate card effects" games. Read once at startup; scripts are
+    // parsed lazily the first time a card is resolved.
+    const QString cardsFolder = settingsCache->value("game/forge_cardsfolder").toString();
+    if (!cardsFolder.isEmpty()) {
+        auto library = std::make_unique<rules::CardScriptLibrary>();
+        const int scripts = library->index(cardsFolder);
+        if (scripts > 0) {
+            qDebug() << "Forge card scripts:" << scripts << "from" << cardsFolder;
+            cardScripts = std::move(library);
+        } else {
+            qWarning() << "game/forge_cardsfolder has no card scripts, card effects stay manual:" << cardsFolder;
+        }
+    }
+
     // METRICS (always active. Slow-command logging and stall watchdogs are
     // controlled by their respective thresholds below). Read up front so the
     // values are available before any pool thread is started and watchdogged.

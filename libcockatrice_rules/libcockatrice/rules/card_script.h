@@ -1,0 +1,90 @@
+#ifndef COCKATRICE_RULES_CARD_SCRIPT_H
+#define COCKATRICE_RULES_CARD_SCRIPT_H
+
+#include <QList>
+#include <QMap>
+#include <QPair>
+#include <QString>
+#include <QStringList>
+
+/**
+ * Parsed form of a Forge card script (forge-gui/res/cardsfolder). The scripts are read at
+ * runtime from a folder the operator configures; none are shipped with Cockatrice.
+ *
+ * A script is a list of `Key:Value` lines, one face per block, faces separated by a line
+ * reading `ALTERNATE`. Ability-like values (`A:`, `T:`, `S:`, `R:` lines and ability SVars)
+ * are ` | `-separated `Key$ Value` pairs.
+ */
+namespace rules
+{
+
+/// One `Key$ Value | Key$ Value` line, kept in source order.
+struct ScriptAbility
+{
+    /// The first pair's key: `SP`, `AB`, `DB` (spell, activated, sub-ability), `Mode` (trigger,
+    /// static) or `Event` (replacement).
+    QString kind;
+    /// The first pair's value: the API type for SP/AB/DB, the mode or event otherwise.
+    QString api;
+    /// Every pair after the first, in order. A key may repeat in malformed scripts; the
+    /// first occurrence wins in param().
+    QList<QPair<QString, QString>> params;
+
+    [[nodiscard]] bool has(const QString &key) const;
+    [[nodiscard]] QString param(const QString &key, const QString &fallback = {}) const;
+
+    /// Parses `SP$ Draw | NumCards$ 2`. Returns an ability with an empty kind when the text is
+    /// not in that form (a plain SVar such as `Count$Valid Creature.YouCtrl` is not).
+    static ScriptAbility parse(const QString &text);
+    [[nodiscard]] bool isValid() const
+    {
+        return !kind.isEmpty();
+    }
+};
+
+struct CardFace
+{
+    QString name;
+    QString manaCost;
+    QString types;
+    QString pt;
+    QString loyalty;
+    QString colors;
+    QString oracle;
+    /// `CopyFaceFrom:` names another card whose face this one reuses (some split cards). The
+    /// face then has no Name: or abilities of its own.
+    QString copyFaceFrom;
+    QStringList keywords;          ///< `K:` lines, verbatim.
+    QList<ScriptAbility> abilities; ///< `A:` lines.
+    QList<ScriptAbility> triggers;  ///< `T:` lines.
+    QList<ScriptAbility> statics;   ///< `S:` lines.
+    QList<ScriptAbility> replacements; ///< `R:` lines.
+    /// `SVar:Name:Value`, value verbatim. Use ScriptAbility::parse on values that are abilities.
+    QMap<QString, QString> svars;
+    /// Line keys the parser does not know, in order, for the coverage report.
+    QStringList unknownKeys;
+
+    /// Base power and toughness from `PT:`, or false when absent or not plain integers (`*/*`).
+    bool basePowerToughness(int &power, int &toughness) const;
+};
+
+struct CardScript
+{
+    QList<CardFace> faces;
+    /// `AlternateMode:` value (`Split`, `DoubleFaced`, `Adventure`, `Modal`, `Flip`, ...), or empty.
+    QString alternateMode;
+
+    [[nodiscard]] bool isSplit() const
+    {
+        return alternateMode == QLatin1String("Split") && faces.size() == 2;
+    }
+    /// Name Cockatrice uses for the whole card: "Fire // Ice" for split cards, else the front face.
+    [[nodiscard]] QString cockatriceName() const;
+    [[nodiscard]] int faceIndex(const QString &name) const;
+
+    static CardScript parse(const QString &text);
+};
+
+} // namespace rules
+
+#endif

@@ -84,6 +84,8 @@ message Command_CreateGame {
 
     // enable Commander rules: command zone, commander tax and commander damage counters
     optional bool commander_rules = 16;
+    // automate card effects from Forge card scripts; refused when the server has no cardsfolder
+    optional bool automate_card_effects = 17;
 }
 
 message Command_JoinGame {

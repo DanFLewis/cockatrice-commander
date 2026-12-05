@@ -24,6 +24,10 @@ message Event_GameLogNotice {
         MONARCH_DRAW = 7;
         // Commander rules: a player attempted to draw from an empty library (rule 704.5b)
         EMPTY_LIBRARY_DRAW = 8;
+        // Automated card effects: card_name resolved
+        CARD_RESOLVED = 9;
+        // Automated card effects: card_name was not resolved; reason says why and nothing changed
+        RESOLVE_REFUSED = 10;
     }
 
     extend GameEvent {
@@ -35,4 +39,5 @@ message Event_GameLogNotice {
     optional string card_name = 3;
     optional string zone_name = 4;
     optional sint32 value = 5;
+    optional string reason = 6;
 }

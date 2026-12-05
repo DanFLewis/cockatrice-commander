@@ -865,6 +865,21 @@ void MessageLogWidget::logUndoDrawFailed(PlayerLogic *player)
         tr("%1 failed to undo their last draw.").arg(sanitizeHtml(player->getPlayerInfo().getName())));
 }
 
+void MessageLogWidget::logCardResolved(PlayerLogic *player, QString cardName)
+{
+    appendHtmlServerMessage(tr("The server resolved %1 for %2.")
+                                .arg(cardLink(std::move(cardName)))
+                                .arg(sanitizeHtml(player->getPlayerInfo().getName())));
+}
+
+void MessageLogWidget::logResolveRefused(PlayerLogic *player, QString cardName, QString reason)
+{
+    appendHtmlServerMessage(tr("The server did not resolve %1 for %2: %3.")
+                                .arg(cardLink(std::move(cardName)))
+                                .arg(sanitizeHtml(player->getPlayerInfo().getName()))
+                                .arg(sanitizeHtml(reason)));
+}
+
 void MessageLogWidget::setContextJudgeName(QString name)
 {
     contextJudgeName = std::move(name);
@@ -926,6 +941,8 @@ void MessageLogWidget::connectToPlayerEventHandler(PlayerEventHandler *playerEve
     connect(playerEventHandler, &PlayerEventHandler::logDrawCards, this, &MessageLogWidget::logDrawCards);
     connect(playerEventHandler, &PlayerEventHandler::logUndoDraw, this, &MessageLogWidget::logUndoDraw);
     connect(playerEventHandler, &PlayerEventHandler::logUndoDrawFailed, this, &MessageLogWidget::logUndoDrawFailed);
+    connect(playerEventHandler, &PlayerEventHandler::logCardResolved, this, &MessageLogWidget::logCardResolved);
+    connect(playerEventHandler, &PlayerEventHandler::logResolveRefused, this, &MessageLogWidget::logResolveRefused);
     connect(playerEventHandler, &PlayerEventHandler::logRevealCards, this, &MessageLogWidget::logRevealCards);
     connect(playerEventHandler, &PlayerEventHandler::logAlwaysRevealTopCard, this,
             &MessageLogWidget::logAlwaysRevealTopCard);

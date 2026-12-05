@@ -53,6 +53,8 @@ message ServerInfo_Game {
 
     // Commander rules are enabled (command zone, commander tax and damage counters)
     optional bool commander_rules = 17;
+    // Card effects are automated from Forge card scripts (Command_ResolveCard)
+    optional bool automate_card_effects = 18;
 
     // the current player count
     optional uint32 player_count = 30;

@@ -195,6 +195,11 @@ message GameCommand {
         /// Server: Server_Player::cmdSetDesignation
         /// Client: reflected via player properties changed event
         SET_DESIGNATION = 1300;
+
+        /// Automated card effects: resolve a spell on the player's stack from its Forge script.
+        /// Server: Server_Player::cmdResolveCard
+        /// Client: reflected via ordinary card, counter and log notice events
+        RESOLVE_CARD = 1301;
     }
 
     extensions 100 to max;
