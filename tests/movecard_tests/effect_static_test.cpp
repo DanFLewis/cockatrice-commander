@@ -116,13 +116,25 @@ const char *kScripts[][2] = {
              "SVar:Big:Mode$ Continuous | Affected$ Card.IsRemembered | AddPower$ 2 | AddToughness$ 2\n"},
     {"gift", "Name:Test Gift\nManaCost:1 G\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | RememberObjects$ Targeted | ForgetOnMoved$ Battlefield | StaticAbilities$ Big\n"
              "SVar:Big:Mode$ Continuous | Affected$ Card.IsRemembered | AddPower$ 2 | AddToughness$ 2\n"},
+    {"hush", "Name:Test Hush
+ManaCost:1 W
+Types:Instant
+A:SP$ Effect | ReplacementEffects$ Stop | Duration$ EOT
+"
+             "SVar:Stop:Event$ DamageDone | Prevent$ True | ActiveZones$ Command | ValidTarget$ Creature.YouCtrl | Description$ Prevent all damage to your creatures.
+"},
+    {"spark", "Name:Test Spark
+ManaCost:R
+Types:Instant
+A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2
+"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Rally", "Test Rally", "Test Rally", "Test Vow", "Test Seal", "Test Odd", "Test Smoke", "Test Junk", "Test Gust", "Test Boon", "Test Gift", "Test Pall", "Test Twin"}) {
+    for (const char *name : {"Test Rally", "Test Rally", "Test Rally", "Test Vow", "Test Seal", "Test Odd", "Test Smoke", "Test Junk", "Test Gust", "Test Boon", "Test Gift", "Test Pall", "Test Twin", "Test Hush", "Test Spark"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -399,10 +411,52 @@ TEST_F(EffectStaticTest, ReplacementAndMultiStaticSupportCheck)
     const EffectStaticSpec self = parse("SP$ Effect | ReplacementEffects$ Self");
     EXPECT_FALSE(self.supported());
     const EffectStaticSpec shield = parse("SP$ Effect | ReplacementEffects$ Shield");
-    EXPECT_FALSE(shield.supported());
-    EXPECT_TRUE(shield.reasons.contains("replacement:DamageDone.Prevent")) << shield.reasons.join(",").toStdString().c_str();
-    EXPECT_FALSE(parse("SP$ Effect | ReplacementEffects$ Void,Shield").supported());
+    EXPECT_TRUE(shield.supported()) << shield.reasons.join(",").toStdString().c_str();
+    EXPECT_TRUE(parse("SP$ Effect | ReplacementEffects$ Void,Shield").supported());
+    const QMap<QString, QString> odd = {
+        {"Fog", "Event$ DamageDone | Prevent$ True | IsCombat$ True"},
+        {"Mine", "Event$ DamageDone | Prevent$ True | ValidTarget$ Card.IsRemembered"},
+        {"Turn", "Event$ DamageDone | Prevent$ True | PlayerTurn$ True | ValidTarget$ Creature.YouCtrl"},
+        {"Next", "Event$ DamageDone | ValidTarget$ You | ReplaceWith$ Shield | PreventionEffect$ True"},
+        {"Color", "Event$ DamageDone | Prevent$ True | ValidSource$ Card.Red"},
+    };
+    auto parseOdd = [&](const char *text) { return EffectStaticSpec::parse(ScriptAbility::parse(text), odd); };
+    EXPECT_TRUE(parseOdd("SP$ Effect | ReplacementEffects$ Fog").supported());
+    EXPECT_FALSE(parseOdd("SP$ Effect | ReplacementEffects$ Mine").supported());
+    EXPECT_TRUE(parseOdd("SP$ Effect | ReplacementEffects$ Turn").reasons.contains("replacement:prevent:PlayerTurn"));
+    EXPECT_FALSE(parseOdd("SP$ Effect | ReplacementEffects$ Next").supported());
+    EXPECT_FALSE(parseOdd("SP$ Effect | ReplacementEffects$ Color").supported());
     EXPECT_FALSE(parse("SP$ Effect | ReplacementEffects$ Missing").supported());
+}
+
+TEST_F(EffectStaticTest, PreventEffectStopsSpellDamageToMyCreaturesUntilUndone)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Hush", ZoneNames::STACK), ges), Response::RespOk)
+        << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    Server_Card *bolt = put(players[1], "Test Spark", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[1], bolt, mine), Response::RespOk);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[1], bolt, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    EXPECT_EQ(mine->getDamage(), 0);
+    Server_Card *bolt2 = put(players[1], "Test Spark", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[1], bolt2, theirs), Response::RespOk);
+    GameEventStorage ges3;
+    ASSERT_EQ(resolve(players[1], bolt2, ges3), Response::RespOk) << refusalOf(ges3).toStdString();
+    EXPECT_EQ(theirs->getDamage(), 2) << "the effect only covers the controller's creatures";
+    ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
+    ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+    Server_Card *bolt3 = put(players[1], "Test Spark", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[1], bolt3, mine), Response::RespOk);
+    GameEventStorage ges4;
+    ASSERT_EQ(resolve(players[1], bolt3, ges4), Response::RespOk) << refusalOf(ges4).toStdString();
+    EXPECT_EQ(mine->getDamage(), 2);
 }
 
 TEST_F(EffectStaticTest, TwoStaticsBothApplyAndUndoRemovesBoth)
