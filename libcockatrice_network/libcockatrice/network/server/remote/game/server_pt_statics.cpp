@@ -76,6 +76,7 @@ void recomputePtStatics(Server_Game *game, const rules::CardScriptLibrary &libra
                 !serverrules::basePtOf(library, card, power, toughness)) {
                 continue;
             }
+            const QString base = QStringLiteral("%1/%2").arg(power).arg(toughness);
             bool manual = false;
             for (const Source &source : sources) {
                 const rules::CardFacts facts = serverrules::factsOf(
@@ -94,6 +95,10 @@ void recomputePtStatics(Server_Game *game, const rules::CardScriptLibrary &libra
                 }
             }
             if (manual) {
+                // Never computed: show the base rather than a blank. Otherwise keep the last number.
+                if (card->getPT().isEmpty()) {
+                    updates.append({player, card, base});
+                }
                 continue;
             }
             const QString value = QStringLiteral("%1/%2").arg(power).arg(toughness);

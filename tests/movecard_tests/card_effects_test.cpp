@@ -1283,4 +1283,56 @@ TEST_F(PtStaticsTest, ScriptBaseAppliesWithoutAClientPT)
     EXPECT_EQ(ptEvents(ges).size(), 1);
 }
 
+TEST_F(PtStaticsTest, BlankedTokenGoesBackToBaseUnderAnAnthem)
+{
+    startGame();
+    enter(players[0], "Test Banner");
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_CreateToken::ext);
+    cmd->set_zone(ZoneNames::TABLE);
+    cmd->set_card_name("Test Token");
+    cmd->set_pt("1/1");
+    GameEventStorage ges;
+    ASSERT_EQ(send(players[0], command, ges), Response::RespOk);
+    Server_Card *token = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        token = card->getName() == "Test Token" ? card : token;
+    }
+    ASSERT_NE(token, nullptr);
+    ASSERT_EQ(setPT(players[0], token, "5/5"), Response::RespOk);
+    ASSERT_EQ(pt(token), "5/5");
+    ASSERT_EQ(setPT(players[0], token, ""), Response::RespOk);
+    EXPECT_EQ(pt(token), "2/2");
+}
+
+TEST_F(PtStaticsTest, ManualCardWithBlankPTShowsItsBase)
+{
+    startGame();
+    enter(players[0], "Test Mask");
+    Server_Card *bear = enter(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    EXPECT_EQ(pt(bear), "2/2");
+}
+
+TEST_F(PtStaticsTest, FaceDownEditIsNotAnOverrideAndFlipUpClearsOne)
+{
+    startGame();
+    GameEventStorage ges;
+    Server_Card *bear = enter(players[0], "Test Bear", ges, {}, true);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_EQ(setPT(players[0], bear, "7/7"), Response::RespOk);
+    EXPECT_FALSE(bear->getPtOverride());
+
+    bear->setPtOverride(true);
+    GameCommand flip;
+    auto *cmd = flip.MutableExtension(Command_FlipCard::ext);
+    cmd->set_zone(ZoneNames::TABLE);
+    cmd->set_card_id(bear->getId());
+    cmd->set_face_down(false);
+    GameEventStorage flipGes;
+    ASSERT_EQ(send(players[0], flip, flipGes), Response::RespOk);
+    EXPECT_FALSE(bear->getPtOverride());
+    EXPECT_EQ(pt(bear), "2/2");
+}
+
 } // namespace
