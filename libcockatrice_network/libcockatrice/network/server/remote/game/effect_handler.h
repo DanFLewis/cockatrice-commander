@@ -117,6 +117,12 @@ public:
     /// Cards in the other zones named here pass the resolver's target check and the valid-target query with the
     /// same selector (`ValidTgts$`) matching as battlefield cards, and the controller is the zone's player.
     [[nodiscard]] virtual QStringList targetZones() const;
+    /// Whether plan() acts on every entry of EffectPlanContext::targets. A family that doesn't is refused when its
+    /// link has several arrows, because it would act on the first one only.
+    [[nodiscard]] virtual bool multipleTargets() const
+    {
+        return false;
+    }
     /// Answers the valid-target query for @p link of @p spell itself, for targets the generic query can't list.
     /// Returns true when it filled @p out (status included); false leaves the query to the generic code.
     /// @p ctx has no targets, arrows or callbacks: it is built for the query, not a resolve.

@@ -92,6 +92,12 @@ bool isInteger(const QString &value)
     return ok;
 }
 
+/// The effects that act on each of several targets, one arrow per target (TargetMin$ / TargetMax$ above 1).
+bool takesSeveralTargets(const QString &api)
+{
+    return api == QLatin1String("DealDamage") || api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone");
+}
+
 /// Players a non-targeted effect may name with Defined$.
 const QSet<QString> &supportedDefinedPlayers()
 {
@@ -118,13 +124,17 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         if (ability.api == QLatin1String("Cleanup")) {
             continue; // every Cleanup parameter clears state the server does not keep
         }
-        if (key == QLatin1String("TargetMax") && value.trimmed() != QLatin1String("1")) {
-            reasons.append(QStringLiteral("targets:many"));
-            continue;
-        }
-        if (key == QLatin1String("TargetMin") && value.trimmed() != QLatin1String("0") &&
-            value.trimmed() != QLatin1String("1")) {
-            reasons.append(QStringLiteral("targets:many"));
+        if ((key == QLatin1String("TargetMax") && value.trimmed() != QLatin1String("1")) ||
+            (key == QLatin1String("TargetMin") && value.trimmed() != QLatin1String("0") &&
+             value.trimmed() != QLatin1String("1"))) {
+            // Several arrows are read for the effects that act on each target; anything but plain integers
+            // with min <= max stays manual.
+            if (!takesSeveralTargets(ability.api) || !isInteger(value) || value.trimmed().toInt() < 1 ||
+                ability.param(QStringLiteral("TargetMin")).trimmed().toInt() >
+                    (ability.has(QStringLiteral("TargetMax")) ? ability.param(QStringLiteral("TargetMax")).trimmed().toInt()
+                                                              : 1)) {
+                reasons.append(QStringLiteral("targets:many"));
+            }
             continue;
         }
         if (key == QLatin1String("Optional") && value.trimmed() != QLatin1String("True")) {
