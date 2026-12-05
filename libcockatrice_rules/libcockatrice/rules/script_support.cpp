@@ -1,5 +1,6 @@
 #include "script_support.h"
 
+#include "effect_registry.h"
 #include "pt_static.h"
 #include "replacement_spec.h"
 #include "target_spec.h"
@@ -18,7 +19,8 @@ namespace
 {
 
 /// Effect APIs the first slices implement, with the parameters each understands. Kept to the
-/// build order in docs/forge-rules.md; grow it as effects land.
+/// build order in docs/forge-rules.md. New API families register an EffectCheck instead
+/// (effect_registry.h), which checkAbilityLink() consults before this table.
 const QHash<QString, QSet<QString>> &supportedApis()
 {
     static const QHash<QString, QSet<QString>> apis = {
@@ -44,8 +46,6 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"PutCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         {"RemoveCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         {"PutCounterAll", {"CounterType", "CounterNum", "ValidCards"}},
-        {"Tap", {"ValidTgts", "TargetMin", "TargetMax"}},
-        {"Untap", {"ValidTgts", "TargetMin", "TargetMax"}},
         // Until-end-of-turn buffs with fixed amounts and plain keywords; the server keeps them in EndOfTurnBuff.
         {"Pump", {"ValidTgts", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax"}},
         {"PumpAll", {"ValidCards", "NumAtt", "NumDef", "KW"}},
@@ -216,7 +216,6 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
 {
     const QString &api = ability.api;
     const bool moves = api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone") ||
-                       api == QLatin1String("Tap") || api == QLatin1String("Untap") ||
                        api == QLatin1String("Pump");
     const bool damages = api == QLatin1String("DealDamage");
     if (isCounterApi(api)) {
@@ -344,20 +343,22 @@ void checkChain(const CardFace &face,
         // earlier link's outcome (Draw then Discard) can't be asked and stays manual.
         const QString &api = ability.api;
         const QString name = api.toLower();
+        const EffectCheck *registered = EffectRegistry::instance().find(api);
         if (api == QLatin1String("Discard") && !flow.hand.isEmpty()) {
             reasons.append(QStringLiteral("prompt:after-") + flow.hand);
         }
         if (api == QLatin1String("Sacrifice") && !flow.board.isEmpty()) {
             reasons.append(QStringLiteral("prompt:after-") + flow.board);
         }
-        if ((api == QLatin1String("Draw") || api == QLatin1String("ChangeZone") || api == QLatin1String("Discard")) &&
+        if ((api == QLatin1String("Draw") || api == QLatin1String("ChangeZone") || api == QLatin1String("Discard") ||
+             (registered && registered->changesHand)) &&
             flow.hand.isEmpty()) {
             flow.hand = name;
         }
         if ((api == QLatin1String("ChangeZone") || api == QLatin1String("Destroy") ||
              api == QLatin1String("DestroyAll") || api == QLatin1String("Token") ||
              api == QLatin1String("DealDamage") || api == QLatin1String("DamageAll") ||
-             api == QLatin1String("Sacrifice")) &&
+             api == QLatin1String("Sacrifice") || (registered && registered->changesBoard)) &&
             flow.board.isEmpty()) {
             flow.board = name;
         }
@@ -503,6 +504,10 @@ QStringList checkAbilityLink(const ScriptAbility &ability, bool playerChosen)
         reasons.append(QStringLiteral("unparsed"));
         return reasons;
     }
+    if (const EffectCheck *registered = EffectRegistry::instance().find(ability.api)) {
+        reasons.append(registered->check(ability, playerChosen));
+        return reasons;
+    }
     const auto api = supportedApis().constFind(ability.api);
     if (api == supportedApis().constEnd()) {
         reasons.append(QStringLiteral("api:") + ability.api);
@@ -510,6 +515,13 @@ QStringList checkAbilityLink(const ScriptAbility &ability, bool playerChosen)
         checkParams(ability, api.value(), reasons, playerChosen);
         checkTargets(ability, reasons);
     }
+    return reasons;
+}
+
+QStringList checkLinkParams(const ScriptAbility &ability, const QSet<QString> &allowed, bool playerChosen)
+{
+    QStringList reasons;
+    checkParams(ability, allowed, reasons, playerChosen);
     return reasons;
 }
 

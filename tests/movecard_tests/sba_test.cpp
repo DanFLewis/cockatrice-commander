@@ -297,8 +297,6 @@ protected:
     }
 };
 
-} // namespace
-
 TEST_F(SbaTest, EmptyBoardHasNoFindings)
 {
     EXPECT_TRUE(sbas().isEmpty());
@@ -482,3 +480,5 @@ TEST_F(SbaTest, FindingsAreNotDuplicated)
     EXPECT_EQ(got[0].kind, SbaFinding::ZeroToughness);
     EXPECT_EQ(sbas(), got);
 }
+
+} // namespace

@@ -8,6 +8,7 @@
 
 #include <QMap>
 #include <algorithm>
+#include <utility>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
