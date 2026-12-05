@@ -347,6 +347,8 @@ const char *kScripts[][2] = {
                 "SVar:X:Count$Valid Creature.YouCtrl\n"},
     {"lash", "Name:Test Lash\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ X\n"
               "SVar:X:Count$Devotion.Red\n"},
+    {"siphon", "Name:Test Siphon\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ X\n"
+                "SVar:X:PlayerCountOpponents$Amount\n"},
     {"zap", "Name:Test Zap\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 1\n"},
     {"muster", "Name:Test Muster\nManaCost:2 W\nTypes:Sorcery\nA:SP$ Token | TokenScript$ w_1_1_test | TokenAmount$ 3\n"},
     {"pair", "Name:Test Pair\nManaCost:3\nTypes:Sorcery\n"
@@ -400,7 +402,7 @@ std::string makeDeck()
                              "Test Dryad Land", "Test Tapland", "Test Tapchime", "Test Checkland", "Test Sloth",
                              "Test Mind Rot", "Test Rummage", "Test Loot", "Test Sneer", "Test Cull", "Test Churner",
                              "Test Edict", "Test Mandate", "Test Counterspell", "Test Negate", "Test Denial",
-                             "Test Lapse", "Test Decay", "Test Sequester", "Test Volley", "Test Lash"}) {
+                             "Test Lapse", "Test Decay", "Test Sequester", "Test Volley", "Test Lash", "Test Siphon"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -1094,6 +1096,16 @@ TEST_F(CardEffectsTest, DamageAmountCountsYourCreaturesWhenItResolves)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(life(players[1]), 38);
     EXPECT_EQ(life(players[0]), 40);
+}
+
+TEST_F(CardEffectsTest, DamageAmountCountsOpponentsWhenItResolves)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Siphon", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 38); // two opponents
 }
 
 TEST_F(CardEffectsTest, DamageAmountFromACostXStaysManual)

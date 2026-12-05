@@ -135,7 +135,35 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
             board.yourLife = life->getCount();
         }
     }
+    if (source && !source->getFaceDown()) {
+        board.sourceCounters = serverrules::factsOf(library, source, true, true).counters;
+    }
+    board.playerCount = static_cast<int>(ctx.players.size());
+    board.opponentCount = static_cast<int>(ctx.players.size()) - (ctx.players.contains(ctx.caster) ? 1 : 0);
+    if (ctx.targetPlayer) {
+        const Server_CardZone *hand = ctx.targetPlayer->getZones().value(ZoneNames::HAND);
+        if (hand) {
+            board.targetPlayerHand = static_cast<int>(hand->getCards().size());
+        }
+    }
+    if (ctx.remembered && ctx.remembered->produced) {
+        QList<rules::CardFacts> list;
+        for (const Server_Card *card : ctx.remembered->cards) {
+            const bool mine = card->getZone() && card->getZone()->getPlayer() == ctx.caster;
+            rules::CardFacts facts = serverrules::factsOf(library, card, mine);
+            if (card->getFaceDown()) {
+                facts.typesKnown = false;
+                facts.powerKnown = false;
+            }
+            list.append(facts);
+        }
+        board.remembered = list;
+    }
     if (ctx.targetCard) {
+        board.targetedCard = serverrules::factsOf(library, ctx.targetCard, ctx.targetController == ctx.caster);
+        if (ctx.targetCard->getFaceDown()) {
+            board.targetedCard->powerKnown = false;
+        }
         const rules::CardFacts target = serverrules::factsOf(library, ctx.targetCard, ctx.targetController == ctx.caster);
         if (target.powerKnown && !ctx.targetCard->getFaceDown()) {
             board.targetPower = target.power;
