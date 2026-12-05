@@ -116,6 +116,9 @@ message Event_GameLogNotice {
         // chapter abilities is waiting on the stack; value is the chapter count. Sacrifice it by hand (zone_name is
         // the battlefield)
         SBA_SAGA_SACRIFICE = 55;
+        // Automated card effects: card_name changed controllers (a GainControl, its return at end of turn, or the undo
+        // of either); value is the new controller's player id and reason is "gained", "returned" or "undone"
+        CONTROL_CHANGED = 56;
     }
 
     extend GameEvent {
