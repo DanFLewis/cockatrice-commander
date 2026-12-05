@@ -25,6 +25,7 @@
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
@@ -121,6 +122,19 @@ public:
 };
 
 const char *kScripts[][2] = {
+    {"counterspell", "Name:Test Counterspell\nManaCost:U U\nTypes:Instant\n"
+                     "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card\n"},
+    {"negate", "Name:Test Negate\nManaCost:1 U\nTypes:Instant\n"
+               "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card.nonCreature\n"},
+    {"denial", "Name:Test Denial\nManaCost:1 U\nTypes:Instant\n"
+               "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | Destination$ Exile\n"},
+    {"lapse", "Name:Test Lapse\nManaCost:1 U\nTypes:Instant\n"
+              "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | Destination$ Library\n"},
+    {"decay", "Name:Test Decay\nManaCost:B G\nTypes:Instant\n"
+              "R:Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | Layer$ CantHappen\n"
+              "A:SP$ Destroy | ValidTgts$ Creature\n"},
+    {"sequester", "Name:Test Sequester\nManaCost:1 U U\nTypes:Instant\n"
+                  "A:SP$ Counter | TargetType$ Spell,Activated,Triggered | ValidTgts$ Card\n"},
     {"insight", "Name:Test Insight\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 2\n"},
     {"bargain", "Name:Test Bargain\nManaCost:1 B\nTypes:Sorcery\n"
                 "A:SP$ GainLife | LifeAmount$ 3 | SubAbility$ DBDrain\n"
@@ -338,7 +352,9 @@ std::string makeDeck()
                              "Test Mood", "Test Swarm", "Test Grower", "Test Scholar", "Test Tyrant", "Test Drain",
                              "Test Oddity", "Test Sprawl", "Test Mire", "Test Morpher", "Test Reshaper",
                              "Test Pumper", "Test Limbo", "Test Hush", "Test Shade", "Test Tide",
-                             "Test Dryad Land", "Test Tapland", "Test Tapchime", "Test Checkland", "Test Sloth"}) {
+                             "Test Dryad Land", "Test Tapland", "Test Tapchime", "Test Checkland", "Test Sloth",
+                             "Test Counterspell", "Test Negate", "Test Denial", "Test Lapse",
+                             "Test Decay", "Test Sequester"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -537,6 +553,18 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
+    static void clearArrows(Server_Player *player)
+    {
+        const auto arrows = player->getArrows();
+        for (Server_Arrow *a : arrows) {
+            Command_DeleteArrow del;
+            del.set_arrow_id(a->getId());
+            ResponseContainer rc(0);
+            GameEventStorage g;
+            player->cmdDeleteArrow(del, rc, g);
+        }
     }
 
     /// Moves @p card from @p from's battlefield to @p to's, which leaves "Owner: <from>" in its annotation.
@@ -1855,6 +1883,207 @@ TEST_F(CardEffectsTest, UndoChangeZoneExileHandAndLibraryRestoresPermanents)
     ASSERT_EQ(undoResolve(players[0], undo3), Response::RespOk);
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
     EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Tuck"), 1);
+}
+
+TEST_F(CardEffectsTest, CounterspellCountersAnOpponentsSpellOnTheStack)
+{
+    startGame();
+    Server_Card *victim = put(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *counter = put(players[0], "Test Counterspell", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], counter, victim), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], counter, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::STACK), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Insight"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Counterspell"), 1);
+    const auto notices = noticesOf(ges, Event_GameLogNotice::SPELL_COUNTERED);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices.first().card_name(), "Test Insight");
+    EXPECT_EQ(notices.first().zone_name(), ZoneNames::GRAVE);
+    EXPECT_EQ(arrowsDeleted(ges), 1);
+}
+
+TEST_F(CardEffectsTest, CounterspellRefusesItselfBattlefieldCardsAndMissingArrows)
+{
+    startGame();
+    Server_Card *counter = put(players[0], "Test Counterspell", ZoneNames::STACK);
+    GameEventStorage noArrow;
+    ASSERT_EQ(resolve(players[0], counter, noArrow), Response::RespContextError);
+    EXPECT_TRUE(refusalOf(noArrow).contains("draw an arrow")) << refusalOf(noArrow).toStdString();
+
+    ASSERT_EQ(arrow(players[0], counter, counter), Response::RespOk);
+    GameEventStorage self;
+    ASSERT_EQ(resolve(players[0], counter, self), Response::RespContextError);
+    EXPECT_TRUE(refusalOf(self).contains("can't counter itself")) << refusalOf(self).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Counterspell"), 1);
+
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    clearArrows(players[0]);
+    ASSERT_EQ(arrow(players[0], counter, bear), Response::RespOk);
+    GameEventStorage table;
+    ASSERT_EQ(resolve(players[0], counter, table), Response::RespContextError);
+    EXPECT_TRUE(refusalOf(table).contains("not on the stack")) << refusalOf(table).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
+TEST_F(CardEffectsTest, CounterspellRefusesASpellThatCantBeCountered)
+{
+    startGame();
+    Server_Card *decay = put(players[1], "Test Decay", ZoneNames::STACK);
+    Server_Card *counter = put(players[0], "Test Counterspell", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], counter, decay), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], counter, ges), Response::RespContextError);
+    EXPECT_TRUE(refusalOf(ges).contains("Test Decay can't be countered")) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::STACK, "Test Decay"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Counterspell"), 1);
+    EXPECT_TRUE(noticesOf(ges, Event_GameLogNotice::SPELL_COUNTERED).isEmpty());
+}
+
+TEST_F(CardEffectsTest, NegateOnlyCountersNoncreatureSpells)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::STACK);
+    Server_Card *insight = put(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *negate = put(players[0], "Test Negate", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], negate, bear), Response::RespOk);
+    GameEventStorage refused;
+    ASSERT_EQ(resolve(players[0], negate, refused), Response::RespContextError);
+    EXPECT_TRUE(refusalOf(refused).contains("not a legal target")) << refusalOf(refused).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::STACK, "Test Bear"), 1);
+
+    clearArrows(players[0]);
+    ASSERT_EQ(arrow(players[0], negate, insight), Response::RespOk);
+    GameEventStorage ok;
+    ASSERT_EQ(resolve(players[0], negate, ok), Response::RespOk) << refusalOf(ok).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Insight"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::STACK, "Test Bear"), 1);
+}
+
+TEST_F(CardEffectsTest, CounterspellCanCounterItsOwnControllersSpellAndSkipsAbilitiesOnlyScripts)
+{
+    startGame();
+    Server_Card *own = put(players[0], "Test Insight", ZoneNames::STACK);
+    Server_Card *counter = put(players[0], "Test Counterspell", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], counter, own), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], counter, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Insight"), 1);
+
+    // Countering abilities too (TargetType$ Spell,Activated,Triggered) is not automated.
+    Server_Card *victim = put(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *sequester = put(players[0], "Test Sequester", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], sequester, victim), Response::RespOk);
+    GameEventStorage refused;
+    ASSERT_EQ(resolve(players[0], sequester, refused), Response::RespContextError);
+    EXPECT_FALSE(refusalOf(refused).isEmpty());
+    EXPECT_EQ(count(players[1], ZoneNames::STACK, "Test Insight"), 1);
+}
+
+TEST_F(CardEffectsTest, CounterspellDestinationIsExileOrTheLibrary)
+{
+    startGame();
+    Server_Card *victim = put(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *denial = put(players[0], "Test Denial", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], denial, victim), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], denial, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Insight"), 1);
+    EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::SPELL_COUNTERED).first().zone_name(), ZoneNames::EXILE);
+
+    Server_Card *second = put(players[1], "Test Bargain", ZoneNames::STACK);
+    Server_Card *lapse = put(players[0], "Test Lapse", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], lapse, second), Response::RespOk);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], lapse, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    EXPECT_EQ(zone(players[1], ZoneNames::DECK)->getCards().first()->getName(), "Test Bargain");
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::STACK, "Test Bargain"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Lapse"), 1);
+}
+
+TEST_F(CardEffectsTest, CounterspellValidTargetsListStackCardsWithTheirZone)
+{
+    startGame();
+    Server_Card *insight = put(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *decay = put(players[1], "Test Decay", ZoneNames::STACK);
+    Server_Card *bear = put(players[2], "Test Bear", ZoneNames::TABLE);
+    Server_Card *negate = put(players[0], "Test Negate", ZoneNames::STACK);
+    Server_Card *beastSpell = put(players[2], "Test Bear", ZoneNames::STACK);
+    Server_Card *counter = put(players[0], "Test Counterspell", ZoneNames::STACK);
+
+    Response_ValidTargets all;
+    ASSERT_EQ(query(players[0], counter, all), Response::RespOk);
+    EXPECT_EQ(all.status(), Response_ValidTargets::OK);
+    EXPECT_TRUE(hasCard(all.legal_cards(), players[1], insight));
+    EXPECT_TRUE(hasCard(all.legal_cards(), players[2], beastSpell));
+    EXPECT_TRUE(hasCard(all.legal_cards(), players[0], negate));
+    EXPECT_FALSE(hasCard(all.legal_cards(), players[0], counter)) << "not itself";
+    EXPECT_FALSE(hasCard(all.legal_cards(), players[1], decay)) << "can't be countered";
+    EXPECT_FALSE(hasCard(all.legal_cards(), players[2], bear)) << "not a battlefield card";
+    EXPECT_EQ(all.legal_player_ids_size(), 0);
+    ASSERT_GT(all.legal_cards_size(), 0);
+    for (const auto &ref : all.legal_cards()) {
+        EXPECT_EQ(ref.zone(), "stack");
+    }
+
+    Response_ValidTargets noncreature;
+    ASSERT_EQ(query(players[0], negate, noncreature), Response::RespOk);
+    EXPECT_TRUE(hasCard(noncreature.legal_cards(), players[1], insight));
+    EXPECT_FALSE(hasCard(noncreature.legal_cards(), players[2], beastSpell));
+}
+
+TEST_F(CardEffectsTest, UndoCounterspellPutsBothSpellsBackInTheirStackSlots)
+{
+    startGame();
+    Server_Card *victim = put(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *middle = put(players[2], "Test Bargain", ZoneNames::STACK);
+    Server_Card *counter = put(players[0], "Test Counterspell", ZoneNames::STACK);
+    const int victimSlot = game->globalStackIndexOf(1, victim->getId());
+    const int middleSlot = game->globalStackIndexOf(2, middle->getId());
+    const int counterSlot = game->globalStackIndexOf(0, counter->getId());
+    ASSERT_LT(victimSlot, middleSlot);
+    ASSERT_LT(middleSlot, counterSlot);
+    ASSERT_EQ(arrow(players[0], counter, victim), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], counter, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(count(players[1], ZoneNames::STACK), 0);
+
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(noticesOf(undo, Event_GameLogNotice::RESOLVE_UNDONE).size(), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Insight"), 0);
+    ASSERT_EQ(count(players[1], ZoneNames::STACK, "Test Insight"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Counterspell"), 1);
+    const Server_Card *restored = zone(players[1], ZoneNames::STACK)->getCards().first();
+    const Server_Card *restoredCounter = zone(players[0], ZoneNames::STACK)->getCards().first();
+    EXPECT_EQ(game->globalStackIndexOf(1, restored->getId()), victimSlot);
+    EXPECT_EQ(game->globalStackIndexOf(2, middle->getId()), middleSlot);
+    EXPECT_EQ(game->globalStackIndexOf(0, restoredCounter->getId()), counterSlot);
+}
+
+TEST_F(CardEffectsTest, UndoCounterspellRefusesWhenTheCounteredCardMovedAgain)
+{
+    startGame();
+    Server_Card *victim = put(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *counter = put(players[0], "Test Counterspell", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], counter, victim), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], counter, ges), Response::RespOk);
+    Server_Card *inGrave = zone(players[1], ZoneNames::GRAVE)->getCards().first();
+    CardToMove move;
+    move.set_card_id(inGrave->getId());
+    GameEventStorage moveGes;
+    ASSERT_EQ(players[1]->moveCard(moveGes, zone(players[1], ZoneNames::GRAVE), {&move},
+                                   zone(players[1], ZoneNames::EXILE), 0, 0),
+              Response::RespOk);
+    GameEventStorage undo;
+    EXPECT_EQ(undoResolve(players[0], undo), Response::RespContextError);
+    EXPECT_EQ(noticesOf(undo, Event_GameLogNotice::UNDO_RESOLVE_FAILED).size(), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Counterspell"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Insight"), 1);
 }
 
 TEST_F(CardEffectsTest, UndoTargetedDamageRestoresLife)
