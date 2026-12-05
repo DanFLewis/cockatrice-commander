@@ -44,11 +44,11 @@ public:
 
     int turnEndedCount() const
     {
-        return turnEnded.size();
+        return static_cast<int>(turnEnded.size());
     }
     int phaseBeganCount() const
     {
-        return phaseBegan.size();
+        return static_cast<int>(phaseBegan.size());
     }
 
 private:
