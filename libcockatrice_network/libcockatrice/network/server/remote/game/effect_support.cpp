@@ -1,6 +1,7 @@
 #include "effect_support.h"
 
 #include "server_card.h"
+#include "server_counter.h"
 #include "server_cardzone.h"
 #include "server_game.h"
 #include "server_player.h"
@@ -32,15 +33,30 @@ using serverrules::faceOf;
 namespace effectsupport
 {
 
-QString planTokens(const rules::CardScriptLibrary &library, const rules::ScriptAbility &link, TokenPlan &plan)
+static const QMap<QString, QString> *svarsOf(const EffectPlanContext &ctx);
+
+QString planTokens(const rules::CardScriptLibrary &library,
+                   const rules::ScriptAbility &link,
+                   TokenPlan &plan,
+                   const EffectPlanContext *ctx)
 {
-    const rules::TokenEffect effect = rules::TokenEffect::parse(link);
+    rules::TokenEffect effect = rules::TokenEffect::parse(link, ctx ? svarsOf(*ctx) : nullptr);
     if (!effect.unsupported.isEmpty()) {
         return QStringLiteral("Token is not resolved by the server yet (%1)")
             .arg(effect.unsupported.join(QStringLiteral(", ")));
     }
     plan.tapped = effect.tapped;
+    if (!effect.amountExpr.isEmpty()) {
+        int computed = 0;
+        if (!ctx || !amountOf(link, QStringLiteral("TokenAmount"), *ctx, &computed)) {
+            return QStringLiteral("Token with a computed amount is not resolved by the server yet");
+        }
+        effect.amount = qMax(0, computed); // a count below one makes no tokens
+    }
     for (const QString &name : effect.scripts) {
+        if (effect.amount == 0) {
+            break;
+        }
         if (!library.findToken(name)) {
             return QStringLiteral("no token script '%1' on this server; create the tokens by hand").arg(name);
         }
@@ -100,6 +116,18 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
             board.oppHandSizes.append(handSize);
         }
     }
+    if (source && !source->getFaceDown()) {
+        const rules::CardFacts own = serverrules::factsOf(library, source, true, true);
+        if (own.powerKnown) {
+            board.sourcePower = own.power;
+            board.sourceToughness = own.toughness;
+        }
+    }
+    if (ctx.caster) {
+        if (const Server_Counter *life = ctx.caster->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
+            board.yourLife = life->getCount();
+        }
+    }
     if (ctx.targetCard) {
         const rules::CardFacts target = serverrules::factsOf(library, ctx.targetCard, ctx.targetController == ctx.caster);
         if (target.powerKnown && !ctx.targetCard->getFaceDown()) {
@@ -107,6 +135,17 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
         }
     }
     return board;
+}
+
+static const QMap<QString, QString> *svarsOf(const EffectPlanContext &ctx)
+{
+    const QMap<QString, QString> *svars = ctx.svars;
+    if (!svars && ctx.library && ctx.spell) {
+        if (const rules::CardFace *face = serverrules::faceOf(*ctx.library, ctx.spell)) {
+            svars = &face->svars;
+        }
+    }
+    return svars;
 }
 
 bool amountOf(const rules::ScriptAbility &link,
@@ -129,12 +168,7 @@ bool amountOf(const rules::ScriptAbility &link,
     }
     // X and SVar amounts, `Count$...` and `Targeted$CardPower`: worked out from the board as it is now, and
     // never again (undo restores the number the step stored). Anything unknown stays manual.
-    const QMap<QString, QString> *svars = ctx.svars;
-    if (!svars && ctx.library && ctx.spell) {
-        if (const rules::CardFace *face = serverrules::faceOf(*ctx.library, ctx.spell)) {
-            svars = &face->svars;
-        }
-    }
+    const QMap<QString, QString> *svars = svarsOf(ctx);
     if (!svars || !ctx.library) {
         return false;
     }
