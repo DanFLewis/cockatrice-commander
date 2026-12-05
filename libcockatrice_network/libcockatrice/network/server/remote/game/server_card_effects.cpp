@@ -1559,7 +1559,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
         } else if (api == QLatin1String("Token") && !targeted) {
             effectsupport::TokenPlan tokenPlan;
             tokenPlan.total = tokensPlanned;
-            if (const QString reason = effectsupport::planTokens(library, link, tokenPlan); !reason.isEmpty()) {
+            if (const QString reason = effectsupport::planTokens(library, link, tokenPlan, &handlerContext); !reason.isEmpty()) {
                 return reason;
             }
             tokensPlanned = tokenPlan.total;

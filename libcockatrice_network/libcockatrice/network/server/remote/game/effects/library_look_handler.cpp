@@ -237,7 +237,12 @@ public:
                 .arg(api, QString::number(count), QString::number(kMaxLook));
         }
         int change = 1;
-        if (isDig && link.has(QStringLiteral("ChangeNum"))) {
+        const QString changeText = link.param(QStringLiteral("ChangeNum")).trimmed();
+        const bool takeAll = isDig && changeText == QLatin1String("All");
+        const bool takeAny = isDig && changeText == QLatin1String("Any");
+        if (takeAll || takeAny) {
+            change = count; // as many as were looked at
+        } else if (isDig && link.has(QStringLiteral("ChangeNum"))) {
             change = link.param(QStringLiteral("ChangeNum")).trimmed().toInt(&ok);
             if (!ok || change < 1) {
                 return QStringLiteral("Dig needs a number of cards to take the server can read; resolve it by hand");
@@ -304,7 +309,7 @@ public:
             QList<Server_Card *> chosen;
             if (isDig) {
                 const int take = qMin(change, n);
-                const int least = optional ? 0 : take;
+                const int least = (optional || takeAny) ? 0 : take;
                 if (least == n) {
                     chosen = looked; // nothing to choose
                 } else if (!pick(QStringLiteral("Look at the top %1 cards: choose %2 to put into your %3")

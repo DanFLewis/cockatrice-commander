@@ -25,6 +25,12 @@ struct BoardView
     /// The power of the effect's one targeted card, for `Targeted$CardPower`; unset when there is no card target
     /// or its power isn't known.
     std::optional<int> targetPower;
+    /// The effect's source card's power and toughness (`Count$CardPower`, `Count$CardToughness`); unset when
+    /// there is no source or its value isn't known.
+    std::optional<int> sourcePower;
+    std::optional<int> sourceToughness;
+    /// The caster's life total (`Count$YourLifeTotal`); unset when the server doesn't know it.
+    std::optional<int> yourLife;
     int yourHandSize = 0;
     QList<int> oppHandSizes; ///< one entry per opponent; hand contents are hidden, only sizes are known
 };
@@ -32,7 +38,8 @@ struct BoardView
 /**
  * A Forge count expression, the subset the server evaluates: `Count$Valid Creature.YouCtrl`,
  * `Count$ValidGraveyard Card.YouOwn`, `Count$ValidBattlefield,Graveyard <sel>`, `Count$ValidHand` (sizes
- * only), `Count$NumInAllHands`, `Count$Domain`, `Targeted$CardPower`, `Number$3` and `SVar$Name`, each followed by any of the
+ * only), `Count$CardPower`, `Count$CardToughness`, `Count$YourLifeTotal`, `Count$Compare <SVar> GE1.5.3` (if the
+ * SVar compares true to the first number, the first result, else the second; EQ NE GE GT LE LT), `Count$NumInAllHands`, `Count$Domain`, `Targeted$CardPower`, `Number$3` and `SVar$Name`, each followed by any of the
  * suffixes `/Plus.N`, `/Minus.N`, `/Times.N`, `/NMinus.N`, `/LimitMax.N`, `/LimitMin.N`, `/Twice`,
  * `/Thrice`, `/HalfUp`, `/HalfDown` (N an integer or the name of another SVar).
  *
@@ -44,7 +51,8 @@ public:
     /// @p svars resolves `SVar$Name` and named suffix operands (the face's SVars).
     static CountExpr parse(const QString &text, const QMap<QString, QString> &svars);
     /// Parses an amount parameter such as `NumDmg$ X`: an expression (`Count$...`, `Targeted$CardPower`,
-    /// `Number$3`), or the name of an SVar holding one. Plain integers are the caller's business.
+    /// `Number$3`), or the name of an SVar holding one. A leading `-` negates it (`NumAtt$ -X`) and a leading `+`
+    /// is ignored (`+X`). Plain integers are the caller's business.
     static CountExpr parseAmount(const QString &text, const QMap<QString, QString> &svars);
     /// The expression reads the targeted card (`Targeted$CardPower`), so it needs the effect to have a target.
     [[nodiscard]] bool usesTarget() const;

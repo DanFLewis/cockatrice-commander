@@ -143,7 +143,7 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
                  const QMap<QString, QString> *svars = nullptr)
 {
     if (ability.api == QLatin1String("Token")) {
-        reasons.append(TokenEffect::parse(ability).unsupported);
+        reasons.append(TokenEffect::parse(ability, svars).unsupported);
         return;
     }
     for (const auto &[key, value] : ability.params) {
