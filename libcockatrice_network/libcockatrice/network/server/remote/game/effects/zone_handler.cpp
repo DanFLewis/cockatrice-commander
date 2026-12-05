@@ -35,6 +35,7 @@
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/rules/zone_move_spec.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <utility>
 
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
