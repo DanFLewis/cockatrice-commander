@@ -17,6 +17,7 @@
 #include "server_test_helpers.h"
 
 #include <QList>
+#include <QMap>
 #include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
@@ -35,6 +36,7 @@
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
+#include <libcockatrice/protocol/pb/response_combat_damage_plan.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
@@ -256,6 +258,11 @@ protected:
                 EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0), Response::RespOk);
                 for (Server_Card *card : zone(player, to)->getCards()) {
                     if (!before.contains(card)) {
+                        // The server only knows P/T from the client's card database; tests set it.
+                        static const QMap<QString, QString> pts = {{"Test Bear", "2/2"},      {"Test Scout", "2/2"},
+                                                                   {"Test Brawler", "2/2"},   {"Test Odd Scout", "2/2"},
+                                                                   {"Test Guard Dog", "1/4"}, {"Test Ogre", "4/4"}};
+                        card->setPT(pts.value(name));
                         return card;
                     }
                 }
@@ -533,10 +540,15 @@ TEST_F(DamageDoneOffersTest, LifeTypedByHandOffersNothing)
 TEST_F(DamageDoneOffersTest, AutomationOffOffersNothing)
 {
     startGame(false);
-    game->setActivePhase(kDeclareAttackers);
-    attack("Test Scout");
-    toDamage();
-    ASSERT_EQ(deal(), Response::RespOk);
+    place(players[0], "Test Scout", ZoneNames::TABLE);
+    place(players[0], "Test Lightning Rod", ZoneNames::TABLE);
+    EXPECT_EQ(deal(), Response::RespFunctionNotAllowed) << "combat damage is not automated";
+    ASSERT_EQ(cast(players[0], "Test Zap"), Response::RespOk);
+    Server_Card *zap = zone(players[0], ZoneNames::STACK)->getCards().last();
+    Command_ResolveCard cmd;
+    cmd.set_card_id(zap->getId());
+    GameEventStorage ges;
+    players[0]->cmdResolveCard(cmd, rc, ges);
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 

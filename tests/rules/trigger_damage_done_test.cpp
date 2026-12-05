@@ -25,12 +25,13 @@ CardFacts creature(bool youControl, bool isSource)
 
 } // namespace
 
-TEST(TriggerDamageDone, RegisteredForBothModesAndParsedOnly)
+TEST(TriggerDamageDone, RegisteredForBothModesAndListensForDamage)
 {
     const TriggerMode *mode = TriggerModeRegistry::instance().find("DamageDone");
     ASSERT_NE(mode, nullptr);
     EXPECT_EQ(TriggerModeRegistry::instance().find("DamageDoneOnce"), mode);
-    EXPECT_TRUE(mode->events.isEmpty()) << "the server half arrives with TRIG-S7b";
+    EXPECT_EQ(mode->events.size(), 1);
+    EXPECT_EQ(mode->events[0].event, TriggerSpec::Event::DamageDone);
 }
 
 TEST(TriggerDamageDone, SelfDealsCombatDamageToAPlayer)
