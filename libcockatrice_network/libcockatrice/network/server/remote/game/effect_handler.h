@@ -9,6 +9,7 @@
 #include <QHash>
 #include <QList>
 #include <QMap>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <functional>
@@ -61,6 +62,12 @@ struct RememberedCards
     bool produced = false;
     /// The most cards one player discarded in this resolve's RememberDiscarded Discard (Windfall); -1 when none ran.
     int highestDiscarded = -1;
+    /// RAMP-SEARCH: cards an earlier link of this plan already takes out of the library. The library still holds them while
+    /// the later links are planned, so each library pick leaves these out.
+    QSet<const Server_Card *> movedFromLibrary;
+    /// RAMP-SEARCH: the search that remembered these cards revealed them (`Reveal$ True`), so moving them to the hand
+    /// later is announced by name.
+    bool revealed = false;
 };
 
 struct EffectPlanContext
@@ -212,6 +219,15 @@ QString planLibrarySearch(const rules::ScriptAbility &link,
                           EffectPlan &out);
 /// The reason a ChangeZone undo step of a library search can't be undone (always, once it ran), else an empty string.
 QString libraryUndoRefusal(const ResolveUndoStep &step);
+/// RAMP-SEARCH: the cards an earlier link remembered move out of the caster's library (`Defined$ Remembered`, `Origin$ Library`),
+/// to the battlefield or the hand, optionally gated by `ConditionPresent$` on the remembered cards, and `ForgetChanged$`
+/// drops them from the remembered set. Returns the refusal reason, or an empty string with @p out filled.
+QString planLibraryRemembered(const rules::ScriptAbility &link,
+                              const rules::ZoneMoveSpec &spec,
+                              const EffectPlanContext &ctx,
+                              EffectPlan &out);
+/// `DB$ Shuffle` (library_search_handler.cpp): the caster shuffles their library.
+std::shared_ptr<const EffectHandler> makeShuffleHandler();
 /// Why a card can't be put onto the battlefield by the server (an Aura, counters, a veto), or an empty string
 /// (effects/zone_handler.cpp).
 QString entersBattlefieldReason(const EffectPlanContext &ctx, const Server_Card *card);

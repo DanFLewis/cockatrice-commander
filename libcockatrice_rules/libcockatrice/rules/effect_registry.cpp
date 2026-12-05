@@ -31,6 +31,7 @@ EffectRegistry::EffectRegistry()
     registerImmediateTriggerChecks(*this);
     registerPlayChecks(*this);
     registerRepeatEachChecks(*this);
+    registerShuffleChecks(*this);
 }
 
 EffectRegistry &EffectRegistry::instance()
