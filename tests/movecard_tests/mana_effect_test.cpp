@@ -20,6 +20,7 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -86,13 +87,14 @@ public:
 const char *kScripts[][2] = {
     {"ritual", "Name:Test Ritual\nManaCost:R\nTypes:Instant\nA:SP$ Mana | Produced$ R | Amount$ 3\n"},
     {"mystery", "Name:Test Mixed\nManaCost:R\nTypes:Instant\nA:SP$ Mana | Produced$ W U\n"},
+    {"anyc", "Name:Test Any\nManaCost:R\nTypes:Instant\nA:SP$ Mana | Produced$ Any | Amount$ 2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Ritual", "Test Mixed"}) {
+    for (const char *name : {"Test Ritual", "Test Mixed", "Test Any"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -225,7 +227,9 @@ TEST_F(ManaEffectTest, SupportCheck)
     using rules::ScriptAbility;
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Mana | Produced$ R | Amount$ 3")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Mana | Produced$ W U")), QStringList{});
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Mana | Produced$ Any")).isEmpty());
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Mana | Produced$ Any")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Mana | Produced$ Any | Amount$ 1")), QStringList{});
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Mana | Produced$ Any | PersistentMana$ True")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Mana | Produced$ R | Bogus$ 1")).isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Mana")), nullptr);
 }
@@ -252,5 +256,24 @@ TEST_F(ManaEffectTest, SeveralColoursAndUndoRefusesWhenSpent)
         }
     }
     EXPECT_EQ(undoResolve(players[0]), Response::RespContextError);
+}
+
+TEST_F(ManaEffectTest, AnyColourAsksOnceAndAddsAllOfIt)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Any", ZoneNames::STACK);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(pool(players[0], "r"), 0); // nothing changes until answered
+    Command_PromptResponse cmd;
+    cmd.set_prompt_id(game->getPendingResolve()->promptId);
+    cmd.add_option(3); // W U B R G: red
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdPromptResponse(cmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "r"), 2);
+    EXPECT_EQ(pool(players[0], "g"), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "r"), 0);
 }
 } // namespace

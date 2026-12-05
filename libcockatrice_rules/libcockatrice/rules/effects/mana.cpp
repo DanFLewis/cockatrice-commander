@@ -1,6 +1,7 @@
 // Mana (SP$ Mana / DB$ Mana): the support side. The resolve side is game/effects/mana_handler.cpp in the network
-// library. The spell's or trigger's controller adds fixed mana to their pool; mana of a chosen colour, restricted or
-// persistent mana, mana for another player and conditions stay manual.
+// library. The spell's or trigger's controller adds fixed mana to their pool, or mana of one chosen colour
+// (`Produced$ Any`, picked through a prompt, amount computed as for any other effect); restricted or persistent
+// mana, mana for another player and conditions stay manual.
 
 #include "../count_expr.h"
 #include "../effect_registry.h"
@@ -20,9 +21,12 @@ QStringList checkMana(const ScriptAbility &ability, bool playerChosen, const QMa
     });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
     const QStringList tokens = ability.param(QStringLiteral("Produced")).trimmed().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    // `Produced$ Any`: the player picks one colour and all of the mana is that colour.
     bool fixed = !tokens.isEmpty();
-    for (const QString &t : tokens) {
-        fixed = fixed && t.size() == 1 && QStringLiteral("WUBRGC").contains(t);
+    if (tokens != QStringList{QStringLiteral("Any")}) {
+        for (const QString &t : tokens) {
+            fixed = fixed && t.size() == 1 && QStringLiteral("WUBRGC").contains(t);
+        }
     }
     if (!fixed) {
         reasons.append(QStringLiteral("mana-produced:%1").arg(ability.param(QStringLiteral("Produced")).trimmed()));
