@@ -11,7 +11,7 @@
 //  - the caster's own hand, untargeted, to the battlefield or the top or bottom of their library (ZONE-S4). The caster
 //    picks one card among those matching ChangeType$ through a PICK_CARDS prompt that only they receive (everyone else
 //    gets the prompt without options); the pick is stored as a card id and checked against the hand when the resolve
-//    is planned again. Library origins stay manual.
+//    is planned again. Library origins are searches (library_search_handler.cpp).
 
 #include "../effect_handler.h"
 #include "../effect_support.h"
@@ -309,6 +309,8 @@ public:
         const rules::ZoneMoveSpec spec = rules::ZoneMoveSpec::parse(link);
         QStringList unsupported = spec.unsupported;
         unsupported.removeAll(QStringLiteral("zone-param:Optional")); // read by planFromHand
+        unsupported.removeAll(QStringLiteral("zone-param:Reveal"));   // read by planLibrarySearch
+        unsupported.removeAll(QStringLiteral("zone-param:Shuffle"));
         if (!unsupported.isEmpty() || spec.origins.size() != 1 || !spec.hasDestination) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
@@ -316,6 +318,9 @@ public:
         const QString destination = zoneNameFor(spec.destination);
         if (!ctx.targeted && origin == QLatin1String(ZoneNames::HAND)) {
             return planFromHand(link, spec, ctx, destination, libraryX(spec), out);
+        }
+        if (!ctx.targeted && origin == QLatin1String(ZoneNames::DECK)) {
+            return effecthandlers::planLibrarySearch(link, spec, ctx, out);
         }
         if (!ctx.targeted) {
             return QStringLiteral("a ChangeZone without a target is not resolved by the server yet");
@@ -348,6 +353,9 @@ public:
 
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
+        if (const QString refusal = effecthandlers::libraryUndoRefusal(step); !refusal.isEmpty()) {
+            return refusal; // a library search shuffled
+        }
         Server_Player *owner = findLivePlayer(game, step.playerId);
         const QString zoneName = step.data.value(QStringLiteral("zone")).toString();
         Server_CardZone *grave = owner ? owner->getZones().value(originOf(step)) : nullptr;
@@ -443,33 +451,9 @@ private:
         return {};
     }
 
-    /// Why a card can't be put onto the battlefield by the server, or an empty string.
     static QString entersBattlefieldReason(const EffectPlanContext &ctx, const Server_Card *card)
     {
-        const rules::CardFace *face = serverrules::faceOf(*ctx.library, card);
-        if (!face) {
-            return QStringLiteral("no card script for %1; put it onto the battlefield by hand").arg(nameOf(card));
-        }
-        // These need a choice (a host to enchant, a clone's copy) or enter with counters the server can't place.
-        for (const QString &type : {QStringLiteral("Aura"), QStringLiteral("Planeswalker"), QStringLiteral("Battle"),
-                                    QStringLiteral("Saga")}) {
-            if (hasTypeWord(face, type)) {
-                return QStringLiteral("%1 needs a choice or counters to enter; put it onto the battlefield by hand")
-                    .arg(nameOf(card));
-            }
-        }
-        for (const QString &keyword : face->keywords) {
-            if (keyword.startsWith(QLatin1String("etbCounter")) || keyword.startsWith(QLatin1String("Enchant"))) {
-                return QStringLiteral("%1 enters with counters or a host; put it onto the battlefield by hand")
-                    .arg(nameOf(card));
-            }
-        }
-        if (rules::checkSupport(*face).vetoed) {
-            return QStringLiteral("%1 has a static or replacement the server can't apply; put it onto the "
-                                  "battlefield by hand")
-                .arg(nameOf(card));
-        }
-        return {};
+        return effecthandlers::entersBattlefieldReason(ctx, card);
     }
 
     /// One card of the caster's own hand, picked by the caster among those matching ChangeType$, goes to the
@@ -600,6 +584,34 @@ private:
 };
 
 } // namespace
+
+QString effecthandlers::entersBattlefieldReason(const EffectPlanContext &ctx, const Server_Card *card)
+{
+    const rules::CardFace *face = serverrules::faceOf(*ctx.library, card);
+    if (!face) {
+        return QStringLiteral("no card script for %1; put it onto the battlefield by hand").arg(nameOf(card));
+    }
+    // These need a choice (a host to enchant, a clone's copy) or enter with counters the server can't place.
+    for (const QString &type : {QStringLiteral("Aura"), QStringLiteral("Planeswalker"), QStringLiteral("Battle"),
+                                QStringLiteral("Saga")}) {
+        if (hasTypeWord(face, type)) {
+            return QStringLiteral("%1 needs a choice or counters to enter; put it onto the battlefield by hand")
+                .arg(nameOf(card));
+        }
+    }
+    for (const QString &keyword : face->keywords) {
+        if (keyword.startsWith(QLatin1String("etbCounter")) || keyword.startsWith(QLatin1String("Enchant"))) {
+            return QStringLiteral("%1 enters with counters or a host; put it onto the battlefield by hand")
+                .arg(nameOf(card));
+        }
+    }
+    if (rules::checkSupport(*face).vetoed) {
+        return QStringLiteral("%1 has a static or replacement the server can't apply; put it onto the "
+                              "battlefield by hand")
+            .arg(nameOf(card));
+    }
+    return {};
+}
 
 std::shared_ptr<const EffectHandler> effecthandlers::makeZoneHandler()
 {
