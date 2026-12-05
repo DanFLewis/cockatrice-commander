@@ -623,7 +623,10 @@ TEST_F(ManaTest, AReflectingPermanentOffersWhatTheMatchingLandsCouldProduce)
     GameEventStorage one;
     EXPECT_EQ(tap(players[0], reflector, one).code, Response::RespOk); // only G: no choice to make
     EXPECT_EQ(pool(players[0], "g"), 1);
-    Server_Card *second = put(players[0], "Test Reflector");
+    Server_Card *second = reflector;
+    GameEventStorage untap;
+    players[0]->setCardAttrHelper(untap, players[0]->getPlayerId(), ZoneNames::TABLE, reflector->getId(), AttrTapped,
+                                  QStringLiteral("0"));
     put(players[1], "Test Tower");
     GameEventStorage two;
     const Tapped t = tap(players[0], second, two);
@@ -641,8 +644,8 @@ TEST_F(ManaTest, ManaCountedFromTheBoard)
     startGame();
     Server_Card *cradle = put(players[0], "Test Cradle");
     put(players[0], "Test Elf");
-    put(players[0], "Test Elf");
-    put(players[1], "Test Elf"); // not mine
+    put(players[0], "Test Crypt");
+    put(players[1], "Test Leader"); // not mine
     GameEventStorage ges;
     EXPECT_EQ(tap(players[0], cradle, ges).code, Response::RespOk);
     EXPECT_EQ(pool(players[0], "g"), 2);
