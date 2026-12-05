@@ -1,0 +1,104 @@
+#ifndef COCKATRICE_RULES_COST_PAYMENT_H
+#define COCKATRICE_RULES_COST_PAYMENT_H
+
+#include "cost.h"
+#include "cost_modifier.h"
+
+#include <QList>
+#include <QString>
+#include <QStringList>
+
+/**
+ * Payment planning for a parsed cost (plan-mana-costs.md decisions 4 and 9; plan-wave4-batch.md, MANA-S3a).
+ * Pure: the pool is passed in (the server reads it from the six stock counters), nothing is stored and
+ * nothing is paid here. The server half (`CostPayer`, `Command_PayCost`) deducts and records `payment`.
+ */
+namespace rules
+{
+
+/// Mana in a player's pool, or mana spent from it: one count per type, in `WUBRGC` order.
+struct ManaPool
+{
+    int w = 0;
+    int u = 0;
+    int b = 0;
+    int r = 0;
+    int g = 0;
+    int c = 0;
+
+    static constexpr int TypeCount = 6;
+    /// The type letters in index order: `WUBRGC`.
+    static QChar letter(int index);
+    /// Index of a type letter in `WUBRGC`, or -1.
+    static int indexOf(QChar letter);
+
+    [[nodiscard]] int total() const
+    {
+        return w + u + b + r + g + c;
+    }
+    [[nodiscard]] int at(int index) const;
+    int &at(int index);
+    [[nodiscard]] bool isEmpty() const
+    {
+        return total() == 0;
+    }
+    /// `2W 1C` style, types with nothing left out; `0` when empty.
+    [[nodiscard]] QString toString() const;
+
+    bool operator==(const ManaPool &other) const;
+    bool operator!=(const ManaPool &other) const
+    {
+        return !(*this == other);
+    }
+};
+
+/// What a payment takes: mana from the pool and life.
+struct PaymentChoice
+{
+    ManaPool spend;
+    int life = 0;
+};
+
+/// What paying a cost from a pool takes, or why it can't be paid automatically.
+struct PaymentPlan
+{
+    enum Status
+    {
+        Forced,       ///< exactly one way to pay; `payment` holds it
+        NeedsChoice,  ///< payable, more than one way; the caster picks (`payment.spend` stays empty)
+        Insufficient, ///< the pool can't pay the mana; `shortfall` and `reasons` say how much is missing
+        Unsupported,  ///< not a v1 cost; `reasons` are the `Cost::unsupportedReasons()` codes
+    };
+
+    Status status = Unsupported;
+    /// Forced: the whole payment. Otherwise spend is empty. `life` is the `PayLife` total for every
+    /// supported status (it is not a choice), 0 when Unsupported.
+    PaymentChoice payment;
+    /// The cost after commander tax and modifiers: what checkPayment() checks a chosen payment against.
+    Cost effectiveCost;
+    /// Unsupported: `cost:X`, `cost:Sac`, `cost:no-cost`, ... Insufficient: `short:W` per missing mana type
+    /// (`short:generic` for generic mana), from the hybrid choice that misses least.
+    QStringList reasons;
+    int shortfall = 0; ///< Insufficient: how many more mana the pool needs
+    bool needsTap = false; ///< the cost has `T`; the server half taps the source
+};
+
+/**
+ * Plans paying @p cost from @p pool. @p commanderTax is added as generic mana, then @p modifiers are
+ * applied (applyCostModifiers; the caller picks which apply). v1 pays generic, WUBRG, C, two-colour hybrid,
+ * `T` and `PayLife<n>`; anything else is Unsupported. `C` shards need colourless mana, generic takes any.
+ * Forced only when the coloured shards are fixed and the generic part can be paid one way (one mana type
+ * left, or the pool total equals the cost); otherwise NeedsChoice with nothing chosen.
+ */
+PaymentPlan planPayment(const Cost &cost, const ManaPool &pool, int commanderTax, const QList<CostModifier> &modifiers = {});
+
+/**
+ * Checks a payment the caster picked. Empty when @p chosen comes from @p pool and pays @p effectiveCost
+ * exactly (mana and life); otherwise one line naming the problem (not in the pool, overpaid, underpaid,
+ * wrong colour, wrong life, unsupported cost).
+ */
+QString checkPayment(const Cost &effectiveCost, const ManaPool &pool, const PaymentChoice &chosen);
+
+} // namespace rules
+
+#endif
