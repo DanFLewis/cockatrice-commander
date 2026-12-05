@@ -224,18 +224,18 @@ protected:
     /// what offers entry triggers; the card must not already be on the battlefield.
     Server_Card *enter(Server_Player *player, const QString &name)
     {
-        Server_Card *found = nullptr;
-        for (Server_Card *card : zone(player, ZoneNames::DECK)->getCards()) {
-            if (card->getName() == name) {
-                found = card;
-                break;
+        // Library cards are addressed by position.
+        int cardId = -1;
+        const QList<Server_Card *> deck = zone(player, ZoneNames::DECK)->getCards();
+        for (int i = 0; i < deck.size() && cardId < 0; ++i) {
+            if (deck[i]->getName() == name) {
+                cardId = i;
             }
         }
-        EXPECT_NE(found, nullptr) << name.toStdString();
-        if (!found) {
+        EXPECT_GE(cardId, 0) << name.toStdString();
+        if (cardId < 0) {
             return nullptr;
         }
-        const int cardId = found->getId();
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_MoveCard::ext);
         cmd->set_start_player_id(player->getPlayerId());
@@ -247,6 +247,7 @@ protected:
         cmd->set_y(0);
         GameEventStorage ges;
         EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+        ges.sendToGame(game);
         for (Server_Card *card : zone(player, ZoneNames::TABLE)->getCards()) {
             if (card->getName() == name && !card->isOfferedTrigger()) {
                 return card;
@@ -265,7 +266,9 @@ protected:
         cmd->set_counter_type("lore");
         cmd->set_counter_value(value);
         GameEventStorage ges;
-        return player->processGameCommand(command, rc, ges);
+        const Response::ResponseCode code = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return code;
     }
 
     Response::ResponseCode phase(Server_Player *player, int newPhase)
@@ -273,7 +276,9 @@ protected:
         GameCommand command;
         command.MutableExtension(Command_SetActivePhase::ext)->set_phase(newPhase);
         GameEventStorage ges;
-        return player->processGameCommand(command, rc, ges);
+        const Response::ResponseCode code = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return code;
     }
 
     /// Resolves through the command path, as a client does.
@@ -282,7 +287,9 @@ protected:
         GameCommand command;
         command.MutableExtension(Command_ResolveCard::ext)->set_card_id(token->getId());
         GameEventStorage ges;
-        return player->processGameCommand(command, rc, ges);
+        const Response::ResponseCode code = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return code;
     }
 
     static QList<Server_Card *> offers(Server_Player *player)
