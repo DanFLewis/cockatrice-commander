@@ -1918,6 +1918,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
             if (link.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True")) {
                 remembered.cards.clear();
                 remembered.produced = false;
+                remembered.highestDiscarded = -1;
             }
             continue;
         }
@@ -2467,12 +2468,15 @@ QString CardEffectResolver::resolve(Server_Card *card,
             const bool discard = api == QLatin1String("Discard");
             const QString validKey = discard ? QStringLiteral("DiscardValid") : QStringLiteral("SacValid");
             const QString valid = link.param(validKey).trimmed();
+            // Mode$ Hand: the whole hand goes, nobody chooses; NumCards$ is not read.
+            const bool wholeHand = discard && link.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Hand");
             const rules::ValidSelector selector =
                 rules::ValidSelector::parse(valid.isEmpty() ? QStringLiteral("Card") : valid);
             int amount = 0;
-            if (!effectsupport::amountOf(link, discard ? QStringLiteral("NumCards") : QStringLiteral("Amount"),
-                                         handlerContext, &amount, QStringLiteral("1")) ||
-                amount < 0) {
+            if (!wholeHand &&
+                (!effectsupport::amountOf(link, discard ? QStringLiteral("NumCards") : QStringLiteral("Amount"),
+                                          handlerContext, &amount, QStringLiteral("1")) ||
+                 amount < 0)) {
                 return QStringLiteral("this spell has no amount the server can read");
             }
             const QList<Server_Player *> affected =
@@ -2499,7 +2503,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     }
                 }
                 QList<Server_Card *> chosen = candidates;
-                if (amount == 0) {
+                if (wholeHand) {
+                    chosen = candidates;
+                } else if (amount == 0) {
                     chosen.clear();
                 } else if (candidates.size() > amount) {
                     PromptSpec spec;
@@ -2540,6 +2546,10 @@ QString CardEffectResolver::resolve(Server_Card *card,
                             }
                         }
                     }
+                }
+                if (discard && link.param(QStringLiteral("RememberDiscarded")).trimmed() == QLatin1String("True")) {
+                    // Windfall: the count of the largest discard this link makes, for a later Draw's amount.
+                    remembered.highestDiscarded = qMax(remembered.highestDiscarded, int(chosen.size()));
                 }
                 if (discard) {
                     if (!chosen.isEmpty()) {

@@ -73,7 +73,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"ChoosePlayer", {"Defined", "Choices", "ChoiceTitle"}},
         // Prompts, slice S2: the affected player picks the cards to discard from their hand (Mode$ TgtChoose
         // only) or the permanents to sacrifice. Sacrifice needs an explicit SacValid$ (Forge's default is Self).
-        {"Discard", {"Mode", "NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax", "DiscardValid"}},
+        {"Discard", {"Mode", "NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax", "DiscardValid", "RememberDiscarded"}},
         {"Sacrifice", {"SacValid", "Amount", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         // Parameters are judged by TokenEffect::parse; the allowed set here is unused.
         {"Token", {}},
@@ -152,6 +152,9 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             break;
         case TriggerSpec::Event::Drawn:
             scope.hasTriggeredPlayer = true;
+            break;
+        case TriggerSpec::Event::SpellCast:
+            scope.hasTriggeredActivator = true;
             break;
         case TriggerSpec::Event::LifeGained:
         case TriggerSpec::Event::LifeLost:
@@ -341,7 +344,8 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             continue;
         }
         if (key == QLatin1String("Mode") && ability.api == QLatin1String("Discard")) {
-            if (value.trimmed() != QLatin1String("TgtChoose")) {
+            // Hand: each affected player discards their whole hand, nothing to choose (wheels).
+            if (value.trimmed() != QLatin1String("TgtChoose") && value.trimmed() != QLatin1String("Hand")) {
                 reasons.append(QStringLiteral("param:Discard.Mode"));
             }
             continue;
@@ -878,6 +882,10 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen,
     const UnlessSpec unless = UnlessSpec::parse(withUnless);
     if (unless.present && !unless.isSupported()) {
         reasons.append(unless.unsupported);
+        return reasons;
+    }
+    if (unless.present && unless.activator && !triggerScope.hasTriggeredActivator) {
+        reasons.append(QStringLiteral("unless:payer:TriggeredActivator"));
         return reasons;
     }
     // ALT-S3: `Condition$ Kicked` is a gate the server reads from the spell, not a parameter of the effect.
