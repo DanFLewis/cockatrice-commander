@@ -466,11 +466,12 @@ TEST_F(MultiTargetsTest, EveryTargetIllegalFizzles)
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     Server_Card *spell = put(players[0], "Test Strike", ZoneNames::STACK);
+    Server_Card *second = put(players[0], "Test Bear", ZoneNames::TABLE);
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
-    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, second), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 2);
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Strike"), 1);
     EXPECT_EQ(life(players[2]), 40);
 }
