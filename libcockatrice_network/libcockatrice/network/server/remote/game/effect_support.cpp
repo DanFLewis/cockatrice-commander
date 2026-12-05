@@ -123,6 +123,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
             board.sourcePower = own.power;
             board.sourceToughness = own.toughness;
         }
+        if (own.countersKnown) {
+            board.sourceCounters = own.counters;
+        }
     }
     if (ctx.spell && ctx.spell->getXPaid() >= 0) {
         board.xPaid = ctx.spell->getXPaid(); // the server charged it; a manual cast leaves X unknown
@@ -134,9 +137,6 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
         if (const Server_Counter *life = ctx.caster->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
             board.yourLife = life->getCount();
         }
-    }
-    if (source && !source->getFaceDown()) {
-        board.sourceCounters = serverrules::factsOf(library, source, true, true).counters;
     }
     board.playerCount = static_cast<int>(ctx.players.size());
     board.opponentCount = static_cast<int>(ctx.players.size()) - (ctx.players.contains(ctx.caster) ? 1 : 0);
@@ -154,18 +154,21 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
             if (card->getFaceDown()) {
                 facts.typesKnown = false;
                 facts.powerKnown = false;
+                facts.cmcKnown = false;
             }
             list.append(facts);
         }
         board.remembered = list;
     }
     if (ctx.targetCard) {
-        board.targetedCard = serverrules::factsOf(library, ctx.targetCard, ctx.targetController == ctx.caster);
+        rules::CardFacts target = serverrules::factsOf(library, ctx.targetCard, ctx.targetController == ctx.caster);
         if (ctx.targetCard->getFaceDown()) {
-            board.targetedCard->powerKnown = false;
+            target.typesKnown = false;
+            target.powerKnown = false;
+            target.cmcKnown = false;
         }
-        const rules::CardFacts target = serverrules::factsOf(library, ctx.targetCard, ctx.targetController == ctx.caster);
-        if (target.powerKnown && !ctx.targetCard->getFaceDown()) {
+        board.targetedCard = target;
+        if (target.powerKnown) {
             board.targetPower = target.power;
         }
     }
