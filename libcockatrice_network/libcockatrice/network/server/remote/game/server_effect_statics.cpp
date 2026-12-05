@@ -115,15 +115,34 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
     return sources;
 }
 
+Server_Card *findCardByObject(Server_Game *game, const Server_Card *card)
+{
+    for (Server_AbstractPlayer *abstractPlayer : game->getPlayers()) {
+        auto *player = qobject_cast<Server_Player *>(abstractPlayer);
+        if (!player || player->getConceded()) {
+            continue;
+        }
+        for (Server_CardZone *zone : player->getZones()) {
+            for (Server_Card *candidate : zone->getCards()) {
+                if (candidate == card) {
+                    return candidate;
+                }
+            }
+        }
+    }
+    return nullptr;
+}
+
 QList<EffectTriggerSource> effectTriggerSources(Server_Game *game, const rules::CardScriptLibrary &library)
 {
     QList<EffectTriggerSource> sources;
     for (const EffectStatic &entry : game->getEffectStatics()) {
-        if (entry.triggers.isEmpty()) {
+        if (entry.triggers.isEmpty() || !entry.armed || entry.fired) {
             continue;
         }
         auto *controller = qobject_cast<Server_Player *>(game->getPlayers().value(entry.controllerId, nullptr));
-        Server_Card *card = findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId);
+        Server_Card *card = entry.delayed ? findCardByObject(game, entry.sourceCard)
+                                          : findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId);
         if (!controller || controller->getConceded() || !card) {
             continue;
         }
@@ -133,7 +152,7 @@ QList<EffectTriggerSource> effectTriggerSources(Server_Game *game, const rules::
             complete = complete && face->svars.contains(name);
         }
         if (complete) {
-            sources.append({entry.id, controller, card, face, entry.triggers, entry.permanent});
+            sources.append({entry.id, controller, card, face, entry.triggers, entry.permanent, entry.delayed});
         }
     }
     return sources;
@@ -158,7 +177,8 @@ QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary
                            .trimmed();
         what.replace(QLatin1String("CARDNAME"), source.card->getName());
         if (what.isEmpty()) {
-            what = source.permanent ? QStringLiteral("emblem") : QStringLiteral("trigger until end of turn");
+            what = source.delayed ? QStringLiteral("delayed trigger")
+                   : source.permanent ? QStringLiteral("emblem") : QStringLiteral("trigger until end of turn");
         }
         lines.append(QStringLiteral("%1: %2").arg(source.card->getName(), what));
     }
