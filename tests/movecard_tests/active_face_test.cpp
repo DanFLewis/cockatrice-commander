@@ -32,7 +32,9 @@
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
@@ -538,6 +540,46 @@ TEST_F(ActiveFaceTest, UndoResolveBringsTheSplitSpellBackOnItsHalf)
     EXPECT_EQ(back->getActiveFace(), "Test Fire");
     EXPECT_EQ(faceName(back), "Test Fire");
     EXPECT_EQ(faceEventsOf(ges2).size(), 1); // clients hear it
+}
+
+TEST_F(ActiveFaceTest, AdventureHalfIsExiledOnAnAdventureWhenItResolves)
+{
+    Server_Card *spell = put("Test Knight", ZoneNames::STACK, "Test Errand");
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(spell, ges), Response::RespOk);
+    EXPECT_EQ(life(), 45);
+    EXPECT_TRUE(zone(me(), ZoneNames::STACK)->getCards().isEmpty());
+    EXPECT_TRUE(zone(me(), ZoneNames::GRAVE)->getCards().isEmpty());
+    ASSERT_EQ(zone(me(), ZoneNames::EXILE)->getCards().size(), 1);
+    EXPECT_EQ(zone(me(), ZoneNames::EXILE)->getCards().first()->getAnnotation(), "On an adventure");
+
+    // The owner may cast the creature half from exile; it is the front face, so it runs as a plain creature.
+    Server_Card *knight = move(zone(me(), ZoneNames::EXILE)->getCards().first(), ZoneNames::STACK, "Test Knight");
+    ASSERT_NE(knight, nullptr);
+    EXPECT_EQ(faceName(knight), "Test Knight");
+    EXPECT_TRUE(knight->getAnnotation().isEmpty());
+}
+
+TEST_F(ActiveFaceTest, CreatureHalfOfAnAdventureCardGoesToTheBattlefield)
+{
+    Server_Card *spell = put("Test Knight", ZoneNames::STACK, "Test Knight");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(spell, ges), Response::RespOk);
+    EXPECT_TRUE(zone(me(), ZoneNames::EXILE)->getCards().isEmpty());
+}
+
+TEST_F(ActiveFaceTest, ValidTargetsReadsTheCastHalf)
+{
+    Server_Card *spell = put("Test Fire // Test Ice", ZoneNames::STACK, "Test Fire");
+    Command_QueryValidTargets cmd;
+    cmd.set_card_id(spell->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(me()->cmdQueryValidTargets(cmd, rc, ges), Response::RespOk);
+    const auto *re = dynamic_cast<const Response_ValidTargets *>(rc.getResponseExtension());
+    ASSERT_NE(re, nullptr);
+    EXPECT_NE(re->status(), Response_ValidTargets::UNSUPPORTED) << re->reason();
 }
 
 } // namespace

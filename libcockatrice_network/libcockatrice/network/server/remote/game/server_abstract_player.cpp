@@ -613,6 +613,10 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         bool faceDown = shouldBeFaceDown(cardStruct, startzone, targetzone);
         // resetState() clears the active face, which only a move between the stack and the battlefield keeps.
         const QString priorActiveFace = card->getActiveFace();
+        // FACES-S: the "On an adventure" mark is the server's and only means something in exile.
+        if (startzone->getName() == ZoneNames::EXILE && card->getAnnotation() == QLatin1String("On an adventure")) {
+            card->setAnnotation(QString());
+        }
 
         if (targetzone->hasCoords()) {
             newX = targetzone->getFreeGridColumn(newX, yCoord, card->getName(), faceDown);

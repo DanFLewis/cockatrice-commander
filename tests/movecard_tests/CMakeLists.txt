@@ -845,6 +845,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  etb_counters_test
+  SOURCES
+  etb_counters_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   dig_until_test
   SOURCES
   dig_until_test.cpp
