@@ -28,6 +28,31 @@ Server_Card *findCardInAnyZone(Server_Game *game, int playerId, int cardId)
     return nullptr;
 }
 
+bool rememberedObjectPresent(Server_Game *game, const RememberedObject &object)
+{
+    for (Server_AbstractPlayer *abstractPlayer : game->getPlayers()) {
+        auto *player = qobject_cast<Server_Player *>(abstractPlayer);
+        const Server_CardZone *zone = player ? player->getZones().value(object.zone, nullptr) : nullptr;
+        if (!zone || player->getConceded()) {
+            continue;
+        }
+        for (const Server_Card *card : zone->getCards()) {
+            if (card == object.card && card->getId() == object.cardId) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void markRemembered(rules::CardFacts &facts, const EffectStaticSource &source, const Server_Card *card)
+{
+    if (source.remembers) {
+        facts.rememberedKnown = true;
+        facts.isRemembered = source.remembered.contains(card);
+    }
+}
+
 QList<EffectStaticSource> effectStaticSources(Server_Game *game, const rules::CardScriptLibrary &library)
 {
     QList<EffectStaticSource> sources;
@@ -50,7 +75,14 @@ QList<EffectStaticSource> effectStaticSources(Server_Game *game, const rules::Ca
             if (what.isEmpty()) {
                 what = ability.api;
             }
-            sources.append({controller, card, face, ability, QStringLiteral("%1: %2").arg(card->getName(), what)});
+            EffectStaticSource source{controller, card, face, ability, QStringLiteral("%1: %2").arg(card->getName(), what),
+                                      entry.remembers, {}};
+            for (const RememberedObject &object : entry.remembered) {
+                if (rememberedObjectPresent(game, object)) {
+                    source.remembered.append(object.card);
+                }
+            }
+            sources.append(source);
         }
     }
     return sources;

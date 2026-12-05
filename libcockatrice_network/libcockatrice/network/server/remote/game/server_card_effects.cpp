@@ -6,6 +6,7 @@
 #include "server_arrow.h"
 #include "server_card.h"
 #include "server_combat.h"
+#include "server_keyword_statics.h"
 #include "server_counter.h"
 #include "server_cardzone.h"
 #include "server_game.h"
@@ -34,6 +35,7 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
@@ -402,7 +404,8 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
                             Server_Player *&controller,
                             QString &reason,
                             const Server_Card *source = nullptr,
-                            const QStringList &otherZones = {})
+                            const QStringList &otherZones = {},
+                            const Server_Card *targeting = nullptr)
 {
     Server_CardZone *zone = card->getZone();
     const bool onBattlefield = zone && zone->getName() == QLatin1String(ZoneNames::TABLE);
@@ -424,17 +427,15 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
         reason = QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(nameOf(card), valid);
         return Legality::Unknown;
     }
-    // Keywords that stop targeting are only read from the card's own script; granted ones are not seen.
-    const rules::CardFace *face = card->getFaceDown() || !onBattlefield ? nullptr : faceOf(library, card);
-    for (const QString &keyword : face ? face->keywords : QStringList()) {
-        const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
-        if (name == QLatin1String("Shroud") || (name.startsWith(QLatin1String("Hexproof")) && controller != caster)) {
-            reason = QStringLiteral("%1 has %2 and can't be targeted").arg(nameOf(card), name);
-            return Legality::Illegal;
-        }
-        if (name.startsWith(QLatin1String("Protection")) || name.startsWith(QLatin1String("Ward"))) {
-            reason = QStringLiteral("%1 has %2; resolve it by hand").arg(nameOf(card), name);
-            return Legality::Unknown;
+    // Shroud, Hexproof and Hexproof from a quality, printed or granted. Ward is not a restriction: it triggers.
+    if (onBattlefield) {
+        switch (targetKeywordVerdict(library, card, controller, caster, targeting, reason)) {
+            case TargetKeywordVerdict::Blocked:
+                return Legality::Illegal;
+            case TargetKeywordVerdict::Unknown:
+                return Legality::Unknown;
+            case TargetKeywordVerdict::Allowed:
+                break;
         }
     }
     return Legality::Legal;
@@ -574,7 +575,7 @@ QString readTarget(const rules::CardScriptLibrary &library,
     const Legality legality = link.api == QLatin1String("Counter")
                                   ? stackTargetLegality(library, caster, spec, valid, card, spell, controller, reason)
                                   : cardTargetLegality(library, caster, spec, valid, card, controller, reason, source,
-                                                       otherZones);
+                                                       otherZones, spell);
     if (legality != Legality::Legal) {
         return reason;
     }
@@ -682,6 +683,8 @@ QString CardEffectResolver::resolve(Server_Card *card,
     QStringList fullReasons;
     Server_Card *sourcePermanent = nullptr; // the card an offered trigger came from, if it is still around
     bool typeCyclingOffer = false;
+    bool wardOffer = false;
+    QString wardCost;
     if (card->isOfferedAbility()) {
         const int index = card->getOfferedAbility();
         // Numbers past the `A:` lines are the Equip keywords (ATT-S3), whose attach does not depend on the rest of the face.
@@ -702,6 +705,42 @@ QString CardEffectResolver::resolve(Server_Card *card,
         }
         firstLink = offered;
         sourcePermanent = card->getOfferedTriggerSource();
+    } else if (card->isOfferedTrigger() && rules::isWardOffer(card->getOfferedTrigger())) {
+        // A Ward trigger (TARGET-KW): the permanent's keyword, not a line of its face. The spell that targeted it is
+        // countered unless its controller pays.
+        wardOffer = true;
+        sourcePermanent = card->getOfferedTriggerSource();
+        const Server_Card *warded = card->getOfferedEventCard();
+        if (!sourcePermanent || !sourcePermanent->getZone() ||
+            sourcePermanent->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+            return QStringLiteral("the permanent with Ward has left the battlefield; move this away");
+        }
+        if (!warded || !warded->getZone() || warded->getZone()->getName() != QLatin1String(ZoneNames::STACK) ||
+            warded->isOfferedTrigger()) {
+            return QStringLiteral("the spell that targeted %1 is no longer on the stack; move this away")
+                .arg(nameOf(sourcePermanent));
+        }
+        int ordinal = card->getOfferedTrigger() - rules::kWardOfferBase;
+        bool found = false;
+        for (const QString &keyword : combatKeywordsOf(library, sourcePermanent)) {
+            QString cost;
+            if (rules::wardCostOf(keyword, cost) && ordinal-- == 0) {
+                wardCost = cost;
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            return QStringLiteral("this Ward is no longer on the permanent; move it away");
+        }
+        const rules::UnlessSpec wardSpec = rules::UnlessSpec::parse(
+            rules::ScriptAbility::parse(QStringLiteral("DB$ GainLife | UnlessCost$ %1").arg(wardCost)));
+        if (!wardSpec.isSupported()) {
+            return QStringLiteral("Ward %1 is not a mana cost the server pays; the controller of %2 pays it or %2 is "
+                                  "countered by hand")
+                .arg(wardCost, nameOf(warded));
+        }
+        firstLink = rules::ScriptAbility::parse(QStringLiteral("DB$ Counter | ValidTgts$ Card | TargetType$ Spell"));
     } else if (card->isOfferedTrigger() && rules::isTypeCyclingOffer(card->getOfferedTrigger())) {
         // The search a TypeCycling card put on the stack when it was cycled (TRIG-CYCLE). It stands for the keyword,
         // not for anything else on the face, so the rest of the face is not judged.
@@ -818,7 +857,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     };
 
     QStringList skippedWarnings;
-    if (support.vetoed && !typeCyclingOffer) {
+    if (support.vetoed && !typeCyclingOffer && !wardOffer) {
         skippedWarnings.append(support.vetoReasons);
     }
 
@@ -843,7 +882,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
         }
         return false;
     };
-    auto expand = [&](auto &&self, const rules::ScriptAbility &link, int depth) -> void {
+    auto expand = [&](auto &&self, const rules::ScriptAbility &rawLink, int depth) -> void {
         if (halted) {
             return;
         }
@@ -851,10 +890,27 @@ QString CardEffectResolver::resolve(Server_Card *card,
             skippedWarnings.append(QStringLiteral("remaining chained effects (chain too deep)"));
             return;
         }
-        if (!link.isValid()) {
+        if (!rawLink.isValid()) {
             halted = true;
             prompts.refusal = QStringLiteral("this spell's effect chain can't be read; resolve it by hand");
             return;
+        }
+        // ALT-S3: `Condition$ Kicked` runs the link only when the server recorded a kick; an unknown count is manual.
+        const bool kickedGate = rules::hasKickedCondition(rawLink);
+        const rules::ScriptAbility link = kickedGate ? rules::withoutKickedCondition(rawLink) : rawLink;
+        if (kickedGate) {
+            if (card->getTimesKicked() < 0) {
+                halted = true;
+                prompts.refusal = QStringLiteral("whether this spell was kicked isn't known (kicked:unknown); resolve it by hand");
+                return;
+            }
+            if (card->getTimesKicked() == 0) {
+                const QString skippedSub = rawLink.param(QStringLiteral("SubAbility"));
+                if (!skippedSub.isEmpty() && face.svars.contains(skippedSub)) {
+                    self(self, rules::ScriptAbility::parse(face.svars.value(skippedSub)), depth + 1);
+                }
+                return;
+            }
         }
         QStringList keys;
         const QStringList linkCheck = rules::checkAbilityLink(link, playerWasChosen, &face.svars);
@@ -1014,7 +1070,39 @@ QString CardEffectResolver::resolve(Server_Card *card,
         firstLink = rules::ScriptAbility::parse(
             QStringLiteral("DB$ PutCounter | Defined$ Self | CounterType$ LORE | CounterNum$ %1").arg(readAheadChapter));
     }
-    expand(expand, firstLink, 0);
+    Server_Card *wardedSpell = wardOffer ? card->getOfferedEventCard() : nullptr;
+    if (wardOffer) {
+        Server_Player *payer = findLivePlayer(game, card->getOfferedEventPlayer());
+        if (!payer || cantBeCountered(library, wardedSpell)) {
+            // The payer has left the game, or the spell can't be countered: Ward has nothing to do.
+            choiceResolvedToNoOp = true;
+        } else {
+            const rules::UnlessSpec wardSpec = rules::UnlessSpec::parse(
+                rules::ScriptAbility::parse(QStringLiteral("DB$ GainLife | UnlessCost$ %1").arg(wardCost)));
+            QStringList keys;
+            PromptSpec spec;
+            spec.kind = PromptSpec::UnlessPay;
+            spec.responderId = payer->getPlayerId();
+            spec.text = QStringLiteral("Pay %1, or %2 is countered (Ward of %3)?")
+                            .arg(wardCost, nameOf(wardedSpell), nameOf(sourcePermanent));
+            spec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(wardCost)},
+                            {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
+            if (!ask(spec, keys)) {
+                return prompts.refusal;
+            }
+            if (keys.first() == QLatin1String("pay")) {
+                rules::ManaPool pool = CostPayer::poolOf(payer);
+                const rules::ManaPool spend = unlessPayment(wardSpec.cost, pool);
+                if (!spend.isEmpty()) {
+                    unlessPayments.append({payer, spend});
+                }
+                choiceResolvedToNoOp = true; // paid: the spell is not countered
+            }
+        }
+    }
+    if (!(wardOffer && choiceResolvedToNoOp)) {
+        expand(expand, firstLink, 0);
+    }
     if (halted) {
         return prompts.refusal; // empty when cursor->needed holds the question to ask
     }
@@ -1047,6 +1135,19 @@ QString CardEffectResolver::resolve(Server_Card *card,
             QStringList otherZones;
             if (const EffectHandler *targetHandler = EffectHandlerRegistry::instance().find(link.api)) {
                 otherZones = targetHandler->targetZones();
+            }
+            if (wardOffer) {
+                // Ward counters the spell that targeted the permanent; no arrow says so.
+                Target warded;
+                warded.card = wardedSpell;
+                warded.controller = wardedSpell ? qobject_cast<Server_Player *>(wardedSpell->getZone()->getPlayer()) : nullptr;
+                warded.zone = QString::fromLatin1(ZoneNames::STACK);
+                if (!warded.controller) {
+                    return QStringLiteral("the controller of %1 has left the game; resolve it by hand").arg(nameOf(wardedSpell));
+                }
+                allTargets.append(warded);
+                target = warded;
+                break;
             }
             const QString reason = findTargets(library, caster, card, sourcePermanent, link, allTargets, otherZones);
             if (!reason.isEmpty()) {
@@ -1941,6 +2042,19 @@ QString CardEffectResolver::resolve(Server_Card *card,
         }
     }
 
+    // ALT-S3: a spell whose Buyback cost was paid returns to its owner's hand instead of the graveyard. Flashback's exile
+    // wins; a spell that is a copy has nothing to return; a replacement that already moves it is left to the player.
+    bool buybackToHand = false;
+    if (!card->isOfferedTrigger() && !spellPlaced && !flashbackExile && card->isBuybackPaid() &&
+        !card->getDestroyOnZoneChange()) {
+        if (spellVerdict.redirector) {
+            return QStringLiteral("%1 changes where the spell goes and it has Buyback; resolve it by hand")
+                .arg(nameOf(spellVerdict.redirector));
+        }
+        buybackToHand = true;
+        spellVerdict.zone = ZoneNames::HAND;
+    }
+
     ResolveRecord record;
     record.casterPlayerId = caster->getPlayerId();
     record.spellCardId = card->getId();
@@ -1950,7 +2064,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     record.originalStackIndex = qMax(0, stack->getCards().indexOf(card));
     record.globalStackIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
     record.spellSnapshot = snapshotCard(card, caster->getPlayerId(), caster->getPlayerId(), ZoneNames::GRAVE, 0);
-    if (spellVerdict.redirector || flashbackExile) {
+    if (spellVerdict.redirector || flashbackExile || buybackToHand) {
         record.spellZone = spellVerdict.zone;
     }
 
@@ -2311,6 +2425,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
             exiled.set_zone_name(ZoneNames::EXILE);
             exiled.set_reason("flashback");
             ges.enqueueGameEvent(exiled, caster->getPlayerId());
+        } else if (buybackToHand) {
+            moveCards(ges, caster, stack, {card}, caster->getZones().value(ZoneNames::HAND), 0);
+            record.spellMovedCardId = card->getId();
         } else if (spellVerdict.redirector) {
             // A replacement sends the resolved spell to another zone; undo takes it back from there.
             const QString name = nameOf(card);
@@ -2487,7 +2604,8 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
         for (const Server_Card *card : spec.hasCards && table ? table->getCards() : QList<Server_Card *>()) {
             Server_Player *controller = nullptr;
-            const Legality legality = cardTargetLegality(library, caster, spec, valid, card, controller, ignored);
+            const Legality legality =
+                cardTargetLegality(library, caster, spec, valid, card, controller, ignored, nullptr, {}, spell);
             if (legality == Legality::Illegal) {
                 continue;
             }
@@ -2503,7 +2621,7 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
             for (const Server_Card *card : other ? other->getCards() : QList<Server_Card *>()) {
                 Server_Player *controller = nullptr;
                 const Legality legality =
-                    cardTargetLegality(library, caster, spec, valid, card, controller, ignored, nullptr, otherZones);
+                    cardTargetLegality(library, caster, spec, valid, card, controller, ignored, nullptr, otherZones, spell);
                 if (legality == Legality::Illegal) {
                     continue;
                 }

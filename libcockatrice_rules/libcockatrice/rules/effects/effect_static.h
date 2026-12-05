@@ -47,6 +47,13 @@ struct EffectStaticSpec
     QStringList replacements; ///< the SVars `ReplacementEffects$` names, each a replacement line the server applies
     QStringList triggers;  ///< the SVars `Triggers$` names, each a `Mode$` trigger line the server can offer
     bool permanent = false; ///< `Duration$ Permanent`: lasts for the rest of the game (only with triggers or replacements)
+    /// FX-S4: `RememberObjects$` (Targeted, Self, Remembered or RememberedCard), the cards the effect's statics read as
+    /// `IsRemembered`. Empty when the link remembers nothing.
+    QString rememberObjects;
+    /// `ExileOnMoved$ Zone`: the effect ends when a remembered card leaves that zone. `ForgetOnMoved$ Zone`: that card
+    /// is dropped from the remembered set instead. Zone is Battlefield, Exile or Graveyard; empty when absent.
+    QString exileOnMoved;
+    QString forgetOnMoved;
     QStringList reasons;   ///< why the link can't be run; empty when it can
 
     [[nodiscard]] bool supported() const
@@ -61,7 +68,7 @@ struct EffectStaticSpec
     /// Reads @p link (`DB$ Effect | StaticAbilities$ Name | Triggers$ A,B`) against the face's @p svars. Supported:
     /// no `Duration$` or an end-of-turn one (`Permanent` too when there are triggers), at most one named static that a
     /// P/T, keyword or combat-restriction compute can evaluate, triggers whose mode and Execute chain the server
-    /// can run, and no replacements or remembered cards. Reasons are stable keys (`param:Effect.X`, `static:...`,
+    /// can run, and no replacements, and remembered cards only as `RememberObjects$` (cards) read by the static. Reasons are stable keys (`param:Effect.X`, `static:...`,
     /// `trigger:...`).
     static EffectStaticSpec parse(const ScriptAbility &link, const QMap<QString, QString> &svars);
 };

@@ -15,6 +15,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/utility/zone_names.h>
 
 namespace
 {
@@ -32,7 +33,7 @@ EffectStatic entryOf(const ResolveUndoStep &step)
     entry.id = step.data.value(QStringLiteral("effectId")).toInt();
     entry.triggers = step.data.value(QStringLiteral("triggers")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
     entry.permanent = step.data.value(QStringLiteral("permanent")).toBool();
-    return entry;
+    return entry; // the remembered set is not part of an entry's identity: the id is
 }
 
 class EffectStaticEffect : public PlannedEffect
@@ -42,8 +43,22 @@ public:
     {
     }
 
+    /// FX-S4: the cards the effect remembers, each watched in the zone it is in once the earlier links have run. A card
+    /// that is not in the zone ExileOnMoved / ForgetOnMoved names is not watched at all: it has already moved.
+    EffectStaticEffect(Server_Game *_game, const EffectStatic &_entry, const QList<Server_Card *> &_cards, const QString &_zone)
+        : game(_game), entry(_entry), cards(_cards), watchedZone(_zone)
+    {
+    }
+
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
+        for (const Server_Card *card : cards) {
+            const Server_CardZone *zone = card->getZone();
+            if (!zone || (!watchedZone.isEmpty() && zone->getName() != watchedZone)) {
+                continue;
+            }
+            entry.remembered.append({card, card->getId(), zone->getName()});
+        }
         entry.id = game->addEffectStatic(entry);
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
@@ -62,6 +77,8 @@ public:
 private:
     Server_Game *game;
     EffectStatic entry;
+    QList<Server_Card *> cards;
+    QString watchedZone;
 };
 
 class EffectStaticHandler : public EffectHandler
@@ -114,7 +131,46 @@ public:
         entry.replacements = spec.replacements;
         entry.triggers = spec.triggers;
         entry.permanent = spec.permanent;
-        out.effects.append(std::make_shared<EffectStaticEffect>(ctx.game, entry));
+        if (spec.rememberObjects.isEmpty()) {
+            out.effects.append(std::make_shared<EffectStaticEffect>(ctx.game, entry));
+            return {};
+        }
+
+        // FX-S4: which cards the effect remembers.
+        QList<Server_Card *> cards;
+        if (spec.rememberObjects == QLatin1String("Targeted")) {
+            for (const EffectTarget &target : ctx.targets) {
+                if (!target.card) {
+                    return QStringLiteral("this effect remembers a player; apply it by hand");
+                }
+                cards.append(target.card);
+            }
+        } else if (spec.rememberObjects == QLatin1String("Self")) {
+            Server_Card *self = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
+            if (!self || !self->getZone() || self->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+                return QStringLiteral("the permanent this effect remembers has left the battlefield; apply it by hand");
+            }
+            cards.append(self);
+        } else { // Remembered, RememberedCard: what an earlier link of this resolve remembered
+            if (!ctx.remembered || !ctx.remembered->produced) {
+                return QStringLiteral("this effect uses cards remembered by another effect, which the server doesn't keep; "
+                                      "apply it by hand");
+            }
+            cards = ctx.remembered->cards;
+        }
+        entry.remembers = true;
+        entry.exileOnMoved = !spec.exileOnMoved.isEmpty();
+        entry.forgetOnMoved = !spec.forgetOnMoved.isEmpty();
+        const QString moved = entry.exileOnMoved ? spec.exileOnMoved : spec.forgetOnMoved;
+        QString zone;
+        if (moved == QLatin1String("Battlefield")) {
+            zone = ZoneNames::TABLE;
+        } else if (moved == QLatin1String("Exile")) {
+            zone = ZoneNames::EXILE;
+        } else if (moved == QLatin1String("Graveyard")) {
+            zone = ZoneNames::GRAVE;
+        }
+        out.effects.append(std::make_shared<EffectStaticEffect>(ctx.game, entry, cards, zone));
         return {};
     }
 

@@ -5,6 +5,7 @@
 #include <QString>
 #include <QStringList>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/valid_selector.h>
 
 class Server_Card;
 class Server_Game;
@@ -14,6 +15,16 @@ namespace rules
 {
 class CardScriptLibrary;
 }
+
+/// FX-S4: a card an Effect remembers. Held as the card's identity (object and id) and the zone it was in when the
+/// Effect resolved, never dereferenced unless it is found there: the card has moved when no live player's zone of
+/// that name holds this object any more.
+struct RememberedObject
+{
+    const Server_Card *card = nullptr;
+    int cardId = -1;
+    QString zone; ///< ZoneNames of the zone it is watched in
+};
 
 /**
  * One resolved `Effect` whose static ability lasts until end of turn (FX-S1). Kept by Server_Game as ids and the
@@ -31,6 +42,10 @@ struct EffectStatic
     int id = -1;             ///< FX-S3: assigned by Server_Game::addEffectStatic; offered triggers name their effect by it
     QStringList triggers;    ///< FX-S3: the SVars of the source's script that hold the effect's trigger lines
     bool permanent = false;  ///< FX-S3: an emblem; kept past the end of the turn
+    QList<RememberedObject> remembered; ///< FX-S4: `RememberObjects$`, what `IsRemembered` in the static means
+    bool exileOnMoved = false;          ///< FX-S4: the effect ends when a remembered card leaves its zone
+    bool forgetOnMoved = false;         ///< FX-S4: a remembered card that leaves its zone is dropped from the set
+    bool remembers = false;             ///< the effect has a remembered set (it may have emptied)
 
     bool operator==(const EffectStatic &o) const
     {
@@ -51,7 +66,16 @@ struct EffectStaticSource
     const rules::CardFace *face = nullptr; ///< its face
     rules::ScriptAbility ability;          ///< the static line, parsed (an effect naming several has one source each)
     QString description;                   ///< "Card name: what it does", for the game state
+    bool remembers = false;                     ///< FX-S4: the static reads `IsRemembered` from @ref remembered
+    QList<const Server_Card *> remembered = {}; ///< the remembered cards still in their zones
 };
+
+/// Whether the card @p object names is still in its watched zone of a live player.
+bool rememberedObjectPresent(Server_Game *game, const RememberedObject &object);
+
+/// Marks @p facts for the effect @p source being judged: the card is remembered by it or not. Leaves the property
+/// unanswerable when the effect remembers nothing.
+void markRemembered(rules::CardFacts &facts, const EffectStaticSource &source, const Server_Card *card);
 
 /// An active effect with triggers (FX-S3), its card and script resolved.
 struct EffectTriggerSource
