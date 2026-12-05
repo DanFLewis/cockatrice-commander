@@ -195,6 +195,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
             board.targetPlayerHand = static_cast<int>(hand->getCards().size());
         }
     }
+    if (ctx.remembered && ctx.remembered->highestDiscarded >= 0) {
+        board.highestDiscarded = ctx.remembered->highestDiscarded;
+    }
     if (ctx.remembered && ctx.remembered->produced) {
         QList<rules::CardFacts> list;
         for (const Server_Card *card : ctx.remembered->cards) {

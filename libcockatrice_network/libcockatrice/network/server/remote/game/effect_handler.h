@@ -59,6 +59,8 @@ struct RememberedCards
     /// An earlier link of this resolve remembered (possibly nothing). A `Defined$ Remembered` link with no earlier
     /// producer reads a remembering from another resolve, which the server doesn't keep, so it is refused.
     bool produced = false;
+    /// The most cards one player discarded in this resolve's RememberDiscarded Discard (Windfall); -1 when none ran.
+    int highestDiscarded = -1;
 };
 
 struct EffectPlanContext
