@@ -46,6 +46,8 @@
 #include <libcockatrice/protocol/pb/command_set_player_order.pb.h>
 #include <libcockatrice/protocol/pb/command_set_playmat.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_set_sideboard_lock.pb.h>
@@ -166,6 +168,20 @@ Response::ResponseCode Server_AbstractParticipant::cmdResolveCard(const Command_
 Response::ResponseCode Server_AbstractParticipant::cmdUndoResolve(const Command_UndoResolve & /*cmd*/,
                                                                   ResponseContainer & /*rc*/,
                                                                   GameEventStorage & /*ges*/)
+{
+    return Response::RespFunctionNotAllowed;
+}
+
+Response::ResponseCode Server_AbstractParticipant::cmdDeclareAttacker(const Command_DeclareAttacker & /*cmd*/,
+                                                                      ResponseContainer & /*rc*/,
+                                                                      GameEventStorage & /*ges*/)
+{
+    return Response::RespFunctionNotAllowed;
+}
+
+Response::ResponseCode Server_AbstractParticipant::cmdConfirmCombat(const Command_ConfirmCombat & /*cmd*/,
+                                                                    ResponseContainer & /*rc*/,
+                                                                    GameEventStorage & /*ges*/)
 {
     return Response::RespFunctionNotAllowed;
 }
@@ -493,6 +509,15 @@ Response::ResponseCode Server_AbstractParticipant::cmdSetPlayerOrder(const Comma
     return Response::RespOk;
 }
 
+namespace
+{
+/// Commands whose events may offer triggers. Everything else (resolves, undos, judge commands) clears the queue.
+bool commandOffersTriggers(GameCommand::GameCommandType type)
+{
+    return type == GameCommand::MOVE_CARD;
+}
+} // namespace
+
 Response::ResponseCode
 Server_AbstractParticipant::processGameCommand(const GameCommand &command, ResponseContainer &rc, GameEventStorage &ges)
 {
@@ -501,12 +526,12 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &command, Respo
         return dispatchGameCommand(command, rc, ges);
     }
     Server_Game *const g = game;
-    g->clearEntered(); // only cards moved by this command may be offered triggers
+    g->clearTriggerEvents(); // only events of this command may be offered triggers
     const Response::ResponseCode response = dispatchGameCommand(command, rc, ges);
-    if (type == GameCommand::MOVE_CARD && response == Response::RespOk) {
+    if (commandOffersTriggers(type) && response == Response::RespOk) {
         g->offerTriggers(ges);
     } else {
-        g->clearEntered(); // resolves, undos and other commands that move cards never offer
+        g->clearTriggerEvents(); // resolves, undos and other commands that move cards never offer
     }
     // Leaving removes this participant and may close the game; removeParticipant recomputes and flushes for itself.
     g->recomputeStatics(ges);
@@ -620,6 +645,12 @@ Response::ResponseCode Server_AbstractParticipant::dispatchGameCommand(const Gam
             break;
         case GameCommand::UNDO_RESOLVE:
             return cmdUndoResolve(command.GetExtension(Command_UndoResolve::ext), rc, ges);
+            break;
+        case GameCommand::DECLARE_ATTACKER:
+            return cmdDeclareAttacker(command.GetExtension(Command_DeclareAttacker::ext), rc, ges);
+            break;
+        case GameCommand::CONFIRM_COMBAT:
+            return cmdConfirmCombat(command.GetExtension(Command_ConfirmCombat::ext), rc, ges);
             break;
         case GameCommand::CHANGE_ZONE_PROPERTIES:
             return cmdChangeZoneProperties(command.GetExtension(Command_ChangeZoneProperties::ext), rc, ges);

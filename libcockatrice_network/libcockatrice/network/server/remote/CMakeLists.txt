@@ -6,6 +6,7 @@ set(HEADERS
     game/server_arrowtarget.h
     game/server_card.h
     game/server_card_effects.h
+    game/server_combat.h
     game/server_cardzone.h
     game/server_counter.h
     game/game_config.h
@@ -16,6 +17,7 @@ set(HEADERS
     game/server_match_game_factory.h
     game/server_player.h
     game/server_pt_statics.h
+    game/server_trigger_offers.h
     game/server_rules_support.h
     game/server_spectator.h
     server.h
@@ -38,6 +40,7 @@ add_library(
   game/server_arrowtarget.cpp
   game/server_card.cpp
   game/server_card_effects.cpp
+  game/server_combat.cpp
   game/server_cardzone.cpp
   game/server_counter.cpp
   game/server_game.cpp
@@ -45,6 +48,7 @@ add_library(
   game/server_pt_statics.cpp
   game/server_rules_support.cpp
   game/server_spectator.cpp
+  game/server_trigger_offers.cpp
   server.cpp
   server_abstractuserinterface.cpp
   server_database_interface.cpp

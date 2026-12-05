@@ -5,6 +5,7 @@
 #include "dump_zone_range.h"
 #include "game/server_abstract_participant.h"
 #include "game/server_arrowtarget.h"
+#include "game/server_combat.h"
 #include "libcockatrice/protocol/pb/card_attributes.pb.h"
 #include "libcockatrice/protocol/pb/color.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_arrow.pb.h"
@@ -423,6 +424,24 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
     Server_Card *card = cardStruct.card;
     int originalPosition = cardStruct.position;
 
+    // Automated card effects: a permanent going from a battlefield to a graveyard dies. Noted before the card is
+    // removed, while it is still what it was; a token is destroyed below and the later hooks never see it.
+    if (game->getAutomateCardEffects() && startzone->getName() == ZoneNames::TABLE &&
+        targetzone->getName() == ZoneNames::GRAVE && !card->isOfferedTrigger()) {
+        TriggerEvent event;
+        event.kind = rules::TriggerSpec::Event::Dies;
+        event.subject = card;
+        event.name = card->getName();
+        event.providerId = card->getProviderId();
+        event.faceDown = card->getFaceDown();
+        event.token = card->getDestroyOnZoneChange();
+        event.controllerId = startzone->getPlayer()->getPlayerId();
+        if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
+            event.facts = serverrules::factsOf(*library, card, true, true);
+        }
+        game->noteTriggerEvent(event);
+    }
+
     bool sourceBeingLookedAt;
     int position = startzone->removeCard(card, sourceBeingLookedAt);
 
@@ -455,6 +474,10 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
                 ges.enqueueGameEvent(event, player->getPlayerId());
                 player->deleteArrow(j);
             }
+        }
+        // A creature that leaves the battlefield (or changes controller) leaves combat.
+        if (game->getCombat().isActive() && startzone->getName() == ZoneNames::TABLE) {
+            combat::cardLeft(game, ges, startzone->getPlayer()->getPlayerId(), card->getId());
         }
     }
 
@@ -719,6 +742,20 @@ Response::ResponseCode Server_AbstractPlayer::setCardAttrHelper(GameEventStorage
     event.set_attribute(attribute);
     event.set_attr_value(result.toStdString());
     ges.enqueueGameEvent(event, targetPlayerId);
+
+    // Taking a declared attacker off attacking by hand takes it out of combat.
+    if (attribute == AttrAttacking && attrValue != "1" && game->getCombat().isActive()) {
+        if (cardId == -1) {
+            if (zone->getName() != ZoneNames::TABLE) {
+                return Response::RespOk;
+            }
+            for (const Server_Card *each : zone->getCards()) {
+                combat::cardLeft(game, ges, playerId, each->getId(), true);
+            }
+        } else {
+            combat::cardLeft(game, ges, playerId, cardId, true);
+        }
+    }
 
     return Response::RespOk;
 }
