@@ -1,0 +1,337 @@
+#include "control_spec.h"
+
+namespace rules
+{
+
+namespace
+{
+/// Params that change nothing the spec models (text, AI hints, activation restrictions handled with the
+/// ability, the chain link) and so are not reasons.
+bool isBenignParam(const QString &key)
+{
+    static const QStringList benign = {
+        QStringLiteral("SpellDescription"), QStringLiteral("StackDescription"), QStringLiteral("TgtPrompt"),
+        QStringLiteral("ValidTgtsDesc"),    QStringLiteral("AILogic"),          QStringLiteral("AITgts"),
+        QStringLiteral("AITgtsStrict"),     QStringLiteral("CostDesc"),         QStringLiteral("PrecostDesc"),
+        QStringLiteral("ChoiceTitle"),      QStringLiteral("Cost"),             QStringLiteral("SorcerySpeed"),
+        QStringLiteral("ActivationLimit"),  QStringLiteral("Planeswalker"),     QStringLiteral("Ultimate"),
+        QStringLiteral("SubAbility"),       QStringLiteral("Description"),
+    };
+    return benign.contains(key);
+}
+
+/// References to a player the server can resolve from the effect's context.
+bool isPlayerRef(const QString &v)
+{
+    static const QStringList refs = {
+        QStringLiteral("You"),
+        QStringLiteral("TargetedPlayer"),
+        QStringLiteral("TargetedController"),
+        QStringLiteral("ParentTarget"),
+        QStringLiteral("Targeted"),
+        QStringLiteral("TriggeredPlayer"),
+        QStringLiteral("TriggeredAttackingPlayer"),
+        QStringLiteral("TriggeredSourceController"),
+        QStringLiteral("TriggeredTarget"),
+        QStringLiteral("TriggeredActivator"),
+        QStringLiteral("ChosenPlayer"),
+        QStringLiteral("Player.Chosen"),
+    };
+    return refs.contains(v);
+}
+
+/// `Defined$` values naming a card the server can resolve.
+bool isCardRef(const QString &v)
+{
+    static const QStringList refs = {
+        QStringLiteral("Self"),     QStringLiteral("Targeted"),       QStringLiteral("ParentTarget"),
+        QStringLiteral("Enchanted"), QStringLiteral("Equipped"),      QStringLiteral("TriggeredCard"),
+        QStringLiteral("TriggeredTarget"),
+    };
+    return refs.contains(v);
+}
+
+bool isTrue(const ScriptAbility &a, const char *key)
+{
+    return a.param(QString::fromLatin1(key)).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+}
+
+void addReason(ControlSpec &s, const QString &reason)
+{
+    if (!s.reasons.contains(reason)) {
+        s.reasons.append(reason);
+    }
+}
+
+void readTargetCounts(const ScriptAbility &line, ControlSpec &s)
+{
+    for (const char *key : {"TargetMin", "TargetMax"}) {
+        const QString k = QString::fromLatin1(key);
+        if (!line.has(k)) {
+            continue;
+        }
+        bool ok = false;
+        const int v = line.param(k).trimmed().toInt(&ok);
+        if (!ok || v < 0) {
+            addReason(s, QStringLiteral("param:") + k);
+        } else if (k == QLatin1String("TargetMin")) {
+            s.targetMin = v;
+        } else {
+            s.targetMax = v;
+        }
+    }
+}
+
+void readValidTgts(const ScriptAbility &line, ControlSpec &s)
+{
+    s.validTgts = line.param(QStringLiteral("ValidTgts")).trimmed();
+    if (s.validTgts.isEmpty()) {
+        return;
+    }
+    if (s.validTgts == QLatin1String("Player") || s.validTgts == QLatin1String("Opponent")) {
+        s.targetsPlayer = true;
+        s.opponentOnly = s.validTgts == QLatin1String("Opponent");
+        return;
+    }
+    s.tgts = ValidSelector::parse(s.validTgts);
+    for (const QString &u : s.tgts.unsupported) {
+        addReason(s, QStringLiteral("valid:") + u);
+    }
+}
+
+void readLoseControl(const ScriptAbility &line, ControlSpec &s)
+{
+    const QString raw = line.param(QStringLiteral("LoseControl")).trimmed();
+    if (raw.isEmpty()) {
+        return;
+    }
+    for (QString v : raw.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        v = v.trimmed();
+        s.loseControl.append(v);
+        if (v == QLatin1String("EOT")) {
+            s.endOfTurn = true;
+        } else if (v == QLatin1String("LeavesPlay")) {
+            s.leavesPlay = true;
+        } else if (v == QLatin1String("LoseControl")) {
+            s.loseControlCondition = true;
+        } else if (v == QLatin1String("Untap")) {
+            s.untapCondition = true;
+        } else if (v == QLatin1String("StaticCommandCheck")) {
+            s.staticCommandCheck = true;
+        } else {
+            addReason(s, QStringLiteral("loseControl:") + v);
+        }
+    }
+    if (s.endOfTurn) {
+        s.duration = ControlSpec::Duration::UntilEndOfTurn;
+    } else if (s.leavesPlay || s.loseControlCondition || s.untapCondition || s.staticCommandCheck) {
+        s.duration = ControlSpec::Duration::WhileSource;
+    }
+}
+
+void readKeywords(const ScriptAbility &line, ControlSpec &s)
+{
+    for (QString kw : line.param(QStringLiteral("AddKWs")).split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
+        kw = kw.trimmed();
+        if (!kw.isEmpty()) {
+            s.addKeywords.append(kw);
+        }
+    }
+}
+
+/// Reasons for every param the spec does not know. `known` are the keys this API reads.
+void flagUnknownParams(const ScriptAbility &line, const QStringList &known, ControlSpec &s)
+{
+    for (const auto &p : line.params) {
+        if (!known.contains(p.first) && !isBenignParam(p.first)) {
+            addReason(s, QStringLiteral("param:") + p.first);
+        }
+    }
+}
+
+ControlSpec parseGainControl(const ScriptAbility &line)
+{
+    ControlSpec s;
+    s.api = ControlSpec::Api::GainControl;
+    s.kind = line.kind;
+    flagUnknownParams(line,
+                      {QStringLiteral("ValidTgts"), QStringLiteral("Defined"), QStringLiteral("NewController"),
+                       QStringLiteral("LoseControl"), QStringLiteral("Untap"), QStringLiteral("AddKWs"),
+                       QStringLiteral("TargetMin"), QStringLiteral("TargetMax")},
+                      s);
+    readValidTgts(line, s);
+    readTargetCounts(line, s);
+    s.defined = line.param(QStringLiteral("Defined")).trimmed();
+    readLoseControl(line, s);
+    s.untap = isTrue(line, "Untap");
+    readKeywords(line, s);
+
+    if (line.has(QStringLiteral("NewController"))) {
+        s.newController = line.param(QStringLiteral("NewController")).trimmed();
+        if (!isPlayerRef(s.newController)) {
+            addReason(s, QStringLiteral("newController:") + s.newController);
+        }
+    }
+    if (!s.defined.isEmpty() && !isCardRef(s.defined)) {
+        addReason(s, QStringLiteral("defined:") + s.defined);
+    }
+    if (s.targetsPlayer) {
+        // `Defined$ Self | ValidTgts$ Opponent`: the target player is handed the card.
+        if (s.defined.isEmpty()) {
+            addReason(s, QStringLiteral("shape:playerTargetWithoutCard"));
+        } else if (line.has(QStringLiteral("NewController"))) {
+            addReason(s, QStringLiteral("shape:playerTargetWithNewController"));
+        } else {
+            s.controllerIsTarget = true;
+        }
+    } else if (!s.validTgts.isEmpty() && !s.defined.isEmpty()) {
+        addReason(s, QStringLiteral("shape:targetAndDefined"));
+    } else if (s.validTgts.isEmpty() && s.defined.isEmpty()) {
+        addReason(s, QStringLiteral("shape:noSubject"));
+    }
+    if (s.validTgts.isEmpty() && (s.targetMin >= 0 || s.targetMax >= 0)) {
+        addReason(s, QStringLiteral("shape:targetCountWithoutTarget"));
+    }
+    return s;
+}
+
+ControlSpec parseExchangeControl(const ScriptAbility &line)
+{
+    ControlSpec s;
+    s.api = ControlSpec::Api::ExchangeControl;
+    s.kind = line.kind;
+    flagUnknownParams(line,
+                      {QStringLiteral("ValidTgts"), QStringLiteral("Defined"), QStringLiteral("TargetMin"),
+                       QStringLiteral("TargetMax")},
+                      s);
+    readValidTgts(line, s);
+    readTargetCounts(line, s);
+    s.defined = line.param(QStringLiteral("Defined")).trimmed();
+    if (!s.defined.isEmpty() && !isCardRef(s.defined)) {
+        addReason(s, QStringLiteral("defined:") + s.defined);
+    }
+    if (s.targetsPlayer) {
+        addReason(s, QStringLiteral("shape:playerTarget"));
+    }
+    if (s.validTgts.isEmpty()) {
+        addReason(s, QStringLiteral("shape:noTarget"));
+    } else if (s.defined.isEmpty()) {
+        // Two targets, chosen together.
+        if (s.targetMin != 2 || s.targetMax != 2) {
+            addReason(s, QStringLiteral("shape:exchangeTargetCount"));
+        }
+    } else if (s.targetMin >= 0 || s.targetMax >= 0) {
+        // The defined card swaps with one target; a variable target count is not modelled.
+        addReason(s, QStringLiteral("shape:exchangeTargetCount"));
+    }
+    return s;
+}
+
+ControlSpec parseControlPlayer(const ScriptAbility &line)
+{
+    ControlSpec s;
+    s.api = ControlSpec::Api::ControlPlayer;
+    s.kind = line.kind;
+    s.duration = ControlSpec::Duration::NextTurn;
+    flagUnknownParams(line,
+                      {QStringLiteral("ValidTgts"), QStringLiteral("Defined"), QStringLiteral("Controller")}, s);
+    readValidTgts(line, s);
+    s.defined = line.param(QStringLiteral("Defined")).trimmed();
+    if (line.has(QStringLiteral("Controller"))) {
+        s.newController = line.param(QStringLiteral("Controller")).trimmed();
+        if (!isPlayerRef(s.newController)) {
+            addReason(s, QStringLiteral("newController:") + s.newController);
+        }
+    }
+    if (!s.defined.isEmpty() && !isPlayerRef(s.defined)) {
+        addReason(s, QStringLiteral("defined:") + s.defined);
+    }
+    if (!s.validTgts.isEmpty() && !s.targetsPlayer) {
+        addReason(s, QStringLiteral("shape:nonPlayerTarget"));
+    }
+    if (s.validTgts.isEmpty() == s.defined.isEmpty()) {
+        addReason(s, QStringLiteral("shape:controlPlayerSubject"));
+    }
+    return s;
+}
+
+ControlSpec parseStatic(const ScriptAbility &line)
+{
+    ControlSpec s;
+    s.api = ControlSpec::Api::Static;
+    s.kind = line.kind;
+    s.duration = ControlSpec::Duration::WhileSource;
+    flagUnknownParams(line,
+                      {QStringLiteral("GainControl"), QStringLiteral("Affected"), QStringLiteral("AffectedDefined")},
+                      s);
+    s.newController = line.param(QStringLiteral("GainControl")).trimmed();
+    if (!isPlayerRef(s.newController)) {
+        addReason(s, QStringLiteral("newController:") + s.newController);
+    }
+    s.affected = line.param(QStringLiteral("Affected")).trimmed();
+    s.affectedDefined = line.param(QStringLiteral("AffectedDefined")).trimmed();
+    if (!s.affected.isEmpty()) {
+        s.affectedSelector = ValidSelector::parse(s.affected);
+        for (const QString &u : s.affectedSelector.unsupported) {
+            addReason(s, QStringLiteral("valid:") + u);
+        }
+    }
+    if (!s.affectedDefined.isEmpty() && s.affectedDefined != QLatin1String("Enchanted") &&
+        s.affectedDefined != QLatin1String("Equipped") && s.affectedDefined != QLatin1String("Self")) {
+        addReason(s, QStringLiteral("affected:") + s.affectedDefined);
+    }
+    if (s.affected.isEmpty() && s.affectedDefined.isEmpty()) {
+        addReason(s, QStringLiteral("shape:noAffected"));
+    }
+    return s;
+}
+} // namespace
+
+ControlSpec ControlSpec::parse(const ScriptAbility &line)
+{
+    if (!line.isValid()) {
+        return {};
+    }
+    if (line.kind == QLatin1String("Mode")) {
+        if (line.api == QLatin1String("Continuous") && line.has(QStringLiteral("GainControl"))) {
+            return parseStatic(line);
+        }
+        return {};
+    }
+    if (line.kind != QLatin1String("AB") && line.kind != QLatin1String("SP") && line.kind != QLatin1String("DB")) {
+        return {};
+    }
+    if (line.api == QLatin1String("GainControl")) {
+        return parseGainControl(line);
+    }
+    if (line.api == QLatin1String("ExchangeControl")) {
+        return parseExchangeControl(line);
+    }
+    if (line.api == QLatin1String("ControlPlayer")) {
+        return parseControlPlayer(line);
+    }
+    return {};
+}
+
+QList<ControlSpec> ControlSpec::parseFace(const CardFace &face)
+{
+    QList<ControlSpec> out;
+    const auto take = [&out](const ScriptAbility &line) {
+        const ControlSpec s = parse(line);
+        if (s.api != Api::None) {
+            out.append(s);
+        }
+    };
+    for (const ScriptAbility &line : face.abilities) {
+        take(line);
+    }
+    for (const ScriptAbility &line : face.statics) {
+        take(line);
+    }
+    for (auto it = face.svars.cbegin(); it != face.svars.cend(); ++it) {
+        take(ScriptAbility::parse(it.value()));
+    }
+    return out;
+}
+
+} // namespace rules

@@ -266,6 +266,37 @@ TEST(ScriptSupport, ReplacementOrNonAdditiveStaticVetoesTheWholeFace)
     EXPECT_FALSE(s.anythingAutomated(face));
 }
 
+TEST(ScriptSupport, PlainCombatKeywordGrantsDoNotVetoTheFace)
+{
+    for (const char *line : {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying & First Strike",
+                             "Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Vigilance",
+                             "Mode$ Continuous | AffectedDefined$ Enchanted | AddKeyword$ Lifelink | Description$ x"}) {
+        CardFace face;
+        face.statics.append(ScriptAbility::parse(line));
+        const FaceSupport s = checkSupport(face);
+        EXPECT_FALSE(s.vetoedByStatic) << line;
+        EXPECT_TRUE(s.vetoReasons.isEmpty()) << line;
+    }
+}
+
+TEST(ScriptSupport, TargetingAndParameterisedKeywordGrantsStayVetoed)
+{
+    for (const char *line : {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Hexproof",
+                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying & Shroud",
+                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Ward:2",
+                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Protection from red",
+                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | AddPower$ 1",
+                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | Condition$ Threshold",
+                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | AffectedZone$ Graveyard"}) {
+        CardFace face;
+        face.statics.append(ScriptAbility::parse(line));
+        const FaceSupport s = checkSupport(face);
+        EXPECT_TRUE(s.vetoedByStatic) << line;
+    }
+    CardFace face;
+    face.statics.append(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | AddKeyword$ Hexproof"));
+    EXPECT_TRUE(checkSupport(face).vetoReasons.contains("keyword:Hexproof"));
+}
 
 TEST(ReplacementSpec, InertEventsDoNotVetoAndOthersDo)
 {

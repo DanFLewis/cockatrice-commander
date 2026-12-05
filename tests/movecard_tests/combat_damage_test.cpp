@@ -122,6 +122,8 @@ const char *kScripts[][2] = {
     {"prevent", "Name:Test Prevention\nManaCost:1 W\nTypes:Enchantment\nR:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player | Prevent$ True\n"},
     {"trampler", "Name:Test Trampler\nManaCost:3 G\nTypes:Creature Beast\nPT:4/4\nK:Trample\n"},
     {"assassin", "Name:Test Assassin\nManaCost:1 B\nTypes:Creature Assassin\nPT:1/1\nK:Deathtouch\n"},
+    {"banner", "Name:Test Banner\nManaCost:2 W\nTypes:Enchantment\n"
+               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Lifelink\n"},
     {"golem", "Name:Test Golem\nManaCost:3\nTypes:Artifact Creature Golem\nPT:3/3\nK:Indestructible\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -131,7 +133,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Bear", "Test Wall", "Test Knight", "Test Walker", "Test Flyer", "Test Spider", "Test Ogre", "Test Shade",
                               "Test Fog Bank", "Test Striker", "Test Duelist", "Test Vampire", "Test Plague Rat", "Test Toxic", "Test Star", "Test Prevention",
-                              "Test Trampler", "Test Assassin", "Test Golem"}) {
+                              "Test Trampler", "Test Assassin", "Test Golem", "Test Banner"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -488,6 +490,22 @@ TEST_F(CombatDamageTest, LifelinkGainsForTheController)
     ASSERT_EQ(dealRaw(players[0], ges, rc), Response::RespOk);
     EXPECT_EQ(players[1]->getLifeTotal(), 38);
     EXPECT_EQ(players[0]->getLifeTotal(), 42);
+}
+
+TEST_F(CombatDamageTest, LifelinkGrantedByAStaticGainsForTheController)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *banner = put(players[0], "Test Banner");
+    attackAndAdvance({bear});
+    GameEventStorage c;
+    ASSERT_EQ(confirmBlocks(players[1], c), Response::RespOk);
+    GameEventStorage ges;
+    ResponseContainer rc(0);
+    ASSERT_EQ(dealRaw(players[0], ges, rc), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 38);
+    EXPECT_EQ(players[0]->getLifeTotal(), 42);
+    (void)banner;
 }
 
 TEST_F(CombatDamageTest, InfectGivesPoisonAndNoLifeLoss)
