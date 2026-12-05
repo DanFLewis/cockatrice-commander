@@ -40,6 +40,7 @@
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -140,6 +141,9 @@ const char *kScripts[][2] = {
     {"sweeper", "Name:Test Sweeper\nManaCost:2\nTypes:Artifact\n"
                 "T:Mode$ Phase | Phase$ Cleanup | ValidPlayer$ You | Execute$ TrigLife\n"
                 "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"gated", "Name:Test Gated\nManaCost:2\nTypes:Artifact\n"
+              "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | IsPresent$ Creature.YouCtrl | "
+              "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -147,7 +151,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bell", "Test Bell", "Test Clock", "Test Watchman", "Test Herald", "Test Odd",
-                             "Test Sweeper", "Test Swarm Bell"}) {
+                             "Test Sweeper", "Test Swarm Bell", "Test Gated"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -264,6 +268,28 @@ protected:
         command.MutableExtension(Command_SetActivePhase::ext)->set_phase(newPhase);
         GameEventStorage ges;
         return player->processGameCommand(command, rc, ges);
+    }
+
+    Response::ResponseCode setStops(Server_Player *player, quint32 mask)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_SetPhaseStops::ext)->set_phase_mask(mask);
+        GameEventStorage ges;
+        return player->processGameCommand(command, rc, ges);
+    }
+
+    int stopCount(int who) const
+    {
+        return int(uis[who]->notices.count(int(Event_GameLogNotice::PHASE_STOP)));
+    }
+
+    int totalNotices() const
+    {
+        int total = 0;
+        for (auto *ui : uis) {
+            total += ui->notices.size();
+        }
+        return total;
     }
 
     Response::ResponseCode nextTurn(Server_Player *player)
@@ -390,6 +416,68 @@ TEST_F(PhaseTriggersTest, FloodCapLimitsOneTransition)
     ASSERT_EQ(phase(players[0], 1), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 25);
     EXPECT_EQ(noticeCount(Event_GameLogNotice::TRIGGER_FLOOD_CAPPED), 1);
+}
+
+TEST_F(PhaseTriggersTest, EmptyPhasesAndFalseConditionsSendNothing)
+{
+    startGame();
+    put(players[0], "Test Gated"); // IsPresent$ Creature.YouCtrl: no creature, so never offered, and no notice
+    const int before = totalNotices();
+    for (int p = 1; p <= 10; ++p) {
+        ASSERT_EQ(phase(players[0], p), Response::RespOk);
+    }
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
+    EXPECT_EQ(totalNotices(), before);
+    for (auto *player : players) {
+        EXPECT_TRUE(offers(player).isEmpty());
+    }
+}
+
+TEST_F(PhaseTriggersTest, StopOnAnEmptyPhaseNotifiesTheStopperAndTheActivePlayerOncePerTurn)
+{
+    startGame();
+    ASSERT_EQ(setStops(players[1], 1u << 4), Response::RespOk);
+    EXPECT_EQ(game->getPhaseStops(players[1]->getPlayerId()), 1u << 4);
+    ASSERT_EQ(phase(players[0], 3), Response::RespOk);
+    EXPECT_EQ(stopCount(1), 0);
+    ASSERT_EQ(phase(players[0], 4), Response::RespOk);
+    EXPECT_EQ(stopCount(0), 1) << "the active player";
+    EXPECT_EQ(stopCount(1), 1) << "the stopper";
+    EXPECT_EQ(stopCount(2), 0);
+    EXPECT_TRUE(offers(players[1]).isEmpty()) << "nothing triggers, so no offer";
+
+    // Back and forth in the same turn: once.
+    ASSERT_EQ(phase(players[0], 3), Response::RespOk);
+    ASSERT_EQ(phase(players[0], 4), Response::RespOk);
+    EXPECT_EQ(stopCount(1), 1);
+
+    // The next turn stops again; the active player moving on was never blocked.
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
+    ASSERT_EQ(phase(players[1], 4), Response::RespOk);
+    EXPECT_EQ(stopCount(1), 2);
+    EXPECT_EQ(stopCount(0), 1) << "player 1 is the stopper and the active player: one notice, player 0 gets none";
+}
+
+TEST_F(PhaseTriggersTest, SkippingAheadPassesThroughStopsAndClearingStopsStopsThem)
+{
+    startGame();
+    ASSERT_EQ(setStops(players[2], (1u << 2) | (1u << 6)), Response::RespOk);
+    ASSERT_EQ(phase(players[0], 7), Response::RespOk);
+    EXPECT_EQ(stopCount(2), 2);
+    ASSERT_EQ(setStops(players[2], 0), Response::RespOk);
+    EXPECT_EQ(game->getPhaseStops(players[2]->getPlayerId()), 0u);
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
+    ASSERT_EQ(phase(players[1], 7), Response::RespOk);
+    EXPECT_EQ(stopCount(2), 2);
+}
+
+TEST_F(PhaseTriggersTest, StopsWorkWithAutomationOff)
+{
+    startGame(false);
+    ASSERT_EQ(setStops(players[1], 1u << 1), Response::RespOk);
+    ASSERT_EQ(phase(players[0], 1), Response::RespOk);
+    EXPECT_EQ(stopCount(1), 1);
+    EXPECT_EQ(stopCount(0), 1);
 }
 
 } // namespace

@@ -72,6 +72,9 @@ message Event_GameLogNotice {
         // Automated card effects: card_name's cost was paid; value is the mana spent, reason lists the mana
         // (and life) spent and any advisory issues after a ';'. Undone by undo mana (MANA_UNDONE).
         COST_PAID = 49;
+        // A phase or step the receiving player set a stop for began (value is the phase, the event's player is
+        // the stopper), sent to the stopper and to the active player. Nothing waits on it.
+        PHASE_STOP = 51;
     }
 
     extend GameEvent {

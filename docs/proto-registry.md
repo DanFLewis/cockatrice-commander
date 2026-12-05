@@ -27,6 +27,7 @@ line there when you reserve one.
 | | 1351 | `Command_UndoMana` |
 | | 1352 | `Command_PayCost` |
 | | 1313 | `Command_DealCombatDamage` |
+| | 1360 | `Command_SetPhaseStops` |
 | `extend Response` | 1300 | `Response_ValidTargets` |
 | | 1305 | `Response_CardSupport` |
 | | 1310 | `Response_TapForMana` (`TAP_FOR_MANA`) |
@@ -49,12 +50,14 @@ line there when you reserve one.
 | | 43 | `ENTERED_TAPPED` |
 | | 44-47 | `MANA_ADDED`, `MANA_REFUSED`, `MANA_UNDONE`, `UNDO_MANA_FAILED` |
 | | 49 | `COST_PAID` |
+| | 51 | `PHASE_STOP` |
 | `CardAttribute` | 1-8 | `AttrTapped` through `AttrDamage` |
 | | 10 | `AttrActiveFace` |
 | `CardToMove` field | 5 | `active_face` |
 | `ServerInfo_Card` fields | 18 | `damage` |
 | | 21 | `active_face` |
 | | 22 | `eot_buffs` |
+| `Event_GameStateChanged` field | 30 | `phase_stops` |
 | `Command_ResolveCard` field | 2 | `face_name` |
 | `ServerInfo_Game` field | 25 | `rules_capabilities` |
 

@@ -450,6 +450,9 @@ Event_GameStateChanged Server_Game::createGameStateChangedEvent(Server_AbstractP
                    omniscient || (recipient && recipient->getPlayerId() == pendingResolve->responderId));
     }
     combatState.fillInfo(event.mutable_combat());
+    if (recipient && getPhaseStops(recipient->getPlayerId()) != 0) {
+        event.set_phase_stops(getPhaseStops(recipient->getPlayerId()));
+    }
 
     // Emit the player list in seat order so every client (including old ones
     // that ignore Event_PlayerOrderChanged) sees the current seating. Player
@@ -1213,6 +1216,7 @@ void Server_Game::setActivePlayer(int _activePlayer)
     activePlayer = _activePlayer;
     endStepHandled = false;
     offeredPhasesThisTurn = 0;
+    stopsNotifiedThisTurn = 0;
 
     // Damage wears off at the end of every turn; with card effects automated the server clears it here.
     if (automateCardEffects) {
@@ -1280,6 +1284,46 @@ void Server_Game::setActivePhase(int newPhase)
         runEndStepHooks();
     }
     offerPhaseTriggers(previousPhase, newPhase, activePlayer);
+    notifyPhaseStops(previousPhase, newPhase);
+}
+
+void Server_Game::setPhaseStops(int playerId, quint32 mask)
+{
+    QMutexLocker locker(&gameMutex);
+    mask &= (1u << (END_PHASE + 1)) - 1;
+    if (mask) {
+        phaseStops.insert(playerId, mask);
+    } else {
+        phaseStops.remove(playerId);
+    }
+}
+
+void Server_Game::notifyPhaseStops(int fromPhase, int toPhase)
+{
+    if (!gameStarted || activePlayer == -1 || phaseStops.isEmpty()) {
+        return;
+    }
+    for (int phase = 0; phase <= END_PHASE; ++phase) {
+        const bool reached = fromPhase < toPhase ? (phase > fromPhase && phase <= toPhase) : phase == toPhase;
+        if (!reached || (stopsNotifiedThisTurn & (1 << phase))) {
+            continue;
+        }
+        stopsNotifiedThisTurn |= 1 << phase;
+        for (auto it = phaseStops.constBegin(); it != phaseStops.constEnd(); ++it) {
+            if (!(it.value() & (1u << phase)) || !participants.contains(it.key())) {
+                continue;
+            }
+            Event_GameLogNotice notice;
+            notice.set_notice_type(Event_GameLogNotice::PHASE_STOP);
+            notice.set_value(phase);
+            // The stopper and the active player each get one, the stopper's id on it; a stop on your own turn is one.
+            const int recipients[2] = {it.key(), activePlayer};
+            for (int i = 0; i < (it.key() == activePlayer ? 1 : 2); ++i) {
+                sendGameEventContainer(prepareGameEvent(notice, it.key()), GameEventStorageItem::SendToPrivate,
+                                       recipients[i]);
+            }
+        }
+    }
 }
 
 void Server_Game::offerPhaseTriggers(int fromPhase, int toPhase, int turnPlayerId)
