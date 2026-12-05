@@ -99,6 +99,14 @@ private:
     const rules::CardScriptLibrary &library;
 };
 
+/// A cost-changing static the planner applied to a spell's cost (CM-S2).
+struct CostAdjustment
+{
+    int cardId = -1;
+    QString cardName;
+    bool raise = false;
+};
+
 /// What Command_PayCost asks for, independent of the protocol.
 struct CostPayRequest
 {
@@ -129,7 +137,9 @@ struct CostPayResult
     QString reason;
     rules::PaymentPlan plan;   ///< planned from the board (and the requested taps) on this call
     int commanderTax = 0;
-    bool costMayChange = false; ///< a cost static or cost keyword is about; auto-pay is off
+    bool costMayChange = false; ///< a cost change the server can't compute is about (cost keyword, SetCost, conditional or unreadable Reduce/RaiseCost); auto-pay is off
+    QList<CostAdjustment> adjustments; ///< Reduce/RaiseCost statics applied; `plan.effectiveCost` includes them
+    rules::Cost baseCost;      ///< the cost without them (commander tax included), meaningful when adjustments is not empty
     rules::ManaPool pool;      ///< the pool after the requested taps
     rules::PaymentChoice spend; ///< what is (or was, or would be) spent
     QStringList issues;        ///< advisory, in words
