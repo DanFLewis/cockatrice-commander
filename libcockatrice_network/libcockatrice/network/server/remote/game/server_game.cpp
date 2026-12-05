@@ -57,6 +57,7 @@
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_player.h"
+#include "server_saga.h"
 #include "server_response_containers.h"
 #include "server_spectator.h"
 
@@ -1388,6 +1389,11 @@ void Server_Game::offerPhaseTriggers(int fromPhase, int toPhase, int turnPlayerI
     }
     GameEventStorage ges;
     ::offerTriggers(this, events, ges);
+    for (const TriggerEvent &event : events) {
+        if (event.phase == 3) {
+            offerSagaDrawLore(this, turnPlayerId, ges); // after the draw step: the first main phase
+        }
+    }
     flushRulesState(ges);
     ges.sendToGame(this);
 }

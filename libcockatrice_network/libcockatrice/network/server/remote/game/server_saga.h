@@ -1,0 +1,59 @@
+#ifndef SERVER_SAGA_H
+#define SERVER_SAGA_H
+
+#include <QList>
+#include <QPair>
+#include <QPointer>
+
+class GameEventStorage;
+class QObject;
+class Server_Card;
+class Server_Game;
+class Server_Player;
+
+namespace rules
+{
+struct CardFace;
+}
+
+/**
+ * Saga chapters as offers (SAGA-S2). Everything is generic: a face is a Saga when its script has a supported
+ * `K:Chapter` line, and each chapter runs the SVar that line names. Offers are tokens on the Saga controller's stack
+ * (resolve to run, move away to decline), with the Saga as their source, and follow the trigger flood caps.
+ *
+ * - A lore counter that goes up by any route (a hand edit, an effect, the lore offer itself) offers each chapter it
+ *   reaches. Counters stay hand-editable.
+ * - As a Saga enters, and at the start of its controller's precombat main phase (after the draw step), a lore
+ *   counter is offered while the Saga has fewer lore counters than chapters. A Read ahead Saga is not offered one on
+ *   entry, since its controller picks the chapter by hand.
+ * - A Saga with its last chapter reached and no chapter of it waiting on the stack gets an advisory notice
+ *   (SBA_SAGA_SACRIFICE, from computeAdvisorySbas); the server never sacrifices it.
+ *
+ * Nothing here runs in a game with automation off.
+ */
+
+/// The lore counters of every face-up Saga permanent, taken before a command so offerChapters() can see which went up.
+class SagaLoreWatch
+{
+public:
+    explicit SagaLoreWatch(Server_Game *game);
+    /// Offers every chapter a lore counter reached since the snapshot. Does nothing if nothing went up.
+    void offerChapters(GameEventStorage &ges);
+
+private:
+    Server_Game *game;
+    bool active = false;
+    QList<QPair<QPointer<Server_Card>, int>> before;
+};
+
+/// Offers a lore counter for each of @p entered (cards that just entered a battlefield) that is a Saga.
+void offerSagaEntry(Server_Game *game, const QList<QPointer<QObject>> &entered, GameEventStorage &ges);
+
+/// Offers a lore counter for each Saga @p turnPlayerId controls: their precombat main phase has begun.
+void offerSagaDrawLore(Server_Game *game, int turnPlayerId, GameEventStorage &ges);
+
+/// How many chapters @p card has when it is a Saga whose last chapter is reached and none of its chapters is waiting
+/// on its controller's stack (it is to be sacrificed); 0 otherwise.
+int sagaChaptersAwaitingSacrifice(const Server_Card *card, const rules::CardFace &face, Server_Player *controller);
+
+#endif
