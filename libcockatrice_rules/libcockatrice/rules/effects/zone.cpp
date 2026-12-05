@@ -51,8 +51,37 @@ QStringList checkChangeZoneFromHand(const ScriptAbility &ability, bool playerCho
     return reasons;
 }
 
+/// FLOW-R1: every card remembered earlier in the same resolve moves out of a graveyard or exile. Which cards were
+/// remembered is the resolver's to know; a link whose remembering comes from another resolve is refused there.
+QStringList checkChangeZoneRemembered(const ScriptAbility &ability, bool playerChosen)
+{
+    static const QSet<QString> allowed = {"Origin", "Destination", "LibraryPosition", "Defined", "Tapped"};
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    reasons.removeAll(QStringLiteral("defined:ChangeZone.Remembered")); // read here
+    const QString origin = ability.param(QStringLiteral("Origin"), QStringLiteral("(none)")).trimmed();
+    const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
+    static const QSet<QString> origins = {"Graveyard", "Exile"};
+    static const QSet<QString> destinations = {"Battlefield", "Hand", "Graveyard", "Exile", "Library"};
+    if (!origins.contains(origin)) {
+        reasons.append(QStringLiteral("zone:ChangeZone.Origin.") + origin);
+    }
+    if (!destinations.contains(destination) || destination == origin) {
+        reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
+    }
+    const QString tapped = ability.param(QStringLiteral("Tapped"), QStringLiteral("False")).trimmed();
+    if ((tapped != QLatin1String("True") && tapped != QLatin1String("False")) ||
+        (tapped == QLatin1String("True") && destination != QLatin1String("Battlefield"))) {
+        reasons.append(QStringLiteral("param:ChangeZone.Tapped"));
+    }
+    return reasons;
+}
+
 QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen)
 {
+    if (!ability.has(QStringLiteral("ValidTgts")) &&
+        ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered")) {
+        return checkChangeZoneRemembered(ability, playerChosen);
+    }
     if (!ability.has(QStringLiteral("ValidTgts")) &&
         ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Hand")) {
         return checkChangeZoneFromHand(ability, playerChosen);
@@ -62,7 +91,7 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen)
         return checkChangeZoneFromLibrary(ability, playerChosen);
     }
     static const QSet<QString> allowed = {"ValidTgts", "Origin",    "Destination", "LibraryPosition",
-                                          "TargetMin", "TargetMax", "ChangeNum"};
+                                          "TargetMin", "TargetMax", "ChangeNum", "RememberChanged"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     if (!ability.has(QStringLiteral("ValidTgts"))) {
         reasons.append(QStringLiteral("targets:none"));

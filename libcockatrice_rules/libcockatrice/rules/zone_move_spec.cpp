@@ -51,7 +51,7 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
     static const QSet<QString> harmless = {
         QStringLiteral("Cost"),       QStringLiteral("SubAbility"),      QStringLiteral("ValidTgts"),
         QStringLiteral("TgtPrompt"),  QStringLiteral("TargetMin"),       QStringLiteral("TargetMax"),
-        QStringLiteral("Mandatory"),  QStringLiteral("ChangeTypeDesc"),  QStringLiteral("RememberChanged"),
+        QStringLiteral("Mandatory"),  QStringLiteral("ChangeTypeDesc"),
         QStringLiteral("IsCurse"),
     };
 
@@ -83,6 +83,8 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             } else {
                 refuse(QStringLiteral("zone-zone:") + value);
             }
+        } else if (key == QLatin1String("RememberChanged")) {
+            isTrue(key, value, spec.rememberChanged);
         } else if (key == QLatin1String("Tapped")) {
             isTrue(key, value, spec.tapped);
         } else if (key == QLatin1String("GainControl")) {
