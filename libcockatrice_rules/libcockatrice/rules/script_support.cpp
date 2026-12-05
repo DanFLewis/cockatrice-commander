@@ -506,8 +506,8 @@ void checkChain(const CardFace &face,
             flow.remembers = true;
         }
     }
-    if (ability.has(QStringLiteral("ValidTgts")) && ++targeted == 2) {
-        reasons.append(QStringLiteral("targets:links")); // arrows are not tied to a link: one targeted link per spell
+    if (ability.has(QStringLiteral("ValidTgts"))) {
+        ++targeted; // TGT-LINKS: each targeted link gets its own arrows (split by order or by a pick)
     }
 
     const QString sub = ability.param(QStringLiteral("SubAbility"));
