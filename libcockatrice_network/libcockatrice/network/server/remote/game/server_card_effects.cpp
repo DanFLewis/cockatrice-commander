@@ -2586,6 +2586,20 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     return QStringLiteral("the permanent that entered is no longer on a battlefield; put the counters on by hand");
                 }
                 reason = addCounters(entered, enteredController);
+            } else if (const rules::DefinedSpec named = rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")));
+                       named.kind != rules::DefinedSpec::Self && named.kind != rules::DefinedSpec::Unsupported) {
+                // COUNTERS-DEFINED: Targeted, Remembered, Enchanted and Equipped through the Defined resolver.
+                QList<EffectTarget> subjects;
+                if (const QString why = definedresolver::resolveCards(named, handlerContext, ZoneNames::TABLE, subjects);
+                    !why.isEmpty()) {
+                    return why;
+                }
+                for (const EffectTarget &each : subjects) {
+                    reason = addCounters(each.card, each.controller);
+                    if (!reason.isEmpty()) {
+                        break;
+                    }
+                }
             } else {
                 // Defined$ Self: the permanent an offered trigger came from, while it is still on a battlefield.
                 Server_CardZone *zone = sourcePermanent ? sourcePermanent->getZone() : nullptr;

@@ -1,0 +1,92 @@
+// PutCounter forms the built-in counter effect doesn't cover (COUNTERS-DEFINED): the support side. The resolve side
+// is game/effects/counter_defined_handler.cpp in the network library.
+//
+//  - `Adapt$ N`: N +1/+1 counters, only if the permanent has none.
+//  - `Monstrosity$ N`: N +1/+1 counters, only if it isn't monstrous yet, and it becomes monstrous.
+//  - `CounterType$ A,B`: the controller picks one kind from the list.
+//  - `Choices$ <valid>`: the controller picks the permanent that gets the counters from those that match.
+// The subject otherwise comes from an arrow or from Defined$ (Self when absent), as for the built-in effect.
+// Anything else says why it stays manual.
+
+#include "../effect_registry.h"
+#include "../target_spec.h"
+#include "../valid_selector.h"
+
+namespace rules
+{
+
+namespace
+{
+
+bool isListOfKinds(const ScriptAbility &ability)
+{
+    return ability.param(QStringLiteral("CounterType")).contains(QLatin1Char(','));
+}
+
+QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+{
+    static const QSet<QString> allowed = {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin",
+                                          "TargetMax",   "Adapt",      "Monstrosity", "Choices"};
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    const bool adapt = ability.has(QStringLiteral("Adapt"));
+    const bool monstrosity = ability.has(QStringLiteral("Monstrosity"));
+    if (adapt && monstrosity) {
+        reasons.append(QStringLiteral("param:PutCounter.Adapt-with-Monstrosity"));
+    }
+    for (const QString &key : {QStringLiteral("Adapt"), QStringLiteral("Monstrosity")}) {
+        if (!ability.has(key)) {
+            continue;
+        }
+        const QString amount = ability.param(key).trimmed();
+        bool ok = false;
+        amount.toInt(&ok);
+        if (!ok && !(svars && svars->contains(amount))) {
+            reasons.append(QStringLiteral("expr:PutCounter.%1").arg(key));
+        }
+        if (ability.has(QStringLiteral("CounterType")) || ability.has(QStringLiteral("CounterNum"))) {
+            reasons.append(QStringLiteral("param:PutCounter.%1-with-CounterType").arg(key));
+        }
+    }
+    if (!adapt && !monstrosity) {
+        const QStringList kinds = ability.param(QStringLiteral("CounterType")).split(QLatin1Char(','));
+        for (const QString &kind : kinds) {
+            const QString k = kind.trimmed();
+            if (k.isEmpty() || k == QLatin1String("Any") || k == QLatin1String("All") ||
+                k == QLatin1String("ExistingCounter")) {
+                reasons.append(QStringLiteral("counter:PutCounter.type"));
+                break;
+            }
+        }
+    }
+    const bool targeted = ability.has(QStringLiteral("ValidTgts"));
+    if (targeted && TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
+        reasons.append(QStringLiteral("valid:Player"));
+    }
+    if (ability.has(QStringLiteral("Choices"))) {
+        if (targeted || ability.has(QStringLiteral("Defined"))) {
+            reasons.append(QStringLiteral("param:PutCounter.Choices-with-subject"));
+        }
+        for (const QString &part : ValidSelector::parse(ability.param(QStringLiteral("Choices"))).unsupported) {
+            reasons.append(QStringLiteral("valid:") + part);
+        }
+    }
+    return reasons;
+}
+
+} // namespace
+
+void registerCounterDefinedChecks(EffectRegistry &registry)
+{
+    EffectCheck check;
+    check.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkCounterDefined(ability, playerChosen, nullptr);
+    };
+    check.checkWithSvars = checkCounterDefined;
+    check.applies = [](const ScriptAbility &ability) {
+        return ability.has(QStringLiteral("Adapt")) || ability.has(QStringLiteral("Monstrosity")) ||
+               ability.has(QStringLiteral("Choices")) || isListOfKinds(ability);
+    };
+    registry.add(QStringLiteral("PutCounter"), check);
+}
+
+} // namespace rules

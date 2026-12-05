@@ -36,6 +36,19 @@ struct ManaRecord
     QList<int> tappedIds;
     QStringList tappedNames;
     int lifePaid = 0;
+    /// PayCost (ALT-COST-PICK): the alternative cost exiled these cards from the hand of `player` (the payer), moved
+    /// these permanents (a sacrifice or return, undone with the resolver's own LeaveBattlefield step) and made
+    /// player `altLifePlayer` gain `altLifeAmount`.
+    struct AltExiled
+    {
+        int cardId = -1;
+        int slot = 0;
+        QString name;
+    };
+    QList<AltExiled> altExiled;
+    QList<ResolveUndoStep> altLeft;
+    int altLifePlayer = -1;
+    int altLifeAmount = 0;
     bool kickRecorded = false; ///< PayCost: the payment set the spell's kick count or Buyback; undoing it clears them
     bool xRecorded = false; ///< PayCost: the payment set the spell's xPaid; undoing it clears it
     /// PayCost (PW-LOYALTY): the payment moved the loyalty counters of permanent `loyaltySourceId` by `loyaltyDelta`
@@ -175,6 +188,10 @@ struct CostPayRequest
     int kicks = 0;
     bool buyback = false;     ///< pay the Buyback cost too
     bool altCost = false;     ///< pay the spell's AlternativeCost static instead of its mana cost (ALT-COST)
+    /// ALT-COST-PICK: what the payer picked for the alternative cost's card or opponent part: card ids (hand cards or
+    /// permanents) or one player id. Not a protocol field: the server asks with a prompt and fills this from the answer.
+    bool hasAltPicks = false;
+    QList<int> altPicks;
     bool hasCost = false;     ///< pay @c cost instead of the card's own (a keyword cost such as Cycling)
     rules::Cost cost;
 };
@@ -203,6 +220,22 @@ struct CostPayResult
     int kicksValue = 0;
     bool buybackCharged = false;
     bool altCharged = false;    ///< the plan's cost is the spell's alternative cost
+    /// ALT-COST-PICK: the payment is ready but the alternative cost needs the payer's pick first (nothing was paid).
+    struct AltPickOption
+    {
+        int id = -1;          ///< a card id, or a player id for an opponent pick
+        QString label;
+        int playerId = -1;    ///< whose zone the card is in
+        QString zone;         ///< ZoneNames of the card
+    };
+    struct AltPickNeeded
+    {
+        bool needed = false;
+        bool players = false;  ///< pick an opponent, not cards
+        int count = 1;
+        QString text;
+        QList<AltPickOption> options;
+    } altPick;
     QList<ManaSource> sources; ///< untapped sources left to tap
     QString cardName;          ///< empty for a face-down spell
     ManaRecord record;

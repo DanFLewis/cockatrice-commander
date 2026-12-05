@@ -74,6 +74,7 @@ private:
     // or there was nothing to copy), so its printed 0/0 is not a surprise. Cleared by resetState().
     bool etbReplacementApplied = false;
     bool etbCountersApplied = false; ///< the card's `etbCounter` keywords were applied for this entry
+    bool monstrous = false;          ///< a Monstrosity effect resolved on this permanent (cleared by resetState())
     QString chosenType;
     QString chosenColor;
     // Commander format: set when the card is designated a commander. Survives zone changes
@@ -402,6 +403,14 @@ public:
     bool getEtbReplacementApplied() const
     {
         return etbReplacementApplied;
+    }
+    bool isMonstrous() const
+    {
+        return monstrous;
+    }
+    void setMonstrous(bool value)
+    {
+        monstrous = value;
     }
     bool getEtbCountersApplied() const
     {

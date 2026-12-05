@@ -1,0 +1,289 @@
+// PutCounter with Adapt$, Monstrosity$, a list of counter kinds or a Choices$ permanent (COUNTERS-DEFINED): the resolve
+// side. The support side is libcockatrice/rules/effects/counter_defined.cpp. The subject comes from the link's
+// arrows or from Defined$ (through the Defined resolver; Self when absent). A kind list and a Choices$ permanent are
+// asked of the caster before anything changes. The counters are recorded as the resolver's own CardCounter undo steps;
+// only the monstrous mark needs a Handler step of its own. Generic over every card: it never reads a card name.
+
+#include "../defined_resolver.h"
+#include "../effect_handler.h"
+#include "../effect_support.h"
+#include "../server_card.h"
+#include "../server_cardzone.h"
+#include "../server_game.h"
+#include "../server_player.h"
+#include "../server_prompt.h"
+#include "../server_rules_support.h"
+
+#include "server_response_containers.h"
+
+#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/utility/zone_names.h>
+
+using effecthandlers::findLivePlayer;
+using effecthandlers::nameOf;
+
+namespace
+{
+
+const QString kFamily = QStringLiteral("CounterDefined");
+const QString kPlusCounter = QStringLiteral("P1P1");
+constexpr int kMaxChoices = 40;
+
+struct Subject
+{
+    Server_Card *card = nullptr;
+    Server_Player *controller = nullptr;
+};
+
+/// Puts @p count counters of @p type on each subject that is still on its battlefield and, for Monstrosity, marks it.
+class CounterDefinedEffect : public PlannedEffect
+{
+public:
+    CounterDefinedEffect(QList<Subject> _subjects, QString _type, int _count, bool _adapt, bool _monstrosity)
+        : subjects(std::move(_subjects)), type(std::move(_type)), count(_count), adapt(_adapt), monstrosity(_monstrosity)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        for (const Subject &subject : subjects) {
+            Server_CardZone *table = subject.controller->getZones().value(ZoneNames::TABLE);
+            if (!table || table->getCard(subject.card->getId()) != subject.card) {
+                continue;
+            }
+            // Adapt and Monstrosity look at the permanent as it is now, so two links on one permanent agree.
+            if (adapt && hasPlusCounters(subject.card)) {
+                continue;
+            }
+            if (monstrosity && subject.card->isMonstrous()) {
+                continue;
+            }
+            const int counterId = subject.card->counterIdForType(type);
+            const int before = subject.card->getCounter(counterId);
+            Command_SetCardCounter cmd;
+            cmd.set_zone(ZoneNames::TABLE);
+            cmd.set_card_id(subject.card->getId());
+            cmd.set_counter_type(type.toStdString());
+            cmd.set_counter_value(before + count);
+            ResponseContainer rc(0);
+            subject.controller->cmdSetCardCounter(cmd, rc, ges);
+            const int delta = subject.card->getCounter(counterId) - before;
+            if (delta != 0) {
+                ResolveUndoStep undoStep;
+                undoStep.kind = ResolveUndoStep::CardCounter;
+                undoStep.playerId = subject.controller->getPlayerId();
+                undoStep.cardId = subject.card->getId();
+                undoStep.counterId = counterId;
+                undoStep.counterType = Server_Card::normalizeCounterType(type);
+                undoStep.delta = delta;
+                undoSteps.append(undoStep);
+            }
+            if (monstrosity) {
+                subject.card->setMonstrous(true);
+                ResolveUndoStep undoStep;
+                undoStep.kind = ResolveUndoStep::Handler;
+                undoStep.handler = kFamily;
+                undoStep.playerId = subject.controller->getPlayerId();
+                undoStep.cardId = subject.card->getId();
+                undoSteps.append(undoStep);
+            }
+        }
+    }
+
+    static bool hasPlusCounters(const Server_Card *card)
+    {
+        const int id = card->counterIdForType(kPlusCounter);
+        return id >= 0 && card->getCounter(id) > 0;
+    }
+
+private:
+    QList<Subject> subjects;
+    QString type;
+    int count;
+    bool adapt;
+    bool monstrosity;
+};
+
+class CounterDefinedHandler : public EffectHandler
+{
+public:
+    QString family() const override
+    {
+        return kFamily;
+    }
+
+    QStringList apis() const override
+    {
+        return {QStringLiteral("PutCounter")};
+    }
+
+    bool handles(const rules::ScriptAbility &link) const override
+    {
+        return link.has(QStringLiteral("Adapt")) || link.has(QStringLiteral("Monstrosity")) ||
+               link.has(QStringLiteral("Choices")) || link.param(QStringLiteral("CounterType")).contains(QLatin1Char(','));
+    }
+
+    bool multipleTargets() const override
+    {
+        return true;
+    }
+
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        const bool adapt = link.has(QStringLiteral("Adapt"));
+        const bool monstrosity = link.has(QStringLiteral("Monstrosity"));
+        const QString amountKey = adapt ? QStringLiteral("Adapt")
+                                        : (monstrosity ? QStringLiteral("Monstrosity") : QStringLiteral("CounterNum"));
+        int count = 0;
+        if (!effectsupport::amountOf(link, amountKey, ctx, &count, QStringLiteral("1")) || count <= 0) {
+            return QStringLiteral("this effect has no counter amount the server can read");
+        }
+
+        // The subject: a picked permanent, the arrows' permanents, or Defined$ (Self when absent).
+        QList<Subject> subjects;
+        if (link.has(QStringLiteral("Choices"))) {
+            const QString valid = link.param(QStringLiteral("Choices"));
+            const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
+            if (!ctx.library || !selector.unsupported.isEmpty()) {
+                return QStringLiteral("Choices$ %1 is not resolved by the server yet").arg(valid);
+            }
+            PromptSpec prompt;
+            prompt.kind = PromptSpec::PickCards;
+            prompt.responderId = ctx.caster->getPlayerId();
+            prompt.text = QStringLiteral("Choose a permanent to put the counters on");
+            QMap<QString, Subject> byKey;
+            for (Server_Player *p : ctx.players) {
+                Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+                for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                    const rules::Match m = selector.matches(serverrules::factsOf(
+                        *ctx.library, permanent, p == ctx.caster, ctx.sourcePermanent && permanent == ctx.sourcePermanent));
+                    if (m == rules::Match::Unknown) {
+                        return QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(nameOf(permanent), valid);
+                    }
+                    if (m != rules::Match::Yes || (ctx.isLeaving && ctx.isLeaving(permanent))) {
+                        continue;
+                    }
+                    PromptOption o;
+                    o.key = QStringLiteral("c%1:%2").arg(p->getPlayerId()).arg(permanent->getId());
+                    o.label = nameOf(permanent);
+                    o.playerId = p->getPlayerId();
+                    o.zoneName = ZoneNames::TABLE;
+                    o.cardId = permanent->getId();
+                    prompt.options.append(o);
+                    byKey.insert(o.key, {permanent, p});
+                }
+            }
+            if (prompt.options.size() > kMaxChoices) {
+                return QStringLiteral("too many permanents to choose from; put the counters on by hand");
+            }
+            if (prompt.options.size() == 1) {
+                subjects.append(byKey.value(prompt.options.first().key));
+            } else if (prompt.options.size() > 1) {
+                QStringList keys;
+                if (!ctx.ask || !ctx.ask(prompt, keys)) {
+                    return {}; // asked: the resolver reports the question
+                }
+                subjects.append(byKey.value(keys.value(0)));
+            }
+        } else if (ctx.targeted) {
+            QList<EffectTarget> named = ctx.targets;
+            if (named.isEmpty() && ctx.targetCard) {
+                named.append({ctx.targetPlayer, ctx.targetCard, ctx.targetController});
+            }
+            for (const EffectTarget &each : named) {
+                if (!each.card || !each.controller) {
+                    return QStringLiteral("this spell targets a player, not a card");
+                }
+                if (ctx.isLeaving && ctx.isLeaving(each.card)) {
+                    return QStringLiteral("%1 is leaving the battlefield; put the counters on by hand").arg(nameOf(each.card));
+                }
+                subjects.append({each.card, each.controller});
+            }
+        } else {
+            const QString defined = link.has(QStringLiteral("Defined")) ? link.param(QStringLiteral("Defined"))
+                                                                          : QStringLiteral("Self");
+            QList<EffectTarget> named;
+            if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx,
+                                                                     ZoneNames::TABLE, named);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            for (const EffectTarget &each : named) {
+                subjects.append({each.card, each.controller});
+            }
+        }
+
+        // The kind: fixed for Adapt and Monstrosity, else the one CounterType$ names or the caster picks from the list.
+        QString type = kPlusCounter;
+        if (!adapt && !monstrosity) {
+            QStringList kinds;
+            for (const QString &kind : link.param(QStringLiteral("CounterType")).split(QLatin1Char(','))) {
+                kinds.append(kind.trimmed());
+            }
+            if (kinds.size() == 1) {
+                type = kinds.first();
+            } else if (subjects.isEmpty()) {
+                return {}; // nothing to put them on, so nothing to ask
+            } else {
+                PromptSpec prompt;
+                prompt.kind = PromptSpec::PickMode;
+                prompt.responderId = ctx.caster->getPlayerId();
+                prompt.min = 1;
+                prompt.max = 1;
+                prompt.text = QStringLiteral("Choose a kind of counter to put on");
+                for (const QString &kind : kinds) {
+                    PromptOption o;
+                    o.key = kind;
+                    o.label = kind;
+                    prompt.options.append(o);
+                }
+                QStringList keys;
+                if (!ctx.ask || !ctx.ask(prompt, keys)) {
+                    return {}; // asked: the resolver reports the question
+                }
+                type = keys.value(0);
+            }
+        }
+        for (const Subject &subject : subjects) {
+            if (subject.card->counterIdForType(type) < 0) {
+                return QStringLiteral("%1 can't hold another kind of counter (%2); put the counters on by hand")
+                    .arg(nameOf(subject.card), type);
+            }
+        }
+        if (!subjects.isEmpty()) {
+            out.effects.append(std::make_shared<CounterDefinedEffect>(subjects, type, count, adapt, monstrosity));
+        }
+        return {};
+    }
+
+    QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
+    {
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+        const Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr;
+        if (!permanent) {
+            return QStringLiteral("a monstrous permanent is no longer on the battlefield");
+        }
+        return {};
+    }
+
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
+    {
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+        if (Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr) {
+            permanent->setMonstrous(false);
+        }
+    }
+};
+
+} // namespace
+
+std::shared_ptr<const EffectHandler> effecthandlers::makeCounterDefinedHandler()
+{
+    return std::make_shared<CounterDefinedHandler>();
+}

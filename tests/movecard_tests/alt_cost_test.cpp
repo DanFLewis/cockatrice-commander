@@ -11,6 +11,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_prompt.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -28,6 +29,7 @@
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -99,6 +101,10 @@ const char *kScripts[][2] = {
     {"life", "Name:Test Life\nManaCost:2 G\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ PayLife<3> | IsPresent$ Forest.YouCtrl\nA:SP$ Draw | NumCards$ 1\n"},
     {"night", "Name:Test Night\nManaCost:2 U\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ 0 | Condition$ NotPlayerTurn\nA:SP$ Draw | NumCards$ 1\n"},
     {"oddly", "Name:Test Odd\nManaCost:2 U\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ 0 | ManaRestriction$ Treasure\nA:SP$ Draw | NumCards$ 1\n"},
+    {"blue", "Name:Test Blue Card\nManaCost:U\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
+    {"sacalt", "Name:Test Sac\nManaCost:2 R\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ Sac<1/Creature> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
+    {"retalt", "Name:Test Return\nManaCost:2 R\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ R Return<1/Creature> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
+    {"tapalt", "Name:Test Tap Alt\nManaCost:2 R\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ tapXType<1/Creature> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
     {"kick", "Name:Test Kick\nManaCost:2 G\nTypes:Instant\nK:Kicker:1\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ G\nA:SP$ Draw | NumCards$ 1\n"},
 };
 
@@ -115,12 +121,13 @@ const char *kRealScripts[][2] = {
     {"d/deadly_rollick.txt", "rollick"},
     {"f/force_of_negation.txt", "negation"},
     {"i/invigorate.txt", "invigorate"},
+    {"f/force_of_vigor.txt", "vigor"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Life", "Test Night", "Test Odd", "Test Kick", "Fierce Guardianship", "Deadly Rollick", "Force of Negation", "Invigorate"}) {
+    for (const char *name : {"Test Bear", "Test Life", "Test Night", "Test Odd", "Test Kick", "Test Blue Card", "Test Sac", "Test Return", "Test Tap Alt", "Force of Vigor", "Fierce Guardianship", "Deadly Rollick", "Force of Negation", "Invigorate"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -358,13 +365,38 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
+    /// Moves every card called @p name out of the hand of @p player into the library.
+    static void emptyHandOf(Server_Player *player, const QString &name)
+    {
+        for (Server_Card *card : zone(player, ZoneNames::HAND)->getCards()) {
+            if (card->getName() == name) {
+                move(player, card, ZoneNames::HAND, ZoneNames::DECK);
+            }
+        }
+    }
+
+    /// Answers the open prompt with option @p index, or cancels it when negative.
+    void answer(Server_Player *player, int index)
+    {
+        const PendingResolve *prompt = game->getPendingResolve();
+        ASSERT_NE(prompt, nullptr);
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(prompt->promptId);
+        if (index < 0) {
+            cmd.set_cancel(true);
+        } else {
+            cmd.add_option(index);
+        }
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->cmdPromptResponse(cmd, rc, ges), Response::RespOk);
+    }
+
     static int handSize(Server_Player *player)
     {
         return zone(player, ZoneNames::HAND)->getCards().size();
     }
 };
-
-} // namespace
 
 #define NEED_SCRIPTS()                                                                                                 \
     if (realScript("f/fierce_guardianship.txt").isEmpty()) {                                                          \
@@ -425,20 +457,183 @@ TEST_F(AltCostTest, RefusedWhenTheCommanderIsNotOnTheBattlefield)
     EXPECT_EQ(undoMana(p, ges), Response::RespContextError) << "nothing was recorded";
 }
 
-TEST_F(AltCostTest, CostsThatNeedACardPickStayManualWithAReason)
+TEST_F(AltCostTest, CostsTheServerCannotPayStayManualWithAReason)
+{
+    startGame();
+    Server_Player *p = players[0];
+    CAST(spell, "Test Tap Alt", p);
+    GameEventStorage ges;
+    Paid paid = pay(p, spell, ges, Pay{.alt = true});
+    EXPECT_FALSE(paid.response.paid());
+    EXPECT_TRUE(paid.hasIssueContaining("alt-cost:unreadable"));
+    EXPECT_TRUE(paid.hasIssueContaining("cost:tapXType"));
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+}
+
+TEST_F(AltCostTest, ExileFromHandAsksWhichCardAndUndoReturnsIt)
 {
     NEED_SCRIPTS();
-    startGame(true);
+    startGame();
+    Server_Player *p = players[1]; // not the active player: the cost's condition holds
+    emptyHandOf(p, "Test Blue Card");
+    Server_Card *blue = put(p, "Test Blue Card", ZoneNames::HAND);
+    ASSERT_NE(blue, nullptr);
+    CAST(negation, "Force of Negation", p);
+    const int hand = handSize(p);
+    GameEventStorage ges;
+    Paid asked = pay(p, negation, ges, Pay{.alt = true});
+    EXPECT_FALSE(asked.response.paid());
+    const PendingResolve *prompt = game->getPendingResolve();
+    ASSERT_NE(prompt, nullptr);
+    EXPECT_EQ(prompt->spec.kind, PromptSpec::PickCards);
+    ASSERT_EQ(prompt->spec.options.size(), 1) << "only a blue card may pay";
+    EXPECT_EQ(prompt->spec.options.first().cardId, blue->getId());
+    EXPECT_EQ(handSize(p), hand) << "nothing moves before the answer";
+    answer(p, 0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(handSize(p), hand - 1);
+    EXPECT_NE(zone(p, ZoneNames::EXILE)->getCard(blue->getId()), nullptr);
+    EXPECT_EQ(undoMana(p, ges), Response::RespOk);
+    EXPECT_EQ(handSize(p), hand);
+    EXPECT_NE(zone(p, ZoneNames::HAND)->getCard(blue->getId()), nullptr);
+}
+
+TEST_F(AltCostTest, CancellingThePickLeavesTheSpellUncast)
+{
+    NEED_SCRIPTS();
+    startGame();
     Server_Player *p = players[1];
+    emptyHandOf(p, "Test Blue Card");
+    Server_Card *blue = put(p, "Test Blue Card", ZoneNames::HAND);
     CAST(negation, "Force of Negation", p);
     GameEventStorage ges;
-    Paid a = pay(p, negation, ges, Pay{.alt = true});
-    EXPECT_FALSE(a.response.paid());
-    EXPECT_TRUE(a.hasIssueContaining("alt-cost:unreadable")) << "ExileFromHand is not charged by the server";
+    pay(p, negation, ges, Pay{.alt = true});
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer(p, -1);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_NE(zone(p, ZoneNames::HAND)->getCard(blue->getId()), nullptr);
+    EXPECT_EQ(undoMana(p, ges), Response::RespContextError) << "nothing was paid";
+}
+
+TEST_F(AltCostTest, ExileFromHandIsRefusedWithoutAMatchingCard)
+{
+    NEED_SCRIPTS();
+    startGame();
+    Server_Player *p = players[1];
+    emptyHandOf(p, "Test Blue Card");
+    CAST(negation, "Force of Negation", p);
+    GameEventStorage ges;
+    Paid paid = pay(p, negation, ges, Pay{.alt = true});
+    EXPECT_EQ(paid.code, Response::RespContextError);
+    EXPECT_FALSE(paid.response.paid());
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+}
+
+TEST_F(AltCostTest, ExileFromHandOnYourOwnTurnIsRefusedByItsCondition)
+{
+    NEED_SCRIPTS();
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Test Blue Card", ZoneNames::HAND);
+    CAST(negation, "Force of Negation", p);
+    GameEventStorage ges;
+    Paid paid = pay(p, negation, ges, Pay{.alt = true});
+    EXPECT_TRUE(paid.hasIssueContaining("condition isn't met"));
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+}
+
+TEST_F(AltCostTest, ExileFromHandTakesAGreenCardForTheGreenSpell)
+{
+    NEED_SCRIPTS();
+    startGame();
+    Server_Player *p = players[1];
+    emptyHandOf(p, "Test Blue Card");
+    CAST(vigor, "Force of Vigor", p);
+    GameEventStorage ges;
+    Paid paid = pay(p, vigor, ges, Pay{.alt = true});
+    EXPECT_EQ(paid.code, Response::RespContextError) << "a Forest is colourless and the blue card is not green";
+}
+
+TEST_F(AltCostTest, AnOpponentGainsTheLifeAndUndoTakesItBack)
+{
+    NEED_SCRIPTS();
+    startGame();
+    Server_Player *p = players[0];
+    Server_Player *opponent = players[1];
+    put(p, "Forest");
     CAST(invigorate, "Invigorate", p);
-    Paid b = pay(p, invigorate, ges, Pay{.alt = true});
-    EXPECT_FALSE(b.response.paid());
-    EXPECT_TRUE(b.hasIssueContaining("alt-cost:unreadable"));
+    const int life = opponent->getLifeTotal();
+    const int mine = p->getLifeTotal();
+    GameEventStorage ges;
+    Paid paid = pay(p, invigorate, ges, Pay{.alt = true});
+    ASSERT_TRUE(paid.response.paid()) << paid.response.DebugString();
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "one opponent: nothing to ask";
+    EXPECT_EQ(opponent->getLifeTotal(), life + 3);
+    EXPECT_EQ(p->getLifeTotal(), mine);
+    EXPECT_EQ(undoMana(p, ges), Response::RespOk);
+    EXPECT_EQ(opponent->getLifeTotal(), life);
+}
+
+TEST_F(AltCostTest, InvigorateNeedsAForest)
+{
+    NEED_SCRIPTS();
+    startGame();
+    Server_Player *p = players[0];
+    CAST(invigorate, "Invigorate", p);
+    GameEventStorage ges;
+    Paid paid = pay(p, invigorate, ges, Pay{.alt = true});
+    EXPECT_FALSE(paid.response.paid());
+    EXPECT_TRUE(paid.hasIssueContaining("condition isn't met"));
+}
+
+TEST_F(AltCostTest, SacrificeAsksWhichPermanentAndUndoBringsItBack)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bear = put(p, "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    CAST(spell, "Test Sac", p);
+    GameEventStorage ges;
+    pay(p, spell, ges, Pay{.alt = true});
+    const PendingResolve *prompt = game->getPendingResolve();
+    ASSERT_NE(prompt, nullptr);
+    ASSERT_EQ(prompt->spec.options.size(), 1);
+    EXPECT_EQ(prompt->spec.options.first().cardId, bear->getId());
+    answer(p, 0);
+    EXPECT_EQ(zone(p, ZoneNames::TABLE)->getCard(bear->getId()), nullptr);
+    EXPECT_NE(zone(p, ZoneNames::GRAVE)->getCard(bear->getId()), nullptr);
+    EXPECT_EQ(undoMana(p, ges), Response::RespOk);
+    EXPECT_NE(zone(p, ZoneNames::TABLE)->getCard(bear->getId()), nullptr);
+}
+
+TEST_F(AltCostTest, ReturnPaysItsManaAndSendsThePermanentToHand)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bear = put(p, "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    CAST(spell, "Test Return", p);
+    setPool(p, "r", 1);
+    GameEventStorage ges;
+    pay(p, spell, ges, Pay{.alt = true});
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer(p, 0);
+    EXPECT_EQ(pool(p, "r"), 0);
+    EXPECT_NE(zone(p, ZoneNames::HAND)->getCard(bear->getId()), nullptr);
+    EXPECT_EQ(undoMana(p, ges), Response::RespOk);
+    EXPECT_NE(zone(p, ZoneNames::TABLE)->getCard(bear->getId()), nullptr);
+    EXPECT_EQ(pool(p, "r"), 1);
+}
+
+TEST_F(AltCostTest, SacrificeWithNoCreatureIsRefused)
+{
+    startGame();
+    Server_Player *p = players[0];
+    CAST(spell, "Test Sac", p);
+    GameEventStorage ges;
+    Paid paid = pay(p, spell, ges, Pay{.alt = true});
+    EXPECT_EQ(paid.code, Response::RespContextError);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
 }
 
 TEST_F(AltCostTest, LifeCostIsPaidAndUndone)
@@ -503,3 +698,5 @@ TEST_F(AltCostTest, AutomationOffRefuses)
     GameEventStorage ges;
     EXPECT_EQ(pay(p, spell, ges, Pay{.alt = true}).code, Response::RespFunctionNotAllowed);
 }
+
+} // namespace
