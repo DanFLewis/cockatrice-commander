@@ -324,6 +324,12 @@ void offerTriggers(Server_Game *game,
                 const rules::TriggerSpec &spec = prep.specs[i];
                 if (spec.matches(event.kind) && rule->matches(spec, context) &&
                     watcher.controller->getZones().value(ZoneNames::STACK)) {
+                    // A Phase trigger's CheckSVar$ gate: when it is false the trigger is never offered.
+                    if (spec.gate.hasSVarCheck &&
+                        serverrules::phaseGateHolds(game, *library, spec, *prep.face, watcher.controller,
+                                                    watcher.card.data()) == rules::Match::No) {
+                        continue;
+                    }
                     if (event.kind == rules::TriggerSpec::Event::DamageDone && spec.damageDone.once) {
                         const QString key = QStringLiteral("%1/%2/%3/%4/%5")
                                                 .arg(w)
