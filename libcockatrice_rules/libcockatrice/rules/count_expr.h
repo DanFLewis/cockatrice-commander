@@ -37,6 +37,20 @@ struct BoardView
     /// How many times the spell being resolved was kicked (`Count$Kicked.A.B`, `Count$TimesKicked`); unset when the
     /// server did not record it (a manual cast), so the amount stays manual.
     std::optional<int> timesKicked;
+    /// The cards an earlier link of this resolve remembered (`Remembered$Amount`, `Remembered$CardPower`,
+    /// `Count$RememberedSize`); unset when no earlier link produced a remembering, so the amount stays manual.
+    std::optional<QList<CardFacts>> remembered;
+    /// The effect's targeted card as facts (`Targeted$CardToughness`, `Targeted$CardManaCost`); unset when there is
+    /// no card target.
+    std::optional<CardFacts> targetedCard;
+    /// Counters on the source card by Forge name (`Count$CardCounters.P1P1`); unset when the source isn't known.
+    std::optional<QMap<QString, int>> sourceCounters;
+    /// The number of players in the game and of the caster's opponents (`PlayerCountPlayers$Amount`,
+    /// `PlayerCountOpponents$Amount`); unset when the server didn't fill them.
+    std::optional<int> playerCount;
+    std::optional<int> opponentCount;
+    /// The hand size of the effect's targeted player (`TargetedPlayer$CardsInHand`); unset without a player target.
+    std::optional<int> targetPlayerHand;
     int yourHandSize = 0;
     QList<int> oppHandSizes; ///< one entry per opponent; hand contents are hidden, only sizes are known
 };

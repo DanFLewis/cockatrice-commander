@@ -86,3 +86,68 @@ TEST(ExprEval, TokenAmountExpressionNeedsSVars)
     const QMap<QString, QString> bad = {{"X", "Count$Devotion.Red"}};
     EXPECT_FALSE(TokenEffect::parse(token, &bad).unsupported.isEmpty());
 }
+
+TEST(ExprEval, RememberedAndTargetedLists)
+{
+    CardFacts a, b;
+    a.powerKnown = b.powerKnown = true;
+    a.power = 3;
+    b.power = 4;
+    a.toughness = 1;
+    b.toughness = 2;
+    a.cmcKnown = b.cmcKnown = true;
+    a.cmc = 2;
+    b.cmc = 5;
+    BoardView board;
+    const QMap<QString, QString> svars = {{"A", "Remembered$Amount"},       {"P", "Remembered$CardPower"},
+                                          {"M", "Remembered$CardManaCost"}, {"S", "Count$RememberedSize/Twice"},
+                                          {"T", "Targeted$CardToughness"}};
+    EXPECT_EQ(eval("A", svars, board), std::nullopt); // no earlier link remembered anything: manual
+    board.remembered = QList<CardFacts>{a, b};
+    EXPECT_EQ(eval("A", svars, board), 2);
+    EXPECT_EQ(eval("P", svars, board), 7);
+    EXPECT_EQ(eval("M", svars, board), 7);
+    EXPECT_EQ(eval("S", svars, board), 4);
+    EXPECT_EQ(eval("T", svars, board), std::nullopt);
+    board.targetedCard = b;
+    EXPECT_EQ(eval("T", svars, board), 2);
+    EXPECT_TRUE(CountExpr::parseAmount("T", svars).usesTarget());
+    board.remembered = QList<CardFacts>{CardFacts{}};
+    EXPECT_EQ(eval("P", svars, board), std::nullopt); // a card of unknown power
+}
+
+TEST(ExprEval, CountersPlayersAndHands)
+{
+    BoardView board;
+    const QMap<QString, QString> svars = {{"C", "Count$CardCounters.P1P1"}, {"O", "PlayerCountOpponents$Amount/Plus.1"},
+                                          {"H", "TargetedPlayer$CardsInHand"}, {"Y", "Count$CardsInYourHand"}};
+    EXPECT_EQ(eval("C", svars, board), std::nullopt);
+    board.sourceCounters = QMap<QString, int>{{"P1P1", 3}};
+    EXPECT_EQ(eval("C", svars, board), 3);
+    board.opponentCount = 2;
+    EXPECT_EQ(eval("O", svars, board), 3);
+    EXPECT_EQ(eval("H", svars, board), std::nullopt);
+    board.targetPlayerHand = 5;
+    EXPECT_EQ(eval("H", svars, board), 5);
+    board.yourHandSize = 4;
+    EXPECT_EQ(eval("Y", svars, board), 4);
+}
+
+TEST(ExprEval, GreatestOfSelection)
+{
+    CardFacts a, b, c;
+    for (CardFacts *f : {&a, &b, &c}) {
+        f->youControl = true;
+        f->typesKnown = true;
+        f->types = {"Creature"};
+        f->powerKnown = true;
+    }
+    a.power = 2;
+    b.power = 6;
+    c.types = {"Land"};
+    c.power = 9;
+    BoardView board;
+    board.battlefield = {a, b, c};
+    const QMap<QString, QString> svars = {{"X", "Count$Valid Creature.YouCtrl$GreatestCardPower"}};
+    EXPECT_EQ(eval("X", svars, board), 6);
+}

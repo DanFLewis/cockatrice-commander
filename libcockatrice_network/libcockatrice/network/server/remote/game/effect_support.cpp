@@ -123,6 +123,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
             board.sourcePower = own.power;
             board.sourceToughness = own.toughness;
         }
+        if (own.countersKnown) {
+            board.sourceCounters = own.counters;
+        }
     }
     if (ctx.spell && ctx.spell->getXPaid() >= 0) {
         board.xPaid = ctx.spell->getXPaid(); // the server charged it; a manual cast leaves X unknown
@@ -135,9 +138,37 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
             board.yourLife = life->getCount();
         }
     }
+    board.playerCount = static_cast<int>(ctx.players.size());
+    board.opponentCount = static_cast<int>(ctx.players.size()) - (ctx.players.contains(ctx.caster) ? 1 : 0);
+    if (ctx.targetPlayer) {
+        const Server_CardZone *hand = ctx.targetPlayer->getZones().value(ZoneNames::HAND);
+        if (hand) {
+            board.targetPlayerHand = static_cast<int>(hand->getCards().size());
+        }
+    }
+    if (ctx.remembered && ctx.remembered->produced) {
+        QList<rules::CardFacts> list;
+        for (const Server_Card *card : ctx.remembered->cards) {
+            const bool mine = card->getZone() && card->getZone()->getPlayer() == ctx.caster;
+            rules::CardFacts facts = serverrules::factsOf(library, card, mine);
+            if (card->getFaceDown()) {
+                facts.typesKnown = false;
+                facts.powerKnown = false;
+                facts.cmcKnown = false;
+            }
+            list.append(facts);
+        }
+        board.remembered = list;
+    }
     if (ctx.targetCard) {
-        const rules::CardFacts target = serverrules::factsOf(library, ctx.targetCard, ctx.targetController == ctx.caster);
-        if (target.powerKnown && !ctx.targetCard->getFaceDown()) {
+        rules::CardFacts target = serverrules::factsOf(library, ctx.targetCard, ctx.targetController == ctx.caster);
+        if (ctx.targetCard->getFaceDown()) {
+            target.typesKnown = false;
+            target.powerKnown = false;
+            target.cmcKnown = false;
+        }
+        board.targetedCard = target;
+        if (target.powerKnown) {
             board.targetPower = target.power;
         }
     }

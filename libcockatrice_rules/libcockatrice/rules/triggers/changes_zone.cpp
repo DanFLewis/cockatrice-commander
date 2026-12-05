@@ -1,9 +1,11 @@
-// Mode$ ChangesZone: a card entering the battlefield (Entered) or going from the battlefield to a graveyard (Dies).
+// Mode$ ChangesZone: a card entering the battlefield (Entered) or leaving it (Dies event: the card went from the
+// battlefield to a zone in spec.destinationZones, or to any zone when that list is empty).
 
 #include "../script_support.h"
 #include "../trigger_mode.h"
 
 #include <QRegularExpression>
+#include <QHash>
 #include <QSet>
 
 namespace rules
@@ -11,6 +13,14 @@ namespace rules
 
 namespace
 {
+
+/// Forge zone name to the server's zone name; empty for one a leaving card can't be judged against.
+QString leaveZone(const QString &forge)
+{
+    static const QHash<QString, QString> zones = {{"Graveyard", "grave"}, {"Hand", "hand"},   {"Library", "deck"},
+                                                  {"Exile", "rfg"},       {"Command", "command"}};
+    return zones.value(forge);
+}
 
 void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
 {
@@ -31,8 +41,22 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
         if (origin != QLatin1String("Any")) {
             spec.unsupported.append(QStringLiteral("trigger-zone:Origin.") + origin);
         }
-    } else if (destination == QLatin1String("Graveyard") && origin == QLatin1String("Battlefield")) {
+    } else if (origin == QLatin1String("Battlefield") && destination != QLatin1String("Any") && !destination.isEmpty() &&
+               destination.contains(QLatin1Char(','))) {
         spec.event = TriggerSpec::Event::Dies;
+        for (const QString &raw : destination.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            const QString zone = leaveZone(raw.trimmed());
+            if (zone.isEmpty()) {
+                spec.unsupported.append(QStringLiteral("trigger-zone:Destination.") + raw.trimmed());
+            } else if (!spec.destinationZones.contains(zone)) {
+                spec.destinationZones.append(zone);
+            }
+        }
+    } else if (origin == QLatin1String("Battlefield") && (destination == QLatin1String("Any") || destination.isEmpty())) {
+        spec.event = TriggerSpec::Event::Dies; // leaves the battlefield for any zone: no zone list
+    } else if (origin == QLatin1String("Battlefield") && !leaveZone(destination).isEmpty()) {
+        spec.event = TriggerSpec::Event::Dies;
+        spec.destinationZones.append(leaveZone(destination));
     } else if (destination == QLatin1String("Graveyard")) {
         spec.unsupported.append(QStringLiteral("trigger-zone:Origin.") + origin);
     } else {
@@ -64,6 +88,10 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
 /// Only a clear yes offers; an unknown type or a selector the facts can't answer does not.
 bool movedCardMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
+    if (!spec.destinationZones.isEmpty() && !context.destinationZone.isEmpty() &&
+        !spec.destinationZones.contains(context.destinationZone)) {
+        return false;
+    }
     return spec.validCard.matches(context.facts) == Match::Yes;
 }
 
