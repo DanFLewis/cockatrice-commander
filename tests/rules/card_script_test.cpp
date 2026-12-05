@@ -241,6 +241,7 @@ TEST(ScriptSupport, SingleTargetEffectsAreChecked)
         "SP$ Destroy | ValidTgts$ Creature,Player",
         "SP$ LoseLife | ValidTgts$ Creature | LifeAmount$ 2",
         "SP$ DealDamage | ValidTgts$ Opponent | NumDmg$ 2 | NoPrevention$ True",
+        "SP$ DealDamage | ValidTgts$ Opponent",
     };
     for (const char *line : lines) {
         face.abilities.append(ScriptAbility::parse(line));
@@ -258,6 +259,7 @@ TEST(ScriptSupport, SingleTargetEffectsAreChecked)
     EXPECT_EQ(s.abilities[7].reasons, QStringList{"valid:Player"});
     EXPECT_EQ(s.abilities[8].reasons, QStringList{"valid:Creature"});
     EXPECT_TRUE(s.abilities[9].supported) << s.abilities[9].reasons.join(", ").toStdString();
+    EXPECT_EQ(s.abilities[10].reasons, QStringList{"expr:DealDamage.NumDmg"}) << "no damage amount";
 }
 
 namespace
