@@ -95,7 +95,14 @@ public:
                     .arg(nameOf(target.card));
             }
             // Power at resolve time, from the same P/T the board shows (statics included).
-            const rules::CardFacts facts = serverrules::factsOf(*ctx.library, target.card, target.controller == ctx.caster);
+            rules::CardFacts facts = serverrules::factsOf(*ctx.library, target.card, target.controller == ctx.caster);
+            int basePower = 0;
+            int baseToughness = 0;
+            if (!facts.powerKnown && target.card->getPT().isEmpty() &&
+                serverrules::basePtOf(*ctx.library, target.card, basePower, baseToughness)) {
+                facts.powerKnown = true; // no displayed P/T yet: the script's, as the lethal pass does for toughness
+                facts.power = basePower;
+            }
             if (!facts.powerKnown) {
                 return QStringLiteral("the power of %1 is not known; resolve it by hand").arg(nameOf(target.card));
             }
