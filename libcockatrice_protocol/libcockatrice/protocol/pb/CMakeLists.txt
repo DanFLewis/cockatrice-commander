@@ -71,6 +71,7 @@ set(PROTO_FILES
     command_set_counter.proto
     command_set_designation.proto
     command_resolve_card.proto
+    command_undo_resolve.proto
     command_set_player_order.proto
     command_set_playmat.proto
     command_set_sideboard_lock.proto

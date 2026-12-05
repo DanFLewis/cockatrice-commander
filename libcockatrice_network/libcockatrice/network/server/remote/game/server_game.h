@@ -22,6 +22,7 @@
 
 #include "../server_response_containers.h"
 #include "libcockatrice/protocol/pb/game_event_context.pb.h"
+#include "server_card_effects.h"
 
 // IWYU pragma: keep
 // ServerInfo_Game is passed by value to the gameInfoChanged() signal, so the
@@ -98,6 +99,8 @@ private:
     bool shufflePlayers;
     bool commanderRules;
     bool automateCardEffects;
+    QList<ResolveRecord> resolveHistory;
+    static constexpr int MAX_RESOLVE_HISTORY = 10;
     // Commander rules designations: the holder's player id, or -1. A designation whose holder left
     // while active goes to the next active player (rule 800.4a); pendingDesignations marks those.
     int monarchId = -1;
@@ -224,6 +227,35 @@ public:
     bool getAutomateCardEffects() const
     {
         return automateCardEffects;
+    }
+    void pushResolveRecord(const ResolveRecord &record)
+    {
+        resolveHistory.append(record);
+        while (resolveHistory.size() > MAX_RESOLVE_HISTORY) {
+            resolveHistory.removeFirst();
+        }
+    }
+    bool hasResolveHistory() const
+    {
+        return !resolveHistory.isEmpty();
+    }
+    const ResolveRecord &lastResolveRecord() const
+    {
+        return resolveHistory.last();
+    }
+    void popResolveRecord()
+    {
+        if (!resolveHistory.isEmpty()) {
+            resolveHistory.removeLast();
+        }
+    }
+    void clearResolveHistory()
+    {
+        resolveHistory.clear();
+    }
+    bool isTurnOrderReversed() const
+    {
+        return turnOrderReversed;
     }
     /// Commander rules: designation is a Command_SetDesignation::Designation value.
     int getDesignationHolder(int designation) const;
