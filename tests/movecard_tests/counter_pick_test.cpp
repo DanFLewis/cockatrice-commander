@@ -105,7 +105,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Strip", "Test Strip One", "Test Mover"}) {
+    for (const char *name : {"Test Strip", "Test Strip", "Test Strip One", "Test Mover"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -467,6 +467,7 @@ TEST_F(CounterPickTest, AStaleAnswerIsRefused)
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
     setCounter(players[1], bear, "+1/+1", 1);
     setCounter(players[1], bear, "oil", 1);
+    setCounter(players[1], bear, "zeal", 1);
     Server_Card *spell = put(players[0], "Test Strip One", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     GameEventStorage ges;
@@ -474,8 +475,10 @@ TEST_F(CounterPickTest, AStaleAnswerIsRefused)
     const unsigned id = requestOf(ges).prompt().prompt_id();
     setCounter(players[1], bear, "oil", 0); // the kind picked from is gone
     GameEventStorage done;
-    answer(players[0], id, {1}, done);
+    answer(players[0], id, {1}, done); // option 1 was "oil" when asked
     EXPECT_EQ(countOf(bear, "+1/+1"), 1);
+    EXPECT_EQ(countOf(bear, "zeal"), 1);
+    EXPECT_TRUE(refusalOf(done).contains("no longer")) << refusalOf(done).toStdString();
 }
 
 TEST_F(CounterPickTest, MoveAnyPicksTheKindAndMovesOneUndoUnit)

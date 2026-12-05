@@ -11,6 +11,8 @@
 #include "../server_cardzone.h"
 #include "../server_player.h"
 
+#include "server_response_containers.h"
+
 #include <QMap>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/rules/card_script.h>
