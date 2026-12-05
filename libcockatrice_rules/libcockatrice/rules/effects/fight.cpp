@@ -27,7 +27,7 @@ QStringList checkFight(const ScriptAbility &ability, bool playerChosen)
     if (hasDefined) {
         const DefinedSpec defined = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
         reasons.append(defined.reasons(QStringLiteral("Fight"), false));
-        if (hasTgts && defined.kind == DefinedSpec::Targeted) {
+        if (hasTgts && defined.needsTarget()) {
             reasons.append(QStringLiteral("targets:Fight.count"));
         }
     }

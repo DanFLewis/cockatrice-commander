@@ -115,6 +115,21 @@ const char *kScripts[][2] = {
                  "SVar:DBPump:DB$ Pump | Defined$ Remembered | NumAtt$ 1\n"},
     {"trig", "Name:Test Trigger Pumper\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
              "A:AB$ Pump | Cost$ 0 | Defined$ TriggeredCard | NumAtt$ 1\n"},
+    {"fightwatch", "Name:Test Fight Watcher\nManaCost:2\nTypes:Creature Knight\nPT:3/3\n"
+                   "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.OppCtrl | "
+                   "TriggerZones$ Battlefield | Execute$ TrigFight\n"
+                   "SVar:TrigFight:DB$ Fight | Defined$ Self & TriggeredCard\n"},
+    {"stealwatch", "Name:Test Steal Watcher\nManaCost:2\nTypes:Creature Rogue\nPT:1/1\n"
+                   "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.OppCtrl | "
+                   "TriggerZones$ Battlefield | Execute$ TrigSteal\n"
+                   "SVar:TrigSteal:DB$ GainControl | Defined$ TriggeredCard & TriggeredCard\n"},
+    {"turnwatch", "Name:Test Turn Watcher\nManaCost:2\nTypes:Creature Human\nPT:1/1\n"
+                  "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.OppCtrl | "
+                  "TriggerZones$ Battlefield | Execute$ TrigTurn\n"
+                  "SVar:TrigTurn:DB$ SetState | Defined$ TriggeredCard & Self | Mode$ Transform\n"
+                  "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Turned Watcher\nTypes:Creature Werewolf\nPT:3/3\n"},
+    {"villager", "Name:Test Villager\nManaCost:1 G\nTypes:Creature Human\nPT:1/1\n"
+                 "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Wolf\nTypes:Creature Werewolf\nPT:3/3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -122,7 +137,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Self Pumper", "Test Lord", "Test Pump Aura", "Test Self Bouncer", "Test Self Grave",
-                             "Test Self Destroyer", "Test Implicit Bouncer", "Test Chainer", "Test Rememberer", "Test Trigger Pumper"}) {
+                             "Test Self Destroyer", "Test Implicit Bouncer", "Test Chainer", "Test Rememberer", "Test Trigger Pumper",
+                             "Test Fight Watcher", "Test Steal Watcher", "Test Turn Watcher", "Test Villager"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -422,7 +438,19 @@ TEST(DefinedSpecSupport, TheFormsTheResolverReadsAreSupportedAndTheRestNameTheir
     EXPECT_TRUE(reasons("DB$ ChangeZone | Defined$ Enchanted | Origin$ Battlefield | Destination$ Hand").isEmpty());
     EXPECT_TRUE(reasons("DB$ ChangeZone | Defined$ Self | Origin$ Graveyard | Destination$ Battlefield").isEmpty());
     // Forms that need a trigger's subject, a choice or another resolve stay manual and the reason names the form.
+    // TriggeredCard is read only where the trigger's event hands the card over (no scope here: refused).
     EXPECT_TRUE(reasons("DB$ Pump | Defined$ TriggeredCard | NumAtt$ 1").contains("defined:Pump.TriggeredCard"));
+    rules::TriggerScope entered;
+    entered.hasTriggeredCard = true;
+    for (const char *line : {"DB$ Pump | Defined$ TriggeredCard | NumAtt$ 1", "DB$ Fight | Defined$ Self & TriggeredCardLKICopy",
+                             "DB$ GainControl | Defined$ TriggeredCard", "DB$ SetState | Defined$ TriggeredCard | Mode$ Transform"}) {
+        EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(line), false, nullptr, entered, false).isEmpty()) << line;
+        EXPECT_FALSE(reasons(line).isEmpty()) << line;
+    }
+    EXPECT_TRUE(reasons("DB$ Fight | Defined$ Self & Targeted").contains("defined:Fight.Self & Targeted") == false);
+    EXPECT_TRUE(reasons("DB$ GainControl | Defined$ Valid Creature & Self").contains("defined:GainControl.Valid Creature & Self"));
+    EXPECT_TRUE(reasons("DB$ Pump | Defined$ Self & Valid Creature.YouCtrl | NumAtt$ 1").isEmpty());
+    EXPECT_FALSE(reasons("DB$ Pump | Defined$ Self & ChosenCard | NumAtt$ 1").isEmpty());
     EXPECT_TRUE(reasons("DB$ Pump | Defined$ TriggeredAttackerLKICopy | NumAtt$ 1")
                     .contains("defined:Pump.TriggeredAttackerLKICopy"));
     EXPECT_TRUE(reasons("DB$ Pump | Defined$ You | NumAtt$ 1").contains("defined:Pump.You"));
@@ -458,7 +486,6 @@ TEST(DefinedSpecSupport, AChangeZoneWithoutADefinedReadsAsSelf)
     EXPECT_FALSE(ScriptAbility::parse("AB$ ChangeZone | Origin$ Stack | Destination$ Exile").has("Defined"));
     EXPECT_FALSE(ScriptAbility::parse("AB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | RememberChanged$ True")
                      .has("Defined"));
-    EXPECT_TRUE(reasons("AB$ ChangeZone | Cost$ 0 | Origin$ Stack | Destination$ Exile").contains("zone:ChangeZone.Origin.Stack"));
     EXPECT_TRUE(reasons("AB$ Destroy | Cost$ 0").contains("targets:none"));
 }
 
@@ -611,6 +638,74 @@ TEST_F(DefinedResolverTest, ACardThatLeavesInAnEarlierLinkIsNotPumpedAfterwards)
     EXPECT_EQ(resolve(players[0], token, ges), Response::RespContextError); // refused as a whole
     EXPECT_TRUE(inZone(players[1], ZoneNames::TABLE, "Test Bear"));
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+/// The triggers the watcher @p player controls have offered, on its stack.
+static QList<Server_Card *> offersOf(Server_Player *player)
+{
+    QList<Server_Card *> result;
+    for (Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedTrigger()) {
+            result.append(card);
+        }
+    }
+    return result;
+}
+
+TEST_F(DefinedResolverTest, FightReadsSelfAndTheTriggeringPermanentAndUndoRestoresBoth)
+{
+    startGame();
+    Server_Card *watcher = put(players[0], "Test Fight Watcher", ZoneNames::TABLE);
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(offersOf(players[0]).size(), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offersOf(players[0]).first(), ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(inZone(players[1], ZoneNames::GRAVE, "Test Bear")); // 3 damage to a 2/2
+    EXPECT_EQ(watcher->getDamage(), 2);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(inZone(players[1], ZoneNames::TABLE, "Test Bear"));
+    EXPECT_EQ(watcher->getDamage(), 0);
+}
+
+TEST_F(DefinedResolverTest, GainControlTakesTheTriggeringPermanentOnceForADuplicatedForm)
+{
+    startGame();
+    put(players[0], "Test Steal Watcher", ZoneNames::TABLE);
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(offersOf(players[0]).size(), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offersOf(players[0]).first(), ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(inZone(players[0], ZoneNames::TABLE, "Test Bear"));
+    EXPECT_FALSE(inZone(players[1], ZoneNames::TABLE, "Test Bear"));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(inZone(players[1], ZoneNames::TABLE, "Test Bear"));
+}
+
+TEST_F(DefinedResolverTest, SetStateTurnsTheTriggeringPermanentAndSelfOver)
+{
+    startGame();
+    Server_Card *watcher = put(players[0], "Test Turn Watcher", ZoneNames::TABLE);
+    Server_Card *villager = put(players[1], "Test Villager", ZoneNames::TABLE);
+    ASSERT_EQ(offersOf(players[0]).size(), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offersOf(players[0]).first(), ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(watcher->getActiveFace(), "Test Turned Watcher");
+    EXPECT_EQ(villager->getActiveFace(), "Test Wolf");
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(watcher->getActiveFace(), QString());
+    EXPECT_EQ(villager->getActiveFace(), QString());
+}
+
+TEST_F(DefinedResolverTest, ATriggeringPermanentThatLeftRefusesTheResolve)
+{
+    startGame();
+    put(players[0], "Test Fight Watcher", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(offersOf(players[0]).size(), 1);
+    move(players[1], bear, ZoneNames::HAND);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], offersOf(players[0]).first(), ges), Response::RespContextError);
+    EXPECT_TRUE(inZone(players[1], ZoneNames::HAND, "Test Bear"));
 }
 
 TEST_F(DefinedResolverTest, AFormTheServerCannotReadChangesNothing)

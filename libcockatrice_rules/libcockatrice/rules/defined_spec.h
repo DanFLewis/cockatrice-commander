@@ -3,6 +3,7 @@
 
 #include "valid_selector.h"
 
+#include <QList>
 #include <QString>
 #include <QStringList>
 
@@ -20,7 +21,11 @@ namespace rules
  *  - `Remembered`: the cards an earlier link of the same resolve remembered.
  *  - `Valid <selector>`: every battlefield permanent matching the selector (only where the caller allows it).
  *
- * Anything else (`TriggeredCard...`, `ChosenCard`, `Imprinted`, `You`...) is unsupported, and the reason names the
+ *  - `TriggeredCard`, `TriggeredCardLKICopy`: the permanent whose entering set the trigger off, while it is still on the
+ *    battlefield (DEFINED-MORE).
+ *  - `A & B`: every card the parts name, in order, without duplicates (DEFINED-MORE).
+ *
+ * Anything else (`ChosenCard`, `Imprinted`, `You`...: the server keeps no chosen or imprinted card) is unsupported, and the reason names the
  * form, so the ability stays manual.
  */
 struct DefinedSpec
@@ -33,13 +38,16 @@ struct DefinedSpec
         Enchanted,
         Equipped,
         Remembered,
-        ValidCards
+        ValidCards,
+        Triggered, ///< TriggeredCard / TriggeredCardLKICopy: the permanent whose entering set the trigger off
+        Combined   ///< `A & B`: the union of the parts (DEFINED-MORE)
     };
 
     Kind kind = Unsupported;
     QString form;               ///< the value as written
     ValidSelector selector;     ///< for ValidCards
     QStringList selectorErrors; ///< what ValidSelector could not read, for ValidCards
+    QList<DefinedSpec> parts;   ///< for Combined: the supported parts, in order
 
     static DefinedSpec parse(const QString &value);
 
@@ -51,16 +59,32 @@ struct DefinedSpec
     /// Reads the chain's one target, so an earlier link must have drawn an arrow.
     [[nodiscard]] bool needsTarget() const
     {
-        return kind == Targeted;
+        return kind == Targeted || anyPart(&DefinedSpec::needsTarget);
     }
     /// Reads cards an earlier link of the same resolve remembered.
     [[nodiscard]] bool needsRemembered() const
     {
-        return kind == Remembered;
+        return kind == Remembered || anyPart(&DefinedSpec::needsRemembered);
+    }
+    /// Reads the card that set a trigger off, so the link must run from a trigger of an entering permanent.
+    [[nodiscard]] bool usesTriggered() const
+    {
+        return kind == Triggered || anyPart(&DefinedSpec::usesTriggered);
     }
     /// The refusal reasons for @p api: empty when supported, else `defined:<api>.<form>` or the selector's `valid:` parts.
     /// @p allowValid says whether `Valid <selector>` is a form this API reads.
     [[nodiscard]] QStringList reasons(const QString &api, bool allowValid) const;
+
+private:
+    [[nodiscard]] bool anyPart(bool (DefinedSpec::*test)() const) const
+    {
+        for (const DefinedSpec &part : parts) {
+            if ((part.*test)()) {
+                return true;
+            }
+        }
+        return false;
+    }
 };
 
 } // namespace rules

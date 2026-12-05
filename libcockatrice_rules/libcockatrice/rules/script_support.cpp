@@ -959,6 +959,14 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen,
     // ALT-S3: `Condition$ Kicked` is a gate the server reads from the spell, not a parameter of the effect.
     const ScriptAbility gated = unless.present ? UnlessSpec::stripped(withUnless) : withUnless;
     const ScriptAbility ability = hasKickedCondition(gated) ? withoutKickedCondition(gated) : gated;
+    // DEFINED-MORE: the triggering card exists only where the trigger's event hands one over.
+    QStringList triggeredReasons;
+    if (takesDefinedCards(ability.api) && ability.has(QStringLiteral("Defined"))) {
+        const DefinedSpec named = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
+        if (named.usesTriggered() && !triggerScope.hasTriggeredCard) {
+            triggeredReasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, named.form));
+        }
+    }
     const EffectCheck *registered = EffectRegistry::instance().find(ability.api);
     if (registered && registered->applies && !registered->applies(ability)) {
         registered = nullptr; // the family covers only part of this API; the built-in table has the rest
@@ -966,6 +974,7 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen,
     if (registered) {
         reasons.append(registered->checkWithSvars ? registered->checkWithSvars(ability, playerChosen, svars)
                                                   : registered->check(ability, playerChosen));
+        reasons.append(triggeredReasons);
         return reasons;
     }
     const auto api = supportedApis().constFind(ability.api);
@@ -974,6 +983,7 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen,
     } else {
         checkParams(ability, api.value(), reasons, playerChosen, svars, triggerScope, hasTarget);
         checkTargets(ability, reasons);
+        reasons.append(triggeredReasons);
     }
     return reasons;
 }
