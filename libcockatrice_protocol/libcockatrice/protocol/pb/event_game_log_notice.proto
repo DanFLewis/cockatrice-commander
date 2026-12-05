@@ -69,6 +69,9 @@ message Event_GameLogNotice {
         MANA_UNDONE = 46;
         // Automated card effects: undo mana could not be performed; reason says why and nothing changed
         UNDO_MANA_FAILED = 47;
+        // Automated card effects: the Aura card_id (card_name) resolved onto the battlefield attached to the permanent
+        // named in reason, whose card id is value
+        AURA_ATTACHED = 50;
     }
 
     extend GameEvent {

@@ -16,7 +16,7 @@ add_library(
                              libcockatrice/rules/commander_pairing.cpp libcockatrice/rules/cost.cpp
                              libcockatrice/rules/cost_modifier.cpp libcockatrice/rules/count_expr.cpp
                              libcockatrice/rules/cost_payment.cpp
-                             libcockatrice/rules/effect_registry.cpp libcockatrice/rules/effects/tap_untap.cpp
+                             libcockatrice/rules/effect_registry.cpp libcockatrice/rules/effects/attach.cpp libcockatrice/rules/effects/tap_untap.cpp
                              libcockatrice/rules/etb_counter.cpp libcockatrice/rules/keyword_grant.cpp
                              libcockatrice/rules/mana_ability.cpp libcockatrice/rules/pt_static.cpp
                              libcockatrice/rules/parsed_specs.cpp libcockatrice/rules/replacement_spec.cpp
