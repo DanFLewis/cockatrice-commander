@@ -316,6 +316,7 @@ public:
     int getIdleClientTimeout() const override;
     int getServerID() const override;
     int getMaxGameInactivityTime() const override;
+    int getPromptTimeoutSeconds() const override;
     int getMaxPlayerInactivityTime() const override;
     int getClientKeepAlive() const override;
     int getDeckShareExpiryDays() const;

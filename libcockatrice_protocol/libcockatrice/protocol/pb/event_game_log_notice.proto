@@ -32,6 +32,8 @@ message Event_GameLogNotice {
         RESOLVE_UNDONE = 11;
         // Automated card effects: undo resolve could not be performed; reason says why and nothing changed
         UNDO_RESOLVE_FAILED = 12;
+        // 13 and 14 are reserved by other branches (CARD_PARTIALLY_RESOLVED, TRIGGER_OFFERED)
+        // Prompts: 15-19 are reserved for the prompt protocol.
     }
 
     extend GameEvent {

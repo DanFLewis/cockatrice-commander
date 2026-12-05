@@ -19,6 +19,11 @@
  ***************************************************************************/
 #include "server_game.h"
 
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
+
 #include "../server.h"
 #include "../server_database_interface.h"
 #include "../server_protocolhandler.h"
@@ -213,6 +218,10 @@ void Server_Game::pingClockTimeout()
     GameEventStorage ges;
     ges.setGameEventContext(Context_PingChanged());
 
+    if (pendingResolve && secondsElapsed >= pendingResolve->deadline) {
+        closePrompt(Event_PromptClosed::TIMEOUT, QStringLiteral("nobody answered in time"), ges);
+    }
+
     bool allPlayersInactive = true;
     int playerCount = 0;
     for (auto *participant : participants) {
@@ -244,6 +253,73 @@ void Server_Game::pingClockTimeout()
         }
     } else {
         inactivityCounter = 0;
+    }
+}
+
+int Server_Game::promptDeadline() const
+{
+    return secondsElapsed + qMax(1, room->getServer()->getPromptTimeoutSeconds());
+}
+
+void Server_Game::fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pending, bool withOptions) const
+{
+    out->set_prompt_id(pending.promptId);
+    out->set_kind(static_cast<ServerInfo_Prompt::Kind>(pending.spec.kind));
+    out->set_caster_player_id(pending.casterId);
+    out->set_responder_player_id(pending.responderId);
+    out->set_source_card_id(pending.cardId);
+    out->set_source_card_name(pending.cardName.toStdString());
+    out->set_text(pending.spec.text.toStdString());
+    out->set_min(pending.spec.min);
+    out->set_max(pending.spec.max);
+    out->set_total(pending.spec.options.size());
+    out->set_seconds_left(qMax(0, pending.deadline - secondsElapsed));
+    out->set_step(pending.spec.step);
+    if (!withOptions) {
+        return;
+    }
+    for (const PromptOption &o : pending.spec.options) {
+        ServerInfo_Prompt::Option *option = out->add_options();
+        option->set_label(o.label.toStdString());
+        option->set_player_id(o.playerId);
+    }
+}
+
+void Server_Game::openPrompt(const PendingResolve &pending, GameEventStorage &ges)
+{
+    pendingResolve = pending;
+    Event_PromptRequest full;
+    fillPrompt(full.mutable_prompt(), pending, true);
+    Event_PromptRequest stripped;
+    fillPrompt(stripped.mutable_prompt(), pending, false);
+    ges.enqueueGameEvent(full, pending.casterId, GameEventStorageItem::SendToPrivate, pending.responderId);
+    ges.enqueueGameEvent(stripped, pending.casterId, GameEventStorageItem::SendToOthers);
+}
+
+void Server_Game::closePrompt(int reason, const QString &why, GameEventStorage &ges)
+{
+    if (!pendingResolve) {
+        return;
+    }
+    const PendingResolve pending = *pendingResolve;
+    pendingResolve.reset();
+    Event_PromptClosed closed;
+    closed.set_prompt_id(pending.promptId);
+    closed.set_reason(static_cast<Event_PromptClosed::Reason>(reason));
+    ges.enqueueGameEvent(closed, pending.casterId);
+    if (!why.isEmpty()) {
+        Event_GameLogNotice notice;
+        notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+        notice.set_card_name(pending.cardName.toStdString());
+        notice.set_reason(why.toStdString());
+        ges.enqueueGameEvent(notice, pending.casterId);
+    }
+}
+
+void Server_Game::cancelPromptFor(int playerId, GameEventStorage &ges)
+{
+    if (pendingResolve && (pendingResolve->casterId == playerId || pendingResolve->responderId == playerId)) {
+        closePrompt(Event_PromptClosed::CANCELLED, QStringLiteral("the player left the game"), ges);
     }
 }
 
@@ -344,6 +420,10 @@ Event_GameStateChanged Server_Game::createGameStateChangedEvent(Server_AbstractP
         const ResolveRecord &last = lastResolveRecord();
         event.set_last_resolve_card_name(last.spellName.toStdString());
         event.set_last_resolve_player_id(last.casterPlayerId);
+    }
+    if (pendingResolve) {
+        fillPrompt(event.mutable_pending_prompt(), *pendingResolve,
+                   omniscient || (recipient && recipient->getPlayerId() == pendingResolve->responderId));
     }
 
     // Emit the player list in seat order so every client (including old ones
@@ -802,6 +882,7 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
 
     bool spectator = participant->isSpectator();
     GameEventStorage ges;
+    cancelPromptFor(participant->getPlayerId(), ges);
     if (!spectator) {
         auto *player = static_cast<Server_AbstractPlayer *>(participant);
         removeArrowsRelatedToPlayer(ges, player);
@@ -1196,6 +1277,10 @@ void Server_Game::createGameJoinedEvent(Server_AbstractParticipant *joiningParti
     }
 
     bool omniscient = (joiningParticipant->isSpectator() && spectatorsSeeEverything) || joiningParticipant->isJudge();
+    if (pendingResolve) {
+        fillPrompt(event2.mutable_pending_prompt(), *pendingResolve,
+                   omniscient || joiningParticipant->getPlayerId() == pendingResolve->responderId);
+    }
     for (auto *participant : getParticipantsInSeatOrder()) {
         participant->getInfo(event2.add_player_list(), joiningParticipant, omniscient, true);
     }

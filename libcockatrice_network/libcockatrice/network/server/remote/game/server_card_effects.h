@@ -3,6 +3,8 @@
 
 #include <QList>
 #include <QMap>
+#include "server_prompt.h"
+
 #include <QString>
 
 class GameEventStorage;
@@ -99,10 +101,16 @@ public:
     /// Resolves @p card, which is on the caster's stack. Returns an empty string on success, or
     /// the reason nothing happened. When @p recordOut is provided and resolve succeeds, it is
     /// populated with everything needed to undo the resolve.
+    ///
+    /// Planning (everything up to the first board change) and execution are separate phases. With
+    /// a @p cursor, a choice that has no stored answer stops planning: resolve returns an empty
+    /// string with cursor->needed.valid set, and nothing has changed. Without a cursor such a
+    /// resolve is refused.
     QString resolve(Server_Card *card,
                     Server_CardZone *stack,
                     GameEventStorage &ges,
-                    ResolveRecord *recordOut = nullptr);
+                    ResolveRecord *recordOut = nullptr,
+                    PromptCursor *cursor = nullptr);
 
     /// Undoes @p record as a single unit. Checks all preconditions before mutating anything;
     /// returns an empty string on success, or the reason nothing happened.
