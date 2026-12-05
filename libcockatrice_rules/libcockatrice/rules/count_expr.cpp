@@ -258,7 +258,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::ListProp:
             if (node.listName == QLatin1String("Remembered")) {
-                if (board.remembered) {
+                if (node.listProp == QLatin1String("Amount") && board.rememberedAmount.has_value()) {
+                    value = *board.rememberedAmount;
+                } else if (board.remembered) {
                     value = listProp(*board.remembered, node);
                 }
             } else if (board.targetedCard) {

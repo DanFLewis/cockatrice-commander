@@ -47,6 +47,9 @@ struct BoardView
     /// The cards an earlier link of this resolve remembered (`Remembered$Amount`, `Remembered$CardPower`,
     /// `Count$RememberedSize`); unset when no earlier link produced a remembering, so the amount stays manual.
     std::optional<QList<CardFacts>> remembered;
+    /// Explicit remembered count (e.g. `MoveCounter | RememberPut$ True` remembering how many counters moved);
+    /// overrides `remembered->size()` for `Remembered$Amount` when set.
+    std::optional<int> rememberedAmount;
     /// The effect's targeted card as facts (`Targeted$CardToughness`, `Targeted$CardManaCost`); unset when there is
     /// no card target.
     std::optional<CardFacts> targetedCard;

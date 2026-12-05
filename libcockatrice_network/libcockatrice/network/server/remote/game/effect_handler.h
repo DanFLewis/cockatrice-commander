@@ -54,6 +54,9 @@ struct EffectTarget
 struct RememberedCards
 {
     QList<Server_Card *> cards;
+    /// Explicit remembered count (e.g. `MoveCounter | RememberPut$ True` remembering how many counters moved);
+    /// overrides `cards.size()` for `Remembered$Amount` when set.
+    std::optional<int> amount;
     /// An earlier link of this resolve remembered (possibly nothing). A `Defined$ Remembered` link with no earlier
     /// producer reads a remembering from another resolve, which the server doesn't keep, so it is refused.
     bool produced = false;

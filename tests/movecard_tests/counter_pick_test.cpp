@@ -99,13 +99,21 @@ const char *kScripts[][2] = {
     {"mover", "Name:Test Mover\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
               "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ Any | CounterNum$ 1\n"
               "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ OIL | CounterNum$ 1\n"},
+    {"keeper", "Name:Test Keeper\nManaCost:1 U\nTypes:Creature Nymph\nPT:1/3\n"
+               "A:AB$ MoveCounter | Cost$ T | Defined$ Self | ValidTgts$ Permanent.YouCtrl+Other | CounterNum$ 1 | CounterType$ EachNotOn\n"
+               "A:AB$ MoveCounter | Cost$ U T | Source$ Self | ValidTgts$ Permanent.YouCtrl+Other | RememberPut$ True | CounterNum$ Any | CounterType$ Any | NonZero$ True | SubAbility$ DBDraw\n"
+               "SVar:DBDraw:DB$ Draw | ConditionCheckSVar$ X | SubAbility$ DBCleanup\n"
+               "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+               "SVar:X:Remembered$Amount\n"},
+    {"shifter", "Name:Test Shifter\nManaCost:1 G\nTypes:Creature Cat\nPT:2/2\n"
+                "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ P1P1 | CounterNum$ Any\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Strip", "Test Strip", "Test Strip One", "Test Mover"}) {
+    for (const char *name : {"Test Strip", "Test Strip", "Test Strip One", "Test Mover", "Test Keeper", "Test Shifter"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -352,6 +360,20 @@ protected:
         return zone(player, ZoneNames::STACK)->getCards().last();
     }
 
+    static Response::ResponseCode answerAmounts(Server_Player *player,
+                                                unsigned promptId,
+                                                std::initializer_list<int> amounts,
+                                                GameEventStorage &ges)
+    {
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(promptId);
+        for (int amount : amounts) {
+            cmd.add_amount(amount);
+        }
+        ResponseContainer rc(0);
+        return player->cmdPromptResponse(cmd, rc, ges);
+    }
+
     unsigned pendingId() const
     {
         return game->getPendingResolve() ? game->getPendingResolve()->promptId : 0;
@@ -374,11 +396,28 @@ TEST_F(CounterPickTest, SupportCheck)
     // A fixed-kind RemoveCounter is still the built-in one.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1")),
               QStringList{});
+    // MoveCounter: EachNotOn, CounterNum$ Any, NonZero, and RememberPut are supported.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ MoveCounter | Source$ Self | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ Any")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ MoveCounter | Cost$ T | Defined$ Self | ValidTgts$ Permanent.YouCtrl+Other | CounterNum$ 1 | CounterType$ EachNotOn")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ MoveCounter | Cost$ U T | Source$ Self | ValidTgts$ Permanent.YouCtrl+Other | RememberPut$ True | CounterNum$ Any | CounterType$ Any | NonZero$ True")),
+              QStringList{});
+    // Full face support check for the two-ability keeper (including ConditionCheckSVar$ X + Remembered$Amount).
+    const auto keeperScript = server.library.find(QStringLiteral("Test Keeper")).script;
+    ASSERT_NE(keeperScript, nullptr);
+    const rules::FaceSupport keeperSupport = rules::checkSupport(keeperScript->faces.first());
+    EXPECT_FALSE(keeperSupport.vetoed);
+    for (const rules::AbilitySupport &ab : keeperSupport.abilities) {
+        EXPECT_TRUE(ab.supported) << ab.source.toStdString() << ": " << ab.reasons.join(", ").toStdString();
+    }
     // What stays manual, and why.
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ MoveCounter | Source$ Self | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ Any"))
-                    .contains(QStringLiteral("expr:MoveCounter.CounterNum")));
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ MoveCounter | Source$ Self | ValidTgts$ Creature | CounterType$ All"))
                     .contains(QStringLiteral("counter:MoveCounter.type")));
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ MoveCounter | Source$ Self | ValidTgts$ Creature | CounterType$ EachNotOn | CounterNum$ Any"))
+                    .contains(QStringLiteral("counter:MoveCounter.type")));
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ MoveCounter | Source$ Self | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1 | NonZero$ True"))
+                    .contains(QStringLiteral("param:MoveCounter.NonZero")));
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ MoveCounter | ValidTgts$ Creature | CounterType$ P1P1"))
                     .contains(QStringLiteral("targets:MoveCounter")));
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ MoveCounter | Source$ ParentTarget | ValidTgts$ Creature | CounterType$ P1P1"))
@@ -522,6 +561,127 @@ TEST_F(CounterPickTest, MoveFixedKindNeedsNoPromptAndRefusesWithoutIt)
     EXPECT_EQ(countOf(bear, "oil"), 1);
     EXPECT_EQ(countOf(mover, "oil"), 0);
     EXPECT_EQ(countOf(mover, "+1/+1"), 1);
+}
+
+TEST_F(CounterPickTest, MoveEachNotOnMovesOnlyMissingKindsAndUndoes)
+{
+    startGame();
+    Server_Card *keeper = put(players[0], "Test Keeper", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    // Keeper already has +1/+1; bear has +1/+1, oil (2), and shield (1).
+    setCounter(players[0], keeper, "+1/+1", 1);
+    setCounter(players[0], bear, "+1/+1", 2);
+    setCounter(players[0], bear, "oil", 2);
+    setCounter(players[0], bear, "shield", 1);
+
+    Server_Card *token = activate(players[0], keeper, 0);
+    ASSERT_EQ(arrow(players[0], token, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(pendingId(), 0u); // no prompt needed
+
+    // +1/+1 skipped (already on keeper); 1 oil and 1 shield moved.
+    EXPECT_EQ(countOf(keeper, "+1/+1"), 1);
+    EXPECT_EQ(countOf(bear, "+1/+1"), 2);
+    EXPECT_EQ(countOf(keeper, "oil"), 1);
+    EXPECT_EQ(countOf(bear, "oil"), 1);
+    EXPECT_EQ(countOf(keeper, "shield"), 1);
+    EXPECT_EQ(countOf(bear, "shield"), 0);
+
+    // Atomic undo restores both permanents.
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countOf(keeper, "oil"), 0);
+    EXPECT_EQ(countOf(bear, "oil"), 2);
+    EXPECT_EQ(countOf(keeper, "shield"), 0);
+    EXPECT_EQ(countOf(bear, "shield"), 1);
+}
+
+TEST_F(CounterPickTest, MoveAnyPromptsCountsPerKindRemembersAndDrawsAndUndoes)
+{
+    startGame();
+    Server_Card *keeper = put(players[0], "Test Keeper", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    setCounter(players[0], keeper, "+1/+1", 3);
+    setCounter(players[0], keeper, "oil", 2);
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+
+    Server_Card *token = activate(players[0], keeper, 1);
+    ASSERT_EQ(arrow(players[0], token, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const Event_PromptRequest ask = requestOf(ges);
+    ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::PICK_AMOUNTS);
+    EXPECT_EQ(ask.prompt().min(), 1u);
+    EXPECT_EQ(ask.prompt().max(), 5u);
+    ASSERT_EQ(ask.prompt().options_size(), 2);
+    // QMap order: "+1/+1" (max 3), "oil" (max 2)
+    EXPECT_EQ(ask.prompt().options(0).label(), "+1/+1");
+    EXPECT_EQ(ask.prompt().options(0).max(), 3u);
+    EXPECT_EQ(ask.prompt().options(1).label(), "oil");
+    EXPECT_EQ(ask.prompt().options(1).max(), 2u);
+
+    // Invalid answers are rejected without changing the board.
+    GameEventStorage bad;
+    EXPECT_EQ(answerAmounts(players[0], ask.prompt().prompt_id(), {0, 0}, bad), Response::RespContextError);
+    EXPECT_EQ(answerAmounts(players[0], ask.prompt().prompt_id(), {4, 0}, bad), Response::RespContextError);
+    EXPECT_EQ(answerAmounts(players[0], ask.prompt().prompt_id(), {-1, 2}, bad), Response::RespContextError);
+
+    // Choose 2 +1/+1 and 1 oil -> moves those counters and draws 1 card (Remembered$Amount = 3 >= 1).
+    GameEventStorage done;
+    ASSERT_EQ(answerAmounts(players[0], ask.prompt().prompt_id(), {2, 1}, done), Response::RespOk)
+        << refusalOf(done).toStdString();
+    EXPECT_EQ(countOf(keeper, "+1/+1"), 1);
+    EXPECT_EQ(countOf(bear, "+1/+1"), 2);
+    EXPECT_EQ(countOf(keeper, "oil"), 1);
+    EXPECT_EQ(countOf(bear, "oil"), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore + 1);
+
+    // Atomic undo reverses both the counter move and the conditional draw.
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countOf(keeper, "+1/+1"), 3);
+    EXPECT_EQ(countOf(bear, "+1/+1"), 0);
+    EXPECT_EQ(countOf(keeper, "oil"), 2);
+    EXPECT_EQ(countOf(bear, "oil"), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
+}
+
+TEST_F(CounterPickTest, MoveAnyWithNoCountersMovesNothingAndSkipsConditionalDraw)
+{
+    startGame();
+    Server_Card *keeper = put(players[0], "Test Keeper", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+
+    Server_Card *token = activate(players[0], keeper, 1);
+    ASSERT_EQ(arrow(players[0], token, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
+}
+
+TEST_F(CounterPickTest, MoveAnySpecificCounterAllowsZeroWhenNotNonZero)
+{
+    startGame();
+    Server_Card *shifter = put(players[0], "Test Shifter", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    setCounter(players[0], shifter, "+1/+1", 3);
+
+    Server_Card *token = activate(players[0], shifter, 0);
+    ASSERT_EQ(arrow(players[0], token, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const Event_PromptRequest ask = requestOf(ges);
+    ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::PICK_AMOUNTS);
+    EXPECT_EQ(ask.prompt().min(), 0u);
+    EXPECT_EQ(ask.prompt().max(), 3u);
+    ASSERT_EQ(ask.prompt().options_size(), 1);
+    EXPECT_EQ(ask.prompt().options(0).max(), 3u);
+
+    GameEventStorage done;
+    ASSERT_EQ(answerAmounts(players[0], ask.prompt().prompt_id(), {0}, done), Response::RespOk);
+    EXPECT_EQ(countOf(shifter, "+1/+1"), 3);
+    EXPECT_EQ(countOf(bear, "+1/+1"), 0);
 }
 
 } // namespace

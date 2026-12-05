@@ -2,8 +2,8 @@ syntax = "proto2";
 import "game_commands.proto";
 
 // Answers the prompt the server is waiting on, or cancels the resolve. Options are indexes into
-// the options the server listed; amounts are for DIVIDE. A wrong prompt_id or an answer that
-// breaks min/max changes nothing.
+// the options the server listed; amounts are for DIVIDE and PICK_AMOUNTS. A wrong prompt_id or an
+// answer that breaks min/max changes nothing.
 message Command_PromptResponse {
     extend GameCommand {
         optional Command_PromptResponse ext = 1303;

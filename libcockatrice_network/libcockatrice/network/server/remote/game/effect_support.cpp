@@ -166,6 +166,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
             list.append(facts);
         }
         board.remembered = list;
+        board.rememberedAmount = ctx.remembered->amount;
     }
     if (ctx.targetCard) {
         rules::CardFacts target = serverrules::factsOf(library, ctx.targetCard, ctx.targetController == ctx.caster);
