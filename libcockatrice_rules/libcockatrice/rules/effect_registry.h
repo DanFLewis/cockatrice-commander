@@ -94,6 +94,7 @@ void registerPreventDamageChecks(EffectRegistry &registry);
 void registerAnimateChecks(EffectRegistry &registry);
 void registerCounterPickChecks(EffectRegistry &registry);
 void registerCopyPermanentChecks(EffectRegistry &registry);
+void registerManaChecks(EffectRegistry &registry);
 
 } // namespace rules
 

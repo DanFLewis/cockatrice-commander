@@ -63,6 +63,7 @@ add_library(
   game/effects/fixed_tokens_handler.cpp
   game/effects/prevent_damage_handler.cpp
   game/effects/regenerate_handler.cpp
+  game/effects/mana_handler.cpp
   game/effects/gain_control_handler.cpp
   game/effects/set_state_handler.cpp
   game/effects/tap_untap_handler.cpp

@@ -1,0 +1,139 @@
+// Mana (SP$ Mana / DB$ Mana): the resolve side. The support side is libcockatrice/rules/effects/mana.cpp. The
+// controller's pool gets the mana as plain mana; undo takes it back while it is still in the pool.
+
+#include "../effect_handler.h"
+#include "../effect_support.h"
+#include "../server_card.h"
+#include "../server_counter.h"
+#include "../server_game.h"
+#include "../server_mana.h"
+#include "../server_player.h"
+#include "../../server_response_containers.h"
+
+#include <libcockatrice/protocol/pb/event_set_counter.pb.h>
+#include <libcockatrice/rules/card_script.h>
+
+using effecthandlers::findLivePlayer;
+
+namespace
+{
+
+const QString kFamily = QStringLiteral("Mana");
+
+void addToPool(Server_Player *player, int counterId, int delta, GameEventStorage &ges)
+{
+    Server_Counter *counter = player->getCounters().value(counterId, nullptr);
+    if (counter && counter->incrementCount(delta)) {
+        Event_SetCounter event;
+        event.set_counter_id(counterId);
+        event.set_value(counter->getCount());
+        ges.enqueueGameEvent(event, player->getPlayerId());
+    }
+}
+
+class AddManaEffect : public PlannedEffect
+{
+public:
+    AddManaEffect(Server_Player *_player, QString _letters) : player(_player), letters(std::move(_letters))
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        QMap<int, int> deltas;
+        for (const QChar letter : letters) {
+            const int id = ManaTapper::counterIdFor(player, letter);
+            if (id >= 0) {
+                deltas[id] += 1;
+            }
+        }
+        if (deltas.isEmpty()) {
+            return;
+        }
+        QVariantList flat;
+        for (auto it = deltas.cbegin(); it != deltas.cend(); ++it) {
+            addToPool(player, it.key(), it.value(), ges);
+            flat << it.key() << it.value();
+        }
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kFamily;
+        step.playerId = player->getPlayerId();
+        step.data.insert(QStringLiteral("pool"), flat);
+        undoSteps.append(step);
+    }
+
+private:
+    Server_Player *player;
+    QString letters;
+};
+
+class ManaHandler : public EffectHandler
+{
+public:
+    QString family() const override
+    {
+        return kFamily;
+    }
+
+    QStringList apis() const override
+    {
+        return {QStringLiteral("Mana")};
+    }
+
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        if (ctx.targeted) {
+            return QStringLiteral("Mana with a target is not resolved by the server yet");
+        }
+        const QString produced = link.param(QStringLiteral("Produced")).trimmed();
+        const QStringList tokens = produced.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        int amount = 1;
+        if (!effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount, QStringLiteral("1"))) {
+            return QStringLiteral("how much mana this adds can't be counted; add it by hand");
+        }
+        QString letters;
+        for (int i = 0; i < qMax(0, amount); ++i) {
+            letters += tokens.join(QString());
+        }
+        for (const QChar c : letters) {
+            if (ManaTapper::counterIdFor(ctx.caster, c) < 0) {
+                return QStringLiteral("this player has no %1 mana counter").arg(c);
+            }
+        }
+        out.effects.append(std::make_shared<AddManaEffect>(ctx.caster, letters));
+        return {};
+    }
+
+    QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
+    {
+        Server_Player *player = findLivePlayer(game, step.playerId);
+        if (!player) {
+            return QStringLiteral("the player is no longer in the game");
+        }
+        const QVariantList flat = step.data.value(QStringLiteral("pool")).toList();
+        for (int i = 0; i + 1 < flat.size(); i += 2) {
+            const Server_Counter *counter = player->getCounters().value(flat[i].toInt(), nullptr);
+            if (!counter || counter->getCount() < flat[i + 1].toInt()) {
+                return QStringLiteral("the mana is no longer in the pool");
+            }
+        }
+        return {};
+    }
+
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
+    {
+        Server_Player *player = findLivePlayer(game, step.playerId);
+        const QVariantList flat = step.data.value(QStringLiteral("pool")).toList();
+        for (int i = 0; i + 1 < flat.size(); i += 2) {
+            addToPool(player, flat[i].toInt(), -flat[i + 1].toInt(), ges);
+        }
+    }
+};
+
+} // namespace
+
+std::shared_ptr<const EffectHandler> effecthandlers::makeManaHandler()
+{
+    return std::make_shared<ManaHandler>();
+}
