@@ -1707,7 +1707,11 @@ QString CardEffectResolver::resolve(Server_Card *card,
     remembered.produced = delayedRemembers;
     handlerContext.remembered = &remembered;
     handlerContext.tokensPlanned = &tokensPlanned;
-    QHash<const Server_Player *, int> milledSoFar; // cards earlier Mill links of this plan take off each library
+    QHash<const Server_Player *, int> milledSoFar; // cards earlier Mill and Draw links of this plan take off each library
+    // PROMPT-AFTER: the cards earlier Draw links of this plan will put into each hand, in draw order, so a later
+    // Discard can ask about them before anything has moved (the library's top cards are known to the server).
+    QHash<const Server_Player *, QList<Server_Card *>> plannedDrawn;
+    bool handChangedByOther = false; // a link other than Draw changed a hand: later hand picks can't be asked
     for (const auto &payment : unlessPayments) {
         Step step{Step::Handler, {}, 0};
         step.effect = std::make_shared<UnlessPaymentEffect>(payment.first, payment.second);
@@ -1751,10 +1755,17 @@ QString CardEffectResolver::resolve(Server_Card *card,
             return replacer ? QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer))
                             : QString();
         };
-        if ((api == QLatin1String("Discard") && !handChangedBy.isEmpty()) ||
+        if ((api == QLatin1String("Discard") && handChangedByOther) ||
             (api == QLatin1String("Sacrifice") && !boardChangedBy.isEmpty())) {
             return QStringLiteral("%1 depends on what %2 did first (prompt:after-%2); resolve it by hand")
                 .arg(api, api == QLatin1String("Discard") ? handChangedBy : boardChangedBy);
+        }
+        if ((api == QLatin1String("ChangeZone") || api == QLatin1String("Discard") ||
+             (registeredCheck && registeredCheck->changesHand))) {
+            handChangedByOther = true;
+            if (handChangedBy.isEmpty() || handChangedBy == QLatin1String("draw")) {
+                handChangedBy = api.toLower();
+            }
         }
         if ((api == QLatin1String("Draw") || api == QLatin1String("ChangeZone") || api == QLatin1String("Discard") ||
              (registeredCheck && registeredCheck->changesHand)) &&
@@ -1810,7 +1821,19 @@ QString CardEffectResolver::resolve(Server_Card *card,
                                          QStringLiteral("1"))) {
                 return QStringLiteral("this spell has no draw amount the server can work out; resolve it by hand");
             }
-            steps.append({Step::Draw, definedPlayers(defined), drawn});
+            const QList<Server_Player *> drawers = definedPlayers(defined);
+            for (Server_Player *p : drawers) {
+                // PROMPT-AFTER: the cards this draw will take, as the plan sees the library.
+                Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
+                const int already = milledSoFar.value(p);
+                const int size = deck ? int(deck->getCards().size()) : 0;
+                const int taken = qMax(0, qMin(drawn, size - already));
+                for (int i = 0; i < taken; ++i) {
+                    plannedDrawn[p].append(deck->getCards().at(already + i));
+                }
+                milledSoFar[p] = already + taken;
+            }
+            steps.append({Step::Draw, drawers, drawn});
             ++supportedEffects;
         } else if (api == QLatin1String("Mill")) {
             if (targeted && !target.player) {
@@ -2217,6 +2240,16 @@ QString CardEffectResolver::resolve(Server_Card *card,
                         break;
                     }
                 }
+            } else if (const QString who = link.param(QStringLiteral("Defined")).trimmed();
+                       who == QLatin1String("TriggeredCard") || who == QLatin1String("TriggeredCardLKICopy")) {
+                // The permanent whose entering set the trigger off, while it is still on a battlefield.
+                Server_Card *entered = card->getOfferedEventCard();
+                Server_CardZone *enteredZone = entered ? entered->getZone() : nullptr;
+                auto *enteredController = enteredZone ? qobject_cast<Server_Player *>(enteredZone->getPlayer()) : nullptr;
+                if (!enteredController || enteredZone->getName() != QLatin1String(ZoneNames::TABLE)) {
+                    return QStringLiteral("the permanent that entered is no longer on a battlefield; put the counters on by hand");
+                }
+                reason = addCounters(entered, enteredController);
             } else {
                 // Defined$ Self: the permanent an offered trigger came from, while it is still on a battlefield.
                 Server_CardZone *zone = sourcePermanent ? sourcePermanent->getZone() : nullptr;
@@ -2270,7 +2303,11 @@ QString CardEffectResolver::resolve(Server_Card *card,
             for (Server_Player *p : affected) {
                 Server_CardZone *zone = p->getZones().value(discard ? ZoneNames::HAND : ZoneNames::TABLE);
                 QList<Server_Card *> candidates;
-                for (Server_Card *c : zone ? zone->getCards() : QList<Server_Card *>()) {
+                QList<Server_Card *> pool = zone ? zone->getCards() : QList<Server_Card *>();
+                if (discard) {
+                    pool.append(plannedDrawn.value(p)); // PROMPT-AFTER: cards an earlier Draw link will have put here
+                }
+                for (Server_Card *c : pool) {
                     const rules::Match m =
                         valid.isEmpty() ? rules::Match::Yes
                                         : selector.matches(factsOf(library, c, p == caster,
@@ -2304,13 +2341,27 @@ QString CardEffectResolver::resolve(Server_Card *card,
                         o.cardId = c->getId();
                         spec.options.append(o);
                     }
+                    bool revealsDrawn = false;
+                    for (const Server_Card *c : candidates) {
+                        revealsDrawn = revealsDrawn || plannedDrawn.value(p).contains(const_cast<Server_Card *>(c));
+                    }
+                    if (revealsDrawn && prompts.truncateAtReveal && prompts.wouldAsk()) {
+                        // The caster never answered: keep the draw, leave this pick and the rest for the players.
+                        prompts.truncated = true;
+                        break;
+                    }
                     QStringList keys;
                     if (!ask(spec, keys)) {
+                        prompts.revealsDraw = revealsDrawn && prompts.needed.valid;
                         return prompts.refusal; // empty when cursor->needed holds the question to ask
                     }
                     chosen.clear();
                     for (const QString &key : keys) {
-                        chosen.append(zone->getCard(key.mid(1).toInt()));
+                        for (Server_Card *c : candidates) {
+                            if (c->getId() == key.mid(1).toInt()) {
+                                chosen.append(c);
+                            }
+                        }
                     }
                 }
                 if (discard) {
@@ -2333,6 +2384,11 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 }
             }
             ++supportedEffects;
+            if (prompts.truncated) {
+                skippedWarnings.append(QStringLiteral("the discard that depends on the cards just drawn, and everything "
+                                                      "after it"));
+                break;
+            }
         } else if ((api == QLatin1String("Pump") && (targeted || link.has(QStringLiteral("Defined")))) ||
                    (api == QLatin1String("PumpAll") && !targeted)) {
             EndOfTurnBuff proto;
@@ -2876,7 +2932,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
         ges.enqueueGameEvent(notice, caster->getPlayerId());
     }
 
-    if (!spellPlaced) {
+    if (prompts.truncated) {
+        record.noSpell = true; // the spell stays on the stack for the players to finish by hand
+    } else if (!spellPlaced) {
         if (flashbackExile) {
             const QString name = nameOf(card);
             moveCards(ges, caster, stack, {card}, caster->getZones().value(ZoneNames::EXILE), 0);
@@ -3293,8 +3351,19 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 if (!hand || !deck) {
                     return QStringLiteral("%1's zones are unavailable").arg(p->getPlayerName());
                 }
+                // A card this resolve drew and then discarded is in the graveyard; the later Discard step's
+                // undo puts it back in hand before this step runs (PROMPT-AFTER).
+                QSet<int> discardedLater;
+                for (int later = stepIndex + 1; later < int(record.steps.size()); ++later) {
+                    const ResolveUndoStep &laterStep = record.steps.at(later);
+                    if (laterStep.kind == ResolveUndoStep::Discard && laterStep.playerId == step.playerId) {
+                        for (int id : laterStep.discardedCardIds) {
+                            discardedLater.insert(id);
+                        }
+                    }
+                }
                 for (int cardId : step.drawnCardIds) {
-                    if (!hand->getCard(cardId)) {
+                    if (!hand->getCard(cardId) && !discardedLater.contains(cardId)) {
                         return QStringLiteral("a card drawn by %1 is no longer in hand").arg(p->getPlayerName());
                     }
                 }

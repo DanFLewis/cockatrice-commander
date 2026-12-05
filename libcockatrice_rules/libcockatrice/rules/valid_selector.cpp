@@ -265,8 +265,12 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
                 const int have = stat == QLatin1String("cmc")     ? card.cmc
                                  : stat == QLatin1String("power") ? card.power
                                                                   : card.toughness;
-                const int rhs = isX ? *card.xValue : number;
-                m = !known ? Match::Unknown : (flag ? have >= rhs : have <= rhs) ? Match::Yes : Match::No;
+                if (!known) {
+                    m = Match::Unknown;
+                } else {
+                    const int rhs = isX ? *card.xValue : number;
+                    m = (flag ? have >= rhs : have <= rhs) ? Match::Yes : Match::No;
+                }
             } else if (parseKeywordProp(prop, keyword, flag)) {
                 m = flag ? notType(hasKeywordFact(card, keyword)) : hasKeywordFact(card, keyword);
             } else if (QString op, kind; parseCounterProp(prop, op, number, kind)) {

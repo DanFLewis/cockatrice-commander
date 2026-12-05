@@ -628,7 +628,7 @@ bool commandOffersZoneBatches(GameCommand::GameCommandType type)
 {
     return type == GameCommand::RESOLVE_CARD || type == GameCommand::ACTIVATE_ABILITY ||
            type == GameCommand::PROMPT_RESPONSE || type == GameCommand::PAY_COST ||
-           type == GameCommand::DEAL_COMBAT_DAMAGE;
+           type == GameCommand::TAP_FOR_MANA || type == GameCommand::DEAL_COMBAT_DAMAGE;
 }
 } // namespace
 
@@ -646,7 +646,8 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &command, Respo
     SagaLoreWatch sagaLore(g); // lore counters before the command, whoever changes them
     g->takeResolveEntered();
     const int resolvesBefore = g->getResolvesRecorded();
-    QList<QPair<int, int>> sagaOffers; // offers made after a resolve; its undo withdraws them with the rest
+    const int manaBefore = getManaActionsRecorded();
+    QList<QPair<int, int>> sagaOffers; // offers made after a resolve or mana tap; undo withdraws them with the rest
     const Response::ResponseCode response = dispatchGameCommand(command, rc, ges);
     if (response == Response::RespOk && type != GameCommand::UNDO_RESOLVE) {
         offerEnterCopies(g, ges); // a card entering as a copy becomes one before its replacements and triggers
@@ -682,6 +683,8 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &command, Respo
     }
     if (!sagaOffers.isEmpty() && g->getResolvesRecorded() > resolvesBefore) {
         g->addOffersToLastResolve(sagaOffers);
+    } else if (!sagaOffers.isEmpty() && getManaActionsRecorded() > manaBefore) {
+        addOffersToLastMana(sagaOffers);
     }
     // Leaving removes this participant and may close the game; removeParticipant recomputes and flushes for itself.
     g->recomputeStatics(ges);
