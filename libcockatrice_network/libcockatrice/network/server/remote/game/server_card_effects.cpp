@@ -2526,17 +2526,18 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 int defPlayer = -1;
                 int defCard = -1;
                 if (tokenPlan.attacking == Attacking::Player) {
-                    Server_Player *remembered = findLivePlayer(game, tokenPlan.attackPlayerId);
-                    if (!remembered || remembered == tokenOwner) {
+                    Server_Player *rememberedPlayer = findLivePlayer(game, tokenPlan.attackPlayerId);
+                    if (!rememberedPlayer || rememberedPlayer == tokenOwner) {
                         return QStringLiteral("the player these tokens attack is no longer in the game; put them into combat by hand");
                     }
-                    defPlayer = remembered->getPlayerId();
+                    defPlayer = rememberedPlayer->getPlayerId();
                     if (tokenPlan.attackPlaneswalkers) {
                         PromptSpec spec;
                         spec.kind = PromptSpec::PickMode;
                         spec.text = QStringLiteral("Attack the player or a planeswalker they control");
-                        spec.options.append({QStringLiteral("p"), QString::fromStdString(remembered->getUserInfo()->name())});
-                        if (Server_CardZone *theirTable = remembered->getZones().value(ZoneNames::TABLE)) {
+                        spec.options.append(
+                            {QStringLiteral("p"), QString::fromStdString(rememberedPlayer->getUserInfo()->name())});
+                        if (Server_CardZone *theirTable = rememberedPlayer->getZones().value(ZoneNames::TABLE)) {
                             for (Server_Card *c : theirTable->getCards()) {
                                 const rules::CardFacts facts = serverrules::factsOf(library, c, false);
                                 if (facts.typesKnown && facts.types.contains(QStringLiteral("Planeswalker"))) {
@@ -2582,7 +2583,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
                             if (!ask(spec, keys)) {
                                 return prompts.refusal;
                             }
-                            defPlayer = keys.first().mid(1).toInt();
+                            if (!keys.isEmpty()) {
+                                defPlayer = keys.first().mid(1).toInt();
+                            }
                         }
                     }
                 } else {
