@@ -690,6 +690,8 @@ bool zoneListHas(const QString &list, const char *zone)
 /// @p caster. Adds to @p out: applied when it applies and is plain, vetoes when it might apply but can't be
 /// computed (condition, amount counted at cast time, selector the server can't answer), nothing otherwise.
 void considerCostStatic(CostChanges &out,
+                        Server_Game *game,
+                        bool forAbility,
                         const rules::CardScriptLibrary &library,
                         const rules::ScriptAbility &s,
                         const rules::CardFace &sourceFace,
@@ -720,11 +722,16 @@ void considerCostStatic(CostChanges &out,
     if (!zoneListHas(effectZone, sourceZone)) {
         return;
     }
-    const rules::CostModifier mod = rules::CostModifier::parse(s, sourceFace.svars);
-    if (mod.applies == rules::CostModifier::Applies::Ability) {
-        return; // costs of abilities are not planned here
+    rules::CostModifier mod = rules::CostModifier::parse(s, sourceFace.svars);
+    // COST-S1: a static prices spells or activated abilities; the one being priced decides which it is.
+    if (mod.applies == (forAbility ? rules::CostModifier::Applies::Spell : rules::CostModifier::Applies::Ability)) {
+        return;
     }
-    if (!mod.affectedZone.isEmpty() && !zoneListHas(mod.affectedZone, ZoneNames::STACK)) {
+    if (forAbility && !mod.validSpell.isEmpty()) {
+        veto(); // `ValidSpell$ Activated.Equip`: which ability it names is not read here
+        return;
+    }
+    if (!mod.affectedZone.isEmpty() && !zoneListHas(mod.affectedZone, forAbility ? ZoneNames::TABLE : ZoneNames::STACK)) {
         return;
     }
     if (!mod.isSupported() || mod.activator == rules::CostModifier::Activator::Other) {
@@ -748,6 +755,19 @@ void considerCostStatic(CostChanges &out,
         case rules::Match::Yes:
             break;
     }
+    if (mod.counted) {
+        // A reduction or raise "for each ...": counted now, from the static's own side of the table.
+        const QList<Server_Player *> players = serverrules::livePlayers(game);
+        const rules::BoardView board = serverrules::buildBoard(players, library, controller, source,
+                                                               serverrules::anyTypeChangingStatic(players, library));
+        const std::optional<int> value = mod.count.evaluate(board);
+        if (!value) {
+            veto();
+            return;
+        }
+        mod.amount = qMax(0, *value);
+        mod.counted = false;
+    }
     out.modifiers.append(mod);
     out.adjustments.append({source->getId(), source->getName(), mod.kind == rules::CostModifier::Kind::Raise});
 }
@@ -760,10 +780,11 @@ CostChanges costChanges(Server_Game *game,
                         const Server_Card *spell,
                         const Server_Player *caster,
                         const rules::CardFace &spellFace,
-                        bool optionalCostsChosen = false)
+                        bool optionalCostsChosen = false,
+                        bool forAbility = false)
 {
     CostChanges out;
-    for (const QString &keyword : spellFace.keywords) {
+    for (const QString &keyword : forAbility ? QStringList() : spellFace.keywords) {
         for (const QString &costKeyword : kCostKeywords) {
             // ALT-S3: when the payer said how many times they kick (and whether to buy back), those optional costs are
             // in the plan and no longer make the cost uncertain.
@@ -774,8 +795,13 @@ CostChanges costChanges(Server_Game *game,
             }
         }
     }
-    for (const rules::ScriptAbility &s : spellFace.statics) {
-        considerCostStatic(out, library, s, spellFace, spell, ZoneNames::STACK, caster, spell, caster);
+    // An ability's token stands for its source card: that card is what ValidCard$ is matched against.
+    const Server_Card *subject = forAbility && spell->getOfferedTriggerSource() ? spell->getOfferedTriggerSource() : spell;
+    if (!forAbility) {
+        for (const rules::ScriptAbility &s : spellFace.statics) {
+            considerCostStatic(out, game, forAbility, library, s, spellFace, spell, ZoneNames::STACK, caster, spell,
+                               caster);
+        }
     }
     for (Server_Player *other : serverrules::livePlayers(game)) {
         for (const char *zoneName : {ZoneNames::TABLE, ZoneNames::COMMAND}) {
@@ -792,7 +818,7 @@ CostChanges costChanges(Server_Game *game,
                     continue;
                 }
                 for (const rules::ScriptAbility &s : face->statics) {
-                    considerCostStatic(out, library, s, *face, card, zoneName, other, spell, caster);
+                    considerCostStatic(out, game, forAbility, library, s, *face, card, zoneName, other, subject, caster);
                 }
             }
         }
@@ -858,6 +884,12 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 rules::ScriptAbility offered;
                 if (rules::AttachSpec::activatedAbility(*spellFace, index, offered)) {
                     cost = rules::Cost::parse(offered.param(QStringLiteral("Cost")));
+                    // COST-S1: ReduceCost / RaiseCost statics that name abilities price it too.
+                    changes = costChanges(game, *library, spell, player, *spellFace, false, true);
+                    if (!changes.vetoer.isEmpty()) {
+                        result.costMayChange = true;
+                        result.issues << QStringLiteral("cost may be changed by %1; check the payment").arg(changes.vetoer);
+                    }
                 } else {
                     costProblems << QStringLiteral("cost:no-ability");
                 }

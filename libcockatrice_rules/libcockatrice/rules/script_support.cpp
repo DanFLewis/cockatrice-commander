@@ -5,6 +5,7 @@
 #include "alt_cast_spec.h"
 #include "attach_spec.h"
 #include "choose_spec.h"
+#include "cost_modifier.h"
 #include "count_expr.h"
 #include "combat_restriction.h"
 #include "defined_spec.h"
@@ -542,6 +543,26 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
     // A combat restriction the server reports as advisory issues (CR-S2): supported ones don't veto the card.
     // Conditional and Target$ ones are unsupported and fall through to the veto below.
     if (CombatRestriction::parse(ability).isSupported()) {
+        return;
+    }
+    // COST-S1: ReduceCost / RaiseCost are priced by the server when it plans a payment (CostPayer); one it can
+    // read is supported, one it can't stays manual with the part that is unreadable.
+    if (CostModifier::isCostModifier(ability)) {
+        const CostModifier mod = CostModifier::parse(ability, face.svars);
+        QStringList why = mod.reasons;
+        if (mod.activator == CostModifier::Activator::Other) {
+            why.append(QStringLiteral("activator:") + mod.activatorText);
+        }
+        if (mod.applies == CostModifier::Applies::Spell && !mod.validSpell.isEmpty()) {
+            why.append(QStringLiteral("validSpell:") + mod.validSpell);
+        }
+        why.removeDuplicates();
+        if (why.isEmpty()) {
+            return;
+        }
+        for (const QString &reason : why) {
+            reasons.append(QStringLiteral("static:") + ability.api + QLatin1Char(':') + reason);
+        }
         return;
     }
     if (ability.api != QLatin1String("Continuous")) {
