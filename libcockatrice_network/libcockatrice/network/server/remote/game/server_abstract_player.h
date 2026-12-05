@@ -144,6 +144,9 @@ public:
                               Server_CardZone *targetzone);
 
     void unattachCard(GameEventStorage &ges, Server_Card *card);
+    /// A manual P/T edit makes the card's P/T a sticky override that the automated P/T leaves alone, until
+    /// the player clears it (empty value, or the card's base).
+    void markPtOverride(const QString &zoneName, int cardId, const QString &value);
     Response::ResponseCode setCardAttrHelper(GameEventStorage &ges,
                                              int targetPlayerId,
                                              const QString &zone,
