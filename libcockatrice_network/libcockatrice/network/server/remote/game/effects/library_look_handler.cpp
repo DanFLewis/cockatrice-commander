@@ -398,7 +398,7 @@ public:
                 }
             }
             const QList<int> there = top ? library.mid(0, present.size())
-                                         : library.mid(qMax(0, int(library.size()) - present.size()));
+                                         : library.mid(qMax<qsizetype>(0, library.size() - present.size()));
             if (there != present) {
                 return QStringLiteral("%1's library has been reordered or shuffled since the look").arg(p->getPlayerName());
             }
