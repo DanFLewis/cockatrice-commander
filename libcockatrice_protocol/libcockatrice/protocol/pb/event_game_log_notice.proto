@@ -98,6 +98,9 @@ message Event_GameLogNotice {
         // A phase or step the receiving player set a stop for began (value is the phase, the event's player is
         // the stopper), sent to the stopper and to the active player. Nothing waits on it.
         PHASE_STOP = 51;
+        // Automated card effects: a ChangeZoneAll or SacrificeAll (card_name) moved only the first 100 cards; value is how many
+        // more matched and were left where they are, for the players to move by hand
+        ZONE_ALL_CAPPED = 52;
     }
 
     extend GameEvent {
