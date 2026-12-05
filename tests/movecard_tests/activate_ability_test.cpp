@@ -607,8 +607,6 @@ TEST_F(ActivateTest, ManualTappingStaysUnchanged)
     EXPECT_EQ(pool(players[0], QStringLiteral("u")), 1);
 }
 
-} // namespace
-
 TEST_F(ActivateTest, AbilityListUsesTheIndicesActivationExpects)
 {
     startGame();
@@ -735,3 +733,5 @@ TEST_F(LoyaltyTest, ZeroLoyaltyAdvisory)
     EXPECT_EQ(loyaltyOf(card), 0);
     EXPECT_TRUE(reasonOf(ges, Event_GameLogNotice::ABILITY_ACTIVATED).contains(QStringLiteral("graveyard")));
 }
+
+} // namespace
