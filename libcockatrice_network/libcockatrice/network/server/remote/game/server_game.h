@@ -425,6 +425,9 @@ public:
     QStringList eotKeywordsOf(int playerId, int cardId) const;
     /// "+3/+3, Trample" for the card, or an empty string when no buff applies (ServerInfo_Card.eot_buffs).
     QString eotSummaryOf(int playerId, int cardId) const;
+    /// Regeneration shields (EndOfTurnBuff::regenShield) on the card. A shield is consumed through
+    /// effectsupport-style helpers in server_card_effects.cpp, and cleared with the other EOT buffs.
+    int regenShieldsOf(int playerId, int cardId) const;
     bool kickParticipant(int playerId);
     void startGameIfReady(bool forceStartGame);
     void stopGameIfFinished();
