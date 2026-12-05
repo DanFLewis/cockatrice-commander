@@ -39,10 +39,10 @@ struct Step
         Life,
         LeaveBattlefield,
     } kind;
-    QList<Server_Player *> players;
+    QList<Server_Player *> players = {};
     int amount = 0;
     /// LeaveBattlefield: cards keyed by (battlefield they are on, owner whose zone they go to)
-    QMap<std::pair<Server_Player *, Server_Player *>, QList<Server_Card *>> cards;
+    QMap<std::pair<Server_Player *, Server_Player *>, QList<Server_Card *>> cards = {};
     /// LeaveBattlefield: the owner's zone the cards go to, and where in it (-1 is the bottom)
     QString destination = ZoneNames::GRAVE;
     int x = 0;

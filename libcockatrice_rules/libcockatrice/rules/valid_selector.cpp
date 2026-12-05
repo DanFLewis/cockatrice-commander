@@ -40,7 +40,7 @@ const QSet<QString> &nonCreatureWords()
         "Trap",      "Adventure", "Lesson",    "Siege",    "Class",    "Case",      "Room",      "Background",
         "Attraction", "Powerstone", "Incubator", "Map",    "Junk",     "Shard",     "Role",      "Desert",
         "Gate",      "Lair",      "Locus",     "Mine",     "Tower",    "Cave",      "Sphere",    "Town",
-        "Rune",      "Spell",     "Cartouche", "Lesson"};
+        "Rune",      "Spell",     "Cartouche"};
     return words;
 }
 

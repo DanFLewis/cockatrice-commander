@@ -89,8 +89,8 @@ std::optional<int> countDomain(const BoardView &board)
         if (!card.youControl) {
             continue;
         }
-        if (!card.typesKnown) {
-            return std::nullopt; // it might be a land
+        if (!card.typesKnown || card.typesMutable) {
+            return std::nullopt; // it might be a land, or a static may have changed basic land types
         }
         if (!card.types.contains(QLatin1String("Land"))) {
             continue;
