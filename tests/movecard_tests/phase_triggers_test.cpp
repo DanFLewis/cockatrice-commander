@@ -144,26 +144,14 @@ const char *kScripts[][2] = {
     {"gated", "Name:Test Gated\nManaCost:2\nTypes:Artifact\n"
               "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | IsPresent$ Creature.YouCtrl | "
               "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
-    {"landgate", "Name:Test Landgate
-ManaCost:2
-Types:Artifact
-"
+    {"landgate", "Name:Test Landgate\nManaCost:2\nTypes:Artifact\n"
                  "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | CheckSVar$ X | "
-                 "SVarCompare$ GE2 | Execute$ TrigLife
-SVar:TrigLife:DB$ GainLife | LifeAmount$ 1
-"
-                 "SVar:X:Count$Valid Land.YouCtrl
-"},
-    {"history", "Name:Test History
-ManaCost:2
-Types:Artifact
-"
+                 "SVarCompare$ GE2 | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"
+                 "SVar:X:Count$Valid Land.YouCtrl\n"},
+    {"history", "Name:Test History\nManaCost:2\nTypes:Artifact\n"
                 "T:Mode$ Phase | Phase$ End of Turn | ValidPlayer$ You | TriggerZones$ Battlefield | CheckSVar$ X | "
-                "Execute$ TrigLife
-SVar:TrigLife:DB$ GainLife | LifeAmount$ 1
-"
-                "SVar:X:Count$LifeYouGainedThisTurn
-"},
+                "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"
+                "SVar:X:Count$LifeYouGainedThisTurn\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -562,19 +550,8 @@ TEST_F(PhaseTriggersTest, CheckSVarIsCheckedAgainOnResolution)
     EXPECT_EQ(players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount(), life);
 }
 
-TEST_F(PhaseTriggersTest, CheckSVarOffReadableHistoryStaysManualWithItsReason)
+TEST_F(PhaseTriggersTest, CheckSVarOnHistoryStaysManualWithItsReason)
 {
-    const QString text = QStringLiteral(
-        "Name:Test History
-ManaCost:2
-Types:Artifact
-"
-        "T:Mode$ Phase | Phase$ End of Turn | ValidPlayer$ You | CheckSVar$ X | Execute$ TrigLife
-"
-        "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1
-SVar:X:Count$LifeYouGainedThisTurn
-");
-    server.library.addScript("history2", text);
     const auto found = server.library.find("Test History");
     ASSERT_TRUE(found);
     const rules::FaceSupport support = rules::checkSupport(found.script->faces[found.face]);
