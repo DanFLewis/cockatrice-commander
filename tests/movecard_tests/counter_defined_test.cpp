@@ -385,8 +385,6 @@ protected:
 
 
 
-} // namespace
-
 TEST_F(CounterDefinedTest, SupportCheck)
 {
     using rules::checkAbilityLink;
@@ -558,4 +556,6 @@ TEST_F(CounterDefinedTest, RealScriptsAreSupportedWhenTheCardsFolderIsSet)
     ASSERT_FALSE(support.abilities.isEmpty());
     EXPECT_TRUE(support.abilities.first().supported) << support.abilities.first().reasons.join(", ").toStdString();
 }
+
+} // namespace
 

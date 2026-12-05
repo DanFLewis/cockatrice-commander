@@ -22,17 +22,18 @@ QStringList checkUntapRemembered(const ScriptAbility &ability, bool playerChosen
 }
 
 /// Taps or untaps the one targeted permanent (or, for Untap, the remembered cards); players can't be targeted.
+/// TAP-DEFINED: with no ValidTgts the subject is `Defined$` (Self, Targeted, Enchanted, Equipped, Remembered...), and
+/// Forge reads a missing `Defined$` as Self ("untap this artifact").
 QStringList checkTapUntap(const ScriptAbility &ability, bool playerChosen)
 {
     if (ability.api == QLatin1String("Untap") && !ability.has(QStringLiteral("ValidTgts")) &&
         ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered")) {
         return checkUntapRemembered(ability, playerChosen);
     }
-    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax"};
+    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Defined"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
-    if (!ability.has(QStringLiteral("ValidTgts"))) {
-        reasons.append(QStringLiteral("targets:none"));
-    } else if (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
+    // A missing Defined$ is Self, which needs nothing more; a named one was read by checkLinkParams.
+    if (ability.has(QStringLiteral("ValidTgts")) && TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
         reasons.append(QStringLiteral("valid:Player"));
     }
     return reasons;
