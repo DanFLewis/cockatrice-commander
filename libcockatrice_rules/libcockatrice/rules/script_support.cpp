@@ -181,6 +181,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::Blocks:
         case TriggerSpec::Event::TapsForMana:
         case TriggerSpec::Event::TurnFaceUp:
+        case TriggerSpec::Event::BecomeMonstrous:
         case TriggerSpec::Event::BecomesTarget:
         case TriggerSpec::Event::DamageDone:
             scope.hasTriggeredCardController = true;

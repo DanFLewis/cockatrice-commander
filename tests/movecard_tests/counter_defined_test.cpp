@@ -110,13 +110,17 @@ const char *kScripts[][2] = {
     {"remover", "Name:Test Remover\nManaCost:G\nTypes:Sorcery\n"
                 "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | NumDef$ 1 | SubAbility$ DBRem\n"
                 "SVar:DBRem:DB$ RemoveCounter | Defined$ Targeted | CounterType$ P1P1 | CounterNum$ 1\n"},
+    {"lifehydra", "Name:Test Lifehydra\nManaCost:2 G\nTypes:Creature Hydra\nPT:5/5\n"
+                  "A:AB$ PutCounter | Cost$ 0 | Monstrosity$ 3\n"
+                  "T:Mode$ BecomeMonstrous | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                  "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Adapter", "Test Monster", "Test Chooser", "Test Chooser", "Test Twokind", "Test Linker", "Test Remover"}) {
+    for (const char *name : {"Test Adapter", "Test Monster", "Test Chooser", "Test Chooser", "Test Twokind", "Test Linker", "Test Remover", "Test Lifehydra"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -457,6 +461,43 @@ TEST_F(CounterDefinedTest, MonstrosityPutsCountersOnceAndUndoes)
     EXPECT_FALSE(hydra->isMonstrous());
 }
 
+// Through the full command path, which is what offers triggers after the command.
+static Response::ResponseCode resolveWithOffers(Server_Player *player, Server_Card *card, GameEventStorage &ges)
+{
+    GameCommand command;
+    command.MutableExtension(Command_ResolveCard::ext)->set_card_id(card->getId());
+    ResponseContainer rc(0);
+    return player->processGameCommand(command, rc, ges);
+}
+
+static QList<Server_Card *> offeredTriggers(Server_Player *player)
+{
+    QList<Server_Card *> result;
+    for (Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedTrigger()) {
+            result.append(card);
+        }
+    }
+    return result;
+}
+
+TEST_F(CounterDefinedTest, BecomingMonstrousOffersTheTriggerOnlyTheFirstTime)
+{
+    startGame();
+    Server_Card *hydra = put(players[0], "Test Lifehydra", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], hydra, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveWithOffers(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(hydra->isMonstrous());
+    EXPECT_EQ(offeredTriggers(players[0]).size(), 1);
+    // Already monstrous: a second Monstrosity does nothing and offers nothing more.
+    Server_Card *again = activate(players[0], hydra, 0);
+    GameEventStorage second;
+    ASSERT_EQ(resolveWithOffers(players[0], again, second), Response::RespOk) << refusalOf(second).toStdString();
+    EXPECT_EQ(offeredTriggers(players[0]).size(), 1);
+    EXPECT_EQ(countOf(hydra, "+1/+1"), 3);
+}
+
 TEST_F(CounterDefinedTest, ChoicesAsksWhichPermanentAndSkipsAskingForOne)
 {
     startGame();
@@ -549,7 +590,7 @@ TEST_F(CounterDefinedTest, RealScriptsAreSupportedWhenTheCardsFolderIsSet)
     const QString link = empathy->faces.first().svars.value(QStringLiteral("PutCounter"));
     ASSERT_FALSE(link.isEmpty());
     EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse(link)), QStringList{});
-    // Monstrosity's own ability is supported; the "becomes monstrous" trigger has no trigger mode yet.
+    // Monstrosity's own ability is supported; the "becomes monstrous" trigger is its own mode (BecomeMonstrous).
     const auto polukranos = server.library.find(QStringLiteral("Polukranos, World Eater")).script;
     ASSERT_NE(polukranos, nullptr);
     const rules::FaceSupport support = rules::checkSupport(polukranos->faces.first());

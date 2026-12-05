@@ -84,6 +84,9 @@ public:
             }
             if (monstrosity) {
                 subject.card->setMonstrous(true);
+                if (!subject.card->getFaceDown() && !subject.card->isOfferedTrigger()) {
+                    subject.controller->getGame()->noteCardEvent(rules::TriggerSpec::Event::BecomeMonstrous, subject.card);
+                }
                 ResolveUndoStep undoStep;
                 undoStep.kind = ResolveUndoStep::Handler;
                 undoStep.handler = kFamily;
