@@ -37,6 +37,8 @@ struct BoardView
     /// How many times the spell being resolved was kicked (`Count$Kicked.A.B`, `Count$TimesKicked`); unset when the
     /// server did not record it (a manual cast), so the amount stays manual.
     std::optional<int> timesKicked;
+    /// Whether it is the controller's turn (`Condition$ PlayerTurn`); unset when the server did not say.
+    std::optional<bool> yourTurn;
     int yourHandSize = 0;
     QList<int> oppHandSizes; ///< one entry per opponent; hand contents are hidden, only sizes are known
 };

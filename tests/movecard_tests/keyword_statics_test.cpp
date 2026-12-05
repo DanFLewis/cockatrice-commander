@@ -10,6 +10,7 @@
 #include "game/server_combat.h"
 #include "game/server_keyword_statics.h"
 #include "game/server_pt_statics.h"
+#include "game/server_rules_support.h"
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
@@ -165,6 +166,37 @@ const char *kScripts[][2] = {
         "Types:Creature Zombie\n"
         "PT:1/1\n"
         "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying | CheckSVar$ Missing | SVarCompare$ GE1\n"},
+    {"dasher",
+        "Name:Test Dasher
+"
+        "ManaCost:1 R
+"
+        "Types:Creature Elf
+"
+        "PT:1/1
+"
+        "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Haste | Condition$ PlayerTurn
+"},
+    {"hellbender",
+        "Name:Test Hellbender
+"
+        "ManaCost:1 R
+"
+        "Types:Creature Elf
+"
+        "PT:2/2
+"
+        "S:Mode$ Continuous | AffectedDefined$ Self | AddPower$ 3 | AddToughness$ 1 | Condition$ Hellbent
+"},
+    {"halo",
+        "Name:Test Halo
+"
+        "ManaCost:2 W
+"
+        "Types:Enchantment Aura
+"
+        "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddPower$ 2 | AddToughness$ 2 | AddKeyword$ Flying | AddType$ Angel
+"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -173,7 +205,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Bear", "Test Anthem", "Test Selfish", "Test Charger", "Test Grower", "Test Hive", "Test Aura", "Test Aura", "Test Sword",
                              "Test Warding", "Test Saga", "Test Saga", "Test Bombadil", "Test Thrall", "Test Banner",
-                             "Test Mystery", "Test Lorebanner", "Test Dimbanner"}) {
+                             "Test Mystery", "Test Lorebanner", "Test Dimbanner", "Test Dasher", "Test Hellbender", "Test Halo"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -596,4 +628,51 @@ TEST_F(KeywordStaticsTest, PtStaticWithAnUnmeasurableGateLeavesTheCardManual)
     QSet<const Server_Card *> uncertain;
     recomputePtStatics(game, server.library, ges, &uncertain);
     EXPECT_TRUE(uncertain.contains(bear));
+}
+
+TEST_F(KeywordStaticsTest, PlayerTurnGateFollowsTheActivePlayer)
+{
+    startGame();
+    Server_Card *dasher = put(players[0], "Test Dasher", ZoneNames::TABLE);
+    const int mine = players[0]->getPlayerId();
+    const int theirs = players[1]->getPlayerId();
+    game->setActivePlayer(mine);
+    EXPECT_EQ(kw(dasher).keywords, (QStringList{"Haste"}));
+    EXPECT_FALSE(kw(dasher).unknown);
+    game->setActivePlayer(theirs);
+    EXPECT_TRUE(kw(dasher).keywords.isEmpty());
+    EXPECT_FALSE(kw(dasher).unknown);
+}
+
+TEST_F(KeywordStaticsTest, HellbentPtStaticFollowsYourHandSize)
+{
+    startGame();
+    Server_Card *card = put(players[0], "Test Hellbender", ZoneNames::TABLE);
+    const auto recompute = [&]() {
+        GameEventStorage ges;
+        QSet<const Server_Card *> uncertain;
+        recomputePtStatics(game, server.library, ges, &uncertain);
+        EXPECT_FALSE(uncertain.contains(card));
+    };
+    recompute();
+    EXPECT_EQ(card->getPT(), QString("2/2")); // a hand full of cards
+    for (Server_Card *inHand : zone(players[0], ZoneNames::HAND)->getCards()) {
+        move(players[0], inHand, ZoneNames::GRAVE);
+    }
+    recompute();
+    EXPECT_EQ(card->getPT(), QString("5/3"));
+}
+
+TEST_F(KeywordStaticsTest, AddTypeShareLineWithPtAndKeywordGrant)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *halo = put(players[0], "Test Halo", ZoneNames::TABLE);
+    attach(players[0], halo, bear);
+    EXPECT_EQ(kw(bear).keywords, (QStringList{"Flying"}));
+    GameEventStorage ges;
+    QSet<const Server_Card *> uncertain;
+    recomputePtStatics(game, server.library, ges, &uncertain);
+    EXPECT_EQ(bear->getPT(), QString("4/4"));
+    EXPECT_TRUE(serverrules::grantedTypesOf(server.library, bear).contains("Angel"));
 }

@@ -293,7 +293,7 @@ TEST(ScriptSupport, ParameterisedAndUnreadableKeywordGrantsStayVetoed)
     for (const char *line : {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Protection from red",
                              "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Ward:Sacrifice a creature",
                              "Mode$ Continuous | AffectedDefined$ Remembered | AddKeyword$ Flying",
-                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | Condition$ Threshold",
+                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | Condition$ Blessing",
                              "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | AffectedZone$ Graveyard"}) {
         CardFace face;
         face.statics.append(ScriptAbility::parse(line));
@@ -1450,4 +1450,32 @@ TEST(ReplacementClassTest, SelfEnterStateLinesAreSupportedAndOthersAreNot)
     CardFace others = face("Event$ Untap | ActiveZones$ Battlefield | ValidCard$ Creature.EnchantedBy | "
                            "ValidStepTurnToController$ You | Layer$ CantHappen", {});
     EXPECT_TRUE(checkSupport(others).vetoed);
+}
+
+TEST(ScriptSupport, ContinuousLayersAddTypeConditionAddAbility)
+{
+    const auto reasons = [](const char *line) {
+        CardFace face;
+        face.statics.append(ScriptAbility::parse(QString::fromLatin1(line)));
+        return checkSupport(face);
+    };
+    // A plain type grant, alone or with P/T and keywords, and a named condition on a grant, are supported.
+    for (const char *line :
+         {"Mode$ Continuous | Affected$ Land | AddType$ Swamp",
+          "Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddPower$ 4 | AddToughness$ 4 | "
+          "AddKeyword$ Flying | AddType$ Angel",
+          "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | Condition$ PlayerTurn",
+          "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1 | Condition$ Threshold"}) {
+        EXPECT_FALSE(reasons(line).vetoedByStatic) << line;
+    }
+    // A type the server cannot read, or one that depends on a condition, stays manual and says why.
+    EXPECT_TRUE(reasons("Mode$ Continuous | Affected$ Creature | AddType$ ChosenType").vetoReasons.contains("type:ChosenType"));
+    EXPECT_TRUE(reasons("Mode$ Continuous | Affected$ Creature | AddType$ Angel | Condition$ Threshold")
+                    .vetoReasons.contains("static-param:Continuous.Condition"));
+    EXPECT_TRUE(reasons("Mode$ Continuous | Affected$ Creature | AddKeyword$ Flying | Condition$ Blessing").vetoedByStatic);
+    // A granted ability is not run: the reason names its kind when the SVar is there.
+    CardFace face;
+    face.svars.insert("Ping", "AB$ Damage | Cost$ T | NumDmg$ 1");
+    face.statics.append(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ Ping"));
+    EXPECT_TRUE(checkSupport(face).vetoReasons.contains("static-param:Continuous.AddAbility.Damage"));
 }

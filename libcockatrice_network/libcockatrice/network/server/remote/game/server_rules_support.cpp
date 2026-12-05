@@ -280,6 +280,9 @@ rules::BoardView buildBoard(const QList<Server_Player *> &players,
                             bool typesMutable)
 {
     rules::BoardView board;
+    if (controller && controller->getGame()) {
+        board.yourTurn = controller->getGame()->getActivePlayer() == controller->getPlayerId();
+    }
     for (const Server_Player *player : players) {
         const bool mine = player == controller;
         if (const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE)) {

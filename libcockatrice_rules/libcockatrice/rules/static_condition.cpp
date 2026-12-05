@@ -1,5 +1,7 @@
 #include "static_condition.h"
 
+#include <QSet>
+
 namespace rules
 {
 
@@ -52,7 +54,7 @@ bool parseCompare(const QString &text, ConditionCompare &out)
 // Parameters that gate a static in ways this type doesn't express.
 bool isOtherConditionKey(const QString &key)
 {
-    static const QStringList keys = {"Condition",       "IsPresent2",         "PresentCompare2", "PresentZone2",
+    static const QStringList keys = {"IsPresent2",         "PresentCompare2", "PresentZone2",
                                      "PresentPlayer",   "PresentDefined",     "CheckSecondSVar", "SecondSVarCompare",
                                      "CheckThirdSVar",  "ThirdSVarCompare",   "IsPresent3",      "PresentCompare3",
                                      "PresentZone3",    "ConditionDefined",   "ConditionPresent", "ConditionCompare",
@@ -84,6 +86,54 @@ std::optional<int> evalSVar(const QString &name, const BoardView &board, const Q
     return CountExpr::parseAmount(name, svars).evaluate(board);
 }
 
+/// The named Forge conditions, from the controller's side of the board. Unset when a needed fact is unknown.
+std::optional<bool> measureNamed(const QString &name, const BoardView &board)
+{
+    if (name == QLatin1String("PlayerTurn") || name == QLatin1String("NotPlayerTurn")) {
+        if (!board.yourTurn) {
+            return std::nullopt;
+        }
+        return name == QLatin1String("PlayerTurn") ? *board.yourTurn : !*board.yourTurn;
+    }
+    if (name == QLatin1String("Threshold")) {
+        return board.yourGraveyard.size() >= 7;
+    }
+    if (name == QLatin1String("Hellbent")) {
+        return board.yourHandSize == 0;
+    }
+    if (name == QLatin1String("Metalcraft")) {
+        const ValidSelector artifacts = ValidSelector::parse(QStringLiteral("Artifact.YouCtrl"));
+        int total = 0;
+        bool known = true;
+        for (const CardFacts &card : board.battlefield) {
+            const Match m = artifacts.matches(card);
+            known = known && m != Match::Unknown;
+            total += m == Match::Yes ? 1 : 0;
+        }
+        if (total >= 3) {
+            return true; // enough already, whatever the unknown ones are
+        }
+        return known ? std::optional<bool>(false) : std::nullopt;
+    }
+    if (name == QLatin1String("Delirium")) {
+        static const QStringList cardTypes = {"Artifact", "Battle",  "Creature", "Enchantment", "Instant",
+                                              "Kindred",  "Land",    "Planeswalker", "Sorcery"};
+        QSet<QString> seen;
+        for (const CardFacts &card : board.yourGraveyard) {
+            if (!card.typesKnown) {
+                return std::nullopt; // an unknown card might be a new type
+            }
+            for (const QString &type : card.types) {
+                if (cardTypes.contains(type)) {
+                    seen.insert(type);
+                }
+            }
+        }
+        return seen.size() >= 4;
+    }
+    return std::nullopt;
+}
+
 } // namespace
 
 bool ConditionCompare::test(int left, int right) const
@@ -112,6 +162,18 @@ StaticCondition StaticCondition::parse(const ScriptAbility &ability)
         return result;
     }
 
+    if (ability.has(QStringLiteral("Condition"))) {
+        const QString name = ability.param(QStringLiteral("Condition")).trimmed();
+        static const QStringList known = {"PlayerTurn", "NotPlayerTurn", "Threshold",
+                                          "Hellbent",   "Metalcraft",     "Delirium"};
+        result.conditional = true;
+        if (known.contains(name)) {
+            result.named = name;
+        } else {
+            result.reasons.append(QStringLiteral("param:Condition"));
+            result.reasons.append(QStringLiteral("condition:") + name);
+        }
+    }
     for (const auto &param : ability.params) {
         const QString &key = param.first;
         if (isOtherConditionKey(key)) {
@@ -194,6 +256,9 @@ QStringList StaticCondition::unmeasurable(const QMap<QString, QString> &svars) c
 StaticConditionCounts StaticCondition::measure(const BoardView &board, const QMap<QString, QString> &svars) const
 {
     StaticConditionCounts counts;
+    if (!named.isEmpty()) {
+        counts.named = measureNamed(named, board);
+    }
     if (hasSVarCheck) {
         counts.svar = evalSVar(svarName, board, svars);
         if (!svarCompare.operandSVar.isEmpty()) {
@@ -235,6 +300,14 @@ Match StaticCondition::evaluate(const StaticConditionCounts &counts) const
         return Match::Unknown;
     }
     Match result = Match::Yes;
+    if (!named.isEmpty()) {
+        if (!counts.named) {
+            return Match::Unknown;
+        }
+        if (!*counts.named) {
+            return Match::No;
+        }
+    }
     if (hasSVarCheck) {
         Match m;
         if (!holds(svarCompare, counts.svar, counts.svarOperand, m)) {
