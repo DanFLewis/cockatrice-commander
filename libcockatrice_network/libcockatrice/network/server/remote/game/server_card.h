@@ -85,6 +85,9 @@ private:
     // its source card's triggers. offeredTrigger indexes the source face's triggers, or is -1 for any other card.
     int offeredTrigger = -1;
     QPointer<Server_ArrowTarget> offeredTriggerSource; // a Server_Card; QPointer needs the complete base type
+    // The player the trigger event was about (TriggerEvent::controllerId: who drew, gained life, ...), or -1.
+    // Read by UnlessPayer$ TriggeredCardController (PROMPT-S6).
+    int offeredEventPlayer = -1;
     // An ability token (Command_ActivateAbility): the index of the `A:` line on the source face, or -1. It
     // shares offeredTriggerSource with a trigger offer, and a token is one or the other.
     int offeredAbility = -1;
@@ -389,6 +392,14 @@ public:
     Server_Card *getOfferedTriggerSource() const
     {
         return static_cast<Server_Card *>(offeredTriggerSource.data());
+    }
+    int getOfferedEventPlayer() const
+    {
+        return offeredEventPlayer;
+    }
+    void setOfferedEventPlayer(int playerId)
+    {
+        offeredEventPlayer = playerId;
     }
     void setOfferedTrigger(int index, Server_Card *source)
     {
