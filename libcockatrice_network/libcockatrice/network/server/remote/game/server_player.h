@@ -32,17 +32,23 @@ private:
     // Damage counters for commanders whose owner conceded, keyed by (owner player id, card name), so an
     // unconcede picks the same counter back up instead of creating a second one.
     QMap<QPair<int, QString>, int> detachedCommanderDamage;
+    int poisonCounterId = -1;
 
     Server_Counter *createCounter(const QString &name, const color &counterColor, int value, GameEventStorage *ges);
     void setCounterValue(Server_Counter *counter, int value, GameEventStorage &ges);
     void onCounterChanged(int counterId, int oldValue, int newValue, GameEventStorage &ges);
+    void checkLossThresholds(int counterId, int oldValue, int newValue, GameEventStorage &ges);
     void seedCommanderFromDeck(Server_CardZone *deckZone, Server_CardZone *commandZone);
     void detachCommanderDamage(const Server_Player *owner);
+
+protected:
+    void getPlayerProperties(ServerInfo_PlayerProperties &result) override;
 
 public:
     static constexpr int LIFE_COUNTER_ID = 0;
     static constexpr int COMMANDER_TAX_PER_CAST = 2;
     static constexpr int COMMANDER_DAMAGE_LETHAL = 21;
+    static constexpr int POISON_LETHAL = 10;
 
     Server_Player(Server_Game *_game,
                   int _playerId,
@@ -79,6 +85,10 @@ public:
     int getCommanderDamageCounterId(const Server_Card *commander) const
     {
         return commanderDamageCounters.value(commander, -1);
+    }
+    int getPoisonCounterId() const
+    {
+        return poisonCounterId;
     }
     QString getPlayerName() const;
 
@@ -119,6 +129,8 @@ public:
     cmdReverseTurn(const Command_ReverseTurn & /*cmd*/, ResponseContainer & /*rc*/, GameEventStorage &ges) override;
     Response::ResponseCode
     cmdSetPlaymat(const Command_SetPlaymat &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
+    Response::ResponseCode
+    cmdSetDesignation(const Command_SetDesignation &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     Response::ResponseCode cmdChangeZoneProperties(const Command_ChangeZoneProperties &cmd,
                                                    ResponseContainer &rc,
                                                    GameEventStorage &ges) override;

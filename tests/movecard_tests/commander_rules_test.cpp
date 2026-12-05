@@ -25,6 +25,7 @@
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -72,9 +73,15 @@ public:
     void sendProtocolItem(const SessionEvent &) override
     {
     }
-    void sendProtocolItem(const GameEventContainer &) override
+    void sendProtocolItem(const GameEventContainer &container) override
     {
+        for (const GameEvent &event : container.event_list()) {
+            if (event.HasExtension(Event_GameLogNotice::ext)) {
+                notices.append(event.GetExtension(Event_GameLogNotice::ext).notice_type());
+            }
+        }
     }
+    QList<int> notices; // log notices this client was sent, in order
     void sendProtocolItem(const RoomEvent &) override
     {
     }
@@ -95,17 +102,22 @@ std::string makeDeck(const QString &commander)
     return deck.writeToString_Native().toStdString();
 }
 
-int countLethalNotices(const GameEventStorage &ges)
+QList<Event_GameLogNotice> noticesOf(const GameEventStorage &ges, Event_GameLogNotice::NoticeType type)
 {
-    int count = 0;
+    QList<Event_GameLogNotice> result;
     for (const auto *item : ges.getGameEventList()) {
         const GameEvent &event = item->getGameEvent();
         if (event.HasExtension(Event_GameLogNotice::ext) &&
-            event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::COMMANDER_DAMAGE_LETHAL) {
-            ++count;
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() == type) {
+            result.append(event.GetExtension(Event_GameLogNotice::ext));
         }
     }
-    return count;
+    return result;
+}
+
+int countLethalNotices(const GameEventStorage &ges)
+{
+    return static_cast<int>(noticesOf(ges, Event_GameLogNotice::COMMANDER_DAMAGE_LETHAL).size());
 }
 
 class CommanderRulesTest : public ::testing::Test
@@ -233,6 +245,26 @@ protected:
         const QList<const CardToMove *> cards = {&cardToMove};
         ASSERT_EQ(player->moveCard(ges, zone(player, from), cards, zone(player, to), 0, 0, false, false, false),
                   Response::RespOk);
+    }
+
+    static int handSize(Server_Player *player)
+    {
+        return static_cast<int>(zone(player, ZoneNames::HAND)->getCards().size());
+    }
+
+    static Response::ResponseCode setDesignation(Server_Player *player, int designation, int target)
+    {
+        Command_SetDesignation cmd;
+        cmd.set_designation(static_cast<Command_SetDesignation::Designation>(designation));
+        cmd.set_player_id(target);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdSetDesignation(cmd, rc, ges);
+    }
+
+    Server_Player *activePlayer() const
+    {
+        return qobject_cast<Server_Player *>(game->getPlayers().value(game->getActivePlayer()));
     }
 
     static Response::ResponseCode incCounter(Server_Player *player, int counterId, int delta, GameEventStorage &ges)
@@ -413,4 +445,153 @@ TEST_F(CommanderRulesTest, ConcedeAndUnconcedeKeepCommanderDamageTracking)
     // Damage from A's commander still mirrors onto B's life exactly once.
     ASSERT_EQ(incCounter(playerB, damageFromA, 1, ges), Response::RespOk);
     EXPECT_EQ(life(playerB), 34);
+}
+
+TEST_F(CommanderRulesTest, LifeAndPoisonLossNoticesFireOnceOnCrossing)
+{
+    startGame(true, 3);
+    GameEventStorage ges;
+    ASSERT_EQ(incCounter(playerB, Server_Player::LIFE_COUNTER_ID, -39, ges), Response::RespOk);
+    EXPECT_TRUE(noticesOf(ges, Event_GameLogNotice::LIFE_LETHAL).isEmpty());
+    ASSERT_EQ(incCounter(playerB, Server_Player::LIFE_COUNTER_ID, -1, ges), Response::RespOk);
+    ASSERT_EQ(incCounter(playerB, Server_Player::LIFE_COUNTER_ID, -3, ges), Response::RespOk);
+    EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::LIFE_LETHAL).size(), 1);
+
+    const int poisonId = playerB->getPoisonCounterId();
+    ASSERT_NE(poisonId, -1);
+    EXPECT_EQ(counterValue(playerB, poisonId), 0);
+    ASSERT_EQ(incCounter(playerB, poisonId, 9, ges), Response::RespOk);
+    EXPECT_TRUE(noticesOf(ges, Event_GameLogNotice::POISON_LETHAL).isEmpty());
+    ASSERT_EQ(incCounter(playerB, poisonId, 2, ges), Response::RespOk);
+    ASSERT_EQ(incCounter(playerB, poisonId, 1, ges), Response::RespOk);
+    EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::POISON_LETHAL).size(), 1);
+}
+
+TEST_F(CommanderRulesTest, CommanderDamageThatEmptiesLifeFiresBothNotices)
+{
+    startGame(true, 3);
+    const int damageId = playerB->getCommanderDamageCounterId(commanderOf(playerA));
+    GameEventStorage ges;
+    ASSERT_EQ(incCounter(playerB, Server_Player::LIFE_COUNTER_ID, -19, ges), Response::RespOk);
+    ASSERT_EQ(incCounter(playerB, damageId, 21, ges), Response::RespOk);
+    EXPECT_EQ(life(playerB), 0);
+    EXPECT_EQ(countLethalNotices(ges), 1);
+    EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::LIFE_LETHAL).size(), 1);
+}
+
+TEST_F(CommanderRulesTest, CommanderLeavingPlayAnnouncesZoneChange)
+{
+    startGame(true, 3);
+    Server_Card *commander = commanderOf(playerA);
+    const int taxId = playerA->getCommanderTaxCounterId(commander);
+    const int counterCount = playerA->getCounters().size();
+    GameEventStorage ges;
+
+    move(playerA, commander, ZoneNames::COMMAND, ZoneNames::TABLE, ges);
+    EXPECT_TRUE(noticesOf(ges, Event_GameLogNotice::COMMANDER_ZONE_CHANGE).isEmpty());
+
+    move(playerA, commander, ZoneNames::TABLE, ZoneNames::GRAVE, ges);
+    auto notices = noticesOf(ges, Event_GameLogNotice::COMMANDER_ZONE_CHANGE);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices[0].card_id(), commander->getId());
+    EXPECT_EQ(notices[0].zone_name(), ZoneNames::GRAVE);
+    EXPECT_EQ(QString::fromStdString(notices[0].card_name()), COMMANDER_A);
+
+    // Taking the offer: back to the command zone, with the same tax counter and no new notice.
+    move(playerA, commander, ZoneNames::GRAVE, ZoneNames::COMMAND, ges);
+    EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::COMMANDER_ZONE_CHANGE).size(), 1);
+    EXPECT_EQ(playerA->getCommanderTaxCounterId(commander), taxId);
+    EXPECT_EQ(counterValue(playerA, taxId), 2);
+    EXPECT_EQ(playerA->getCounters().size(), counterCount);
+
+    // Hand is hidden: the owner gets the card id, everyone else only the name.
+    GameEventStorage handGes;
+    move(playerA, commander, ZoneNames::COMMAND, ZoneNames::HAND, handGes);
+    notices = noticesOf(handGes, Event_GameLogNotice::COMMANDER_ZONE_CHANGE);
+    ASSERT_EQ(notices.size(), 2);
+    EXPECT_EQ(notices[0].card_id(), commander->getId());
+    EXPECT_EQ(notices[1].card_id(), -1);
+}
+
+TEST_F(CommanderRulesTest, MonarchDrawsOnceAtOwnEndStep)
+{
+    startGame(true, 3);
+    Server_Player *monarch = activePlayer();
+    ASSERT_NE(monarch, nullptr);
+    ASSERT_EQ(setDesignation(monarch, Command_SetDesignation::MONARCH, monarch->getPlayerId()), Response::RespOk);
+    EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::MONARCH), monarch->getPlayerId());
+
+    const int before = handSize(monarch);
+    game->setActivePhase(9);
+    EXPECT_EQ(handSize(monarch), before);
+    game->setActivePhase(10);
+    EXPECT_EQ(handSize(monarch), before + 1);
+    // Toggling back into the end step, then ending the turn, draws nothing more.
+    game->setActivePhase(9);
+    game->setActivePhase(10);
+    game->nextTurn();
+    EXPECT_EQ(handSize(monarch), before + 1);
+
+    // Other players' end steps don't draw for the monarch.
+    game->setActivePhase(10);
+    game->nextTurn();
+    game->nextTurn();
+    EXPECT_EQ(handSize(monarch), before + 1);
+
+    // Back on the monarch's turn, skipping straight to the next turn still draws once.
+    ASSERT_EQ(activePlayer(), monarch);
+    game->nextTurn();
+    EXPECT_EQ(handSize(monarch), before + 2);
+}
+
+TEST_F(CommanderRulesTest, DesignationsAreExclusiveAndPassOnWhenHolderConcedes)
+{
+    startGame(true, 3);
+    Server_Player *active = activePlayer();
+    ASSERT_EQ(setDesignation(playerB, Command_SetDesignation::INITIATIVE, playerB->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(setDesignation(playerB, Command_SetDesignation::INITIATIVE, playerC->getPlayerId()), Response::RespOk);
+    EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::INITIATIVE), playerC->getPlayerId());
+
+    // The active player concedes holding the monarch: no end-step draw on cleared zones, and the
+    // next active player takes it.
+    ASSERT_EQ(setDesignation(active, Command_SetDesignation::MONARCH, active->getPlayerId()), Response::RespOk);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(active->cmdConcede(Command_Concede(), rc, ges), Response::RespOk);
+    ASSERT_TRUE(game->getGameStarted());
+    ASSERT_NE(activePlayer(), active);
+    EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::MONARCH), game->getActivePlayer());
+
+    // A non-active holder conceding hands it to the active player.
+    Server_Player *holder = playerC == activePlayer() ? playerB : playerC;
+    ASSERT_EQ(setDesignation(holder, Command_SetDesignation::INITIATIVE, holder->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(holder->cmdConcede(Command_Concede(), rc, ges), Response::RespOk);
+    EXPECT_FALSE(game->getGameStarted()); // only one player left
+}
+
+TEST_F(CommanderRulesTest, HandSizeNoticeWhenTurnEndsAboveSeven)
+{
+    startGame(true, 3);
+    Server_Player *player = activePlayer();
+    GameEventStorage ges;
+    player->drawCards(ges, 8);
+    ASSERT_EQ(handSize(player), 8);
+    uiA->notices.clear();
+    game->nextTurn();
+    EXPECT_EQ(uiA->notices.count(Event_GameLogNotice::HAND_SIZE_EXCEEDED), 1);
+
+    // Seven is fine.
+    Server_Player *next = activePlayer();
+    next->drawCards(ges, 7);
+    uiA->notices.clear();
+    game->nextTurn();
+    EXPECT_EQ(uiA->notices.count(Event_GameLogNotice::HAND_SIZE_EXCEEDED), 0);
+}
+
+TEST_F(CommanderRulesTest, DesignationsNeedCommanderRules)
+{
+    startGame(false);
+    EXPECT_EQ(setDesignation(playerA, Command_SetDesignation::MONARCH, playerA->getPlayerId()),
+              Response::RespFunctionNotAllowed);
+    EXPECT_EQ(playerA->getPoisonCounterId(), -1);
 }

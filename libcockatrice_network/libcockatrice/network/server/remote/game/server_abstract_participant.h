@@ -52,6 +52,7 @@ class Command_MoveCard;
 class Command_SetSideboardPlan;
 class Command_DeckSelect;
 class Command_SetSideboardLock;
+class Command_SetDesignation;
 class Command_ChangeZoneProperties;
 class Command_SetPlaymat;
 class Command_SetPlayerOrder;
@@ -130,6 +131,8 @@ public:
     cmdSetSideboardPlan(const Command_SetSideboardPlan &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdSetSideboardLock(const Command_SetSideboardLock &cmd, ResponseContainer &rc, GameEventStorage &ges);
+    virtual Response::ResponseCode
+    cmdSetDesignation(const Command_SetDesignation &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdSetPlaymat(const Command_SetPlaymat &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode cmdGameSay(const Command_GameSay &cmd, ResponseContainer &rc, GameEventStorage &ges);
