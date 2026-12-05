@@ -31,6 +31,7 @@
 #include "game/server_match_result_strategy.h"
 #include "game/server_pt_statics.h"
 #include "game/server_trigger_offers.h"
+#include "libcockatrice/protocol/pb/card_attributes.pb.h"
 #include "libcockatrice/protocol/pb/command_move_card.pb.h"
 #include "libcockatrice/protocol/pb/game_event.pb.h"
 #include "libcockatrice/protocol/pb/game_event_container.pb.h"
@@ -1002,6 +1003,21 @@ void Server_Game::setActivePlayer(int _activePlayer)
 
     activePlayer = _activePlayer;
     endStepHandled = false;
+
+    // Damage wears off at the end of every turn; with card effects automated the server clears it here.
+    if (automateCardEffects) {
+        GameEventStorage damageGes;
+        for (Server_AbstractPlayer *p : getPlayers()) {
+            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+            for (Server_Card *c : table ? table->getCards() : QList<Server_Card *>()) {
+                if (c->getDamage() > 0) {
+                    p->setCardAttrHelper(damageGes, p->getPlayerId(), ZoneNames::TABLE, c->getId(), AttrDamage,
+                                         QStringLiteral("0"));
+                }
+            }
+        }
+        damageGes.sendToGame(this);
+    }
 
     Event_SetActivePlayer event;
     event.set_active_player_id(activePlayer);
