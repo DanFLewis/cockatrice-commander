@@ -2392,6 +2392,22 @@ QString CardEffectResolver::resolve(Server_Card *card,
         } else if ((api == QLatin1String("Pump") && (targeted || link.has(QStringLiteral("Defined")))) ||
                    (api == QLatin1String("PumpAll") && !targeted)) {
             EndOfTurnBuff proto;
+            // Amounts are counted while planning, before any earlier link has run. After a link that made tokens a
+            // counted amount (+X) would be read without them and the pump would silently do nothing, so the whole
+            // resolve is left to the player instead.
+            if (tokensPlanned > 0) {
+                bool literal = true;
+                for (const char *key : {"NumAtt", "NumDef"}) {
+                    link.param(QString::fromLatin1(key), QStringLiteral("0")).trimmed().toInt(&literal);
+                    if (!literal) {
+                        break;
+                    }
+                }
+                if (!literal) {
+                    return QStringLiteral("a pump counted from the board after a link that creates tokens: resolve it by "
+                                          "hand");
+                }
+            }
             if (!effectsupport::amountOf(link, QStringLiteral("NumAtt"), handlerContext, &proto.addPower,
                                          QStringLiteral("0")) ||
                 !effectsupport::amountOf(link, QStringLiteral("NumDef"), handlerContext, &proto.addToughness,

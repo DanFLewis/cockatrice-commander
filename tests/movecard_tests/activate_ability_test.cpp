@@ -438,32 +438,27 @@ TEST_F(ActivateTest, AnAbilityTokenIsMarkedAsAnAbilityNotACopyOfItsSource)
     EXPECT_FALSE(sourceInfo.has_ability_index());
 }
 
-TEST_F(ActivateTest, TokenMakingAbilityWithAPumpSubLinkResolves)
+TEST_F(ActivateTest, TokenThenCountedPumpIsRefusedWholeNotHalfDone)
 {
+    // The +X is counted while planning, before the Heartwood exists, so it would read 0 and silently do nothing.
+    // The resolve says so and leaves everything alone (webatrice #120: the ability "did nothing").
     startGame();
     Server_Card *elder = put(players[0], QStringLiteral("Test Elder"));
     ASSERT_NE(elder, nullptr);
-    ASSERT_EQ(elder->getPT(), "5/4");
     GameEventStorage ges;
     ASSERT_EQ(activate(elder, 0, ges), Response::RespOk);
     Server_Card *token = stackTop();
     ASSERT_NE(token, nullptr);
-    EXPECT_TRUE(token->isOfferedAbility());
+    const int tableBefore = zone(players[0], ZoneNames::TABLE)->getCards().size();
 
     GameEventStorage ges2;
-    ASSERT_EQ(resolve(token, ges2), Response::RespOk);
-    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
-    int heartwoods = 0;
-    Server_Card *heartwood = nullptr;
-    for (Server_Card *c : zone(players[0], ZoneNames::TABLE)->getCards()) {
-        if (c->getName() == QStringLiteral("Heartwood")) {
-            ++heartwoods;
-            heartwood = c;
-        }
-    }
-    ASSERT_EQ(heartwoods, 1);
-    EXPECT_EQ(heartwood->getTokenScript(), "rg_a_heartwood");
-    EXPECT_EQ(elder->getPT(), "6/4"); // +X/+0, X = the one artifact (the new token) you control
+    resolve(token, ges2);
+    const auto refused = noticesOf(ges2, Event_GameLogNotice::RESOLVE_REFUSED);
+    ASSERT_EQ(refused.size(), 1);
+    EXPECT_NE(QString::fromStdString(refused[0].reason()).indexOf(QStringLiteral("creates tokens")), -1)
+        << refused[0].reason();
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), tableBefore);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }
 
 TEST_F(ActivateTest, UndoingAResolveBringsTheAbilityTokenBackMarked)
