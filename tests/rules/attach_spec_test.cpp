@@ -124,6 +124,9 @@ TEST(AttachSpecEquip, Restriction)
     EXPECT_EQ(e.description, "legendary creature");
     EXPECT_TRUE(e.selector.isSupported());
     ASSERT_TRUE(AttachSpec::parseEquip("Equip:3:Creature.IsCommander+YouCtrl:commander", e));
+    EXPECT_TRUE(e.selector.isSupported());
+    EXPECT_TRUE(e.isSupported());
+    ASSERT_TRUE(AttachSpec::parseEquip("Equip:3:Creature.White+YouCtrl:white creature", e));
     EXPECT_FALSE(e.selector.isSupported());
     EXPECT_FALSE(e.isSupported());
 }
