@@ -4388,8 +4388,7 @@ TEST_F(PtStaticsTest, NegativeVariableAnthemLowersOpposingCreatures)
     enter(players[0], "Test Drain");
     EXPECT_EQ(pt(theirs), "2/2");
     enter(players[0], "Forest");
-    enter(players[0], "Forest");
-    EXPECT_EQ(pt(theirs), "2/0");
+    EXPECT_EQ(pt(theirs), "2/1"); // two lands would reach 0 toughness, and the server would then move it
     EXPECT_EQ(pt(mine), "2/2");
 }
 
