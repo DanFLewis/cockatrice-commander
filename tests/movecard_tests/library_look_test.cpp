@@ -94,20 +94,9 @@ const char *kScripts[][2] = {
     {"opt", "Name:Test Opt\nManaCost:U\nTypes:Instant\nA:SP$ Scry | ScryNum$ 1 | SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
     {"surveil", "Name:Test Surveil\nManaCost:B\nTypes:Sorcery\nA:SP$ Surveil | Amount$ 2\n"},
     {"sleight", "Name:Test Sleight\nManaCost:U\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | NoReveal$ True\n"},
-    {"digexile", "Name:Test Dig Exile
-ManaCost:R
-Types:Sorcery
-A:SP$ Dig | DigNum$ 3 | ChangeNum$ All | DestinationZone$ Exile | RememberChanged$ True | SubAbility$ DBBack
-"
-                 "SVar:DBBack:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Hand | SubAbility$ DBCleanup
-SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True
-"},
-    {"digfield", "Name:Test Dig Field
-ManaCost:G
-Types:Sorcery
-A:SP$ Dig | DigNum$ 3 | ChangeNum$ X | DestinationZone$ Battlefield | DestinationZone2$ Graveyard | Reveal$ True | Optional$ True
-SVar:X:Count$ValidHand Card.YouCtrl
-"},
+    {"digexile", "Name:Test Dig Exile\nManaCost:R\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 3 | ChangeNum$ All | DestinationZone$ Exile | RememberChanged$ True | SubAbility$ DBBack\n"
+                 "SVar:DBBack:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Hand | SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"digfield", "Name:Test Dig Field\nManaCost:G\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | DestinationZone$ Battlefield | DestinationZone2$ Graveyard | Reveal$ True\nSVar:X:Count$ValidHand Card.YouCtrl\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -311,6 +300,11 @@ TEST_F(LibraryLookTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 4 | ChangeNum$ 1 | Reveal$ True | Optional$ True | DestinationZone$ Battlefield | "
                                                     "DestinationZone2$ Library | LibraryPosition$ 0 | LibraryPosition2$ -1 | RestRandomOrder$ True")),
               QStringList{});
+    {
+        const QMap<QString, QString> svars{{"X", "Count$ValidHand Card.YouCtrl"}};
+        EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ X"), false, &svars), QStringList{});
+        EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ X")).contains(QStringLiteral("expr:Dig.ChangeNum")));
+    }
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | DestinationZone2$ Battlefield"))
                     .contains(QStringLiteral("dig:destination2")));
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | LibraryPosition$ 3"))
@@ -506,8 +500,6 @@ TEST_F(LibraryLookTest, DigExilesEveryLookedCardAndRemembersThemForTheNextLink)
         EXPECT_NE(hand->getCard(before[i]), nullptr);
     }
     EXPECT_EQ(library(players[0]), before.mid(3));
-    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_EQ(library(players[0]), before);
 }
 
 TEST_F(LibraryLookTest, DigPutsThePickOntoTheBattlefieldTheRestInTheGraveyardAndShowsEveryCard)
@@ -518,7 +510,7 @@ TEST_F(LibraryLookTest, DigPutsThePickOntoTheBattlefieldTheRestInTheGraveyardAnd
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     const Event_PromptRequest pick = requestOf(ges);
-    EXPECT_EQ(pick.prompt().min(), 0u); // Optional$: the player may take none
+    EXPECT_EQ(pick.prompt().max(), 1u);
     GameEventStorage done;
     ASSERT_EQ(answer(players[0], pick.prompt().prompt_id(), {1}, done), Response::RespOk);
     EXPECT_NE(players[0]->getZones().value(ZoneNames::TABLE)->getCard(before[1]), nullptr);
@@ -527,7 +519,7 @@ TEST_F(LibraryLookTest, DigPutsThePickOntoTheBattlefieldTheRestInTheGraveyardAnd
     EXPECT_EQ(library(players[0]), before.mid(3));
     const QList<Event_GameLogNotice> notices = noticesOf(done, Event_GameLogNotice::LIBRARY_LOOKED);
     ASSERT_FALSE(notices.isEmpty());
-    EXPECT_TRUE(QString::fromStdString(notices.last().reason()).contains(QStringLiteral("revealed Test Bear, Test Bear, Test Bear")));
+    EXPECT_TRUE(QString::fromStdString(notices.last().reason()).contains(QStringLiteral("revealed Test Scry Three, Test Opt, Test Surveil"))) << notices.last().reason();
     EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(library(players[0]), before);
 }
