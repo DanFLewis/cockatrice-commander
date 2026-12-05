@@ -34,7 +34,7 @@ cd forge-cards && git sparse-checkout set forge-gui/res/cardsfolder
 | Topic | Decision |
 |---|---|
 | Opt-in | A separate game flag, "Automate card effects", independent of Commander rules. It needs a `Command_CreateGame`/`ServerInfo_Game` field and a webatrice toggle. With no cardsfolder configured, creating a game with the flag is **refused**, never silently ignored. |
-| P/T | Server computes, players can override. Each card keeps the script's base P/T, the computed P/T, and an optional manual override. Computed = base + P/T counters (real card counters) + additive static bonuses, which all commute in layer 7c. A player's manual P/T edit sets a sticky override that recomputes never touch until the player clears it. A card touched by anything non-additive (copy/clone, face-down 2/2, "base P/T becomes X", switch) drops to manual rather than show a wrong number. Tokens have no script, so their base is the client's value. |
+| P/T | Server computes, players can override. Each card has a base (the script's P/T, or for cards with no script the P/T the client sent when it entered or was turned face up), the displayed P/T, and a sticky-override flag. Computed = base + additive static bonuses, which all commute in layer 7c. P/T counters are not counted yet (Cockatrice card counters have no names). A player's manual P/T edit sets the override, which recomputes never touch until the player clears it (empty P/T, or the base value). A card touched by anything non-additive (copy/clone, face-down 2/2, "base P/T becomes X", switch), or whose selector needs types the server doesn't know, is left as it is rather than show a wrong number. Statics are recomputed after every command. |
 | Resolving | An explicit resolve command and button. Moving a card by hand never runs an effect. Triggers (e.g. ETB) are detected and **offered** to their controller as a pending item to confirm or dismiss; they never auto-run. |
 | Coverage | Per ability chain. An ability is automated when everything its `SubAbility$`/`Execute$`/SVar chain uses is supported. The whole card stays manual only if it has an unsupported `S:` or `R:` line, because those change the game state continuously. (The checker follows `SubAbility$` today; `Execute$` matters once triggers are supported.) |
 | Hidden info | Anything that reads a hidden zone (`PeekAndReveal`, library searches, `Dig`) is unsupported until it goes through the existing private-reveal paths (`cmdRevealCards`, zone visibility) and that is reviewed. |
@@ -110,8 +110,15 @@ cd forge-cards && git sparse-checkout set forge-gui/res/cardsfolder
    card to its owner's zone, DealDamage and targeted GainLife/LoseLife change a player's life.
    Shroud, Hexproof, Protection and Ward on the target's own script refuse. Tests:
    tests/rules and tests/movecard_tests/card_effects_test.cpp.)*
-6. Additive P/T statics (`S:Mode$ Continuous` with `AddPower`/`AddToughness`) with the base,
-   counters and override fields above.
+6. Additive P/T statics (`S:Mode$ Continuous` with `AddPower`/`AddToughness`) with the base
+   and override fields above.
+   *(done; no protocol change, the displayed P/T string and `Event_SetCardAttr` carry the result. After
+   every command `Server_Game::recomputeStatics` sums the additive statics of face-up battlefield cards
+   onto each face-up creature's base and sends a P/T event, under the controller's id, only when the
+   value changed. `rules::PtStatic` classifies each `S:` line as additive, unsupported (sets P/T, X
+   amounts, conditions: cards it might affect are left alone) or irrelevant. `ValidSelector` gained
+   `EquippedBy`/`EnchantedBy`/`AttachedBy` and now answers Unknown for properties it doesn't know.
+   Tests: tests/rules and tests/movecard_tests/card_effects_test.cpp.)*
 7. Offered triggers, `ChangesZone` ETB first.
 8. Then the frequency list from the coverage tool.
 
@@ -135,6 +142,14 @@ cd forge-cards && git sparse-checkout set forge-gui/res/cardsfolder
   only the resolve-side refusal has a test; the create-game check lives in the protocol handler.
 - The desktop client logs resolve notices but has no Resolve button or create-game toggle yet;
   those are in webatrice only.
+- P/T counters are not counted: Cockatrice card counters have no names, so a +1/+1 counter is applied by
+  editing P/T by hand (which makes the P/T a sticky override) until a counter convention is chosen.
+- The desktop client's "+1/+1" and "Set P/T" send absolute values, so a quick pump makes the P/T a sticky
+  override. "Reset P/T" sends nothing when the printed and displayed values match; clear an override by
+  setting an empty P/T. Setting a value equal to the base also clears it.
+- A card left manual (override, face-down, no integer base such as `*/*`, or hit by an unsupported static)
+  keeps its last number until edited. Statics from other zones, type-changing statics and granted
+  keywords are not seen.
 - Copies, face-down and layers beyond additive 7c P/T: cards touched by them stay manual.
 - Command-zone `Effect` objects and `RememberObjects` state (e.g. Palace Jailer) are not modelled.
 - Replacement effects (`R:`) are unsupported, and their cards stay manual.

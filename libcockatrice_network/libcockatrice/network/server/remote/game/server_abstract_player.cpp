@@ -1,4 +1,6 @@
 #include "server_abstract_player.h"
+#include "../server.h"
+#include "../server_room.h"
 
 #include "dump_zone_range.h"
 #include "game/server_abstract_participant.h"
@@ -17,6 +19,7 @@
 #include "server_cardzone.h"
 #include "server_game.h"
 #include "server_move_card_struct.h"
+#include "server_rules_support.h"
 #include "server_response_containers.h"
 
 #include <QList>
@@ -69,6 +72,8 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/utility/dice_limits.h>
 #include <libcockatrice/utility/string_limits.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <ranges>
 #include <set>
@@ -599,6 +604,11 @@ void Server_AbstractPlayer::onCardBeingMoved(GameEventStorage &ges,
     if (!ptString.isEmpty()) {
         setCardAttrHelper(ges, targetzone->getPlayer()->getPlayerId(), targetzone->getName(), card->getId(), AttrPT,
                           ptString);
+        // The P/T the client sends with a card entering the battlefield is the card's base for automated
+        // P/T (a card with a script uses the script's instead).
+        if (targetzone->getName() == ZoneNames::TABLE) {
+            card->setBasePT(ptString);
+        }
     }
 
     // If card is transferring to a different player, leave an annotation of who actually "owns" the card
@@ -916,6 +926,7 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
     QString ptString = nameFromStdString(cmd.pt());
     if (!ptString.isEmpty() && !faceDown) {
         setCardAttrHelper(ges, playerId, zone->getName(), card->getId(), AttrPT, ptString);
+        card->setBasePT(ptString); // see onCardBeingMoved
     }
 
     return Response::RespOk;
@@ -1096,6 +1107,7 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
     if (!cmd.face_down()) {
         card->setColor(nameFromStdString(cmd.color()));
         card->setPT(nameFromStdString(cmd.pt()));
+        card->setBasePT(card->getPT()); // a token has no script, so the client's P/T is its base
     }
     card->setAnnotation(nameFromStdString(cmd.annotation()));
     card->setDestroyOnZoneChange(cmd.destroy_on_zone_change());
@@ -1381,8 +1393,38 @@ Server_AbstractPlayer::cmdSetCardAttr(const Command_SetCardAttr &cmd, ResponseCo
         return Response::RespContextError;
     }
 
-    return setCardAttrHelper(ges, playerId, nameFromStdString(cmd.zone()), cmd.card_id(), cmd.attribute(),
-                             nameFromStdString(cmd.attr_value()));
+    const QString zoneName = nameFromStdString(cmd.zone());
+    const QString value = nameFromStdString(cmd.attr_value());
+    const Response::ResponseCode response =
+        setCardAttrHelper(ges, playerId, zoneName, cmd.card_id(), cmd.attribute(), value);
+    if (response == Response::RespOk && cmd.attribute() == AttrPT) {
+        markPtOverride(zoneName, cmd.card_id(), value);
+    }
+    return response;
+}
+
+void Server_AbstractPlayer::markPtOverride(const QString &zoneName, int cardId, const QString &value)
+{
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    Server_CardZone *zone = zones.value(zoneName);
+    if (!game->getAutomateCardEffects() || !library || !zone || zoneName != ZoneNames::TABLE) {
+        return;
+    }
+    // An empty value, or the card's own base, hands P/T back to the server; anything else is the
+    // player's number and stays until they clear it.
+    int valuePower = 0;
+    int valueToughness = 0;
+    const bool isNumber = rules::parsePT(value, valuePower, valueToughness);
+    for (Server_Card *card : zone->getCards()) {
+        if (cardId != -1 && card->getId() != cardId) {
+            continue;
+        }
+        int basePower = 0;
+        int baseToughness = 0;
+        const bool clears = value.isEmpty() || (isNumber && serverrules::basePtOf(*library, card, basePower, baseToughness) &&
+                                                basePower == valuePower && baseToughness == valueToughness);
+        card->setPtOverride(!clears);
+    }
 }
 
 Response::ResponseCode Server_AbstractPlayer::cmdSetCardCounter(const Command_SetCardCounter &cmd,

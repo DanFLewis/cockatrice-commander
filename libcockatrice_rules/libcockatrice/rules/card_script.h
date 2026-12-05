@@ -42,6 +42,10 @@ struct ScriptAbility
     }
 };
 
+/// Parses a `PT:` value such as `2/3` or `-1/3`. False when it is not two plain integers (`*/2`, empty,
+/// a single number).
+bool parsePT(const QString &pt, int &power, int &toughness);
+
 struct CardFace
 {
     QString name;
