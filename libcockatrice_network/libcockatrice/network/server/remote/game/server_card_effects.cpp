@@ -943,6 +943,23 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 return QStringLiteral("this trigger's effect (%1) is missing from the card").arg(execute);
             }
             firstLink = rules::ScriptAbility::parse(face.svars.value(execute));
+        } else if (index == rules::kGrantedTriggerOffer) {
+            // ANIM-TRIG: a trigger an Animate granted to a permanent; the token is the granting card, and its SVar
+            // holds the trigger line and (through Execute$) the chain. It resolves even if the grant has ended.
+            const QString triggerSvar = card->getOfferedTriggerSvar().trimmed();
+            if (triggerSvar.isEmpty() || !face.svars.contains(triggerSvar)) {
+                return QStringLiteral("the trigger this came from is no longer on the card; move it away");
+            }
+            const rules::ScriptAbility triggerLine = rules::effectTriggerLine(face.svars.value(triggerSvar));
+            if (const QStringList why = rules::checkTriggerLine(face, triggerLine); !why.isEmpty()) {
+                return QStringLiteral("not automated yet (%1)").arg(why.join(QStringLiteral(", ")));
+            }
+            const QString execute = triggerLine.param(QStringLiteral("Execute")).trimmed();
+            if (execute.isEmpty() || !face.svars.contains(execute)) {
+                return QStringLiteral("this trigger's effect (%1) is missing from the card").arg(execute);
+            }
+            firstLink = rules::ScriptAbility::parse(face.svars.value(execute));
+            triggerScope = rules::triggerScopeFor(triggerLine);
         } else if (rules::isEffectTriggerOffer(index)) {
             // A trigger of a resolved Effect (FX-S3): the game's effect list says which SVar, the face holds the chain.
             const EffectStatic *entry = nullptr;

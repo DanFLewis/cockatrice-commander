@@ -470,18 +470,17 @@ TEST_F(IssueSweepScenario, HerdHeirloomGrantsTrampleOrRefusesWholeAbility)
     NEED_SCRIPTS();
     Server_Card *heirloom = put(players[0], "Herd Heirloom");
     put(players[0], "Test Bear");
-    const Response::ResponseCode code = activate(players[0], heirloom, 1);
-    // Either the whole ability is refused with a reason, or both halves (trample and the granted trigger) run.
-    EXPECT_NE(code, Response::RespOk) << "Animate Triggers$ is not run by the server, so the ability must be refused";
-    EXPECT_TRUE(offersOf(players[0]).isEmpty());
+    // ANIMATE-TRIGGERS (#197) runs the Animate Triggers$ link, so the whole ability (trample and the granted
+    // combat-damage trigger) is automated and the activation goes on the stack instead of being refused.
+    EXPECT_EQ(activate(players[0], heirloom, 1), Response::RespOk) << refusalText().toStdString();
+    EXPECT_EQ(offersOf(players[0]).size(), 1);
     Response_CardSupport support;
     ASSERT_TRUE(serverrules::describeCardSupport(&server.library, "Herd Heirloom", QString(), support));
     bool pumpListed = false;
     for (const auto &ability : support.abilities()) {
         if (!ability.is_mana_ability()) {
             pumpListed = true;
-            EXPECT_FALSE(ability.automated()) << "the Animate Triggers$ link is not run, so the whole ability is refused";
-            EXPECT_FALSE(ability.reason().empty());
+            EXPECT_TRUE(ability.automated()) << ability.reason();
         }
     }
     EXPECT_TRUE(pumpListed);
