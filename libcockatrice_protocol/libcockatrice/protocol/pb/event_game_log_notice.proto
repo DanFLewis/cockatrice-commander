@@ -77,6 +77,12 @@ message Event_GameLogNotice {
         // Automated card effects: a counterspell countered card_name (card_id is its id on the stack it left);
         // zone_name is the owner's zone it went to (graveyard, exile, hand or deck). A countered token or ability is just removed.
         SPELL_COUNTERED = 41;
+        // Automated card effects: a library search (card_name is the source) by the event's player. value is 1 when a
+        // card was found and 0 when not; zone_name is where a found card went (the battlefield or the hand). card_id is
+        // the found card's id only where the card is public (the battlefield, or a hand card the script reveals),
+        // else -1; reason says what happened and names the card only in that case. The library was shuffled; the
+        // search can't be undone.
+        LIBRARY_SEARCHED = 42;
         // Automated card effects: card_id (in zone_name, the battlefield) entered tapped because its own replacement
         // effect says so; card_name is the card.
         ENTERED_TAPPED = 43;

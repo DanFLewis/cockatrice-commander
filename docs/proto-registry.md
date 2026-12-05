@@ -51,6 +51,7 @@ line there when you reserve one.
 | | 39 | `EOT_BUFFS_CLEARED` |
 | | 40 | `ABILITY_ACTIVATED` |
 | | 41 | `SPELL_COUNTERED` |
+| | 42 | `LIBRARY_SEARCHED` |
 | | 43 | `ENTERED_TAPPED` |
 | | 44-47 | `MANA_ADDED`, `MANA_REFUSED`, `MANA_UNDONE`, `UNDO_MANA_FAILED` |
 | | 48 | `COMMANDER_PAIRING` |
