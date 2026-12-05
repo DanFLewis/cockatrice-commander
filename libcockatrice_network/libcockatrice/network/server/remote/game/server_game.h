@@ -145,6 +145,9 @@ private:
     Server_TurnHooks turnHooks;
     void registerTurnHooks();
     void clearEotBuffsAtTurnEnd();
+    /// ALT-S2: exiles every permanent that came back with Unearth (the beginning of the end step, or the turn's end
+    /// when the end step was skipped). Automation off: nothing.
+    void exileUnearthed();
     static constexpr int MAX_RESOLVE_HISTORY = 10;
     // Commander rules designations: the holder's player id, or -1. A designation whose holder left
     // while active goes to the next active player (rule 800.4a); pendingDesignations marks those.

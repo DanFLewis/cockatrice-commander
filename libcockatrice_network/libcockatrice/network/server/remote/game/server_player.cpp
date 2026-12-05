@@ -18,6 +18,7 @@
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_counter.h"
+#include "effect_support.h"
 #include "server_card_effects.h"
 #include "server_combat.h"
 #include "server_game.h"
@@ -576,6 +577,9 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
         }
     } else if (targetzone->getName() != ZoneNames::STACK) {
         card->setCastInfo(QString(), 0);
+    }
+    if (targetzone->getName() != ZoneNames::TABLE) {
+        card->setUnearthed(false);
     }
 
     if (game->getCommanderRules()) {
@@ -1448,6 +1452,102 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
     return Response::RespOk;
 }
 
+Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbility &cmd, GameEventStorage &ges)
+{
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    Server_CardZone *grave = zones.value(ZoneNames::GRAVE);
+    Server_CardZone *table = zones.value(ZoneNames::TABLE);
+    if (cmd.zone() != ZoneNames::GRAVE || !library || !grave || !table) {
+        return Response::RespFunctionNotAllowed;
+    }
+    Server_Card *card = grave->getCard(cmd.card_id());
+    if (!card) {
+        return Response::RespNameNotFound;
+    }
+    const QString cardName = card->getFaceDown() ? QString() : card->getName();
+    Event_GameLogNotice event;
+    event.set_card_name(cardName.toStdString());
+    event.set_card_id(card->getId());
+
+    QString refusal;
+    bool unsupported = true;
+    rules::AltCastSpec spec;
+    const serverrules::FaceChoice choice = serverrules::chooseFace(*library, card);
+    if (card->getFaceDown()) {
+        refusal = QStringLiteral("face-down cards are unearthed by hand");
+    } else if (!choice.script) {
+        refusal = QStringLiteral("no card script for this card");
+    } else if (!choice) {
+        refusal = QStringLiteral("split card: unearth the half you mean by hand");
+    } else {
+        spec = rules::AltCastSpec::firstSupported(choice.script->faces[choice.face], rules::AltCastSpec::Unearth);
+        if (spec.kind == rules::AltCastSpec::None) {
+            refusal = QStringLiteral("this card has no unearth the server can run");
+            unsupported = false;
+            for (const QString &line : choice.script->faces[choice.face].keywords) {
+                unsupported |= rules::AltCastSpec::parse(line).kind == rules::AltCastSpec::Unearth;
+            }
+        }
+    }
+    if (!refusal.isEmpty()) {
+        event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+        event.set_reason(refusal.toStdString());
+        ges.enqueueGameEvent(event, playerId);
+        return unsupported ? Response::RespFunctionNotAllowed : Response::RespContextError;
+    }
+
+    QStringList issues;
+    if (cmd.pay_cost()) {
+        CostPayRequest request;
+        request.hasCost = true;
+        request.cost = spec.cost;
+        const CostPayResult paid = CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
+        if (paid.outcome != CostPayResult::Paid) {
+            event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+            QStringList why = paid.issues;
+            if (!paid.reason.isEmpty()) {
+                why.prepend(paid.reason);
+            }
+            if (why.isEmpty()) {
+                why << QStringLiteral("the unearth cost was not paid");
+            }
+            event.set_reason(why.join(QStringLiteral("; ")).toStdString());
+            ges.enqueueGameEvent(event, playerId);
+            return Response::RespContextError;
+        }
+        manaHistory.append(paid.record);
+        while (manaHistory.size() > MAX_MANA_HISTORY) {
+            manaHistory.removeFirst();
+        }
+        issues << paid.issues;
+    } else {
+        issues << QStringLiteral("cost not checked or paid; pay it by hand or send pay_cost");
+    }
+
+    effectsupport::moveCards(ges, this, grave, {card}, table, 0);
+    if (table->getCard(card->getId()) != card) {
+        return Response::RespContextError;
+    }
+    card->setUnearthed(true);
+    game->applyEnterReplacements(ges);
+    EndOfTurnBuff haste;
+    haste.targetPlayerId = playerId;
+    haste.targetCardId = card->getId();
+    haste.sourceName = cardName;
+    haste.addKeywords = {QStringLiteral("Haste")};
+    game->addEotBuffs({haste});
+    game->recomputeStatics(ges);
+
+    event.set_card_id(card->getId());
+    event.set_notice_type(Event_GameLogNotice::ABILITY_ACTIVATED);
+    event.set_zone_name(ZoneNames::TABLE);
+    event.set_value(-1);
+    issues.prepend(QStringLiteral("unearth"));
+    event.set_reason(issues.join(QStringLiteral("; ")).toStdString());
+    ges.enqueueGameEvent(event, playerId);
+    return Response::RespOk;
+}
+
 Response::ResponseCode
 Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseContainer & /*rc*/, GameEventStorage &ges)
 {
@@ -1462,6 +1562,9 @@ Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseCo
     }
     if (cmd.cycle()) {
         return cycleFromHand(cmd, ges);
+    }
+    if (cmd.unearth()) {
+        return unearthFromGrave(cmd, ges);
     }
     if (cmd.zone() != ZoneNames::TABLE) {
         return Response::RespFunctionNotAllowed;
