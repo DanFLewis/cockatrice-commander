@@ -21,7 +21,7 @@ line there when you reserve one.
 | | 2021 | `Event_ReverseTurn` |
 | | 2022 | `Event_GameLogNotice` |
 | | 2023 | `Event_PlayerOrderChanged` |
-| `Event_GameLogNotice.NoticeType` | 1-12 | `UNDO_DRAW_FAILED` through `UNDO_RESOLVE_FAILED` |
+| `Event_GameLogNotice.NoticeType` | 1-14 | `UNDO_DRAW_FAILED` through `TRIGGER_OFFERED` |
 | `CardAttribute` | 1-7 | `AttrTapped` through `AttrDoesntUntap` |
 
 The older core ranges (1000-1036 for game commands and so on) are not repeated here; the test covers them.
