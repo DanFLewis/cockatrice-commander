@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/pt_static.h>
 
 using namespace rules;
@@ -121,7 +122,7 @@ TEST(KeywordGrant, SVarGateNeedsAMeasurableSVar)
 TEST(KeywordGrant, OtherConditionsKeepItManual)
 {
     const KeywordGrant g = grant("Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying | "
-                                 "Condition$ Threshold | Description$ x");
+                                 "Condition$ Blessing | Description$ x");
     EXPECT_TRUE(g.present);
     EXPECT_FALSE(g.supported());
     EXPECT_TRUE(g.unsupported.contains("param:Condition"));
@@ -219,4 +220,20 @@ TEST(KeywordGrant, TribalSubtypeFilter)
     EXPECT_EQ(g.affected.matches(sliver), Match::Yes);
     EXPECT_EQ(g.affected.matches(creature()), Match::No);
     EXPECT_FALSE(ValidSelector::parse("Card.ThisTurnEntered").isSupported()); // a property that only looks like a type
+}
+
+TEST(KeywordGrant, NamedConditionAndAddTypeShareTheLine)
+{
+    const KeywordGrant gated = grant("Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying | "
+                                     "Condition$ PlayerTurn | Description$ x");
+    EXPECT_TRUE(gated.supported());
+    EXPECT_EQ(gated.condition.named, "PlayerTurn");
+    const KeywordGrant typed = grant("Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | "
+                                     "AddPower$ 4 | AddToughness$ 4 | AddKeyword$ Flying | AddType$ Angel");
+    EXPECT_TRUE(typed.supported());
+    const TypeGrant types = TypeGrant::parse(ScriptAbility::parse(QStringLiteral(
+        "Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddPower$ 4 | AddToughness$ 4 | "
+        "AddKeyword$ Flying | AddType$ Angel")));
+    EXPECT_TRUE(types.supported());
+    EXPECT_EQ(types.types, QStringList{"Angel"});
 }

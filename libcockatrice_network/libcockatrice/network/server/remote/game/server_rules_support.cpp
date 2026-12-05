@@ -289,6 +289,9 @@ rules::BoardView buildBoard(const QList<Server_Player *> &players,
                             bool typesMutable)
 {
     rules::BoardView board;
+    if (controller && controller->getGame()) {
+        board.yourTurn = controller->getGame()->getActivePlayer() == controller->getPlayerId();
+    }
     for (const Server_Player *player : players) {
         const bool mine = player == controller;
         if (const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE)) {
@@ -336,7 +339,19 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
                 continue;
             }
             for (const rules::ScriptAbility &ability : face->statics) {
+                // A plain AddType$ of subtypes only (a land type, Angel) is read by grantedTypesOf, which feeds factsOf,
+                // so it leaves card-type tests (Creature, Land ...) answerable. A card type, or anything else, does not.
                 if (rules::changesTypes(ability)) {
+                    const rules::TypeGrant grant = rules::TypeGrant::parse(ability);
+                    static const QStringList cardTypes = {"Artifact", "Battle", "Creature", "Enchantment", "Instant",
+                                                          "Kindred",  "Land",   "Planeswalker", "Sorcery", "Tribal"};
+                    bool subtypesOnly = grant.supported();
+                    for (const QString &type : grant.types) {
+                        subtypesOnly = subtypesOnly && !cardTypes.contains(type);
+                    }
+                    if (subtypesOnly) {
+                        continue;
+                    }
                     return true;
                 }
             }
