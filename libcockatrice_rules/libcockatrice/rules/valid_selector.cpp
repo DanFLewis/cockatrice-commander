@@ -83,6 +83,36 @@ const QSet<QString> &typeProps()
     return words;
 }
 
+/// Creature (and a few other) subtypes the server reads from a card's type line: tribal filters such as
+/// `Permanent.Sliver`. A closed list, so a Forge property that merely looks like a type word stays unsupported.
+const QSet<QString> &subtypeProps()
+{
+    static const QSet<QString> words = {
+        "Sliver",  "Zombie",  "Human",   "Soldier", "Vampire", "Merfolk",  "Warrior", "Elf",     "Golem",    "Goblin",
+        "Dinosaur", "Spirit", "Wolf",    "Werewolf", "Squirrel", "Saproling", "Minotaur", "Kobold",  "Knight",
+        "Elemental", "Bird",  "Wizard",  "Snake",   "Dragon", "Angel",    "Demon",   "Beast",    "Cat",      "Rogue",
+        "Cleric",  "Dwarf",   "Skeleton", "Rat",    "Insect", "Hydra",    "Horror",  "Giant",    "Eldrazi",  "Faerie",
+        "Pirate",  "Dog",     "Fish",    "Illusion", "Ogre",  "Orc",      "Phyrexian", "Plant",  "Treefolk", "Vedalken",
+        "Wall",    "Equipment", "Aura",  "Vehicle", "Treasure", "Food",   "Clue",    "Saga",     "Shapeshifter",
+        "Druid",   "Shaman",  "Warlock", "Monk",    "Peasant", "Noble",   "Scout",   "Advisor",  "Assassin", "Archer",
+        "Bear",    "Boar",    "Elephant", "Frog",   "Lizard", "Rhino",    "Turtle",  "Hound",    "Devil",    "Gnome"};
+    return words;
+}
+
+/// `counters_GE1_P1P1`: at least / at most / exactly N counters of one kind on the card.
+bool parseCounterProp(const QString &prop, QString &op, int &value, QString &kind)
+{
+    static const QRegularExpression shape(QStringLiteral("^counters_(GE|LE|EQ)([0-9]+)_([A-Z0-9]+)$"));
+    const QRegularExpressionMatch m = shape.match(prop);
+    if (!m.hasMatch()) {
+        return false;
+    }
+    op = m.captured(1);
+    value = m.captured(2).toInt();
+    kind = m.captured(3);
+    return true;
+}
+
 /// `powerGE3`, `toughnessLE2`, `cmcGE4`: stat name, comparison and the number.
 bool parseNumeric(const QString &prop, QString &stat, bool &greater, int &value)
 {
@@ -153,11 +183,12 @@ ValidSelector ValidSelector::parse(const QString &text)
         }
         for (const QString &prop : term.props) {
             const bool negatedType = prop.startsWith(QLatin1String("non")) && typeProps().contains(prop.mid(3));
-            QString stat, keyword;
+            QString stat, keyword, counterOp, counterKind;
             bool flag = false;
             int number = 0;
-            if (!props.contains(prop) && !negatedType && !typeProps().contains(prop) &&
-                !parseNumeric(prop, stat, flag, number) && !parseKeywordProp(prop, keyword, flag)) {
+            if (!props.contains(prop) && !negatedType && !typeProps().contains(prop) && !subtypeProps().contains(prop) &&
+                !parseCounterProp(prop, counterOp, number, counterKind) && !parseNumeric(prop, stat, flag, number) &&
+                !parseKeywordProp(prop, keyword, flag)) {
                 selector.unsupported.append(prop);
             }
         }
@@ -223,7 +254,17 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
                 m = !known ? Match::Unknown : (flag ? have >= number : have <= number) ? Match::Yes : Match::No;
             } else if (parseKeywordProp(prop, keyword, flag)) {
                 m = flag ? notType(hasKeywordFact(card, keyword)) : hasKeywordFact(card, keyword);
-            } else if (typeProps().contains(prop)) {
+            } else if (QString op, kind; parseCounterProp(prop, op, number, kind)) {
+                const int have = card.counters.value(kind, 0);
+                const bool holds = op == QLatin1String("GE") ? have >= number
+                                   : op == QLatin1String("LE") ? have <= number
+                                                               : have == number;
+                // A counter the server does not track by name may be on the card: without the full picture only a
+                // "has at least" that already holds is certain.
+                m = (holds && op == QLatin1String("GE")) ? Match::Yes
+                    : card.countersKnown                 ? (holds ? Match::Yes : Match::No)
+                                                         : Match::Unknown;
+            } else if (typeProps().contains(prop) || subtypeProps().contains(prop)) {
                 m = hasType(card, prop);
             } else if (prop.startsWith(QLatin1String("non")) && typeProps().contains(prop.mid(3))) {
                 m = notType(hasType(card, prop.mid(3)));
