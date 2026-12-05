@@ -61,13 +61,15 @@ bool amountOf(const rules::ScriptAbility &link,
 /// zones. Returns the reason it can't, or an empty string.
 QString findOwner(Server_Game *game, const Server_Card *permanent, Server_Player *battlefield, Server_Player *&owner);
 
-/// Moves @p cards from @p from to @p to (position @p x) through the ordinary move primitive.
+/// Moves @p cards from @p from to @p to (position @p x) through the ordinary move primitive. A non-empty
+/// @p activeFace is the face the cards enter the battlefield (or stack) showing; it is ignored for other zones.
 void moveCards(GameEventStorage &ges,
                Server_Player *mover,
                Server_CardZone *from,
                const QList<Server_Card *> &cards,
                Server_CardZone *to,
-               int x);
+               int x,
+               const QString &activeFace = QString());
 
 /// The card's state before a resolve moves it, for undo.
 ResolveSnapshotCard snapshotCard(const Server_Card *card,
