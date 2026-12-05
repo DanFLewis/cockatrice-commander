@@ -98,6 +98,7 @@ void registerEffectStaticChecks(EffectRegistry &registry);
 void registerRegenerateChecks(EffectRegistry &registry);
 void registerPreventDamageChecks(EffectRegistry &registry);
 void registerAnimateChecks(EffectRegistry &registry);
+void registerCounterDefinedChecks(EffectRegistry &registry);
 void registerCounterPickChecks(EffectRegistry &registry);
 void registerCopyPermanentChecks(EffectRegistry &registry);
 void registerDelayedTriggerChecks(EffectRegistry &registry);
