@@ -713,6 +713,9 @@ Response::ResponseCode Server_AbstractPlayer::setCardAttrHelper(GameEventStorage
     // Taking a declared attacker off attacking by hand takes it out of combat.
     if (attribute == AttrAttacking && attrValue != "1" && game->getCombat().isActive()) {
         if (cardId == -1) {
+            if (zone->getName() != ZoneNames::TABLE) {
+                return Response::RespOk;
+            }
             for (const Server_Card *each : zone->getCards()) {
                 combat::cardLeft(game, ges, playerId, each->getId(), true);
             }

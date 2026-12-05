@@ -189,18 +189,46 @@ void sendChanged(Server_Game *game, GameEventStorage &ges)
     ges.enqueueGameEvent(event, -1);
 }
 
+/// Turns the attacking flag off on attackers whose attack was dropped from @p before, except those of
+/// @p exceptPlayerId (who is leaving or whose card is leaving) and @p exceptCardId.
+static void clearDroppedAttackers(Server_Game *game,
+                                  GameEventStorage &ges,
+                                  const QList<CombatAttack> &before,
+                                  int exceptPlayerId,
+                                  int exceptCardId)
+{
+    for (const CombatAttack &attack : before) {
+        if (game->getCombat().findAttack(attack.attackerPlayerId, attack.attackerCardId) ||
+            attack.attackerPlayerId == exceptPlayerId && (exceptCardId == -1 || attack.attackerCardId == exceptCardId)) {
+            continue;
+        }
+        Server_Player *player = findLivePlayer(game, attack.attackerPlayerId);
+        Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+        const Server_Card *card = table ? table->getCard(attack.attackerCardId) : nullptr;
+        if (card && card->getAttacking()) {
+            setAttr(ges, player, attack.attackerCardId, AttrAttacking, "0");
+        }
+    }
+}
+
 void cardLeft(Server_Game *game, GameEventStorage &ges, int playerId, int cardId, bool asAttackerOnly)
 {
     CombatState &state = game->getCombat();
+    const QList<CombatAttack> before = state.getAttacks();
     const bool changed = asAttackerOnly ? state.removeAttack(playerId, cardId) : state.removeCard(playerId, cardId);
     if (changed) {
+        if (!asAttackerOnly) {
+            clearDroppedAttackers(game, ges, before, playerId, cardId);
+        }
         sendChanged(game, ges);
     }
 }
 
 void playerLeft(Server_Game *game, GameEventStorage &ges, int playerId)
 {
+    const QList<CombatAttack> before = game->getCombat().getAttacks();
     if (game->getCombat().removePlayer(playerId)) {
+        clearDroppedAttackers(game, ges, before, playerId, -1);
         sendChanged(game, ges);
     }
 }
@@ -211,14 +239,19 @@ void reset(Server_Game *game, GameEventStorage &ges)
     if (!state.isActive()) {
         return;
     }
-    const QList<CombatAttack> attacks = state.getAttacks();
     state.clear();
-    for (const CombatAttack &attack : attacks) {
-        Server_Player *player = findLivePlayer(game, attack.attackerPlayerId);
-        Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-        const Server_Card *card = table ? table->getCard(attack.attackerCardId) : nullptr;
-        if (card && card->getAttacking()) {
-            setAttr(ges, player, attack.attackerCardId, AttrAttacking, "0");
+    // Every attacking flag on every battlefield goes, declared or set by hand: a flag that outlives its
+    // combat would carry into later turns.
+    for (Server_AbstractPlayer *each : game->getPlayers()) {
+        auto *player = qobject_cast<Server_Player *>(each);
+        Server_CardZone *table = (player && !player->getConceded()) ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+        if (!table) {
+            continue;
+        }
+        for (const Server_Card *card : table->getCards()) {
+            if (card->getAttacking()) {
+                setAttr(ges, player, card->getId(), AttrAttacking, "0");
+            }
         }
     }
     sendChanged(game, ges);
