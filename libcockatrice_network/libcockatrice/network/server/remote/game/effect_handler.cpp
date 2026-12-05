@@ -26,6 +26,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeTapUntapAllHandler());
     add(effecthandlers::makeAttachHandler());
     add(effecthandlers::makeFixedTokensHandler());
+    add(effecthandlers::makeFightHandler());
 }
 
 EffectHandlerRegistry &EffectHandlerRegistry::instance()

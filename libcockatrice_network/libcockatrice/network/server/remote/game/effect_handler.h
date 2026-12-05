@@ -175,6 +175,7 @@ std::shared_ptr<const EffectHandler> makeTapUntapHandler();
 std::shared_ptr<const EffectHandler> makeTapUntapAllHandler();
 std::shared_ptr<const EffectHandler> makeAttachHandler();
 std::shared_ptr<const EffectHandler> makeFixedTokensHandler();
+std::shared_ptr<const EffectHandler> makeFightHandler();
 } // namespace effecthandlers
 
 #endif
