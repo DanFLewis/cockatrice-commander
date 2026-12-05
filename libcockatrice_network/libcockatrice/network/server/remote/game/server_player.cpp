@@ -27,6 +27,10 @@
 #include "server_response_containers.h"
 #include "server_rules_support.h"
 
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonValue>
 #include <QMapIterator>
 #include <QSet>
 #include <QSharedPointer>
@@ -163,6 +167,14 @@ void Server_Player::setupZones()
         }
     };
 
+    // Cards the deck marks as commanders (one copy each) seed the command zone below.
+    QStringList flaggedCommanders;
+    for (const auto *node : deck->getCardNodes({DECK_ZONE_MAIN})) {
+        if (node->isCommander() && node->getNumber() > 0) {
+            flaggedCommanders.append(node->getName());
+        }
+    }
+
     insertCardsIntoZone(deck->getCardNodes({DECK_ZONE_MAIN}), deckZone);
     insertCardsIntoZone(deck->getCardNodes({DECK_ZONE_SIDE}), sbZone);
 
@@ -197,7 +209,7 @@ void Server_Player::setupZones()
     }
 
     if (commandZone) {
-        seedCommanderFromDeck(deckZone, commandZone);
+        seedCommanderFromDeck(deckZone, commandZone, flaggedCommanders);
         if (game->getGameStarted()) {
             // Unconcede: this player's counters were reset, so track the opposing commanders again.
             for (Server_AbstractPlayer *other : game->getPlayers()) {
@@ -214,24 +226,65 @@ void Server_Player::setupZones()
     deckZone->shuffle();
 }
 
-void Server_Player::seedCommanderFromDeck(Server_CardZone *deckZone, Server_CardZone *commandZone)
+namespace
 {
-    // The deck's banner card is the commander for decks imported from Moxfield/Archidekt and for
-    // decks where the player picked one. Other commanders (partners, backgrounds) are designated
-    // by moving them into the command zone, which registers them in onCardBeingMoved().
-    const QString bannerName = deck->getBannerCard().name;
-    if (bannerName.isEmpty()) {
+// Commander names a webatrice deck keeps in the last line of its comments, `[webatrice] {"commanders": [...]}`.
+// Servatrice's deck upload drops the per-card attribute but keeps the comments, so this is the durable copy.
+QStringList commanderNamesFromComments(const QString &comments)
+{
+    QStringList lines = comments.trimmed().split('\n');
+    if (lines.isEmpty()) {
+        return {};
+    }
+    QString last = lines.last().trimmed();
+    static const QString prefix = QStringLiteral("[webatrice] ");
+    if (last.startsWith(prefix)) {
+        last = last.mid(prefix.size());
+    } else if (!(lines.size() == 1 && last.startsWith('{'))) {
+        return {};
+    }
+    const QJsonDocument doc = QJsonDocument::fromJson(last.toUtf8());
+    QStringList names;
+    for (const QJsonValue &value : doc.object().value("commanders").toArray()) {
+        if (value.isString() && !value.toString().isEmpty()) {
+            names.append(value.toString());
+        }
+    }
+    return names;
+}
+} // namespace
+
+void Server_Player::seedCommanderFromDeck(Server_CardZone *deckZone,
+                                          Server_CardZone *commandZone,
+                                          const QStringList &flaggedCommanders)
+{
+    // Commanders come from the deck's own marking: cards flagged as commanders (partners and backgrounds
+    // included), else the names in the comments trailer, else the banner card (decks imported from
+    // Moxfield/Archidekt or where the player picked one). Anything else is designated by moving it into
+    // the command zone, which registers it in onCardBeingMoved().
+    const auto seedNames = [&](const QStringList &names) {
+        bool seeded = false;
+        for (const QString &name : names) {
+            for (int i = 0; i < deckZone->getCards().size(); ++i) {
+                if (deckZone->getCards()[i]->getName() == name) {
+                    Server_Card *card = deckZone->getCard(i, nullptr, true);
+                    commandZone->insertCard(card, -1, 0);
+                    // At game start Server_Game links opponents once all players are set up. On unconcede the
+                    // game is already running and the full state is resent afterwards, so link silently now.
+                    registerCommander(card, nullptr, game->getGameStarted());
+                    seeded = true;
+                    break; // one copy per name
+                }
+            }
+        }
+        return seeded;
+    };
+    if (seedNames(flaggedCommanders) || seedNames(commanderNamesFromComments(deck->getComments()))) {
         return;
     }
-    for (int i = 0; i < deckZone->getCards().size(); ++i) {
-        if (deckZone->getCards()[i]->getName() == bannerName) {
-            Server_Card *card = deckZone->getCard(i, nullptr, true);
-            commandZone->insertCard(card, -1, 0);
-            // At game start Server_Game links opponents once all players are set up. On unconcede the
-            // game is already running and the full state is resent afterwards, so link silently now.
-            registerCommander(card, nullptr, game->getGameStarted());
-            return;
-        }
+    const QString bannerName = deck->getBannerCard().name;
+    if (!bannerName.isEmpty()) {
+        seedNames({bannerName});
     }
 }
 
@@ -1320,6 +1373,11 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
     const PendingResolve pending = *current;
     if (cmd.cancel()) {
         game->closePrompt(Event_PromptClosed::CANCELLED, QStringLiteral("cancelled"), ges);
+        if (pending.spec.declinesOffer) {
+            // OFFER-TARGET: declining the target of an offered trigger declines the trigger; the ability token leaves
+            // the stack and nothing else changes.
+            effectsupport::withdrawOffers(game, {{pending.casterId, pending.cardId}}, ges);
+        }
         return Response::RespOk;
     }
 
@@ -1861,6 +1919,7 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
     request.hasKicks = cmd.has_kicks();
     request.kicks = cmd.kicks();
     request.buyback = cmd.buyback();
+    request.altCost = cmd.alt_cost();
     for (const Command_PayCost::Source &source : cmd.sources()) {
         CostPayRequest::Tap tap;
         tap.cardId = source.card_id();
@@ -1921,6 +1980,9 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
     }
     if (result.buybackCharged) {
         re->set_buyback_paid(true);
+    }
+    if (result.altCharged) {
+        re->set_alt_cost_paid(true);
     }
     fillManaPool(re->mutable_pool(), result.pool);
     fillManaPool(re->mutable_spend(), result.spend.spend);

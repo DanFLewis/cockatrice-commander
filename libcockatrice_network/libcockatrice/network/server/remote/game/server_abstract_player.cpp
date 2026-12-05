@@ -590,6 +590,9 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         Event_DestroyCard event;
         event.set_zone_name(startzone->getName().toStdString());
         event.set_card_id(static_cast<google::protobuf::uint32>(card->getId()));
+        if (card->isOfferedTrigger()) {
+            event.set_ability_token(true);
+        }
         ges.enqueueGameEvent(event, playerId);
 
         if (Server_Card *stashedCard = card->takeStashedCard()) {
@@ -738,6 +741,13 @@ void Server_AbstractPlayer::onCardBeingMoved(GameEventStorage &ges,
     if (thisCardProperties->tapped()) {
         setCardAttrHelper(ges, targetzone->getPlayer()->getPlayerId(), targetzone->getName(), card->getId(), AttrTapped,
                           "1");
+    }
+
+    // A permanent that arrives on the battlefield (or changes controller) is summoning sick until its controller's
+    // next turn begins. Reported whether or not card effects are automated: it is information, not automation.
+    if (targetzone->getName() == ZoneNames::TABLE && startzone != targetzone && !card->getSummoningSick()) {
+        targetzone->getPlayer()->setCardAttrHelper(ges, targetzone->getPlayer()->getPlayerId(), targetzone->getName(),
+                                                   card->getId(), AttrSummoningSick, "1");
     }
 
     // The face the card is cast or played as. Only the stack and the battlefield show a face; anywhere else the
@@ -1255,6 +1265,10 @@ Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
     card->setFaceDown(faceDown);
     zone->insertCard(card, xCoord, yCoord);
     sendCreateTokenEvents(zone, card, xCoord, yCoord, ges);
+    if (zone->getName() == ZoneNames::TABLE) {
+        setCardAttrHelper(ges, zone->getPlayer()->getPlayerId(), zone->getName(), card->getId(), AttrSummoningSick,
+                          "1");
+    }
     return card;
 }
 

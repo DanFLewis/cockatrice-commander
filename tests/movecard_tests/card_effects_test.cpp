@@ -404,7 +404,7 @@ const char *kScripts[][2] = {
              "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature | SubAbility$ DBGain\n"
              "SVar:DBGain:DB$ GainLife | LifeAmount$ X\n"},
     {"rollick", "Name:Test Rollick\nManaCost:3 B\nTypes:Instant\n"
-                "S:Mode$ AlternativeCost | ValidSA$ Spell.Self | Cost$ 0\n"
+                "S:Mode$ AlternativeCost | ValidSA$ Spell.Self | Cost$ Sac<1/Creature>\n"
                 "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature\n"},
     {"scryonly", "Name:Test Scry Only\nManaCost:U\nTypes:Sorcery\n"
                  "A:SP$ Scry | ScryNum$ X | SubAbility$ DBCleanup\n"
@@ -3997,6 +3997,28 @@ TEST_F(OfferedTriggersTest, ResolvingDrawsDestroysTheTokenAndSaysResolved)
     EXPECT_EQ(noticesOf(resolveGes, Event_GameLogNotice::CARD_RESOLVED).size(), 1);
 }
 
+TEST_F(OfferedTriggersTest, TargetedTriggerWithNoArrowAsksAndCancelDeclinesIt)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    GameEventStorage ges;
+    const QList<Server_Card *> tokens = enter("Test Reaper", ges);
+    ASSERT_EQ(tokens.size(), 1);
+    GameEventStorage noArrow;
+    ASSERT_EQ(resolve(players[0], tokens[0], noArrow), Response::RespOk);
+    EXPECT_EQ(requestOf(noArrow).prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1) << "nothing happens before the answer";
+    EXPECT_EQ(offerCount(players[0]), 1);
+    Command_PromptResponse cancel;
+    cancel.set_prompt_id(requestOf(noArrow).prompt().prompt_id());
+    cancel.set_cancel(true);
+    GameEventStorage cancelled;
+    ResponseContainer crc(0);
+    ASSERT_EQ(players[0]->cmdPromptResponse(cancel, crc, cancelled), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]), 0) << "cancelling declines the trigger";
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
 TEST_F(OfferedTriggersTest, TargetedTriggerNeedsAnArrowFromTheToken)
 {
     startGame();
@@ -4004,11 +4026,6 @@ TEST_F(OfferedTriggersTest, TargetedTriggerNeedsAnArrowFromTheToken)
     GameEventStorage ges;
     const QList<Server_Card *> tokens = enter("Test Reaper", ges);
     ASSERT_EQ(tokens.size(), 1);
-
-    GameEventStorage noArrow;
-    EXPECT_EQ(resolve(players[0], tokens[0], noArrow), Response::RespContextError);
-    EXPECT_TRUE(refusalOf(noArrow).contains("arrow")) << refusalOf(noArrow).toStdString();
-    EXPECT_EQ(offerCount(players[0]), 1) << "a refusal keeps the token";
 
     // The source itself is not a legal target of Creature.Other.
     Server_Card *source = tokens[0]->getOfferedTriggerSource();

@@ -11,4 +11,7 @@ enum CardAttribute {
     AttrDamage = 8;
     // attr_value is the name of the face showing (a split half, an MDFC or transformed back); empty is the front
     AttrActiveFace = 10;
+    // "1" when the creature has not been under its controller's control since the start of their most recent turn
+    // (rule 302.6, haste ignored); sent when a card arrives on the battlefield and cleared at the controller's turn start
+    AttrSummoningSick = 11;
 }

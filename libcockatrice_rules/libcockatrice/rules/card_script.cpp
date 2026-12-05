@@ -93,6 +93,20 @@ void addImplicitSelf(ScriptAbility &ability)
 }
 } // namespace
 
+bool ScriptAbility::isSpellSelfExile() const
+{
+    if (api != QLatin1String("ChangeZone") || param(QStringLiteral("Origin")).trimmed() != QLatin1String("Stack") ||
+        param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile")) {
+        return false;
+    }
+    for (const QString &key : {QStringLiteral("ValidTgts"), QStringLiteral("Defined"), QStringLiteral("ChangeType")}) {
+        if (has(key)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 ScriptAbility ScriptAbility::parse(const QString &text)
 {
     ScriptAbility result;

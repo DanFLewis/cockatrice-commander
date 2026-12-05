@@ -3,6 +3,7 @@
 
 #include "card_script.h"
 #include "cost.h"
+#include "static_condition.h"
 
 #include <QString>
 #include <QStringList>
@@ -82,6 +83,38 @@ struct AltCastSpec
 [[nodiscard]] bool hasKickedCondition(const ScriptAbility &link);
 /// @p link without its `Condition$ Kicked`; the server reads the gate itself and runs or skips the link.
 [[nodiscard]] ScriptAbility withoutKickedCondition(const ScriptAbility &link);
+
+
+/**
+ * ALT-COST: a spell's `S:Mode$ AlternativeCost` static ("you may cast this spell without paying its mana cost if you
+ * control a commander", "exile a blue card from your hand rather than pay", "have an opponent gain 3 life"). Parser only.
+ *
+ * Supported: `ValidSA$ Spell` or `Spell.Self` on the card itself (`ValidCard$ Card.Self`, `ValidPlayer$ You`), a `Cost$`
+ * that is `0` or a cost the server can pay from the pool (mana, `PayLife<n>`), an `EffectZone$`, and a condition
+ * (`IsPresent$` with `PresentCompare$`, `Condition$ PlayerTurn|NotPlayerTurn`, `CheckSVar$`) that StaticCondition reads.
+ * Anything else (a cost with `ExileFromHand`, `Sac`, `Return`, `tapXType` parts, `ManaRestriction$`, `Secondary$`, an
+ * unreadable condition) keeps the kind but is not supported: the reasons say why and the card stays manual.
+ */
+struct AlternativeCostStatic
+{
+    bool valid = false;
+    Cost cost;                  ///< what is paid instead of the mana cost; empty for `Cost$ 0`
+    bool free = false;          ///< `Cost$ 0`
+    QString effectZone = QStringLiteral("All"); ///< `EffectZone$`: where the card can be cast from this way
+    StaticCondition condition;  ///< the gate; not conditional when the static has none
+    QStringList reasons;        ///< why the server can't use it (`cost:Sac`, `param:ManaRestriction`, `validSA:Activated.Unearth`)
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return valid && reasons.isEmpty();
+    }
+
+    /// Parses @p line, a static of the card; valid is false when it is not an AlternativeCost static. @p svars resolves
+    /// a CheckSVar$ gate.
+    static AlternativeCostStatic parse(const ScriptAbility &line, const QMap<QString, QString> &svars);
+    /// The AlternativeCost statics of @p face that are for casting a spell (not an ability), in script order.
+    static QList<AlternativeCostStatic> forSpell(const CardFace &face);
+};
 
 } // namespace rules
 
