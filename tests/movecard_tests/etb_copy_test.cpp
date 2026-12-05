@@ -1,6 +1,6 @@
-/** @file sba_test.cpp
- *  @brief Tests for computeAdvisorySbas: advisory state-based actions read from the board.
- *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
+/** @file etb_copy_test.cpp
+ *  @brief Tests for enters-as-a-copy (ETB-COPY): Clone prompt, copied P/T, decline/empty-board 0/0 SBA,
+ *         mandatory pick, unreadable variants, undo, and automation-off. Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
 

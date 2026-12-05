@@ -121,6 +121,7 @@ private:
     bool commanderRules;
     bool automateCardEffects;
     QList<ResolveRecord> resolveHistory;
+    int resolvesRecorded = 0;
     std::optional<PendingResolve> pendingResolve;
     int nextPromptId = 1;
     CombatState combatState;
@@ -144,6 +145,9 @@ private:
     Server_TurnHooks turnHooks;
     void registerTurnHooks();
     void clearEotBuffsAtTurnEnd();
+    /// ALT-S2: exiles every permanent that came back with Unearth (the beginning of the end step, or the turn's end
+    /// when the end step was skipped). Automation off: nothing.
+    void exileUnearthed();
     static constexpr int MAX_RESOLVE_HISTORY = 10;
     // Commander rules designations: the holder's player id, or -1. A designation whose holder left
     // while active goes to the next active player (rule 800.4a); pendingDesignations marks those.
@@ -288,6 +292,7 @@ public:
     }
     void pushResolveRecord(const ResolveRecord &record)
     {
+        ++resolvesRecorded;
         resolveHistory.append(record);
         while (resolveHistory.size() > MAX_RESOLVE_HISTORY) {
             resolveHistory.removeFirst();
@@ -318,6 +323,18 @@ public:
     const CombatState &getCombat() const
     {
         return combatState;
+    }
+    /// How many resolve records were ever pushed; a command that grew it made the last record.
+    int getResolvesRecorded() const
+    {
+        return resolvesRecorded;
+    }
+    /// Adds stack offers (player id, stack card id) made right after a resolve to its record, so undo withdraws them.
+    void addOffersToLastResolve(const QList<QPair<int, int>> &offers)
+    {
+        if (!resolveHistory.isEmpty()) {
+            resolveHistory.last().offeredTokens.append(offers);
+        }
     }
     bool hasResolveHistory() const
     {
@@ -380,6 +397,9 @@ public:
     void noteEntered(QObject *card);
     /// Remembers an event about @p card (a Server_Card) as it is now, e.g. it became tapped or targeted.
     void noteCardEvent(rules::TriggerSpec::Event kind, QObject *card, int sourceControllerId = -1);
+    /// Remembers that @p card, a Server_Card now in @p playerId's graveyard, was discarded from that player's hand by an
+    /// effect or cycling. Nothing when automation is off. A card moved from hand to graveyard by hand is not noted.
+    void noteDiscard(QObject *card, int playerId);
     /// Remembers an event that happened to a player (drew a card, gained life). Nothing when automation is off.
     void notePlayerEvent(rules::TriggerSpec::Event kind, int playerId);
     void clearEntered()
@@ -399,8 +419,8 @@ public:
     /// Remembers a ChangesZoneAll batch. Cards one command moves from and to the same zone names in several calls
     /// (an effect moving a graveyard one card at a time) are one batch.
     void noteZoneBatch(const TriggerEvent &batch);
-    /// Offers only the ChangesZoneAll batches of the command (what a resolve, an ability or combat damage moved),
-    /// and forgets every other event.
+    /// Offers only the ChangesZoneAll batches and discards of the command (what a resolve, an ability or combat damage
+    /// moved), and forgets every other event.
     void offerZoneBatches(GameEventStorage &ges);
     bool isTurnOrderReversed() const
     {

@@ -1,10 +1,12 @@
 // Animate: the resolve side. The support side is libcockatrice/rules/effects/animate.cpp.
 //
-// An Animate until end of turn is an EndOfTurnBuff on one permanent (set power and toughness, added types, granted
+// An Animate until end of turn (or, with Duration$ Permanent, until the permanent leaves the battlefield) is an
+// EndOfTurnBuff on one permanent; AnimateAll adds one such buff to every matching permanent on every battlefield,
+// planned from the live board at resolve and undone as one unit (set power and toughness, added types, granted
 // keywords). Server_Game keeps it with the other buffs, so the turn-ended hook clears it, a card leaving the
 // battlefield drops it, and undoing the resolve removes it. The P/T compute reads the set P/T as the base (layer 7b),
 // factsOf adds the types, and combat reads the keywords. Generic over every card: the numbers and types come from the
-// link and no card name is looked at. AnimateAll, colours, removed types, other durations, abilities and triggers stay
+// link and no card name is looked at. Colours, removed types, UntilHostLeavesPlay, abilities and triggers stay
 // manual (rules::AnimateSpec lists them in `unsupported`).
 
 #include "../effect_handler.h"
@@ -30,26 +32,28 @@ const QString kFamily = QStringLiteral("Animate");
 class AnimateEffect : public PlannedEffect
 {
 public:
-    AnimateEffect(Server_Game *_game, const EndOfTurnBuff &_buff) : game(_game), buff(_buff)
+    AnimateEffect(Server_Game *_game, const QList<EndOfTurnBuff> &_buffs) : game(_game), buffs(_buffs)
     {
     }
 
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
-        game->addEotBuffs({buff});
+        game->addEotBuffs(buffs);
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
         undoStep.handler = kFamily;
-        undoStep.playerId = buff.targetPlayerId;
-        undoStep.cardId = buff.targetCardId;
-        undoStep.addedBuffs = {buff};
+        undoStep.playerId = buffs.first().targetPlayerId;
+        undoStep.cardId = buffs.first().targetCardId;
+        undoStep.addedBuffs = buffs;
         undoSteps.append(undoStep);
     }
 
 private:
     Server_Game *game;
-    EndOfTurnBuff buff;
+    QList<EndOfTurnBuff> buffs;
 };
+
+constexpr int kMaxAnimated = 200;
 
 class AnimateHandler : public EffectHandler
 {
@@ -61,7 +65,7 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("Animate")};
+        return {QStringLiteral("Animate"), QStringLiteral("AnimateAll")};
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
@@ -70,36 +74,66 @@ public:
         const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
         static const QMap<QString, QString> none;
         const rules::AnimateSpec spec = rules::AnimateSpec::parse(link, svars ? *svars : none);
-        if (!spec.isSupported() || spec.all || spec.defineTargeted || spec.duration != rules::AnimateSpec::EndOfTurn ||
+        if (!spec.isSupported() || spec.defineTargeted || spec.duration == rules::AnimateSpec::UntilHostLeavesPlay ||
             !spec.colors.isEmpty() || spec.overwriteColors || spec.removeCardTypes || spec.removeSubTypes ||
             (spec.powerIsExpr && spec.powerExpr.usesTarget()) ||
             (spec.toughnessIsExpr && spec.toughnessExpr.usesTarget()) || spec.hasPower != spec.hasToughness) {
             return QStringLiteral("this Animate is applied by hand");
         }
-        Server_Card *card = nullptr;
-        Server_AbstractPlayer *controller = nullptr;
-        if (spec.hasTargets) {
-            if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
-                return QStringLiteral("this effect needs a permanent as its target");
+        // The permanents to animate: (controller, card).
+        QList<QPair<Server_AbstractPlayer *, Server_Card *>> chosen;
+        if (spec.all) {
+            if (ctx.targeted || !ctx.library) {
+                return QStringLiteral("this AnimateAll is applied by hand");
             }
-            card = ctx.targetCard;
-            controller = ctx.targetController;
+            for (Server_Player *p : ctx.players) {
+                Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+                for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                    if (permanent->getFaceDown() || (ctx.isLeaving && ctx.isLeaving(permanent))) {
+                        continue;
+                    }
+                    const rules::Match m = spec.validCards.matches(serverrules::factsOf(
+                        *ctx.library, permanent, p == ctx.caster, ctx.sourcePermanent && permanent == ctx.sourcePermanent));
+                    if (m == rules::Match::Unknown) {
+                        return QStringLiteral("can't tell whether %1 matches; animate by hand").arg(nameOf(permanent));
+                    }
+                    if (m == rules::Match::Yes) {
+                        chosen.append({p, permanent});
+                    }
+                }
+            }
+            if (chosen.isEmpty()) {
+                return QStringLiteral("no permanent matches; nothing to animate");
+            }
+            if (chosen.size() > kMaxAnimated) {
+                return QStringLiteral("more than %1 permanents match; animate them by hand").arg(kMaxAnimated);
+            }
         } else {
-            card = ctx.sourcePermanent;
-            if (!card || !card->getZone() || card->getZone()->getName() != ZoneNames::TABLE) {
-                return QStringLiteral("the permanent to animate is not on the battlefield; do it by hand");
+            Server_Card *card = nullptr;
+            Server_AbstractPlayer *controller = nullptr;
+            if (spec.hasTargets) {
+                if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
+                    return QStringLiteral("this effect needs a permanent as its target");
+                }
+                card = ctx.targetCard;
+                controller = ctx.targetController;
+            } else {
+                card = ctx.sourcePermanent;
+                if (!card || !card->getZone() || card->getZone()->getName() != ZoneNames::TABLE) {
+                    return QStringLiteral("the permanent to animate is not on the battlefield; do it by hand");
+                }
+                controller = card->getZone()->getPlayer();
             }
-            controller = card->getZone()->getPlayer();
-        }
-        if (!card || !controller || (ctx.isLeaving && ctx.isLeaving(card))) {
-            return QStringLiteral("%1 is leaving the battlefield; animate it by hand").arg(card ? nameOf(card) : QString());
+            if (!card || !controller || (ctx.isLeaving && ctx.isLeaving(card))) {
+                return QStringLiteral("%1 is leaving the battlefield; animate it by hand").arg(card ? nameOf(card) : QString());
+            }
+            chosen.append({controller, card});
         }
         EndOfTurnBuff buff;
-        buff.targetPlayerId = controller->getPlayerId();
-        buff.targetCardId = card->getId();
         buff.sourceName = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
         buff.addKeywords = spec.keywords;
         buff.addTypes = spec.types + spec.subTypes;
+        buff.permanent = spec.duration == rules::AnimateSpec::Permanent;
         if (spec.hasPower) {
             std::optional<int> power = spec.powerIsExpr ? std::nullopt : std::optional<int>(spec.power);
             std::optional<int> toughness = spec.toughnessIsExpr ? std::nullopt : std::optional<int>(spec.toughness);
@@ -120,7 +154,14 @@ public:
             buff.setPower = *power;
             buff.setToughness = *toughness;
         }
-        out.effects.append(std::make_shared<AnimateEffect>(ctx.game, buff));
+        QList<EndOfTurnBuff> buffs;
+        for (const auto &entry : chosen) {
+            EndOfTurnBuff one = buff;
+            one.targetPlayerId = entry.first->getPlayerId();
+            one.targetCardId = entry.second->getId();
+            buffs.append(one);
+        }
+        out.effects.append(std::make_shared<AnimateEffect>(ctx.game, buffs));
         return {};
     }
 
