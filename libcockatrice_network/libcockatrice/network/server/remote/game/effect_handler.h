@@ -228,11 +228,20 @@ void applyChoice(Server_Card *card,
                  GameEventStorage &ges,
                  QList<ResolveUndoStep> &undoSteps);
 
+/// Resolve on a permanent spell: moves @p spell from @p caster's stack to their battlefield and appends the undo
+/// step. Returns false, having changed nothing, when the spell is no longer on the stack (effects/permanent_handler.cpp).
+bool enterPermanentSpell(Server_Game *game,
+                         Server_Player *caster,
+                         Server_Card *spell,
+                         GameEventStorage &ges,
+                         QList<ResolveUndoStep> &undoSteps);
+
 /// Built-in families, one file each under effects/.
 std::shared_ptr<const EffectHandler> makeTapUntapHandler();
 std::shared_ptr<const EffectHandler> makeTapUntapAllHandler();
 std::shared_ptr<const EffectHandler> makeProliferateHandler();
 std::shared_ptr<const EffectHandler> makeAttachHandler();
+std::shared_ptr<const EffectHandler> makePermanentEntersHandler();
 std::shared_ptr<const EffectHandler> makeChooseHandler();
 std::shared_ptr<const EffectHandler> makeLibraryLookHandler();
 std::shared_ptr<const EffectHandler> makeDigUntilHandler();

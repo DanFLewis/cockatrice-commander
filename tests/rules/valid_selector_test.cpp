@@ -85,10 +85,16 @@ TEST(ValidSelectorState, AttackingBlockingTokenTapped)
     c.blocking = true;
     EXPECT_EQ(test("Creature.blocking", c), Match::Yes);
     EXPECT_EQ(test("Creature.nonToken", c), Match::Yes);
+    EXPECT_EQ(test("Creature.!token", c), Match::Yes);
+    EXPECT_EQ(test("Creature.token", c), Match::No);
     c.isToken = true;
     EXPECT_EQ(test("Creature.nonToken", c), Match::No);
+    EXPECT_EQ(test("Creature.!token", c), Match::No);
+    EXPECT_EQ(test("Creature.token", c), Match::Yes);
     c.tokenKnown = false;
     EXPECT_EQ(test("Creature.nonToken", c), Match::Unknown);
+    EXPECT_EQ(test("Creature.!token", c), Match::Unknown);
+    EXPECT_EQ(test("Creature.token", c), Match::Unknown);
     c.tapped = true;
     EXPECT_EQ(test("Creature.tapped", c), Match::Yes);
     EXPECT_EQ(test("Creature.untapped", c), Match::No);

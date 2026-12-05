@@ -39,6 +39,8 @@ struct BoardView
     std::optional<int> timesKicked;
     /// Whether it is the controller's turn (`Condition$ PlayerTurn`); unset when the server did not say.
     std::optional<bool> yourTurn;
+    /// The life gained or lost in the LifeGained / LifeLost event (`TriggerCount$LifeAmount`); unset outside those triggers.
+    std::optional<int> triggerLifeAmount;
     /// The cards an earlier link of this resolve remembered (`Remembered$Amount`, `Remembered$CardPower`,
     /// `Count$RememberedSize`); unset when no earlier link produced a remembering, so the amount stays manual.
     std::optional<QList<CardFacts>> remembered;
@@ -78,6 +80,8 @@ public:
     static CountExpr parseAmount(const QString &text, const QMap<QString, QString> &svars);
     /// The expression reads the targeted card (`Targeted$CardPower`), so it needs the effect to have a target.
     [[nodiscard]] bool usesTarget() const;
+    /// The expression reads the life gained or lost in a trigger event (`TriggerCount$LifeAmount`).
+    [[nodiscard]] bool usesTriggerLifeAmount() const;
 
     [[nodiscard]] bool isSupported() const
     {

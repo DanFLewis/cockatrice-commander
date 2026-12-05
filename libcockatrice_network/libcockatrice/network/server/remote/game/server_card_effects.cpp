@@ -697,6 +697,48 @@ CardEffectResolver::CardEffectResolver(Server_Game *_game,
 {
 }
 
+/// Whether the face is a permanent card (anything but an instant or sorcery).
+static bool isPermanentFace(const rules::CardFace &face)
+{
+    const QStringList types = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    if (types.contains(QLatin1String("Instant")) || types.contains(QLatin1String("Sorcery"))) {
+        return false;
+    }
+    for (const char *type : {"Creature", "Artifact", "Enchantment", "Planeswalker", "Battle", "Land"}) {
+        if (types.contains(QLatin1String(type))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+QString CardEffectResolver::resolvePermanentSpell(Server_Card *card,
+                                                  Server_CardZone *stack,
+                                                  GameEventStorage &ges,
+                                                  ResolveRecord *recordOut,
+                                                  QString *warningOut)
+{
+    Q_UNUSED(warningOut);
+    if (card->getDestroyOnZoneChange()) {
+        return QStringLiteral("a copy of a permanent spell is put onto the battlefield by hand");
+    }
+    ResolveRecord record;
+    record.casterPlayerId = caster->getPlayerId();
+    record.spellCardId = card->getId();
+    record.spellName = card->getName();
+    record.spellPlaced = true;
+    record.originalStackIndex = qMax(0, int(stack->getCards().indexOf(card)));
+    record.globalStackIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
+    record.spellSnapshot = snapshotCard(card, caster->getPlayerId(), caster->getPlayerId(), ZoneNames::TABLE, 0);
+    if (!effecthandlers::enterPermanentSpell(game, caster, card, ges, record.steps)) {
+        return QStringLiteral("the spell could not be put onto the battlefield; use Play on it");
+    }
+    if (recordOut) {
+        *recordOut = std::move(record);
+    }
+    return {};
+}
+
 QString CardEffectResolver::resolve(Server_Card *card,
                                     Server_CardZone *stack,
                                     GameEventStorage &ges,
@@ -722,6 +764,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     const rules::FaceSupport support = rules::checkSupport(face);
 
     rules::ScriptAbility firstLink;
+    rules::TriggerScope triggerScope;
     QStringList fullReasons;
     Server_Card *sourcePermanent = nullptr; // the card an offered trigger came from, if it is still around
     bool delayedRemembers = false;          // DELAY-S1: the offered trigger is a delayed one that carries cards
@@ -838,6 +881,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 return QStringLiteral("this trigger's effect (%1) is missing from the card").arg(execute);
             }
             firstLink = rules::ScriptAbility::parse(face.svars.value(execute));
+            triggerScope = rules::triggerScopeFor(triggerLine);
         } else if (rules::isSagaOffer(index)) {
             // A Saga's lore counter or chapter: its link comes from the K:Chapter line, not from a T: line.
             if (const QString why = rules::sagaOfferLink(face, index, &firstLink); !why.isEmpty()) {
@@ -858,6 +902,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 return QStringLiteral("this trigger's effect (%1) is missing from the card").arg(execute);
             }
             firstLink = rules::ScriptAbility::parse(face.svars.value(execute));
+            triggerScope = rules::triggerScopeFor(face.triggers[index]);
         }
         sourcePermanent = card->getOfferedTriggerSource();
     } else {
@@ -869,6 +914,10 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 }
                 spell = i;
             }
+        }
+        if (spell == -1 && isPermanentFace(face)) {
+            // A permanent spell has no effect to run: Resolve puts it onto the battlefield, as Play does.
+            return resolvePermanentSpell(card, stack, ges, recordOut, warningOut);
         }
         if (spell == -1) {
             if (support.vetoed) {
@@ -896,6 +945,18 @@ QString CardEffectResolver::resolve(Server_Card *card,
         if (defined == QLatin1String("ChosenPlayer")) {
             if (chosenPlayer) {
                 result.append(chosenPlayer);
+            }
+            return result;
+        }
+        if (defined == QLatin1String("TriggeredPlayer") || defined == QLatin1String("TriggeredCardController")) {
+            if (Server_Player *p = findLivePlayer(game, card->getOfferedEventPlayer())) {
+                result.append(p);
+            }
+            return result;
+        }
+        if (defined == QLatin1String("TriggeredCardOwner")) {
+            if (Server_Player *p = findLivePlayer(game, card->getOfferedEventOwner())) {
+                result.append(p);
             }
             return result;
         }
@@ -966,7 +1027,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
             }
         }
         QStringList keys;
-        const QStringList linkCheck = rules::checkAbilityLink(link, playerWasChosen, &face.svars);
+        const QStringList linkCheck = rules::checkAbilityLink(link, playerWasChosen, &face.svars, triggerScope);
         if (link.api == QLatin1String("Charm") && linkCheck.isEmpty()) {
             const QStringList modes = link.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts);
             const int most = link.param(QStringLiteral("CharmNum"), QStringLiteral("1")).toInt();
@@ -1164,7 +1225,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     QList<rules::ScriptAbility> supportedLinks;
     QList<int> targetedIdx; // indexes into supportedLinks of the links with ValidTgts$
     for (const rules::ScriptAbility &link : chain) {
-        const QStringList linkReasons = rules::checkAbilityLink(link, playerWasChosen, &face.svars);
+        const QStringList linkReasons = rules::checkAbilityLink(link, playerWasChosen, &face.svars, triggerScope);
         if (!linkReasons.isEmpty()) {
             skippedWarnings.append(describeSkippedLink(link, linkReasons));
             continue;
