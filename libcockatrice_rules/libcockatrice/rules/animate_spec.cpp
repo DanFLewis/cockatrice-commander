@@ -3,8 +3,11 @@
 #include <QRegularExpression>
 #include <QSet>
 
+#include "effect_registry.h"
+#include "effects/effect_static.h"
 #include "keyword_grant.h"
 #include "script_support.h"
+#include "trigger_mode.h"
 
 namespace rules
 {
@@ -60,6 +63,62 @@ bool isCardTypeOrSupertype(const QString &name)
     return known.contains(name);
 }
 
+/// `Triggers$ A,B`: each name is an SVar holding a `Mode$` trigger line the affected permanent gets for the
+/// duration. The server offers it like a printed trigger of that permanent, so it must be one it can offer and run
+/// from a battlefield watcher: a supported mode, an Execute chain it can run, nothing targeted (the offer has no
+/// target query), nothing remembered, and not a mode that fires as the permanent leaves.
+void parseTriggers(AnimateSpec &spec, const QString &value, const QMap<QString, QString> &svars)
+{
+    const QStringList names = value.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    if (names.isEmpty() || names.size() > 8) {
+        refuse(spec, QStringLiteral("grants:Triggers.count"));
+        return;
+    }
+    CardFace scratch; // checkChain reads only the SVars of the face the trigger came from
+    scratch.svars = svars;
+    for (const QString &raw : names) {
+        const QString name = raw.trimmed();
+        if (name.isEmpty() || name.contains(QLatin1Char(' ')) || spec.triggers.contains(name)) {
+            refuse(spec, QStringLiteral("grants:Triggers.count"));
+            continue;
+        }
+        if (!svars.contains(name)) {
+            refuse(spec, QStringLiteral("svar-missing:") + name);
+            continue;
+        }
+        const ScriptAbility trigger = effectTriggerLine(svars.value(name));
+        if (!trigger.isValid() || trigger.kind != QLatin1String("Mode") || isDelayedTriggerLine(svars.value(name))) {
+            refuse(spec, QStringLiteral("grants:Triggers.unparsed"));
+            continue;
+        }
+        const QString triggerZones = trigger.param(QStringLiteral("TriggerZones")).trimmed();
+        if (!triggerZones.isEmpty() && triggerZones != QLatin1String("Battlefield")) {
+            refuse(spec, QStringLiteral("grants:Triggers.zone:") + triggerZones);
+        }
+        for (const QString &reason : checkTriggerLine(scratch, trigger)) {
+            refuse(spec, reason);
+        }
+        const TriggerSpec parsed = TriggerSpec::parse(trigger);
+        const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(parsed.event);
+        if (rule && (rule->watchesLeavers || rule->subjectIsBatch)) {
+            refuse(spec, QStringLiteral("grants:Triggers.leaves"));
+        }
+        // The Execute chain: no target (an offered trigger asks no one), nothing remembered.
+        QString execute = trigger.param(QStringLiteral("Execute")).trimmed();
+        for (int depth = 0; !execute.isEmpty() && depth < 12; ++depth) {
+            const QString link = svars.value(execute);
+            if (link.contains(QLatin1String("ValidTgts"))) {
+                refuse(spec, QStringLiteral("grants:Triggers.targeted"));
+            }
+            if (link.contains(QLatin1String("Remembered"))) {
+                refuse(spec, QStringLiteral("trigger:remembered"));
+            }
+            execute = ScriptAbility::parse(link).param(QStringLiteral("SubAbility")).trimmed();
+        }
+        spec.triggers.append(name);
+    }
+}
+
 } // namespace
 
 AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
@@ -79,7 +138,7 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
     static const QSet<QString> colorNames = {"White", "Blue", "Black", "Red", "Green", "Colorless"};
     // Parsed by other code (the cost and the chain), or only for the AI and the text.
     static const QSet<QString> passive = {"Cost", "SubAbility", "TgtPrompt", "SpellDescription", "StackDescription"};
-    static const QSet<QString> grants = {"Abilities", "Triggers", "staticAbilities", "Replacements", "sVars"};
+    static const QSet<QString> grants = {"Abilities", "staticAbilities", "Replacements", "sVars"};
 
     bool hasDefined = false;
     bool hasValidTgts = false;
@@ -97,6 +156,8 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             }
         } else if (passive.contains(key)) {
             continue;
+        } else if (key == QLatin1String("Triggers")) {
+            parseTriggers(spec, value, svars);
         } else if (grants.contains(key)) {
             // The animation would hand the permanent abilities, triggers or statics; the server has no
             // per-object grants of those yet.

@@ -20,7 +20,7 @@ namespace rules
  *
  * `Animate` names its permanent with `Defined$` (`Self` or `Targeted`) or `ValidTgts$`; `AnimateAll` names
  * them with `ValidCards$`. Power and Toughness are integers, or an SVar name that CountExpr can evaluate.
- * No `Duration$` means until end of turn. Anything this struct has no field for (`Abilities$`, `Triggers$`,
+ * No `Duration$` means until end of turn. Anything this struct has no field for (`Abilities$`,
  * `staticAbilities$`, `RemoveAllAbilities$`, other durations, other `Defined$` values, chosen types and
  * colours) is listed in `unsupported` and the line must not be run.
  */
@@ -60,6 +60,8 @@ struct AnimateSpec
     bool overwriteColors = false;
     QStringList keywords; ///< plain keywords as written, via KeywordGrant
     Duration duration = EndOfTurn;
+    /// `Triggers$`: the SVars of the trigger lines the permanent gets for the duration (offered like printed ones).
+    QStringList triggers;
 
     /// Stable reasons: `param:<key>`, `grants:<key>`, `defined:<value>`, `duration:<value>`,
     /// `types:<value>`, `colors:<value>`, `pt:<value>`, `keyword:<kw>`, `valid:<part>`, `target:<what>`,
