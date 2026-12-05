@@ -30,6 +30,8 @@
 #include <utility>
 
 using serverrules::factsOf;
+using serverrules::chooseFace;
+using serverrules::FaceChoice;
 using serverrules::faceOf;
 using serverrules::livePlayers;
 
@@ -242,6 +244,7 @@ ResolveSnapshotCard snapshotCard(const Server_Card *card,
         }
     }
     snap.name = card->getName();
+    snap.activeFace = card->getActiveFace();
     snap.providerId = card->getProviderId();
     snap.x = card->getX();
     snap.y = card->getY();
@@ -283,6 +286,9 @@ void restoreCardState(Server_Player *owner,
         // Entering the battlefield made the P/T the card was sent with its base; put the real base back.
         card->setBasePT(snap.basePT);
         card->setPtOverride(snap.ptOverride);
+    }
+    if (!snap.activeFace.isEmpty() && card->getActiveFace() != snap.activeFace) {
+        owner->setCardAttrHelper(ges, ownerId, zoneName, cardId, AttrActiveFace, snap.activeFace);
     }
     if (snap.tapped && !card->getTapped()) {
         owner->setCardAttrHelper(ges, ownerId, zoneName, cardId, AttrTapped, QStringLiteral("1"));
@@ -564,7 +570,8 @@ QString CardEffectResolver::resolve(Server_Card *card,
                                     GameEventStorage &ges,
                                     ResolveRecord *recordOut,
                                     QString *warningOut,
-                                    PromptCursor *cursor)
+                                    PromptCursor *cursor,
+                                    const QString &faceName)
 {
     if (warningOut) {
         warningOut->clear();
@@ -572,14 +579,14 @@ QString CardEffectResolver::resolve(Server_Card *card,
     if (card->getFaceDown()) {
         return QStringLiteral("face-down spells are resolved by hand");
     }
-    const auto lookup = library.find(card->getName());
-    if (!lookup) {
+    const FaceChoice choice = chooseFace(library, card, faceName);
+    if (!choice.script) {
         return QStringLiteral("no card script for this card");
     }
-    if (lookup.face < 0) {
+    if (!choice) {
         return QStringLiteral("split card: resolve the half you cast by hand");
     }
-    const rules::CardFace &face = lookup.script->faces[lookup.face];
+    const rules::CardFace &face = choice.script->faces[choice.face];
     const rules::FaceSupport support = rules::checkSupport(face);
 
     rules::ScriptAbility firstLink;

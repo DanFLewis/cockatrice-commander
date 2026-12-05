@@ -16,6 +16,10 @@ message CardToMove {
 
     // When moving sets the card to be tapped
     optional bool tapped = 4;
+
+    // Name of the face the card is cast or put onto the stack or battlefield as (a split half, an MDFC back, an
+    // adventure). Absent or empty means the front face. Ignored when the card goes anywhere else.
+    optional string active_face = 5;
 }
 
 // Container of multiple cards to move
