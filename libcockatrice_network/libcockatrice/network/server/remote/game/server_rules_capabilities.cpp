@@ -81,6 +81,7 @@ int rank(Response_CardSupport::SupportStatus s)
 }
 
 void listCycling(const rules::CardFace &face, Response_CardSupport &out);
+void listAltCosts(const rules::CardFace &face, Response_CardSupport &out);
 
 void listAbilities(const rules::CardFace &face, Response_CardSupport &out)
 {
@@ -112,6 +113,7 @@ void listAbilities(const rules::CardFace &face, Response_CardSupport &out)
         }
     }
     listCycling(face, out);
+    listAltCosts(face, out);
 }
 
 /// "2 G" -> "{2}{G}"; tokens that are not plain mana (`PayLife<2>`) are kept as written.
@@ -181,6 +183,36 @@ void listCycling(const rules::CardFace &face, Response_CardSupport &out)
         entry->set_is_cycling(true);
         entry->set_automated(reason.isEmpty());
         if (!reason.isEmpty()) {
+            entry->set_reason(reason.left(MAX_TEXT_LENGTH).toStdString());
+        }
+    }
+}
+
+/// ALT-COST-ADVERTISE: the face's spell alternative costs (the statics AlternativeCostStatic::forSpell reads, in the
+/// same order), so a client offers "pay the alternative cost" from this list instead of guessing from rules text.
+void listAltCosts(const rules::CardFace &face, Response_CardSupport &out)
+{
+    quint32 index = 0;
+    for (const rules::ScriptAbility &line : face.statics) {
+        const rules::AlternativeCostStatic alt = rules::AlternativeCostStatic::parse(line, face.svars);
+        if (!alt.valid || line.param(QStringLiteral("ValidSA")).trimmed().startsWith(QLatin1String("Activated"))) {
+            continue;
+        }
+        const QString cost = line.param(QStringLiteral("Cost")).trimmed();
+        QString text = line.param(QStringLiteral("Description")).trimmed();
+        if (text.isEmpty()) {
+            text = QStringLiteral("Alternative cost: %1").arg(cost.isEmpty() ? QStringLiteral("0") : costLabel(cost));
+        }
+        text.replace(QLatin1String("CARDNAME"), face.name);
+        text.replace(QLatin1String("NICKNAME"), face.name);
+        Response_CardSupport::AltCost *entry = out.add_alt_costs();
+        entry->set_index(index++);
+        entry->set_text(text.left(MAX_TEXT_LENGTH).toStdString());
+        entry->set_cost(cost.left(MAX_TEXT_LENGTH).toStdString());
+        entry->set_automated(alt.isSupported());
+        if (!alt.isSupported()) {
+            const QString reason =
+                QStringLiteral("an alternative cost the server cannot read (%1)").arg(alt.reasons.join(QStringLiteral(", ")));
             entry->set_reason(reason.left(MAX_TEXT_LENGTH).toStdString());
         }
     }

@@ -148,6 +148,9 @@ message Event_GameLogNotice {
         // Automated card effects (TOKEN-ATTACKING): card_id/card_name is a token that entered the battlefield
         // attacking (rule 508.4) and reason names the player or planeswalker it attacks. Undo removes the token.
         ENTERED_ATTACKING = 63;
+        // Automated card effects (ALT-COST-ADVERTISE): the player paid the alternative cost of the spell card_id
+        // (card_name) on the stack instead of its mana cost; reason is the cost paid as written. Sent with COST_PAID.
+        ALT_COST_PAID = 64;
     }
 
     extend GameEvent {

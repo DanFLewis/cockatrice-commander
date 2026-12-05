@@ -2090,6 +2090,16 @@ void Server_Player::recordPayment(Server_Card *spell, const CostPayResult &resul
     event.set_value(result.spend.spend.total());
     event.set_reason(spent.toStdString());
     ges.enqueueGameEvent(event, playerId);
+    if (result.altCharged) {
+        // ALT-COST-ADVERTISE: say in the log that the spell was cast for its alternative cost, not its mana cost.
+        Event_GameLogNotice alt;
+        alt.set_notice_type(Event_GameLogNotice::ALT_COST_PAID);
+        alt.set_card_id(spell->getId());
+        alt.set_card_name(result.cardName.toStdString());
+        alt.set_zone_name(ZoneNames::STACK);
+        alt.set_reason(result.altCostText.left(MAX_TEXT_LENGTH).toStdString());
+        ges.enqueueGameEvent(alt, playerId);
+    }
 }
 
 Response::ResponseCode
