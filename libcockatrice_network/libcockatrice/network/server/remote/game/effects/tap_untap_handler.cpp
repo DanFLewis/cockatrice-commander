@@ -1,5 +1,6 @@
 // Tap and Untap: the resolve side. The support side is libcockatrice/rules/effects/tap_untap.cpp.
 
+#include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
@@ -10,6 +11,7 @@
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/link_condition.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -128,13 +130,28 @@ public:
                 std::make_shared<UntapRememberedEffect>(ctx.caster, ctx.remembered->cards, condition, ctx.library));
             return {};
         }
+        const bool tap = link.api == QLatin1String("Tap");
+        if (!link.has(QStringLiteral("ValidTgts"))) {
+            // TAP-DEFINED: Defined$ names the permanents; a missing Defined$ is Self (Forge's default).
+            const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+            QList<EffectTarget> subjects;
+            if (const QString reason = definedresolver::resolveCards(
+                    rules::DefinedSpec::parse(defined.isEmpty() ? QStringLiteral("Self") : defined), ctx,
+                    ZoneNames::TABLE, subjects);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            for (const EffectTarget &each : subjects) {
+                out.effects.append(std::make_shared<TapEffect>(each.card, each.controller, tap));
+            }
+            return {};
+        }
         if (!ctx.targeted) {
             return QStringLiteral("%1 is not resolved by the server yet").arg(link.api);
         }
         if (!ctx.targetCard) {
             return QStringLiteral("this spell targets a card, not a player");
         }
-        const bool tap = link.api == QLatin1String("Tap");
         if (ctx.targets.isEmpty()) {
             out.effects.append(std::make_shared<TapEffect>(ctx.targetCard, ctx.targetController, tap));
             return {};
