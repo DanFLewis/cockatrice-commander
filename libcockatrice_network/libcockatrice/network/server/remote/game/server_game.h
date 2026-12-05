@@ -121,6 +121,7 @@ private:
     bool commanderRules;
     bool automateCardEffects;
     QList<ResolveRecord> resolveHistory;
+    int resolvesRecorded = 0;
     std::optional<PendingResolve> pendingResolve;
     int nextPromptId = 1;
     CombatState combatState;
@@ -291,6 +292,7 @@ public:
     }
     void pushResolveRecord(const ResolveRecord &record)
     {
+        ++resolvesRecorded;
         resolveHistory.append(record);
         while (resolveHistory.size() > MAX_RESOLVE_HISTORY) {
             resolveHistory.removeFirst();
@@ -321,6 +323,18 @@ public:
     const CombatState &getCombat() const
     {
         return combatState;
+    }
+    /// How many resolve records were ever pushed; a command that grew it made the last record.
+    int getResolvesRecorded() const
+    {
+        return resolvesRecorded;
+    }
+    /// Adds stack offers (player id, stack card id) made right after a resolve to its record, so undo withdraws them.
+    void addOffersToLastResolve(const QList<QPair<int, int>> &offers)
+    {
+        if (!resolveHistory.isEmpty()) {
+            resolveHistory.last().offeredTokens.append(offers);
+        }
     }
     bool hasResolveHistory() const
     {
