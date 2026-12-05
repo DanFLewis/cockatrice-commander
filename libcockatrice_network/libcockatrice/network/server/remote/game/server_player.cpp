@@ -18,6 +18,7 @@
 #include "server_cardzone.h"
 #include "server_counter.h"
 #include "server_card_effects.h"
+#include "server_combat.h"
 #include "server_game.h"
 #include "server_move_card_struct.h"
 #include "server_response_containers.h"
@@ -50,6 +51,8 @@
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/response_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
+#include <libcockatrice/protocol/pb/response_combat_damage_plan.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -985,6 +988,23 @@ void Server_Player::changeLife(int delta, GameEventStorage &ges)
     }
 }
 
+bool Server_Player::changeCounter(int counterId, int delta, GameEventStorage &ges)
+{
+    Server_Counter *c = counters.value(counterId, nullptr);
+    if (!c) {
+        return false;
+    }
+    const int oldValue = c->getCount();
+    if (c->incrementCount(delta)) {
+        Event_SetCounter event;
+        event.set_counter_id(c->getId());
+        event.set_value(c->getCount());
+        ges.enqueueGameEvent(event, playerId);
+        onCounterChanged(c->getId(), oldValue, c->getCount(), ges);
+    }
+    return true;
+}
+
 Response::ResponseCode
 Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer & /*rc*/, GameEventStorage &ges)
 {
@@ -1187,7 +1207,9 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve & /*cmd*/, ResponseConta
     }
 
     const QString spellName = record.spellName;
-    const QString reason = CardEffectResolver::undo(game, record, ges);
+    const bool combatDamage = record.kind == ResolveRecord::CombatDamage;
+    const QString reason = combatDamage ? CombatResolver::undo(game, record, ges)
+                                        : CardEffectResolver::undo(game, record, ges);
     Event_GameLogNotice event;
     event.set_card_name(spellName.toStdString());
     if (!reason.isEmpty()) {
@@ -1198,7 +1220,7 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve & /*cmd*/, ResponseConta
     }
 
     game->popResolveRecord();
-    event.set_notice_type(Event_GameLogNotice::RESOLVE_UNDONE);
+    event.set_notice_type(combatDamage ? Event_GameLogNotice::COMBAT_DAMAGE_UNDONE : Event_GameLogNotice::RESOLVE_UNDONE);
     ges.enqueueGameEvent(event, playerId);
     return Response::RespOk;
 }
@@ -1385,6 +1407,50 @@ Server_Player::cmdConfirmCombat(const Command_ConfirmCombat &cmd, ResponseContai
     event.set_reason(reason.toStdString());
     ges.enqueueGameEvent(event, playerId);
     return Response::RespContextError;
+}
+
+Response::ResponseCode
+Server_Player::cmdDealCombatDamage(const Command_DealCombatDamage &cmd, ResponseContainer &rc, GameEventStorage &ges)
+{
+    if (!game->getAutomateCardEffects()) {
+        return Response::RespFunctionNotAllowed;
+    }
+    if (!game->getGameStarted()) {
+        return Response::RespGameNotStarted;
+    }
+    if (conceded) {
+        return Response::RespContextError;
+    }
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return Response::RespFunctionNotAllowed;
+    }
+    CombatResolver resolver(game, *library);
+    if (cmd.preview()) {
+        auto *plan = new Response_CombatDamagePlan;
+        resolver.plan(cmd, *plan);
+        rc.setResponseExtension(plan);
+        return Response::RespOk;
+    }
+    QString reason;
+    QString summary;
+    if (game->getActivePlayer() != playerId && !isJudge()) {
+        reason = QStringLiteral("only the active player or a judge deals combat damage");
+    } else {
+        reason = resolver.deal(this, cmd, ges, summary);
+    }
+    Event_GameLogNotice event;
+    if (!reason.isEmpty()) {
+        event.set_notice_type(Event_GameLogNotice::COMBAT_REFUSED);
+        event.set_reason(reason.toStdString());
+        ges.enqueueGameEvent(event, playerId);
+        return Response::RespContextError;
+    }
+    event.set_notice_type(Event_GameLogNotice::COMBAT_DAMAGE_DEALT);
+    event.set_value(game->getCombat().getDamageStep());
+    event.set_reason(summary.toStdString());
+    ges.enqueueGameEvent(event, playerId);
+    return Response::RespOk;
 }
 
 void Server_Player::getPlayerProperties(ServerInfo_PlayerProperties &result)

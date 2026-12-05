@@ -1997,6 +1997,25 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
     }
 }
 
+QString CardEffectResolver::checkCounterStep(Server_Game *game, const ResolveUndoStep &step)
+{
+    Server_Player *p = findLivePlayer(game, step.playerId);
+    if (!p) {
+        return QStringLiteral("an affected player is no longer in the game");
+    }
+    if (!p->getCounters().contains(step.counterId)) {
+        return QStringLiteral("a counter of %1 is gone").arg(p->getPlayerName());
+    }
+    return {};
+}
+
+void CardEffectResolver::undoCounterStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges)
+{
+    if (Server_Player *p = findLivePlayer(game, step.playerId)) {
+        p->changeCounter(step.counterId, -step.delta, ges);
+    }
+}
+
 QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record, GameEventStorage &ges)
 {
     // Phase 1: check every precondition before mutating anything.
@@ -2052,6 +2071,13 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
             }
             case ResolveUndoStep::EotBuff:
                 break; // buffs that already expired or whose card left are simply not there to remove
+            case ResolveUndoStep::Counter: {
+                const QString problem = checkCounterStep(game, step);
+                if (!problem.isEmpty()) {
+                    return problem;
+                }
+                break;
+            }
             case ResolveUndoStep::Life: {
                 Server_Player *p = findLivePlayer(game, step.playerId);
                 if (!p) {
@@ -2375,6 +2401,9 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
             }
             case ResolveUndoStep::Handler:
                 EffectHandlerRegistry::instance().findFamily(step.handler)->undo(game, step, ges);
+                break;
+            case ResolveUndoStep::Counter:
+                undoCounterStep(game, step, ges);
                 break;
             case ResolveUndoStep::Designation:
                 game->setDesignationHolder(step.designation, step.previousHolder, ges);
