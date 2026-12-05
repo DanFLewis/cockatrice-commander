@@ -67,7 +67,12 @@ QStringList checkLinkParams(const ScriptAbility &ability, const QSet<QString> &a
 QStringList checkTriggerLine(const CardFace &face, const ScriptAbility &trigger);
 /// The reasons an untargeted `ChangeZone` out of the caster's own library (a search) can't be automated
 /// (effects/library_search.cpp, SEARCH-S3). Empty when the server can resolve it.
-QStringList checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen);
+QStringList checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen,
+                                       const QMap<QString, QString> *svars = nullptr);
+
+/// The reasons the `ChangeNum$` of a hidden-zone ChangeZone can't be read (ZONE-S3): an integer of at least 1, or an X /
+/// `Count$` amount the server works out when the effect resolves (needs the face's @p svars). Empty when it can.
+QStringList checkChangeNum(const ScriptAbility &ability, const QMap<QString, QString> *svars);
 
 /// Built-in families, one file each under effects/. Called once by EffectRegistry's constructor.
 void registerTapUntapChecks(EffectRegistry &registry);
