@@ -640,13 +640,15 @@ TEST_F(KeywordStaticsTest, HellbentPtStaticFollowsYourHandSize)
         recomputePtStatics(game, server.library, ges, &uncertain);
         EXPECT_FALSE(uncertain.contains(card));
     };
-    recompute();
-    EXPECT_EQ(card->getPT(), QString("2/2")); // a hand full of cards
     for (Server_Card *inHand : zone(players[0], ZoneNames::HAND)->getCards()) {
         move(players[0], inHand, ZoneNames::GRAVE);
     }
     recompute();
-    EXPECT_EQ(card->getPT(), QString("5/3"));
+    EXPECT_EQ(card->getPT(), QString("5/3")); // no cards in hand
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    move(players[0], bear, ZoneNames::HAND);
+    recompute();
+    EXPECT_EQ(card->getPT(), QString("2/2"));
 }
 
 TEST_F(KeywordStaticsTest, AddTypeShareLineWithPtAndKeywordGrant)

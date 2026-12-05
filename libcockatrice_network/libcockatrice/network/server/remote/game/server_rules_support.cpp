@@ -330,7 +330,8 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
                 continue;
             }
             for (const rules::ScriptAbility &ability : face->statics) {
-                if (rules::changesTypes(ability)) {
+                // A plain AddType$ the server reads (grantedTypesOf feeds factsOf) leaves type tests answerable.
+                if (rules::changesTypes(ability) && !rules::TypeGrant::parse(ability).supported()) {
                     return true;
                 }
             }
