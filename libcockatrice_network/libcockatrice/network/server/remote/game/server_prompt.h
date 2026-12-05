@@ -104,8 +104,20 @@ public:
         return false;
     }
 
+    /// True when the next question is still unanswered (so asking it would stop the resolve).
+    bool wouldAsk() const
+    {
+        return next >= answers.size();
+    }
+
     PromptSpec needed;
     QString refusal;
+    /// In: stop before the question that reveals cards an earlier Draw link will draw, keeping the links before it.
+    bool truncateAtReveal = false;
+    /// Out: @ref needed is such a question (its options include cards about to be drawn).
+    bool revealsDraw = false;
+    /// Out: the resolve stopped at that question because @ref truncateAtReveal was set.
+    bool truncated = false;
 
 private:
     QList<QStringList> answers;
@@ -125,6 +137,9 @@ struct PendingResolve
     QList<QStringList> answers;
     PromptSpec spec;
     int deadline = 0; ///< Server_Game::secondsElapsed at which it times out
+    /// PROMPT-AFTER: the question lists cards an earlier Draw link will draw. If it is cancelled, times out, goes
+    /// stale or its players leave, the draw still happens and the rest of the spell is left for manual resolution.
+    bool revealsDraw = false;
     /// ETB-COPY: the question is a card's enters-as-a-copy choice. casterId is the card's controller and cardId the
     /// card, which is on the battlefield, not the stack; the answer applies the copy (server_enter_copy.h).
     bool enterCopy = false;

@@ -11,6 +11,7 @@
 
 #include <QSet>
 #include <optional>
+#include <tuple>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
@@ -116,6 +117,38 @@ QString lettersOf(const rules::ManaAbility &ability, Server_Player *owner, const
         }
     }
     return ordered;
+}
+
+/// Damage dealt to the controller by a self-tap trigger on @p face (`T:Mode$ Taps | ValidCard$ Card.Self |
+/// Execute$ ...` whose Execute SVar is `DB$ DealDamage | Defined$ You | NumDmg$ N`, e.g. City of Brass), or 0.
+int selfTapTriggerDamage(const rules::CardFace &face)
+{
+    int total = 0;
+    for (const rules::ScriptAbility &trigger : face.triggers) {
+        if (trigger.kind != QLatin1String("Mode") || trigger.api != QLatin1String("Taps")) {
+            continue;
+        }
+        if (trigger.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self")) {
+            continue;
+        }
+        const QString exec = trigger.param(QStringLiteral("Execute")).trimmed();
+        if (exec.isEmpty() || !face.svars.contains(exec)) {
+            continue;
+        }
+        const rules::ScriptAbility sub = rules::ScriptAbility::parse(face.svars.value(exec));
+        if (!sub.isValid() || sub.kind != QLatin1String("DB") || sub.api != QLatin1String("DealDamage")) {
+            continue;
+        }
+        if (sub.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
+            continue;
+        }
+        bool ok = false;
+        const int dmg = sub.param(QStringLiteral("NumDmg")).trimmed().toInt(&ok);
+        if (ok && dmg > 0) {
+            total += dmg;
+        }
+    }
+    return total;
 }
 
 /// Whether a mana ability's activation condition (IsPresent$ / CheckSVar$) holds right now for @p player.
@@ -299,7 +332,7 @@ int ManaTapper::counterIdFor(Server_Player *player, QChar letter)
 ManaTapResult
 ManaTapper::tap(Server_Card *card, int abilityIndex, const QStringList &choice, GameEventStorage &ges) const
 {
-    ManaTapResult result = check(card, abilityIndex, choice);
+    ManaTapResult result = abilityIndex < 0 ? checkAny(card, choice) : check(card, abilityIndex, choice);
     if (result.status == ManaTapResult::Done) {
         applyRecording(result, ges);
     }
@@ -351,8 +384,14 @@ void ManaTapper::apply(const ManaTapResult &checked, GameEventStorage &ges) cons
 {
     // Everything checked: tap and add the mana in one batch.
     if (!checked.record.notTapped) {
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+        Server_Card *card = table ? table->getCard(checked.record.cardId) : nullptr;
+        const bool wasTapped = card && card->getTapped();
         player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, checked.record.cardId, AttrTapped,
                                   QStringLiteral("1"));
+        if (card && !wasTapped && card->getTapped() && !card->getFaceDown() && !card->isOfferedTrigger()) {
+            game->noteCardEvent(rules::TriggerSpec::Event::Taps, card);
+        }
     }
     for (auto it = checked.record.counterDeltas.cbegin(); it != checked.record.counterDeltas.cend(); ++it) {
         addToCounter(player, it.key(), it.value(), ges);
@@ -491,10 +530,20 @@ ManaTapResult ManaTapper::check(Server_Card *card, int abilityIndex, const QStri
         if (options.size() == 1) {
             picks = QStringList(amount, options);
         } else if (choice.isEmpty()) {
+            const int trigDmg = ability.taps ? selfTapTriggerDamage(chosen.script->faces[chosen.face]) : 0;
             ManaTapResult r;
             r.status = ManaTapResult::NeedsChoice;
             for (const QChar c : options) {
                 r.options << QString(c);
+                ManaChoiceOption opt;
+                opt.abilityIndex = abilityIndex;
+                opt.mana = QString(c);
+                opt.amount = amount;
+                opt.selfDamage = ability.selfDamage;
+                opt.lifeCost = ability.lifeCost;
+                opt.sacrificesSelf = ability.sacrificesSelf;
+                opt.triggerDamage = trigDmg;
+                r.detailedOptions.append(opt);
             }
             r.amount = amount;
             r.abilityIndex = abilityIndex;
@@ -551,6 +600,110 @@ ManaTapResult ManaTapper::check(Server_Card *card, int abilityIndex, const QStri
     return r;
 }
 
+ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice) const
+{
+    if (card->getFaceDown()) {
+        return refused(QStringLiteral("face-down permanents are tapped for mana by hand"), true);
+    }
+    const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card);
+    if (!chosen.script) {
+        return refused(QStringLiteral("no card script for this card"), true);
+    }
+    if (!chosen) {
+        return refused(QStringLiteral("split card: tap it for mana by hand"), true);
+    }
+    const rules::CardFace &face = chosen.script->faces[chosen.face];
+    const QList<rules::ManaAbility> abilities =
+        rules::manaAbilities(face, serverrules::grantedTypesOf(library, card));
+    if (abilities.isEmpty()) {
+        return refused(QStringLiteral("this card has no mana ability the server knows"), true);
+    }
+    if (abilities.size() == 1) {
+        return check(card, 0, choice);
+    }
+
+    auto collect = [&](bool plainTapOnly) {
+        QList<ManaTapResult> runnable;
+        QList<int> runnableIdx;
+        ManaTapResult firstRefusal;
+        bool hasRefusal = false;
+        for (int i = 0; i < abilities.size(); ++i) {
+            const rules::ManaAbility &a = abilities[i];
+            if (plainTapOnly && (!a.taps || a.hasManaCost || a.sacrificesSelf)) {
+                continue;
+            }
+            const ManaTapResult r = check(card, i, choice);
+            if (r.status == ManaTapResult::Done || r.status == ManaTapResult::NeedsChoice) {
+                runnable.append(r);
+                runnableIdx.append(i);
+            } else if (!hasRefusal) {
+                firstRefusal = r;
+                hasRefusal = true;
+            }
+        }
+        return std::tuple{runnable, runnableIdx, firstRefusal, hasRefusal};
+    };
+
+    auto [runnable, runnableIdx, firstRefusal, hasRefusal] = collect(true);
+    if (runnable.isEmpty()) {
+        std::tie(runnable, runnableIdx, firstRefusal, hasRefusal) = collect(false);
+    }
+    if (runnable.isEmpty()) {
+        return hasRefusal ? firstRefusal : check(card, 0, choice);
+    }
+    if (runnable.size() == 1) {
+        return runnable.first();
+    }
+
+    const int cardTapTrigDmg = selfTapTriggerDamage(face);
+    ManaTapResult combined;
+    combined.status = ManaTapResult::NeedsChoice;
+    combined.abilityIndex = runnableIdx.first();
+    combined.amount = 1;
+    QSet<QString> seenSingle;
+    for (int k = 0; k < runnable.size(); ++k) {
+        const ManaTapResult &r = runnable[k];
+        const int idx = runnableIdx[k];
+        const rules::ManaAbility &a = abilities[idx];
+        const int trigDmg = a.taps ? cardTapTrigDmg : 0;
+        if (r.status == ManaTapResult::NeedsChoice) {
+            for (const ManaChoiceOption &opt : r.detailedOptions) {
+                const QString dedupKey = QStringLiteral("%1:%2").arg(opt.mana).arg(opt.amount);
+                if (!seenSingle.contains(dedupKey)) {
+                    seenSingle.insert(dedupKey);
+                    combined.options << opt.mana;
+                    combined.detailedOptions.append(opt);
+                }
+            }
+            combined.restricted = combined.restricted || r.restricted;
+        } else if (r.status == ManaTapResult::Done && !r.produced.isEmpty()) {
+            const QString mana = r.produced.size() == 1 ? r.produced : r.produced.left(1);
+            const bool uniform = r.produced == QString(r.produced.size(), r.produced.at(0));
+            const QString key = uniform ? mana : r.produced;
+            const int amt = uniform ? static_cast<int>(r.produced.size()) : 1;
+            const QString dedupKey = QStringLiteral("%1:%2").arg(key).arg(amt);
+            if (!seenSingle.contains(dedupKey)) {
+                seenSingle.insert(dedupKey);
+                combined.options << key;
+                ManaChoiceOption opt;
+                opt.abilityIndex = idx;
+                opt.mana = key;
+                opt.amount = amt;
+                opt.selfDamage = a.selfDamage;
+                opt.lifeCost = a.lifeCost;
+                opt.sacrificesSelf = a.sacrificesSelf;
+                opt.triggerDamage = trigDmg;
+                combined.detailedOptions.append(opt);
+            }
+            combined.restricted = combined.restricted || r.restricted;
+        }
+    }
+    if (combined.detailedOptions.size() == 1) {
+        return runnable.first();
+    }
+    return combined;
+}
+
 QList<ManaSource> ManaTapper::sources() const
 {
     QList<ManaSource> result;
@@ -570,12 +723,13 @@ QList<ManaSource> ManaTapper::sources() const
             continue;
         }
         const rules::CardFace &face = chosen.script->faces[chosen.face];
+        const int tapTrigDmg = selfTapTriggerDamage(face);
         const QList<rules::ManaAbility> abilities =
             rules::manaAbilities(face, serverrules::grantedTypesOf(library, card));
         for (int i = 0; i < abilities.size(); ++i) {
             const rules::ManaAbility &ability = abilities[i];
-            if (!ability.isSupported() || ability.lifeCost > 0 || ability.selfDamage > 0 || ability.hasManaCost ||
-                ability.sacrificesSelf || !ability.taps) {
+            if (!ability.isSupported() || ability.lifeCost > 0 || ability.selfDamage > 0 ||
+                (ability.taps && tapTrigDmg > 0) || ability.hasManaCost || ability.sacrificesSelf || !ability.taps) {
                 continue; // paying life, taking damage, mana or a sacrifice is never done for the player by the auto-payer
             }
             if (conditionHolds(ability, face, card, player, game, library) != rules::Match::Yes) {
@@ -666,6 +820,7 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
             return QStringLiteral("the mana is no longer in the pool");
         }
     }
+    effectsupport::withdrawOffers(game, record.offeredTokens, ges);
     for (Server_Card *card : toUntap) {
         player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrTapped,
                                   QStringLiteral("0"));

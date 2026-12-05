@@ -377,6 +377,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  turn_history_test
+  SOURCES
+  turn_history_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   event_triggers_test
   SOURCES
   event_triggers_test.cpp
@@ -809,6 +822,33 @@ cockatrice_add_test(
   cost_change_test
   SOURCES
   cost_change_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+
+cockatrice_add_test(
+  NAME
+  issue_sweep_test
+  SOURCES
+  issue_sweep_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  immediate_trigger_play_test
+  SOURCES
+  immediate_trigger_play_test.cpp
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng

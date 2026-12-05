@@ -11,6 +11,7 @@
 #include "defined_spec.h"
 #include "effect_registry.h"
 #include "etb_counter.h"
+#include "hand_size_static.h"
 #include "keyword_grant.h"
 #include "pt_static.h"
 #include "replacement_spec.h"
@@ -144,6 +145,10 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
 {
     TriggerScope scope;
     switch (event) {
+        case TriggerSpec::Event::Entered:
+            scope.hasTriggeredCard = true;
+            scope.hasTriggeredCardController = true;
+            break;
         case TriggerSpec::Event::Drawn:
             scope.hasTriggeredPlayer = true;
             break;
@@ -157,7 +162,6 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredPlayer = true;
             scope.hasTriggeredCardOwner = true;
             break;
-        case TriggerSpec::Event::Entered:
         case TriggerSpec::Event::Attacks:
         case TriggerSpec::Event::AttackerBlocked:
         case TriggerSpec::Event::AttackerBlockedByCreature:
@@ -320,7 +324,10 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         }
         if (key == QLatin1String("Defined") && allowed.contains(key) && isCounterApi(ability.api)) {
             // Counters go on cards, so only the effect's own permanent can be named without a target.
-            if (value.trimmed() != QLatin1String("Self")) {
+            const QString who = value.trimmed();
+            const bool triggeredCard = (who == QLatin1String("TriggeredCard") || who == QLatin1String("TriggeredCardLKICopy")) &&
+                                       triggerScope.hasTriggeredCard && ability.api == QLatin1String("PutCounter");
+            if (who != QLatin1String("Self") && !triggeredCard) {
                 reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
             }
             continue;
@@ -351,7 +358,9 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             continue;
         }
         if (key == QLatin1String("ValidTgts") && allowed.contains(key)) {
-            for (const QString &part : TargetSpec::parse(value).unsupported) {
+            const bool allowX = svars && svars->contains(QStringLiteral("X")) &&
+                                CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported();
+            for (const QString &part : TargetSpec::parse(value, allowX).unsupported) {
                 reasons.append(QStringLiteral("valid:") + part);
             }
             continue;
@@ -485,7 +494,9 @@ struct ChainFlow
 {
     QString hand;
     QString board;
-    bool remembers = false; ///< an earlier link of the chain remembers cards (`Remember...$`)
+    bool remembers = false;        ///< an earlier link of the chain remembers cards (`Remember...$`)
+    bool insideSpellCast = false;  ///< the chain is the Execute$ of a Mode$ SpellCast trigger
+    bool hasRememberedCmc = false; ///< an ImmediateTrigger carried TriggeredCardLKICopy's mana value into this chain
 };
 
 /// Checks one ability and everything it chains into through SubAbility$. @p targeted counts the
@@ -523,7 +534,9 @@ void checkChain(const CardFace &face,
         if (api == QLatin1String("Sacrifice") && !flow.board.isEmpty()) {
             reasons.append(QStringLiteral("prompt:after-") + flow.board);
         }
-        if ((api == QLatin1String("Draw") || api == QLatin1String("ChangeZone") || api == QLatin1String("Discard") ||
+        // A Draw doesn't count: the resolve knows the library's top cards, so it asks a later hand pick
+        // against the hand as the draw will leave it.
+        if ((api == QLatin1String("ChangeZone") || api == QLatin1String("Discard") ||
              (registered && registered->changesHand)) &&
             flow.hand.isEmpty()) {
             flow.hand = name;
@@ -561,6 +574,37 @@ void checkChain(const CardFace &face,
                 flow.board = modeFlow.board;
             }
         }
+    }
+    if (ability.has(QStringLiteral("ValidTgts"))) {
+        const TargetSpec xSpec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")), true);
+        if (xSpec.cards.usesX() && face.svars.contains(QStringLiteral("X")) &&
+            CountExpr::parseAmount(QStringLiteral("X"), face.svars).usesTriggerRememberedCmc() &&
+            !flow.hasRememberedCmc) {
+            reasons.append(QStringLiteral("valid:cmcLEX"));
+        }
+    }
+    if (ability.api == QLatin1String("ImmediateTrigger")) {
+        if (ability.param(QStringLiteral("ConditionDefined")).trimmed() == QLatin1String("Remembered") &&
+            !flow.remembers) {
+            reasons.append(QStringLiteral("param:ImmediateTrigger.ConditionDefined"));
+        }
+        const bool carriesSpellCmc =
+            ability.param(QStringLiteral("RememberObjects")).trimmed() == QLatin1String("TriggeredCardLKICopy");
+        if (carriesSpellCmc && !flow.insideSpellCast) {
+            reasons.append(QStringLiteral("param:ImmediateTrigger.RememberObjects"));
+        }
+        const QString execute = ability.param(QStringLiteral("Execute")).trimmed();
+        if (!execute.isEmpty() && face.svars.contains(execute)) {
+            int refTargeted = 0;
+            bool refChosen = false;
+            ChainFlow refFlow;
+            refFlow.hasRememberedCmc = carriesSpellCmc && flow.insideSpellCast;
+            checkChain(face, ScriptAbility::parse(face.svars.value(execute)), reasons, refTargeted, refChosen, refFlow,
+                       depth + 1);
+        }
+    }
+    if (ability.api == QLatin1String("Play") && !flow.remembers) {
+        reasons.append(QStringLiteral("param:Play.nothing-remembered"));
     }
     if (takesDefinedCards(ability.api) && ability.has(QStringLiteral("Defined"))) {
         // DEFINED-S1: `Targeted` needs an earlier link with an arrow; `Remembered` an earlier link that remembers.
@@ -618,8 +662,12 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         return;
     }
     // A combat restriction the server reports as advisory issues (CR-S2): supported ones don't veto the card.
-    // Conditional and Target$ ones are unsupported and fall through to the veto below.
+    // Conditional and unknown Target$ ones are unsupported and fall through to the veto below.
     if (CombatRestriction::parse(ability).isSupported()) {
+        return;
+    }
+    // Hand-size continuous statics (SetMaxHandSize$ / RaiseMaxHandSize$): applied during cleanup.
+    if (HandSizeStatic::parse(ability).isSupported()) {
         return;
     }
     // COST-S1: ReduceCost / RaiseCost are priced by the server when it plans a payment (CostPayer); one it can
@@ -833,6 +881,7 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
     bool playerChosen = false;
     ChainFlow flow;
     flow.remembers = remembers; // a delayed trigger carries cards its chain reads as Remembered
+    flow.insideSpellCast = spec.event == TriggerSpec::Event::SpellCast;
     checkChain(face, ScriptAbility::parse(face.svars.value(execute)), reasons, targeted, playerChosen, flow, 0,
                triggerScopeForEvent(spec.event));
 }
@@ -887,10 +936,11 @@ QStringList checkTriggerLine(const CardFace &face, const ScriptAbility &trigger,
     return reasons;
 }
 
-QStringList checkLinkParams(const ScriptAbility &ability, const QSet<QString> &allowed, bool playerChosen)
+QStringList checkLinkParams(const ScriptAbility &ability, const QSet<QString> &allowed, bool playerChosen,
+                            const QMap<QString, QString> *svars)
 {
     QStringList reasons;
-    checkParams(ability, allowed, reasons, playerChosen);
+    checkParams(ability, allowed, reasons, playerChosen, svars);
     return reasons;
 }
 

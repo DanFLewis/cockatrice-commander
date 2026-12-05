@@ -42,6 +42,7 @@ struct TriggerEvent
     int eventAmount = -1;    ///< LifeGained / LifeLost: positive amount of life changed; -1 when not applicable
     rules::CardFacts facts;  ///< last-known facts (for watchers, later slices)
     rules::SpellFacts spell; ///< SpellCast events: the spell as cast; controllerId is the caster
+    int eventCmc = -1;       ///< SpellCast events: the cast spell's mana value (TriggerRemembered$CardManaCost)
     QList<rules::SpellFacts> castHistory; ///< SpellCast events: caster's spells cast this turn up to and including this one
     int phase = -1;          ///< Phase events: the Cockatrice phase number that began
     QList<ZoneBatchCard> batch; ///< ChangesZoneAll events: every card moved together

@@ -10,6 +10,11 @@
 namespace rules
 {
 
+/// Offered-trigger sentinel index for a reflexive trigger put on the stack by `ImmediateTrigger`.
+/// Above TypeCycling (90000) and Ward (91000) and below Effect triggers (100000); the token's
+/// `offeredTriggerSvar` names the `Execute$` SVar on the source face.
+constexpr int kImmediateTriggerOffer = 92000;
+
 /**
  * What a control-flow ability says (FLOW-S0a). Parsing only: nothing here runs anything. It reads the
  * Forge APIs that decide which other ability runs: `DelayedTrigger`, `ImmediateTrigger`, `RepeatEach`,
