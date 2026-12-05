@@ -285,6 +285,14 @@ const char *kScripts[][2] = {
     {"phoenix", "Name:Test Phoenix\nManaCost:1 R\nTypes:Creature Bird\nPT:1/1\nA:AB$ Regenerate | Cost$ R\n"},
     {"wisp", "Name:Test Wisp\nManaCost:2\nTypes:Creature Spirit\nPT:*/*\n"},
     {"walker", "Name:Test Walker\nManaCost:3 U\nTypes:Legendary Planeswalker Tester\nLoyalty:4\n"},
+    {"growth", "Name:Test Growth\nManaCost:1 G\nTypes:Instant\n"
+               "A:SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 2\n"},
+    {"wither", "Name:Test Wither\nManaCost:1 B\nTypes:Instant\n"
+               "A:SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 5\n"},
+    {"oilrain", "Name:Test Oilrain\nManaCost:2 W\nTypes:Sorcery\n"
+               "A:SP$ PutCounterAll | ValidCards$ Creature.YouCtrl | CounterType$ OIL | CounterNum$ 1\n"},
+    {"toxin", "Name:Test Toxin\nManaCost:B\nTypes:Sorcery\n"
+               "A:SP$ PutCounter | Defined$ You | CounterType$ POISON | CounterNum$ 1\n"},
     {"siege", "Name:Test Siege\nManaCost:2 R\nTypes:Battle Siege\nDefense:5\n"},
     {"leech", "Name:Test Leech\nManaCost:R\nTypes:Instant\nK:Lifelink\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 3\n"},
     {"fang", "Name:Test Fang\nManaCost:R\nTypes:Instant\nK:Deathtouch\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 1\n"},
@@ -337,6 +345,7 @@ std::string makeDeck()
                              "Test Mask", "Test Rally", "Test Shifter", "Test Blade", "Test Elf Lord", "Test Warden",
                              "Test Mood", "Test Swarm", "Test Grower", "Test Scholar", "Test Tyrant", "Test Drain",
                              "Test Oddity", "Test Sprawl", "Test Mire", "Test Morpher", "Test Reshaper",
+                             "Test Growth", "Test Wither", "Test Oilrain", "Test Toxin",
                              "Test Pumper", "Test Limbo", "Test Hush", "Test Shade", "Test Tide",
                              "Test Dryad Land", "Test Tapland", "Test Tapchime", "Test Checkland", "Test Sloth"}) {
         deck.addCard(name, "main");
@@ -2029,6 +2038,69 @@ TEST_F(CardEffectsTest, TapAndUntapTheTargetAndUndoRestoresIt)
     EXPECT_EQ(undoResolve(players[0], undoGes2), Response::RespContextError);
     EXPECT_TRUE(bear->getTapped());
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Thaw"), 1);
+}
+
+TEST_F(CardEffectsTest, PutCounterNamesTheCounterRaisesPTAndUndoRemovesIt)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *growth = put(players[0], "Test Growth", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], growth, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], growth, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const int id = bear->counterIdForType(QStringLiteral("+1/+1"));
+    EXPECT_EQ(bear->getCounter(id), 2);
+    EXPECT_EQ(bear->getCounterType(id), QStringLiteral("+1/+1"));
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(bear->getCounter(id), 0);
+    EXPECT_TRUE(bear->getCounterTypes().isEmpty());
+}
+
+TEST_F(CardEffectsTest, RemoveCounterTakesWhatIsThereAndUndoRestoresTypeAndValue)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    const int id = bear->counterIdForType(QStringLiteral("+1/+1"));
+    ASSERT_TRUE(bear->setCounterWithType(id, QStringLiteral("+1/+1"), 3));
+    Server_Card *wither = put(players[0], "Test Wither", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], wither, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], wither, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(bear->getCounter(id), 0);
+    EXPECT_TRUE(bear->getCounterTypes().isEmpty());
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(bear->getCounter(id), 3);
+    EXPECT_EQ(bear->getCounterType(id), QStringLiteral("+1/+1"));
+}
+
+TEST_F(CardEffectsTest, PutCounterAllMarksEveryMatchingPermanentAndUndoClearsThem)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *golem = put(players[0], "Test Golem", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *rally = put(players[0], "Test Oilrain", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], rally, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const int oil = mine->counterIdForType(QStringLiteral("oil"));
+    EXPECT_EQ(mine->getCounter(oil), 1);
+    EXPECT_EQ(golem->getCounter(oil), 1);
+    EXPECT_TRUE(theirs->getCounters().isEmpty());
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_TRUE(mine->getCounters().isEmpty());
+    EXPECT_TRUE(golem->getCounters().isEmpty());
+}
+
+TEST_F(CardEffectsTest, PlayerCountersAreNotResolvedByTheServer)
+{
+    startGame();
+    Server_Card *toxin = put(players[0], "Test Toxin", ZoneNames::STACK);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], toxin, ges), Response::RespContextError);
+    EXPECT_TRUE(refusalOf(ges).contains("defined:PutCounter.You")) << refusalOf(ges).toStdString();
 }
 
 TEST_F(CardEffectsTest, TapWithoutAnArrowIsRefused)
