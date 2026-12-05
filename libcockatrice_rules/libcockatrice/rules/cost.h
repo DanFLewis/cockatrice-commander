@@ -1,0 +1,116 @@
+#ifndef COCKATRICE_RULES_COST_H
+#define COCKATRICE_RULES_COST_H
+
+#include "card_script.h"
+
+#include <QList>
+#include <QString>
+#include <QStringList>
+
+/**
+ * Parsed Forge costs (docs/forge-rules.md; plan-mana-costs.md, slice S1). Parsing only: nothing here
+ * pays, taps or touches a pool. Paying is explicit and later, and never blocks resolving.
+ */
+namespace rules
+{
+
+/// One mana symbol of a Forge `ManaCost:` or of a `Cost$` (`2`, `W`, `WU`, `2W`, `WP`, `X`, `S`, `C`).
+struct ManaShard
+{
+    enum Kind
+    {
+        Generic,   ///< `2`: `generic` mana of any type
+        Colored,   ///< `W`: one coloured mana
+        Colorless, ///< `C`: one colourless mana specifically
+        Snow,      ///< `S`
+        X,         ///< `X`
+        Hybrid,    ///< `WU`: either colour (also `CW`, colourless/colour)
+        TwoBrid,   ///< `2W`: two generic or one coloured
+        Phyrexian, ///< `WP`: one coloured or 2 life (`WUP` is hybrid Phyrexian)
+    };
+
+    Kind kind = Generic;
+    int generic = 0;     ///< Generic: the amount. TwoBrid: 2.
+    QString colors;      ///< Colored, Hybrid, TwoBrid, Phyrexian: the colour letters in `WUBRGC`, in order
+    QString text;        ///< As written
+
+    /// Mana value contribution (X counts 0, twobrid 2, hybrid and Phyrexian 1).
+    [[nodiscard]] int manaValue() const;
+
+    /// Parses one shard. False when the text is not a mana symbol.
+    static bool parse(const QString &text, ManaShard &out);
+};
+
+/// A Forge mana cost: `2 W W`, `X`, `no cost`, empty (zero cost, e.g. a token or land).
+struct ManaCost
+{
+    QList<ManaShard> shards;
+    bool noCost = false; ///< `no cost`: the card cannot be cast for a mana cost
+    bool valid = true;   ///< false when some token was not a mana symbol (see invalidTokens)
+    QStringList invalidTokens;
+
+    /// Parses `ManaCost:` text or the mana part of a cost (space-separated shards).
+    static ManaCost parse(const QString &text);
+
+    [[nodiscard]] int manaValue() const;
+    [[nodiscard]] int genericAmount() const; ///< sum of Generic shards
+    [[nodiscard]] int xCount() const;        ///< number of X shards
+    [[nodiscard]] int count(ManaShard::Kind kind) const;
+    /// How many shards of exactly this colour letter (Colored shards only).
+    [[nodiscard]] int coloredCount(QChar color) const;
+    [[nodiscard]] bool isEmpty() const
+    {
+        return shards.isEmpty();
+    }
+};
+
+/// A non-mana cost part: `Sac<1/CARDNAME>`, `PayLife<2>`, `SubCounter<1/LOYALTY>`, `tapXType<2/Creature/creatures>`.
+struct CostPart
+{
+    QString kind;        ///< `Sac`, `PayLife`, `Discard`, ...; the whole token when it has no `<>` (`Mandatory`)
+    int amount = 0;      ///< first argument when an integer
+    bool amountIsX = false;
+    QString amountText;  ///< first argument as written (`1`, `X`, ``)
+    QString selector;    ///< second argument (`CARDNAME`, `Creature.Other`, `LOYALTY`)
+    QString description; ///< third argument, human readable
+    QString raw;         ///< the whole token
+
+    [[nodiscard]] bool targetsSelf() const
+    {
+        return selector == QLatin1String("CARDNAME");
+    }
+};
+
+/// An ability cost or spell cost: a mana part, `T`/`Q`, and `Name<args>` parts.
+struct Cost
+{
+    ManaCost mana;
+    bool tap = false;   ///< `T`
+    bool untap = false; ///< `Q`
+    QList<CostPart> parts;
+    /// Tokens that were neither mana, `T`, `Q` nor `Name<...>` (`Mandatory`, `XMin1`, `Y:This ability ...`
+    /// noise). They are also in parts, so nothing is dropped.
+    QStringList unknownTokens;
+    bool empty = true; ///< no cost text at all (a `Cost$ 0`-less free ability)
+
+    /// Parses a `Cost$` value.
+    static Cost parse(const QString &text);
+
+    /// The cost of casting `ability` (an `SP$` line): its `Cost$` when it has one, else the face's `ManaCost:`.
+    static Cost forSpell(const CardFace &face, const ScriptAbility &ability);
+
+    [[nodiscard]] const CostPart *part(const QString &kind) const;
+
+    /// Why the server cannot pay this by itself yet (v1: generic, WUBRG, C, two-colour hybrid, `T`,
+    /// `PayLife<int>`): `cost:X`, `cost:Sac`, `cost:Phyrexian`, `cost:TwoBrid`, `cost:Snow`, `cost:Q`,
+    /// `cost:unknown`, ... Empty when v1 can pay it. Never needed to resolve a card.
+    [[nodiscard]] QStringList unsupportedReasons() const;
+    [[nodiscard]] bool isSupported() const
+    {
+        return unsupportedReasons().isEmpty();
+    }
+};
+
+} // namespace rules
+
+#endif
