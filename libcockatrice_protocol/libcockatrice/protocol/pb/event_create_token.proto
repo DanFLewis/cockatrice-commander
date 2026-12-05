@@ -16,4 +16,8 @@ message Event_CreateToken {
     optional sint32 y = 9;
     optional string card_provider_id = 10;
     optional bool face_down = 11;
+    // see ServerInfo_Card.ability_token / ability_source_id / ability_index
+    optional bool ability_token = 12;
+    optional sint32 ability_source_id = 13;
+    optional sint32 ability_index = 14;
 }

@@ -377,6 +377,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  sick_state_test
+  SOURCES
+  sick_state_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   turn_history_test
   SOURCES
   turn_history_test.cpp
@@ -507,6 +520,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  alt_cost_test
+  SOURCES
+  alt_cost_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   commander_pairing_notice_test
   SOURCES
   commander_pairing_notice_test.cpp
@@ -536,6 +562,19 @@ cockatrice_add_test(
   target_keywords_test
   SOURCES
   target_keywords_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  wheels_test
+  SOURCES
+  wheels_test.cpp
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng
@@ -836,6 +875,32 @@ cockatrice_add_test(
   immediate_trigger_play_test
   SOURCES
   immediate_trigger_play_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  animate_triggers_test
+  SOURCES
+  animate_triggers_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  repeat_each_test
+  SOURCES
+  repeat_each_test.cpp
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng
