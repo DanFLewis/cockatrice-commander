@@ -339,7 +339,7 @@ protected:
     {
         for (Server_Counter *c : players[0]->getCounters()) {
             if (c->getName() == QString::fromLatin1(counter)) {
-                c->setCount(c->getCount() + n);
+                (void)c->setCount(c->getCount() + n);
             }
         }
     }
@@ -396,7 +396,7 @@ TEST_F(CyclingTest, PayCostOffIsAdvisory)
 TEST_F(CyclingTest, TypeCyclingAndOthersStayManual)
 {
     startGame();
-    for (const char *name : {"Test Fetcher", "Test Plain", "Test Odd"}) {
+    for (const char *name : {"Test Fetcher", "Test Plain"}) {
         Server_Card *card = inHand(QString::fromLatin1(name));
         ASSERT_NE(card, nullptr);
         GameEventStorage ges;
@@ -409,6 +409,18 @@ TEST_F(CyclingTest, TypeCyclingAndOthersStayManual)
     Server_Card *fetcher = inHand(QStringLiteral("Test Fetcher"));
     cycle(fetcher, ges, false);
     EXPECT_NE(reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).indexOf(QStringLiteral("typecycling")), -1);
+}
+
+TEST_F(CyclingTest, LifeCostIsPaid)
+{
+    startGame();
+    Server_Card *card = inHand(QStringLiteral("Test Odd"));
+    ASSERT_NE(card, nullptr);
+    const int lifeBefore = players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
+    GameEventStorage ges;
+    ASSERT_EQ(cycle(card, ges, true), Response::RespOk);
+    EXPECT_EQ(players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount(), lifeBefore - 2);
+    EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::CYCLED).size(), 1);
 }
 
 TEST_F(CyclingTest, WrongZoneAndAutomationOff)
@@ -432,3 +444,5 @@ TEST_F(CyclingTest, AutomationOffAutomatesNothing)
     EXPECT_NE(zone(players[0], ZoneNames::HAND)->getCard(card->getId()), nullptr);
     EXPECT_TRUE(ges.getGameEventList().isEmpty());
 }
+
+} // namespace
