@@ -1,0 +1,12 @@
+syntax = "proto2";
+import "game_event.proto";
+import "serverinfo_prompt.proto";
+
+// The server asks the responder a question about a resolve in progress. The responder gets the
+// full prompt; everyone else gets a copy without options.
+message Event_PromptRequest {
+    extend GameEvent {
+        optional Event_PromptRequest ext = 2024;
+    }
+    optional ServerInfo_Prompt prompt = 1;
+}

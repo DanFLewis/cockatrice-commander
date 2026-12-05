@@ -206,6 +206,11 @@ message GameCommand {
         /// Client: reflected via ordinary card, counter and log notice events
         UNDO_RESOLVE = 1302;
 
+        /// Automated card effects: answer or cancel the question the server asked mid-resolve.
+        /// Server: Server_Player::cmdPromptResponse
+        /// Client: reflected via Event_PromptRequest, Event_PromptClosed and ordinary events
+        PROMPT_RESPONSE = 1303;
+
         /// Automated card effects: declare an attacker, retarget it or take it out of combat.
         /// Server: Server_Player::cmdDeclareAttacker
         /// Client: reflected via Event_CombatChanged and ordinary attribute events

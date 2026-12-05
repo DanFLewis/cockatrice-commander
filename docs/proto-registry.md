@@ -17,12 +17,15 @@ line there when you reserve one.
 | | 1300 | `Command_SetDesignation` |
 | | 1301 | `Command_ResolveCard` |
 | | 1302 | `Command_UndoResolve` |
+| | 1303 | `Command_PromptResponse` |
 | | 1310 | `Command_DeclareAttacker` |
 | | 1312 | `Command_ConfirmCombat` |
 | `extend GameEvent` | 2020 | `Event_ChangeZoneProperties` |
 | | 2021 | `Event_ReverseTurn` |
 | | 2022 | `Event_GameLogNotice` |
 | | 2023 | `Event_PlayerOrderChanged` |
+| | 2024 | `Event_PromptRequest` |
+| | 2025 | `Event_PromptClosed` |
 | | 2030 | `Event_CombatChanged` |
 | | 2040 | `Event_StackChanged` |
 | `Event_GameLogNotice.NoticeType` | 1-14 | `UNDO_DRAW_FAILED` through `TRIGGER_OFFERED` |
