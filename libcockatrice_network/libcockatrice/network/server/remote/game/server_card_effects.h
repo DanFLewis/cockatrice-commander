@@ -76,6 +76,7 @@ struct ResolveRecord
     QString spellName;
     bool spellWasToken = false;
     int originalStackIndex = 0;
+    int globalStackIndex = -1; ///< slot in the game-wide stack order, bottom to top; -1 if unknown
     ResolveSnapshotCard spellSnapshot;
     QList<ResolveUndoStep> steps;
 };
