@@ -91,21 +91,9 @@ const char *kScripts[][2] = {
     {"awaken", "Name:Test Awaken\nManaCost:1 G\nTypes:Instant\nA:SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Types$ Creature,Elemental | Keywords$ Haste\n"},
     {"bless", "Name:Test Bless\nManaCost:1 G\nTypes:Instant\nA:SP$ Animate | ValidTgts$ Creature | Power$ 5 | Toughness$ 5\n"},
     {"forever", "Name:Test Forever\nManaCost:1 G\nTypes:Instant\nA:SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Types$ Creature | Duration$ Permanent\n"},
-    {"rally", "Name:Test Rally
-ManaCost:2 G
-Types:Sorcery
-A:SP$ AnimateAll | ValidCards$ Land.YouCtrl | Power$ 2 | Toughness$ 2 | Types$ Creature | Keywords$ Haste
-"},
-    {"rallyforever", "Name:Test Rally Forever
-ManaCost:2 G
-Types:Sorcery
-A:SP$ AnimateAll | ValidCards$ Land | Power$ 1 | Toughness$ 1 | Types$ Creature | Duration$ Permanent
-"},
-    {"hostly", "Name:Test Hostly
-ManaCost:2 G
-Types:Sorcery
-A:SP$ Animate | ValidTgts$ Land | Power$ 1 | Toughness$ 1 | Duration$ UntilHostLeavesPlay
-"},
+    {"rally", "Name:Test Rally\nManaCost:2 G\nTypes:Sorcery\nA:SP$ AnimateAll | ValidCards$ Land.YouCtrl | Power$ 2 | Toughness$ 2 | Types$ Creature | Keywords$ Haste\n"},
+    {"rallyforever", "Name:Test Rally Forever\nManaCost:2 G\nTypes:Sorcery\nA:SP$ AnimateAll | ValidCards$ Land | Power$ 1 | Toughness$ 1 | Types$ Creature | Duration$ Permanent\n"},
+    {"hostly", "Name:Test Hostly\nManaCost:2 G\nTypes:Sorcery\nA:SP$ Animate | ValidTgts$ Land | Power$ 1 | Toughness$ 1 | Duration$ UntilHostLeavesPlay\n"},
     {"meadow", "Name:Test Meadow\nTypes:Land\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
