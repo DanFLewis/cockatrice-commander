@@ -216,11 +216,12 @@ protected:
     Server_Card *move(Server_Player *player, const QString &name, const char *fromZone, const char *toZone)
     {
         const QList<Server_Card *> cards = zone(player, fromZone)->getCards();
-        for (Server_Card *card : cards) {
+        for (int index = 0; index < cards.size(); ++index) {
+            Server_Card *card = cards[index];
             if (card->getName() == name) {
                 const QList<Server_Card *> before = zone(player, toZone)->getCards();
                 CardToMove cm;
-                cm.set_card_id(card->getId());
+                cm.set_card_id(QString(fromZone) == ZoneNames::DECK ? index : card->getId()); // a library is addressed by position
                 GameEventStorage ges;
                 EXPECT_EQ(player->moveCard(ges, zone(player, fromZone), {&cm}, zone(player, toZone), 0, 0),
                           Response::RespOk);
@@ -339,12 +340,9 @@ TEST_F(TurnHistoryTest, MorbidAndEnteredCountMovesByTypeZoneAndController)
 TEST_F(TurnHistoryTest, SpellsCastAreCountedByFilter)
 {
     startGame();
-    GameEventStorage ges0;
-    ASSERT_EQ(players[0]->drawCards(ges0, 5), Response::RespOk);
     const auto cast = [&](Server_Player *p, const QString &name) {
         move(p, name, ZoneNames::HAND, ZoneNames::STACK);
     };
-    // The 5-card hand is not necessarily what we want: bring the named cards in by hand.
     move(players[0], "Test Gain", ZoneNames::DECK, ZoneNames::HAND);
     move(players[0], "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
     cast(players[0], "Test Gain");

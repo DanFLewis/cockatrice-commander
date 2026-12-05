@@ -977,6 +977,13 @@ rules::TurnHistory &Server_Game::editTurnHistory()
     return *turnHistory;
 }
 
+void Server_Game::noteLifeGained(int playerId, int amount)
+{
+    if (automateCardEffects && amount > 0) {
+        editTurnHistory().lifeGained[playerId] += amount;
+    }
+}
+
 void Server_Game::noteCardsDrawn(int playerId, int count, bool undo)
 {
     if (!automateCardEffects || count <= 0) {

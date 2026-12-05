@@ -408,6 +408,8 @@ public:
         historyAtCommandStart = turnHistory;
     }
     /// Cards @p playerId drew (any path); the undo of a draw takes them back with @p undo.
+    /// Life @p playerId gained where no LifeGained event is noted (an effect's gain); the history counts it.
+    void noteLifeGained(int playerId, int amount);
     void noteCardsDrawn(int playerId, int count, bool undo = false);
     /// Automated card effects: records a spell cast by @p playerId this turn and returns the snapshot up to and
     /// including this cast (used by `ActivatorThisTurnCast$` triggers). Bounded per player per turn.

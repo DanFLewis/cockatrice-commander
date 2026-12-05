@@ -1114,6 +1114,8 @@ void Server_Player::changeLife(int delta, GameEventStorage &ges)
         if (c->incrementCount(delta)) {
             if (c->getCount() < oldValue) {
                 game->notePlayerEvent(rules::TriggerSpec::Event::LifeLost, playerId, oldValue - c->getCount());
+            } else {
+                game->noteLifeGained(playerId, c->getCount() - oldValue); // history only: no gain trigger is offered from here
             }
             Event_SetCounter event;
             event.set_counter_id(c->getId());
