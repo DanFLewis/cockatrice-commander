@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/script_support.h>
