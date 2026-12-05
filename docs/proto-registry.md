@@ -55,7 +55,6 @@ line there when you reserve one.
 | | 49 | `COST_PAID` |
 | | 50 | `AURA_ATTACHED` |
 | | 51 | `PHASE_STOP` |
-| | 53 | `GRAVEYARD_CARD_MOVED` |
 | | 52 | `ZONE_ALL_CAPPED` |
 | | 53 | `GRAVEYARD_CARD_MOVED` |
 | `CardAttribute` | 1-8 | `AttrTapped` through `AttrDamage` |
