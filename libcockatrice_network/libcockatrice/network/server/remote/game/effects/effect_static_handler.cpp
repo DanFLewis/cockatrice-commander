@@ -28,7 +28,8 @@ EffectStatic entryOf(const ResolveUndoStep &step)
     entry.controllerId = step.playerId;
     entry.sourcePlayerId = step.data.value(QStringLiteral("sourcePlayerId")).toInt();
     entry.sourceCardId = step.cardId;
-    entry.svar = step.data.value(QStringLiteral("svar")).toString();
+    entry.statics = step.data.value(QStringLiteral("svar")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
+    entry.replacements = step.data.value(QStringLiteral("replacements")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
     entry.id = step.data.value(QStringLiteral("effectId")).toInt();
     entry.triggers = step.data.value(QStringLiteral("triggers")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
     entry.permanent = step.data.value(QStringLiteral("permanent")).toBool();
@@ -65,7 +66,8 @@ public:
         undoStep.playerId = entry.controllerId;
         undoStep.cardId = entry.sourceCardId;
         undoStep.data.insert(QStringLiteral("sourcePlayerId"), entry.sourcePlayerId);
-        undoStep.data.insert(QStringLiteral("svar"), entry.svar);
+        undoStep.data.insert(QStringLiteral("svar"), entry.statics.join(QLatin1Char(',')));
+        undoStep.data.insert(QStringLiteral("replacements"), entry.replacements.join(QLatin1Char(',')));
         undoStep.data.insert(QStringLiteral("effectId"), entry.id);
         undoStep.data.insert(QStringLiteral("triggers"), entry.triggers.join(QLatin1Char(',')));
         undoStep.data.insert(QStringLiteral("permanent"), entry.permanent);
@@ -113,7 +115,7 @@ public:
         if (!sourceFace) {
             return QStringLiteral("the face this effect comes from is not known; apply it by hand");
         }
-        for (const QString &name : spec.triggers + (spec.svar.isEmpty() ? QStringList() : QStringList{spec.svar})) {
+        for (const QString &name : spec.triggers + spec.statics + spec.replacements) {
             if (sourceFace->svars.value(name) != svars->value(name)) {
                 return QStringLiteral("the face this effect comes from is not known; apply it by hand");
             }
@@ -125,7 +127,8 @@ public:
         entry.controllerId = ctx.caster->getPlayerId();
         entry.sourcePlayerId = source->getZone()->getPlayer()->getPlayerId();
         entry.sourceCardId = source->getId();
-        entry.svar = spec.svar;
+        entry.statics = spec.statics;
+        entry.replacements = spec.replacements;
         entry.triggers = spec.triggers;
         entry.permanent = spec.permanent;
         if (spec.rememberObjects.isEmpty()) {
