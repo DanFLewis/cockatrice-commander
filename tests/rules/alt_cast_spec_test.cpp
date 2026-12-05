@@ -1,0 +1,228 @@
+// `K:` values below are made up in Forge syntax; no real card text is copied. With FORGE_CARDSFOLDER set,
+// the last test counts how many real `K:` lines of each keyword parse (printed, not asserted).
+
+#include <QDir>
+#include <QDirIterator>
+#include <QFile>
+#include <QMap>
+#include <gtest/gtest.h>
+#include <iostream>
+#include <libcockatrice/rules/alt_cast_spec.h>
+
+using namespace rules;
+
+namespace
+{
+AltCastSpec parse(const char *line)
+{
+    return AltCastSpec::parse(QString::fromUtf8(line));
+}
+} // namespace
+
+TEST(AltCastSpec, OtherKeywordsAreNone)
+{
+    EXPECT_EQ(parse("Flying").kind, AltCastSpec::None);
+    EXPECT_EQ(parse("Equip:3").kind, AltCastSpec::None);
+    EXPECT_FALSE(parse("Flying").isSupported());
+}
+
+TEST(AltCastSpec, Cycling)
+{
+    const AltCastSpec s = parse("Cycling:2 G");
+    EXPECT_EQ(s.kind, AltCastSpec::Cycling);
+    EXPECT_TRUE(s.isSupported());
+    EXPECT_EQ(s.cost.mana.manaValue(), 3);
+}
+
+TEST(AltCastSpec, CyclingWithPayLife)
+{
+    const AltCastSpec s = parse("Cycling:PayLife<2>");
+    EXPECT_TRUE(s.isSupported());
+    ASSERT_NE(s.cost.part("PayLife"), nullptr);
+    EXPECT_EQ(s.cost.part("PayLife")->amount, 2);
+}
+
+TEST(AltCastSpec, TypeCycling)
+{
+    const AltCastSpec s = parse("TypeCycling:Basic:1 B");
+    EXPECT_EQ(s.kind, AltCastSpec::TypeCycling);
+    EXPECT_TRUE(s.isSupported());
+    EXPECT_EQ(s.cardType, "Basic");
+    EXPECT_EQ(s.cost.mana.manaValue(), 2);
+}
+
+TEST(AltCastSpec, TypeCyclingWithDescription)
+{
+    const AltCastSpec s = parse("TypeCycling:Land.Artifact:2:artifact land");
+    EXPECT_TRUE(s.isSupported());
+    EXPECT_EQ(s.cardType, "Land.Artifact");
+    EXPECT_EQ(s.description, "artifact land");
+}
+
+TEST(AltCastSpec, TypeCyclingMissingCostIsUnsupported)
+{
+    const AltCastSpec s = parse("TypeCycling:Plains");
+    EXPECT_EQ(s.kind, AltCastSpec::TypeCycling);
+    EXPECT_FALSE(s.isSupported());
+    EXPECT_TRUE(s.reasons.contains("field:cost"));
+}
+
+TEST(AltCastSpec, FlashbackManaAndExtraCost)
+{
+    EXPECT_TRUE(parse("Flashback:3 R").isSupported());
+    const AltCastSpec s = parse("Flashback:1 G PayLife<3>");
+    EXPECT_TRUE(s.isSupported());
+    EXPECT_EQ(s.cost.mana.manaValue(), 2);
+    EXPECT_NE(s.cost.part("PayLife"), nullptr);
+}
+
+TEST(AltCastSpec, FlashbackWithReduceCostIsUnsupported)
+{
+    const AltCastSpec s = parse("Flashback:8 R R:ReduceCost$ X:This costs less.");
+    EXPECT_EQ(s.kind, AltCastSpec::Flashback);
+    EXPECT_FALSE(s.isSupported());
+    EXPECT_TRUE(s.reasons.contains("field:extra"));
+}
+
+TEST(AltCastSpec, FlashbackWithXMin1IsUnsupported)
+{
+    const AltCastSpec s = parse("Flashback:XMin1 2 U");
+    EXPECT_FALSE(s.isSupported());
+    EXPECT_TRUE(s.reasons.contains("cost:unknown:XMin1"));
+}
+
+TEST(AltCastSpec, Unearth)
+{
+    EXPECT_TRUE(parse("Unearth:1 B").isSupported());
+    EXPECT_EQ(parse("Unearth:PayEnergy<8>").kind, AltCastSpec::Unearth);
+    EXPECT_TRUE(parse("Unearth:PayEnergy<8>").isSupported());
+}
+
+TEST(AltCastSpec, EscapeSplitsExilePart)
+{
+    const AltCastSpec s = parse("Escape:2 R ExileFromGrave<3/Card.Other/other>");
+    EXPECT_EQ(s.kind, AltCastSpec::Escape);
+    EXPECT_TRUE(s.isSupported());
+    EXPECT_EQ(s.exileCount, 3);
+    EXPECT_EQ(s.exileSelector, "Card.Other");
+    EXPECT_EQ(s.cost.mana.manaValue(), 3);
+    EXPECT_TRUE(s.cost.parts.isEmpty());
+}
+
+TEST(AltCastSpec, EscapeWithoutExileIsUnsupported)
+{
+    const AltCastSpec s = parse("Escape:2 R");
+    EXPECT_FALSE(s.isSupported());
+    EXPECT_TRUE(s.reasons.contains("escape:noexile"));
+}
+
+TEST(AltCastSpec, EscapeWithXExileIsUnsupported)
+{
+    const AltCastSpec s = parse("Escape:2 B ExileFromGrave<X/Card.Other/other cards>");
+    EXPECT_FALSE(s.isSupported());
+    EXPECT_TRUE(s.reasons.contains("escape:exileAmount"));
+}
+
+TEST(AltCastSpec, KickerOneAndTwoCosts)
+{
+    const AltCastSpec one = parse("Kicker:2");
+    EXPECT_EQ(one.kind, AltCastSpec::Kicker);
+    EXPECT_TRUE(one.isSupported());
+    EXPECT_FALSE(one.hasSecondCost);
+
+    const AltCastSpec two = parse("Kicker:1 W:U");
+    EXPECT_TRUE(two.isSupported());
+    EXPECT_TRUE(two.hasSecondCost);
+    EXPECT_EQ(two.cost.mana.manaValue(), 2);
+    EXPECT_EQ(two.secondCost.mana.manaValue(), 1);
+}
+
+TEST(AltCastSpec, KickerNonManaCost)
+{
+    const AltCastSpec s = parse("Kicker:Sac<1/Land>");
+    EXPECT_TRUE(s.isSupported());
+    EXPECT_NE(s.cost.part("Sac"), nullptr);
+    EXPECT_FALSE(parse("Kicker:Forage").isSupported());
+}
+
+TEST(AltCastSpec, KickerTooManyFieldsIsUnsupported)
+{
+    EXPECT_TRUE(parse("Kicker:1:2:3").reasons.contains("field:extra"));
+}
+
+TEST(AltCastSpec, MultikickerAndBuyback)
+{
+    EXPECT_EQ(parse("Multikicker:1 W").kind, AltCastSpec::Multikicker);
+    EXPECT_TRUE(parse("Multikicker:1 W").isSupported());
+    EXPECT_EQ(parse("Buyback:3").kind, AltCastSpec::Buyback);
+    EXPECT_TRUE(parse("Buyback:Discard<2/Card>").isSupported());
+}
+
+TEST(AltCastSpec, BadManaIsUnsupported)
+{
+    const AltCastSpec s = parse("Cycling:Q9");
+    EXPECT_FALSE(s.isSupported());
+}
+
+TEST(AltCastSpec, EmptyCostIsUnsupported)
+{
+    EXPECT_FALSE(parse("Cycling:").isSupported());
+    EXPECT_FALSE(parse("Cycling").isSupported());
+}
+
+// Real-script census. Skipped unless FORGE_CARDSFOLDER is set.
+TEST(AltCastSpec, RealScriptCensus)
+{
+    const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+    if (folder.isEmpty()) {
+        GTEST_SKIP() << "set FORGE_CARDSFOLDER to count real scripts";
+    }
+    QMap<QString, int> lines, supported;
+    QMap<QString, QSet<QString>> files, filesAllOk;
+    QMap<QString, QMap<QString, int>> why;
+    QDirIterator it(folder, {"*.txt"}, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString path = it.next();
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly)) {
+            continue;
+        }
+        QMap<QString, bool> fileOk;
+        for (const QByteArray &raw : file.readAll().split('\n')) {
+            const QString line = QString::fromUtf8(raw).trimmed();
+            if (!line.startsWith(QLatin1String("K:"))) {
+                continue;
+            }
+            const AltCastSpec s = AltCastSpec::parse(line.mid(2));
+            if (s.kind == AltCastSpec::None) {
+                continue;
+            }
+            const QString key = line.mid(2).section(QLatin1Char(':'), 0, 0);
+            ++lines[key];
+            files[key].insert(path);
+            if (s.isSupported()) {
+                ++supported[key];
+                fileOk.insert(key, fileOk.value(key, true));
+            } else {
+                fileOk.insert(key, false);
+                for (const QString &r : s.reasons) {
+                    ++why[key][r];
+                }
+            }
+        }
+        for (auto f = fileOk.cbegin(); f != fileOk.cend(); ++f) {
+            if (f.value()) {
+                filesAllOk[f.key()].insert(path);
+            }
+        }
+    }
+    for (auto k = lines.cbegin(); k != lines.cend(); ++k) {
+        std::cout << k.key().toStdString() << ": files " << files[k.key()].size() << ", files all parse "
+                  << filesAllOk[k.key()].size() << ", lines " << k.value() << ", lines parse "
+                  << supported[k.key()] << "\n";
+        for (auto r = why[k.key()].cbegin(); r != why[k.key()].cend(); ++r) {
+            std::cout << "    " << r.key().toStdString() << " x" << r.value() << "\n";
+        }
+    }
+    EXPECT_FALSE(lines.isEmpty());
+}

@@ -2,6 +2,7 @@
 #define COCKATRICE_RULES_TRIGGER_SPEC_H
 
 #include "card_script.h"
+#include "trigger_spellcast.h"
 #include "valid_selector.h"
 
 #include <QStringList>
@@ -20,6 +21,7 @@ struct TriggerSpec
         Entered, ///< a card entered the battlefield
         Dies,    ///< a card went from the battlefield to a graveyard
         Phase,   ///< a turn phase began; parsed only, the trigger stays manual (see phaseReady)
+        SpellCast, ///< a spell was cast; parsed only (trigger_spellcast.h), the trigger stays manual behind `trigger:SpellCast`
     };
     enum class PlayerFilter
     {
@@ -36,6 +38,19 @@ struct TriggerSpec
     bool phaseReady = false;
     bool selfOnly = false; ///< `ValidCard$ Card.Self` exactly: only the card itself can set it off
     ValidSelector validCard; ///< `ValidCard$`, judged against the card that entered or died
+    SpellFilter spellFilter; ///< SpellCast triggers: `ValidCard$`, judged against the spell (colours included)
+    PlayerFilter activator = PlayerFilter::Any; ///< SpellCast triggers: `ValidActivatingPlayer$`, who cast it
+    /// SpellCast triggers: `PlayerTurn$ True` (only on your turn) or `OpponentTurn$ True`; the server compares with activePlayer.
+    enum class TurnFilter
+    {
+        Any,
+        YourTurn,
+        OpponentTurn
+    };
+    TurnFilter turn = TurnFilter::Any;
+    bool optional = false; ///< SpellCast triggers: `OptionalDecider$ You`
+    QString execute;       ///< SpellCast triggers: the `Execute$` SVar name
+    ScriptAbility executeAbility; ///< SpellCast triggers: that SVar parsed, set by parseSpellCastTrigger
     QString mode;          ///< the Mode$ value, or "(unparsed)"
     QStringList unsupported;
 
