@@ -47,11 +47,13 @@ add_library(
   game/dump_zone_range.cpp
   game/effect_handler.cpp
   game/effect_support.cpp
+  game/effects/animate_handler.cpp
   game/effects/attach_handler.cpp
   game/effects/choose_handler.cpp
   game/effects/effect_static_handler.cpp
   game/effects/fight_handler.cpp
   game/effects/library_look_handler.cpp
+  game/effects/library_search_handler.cpp
   game/effects/fixed_tokens_handler.cpp
   game/effects/regenerate_handler.cpp
   game/effects/gain_control_handler.cpp
