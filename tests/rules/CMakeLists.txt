@@ -4,6 +4,7 @@ cockatrice_add_test(NAME forge_coverage_test SOURCES forge_coverage_test.cpp LIB
 cockatrice_add_test(NAME trigger_spec_test SOURCES trigger_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME cost_test SOURCES cost_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME combat_restriction_test SOURCES combat_restriction_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME commander_pairing_test SOURCES commander_pairing_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME cost_modifier_test SOURCES cost_modifier_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME keyword_grant_test SOURCES keyword_grant_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME zone_move_spec_test SOURCES zone_move_spec_test.cpp LIBS libcockatrice_rules)
