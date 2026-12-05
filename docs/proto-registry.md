@@ -62,6 +62,7 @@ line there when you reserve one.
 | | 54 | `GRAVEYARD_REDIRECTED` |
 | | 55 | `SBA_SAGA_SACRIFICE` |
 | | 56 | `CONTROL_CHANGED` |
+| | 58 | `REGENERATED` |
 | `CardAttribute` | 1-8 | `AttrTapped` through `AttrDamage` |
 | | 10 | `AttrActiveFace` |
 | `CardToMove` field | 5 | `active_face` |

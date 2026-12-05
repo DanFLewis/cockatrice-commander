@@ -32,6 +32,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeFixedTokensHandler());
     add(effecthandlers::makeGainControlHandler());
     add(effecthandlers::makeFightHandler());
+    add(effecthandlers::makeRegenerateHandler());
 }
 
 EffectHandlerRegistry &EffectHandlerRegistry::instance()

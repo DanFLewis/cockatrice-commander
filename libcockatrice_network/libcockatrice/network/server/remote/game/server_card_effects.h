@@ -74,10 +74,12 @@ struct EndOfTurnBuff
     int addToughness = 0;
     QStringList addKeywords;
     QString sourceName;
+    bool regenShield = false; ///< a regeneration shield: the next destruction this turn is replaced (MASS-S5)
     bool operator==(const EndOfTurnBuff &o) const
     {
         return targetPlayerId == o.targetPlayerId && targetCardId == o.targetCardId && addPower == o.addPower &&
-               addToughness == o.addToughness && addKeywords == o.addKeywords && sourceName == o.sourceName;
+               addToughness == o.addToughness && addKeywords == o.addKeywords && sourceName == o.sourceName &&
+               regenShield == o.regenShield;
     }
 };
 
@@ -134,6 +136,7 @@ struct ResolveUndoStep
     /// fields above.
     QString handler;
     QVariantMap data;
+    std::shared_ptr<CombatState> combatBefore; ///< Handler "Regenerate": the combat as it was before the creature left it
 };
 
 /// Complete record of a single resolved spell so Command_UndoResolve can reverse it as a unit.
