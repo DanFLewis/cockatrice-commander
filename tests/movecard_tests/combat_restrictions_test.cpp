@@ -1,0 +1,388 @@
+/** @file combat_restrictions_test.cpp
+*  @brief Tests for combatRestrictionIssues(): the advisory issues combat-restriction statics imply. Scripts are made-up cards in Forge syntax.
+*  @ingroup Tests
+*/
+
+#include "game/game_config.h"
+#include "game/server_combat_restrictions.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_counter.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <QList>
+#include <QString>
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/event_combat_changed.pb.h>
+#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
+#include <libcockatrice/protocol/pb/event_game_joined.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_create_token.pb.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
+#include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+class LowestRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+/// A server with a card script library, as Servatrice has when game/forge_cardsfolder is set.
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    bool hasLibrary = true;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return hasLibrary ? &library : nullptr;
+    }
+};
+
+const char *kScripts[][2] = {
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"moat", "Name:Test Moat\nManaCost:2 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature.OppCtrl\n"},
+    {"fog", "Name:Test Fog Bank\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantBlock | ValidCard$ Creature.Other\n"},
+    {"veil", "Name:Test Veil\nManaCost:1 U\nTypes:Enchantment\nS:Mode$ CantBlockBy | ValidAttacker$ Creature.YouCtrl | ValidBlocker$ Creature.OppCtrl\n"},
+    {"horde", "Name:Test Horde\nManaCost:1 R\nTypes:Enchantment\nS:Mode$ MinMaxBlocker | ValidCard$ Creature.YouCtrl | Min$ 2 | Max$ 3\n"},
+    {"rage", "Name:Test Rage\nManaCost:1 R\nTypes:Enchantment\nS:Mode$ MustAttack | ValidCreature$ Creature.YouCtrl\n"},
+    {"tax", "Name:Test Tax\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttackUnless | ValidCard$ Creature | Cost$ 2\n"},
+    {"reach", "Name:Test Reach\nManaCost:1 G\nTypes:Enchantment\nS:Mode$ CanAttackDefender | ValidCard$ Creature.YouCtrl\n"},
+    {"cond", "Name:Test Cond\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature | IsPresent$ Creature.YouCtrl\n"},
+    {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    for (int i = 0; i < 4; ++i) {
+        deck.addCard("Test Bear", "main");
+    }
+    for (const char *name : {"Test Moat", "Test Fog Bank", "Test Veil", "Test Horde", "Test Rage", "Test Tax",
+                              "Test Reach", "Test Cond"}) {
+        deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 20; ++i) {
+        deck.addCard("Forest", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+class RestrictionTest : public ::testing::Test
+{
+protected:
+    LowestRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[3];
+    QuietUserInterface *uis[3] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[3] = {};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &[path, text] : kScripts) {
+            server.library.addScript(path, text);
+        }
+        for (int i = 0; i < 3; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame(bool automate = true)
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 3,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = automate};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 3; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+        ASSERT_EQ(game->getActivePlayer(), 0);
+    }
+
+    static Server_CardZone *zone(Server_Player *player, const char *name)
+    {
+        return player->getZones().value(name, nullptr);
+    }
+
+    /// Moves the first card called @p name from hand or library to the battlefield.
+    static Server_Card *put(Server_Player *player, const QString &name, const char *to = ZoneNames::TABLE)
+    {
+        for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
+            const QList<Server_Card *> cards = zone(player, from)->getCards();
+            for (int i = 0; i < cards.size(); ++i) {
+                if (cards[i]->getName() == name) {
+                    const QList<Server_Card *> before = zone(player, to)->getCards();
+                    CardToMove move;
+                    move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
+                    GameEventStorage ges;
+                    EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
+                              Response::RespOk);
+                    for (Server_Card *moved : zone(player, to)->getCards()) {
+                        if (!before.contains(moved)) {
+                            return moved;
+                        }
+                    }
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+
+    static CombatAttack attack(const Server_Card *attacker, int attackerPlayer, int defender,
+                               QList<QPair<int, const Server_Card *>> blockers = {})
+    {
+        CombatAttack result;
+        result.attackerPlayerId = attackerPlayer;
+        result.attackerCardId = attacker->getId();
+        result.defenderPlayerId = defender;
+        for (const auto &[player, card] : blockers) {
+            result.blockers.append({player, card->getId()});
+        }
+        return result;
+    }
+
+    QList<CombatIssue> issues(const QList<CombatAttack> &attacks, bool blockersDeclared = false)
+    {
+        return combatRestrictionIssues(game, server.library, attacks, blockersDeclared);
+    }
+};
+
+} // namespace
+
+TEST_F(RestrictionTest, CantAttackNamesTheAttackerAndTheSource)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *theirBear = put(players[1], "Test Bear");
+    put(players[1], "Test Moat");
+    const auto result = issues({attack(bear, 0, 1)});
+    ASSERT_EQ(result.size(), 1);
+    EXPECT_EQ(result[0].playerId, 0);
+    EXPECT_EQ(result[0].cardId, bear->getId());
+    EXPECT_TRUE(result[0].reason.contains("Test Moat"));
+    // The controller's own creature is not OppCtrl.
+    EXPECT_TRUE(issues({attack(theirBear, 1, 0)}).isEmpty());
+}
+
+TEST_F(RestrictionTest, CantBlockNamesTheBlocker)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *blocker = put(players[1], "Test Bear");
+    put(players[1], "Test Fog Bank");
+    const auto result = issues({attack(bear, 0, 1, {{1, blocker}})});
+    ASSERT_EQ(result.size(), 1);
+    EXPECT_EQ(result[0].playerId, 1);
+    EXPECT_EQ(result[0].cardId, blocker->getId());
+    EXPECT_TRUE(result[0].reason.contains("Test Fog Bank"));
+    EXPECT_TRUE(issues({attack(bear, 0, 1)}).isEmpty());
+}
+
+TEST_F(RestrictionTest, CantBeBlockedNeedsAMatchingBlocker)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *theirs = put(players[1], "Test Bear");
+    Server_Card *mine = put(players[0], "Test Bear");
+    put(players[0], "Test Veil");
+    const auto result = issues({attack(bear, 0, 1, {{1, theirs}})});
+    ASSERT_EQ(result.size(), 1);
+    EXPECT_EQ(result[0].cardId, theirs->getId());
+    EXPECT_TRUE(result[0].reason.contains("Test Veil"));
+    EXPECT_TRUE(issues({attack(bear, 0, 1, {{0, mine}})}).isEmpty()); // not an opponent's creature
+    EXPECT_TRUE(issues({attack(bear, 0, 1)}).isEmpty());
+}
+
+TEST_F(RestrictionTest, BlockerCountOutsideMinMax)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *b1 = put(players[1], "Test Bear");
+    Server_Card *b2 = put(players[1], "Test Bear");
+    Server_Card *b3 = put(players[1], "Test Bear");
+    Server_Card *b4 = put(players[1], "Test Bear");
+    put(players[0], "Test Horde");
+    EXPECT_EQ(issues({attack(bear, 0, 1, {{1, b1}})}, true).size(), 1);
+    EXPECT_TRUE(issues({attack(bear, 0, 1, {{1, b1}})}, false).isEmpty());
+    EXPECT_TRUE(issues({attack(bear, 0, 1, {{1, b1}, {1, b2}})}, true).isEmpty());
+    EXPECT_TRUE(issues({attack(bear, 0, 1, {{1, b1}, {1, b2}, {1, b3}})}, true).isEmpty());
+    const auto four = issues({attack(bear, 0, 1, {{1, b1}, {1, b2}, {1, b3}, {1, b4}})}, true);
+    ASSERT_EQ(four.size(), 1);
+    EXPECT_EQ(four[0].cardId, bear->getId());
+    EXPECT_TRUE(four[0].reason.contains("Test Horde"));
+    EXPECT_TRUE(issues({attack(bear, 0, 1)}, true).isEmpty()); // no blockers is always fine
+}
+
+TEST_F(RestrictionTest, MustAttackNamesTheCreatureThatStayedHome)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *home = put(players[0], "Test Bear");
+    Server_Card *tapped = put(players[0], "Test Bear");
+    put(players[0], "Test Rage");
+    GameEventStorage ges;
+    players[0]->setCardAttrHelper(ges, 0, ZoneNames::TABLE, tapped->getId(), AttrTapped, "1");
+    const auto result = issues({attack(bear, 0, 1)});
+    ASSERT_EQ(result.size(), 1);
+    EXPECT_EQ(result[0].playerId, 0);
+    EXPECT_EQ(result[0].cardId, home->getId());
+    EXPECT_TRUE(result[0].reason.contains("Test Rage"));
+    EXPECT_TRUE(issues({}).isEmpty()); // nobody declared yet
+    EXPECT_TRUE(issues({attack(bear, 0, 1), attack(home, 0, 1)}).isEmpty());
+}
+
+TEST_F(RestrictionTest, AttackCostIsAReminder)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    put(players[1], "Test Tax");
+    const auto result = issues({attack(bear, 0, 1)});
+    ASSERT_EQ(result.size(), 1);
+    EXPECT_EQ(result[0].cardId, bear->getId());
+    EXPECT_TRUE(result[0].reason.contains("pay {2} to attack with Test Bear"));
+}
+
+TEST_F(RestrictionTest, IgnoreDefenderProducesNothing)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    put(players[0], "Test Reach");
+    EXPECT_TRUE(issues({attack(bear, 0, 1)}).isEmpty());
+}
+
+TEST_F(RestrictionTest, ConditionalStaticProducesNothing)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    put(players[1], "Test Cond");
+    EXPECT_TRUE(issues({attack(bear, 0, 1)}).isEmpty());
+}
+
+TEST_F(RestrictionTest, FaceDownSourceProducesNothing)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *moat = put(players[1], "Test Moat");
+    ASSERT_EQ(issues({attack(bear, 0, 1)}).size(), 1);
+    moat->setFaceDown(true);
+    EXPECT_TRUE(issues({attack(bear, 0, 1)}).isEmpty());
+}
+
+TEST_F(RestrictionTest, ListIsCappedWithAMoreIssue)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    put(players[1], "Test Moat");
+    QList<CombatAttack> attacks;
+    for (int i = 0; i < 30; ++i) {
+        attacks.append(attack(bear, 0, 1));
+    }
+    const auto result = issues(attacks);
+    ASSERT_EQ(result.size(), COMBAT_RESTRICTION_ISSUE_CAP + 1);
+    EXPECT_EQ(result.last().cardId, -1);
+    EXPECT_TRUE(result.last().reason.startsWith("5 more"));
+}

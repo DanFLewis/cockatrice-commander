@@ -1,0 +1,205 @@
+#include "server_combat_restrictions.h"
+
+#include "server_card.h"
+#include "server_cardzone.h"
+#include "server_game.h"
+#include "server_player.h"
+#include "server_rules_support.h"
+
+#include <QSet>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/combat_restriction.h>
+#include <libcockatrice/utility/zone_names.h>
+
+namespace
+{
+
+QString describeCost(const rules::Cost &cost)
+{
+    QStringList parts;
+    for (const rules::ManaShard &shard : cost.mana.shards) {
+        parts.append(QLatin1Char('{') + shard.text + QLatin1Char('}'));
+    }
+    if (cost.tap) {
+        parts.append(QStringLiteral("{T}"));
+    }
+    for (const rules::CostPart &part : cost.parts) {
+        parts.append(part.raw);
+    }
+    return parts.join(QLatin1Char(' '));
+}
+
+struct Context
+{
+    Server_Game *game;
+    const rules::CardScriptLibrary &library;
+    QList<CombatIssue> issues;
+    int total = 0;
+
+    void add(int playerId, int cardId, const QString &reason)
+    {
+        ++total;
+        if (issues.size() < COMBAT_RESTRICTION_ISSUE_CAP) {
+            issues.append({playerId, cardId, reason});
+        }
+    }
+};
+
+Server_Card *cardOf(Server_Game *game, int playerId, int cardId)
+{
+    const auto participants = game->getPlayers();
+    auto *player = qobject_cast<Server_Player *>(participants.value(playerId, nullptr));
+    const Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+    return table ? const_cast<Server_CardZone *>(table)->getCard(cardId) : nullptr;
+}
+
+/// Whether @p selector says yes for @p card as seen from the source's controller; unknown counts as no.
+bool matches(Context &ctx,
+             const rules::ValidSelector &selector,
+             const Server_Card *card,
+             const Server_Card *source,
+             int cardPlayerId,
+             int sourcePlayerId)
+{
+    const rules::CardFacts facts = serverrules::factsOf(ctx.library, card, cardPlayerId == sourcePlayerId,
+                                                        card == source, source->getParentCard() == card);
+    return selector.matches(facts) == rules::Match::Yes;
+}
+
+QString nameOf(const Server_Card *card)
+{
+    return card->getName();
+}
+
+} // namespace
+
+QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
+                                           const rules::CardScriptLibrary &library,
+                                           const QList<CombatAttack> &attacks,
+                                           bool blockersDeclared)
+{
+    Context ctx{game, library, {}, 0};
+    const int activePlayer = game->getActivePlayer();
+
+    for (Server_Player *controller : serverrules::livePlayers(game)) {
+        const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+        if (!table) {
+            continue;
+        }
+        const int controllerId = controller->getPlayerId();
+        for (const Server_Card *source : table->getCards()) {
+            const rules::CardFace *face = source->getFaceDown() ? nullptr : serverrules::faceOf(library, source);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &ability : face->statics) {
+                const rules::CombatRestriction restriction = rules::CombatRestriction::parse(ability);
+                if (!restriction.isSupported()) {
+                    continue;
+                }
+                using R = rules::CombatRestriction;
+                const QString by = QStringLiteral(" (%1)").arg(nameOf(source));
+                for (const CombatAttack &attack : attacks) {
+                    const Server_Card *attacker = cardOf(game, attack.attackerPlayerId, attack.attackerCardId);
+                    const bool attackerMatches =
+                        attacker && restriction.kind != R::CantBlock && restriction.kind != R::MustAttack &&
+                        matches(ctx, restriction.attacker, attacker, source, attack.attackerPlayerId, controllerId);
+                    switch (restriction.kind) {
+                        case R::CantAttack:
+                            if (attackerMatches) {
+                                ctx.add(attack.attackerPlayerId, attack.attackerCardId,
+                                        QStringLiteral("%1 can't attack because of %2")
+                                            .arg(nameOf(attacker), nameOf(source)));
+                            }
+                            break;
+                        case R::AttackCost:
+                            if (attackerMatches) {
+                                ctx.add(attack.attackerPlayerId, attack.attackerCardId,
+                                        QStringLiteral("pay %1 to attack with %2 (%3)")
+                                            .arg(describeCost(restriction.cost), nameOf(attacker), nameOf(source)));
+                            }
+                            break;
+                        case R::CantBeBlocked:
+                            if (attackerMatches) {
+                                for (const auto &[blockerPlayerId, blockerCardId] : attack.blockers) {
+                                    const Server_Card *blocker = cardOf(game, blockerPlayerId, blockerCardId);
+                                    if (blocker && matches(ctx, restriction.blocker, blocker, source,
+                                                           blockerPlayerId, controllerId)) {
+                                        ctx.add(blockerPlayerId, blockerCardId,
+                                                QStringLiteral("%1 can't block %2 because of %3")
+                                                    .arg(nameOf(blocker), nameOf(attacker), nameOf(source)));
+                                    }
+                                }
+                            }
+                            break;
+                        case R::CantBlock:
+                            for (const auto &[blockerPlayerId, blockerCardId] : attack.blockers) {
+                                const Server_Card *blocker = cardOf(game, blockerPlayerId, blockerCardId);
+                                if (blocker && matches(ctx, restriction.blocker, blocker, source, blockerPlayerId,
+                                                       controllerId)) {
+                                    ctx.add(blockerPlayerId, blockerCardId,
+                                            QStringLiteral("%1 can't block because of %2")
+                                                .arg(nameOf(blocker), nameOf(source)));
+                                }
+                            }
+                            break;
+                        case R::BlockerCount: {
+                            const int count = attack.blockers.size();
+                            if (attackerMatches && blockersDeclared && count > 0 &&
+                                ((restriction.hasMin && count < restriction.minBlockers) ||
+                                 (restriction.hasMax && count > restriction.maxBlockers))) {
+                                ctx.add(attack.attackerPlayerId, attack.attackerCardId,
+                                        QStringLiteral("%1 is blocked by %2 creature(s) but %3 needs %4")
+                                            .arg(nameOf(attacker))
+                                            .arg(count)
+                                            .arg(nameOf(source))
+                                            .arg(restriction.hasMin && restriction.hasMax
+                                                     ? QStringLiteral("%1 to %2")
+                                                           .arg(restriction.minBlockers)
+                                                           .arg(restriction.maxBlockers)
+                                                 : restriction.hasMin
+                                                     ? QStringLiteral("at least %1").arg(restriction.minBlockers)
+                                                     : QStringLiteral("at most %1").arg(restriction.maxBlockers)));
+                            }
+                            break;
+                        }
+                        default:
+                            break;
+                    }
+                }
+
+                if (restriction.kind == R::MustAttack && !attacks.isEmpty()) {
+                    QSet<QPair<int, int>> declared;
+                    for (const CombatAttack &attack : attacks) {
+                        declared.insert({attack.attackerPlayerId, attack.attackerCardId});
+                    }
+                    for (Server_Player *candidatePlayer : serverrules::livePlayers(game)) {
+                        if (candidatePlayer->getPlayerId() != activePlayer) {
+                            continue;
+                        }
+                        const Server_CardZone *candidateTable = candidatePlayer->getZones().value(ZoneNames::TABLE);
+                        if (!candidateTable) {
+                            continue;
+                        }
+                        for (const Server_Card *candidate : candidateTable->getCards()) {
+                            if (candidate->getTapped() || candidate->getFaceDown() ||
+                                declared.contains({activePlayer, candidate->getId()}) ||
+                                !matches(ctx, restriction.attacker, candidate, source, activePlayer, controllerId)) {
+                                continue;
+                            }
+                            ctx.add(activePlayer, candidate->getId(),
+                                    QStringLiteral("%1 must attack if able because of %2")
+                                        .arg(nameOf(candidate), nameOf(source)));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (ctx.total > ctx.issues.size()) {
+        ctx.issues.append({-1, -1, QStringLiteral("%1 more combat restrictions not shown").arg(ctx.total - ctx.issues.size())});
+    }
+    return ctx.issues;
+}
