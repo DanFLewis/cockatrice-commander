@@ -355,18 +355,28 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
     bool revealTopTarget = false;
 
     bool isFromBottom = shouldBeFromTheBottom(startzone, cardsToMove);
+    QList<Server_Card *> movedCards;
+    movedCards.reserve(static_cast<qsizetype>(cardsToMove.size()));
 
     if (isFromBottom) {
         std::ranges::reverse_view reversedCardsToMove{cardsToMove};
         for (auto card : reversedCardsToMove) {
-            processMoveCard(ges, startzone, targetzone, card, xCoord, yCoord, xIndex, revealTopStart, revealTopTarget,
-                            isReversed, undoingDraw);
+            if (Server_Card *moved = processMoveCard(ges, startzone, targetzone, card, xCoord, yCoord, xIndex,
+                                                     revealTopStart, revealTopTarget, isReversed, undoingDraw)) {
+                movedCards.append(moved);
+            }
         }
     } else {
         for (auto card : cardsToMove) {
-            processMoveCard(ges, startzone, targetzone, card, xCoord, yCoord, xIndex, revealTopStart, revealTopTarget,
-                            isReversed, undoingDraw);
+            if (Server_Card *moved = processMoveCard(ges, startzone, targetzone, card, xCoord, yCoord, xIndex,
+                                                     revealTopStart, revealTopTarget, isReversed, undoingDraw)) {
+                movedCards.append(moved);
+            }
         }
+    }
+
+    if (!movedCards.isEmpty()) {
+        onCardsMoved(ges, movedCards, startzone, targetzone);
     }
 
     if (revealTopStart) {
@@ -388,17 +398,17 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
     return Response::RespOk;
 }
 
-void Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
-                                            Server_CardZone *startzone,
-                                            Server_CardZone *targetzone,
-                                            MoveCardStruct cardStruct,
-                                            int xCoord,
-                                            int yCoord,
-                                            int &xIndex,
-                                            bool &revealTopStart,
-                                            bool &revealTopTarget,
-                                            bool isReversed,
-                                            bool undoingDraw)
+Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
+                                                    Server_CardZone *startzone,
+                                                    Server_CardZone *targetzone,
+                                                    MoveCardStruct cardStruct,
+                                                    int xCoord,
+                                                    int yCoord,
+                                                    int &xIndex,
+                                                    bool &revealTopStart,
+                                                    bool &revealTopTarget,
+                                                    bool isReversed,
+                                                    bool undoingDraw)
 {
     Server_Card *card = cardStruct.card;
     int originalPosition = cardStruct.position;
@@ -558,6 +568,15 @@ void Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         // handle side effects for this card
         onCardBeingMoved(ges, cardStruct, startzone, targetzone, undoingDraw);
     }
+
+    return card;
+}
+
+void Server_AbstractPlayer::onCardsMoved(GameEventStorage & /*ges*/,
+                                         const QList<Server_Card *> & /*movedCards*/,
+                                         Server_CardZone * /*startzone*/,
+                                         Server_CardZone * /*targetzone*/)
+{
 }
 
 void Server_AbstractPlayer::onCardBeingMoved(GameEventStorage &ges,
@@ -705,12 +724,21 @@ Server_AbstractPlayer::cmdConcede(const Command_Concede & /*cmd*/, ResponseConta
     game->returnCardsFromPlayer(ges, this);
 
     clearZones();
-    game->passDesignationsFrom(playerId, ges);
 
     Event_PlayerPropertiesChanged event;
     event.mutable_player_properties()->set_conceded(true);
     ges.enqueueGameEvent(event, playerId);
     ges.setGameEventContext(Context_Concede());
+
+    // If this player is active, nextTurn() sends the next holder's designation immediately, before
+    // the caller flushes `ges`. Flush the clear first so clients never see two simultaneous holders.
+    if (game->getActivePlayer() == playerId) {
+        GameEventStorage designationGes;
+        game->passDesignationsFrom(playerId, designationGes);
+        designationGes.sendToGame(game);
+    } else {
+        game->passDesignationsFrom(playerId, ges);
+    }
 
     game->stopGameIfFinished();
     if (game->getGameStarted() && (game->getActivePlayer() == playerId)) {

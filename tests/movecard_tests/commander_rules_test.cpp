@@ -20,6 +20,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_del_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
@@ -27,6 +28,8 @@
 #include <libcockatrice/protocol/pb/command_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_move_card.pb.h>
+#include <libcockatrice/protocol/pb/event_player_properties_changed.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/room_event.pb.h>
@@ -79,9 +82,16 @@ public:
             if (event.HasExtension(Event_GameLogNotice::ext)) {
                 notices.append(event.GetExtension(Event_GameLogNotice::ext).notice_type());
             }
+            if (event.HasExtension(Event_PlayerPropertiesChanged::ext)) {
+                const auto &props = event.GetExtension(Event_PlayerPropertiesChanged::ext).player_properties();
+                if (props.has_monarch()) {
+                    monarchChanges.append({event.player_id(), props.monarch()});
+                }
+            }
         }
     }
     QList<int> notices; // log notices this client was sent, in order
+    QList<QPair<int, bool>> monarchChanges;
     void sendProtocolItem(const RoomEvent &) override
     {
     }
@@ -407,8 +417,6 @@ TEST_F(CommanderRulesTest, NoCommandZoneWithoutCommanderRules)
     EXPECT_EQ(life(playerA), 20);
 }
 
-} // namespace
-
 TEST_F(CommanderRulesTest, ConcedeAndUnconcedeKeepCommanderDamageTracking)
 {
     startGame(true, 3);
@@ -595,3 +603,194 @@ TEST_F(CommanderRulesTest, DesignationsNeedCommanderRules)
               Response::RespFunctionNotAllowed);
     EXPECT_EQ(playerA->getPoisonCounterId(), -1);
 }
+
+TEST_F(CommanderRulesTest, DeletingTaxCounterKeepsCommanderOwnershipAndSafeDetach)
+{
+    startGame(true, 3);
+    Server_Card *commander = commanderOf(playerA);
+    const int taxId = playerA->getCommanderTaxCounterId(commander);
+    const int damageFromA = playerB->getCommanderDamageCounterId(commander);
+    ASSERT_NE(taxId, -1);
+    ASSERT_NE(damageFromA, -1);
+
+    Command_DelCounter del;
+    del.set_counter_id(taxId);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(playerA->cmdDelCounter(del, rc, ges), Response::RespOk);
+    EXPECT_EQ(playerA->getCommanderTaxCounterId(commander), -1);
+    EXPECT_TRUE(playerA->ownsCommander(commander));
+
+    // Zone-change return notices still fire even without the tax counter.
+    move(playerA, commander, ZoneNames::COMMAND, ZoneNames::GRAVE, ges);
+    EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::COMMANDER_ZONE_CHANGE).size(), 1);
+
+    // Conceding still detaches the commander cleanly from opponents, and unconceding reattaches it.
+    ASSERT_EQ(playerA->cmdConcede(Command_Concede(), rc, ges), Response::RespOk);
+    EXPECT_EQ(playerB->getCommanderDamageCounterId(commander), -1);
+    ASSERT_EQ(playerA->cmdUnconcede(Command_Unconcede(), rc, ges), Response::RespOk);
+    EXPECT_EQ(playerB->getCommanderDamageCounterId(commanderOf(playerA)), damageFromA);
+}
+
+TEST_F(CommanderRulesTest, DetachedDamageCounterStillMirrorsLifeAndCleansUpOnDelete)
+{
+    startGame(true, 3);
+    const int damageFromA = playerB->getCommanderDamageCounterId(commanderOf(playerA));
+    ASSERT_NE(damageFromA, -1);
+
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(playerA->cmdConcede(Command_Concede(), rc, ges), Response::RespOk);
+
+    // Adjusting the detached damage counter still lowers life and fires lethal at 21.
+    ASSERT_EQ(incCounter(playerB, damageFromA, 21, ges), Response::RespOk);
+    EXPECT_EQ(life(playerB), 19);
+    EXPECT_EQ(countLethalNotices(ges), 1);
+
+    // Deleting the detached damage counter forgets it, so a newly created counter reusing its id is not hijacked.
+    Command_DelCounter del;
+    del.set_counter_id(damageFromA);
+    ASSERT_EQ(playerB->cmdDelCounter(del, rc, ges), Response::RespOk);
+
+    Command_CreateCounter create;
+    create.set_counter_name("energy");
+    create.set_value(3);
+    create.set_radius(20);
+    ASSERT_EQ(playerB->cmdCreateCounter(create, rc, ges), Response::RespOk);
+
+    ASSERT_EQ(playerA->cmdUnconcede(Command_Unconcede(), rc, ges), Response::RespOk);
+    const int reattachedId = playerB->getCommanderDamageCounterId(commanderOf(playerA));
+    ASSERT_NE(reattachedId, -1);
+    EXPECT_NE(playerB->getCounters().value(reattachedId)->getName(), "energy");
+}
+
+TEST_F(CommanderRulesTest, StolenCommanderInOpponentCommandZoneIsNotReregistered)
+{
+    startGame(true, 3);
+    Server_Card *commanderA = commanderOf(playerA);
+    GameEventStorage ges;
+    move(playerA, commanderA, ZoneNames::COMMAND, ZoneNames::TABLE, ges);
+
+    // Transfer control of A's commander onto B's battlefield, then B moves it into B's command zone.
+    CardToMove giveControl;
+    giveControl.set_card_id(commanderA->getId());
+    const QList<const CardToMove *> giveCards = {&giveControl};
+    ASSERT_EQ(playerA->moveCard(ges, zone(playerA, ZoneNames::TABLE), giveCards, zone(playerB, ZoneNames::TABLE), 0, 0,
+                                false, false, false),
+              Response::RespOk);
+
+    CardToMove toCommand;
+    toCommand.set_card_id(commanderA->getId());
+    const QList<const CardToMove *> toCommandCards = {&toCommand};
+    ASSERT_EQ(playerB->moveCard(ges, zone(playerB, ZoneNames::TABLE), toCommandCards,
+                                zone(playerB, ZoneNames::COMMAND), 0, 0, false, false, false),
+              Response::RespOk);
+    EXPECT_FALSE(playerB->ownsCommander(commanderA));
+    EXPECT_EQ(playerB->getCommanderTaxCounterId(commanderA), -1);
+    EXPECT_EQ(playerA->getCommanderDamageCounterId(commanderA), -1);
+}
+
+TEST_F(CommanderRulesTest, MultiCardMoveToLibraryEmitsZoneChangeAfterAllMovesWithFinalPosition)
+{
+    startGame(true, 3);
+    Server_Card *commander = commanderOf(playerA);
+    GameEventStorage ges;
+    move(playerA, commander, ZoneNames::COMMAND, ZoneNames::TABLE, ges);
+
+    // Put a second card on the battlefield, then move both to the top of the library in one command.
+    Server_Card *other = zone(playerA, ZoneNames::DECK)->getCards().first();
+    CardToMove drawTop;
+    drawTop.set_card_id(0);
+    const QList<const CardToMove *> topList = {&drawTop};
+    ASSERT_EQ(playerA->moveCard(ges, zone(playerA, ZoneNames::DECK), topList, zone(playerA, ZoneNames::TABLE), 0, 0,
+                                false, false, false),
+              Response::RespOk);
+
+    GameEventStorage batchGes;
+    CardToMove moveCommander;
+    moveCommander.set_card_id(commander->getId());
+    CardToMove moveOther;
+    moveOther.set_card_id(other->getId());
+    const QList<const CardToMove *> batch = {&moveCommander, &moveOther};
+    ASSERT_EQ(playerA->moveCard(batchGes, zone(playerA, ZoneNames::TABLE), batch, zone(playerA, ZoneNames::DECK), 0, 0,
+                                false, false, false),
+              Response::RespOk);
+
+    int lastMoveIdx = -1;
+    int firstNoticeIdx = -1;
+    const auto &events = batchGes.getGameEventList();
+    for (int i = 0; i < events.size(); ++i) {
+        const GameEvent &ev = events[i]->getGameEvent();
+        if (ev.HasExtension(Event_MoveCard::ext)) {
+            lastMoveIdx = i;
+        }
+        if (ev.HasExtension(Event_GameLogNotice::ext) &&
+            ev.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::COMMANDER_ZONE_CHANGE &&
+            firstNoticeIdx == -1) {
+            firstNoticeIdx = i;
+        }
+    }
+    ASSERT_NE(lastMoveIdx, -1);
+    ASSERT_NE(firstNoticeIdx, -1);
+    EXPECT_GT(firstNoticeIdx, lastMoveIdx);
+
+    auto notices = noticesOf(batchGes, Event_GameLogNotice::COMMANDER_ZONE_CHANGE);
+    ASSERT_EQ(notices.size(), 2);
+    const int finalIndex = static_cast<int>(zone(playerA, ZoneNames::DECK)->getCards().indexOf(commander));
+    EXPECT_EQ(notices[0].card_id(), commander->getId());
+    EXPECT_EQ(notices[0].value(), finalIndex);
+    // Others receive neither card_id nor position.
+    EXPECT_EQ(notices[1].card_id(), -1);
+    EXPECT_FALSE(notices[1].has_value());
+}
+
+TEST_F(CommanderRulesTest, DrawingTuckedCommanderEmitsZoneChangeNotice)
+{
+    startGame(true, 3);
+    Server_Card *commander = commanderOf(playerA);
+    GameEventStorage ges;
+    move(playerA, commander, ZoneNames::COMMAND, ZoneNames::DECK, ges);
+    ASSERT_EQ(zone(playerA, ZoneNames::DECK)->getCards().first(), commander);
+
+    GameEventStorage drawGes;
+    ASSERT_EQ(playerA->drawCards(drawGes, 1), Response::RespOk);
+    auto notices = noticesOf(drawGes, Event_GameLogNotice::COMMANDER_ZONE_CHANGE);
+    ASSERT_EQ(notices.size(), 2);
+    EXPECT_EQ(notices[0].card_id(), commander->getId());
+    EXPECT_EQ(notices[0].zone_name(), ZoneNames::HAND);
+    EXPECT_EQ(notices[1].card_id(), -1);
+    EXPECT_FALSE(notices[1].has_value());
+}
+
+TEST_F(CommanderRulesTest, MonarchWithEmptyLibraryDoesNotEmitDrawNotice)
+{
+    startGame(true, 3);
+    Server_Player *monarch = activePlayer();
+    ASSERT_EQ(setDesignation(monarch, Command_SetDesignation::MONARCH, monarch->getPlayerId()), Response::RespOk);
+
+    GameEventStorage ges;
+    const int remaining = static_cast<int>(zone(monarch, ZoneNames::DECK)->getCards().size());
+    ASSERT_EQ(monarch->drawCards(ges, remaining), Response::RespOk);
+    ASSERT_TRUE(zone(monarch, ZoneNames::DECK)->getCards().isEmpty());
+
+    uiA->notices.clear();
+    game->setActivePhase(10);
+    EXPECT_EQ(uiA->notices.count(Event_GameLogNotice::MONARCH_DRAW), 0);
+}
+
+TEST_F(CommanderRulesTest, ActiveMonarchConcedingClearsBeforeAssigningNextPlayer)
+{
+    startGame(true, 3);
+    Server_Player *active = activePlayer();
+    ASSERT_EQ(setDesignation(active, Command_SetDesignation::MONARCH, active->getPlayerId()), Response::RespOk);
+    uiB->monarchChanges.clear();
+
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(active->cmdConcede(Command_Concede(), rc, ges), Response::RespOk);
+    ASSERT_GE(uiB->monarchChanges.size(), 2);
+    EXPECT_EQ(uiB->monarchChanges[0], (QPair<int, bool>{active->getPlayerId(), false}));
+    EXPECT_EQ(uiB->monarchChanges[1], (QPair<int, bool>{game->getActivePlayer(), true}));
+}
+
+} // namespace

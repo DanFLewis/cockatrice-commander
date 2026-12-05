@@ -26,6 +26,7 @@
 #include <QSharedPointer>
 #include <QString>
 #include <QtGlobal>
+#include <algorithm>
 #include <google/protobuf/stubs/port.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_change_zone_properties.pb.h>
@@ -244,10 +245,11 @@ void Server_Player::setCounterValue(Server_Counter *counter, int value, GameEven
 
 void Server_Player::registerCommander(Server_Card *card, GameEventStorage *ges, bool linkOpponents)
 {
-    if (commanderTaxCounters.contains(card)) {
+    if (card->isCommander() || commanders.contains(card)) {
         return;
     }
     card->setCommander(true);
+    commanders.append(card);
     Server_Counter *tax = createCounter(QString("Tax: %1").arg(card->getName()), makeColor(200, 170, 255), 0, ges);
     commanderTaxCounters.insert(card, tax->getId());
 
@@ -293,12 +295,20 @@ void Server_Player::detachCommanderDamage(const Server_Player *owner)
     }
 }
 
+bool Server_Player::isCommanderDamageCounter(int counterId) const
+{
+    return std::any_of(commanderDamageCounters.cbegin(), commanderDamageCounters.cend(),
+                       [counterId](int id) { return id == counterId; }) ||
+           std::any_of(detachedCommanderDamage.cbegin(), detachedCommanderDamage.cend(),
+                       [counterId](int id) { return id == counterId; });
+}
+
 void Server_Player::onCounterChanged(int counterId, int oldValue, int newValue, GameEventStorage &ges)
 {
     if (!game->getCommanderRules()) {
         return;
     }
-    if (!commanderDamageCounters.values().contains(counterId)) {
+    if (!isCommanderDamageCounter(counterId)) {
         checkLossThresholds(counterId, oldValue, newValue, ges);
         return;
     }
@@ -335,6 +345,29 @@ void Server_Player::checkLossThresholds(int counterId, int oldValue, int newValu
     ges.enqueueGameEvent(event, playerId);
 }
 
+void Server_Player::notifyCommanderZoneChange(const Server_Card *card,
+                                              Server_CardZone *targetzone,
+                                              GameEventStorage &ges) const
+{
+    Event_GameLogNotice event;
+    event.set_notice_type(Event_GameLogNotice::COMMANDER_ZONE_CHANGE);
+    event.set_card_name(card->getName().toStdString());
+    event.set_zone_name(targetzone->getName().toStdString());
+    const int position = static_cast<int>(targetzone->getCards().indexOf(const_cast<Server_Card *>(card)));
+    if (targetzone->getType() == ServerInfo_Zone::PublicZone) {
+        event.set_card_id(card->getId());
+        event.set_value(position);
+        ges.enqueueGameEvent(event, playerId);
+    } else {
+        // Hidden/private zones only expose card id and position to the owner.
+        Event_GameLogNotice eventPrivate(event);
+        eventPrivate.set_card_id(card->getId());
+        eventPrivate.set_value(position);
+        ges.enqueueGameEvent(eventPrivate, playerId, GameEventStorageItem::SendToPrivate, playerId);
+        ges.enqueueGameEvent(event, playerId, GameEventStorageItem::SendToOthers);
+    }
+}
+
 void Server_Player::clearZones()
 {
     // Our commanders are about to be deleted: opponents must stop keying their damage counters on them.
@@ -345,9 +378,11 @@ void Server_Player::clearZones()
         }
     }
     Server_AbstractPlayer::clearZones();
+    commanders.clear();
     commanderTaxCounters.clear();
     commanderDamageCounters.clear();
     detachedCommanderDamage.clear();
+    poisonCounterId = -1;
     for (Server_Counter *counter : counters) {
         delete counter;
     }
@@ -373,10 +408,14 @@ Response::ResponseCode Server_Player::drawCards(GameEventStorage &ges, int numbe
     eventOthers.set_number(number);
     Event_DrawCards eventPrivate(eventOthers);
 
+    QList<const Server_Card *> drawnCommanders;
     for (int i = 0; i < number; ++i) {
         Server_Card *card = deckZone->getCard(0, nullptr, true);
         handZone->insertCard(card, -1, 0);
         lastDrawList.append(card->getId());
+        if (game->getCommanderRules() && card->isCommander() && ownsCommander(card)) {
+            drawnCommanders.append(card);
+        }
 
         ServerInfo_Card *cardInfo = eventPrivate.add_cards();
         cardInfo->set_id(card->getId());
@@ -387,6 +426,10 @@ Response::ResponseCode Server_Player::drawCards(GameEventStorage &ges, int numbe
     ges.enqueueGameEvent(eventPrivate, playerId, GameEventStorageItem::SendToPrivate, playerId);
     ges.enqueueGameEvent(eventOthers, playerId, GameEventStorageItem::SendToOthers);
 
+    for (const Server_Card *commander : drawnCommanders) {
+        notifyCommanderZoneChange(commander, handZone, ges);
+    }
+
     if (number > 0) {
         revealTopCardIfNeeded(deckZone, ges);
         int currentKnownCards = deckZone->getCardsBeingLookedAt();
@@ -394,6 +437,33 @@ Response::ResponseCode Server_Player::drawCards(GameEventStorage &ges, int numbe
     }
 
     return Response::RespOk;
+}
+
+void Server_Player::onCardsMoved(GameEventStorage &ges,
+                                 const QList<Server_Card *> &movedCards,
+                                 Server_CardZone *startzone,
+                                 Server_CardZone *targetzone)
+{
+    if (!game->getCommanderRules() || startzone == targetzone) {
+        return;
+    }
+    // A commander going to a graveyard, exile, hand or library may return to the command zone instead
+    // (rule 903.9). Emitted after the full batch so every card's move event has landed and library
+    // positions are final.
+    static const QSet<QString> returnableZones = {ZoneNames::GRAVE, ZoneNames::EXILE, ZoneNames::HAND,
+                                                  ZoneNames::DECK};
+    if (!returnableZones.contains(targetzone->getName())) {
+        return;
+    }
+    auto *targetOwner = qobject_cast<Server_Player *>(targetzone->getPlayer());
+    if (!targetOwner) {
+        return;
+    }
+    for (const Server_Card *card : movedCards) {
+        if (card->isCommander() && targetOwner->ownsCommander(card)) {
+            targetOwner->notifyCommanderZoneChange(card, targetzone, ges);
+        }
+    }
 }
 
 void Server_Player::onCardBeingMoved(GameEventStorage &ges,
@@ -416,33 +486,10 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                 owner->setCounterValue(tax, tax->getCount() + COMMANDER_TAX_PER_CAST, ges);
             }
         }
-        // A commander going to a graveyard, exile, hand or library may return to the command zone instead
-        // (rule 903.9). Announce it with enough detail for clients to offer a one-click move back.
-        static const QSet<QString> returnableZones = {ZoneNames::GRAVE, ZoneNames::EXILE, ZoneNames::HAND,
-                                                      ZoneNames::DECK};
-        auto *targetOwner = qobject_cast<Server_Player *>(targetzone->getPlayer());
-        if (card->isCommander() && startzone != targetzone && returnableZones.contains(targetzone->getName()) &&
-            targetOwner && targetOwner->getCommanderTaxCounterId(card) != -1) {
-            Event_GameLogNotice event;
-            event.set_notice_type(Event_GameLogNotice::COMMANDER_ZONE_CHANGE);
-            event.set_card_name(card->getName().toStdString());
-            event.set_zone_name(targetzone->getName().toStdString());
-            // Hidden zones address cards by position, so send that too.
-            event.set_value(static_cast<int>(targetzone->getCards().indexOf(card)));
-            if (targetzone->getType() == ServerInfo_Zone::PublicZone) {
-                event.set_card_id(card->getId());
-                ges.enqueueGameEvent(event, targetOwner->getPlayerId());
-            } else {
-                Event_GameLogNotice eventPrivate(event);
-                eventPrivate.set_card_id(card->getId());
-                ges.enqueueGameEvent(eventPrivate, targetOwner->getPlayerId(), GameEventStorageItem::SendToPrivate,
-                                     targetOwner->getPlayerId());
-                ges.enqueueGameEvent(event, targetOwner->getPlayerId(), GameEventStorageItem::SendToOthers);
-            }
-        }
         // Putting a card into your own command zone designates it as a commander (partners, backgrounds,
-        // or a deck without a banner card). Tokens are destroyed before reaching here.
-        if (targetzone->getName() == ZoneNames::COMMAND && !card->getDestroyOnZoneChange()) {
+        // or a deck without a banner card). Ignore cards already designated as a commander so a stolen
+        // commander dropped into an opponent's command zone is not registered twice.
+        if (targetzone->getName() == ZoneNames::COMMAND && !card->getDestroyOnZoneChange() && !card->isCommander()) {
             if (auto *owner = qobject_cast<Server_Player *>(targetzone->getPlayer())) {
                 owner->registerCommander(card, &ges, true);
             }
@@ -793,6 +840,12 @@ Server_Player::cmdDelCounter(const Command_DelCounter &cmd, ResponseContainer & 
         for (auto it = links->begin(); it != links->end();) {
             it = it.value() == counterId ? links->erase(it) : std::next(it);
         }
+    }
+    for (auto it = detachedCommanderDamage.begin(); it != detachedCommanderDamage.end();) {
+        it = it.value() == counterId ? detachedCommanderDamage.erase(it) : std::next(it);
+    }
+    if (poisonCounterId == counterId) {
+        poisonCounterId = -1;
     }
 
     Event_DelCounter event;

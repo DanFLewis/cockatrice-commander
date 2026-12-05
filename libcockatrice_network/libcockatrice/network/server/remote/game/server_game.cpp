@@ -1031,6 +1031,10 @@ void Server_Game::runEndStepHooks()
     if (!monarch || monarch->getConceded()) {
         return;
     }
+    Server_CardZone *deck = monarch->getZones().value(ZoneNames::DECK);
+    if (!deck || deck->getCards().isEmpty()) {
+        return;
+    }
     // The monarch draws a card at the beginning of their end step.
     GameEventStorage ges;
     Event_GameLogNotice notice;
