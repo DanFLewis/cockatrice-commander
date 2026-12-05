@@ -26,6 +26,7 @@ struct ManaAbility
     QString options;                ///< letters in `WUBRGC` to choose from (empty with commanderIdentity)
     bool commanderIdentity = false; ///< `Combo ColorIdentity`: options are the commanders' identity
     bool restricted = false;        ///< `RestrictValid$`: the mana is added unrestricted (counters carry none)
+    int lifeCost = 0;               ///< `PayLife<N>` in the cost: life lost when it is tapped for mana
     QStringList unsupported;        ///< why the server cannot run it (`produced:Chosen`, `amount:X`, ...)
     /// MANA-S7: `Amount$ X` with a count in the face's SVars. `amount` is then 1 and the server multiplies
     /// (fixed) or picks (choose) `count` mana, read from the board at tap time.
@@ -46,6 +47,11 @@ struct ManaAbility
 /// The face's mana abilities in a stable order: scripted `A:` lines first, then intrinsic basic land types.
 /// @p extraTypes are types a static gave the permanent (MANA-S7): a granted basic land type adds its intrinsic ability.
 QList<ManaAbility> manaAbilities(const CardFace &face, const QStringList &extraTypes = {});
+
+/// Why ability @p abilityIndex of the face (an `AB$ Mana` or `ManaReflected` line) is not run by the mana path: a
+/// `mana-cost:<cost>` for a cost it does not pay, else the parse reasons. Empty when the server taps it for mana, and
+/// for abilities that are not mana abilities.
+QStringList manaAbilityReasons(const CardFace &face, int abilityIndex);
 
 /// A plain `S:Mode$ Continuous | AddType$ ...` line (MANA-S7), for the types it gives the cards it affects. The
 /// grant is plain when it only adds types (no Remove/Set, no condition): `unsupported` lists why it is not.
