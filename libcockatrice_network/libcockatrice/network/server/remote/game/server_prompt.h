@@ -38,6 +38,7 @@ struct PromptSpec
     int max = 1;
     int total = 0; ///< Divide: the amount to divide
     int step = 0; ///< how many questions were answered before this one
+    bool declinesOffer = false; ///< a target pick for an offered trigger: cancelling it declines the offer
     QList<PromptOption> options;
 };
 

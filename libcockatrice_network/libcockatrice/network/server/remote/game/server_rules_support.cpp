@@ -133,6 +133,8 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     facts.isSource = isSource;
     facts.sourceAttachedTo = sourceAttachedTo;
     facts.attacking = card->getAttacking();
+    facts.kickedKnown = card->getTimesKicked() >= 0; // recorded by CostPayer when the kicker was paid or declined
+    facts.kicked = card->getTimesKicked() > 0;
     facts.commanderKnown = true;
     facts.isCommander = card->isCommander();
     facts.countersKnown = true;

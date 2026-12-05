@@ -10,6 +10,16 @@
 #include <qtmetamacros.h>
 
 class CardToMove;
+class Server_Card;
+
+/// Marks a stack token as an ability (activated: abilityIndex >= 0; trigger offer: triggerIndex >= 0) of `source`.
+/// createTokenCard applies it before the create event goes out.
+struct AbilityTokenMark
+{
+    Server_Card *source = nullptr;
+    int abilityIndex = -1;
+    int triggerIndex = -1;
+};
 class DeckList;
 class Server_Arrow;
 class Server_Card;
@@ -54,6 +64,7 @@ protected:
     QMap<QString, Server_CardZone *> zones;
     bool readyStart;
     int nextCardId;
+    AbilityTokenMark nextTokenMark;
 
     void revealTopCardIfNeeded(Server_CardZone *zone, GameEventStorage &ges);
 
@@ -103,6 +114,13 @@ public:
 
     int newCardId();
 
+    /// Marks the token the next cmdCreateToken makes (an undo rebuilding an ability token on the stack); consumed
+    /// by that command.
+    void setNextTokenMark(const AbilityTokenMark &mark)
+    {
+        nextTokenMark = mark;
+    }
+
     /// Creates a token in @p zone and sends the events for it. Returns the token. Color and P/T are ignored
     /// for a face-down token.
     Server_Card *createTokenCard(Server_CardZone *zone,
@@ -114,7 +132,8 @@ public:
                                  GameEventStorage &ges,
                                  bool faceDown = false,
                                  const QString &color = QString(),
-                                 const QString &pt = QString());
+                                 const QString &pt = QString(),
+                                 const AbilityTokenMark &mark = AbilityTokenMark());
 
     void addZone(Server_CardZone *zone);
     void addArrow(Server_Arrow *arrow);

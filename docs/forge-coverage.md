@@ -122,7 +122,6 @@ Every blocking reason counted once per face, whether or not it is the only one. 
 | 45 | `trigger:CrankContraption` |
 | 44 | `trigger:TapsForMana` |
 | 43 | `trigger-param:Drawn.Number` |
-| 43 | `trigger-valid:Card.Self+kicked` |
 | 41 | `api:Branch` |
 | 40 | `api:RepeatEach` |
 | 40 | `pump-param:KW.HIDDEN CARDNAME can't block.` |
@@ -198,7 +197,7 @@ Spells, abilities, triggers and statics combined; grouped by the API named in th
 | 512 | `(trigger-param)` | `trigger-param:Phase.CheckSVar` 67, `trigger-param:SpellCast.TargetsValid` 59, `trigger-param:Drawn.Number` 43 |
 | 397 | `(static-param)` | `static-param:Continuous.AddAbility` 150, `static-param:Continuous.AddTrigger` 68, `static-param:Continuous.Condition` 51 |
 | 372 | `(replacement)` | `replacement:DamageDone.Prevent` 44, `replacement:Untap` 31, `replacement:DamageDone.DmgTwice` 21 |
-| 326 | `(trigger-valid)` | `trigger-valid:Card.Self+kicked` 43, `trigger-valid:Card.AttachedBy` 16, `trigger-valid:Card.Self+IsSaddled` 16 |
+| 326 | `(trigger-valid)` | `trigger-valid:Card.AttachedBy` 16, `trigger-valid:Card.Self+IsSaddled` 16 |
 | 309 | `ChangeZone` | `param:ChangeZone.Duration` 57, `param:ChangeZone.ShuffleNonMandatory` 51, `param:ChangeZone.SorcerySpeed` 20 |
 | 205 | `(pump-param)` | `pump-param:KW.HIDDEN CARDNAME can't block.` 56, `pump-param:KW.HIDDEN CARDNAME's power and toughness are switched` 22, `pump-param:KW.Fear` 17 |
 | 199 | `Pump` | `param:Pump.ActivationLimit` 49, `param:Pump.SorcerySpeed` 31, `param:Pump.ActivationZone` 22 |

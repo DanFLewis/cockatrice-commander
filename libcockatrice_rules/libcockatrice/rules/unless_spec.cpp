@@ -34,6 +34,9 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link)
         spec.payer = Payer::You;
     } else if (payer == QLatin1String("TriggeredCardController") || payer == QLatin1String("TriggeredPlayer")) {
         spec.payer = Payer::Triggering;
+    } else if (payer == QLatin1String("TriggeredActivator")) {
+        spec.payer = Payer::Triggering; // the SpellCast event's player is the caster; checkAbilityLink gates the scope
+        spec.activator = true;
     } else {
         spec.unsupported.append(QStringLiteral("unless:payer:") + payer);
     }
