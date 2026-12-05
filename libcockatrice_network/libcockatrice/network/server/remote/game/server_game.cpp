@@ -66,6 +66,7 @@
 #include "server_cardzone.h"
 #include "server_player.h"
 #include "server_saga.h"
+#include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include "server_response_containers.h"
 #include "server_spectator.h"
 
@@ -1117,6 +1118,20 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
         const rules::CardFace *face = serverrules::faceOf(*library, card);
         if (!face) {
             continue;
+        }
+        card->setLoyaltyPaidEpoch(-1); // a new permanent: no loyalty ability used yet
+        // PW-LOYALTY: a planeswalker enters with counters equal to its printed loyalty (an integer `Loyalty:` line).
+        if (!face->loyalty.isEmpty() && face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QStringLiteral("Planeswalker"))) {
+            bool loyaltyOk = false;
+            const int startLoyalty = face->loyalty.trimmed().toInt(&loyaltyOk);
+            if (loyaltyOk && startLoyalty > 0 && card->getCounters().value(card->counterIdForType(QStringLiteral("loyalty")), 0) == 0) {
+                Event_SetCardCounter loyaltyEvent;
+                loyaltyEvent.set_zone_name(ZoneNames::TABLE);
+                loyaltyEvent.set_card_id(card->getId());
+                if (card->setCounterByType(QStringLiteral("loyalty"), startLoyalty, &loyaltyEvent)) {
+                    ges.enqueueGameEvent(loyaltyEvent, controller->getPlayerId());
+                }
+            }
         }
         if (rules::checkSupport(*face).vetoed) {
             continue; // an unsupported static or replacement keeps the face manual
