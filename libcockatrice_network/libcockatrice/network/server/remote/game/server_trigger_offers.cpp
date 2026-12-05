@@ -15,6 +15,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/trigger_mode.h>
 #include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -54,9 +55,8 @@ QString annotationFor(const rules::ScriptAbility &trigger, const QString &name, 
     text.replace(QLatin1String("CARDNAME"), name);
     text.replace(QLatin1String("NICKNAME"), name);
     if (text.isEmpty()) {
-        text = kind == rules::TriggerSpec::Event::Dies    ? QStringLiteral("When a permanent dies.")
-               : kind == rules::TriggerSpec::Event::Phase ? QStringLiteral("At the beginning of a step.")
-                                                          : QStringLiteral("When a permanent enters.");
+        const rules::TriggerEventRule *rule = rules::TriggerModeRegistry::instance().ruleFor(kind);
+        text = rule ? rule->defaultText : QStringLiteral("When a permanent enters.");
     }
     text = QStringLiteral("Trigger: %1 Resolve to run it, or move it away to decline.").arg(text);
     return text.left(MAX_TEXT_LENGTH);
@@ -143,7 +143,8 @@ void offerTriggers(Server_Game *game, const QList<TriggerEvent> &events, GameEve
     const int tableWatchers = watchers.size();
     for (int e = 0; e < events.size(); ++e) {
         const TriggerEvent &event = events[e];
-        if (event.kind != rules::TriggerSpec::Event::Dies || event.faceDown) {
+        const rules::TriggerEventRule *rule = rules::TriggerModeRegistry::instance().ruleFor(event.kind);
+        if (!rule || !rule->watchesLeavers || event.faceDown) {
             continue;
         }
         auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(event.controllerId));
@@ -155,32 +156,17 @@ void offerTriggers(Server_Game *game, const QList<TriggerEvent> &events, GameEve
     QList<Candidate> candidates;
     for (int e = 0; e < events.size(); ++e) {
         const TriggerEvent &event = events[e];
-        if (event.kind == rules::TriggerSpec::Event::Phase) {
-            // A phase began: every permanent on a battlefield whose trigger names that phase and whose player
-            // filter accepts the turn player. No card moved, so there is no subject and no ValidCard$ to judge.
-            for (int w = 0; w < tableWatchers; ++w) {
-                const Watcher &watcher = watchers[w];
-                const Prepared &prep = prepare(watcher.name, watcher.activeFace);
-                if (!prep.face || !watcher.controller->getZones().value(ZoneNames::STACK)) {
-                    continue;
-                }
-                const bool yours = watcher.controller->getPlayerId() == event.turnPlayerId;
-                for (int i = 0; i < prep.specs.size(); ++i) {
-                    const rules::TriggerSpec &spec = prep.specs[i];
-                    if (!spec.matches(event.kind) || spec.phase != event.phase ||
-                        (spec.player == rules::TriggerSpec::PlayerFilter::You && !yours) ||
-                        (spec.player == rules::TriggerSpec::PlayerFilter::Opponent && yours)) {
-                        continue;
-                    }
-                    candidates.append({e, w, i, rankOf(watcher.controller->getPlayerId())});
-                }
-            }
+        // What the event kind needs is in its rules::TriggerEventRule (R/triggers/<mode>.cpp), not here.
+        const rules::TriggerEventRule *rule = rules::TriggerModeRegistry::instance().ruleFor(event.kind);
+        if (!rule) {
             continue;
         }
+        rules::TriggerContext context;
+        context.phase = event.phase;
         auto *subject = qobject_cast<Server_Card *>(event.subject.data());
         int subjectController = event.controllerId;
         rules::CardFacts subjectFacts = event.facts;
-        if (event.kind == rules::TriggerSpec::Event::Entered) {
+        if (rule->subjectIsLive) {
             // Still on its mover's battlefield, and not itself an offer.
             Server_CardZone *table = subject ? subject->getZone() : nullptr;
             Server_Player *owner = table ? qobject_cast<Server_Player *>(table->getPlayer()) : nullptr;
@@ -189,24 +175,26 @@ void offerTriggers(Server_Game *game, const QList<TriggerEvent> &events, GameEve
             }
             subjectController = owner->getPlayerId();
             subjectFacts = serverrules::factsOf(*library, subject, true);
-        } else if (event.kind != rules::TriggerSpec::Event::Dies) {
-            continue;
         }
-        const int count = event.kind == rules::TriggerSpec::Event::Dies ? watchers.size() : tableWatchers;
+        const int count = rule->watchesLeavers ? watchers.size() : tableWatchers;
         for (int w = 0; w < count; ++w) {
             const Watcher &watcher = watchers[w];
-            const bool isSource = watcher.card ? (subject && watcher.card.data() == subject) : watcher.leaverEvent == e;
             const Prepared &prep = prepare(watcher.name, watcher.activeFace);
             if (!prep.face) {
                 continue;
             }
-            rules::CardFacts facts = subjectFacts;
-            facts.youControl = subjectController == watcher.controller->getPlayerId();
-            facts.isSource = isSource;
+            if (rule->subjectless) {
+                // No card moved: there is no subject to judge, only whose turn it is.
+                context.controllerIsTurnPlayer = watcher.controller->getPlayerId() == event.turnPlayerId;
+            } else {
+                const bool isSource = watcher.card ? (subject && watcher.card.data() == subject) : watcher.leaverEvent == e;
+                context.facts = subjectFacts;
+                context.facts.youControl = subjectController == watcher.controller->getPlayerId();
+                context.facts.isSource = isSource;
+            }
             for (int i = 0; i < prep.specs.size(); ++i) {
                 const rules::TriggerSpec &spec = prep.specs[i];
-                // Only a clear yes offers; an unknown type or a selector the facts can't answer does not.
-                if (spec.matches(event.kind) && spec.validCard.matches(facts) == rules::Match::Yes &&
+                if (spec.matches(event.kind) && rule->matches(spec, context) &&
                     watcher.controller->getZones().value(ZoneNames::STACK)) {
                     candidates.append({e, w, i, rankOf(watcher.controller->getPlayerId())});
                 }

@@ -26,6 +26,22 @@ struct AbilitySupport
     QStringList reasons;
 };
 
+/**
+ * One `K:` line, reported on its own (KCOV). Informational: a keyword line never vetoes a face and never
+ * changes which faces count as automated. `family` is the keyword name before the first `:`; `parsed` is true
+ * when a spec parser (Enchant, Equip, alternative costs, etbCounter) understood the whole line; `reasons` says
+ * why not (`keyword:Equip.cost`). Keywords no parser covers (`Flying`, `Chapter`, ...) are `parsed = false`
+ * with no reasons and `recognised = false`.
+ */
+struct KeywordSupport
+{
+    QString source; ///< `K:0`: line kind and index on the face.
+    QString family; ///< `Enchant`, `Cycling`, `Flying`, `Protection from black`, ...
+    bool recognised = false;
+    bool parsed = false;
+    QStringList reasons;
+};
+
 struct FaceSupport
 {
     /// True when an unsupported static or replacement keeps the whole face manual.
@@ -35,6 +51,8 @@ struct FaceSupport
     bool vetoedByReplacement = false;
     QStringList vetoReasons;
     QList<AbilitySupport> abilities;
+    /// `K:` lines in order. Reporting only; see KeywordSupport.
+    QList<KeywordSupport> keywordLines;
 
     /// The face can be automated at all and at least one of its abilities or statics runs.
     [[nodiscard]] bool anythingAutomated(const CardFace &face) const;

@@ -1,6 +1,8 @@
+#include <QSet>
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/trigger_mode.h>
 #include <libcockatrice/rules/trigger_spec.h>
 
 using namespace rules;
@@ -197,4 +199,39 @@ TEST(TriggerSpecPhase, CheckSupportChecksTheExecuteChain)
                                      "SVar:TrigLose:DB$ LoseLife | Defined$ TriggeredPlayer | LifeAmount$ 1\n");
     ASSERT_EQ(triggered.size(), 1);
     EXPECT_FALSE(triggered[0].supported) << "the player whose upkeep it is can't be named yet";
+}
+
+TEST(TriggerModeTable, ListsEachModeAndEventOnce)
+{
+    QSet<QString> names, apis;
+    QSet<int> events;
+    for (const TriggerMode &mode : TriggerModeRegistry::instance().modes()) {
+        EXPECT_TRUE(mode.parse != nullptr) << mode.name.toStdString();
+        EXPECT_FALSE(names.contains(mode.name)) << "duplicate mode " << mode.name.toStdString();
+        names.insert(mode.name);
+        for (const QString &api : mode.apis) {
+            EXPECT_FALSE(apis.contains(api)) << "duplicate Mode$ " << api.toStdString();
+            apis.insert(api);
+        }
+        for (const TriggerEventRule &rule : mode.events) {
+            EXPECT_TRUE(rule.matches != nullptr);
+            EXPECT_FALSE(events.contains(int(rule.event))) << "duplicate event rule in " << mode.name.toStdString();
+            events.insert(int(rule.event));
+        }
+    }
+    EXPECT_EQ(names, (QSet<QString>{"ChangesZone", "Phase", "Attacks", "SpellCast"}));
+    EXPECT_EQ(apis, (QSet<QString>{"ChangesZone", "Phase", "Attacks", "AttackersDeclared", "SpellCast"}));
+    EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Entered), nullptr);
+    EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Dies), nullptr);
+    EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Phase), nullptr);
+    EXPECT_EQ(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::None), nullptr);
+}
+
+TEST(TriggerModeTable, UnknownModeStaysUnsupportedWithTheSameReason)
+{
+    EXPECT_EQ(TriggerModeRegistry::instance().find("DamageDone"), nullptr);
+    const TriggerSpec spec = specOf("Mode$ DamageDone | Execute$ X");
+    EXPECT_FALSE(spec.supported());
+    EXPECT_EQ(spec.event, TriggerSpec::Event::None);
+    EXPECT_EQ(spec.unsupported, QStringList{"trigger:DamageDone"});
 }

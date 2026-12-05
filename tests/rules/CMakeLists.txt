@@ -7,6 +7,7 @@ cockatrice_add_test(NAME trigger_spellcast_test SOURCES trigger_spellcast_test.c
 cockatrice_add_test(NAME cost_test SOURCES cost_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME attach_spec_test SOURCES attach_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME combat_restriction_test SOURCES combat_restriction_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME static_condition_test SOURCES static_condition_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME commander_pairing_test SOURCES commander_pairing_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME cost_modifier_test SOURCES cost_modifier_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME keyword_grant_test SOURCES keyword_grant_test.cpp LIBS libcockatrice_rules)
@@ -20,3 +21,4 @@ cockatrice_add_test(NAME set_state_spec_test SOURCES set_state_spec_test.cpp LIB
 cockatrice_add_test(NAME flow_spec_test SOURCES flow_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME alt_cast_spec_test SOURCES alt_cast_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME animate_spec_test SOURCES animate_spec_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME saga_spec_test SOURCES saga_spec_test.cpp LIBS libcockatrice_rules)

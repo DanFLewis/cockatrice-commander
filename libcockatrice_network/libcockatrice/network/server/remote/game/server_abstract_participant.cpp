@@ -56,6 +56,7 @@
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
@@ -250,6 +251,18 @@ Response::ResponseCode Server_AbstractParticipant::cmdUndoMana(const Command_Und
                                                                GameEventStorage & /*ges*/)
 {
     return Response::RespFunctionNotAllowed;
+}
+
+Response::ResponseCode Server_AbstractParticipant::cmdSetPhaseStops(const Command_SetPhaseStops &cmd,
+                                                                    ResponseContainer & /*rc*/,
+                                                                    GameEventStorage & /*ges*/)
+{
+    // A convenience for players, not automation: it works with automation off and needs no started game.
+    if (isSpectator()) {
+        return Response::RespFunctionNotAllowed;
+    }
+    game->setPhaseStops(playerId, cmd.phase_mask());
+    return Response::RespOk;
 }
 
 Response::ResponseCode Server_AbstractParticipant::cmdPayCost(const Command_PayCost & /*cmd*/,
@@ -749,6 +762,8 @@ Response::ResponseCode Server_AbstractParticipant::dispatchGameCommand(const Gam
             break;
         case GameCommand::UNDO_MANA:
             return cmdUndoMana(command.GetExtension(Command_UndoMana::ext), rc, ges);
+        case GameCommand::SET_PHASE_STOPS:
+            return cmdSetPhaseStops(command.GetExtension(Command_SetPhaseStops::ext), rc, ges);
         case GameCommand::PAY_COST:
             return cmdPayCost(command.GetExtension(Command_PayCost::ext), rc, ges);
             break;

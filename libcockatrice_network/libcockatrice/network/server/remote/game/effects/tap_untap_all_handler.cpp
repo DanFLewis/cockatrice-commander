@@ -1,0 +1,178 @@
+// TapAll and UntapAll: the resolve side. The support side is libcockatrice/rules/effects/tap_untap_all.cpp.
+
+#include "../effect_handler.h"
+#include "../server_card.h"
+#include "../server_cardzone.h"
+#include "../server_player.h"
+#include "../server_rules_support.h"
+#include "../../server_response_containers.h"
+
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/utility/zone_names.h>
+
+using effecthandlers::findLivePlayer;
+using effecthandlers::nameOf;
+
+namespace
+{
+
+const QString kFamily = QStringLiteral("TapUntapAll");
+
+/// Most permanents one TapAll or UntapAll changes; the rest are left for the players (design approach, principle 8).
+constexpr int kMaxCards = 200;
+
+QString flag(bool tapped)
+{
+    return tapped ? QStringLiteral("1") : QStringLiteral("0");
+}
+
+/// Taps or untaps the permanents found at plan time. The undo step lists every permanent actually changed, as
+/// flattened (player id, card id) pairs in data["cards"], and data["tapped"] says which way they were changed.
+class TapAllEffect : public PlannedEffect
+{
+public:
+    struct Entry
+    {
+        Server_Player *controller;
+        int cardId;
+    };
+
+    TapAllEffect(QList<Entry> _entries, bool _tap, int _omitted, Server_Player *_caster, QString _spellName)
+        : entries(std::move(_entries)), tap(_tap), omitted(_omitted), caster(_caster), spellName(std::move(_spellName))
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        QVariantList changed;
+        for (const Entry &entry : entries) {
+            Server_CardZone *table = entry.controller->getZones().value(ZoneNames::TABLE);
+            const Server_Card *card = table ? table->getCard(entry.cardId) : nullptr;
+            if (!card || card->getTapped() == tap) {
+                continue; // it left, or something earlier in the chain already did this: skip, never refuse
+            }
+            entry.controller->setCardAttrHelper(ges, entry.controller->getPlayerId(), ZoneNames::TABLE, entry.cardId,
+                                                AttrTapped, flag(tap));
+            changed << entry.controller->getPlayerId() << entry.cardId;
+        }
+        if (omitted > 0) {
+            Event_GameLogNotice notice;
+            notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+            notice.set_card_name(spellName.toStdString());
+            notice.set_value(omitted);
+            notice.set_reason(QStringLiteral("%1 stopped at %2 permanents; %3 more left for you to %4 by hand")
+                                  .arg(tap ? QStringLiteral("TapAll") : QStringLiteral("UntapAll"))
+                                  .arg(kMaxCards)
+                                  .arg(omitted)
+                                  .arg(tap ? QStringLiteral("tap") : QStringLiteral("untap"))
+                                  .toStdString());
+            ges.enqueueGameEvent(notice, caster->getPlayerId());
+        }
+        if (changed.isEmpty()) {
+            return;
+        }
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kFamily;
+        step.playerId = caster->getPlayerId();
+        step.data.insert(QStringLiteral("cards"), changed);
+        step.data.insert(QStringLiteral("tapped"), tap);
+        undoSteps.append(step);
+    }
+
+private:
+    QList<Entry> entries;
+    bool tap;
+    int omitted;
+    Server_Player *caster;
+    QString spellName;
+};
+
+class TapUntapAllHandler : public EffectHandler
+{
+public:
+    QString family() const override
+    {
+        return kFamily;
+    }
+
+    QStringList apis() const override
+    {
+        return {QStringLiteral("TapAll"), QStringLiteral("UntapAll")};
+    }
+
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        if (ctx.targeted) {
+            return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
+        }
+        const bool tap = link.api == QLatin1String("TapAll");
+        const QString valid = link.param(QStringLiteral("ValidCards"));
+        const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
+        QList<TapAllEffect::Entry> entries;
+        int omitted = 0;
+        for (Server_Player *p : ctx.players) {
+            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+            for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                if (permanent->getFaceDown()) {
+                    continue; // a face-down permanent never matches
+                }
+                const rules::Match m = selector.matches(serverrules::factsOf(
+                    *ctx.library, permanent, p == ctx.caster, ctx.sourcePermanent && permanent == ctx.sourcePermanent));
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(nameOf(permanent), valid);
+                }
+                if (m != rules::Match::Yes || permanent->getTapped() == tap) {
+                    continue;
+                }
+                if (entries.size() >= kMaxCards) {
+                    ++omitted;
+                } else {
+                    entries.append({p, permanent->getId()});
+                }
+            }
+        }
+        out.effects.append(std::make_shared<TapAllEffect>(entries, tap, omitted, ctx.caster,
+                                                          ctx.spell ? ctx.spell->getName() : QString()));
+        return {};
+    }
+
+    QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
+    {
+        const QVariantList cards = step.data.value(QStringLiteral("cards")).toList();
+        const bool tapped = step.data.value(QStringLiteral("tapped")).toBool();
+        for (int i = 0; i + 1 < cards.size(); i += 2) {
+            Server_Player *p = findLivePlayer(game, cards[i].toInt());
+            Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+            const Server_Card *permanent = table ? table->getCard(cards[i + 1].toInt()) : nullptr;
+            if (!permanent) {
+                return QStringLiteral("a tapped or untapped permanent is no longer on the battlefield");
+            }
+            if (permanent->getTapped() != tapped) {
+                return QStringLiteral("%1 has been tapped or untapped since the resolve").arg(nameOf(permanent));
+            }
+        }
+        return {};
+    }
+
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
+    {
+        const QVariantList cards = step.data.value(QStringLiteral("cards")).toList();
+        const bool tapped = step.data.value(QStringLiteral("tapped")).toBool();
+        for (int i = 0; i + 1 < cards.size(); i += 2) {
+            Server_Player *p = findLivePlayer(game, cards[i].toInt());
+            p->setCardAttrHelper(ges, p->getPlayerId(), ZoneNames::TABLE, cards[i + 1].toInt(), AttrTapped,
+                                 flag(!tapped));
+        }
+    }
+};
+
+} // namespace
+
+std::shared_ptr<const EffectHandler> effecthandlers::makeTapUntapAllHandler()
+{
+    return std::make_shared<TapUntapAllHandler>();
+}

@@ -1,0 +1,76 @@
+#ifndef COCKATRICE_RULES_TRIGGER_MODE_H
+#define COCKATRICE_RULES_TRIGGER_MODE_H
+
+#include "card_script.h"
+#include "trigger_spec.h"
+
+#include <QList>
+#include <QString>
+#include <QStringList>
+
+namespace rules
+{
+
+/// What the server knows about one occurrence of an event when it asks whether a parsed trigger waits for it.
+struct TriggerContext
+{
+    int phase = -1;                         ///< Phase events: Cockatrice phase number that began
+    bool controllerIsTurnPlayer = false;    ///< Phase events: the watcher's controller is the turn player
+    CardFacts facts;                        ///< Entered / Dies events: the moved card as the watcher sees it
+};
+
+/// How one server event kind is matched against a parsed TriggerSpec of that kind, and how the server gathers the
+/// watchers and subject for it.
+struct TriggerEventRule
+{
+    TriggerSpec::Event event = TriggerSpec::Event::None;
+    /// True when the spec, which already matches `event` and is otherwise supported, also accepts this occurrence.
+    bool (*matches)(const TriggerSpec &spec, const TriggerContext &context) = nullptr;
+    bool subjectless = false;     ///< no card moved (a phase began): only the context's phase fields are set
+    bool subjectIsLive = false;   ///< the subject is a card still on a battlefield, read when the offer is made
+    bool watchesLeavers = false;  ///< cards that left in the same command are watchers too
+    QString defaultText;          ///< offer annotation when the T: line has no TriggerDescription$
+};
+
+/// One `Mode$` of a Forge `T:` line: how TriggerSpec::parse reads it and which events it listens for. Each lives in
+/// its own file under triggers/ and is registered with one line in TriggerModeRegistry's constructor.
+struct TriggerMode
+{
+    QString name;    ///< stable id, normally the Mode$ value
+    QStringList apis; ///< every Mode$ value this entry parses
+    /// Fills @p spec from @p trigger. TriggerSpec::parse has already set `spec.mode`.
+    void (*parse)(const ScriptAbility &trigger, TriggerSpec &spec) = nullptr;
+    /// checkSupport also walks the Execute$ chain (the server can run it) rather than leaving it to the mode.
+    bool checksChain = false;
+    QList<TriggerEventRule> events; ///< server events this mode is offered for; empty for parse-only modes
+};
+
+class TriggerModeRegistry
+{
+public:
+    static TriggerModeRegistry &instance();
+
+    void add(TriggerMode mode);
+    [[nodiscard]] const QList<TriggerMode> &modes() const
+    {
+        return entries;
+    }
+    /// The mode parsing Mode$ @p api, or nullptr (the trigger stays manual behind `trigger:<api>`).
+    [[nodiscard]] const TriggerMode *find(const QString &api) const;
+    /// The rule for server event @p event, or nullptr when no mode listens for it.
+    [[nodiscard]] const TriggerEventRule *ruleFor(TriggerSpec::Event event) const;
+
+private:
+    TriggerModeRegistry();
+    QList<TriggerMode> entries;
+};
+
+// One per mode file under triggers/.
+void registerChangesZoneTrigger(TriggerModeRegistry &registry);
+void registerPhaseTrigger(TriggerModeRegistry &registry);
+void registerAttacksTrigger(TriggerModeRegistry &registry);
+void registerSpellCastTrigger(TriggerModeRegistry &registry);
+
+} // namespace rules
+
+#endif
