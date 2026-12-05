@@ -105,6 +105,8 @@ struct Step
     /// LeaveBattlefield: the owner's zone the cards go to, and where in it (-1 is the bottom)
     QString destination = ZoneNames::GRAVE;
     int x = 0;
+    /// LeaveBattlefield: the cards are sacrificed (Mode$ Sacrificed triggers are noted before the move)
+    bool sacrificed = false;
     /// LeaveBattlefield: the permanent whose graveyard redirect sent these cards to `destination` (one notice per step)
     const Server_Card *redirector = nullptr;
     /// Designation: a Command_SetDesignation::Designation value
@@ -2274,6 +2276,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     }
                 } else {
                     Step step{Step::LeaveBattlefield, {}, 0};
+                    step.sacrificed = true;
                     for (Server_Card *c : chosen) {
                         const QString reason = leave(c, p, step);
                         if (!reason.isEmpty()) {
@@ -2755,6 +2758,13 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 }
                 ResolveUndoStep undoStep;
                 undoStep.kind = ResolveUndoStep::LeaveBattlefield;
+                if (step.sacrificed) {
+                    for (auto it = step.cards.cbegin(); it != step.cards.cend(); ++it) {
+                        for (Server_Card *permanent : it.value()) {
+                            game->noteSacrificed(permanent, it.key().first->getPlayerId());
+                        }
+                    }
+                }
                 for (auto it = step.cards.cbegin(); it != step.cards.cend(); ++it) {
                     Server_Player *battlefield = it.key().first;
                     Server_Player *owner = it.key().second;

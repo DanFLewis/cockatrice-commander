@@ -136,6 +136,33 @@ const char *kScripts[][2] = {
     {"defender", "Name:Test Defender Rusher\nManaCost:R\nTypes:Creature Goblin\nPT:2/1\n"
                  "T:Mode$ AttackerUnblocked | ValidCard$ Card.Self | ValidDefender$ Player | Execute$ TrigLife\n"
                  "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"wall", "Name:Test Wall
+ManaCost:1 W
+Types:Creature Wall
+PT:0/4
+"
+             "T:Mode$ Blocks | ValidCard$ Card.Self | ValidBlocked$ Creature | Execute$ TrigLife
+"
+             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1
+"},
+    {"bellman", "Name:Test Bellman
+ManaCost:1 W
+Types:Creature Human
+PT:1/1
+"
+                "T:Mode$ Blocks | ValidCard$ Creature.OppCtrl | TriggerZones$ Battlefield | Execute$ TrigLife
+"
+                "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1
+"},
+    {"hider", "Name:Test Hider
+ManaCost:1 W
+Types:Creature Human
+PT:1/1
+"
+              "T:Mode$ Blocks | ValidCard$ Card.Self | IsPresent$ Dinosaur.YouCtrl | Execute$ TrigLife
+"
+              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1
+"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -144,7 +171,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Banner", "Test Tally", "Test Snarler", "Test Biter", "Test Sentinel", "Test Rusher",
-                             "Test Defender Rusher"}) {
+                             "Test Defender Rusher", "Test Wall", "Test Bellman", "Test Hider"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -477,6 +504,63 @@ TEST_F(CombatTriggersTest, UnknownParametersStayManual)
     game->setActivePhase(kDeclareBlockers);
     ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty()) << "ValidDefender$ is not judged";
+}
+
+TEST_F(CombatTriggersTest, BlocksOffersToTheBlockerOnConfirm)
+{
+    startGame();
+    Server_Card *wall = place(players[1], "Test Wall", ZoneNames::TABLE);
+    game->setActivePhase(kDeclareAttackers);
+    Server_Card *bear = attacker("Test Bear");
+    ASSERT_EQ(confirm(players[0]), Response::RespOk);
+    game->setActivePhase(kDeclareBlockers);
+    ASSERT_EQ(block(players[1], wall, bear), Response::RespOk);
+    EXPECT_TRUE(offers(players[1]).isEmpty()) << "declaring alone offers nothing; the confirm does";
+    ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
+    const QList<Server_Card *> mine = offers(players[1]);
+    ASSERT_EQ(mine.size(), 1);
+    EXPECT_EQ(mine[0]->getOfferedTriggerSource(), wall);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+TEST_F(CombatTriggersTest, BlocksWatcherSeesOnlyOpposingBlockers)
+{
+    startGame();
+    place(players[0], "Test Bellman", ZoneNames::TABLE);
+    game->setActivePhase(kDeclareAttackers);
+    Server_Card *bear = attacker("Test Bear");
+    ASSERT_EQ(confirm(players[0]), Response::RespOk);
+    game->setActivePhase(kDeclareBlockers);
+    ASSERT_EQ(block(players[1], place(players[1], "Test Bear", ZoneNames::TABLE), bear), Response::RespOk);
+    ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+    EXPECT_TRUE(offers(players[1]).isEmpty());
+}
+
+TEST_F(CombatTriggersTest, BlocksWithAnUnjudgedParameterStaysManual)
+{
+    startGame();
+    Server_Card *hider = place(players[1], "Test Hider", ZoneNames::TABLE);
+    game->setActivePhase(kDeclareAttackers);
+    Server_Card *bear = attacker("Test Bear");
+    ASSERT_EQ(confirm(players[0]), Response::RespOk);
+    game->setActivePhase(kDeclareBlockers);
+    ASSERT_EQ(block(players[1], hider, bear), Response::RespOk);
+    ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
+    EXPECT_TRUE(offers(players[1]).isEmpty()) << "IsPresent$ is not judged";
+}
+
+TEST_F(CombatTriggersTest, BlocksAutomationOffOffersNothing)
+{
+    startGame(false);
+    Server_Card *wall = place(players[1], "Test Wall", ZoneNames::TABLE);
+    game->setActivePhase(kDeclareAttackers);
+    Server_Card *bear = attacker("Test Bear");
+    confirm(players[0]);
+    game->setActivePhase(kDeclareBlockers);
+    block(players[1], wall, bear);
+    confirmBlockers(players[1]);
+    EXPECT_TRUE(offers(players[1]).isEmpty());
 }
 
 TEST_F(CombatTriggersTest, AutomationOffOffersNothing)

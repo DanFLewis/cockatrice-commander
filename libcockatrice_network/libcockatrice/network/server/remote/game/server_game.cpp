@@ -969,6 +969,45 @@ void Server_Game::noteDiscard(QObject *card, int playerId)
     noteTriggerEvent(event);
 }
 
+void Server_Game::noteSacrificed(QObject *card, int controllerId)
+{
+    const auto *c = qobject_cast<const Server_Card *>(card);
+    const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
+    if (!automateCardEffects || !c || !library || c->isOfferedTrigger() || c->getFaceDown()) {
+        return;
+    }
+    TriggerEvent event;
+    event.kind = rules::TriggerSpec::Event::Sacrificed;
+    event.subject = card;
+    event.name = c->getName();
+    event.activeFace = c->getActiveFace();
+    event.providerId = c->getProviderId();
+    event.token = c->getDestroyOnZoneChange();
+    event.controllerId = controllerId; // the sacrificer, who controls it
+    event.ownerId = -1;
+    event.turnPlayerId = activePlayer;
+    event.facts = serverrules::factsOf(*library, c, true, true);
+    noteTriggerEvent(event);
+}
+
+void Server_Game::noteTappedForMana(QObject *card, int playerId, const QString &produced)
+{
+    const auto *c = qobject_cast<const Server_Card *>(card);
+    if (!automateCardEffects || !c || c->isOfferedTrigger() || c->getFaceDown()) {
+        return;
+    }
+    TriggerEvent event;
+    event.kind = rules::TriggerSpec::Event::TapsForMana;
+    event.subject = card;
+    event.name = c->getName();
+    event.activeFace = c->getActiveFace();
+    event.providerId = c->getProviderId();
+    event.controllerId = playerId;
+    event.produced = produced;
+    event.turnPlayerId = activePlayer;
+    noteTriggerEvent(event);
+}
+
 void Server_Game::notePlayerEvent(rules::TriggerSpec::Event kind, int playerId, int amount)
 {
     if (!automateCardEffects) {
@@ -1235,6 +1274,8 @@ void Server_Game::offerZoneBatches(GameEventStorage &ges, QList<QPair<int, int>>
             event.kind == rules::TriggerSpec::Event::ZoneChanged ||
             event.kind == rules::TriggerSpec::Event::Cycled ||
             event.kind == rules::TriggerSpec::Event::Discarded ||
+            event.kind == rules::TriggerSpec::Event::Sacrificed ||
+            event.kind == rules::TriggerSpec::Event::TapsForMana ||
             event.kind == rules::TriggerSpec::Event::LifeLost ||
             event.kind == rules::TriggerSpec::Event::Untaps) {
             events.append(event);

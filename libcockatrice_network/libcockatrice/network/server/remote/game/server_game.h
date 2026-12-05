@@ -417,6 +417,11 @@ public:
     /// Remembers that @p card, a Server_Card now in @p playerId's graveyard, was discarded from that player's hand by an
     /// effect or cycling. Nothing when automation is off. A card moved from hand to graveyard by hand is not noted.
     void noteDiscard(QObject *card, int playerId);
+    /// Remembers that @p card, a Server_Card still on @p controllerId's battlefield, is about to be sacrificed by an effect
+    /// or a mana ability's cost. Call before the move, while it is still what it was. Nothing when automation is off.
+    void noteSacrificed(QObject *card, int controllerId);
+    /// Remembers that @p card was tapped for mana by @p playerId, adding the letters @p produced. Nothing when automation is off.
+    void noteTappedForMana(QObject *card, int playerId, const QString &produced);
     /// Remembers an event that happened to a player (drew a card, gained or lost life). Nothing when automation is off.
     void notePlayerEvent(rules::TriggerSpec::Event kind, int playerId, int amount = -1);
     void clearEntered()
