@@ -71,16 +71,23 @@ struct ResolveUndoStep
         Draw,
         Life,
         LeaveBattlefield,
+        Mill,
+        Tap,
+        Designation,
         Damage,      ///< damage marked on a creature that stayed (cardId, delta)
         CardCounter, ///< a loyalty or defense counter on a planeswalker or battle (cardId, counterId, delta)
         CreateTokens,
     } kind = Draw;
     int playerId = -1;
     int lifeDelta = 0;
-    int cardId = -1;    ///< Damage, CardCounter: the card on playerId's battlefield
+    int cardId = -1;    ///< Damage, CardCounter, Tap: the permanent on playerId's battlefield
     int counterId = 0;  ///< CardCounter
     int delta = 0;      ///< Damage: damage added; CardCounter: change in the counter (negative)
     QList<int> drawnCardIds;
+    QList<int> milledCardIds;   ///< Mill: ids in the graveyard, in the order they were milled (top first)
+    bool tappedBefore = false;  ///< Tap: its state before the resolve (it changed to the opposite)
+    int designation = 0;        ///< Designation: a Command_SetDesignation::Designation value
+    int previousHolder = -1;    ///< Designation: who held it before; playerId is the new holder
     QList<ResolveSnapshotCard> leftBattlefield;
     QList<ResolveDetachedAttachment> detachedAttachments;
     QList<int> createdTokenIds; ///< CreateTokens: ids on the caster's battlefield
@@ -105,8 +112,9 @@ struct ResolveRecord
  * the same way, from the Execute$ chain of the trigger it stands for.
  *
  * Supported today: spells with exactly one spell ability whose chain uses only Draw, GainLife,
- * LoseLife, DestroyAll, Destroy, ChangeZone (battlefield to graveyard, exile, hand or library),
- * DealDamage to a player and Cleanup, with no choices. At most one link may have a target, which
+ * LoseLife, Mill (fixed count), BecomeMonarch and TakeInitiative (Commander games), Tap and Untap
+ * of the one targeted permanent, DestroyAll, Destroy, ChangeZone (battlefield to graveyard, exile,
+ * hand or library), DealDamage to a player and Cleanup, with no choices. At most one link may have a target, which
  * comes from the one arrow the caster drew from the spell. Everything is checked before anything
  * changes, so a refused resolve (or refused undo) leaves the game as it was. Effects run through
  * the ordinary primitives (draw, set counter, move card), so clients see normal events.
