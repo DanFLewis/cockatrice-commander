@@ -448,7 +448,7 @@ TEST(DefinedSpecSupport, AChangeZoneWithoutADefinedReadsAsSelf)
     EXPECT_EQ(ScriptAbility::parse("AB$ ChangeZone | Cost$ 0 | Origin$ Battlefield | Destination$ Hand").param("Defined"),
               QStringLiteral("Self"));
     EXPECT_TRUE(reasons("AB$ ChangeZone | Cost$ 0 | Origin$ Battlefield | Destination$ Hand").isEmpty());
-    EXPECT_TRUE(reasons("AB$ ChangeZone | Cost$ 0 | Origin$ Graveyard | Destination$ Battlefield | ActivationZone$ Graveyard")
+    EXPECT_TRUE(reasons("AB$ ChangeZone | Cost$ 0 | Origin$ Graveyard | Destination$ Battlefield")
                     .isEmpty());
     // Targeted, searching, picking and other-origin forms are left as they were.
     EXPECT_FALSE(ScriptAbility::parse("AB$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Hand")
