@@ -25,6 +25,7 @@ struct TriggerSpec
         Phase,   ///< a turn phase or step began
         Attacks, ///< a creature was declared as an attacker (Mode$ Attacks; AttackersDeclared stays manual)
         SpellCast, ///< a card was cast from a hand or command zone (trigger_spellcast.h)
+        DamageDone, ///< a card dealt damage to a player or a permanent (triggers/damage_done.h)
     };
     enum class PlayerFilter
     {
@@ -58,7 +59,7 @@ struct TriggerSpec
     /// Attacks / AttackersDeclared triggers: the parsed shape. Its own `unsupported` reasons are folded into
     /// `unsupported` next to the `trigger:<Mode>` gate, which keeps the trigger manual.
     AttacksSpec attacks;
-    /// DamageDone / DamageDoneOnce triggers: the parsed shape (triggers/damage_done.h); parsed only, stays manual.
+    /// DamageDone / DamageDoneOnce triggers: the parsed shape (triggers/damage_done.h); the server offers it from the combat damage deal and the Damage effect.
     DamageDoneSpec damageDone;
 
     [[nodiscard]] bool supported() const
