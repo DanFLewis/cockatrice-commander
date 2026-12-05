@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/trigger_spec.h>
 
 using namespace rules;
@@ -80,16 +81,35 @@ TriggerSpec phaseSpec(const QString &extra)
 }
 } // namespace
 
-TEST(TriggerSpecPhase, StaysManualWithTheSameReason)
+TEST(TriggerSpecPhase, SupportedShapesMatchThePhaseEvent)
 {
     for (const QString &p : {"Phase$ Upkeep | ValidPlayer$ You", "Phase$ Upkeep | ValidPlayer$ Player",
-                             "Phase$ End of Turn | ValidPlayer$ Opponent", "Phase$ Untap", "Phase$ Cleanup",
-                             "Phase$ Upkeep | IsPresent$ Creature"}) {
+                             "Phase$ End of Turn | ValidPlayer$ Opponent", "Phase$ BeginCombat",
+                             "Phase$ Upkeep | ValidPlayer$ You | OptionalDecider$ You"}) {
+        const TriggerSpec s = phaseSpec(p);
+        EXPECT_TRUE(s.supported()) << p.toStdString();
+        EXPECT_TRUE(s.phaseReady) << p.toStdString();
+        EXPECT_TRUE(s.matches(TriggerSpec::Event::Phase)) << p.toStdString();
+        EXPECT_FALSE(s.matches(TriggerSpec::Event::Entered)) << p.toStdString();
+        EXPECT_TRUE(s.unsupported.isEmpty()) << s.unsupported.join(", ").toStdString();
+    }
+}
+
+TEST(TriggerSpecPhase, UnsupportedShapesKeepAReason)
+{
+    const QList<QPair<QString, QString>> cases = {
+        {"Phase$ Untap", "trigger-param:Phase.Phase"},
+        {"Phase$ Cleanup", "trigger-param:Phase.Phase"},
+        {"Phase$ Upkeep | IsPresent$ Creature", "trigger-param:Phase.IsPresent"},
+        {"Phase$ Upkeep | OptionalDecider$ Opponent", "trigger-param:Phase.OptionalDecider"},
+        {"Phase$ Upkeep | ValidPlayer$ Player.Other", "trigger-param:Phase.ValidPlayer"},
+    };
+    for (const auto &[p, reason] : cases) {
         const TriggerSpec s = phaseSpec(p);
         EXPECT_FALSE(s.supported()) << p.toStdString();
         EXPECT_FALSE(s.matches(TriggerSpec::Event::Phase)) << p.toStdString();
-        ASSERT_FALSE(s.unsupported.isEmpty());
-        EXPECT_EQ(s.unsupported.first(), QStringLiteral("trigger:Phase")) << p.toStdString();
+        EXPECT_TRUE(s.unsupported.contains(reason)) << p.toStdString();
+        EXPECT_FALSE(s.unsupported.contains("trigger:Phase")) << p.toStdString();
     }
 }
 
@@ -100,7 +120,7 @@ TEST(TriggerSpecPhase, YourUpkeepAndPlayerFilters)
     EXPECT_EQ(you.event, TriggerSpec::Event::Phase);
     EXPECT_EQ(you.phase, 1);
     EXPECT_EQ(you.player, TriggerSpec::PlayerFilter::You);
-    EXPECT_EQ(you.unsupported, QStringList{"trigger:Phase"});
+    EXPECT_TRUE(you.unsupported.isEmpty());
     EXPECT_EQ(phaseSpec("Phase$ Upkeep | ValidPlayer$ Player").player, TriggerSpec::PlayerFilter::Any);
     EXPECT_EQ(phaseSpec("Phase$ Upkeep").player, TriggerSpec::PlayerFilter::Any);
     const TriggerSpec opp = phaseSpec("Phase$ End of Turn | ValidPlayer$ Opponent");
@@ -150,4 +170,31 @@ TEST(TriggerSpecPhase, ChangesZoneAndOtherModesUnchanged)
     EXPECT_FALSE(etb.phaseReady);
     EXPECT_EQ(etb.phase, -1);
     EXPECT_EQ(specOf("Mode$ Attacks | ValidCard$ Card.Self").unsupported, QStringList{"trigger:Attacks"});
+}
+
+TEST(TriggerSpecPhase, CheckSupportChecksTheExecuteChain)
+{
+    const QString head = QStringLiteral("Name:Test Bell\nManaCost:2\nTypes:Artifact\n");
+    auto supportOf = [&](const QString &rest) {
+        const CardScript script = CardScript::parse(head + rest);
+        return checkSupport(script.faces[0]).abilities;
+    };
+    const auto draw = supportOf("T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
+                                "Execute$ TrigDraw\nSVar:TrigDraw:DB$ Draw | NumCards$ 1\n");
+    ASSERT_EQ(draw.size(), 1);
+    EXPECT_TRUE(draw[0].supported) << draw[0].reasons.join(", ").toStdString();
+
+    const auto unknown = supportOf("T:Mode$ Phase | Phase$ Upkeep | Execute$ TrigOdd\nSVar:TrigOdd:DB$ Bogus\n");
+    ASSERT_EQ(unknown.size(), 1);
+    EXPECT_FALSE(unknown[0].supported);
+    EXPECT_TRUE(unknown[0].reasons.contains("api:Bogus")) << unknown[0].reasons.join(", ").toStdString();
+
+    const auto missing = supportOf("T:Mode$ Phase | Phase$ Upkeep | Execute$ TrigGone\n");
+    ASSERT_EQ(missing.size(), 1);
+    EXPECT_FALSE(missing[0].supported);
+
+    const auto triggered = supportOf("T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player | Execute$ TrigLose\n"
+                                     "SVar:TrigLose:DB$ LoseLife | Defined$ TriggeredPlayer | LifeAmount$ 1\n");
+    ASSERT_EQ(triggered.size(), 1);
+    EXPECT_FALSE(triggered[0].supported) << "the player whose upkeep it is can't be named yet";
 }

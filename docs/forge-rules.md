@@ -219,6 +219,17 @@ cardsfolder.
    under the same flood caps. Only a clear match offers: a token with no script and no P/T is of unknown type
    and offers nothing. Cards that left in the same command still watch (a wipe by hand), with null source.
    Attachment props (`EnchantedBy`, ...) stay manual. Tests: `WatcherTriggersTest`, tests/rules/trigger_spec_test.cpp.
+7d. Phase triggers (trigger-types slice 3, TRIG-S3b). A face-up, scripted permanent's `Mode$ Phase` trigger
+   (`Phase$` Upkeep, Draw, Main1, BeginCombat, EndCombat, Main2 or End of Turn; `ValidPlayer$` You, Opponent,
+   Player or absent; `OptionalDecider$ You`) is offered when the turn reaches that phase, judged against the
+   turn player. `Server_Game::setActivePhase` offers each phase once per turn (a bitmask reset with the active
+   player); skipping ahead passes through the phases in between, and `nextTurn` offers the outgoing player's
+   phases it never reached, end step included. Offers use the same path and caps as 7/7c and are sent with
+   the phase change, so this does not use the MOVE_CARD command gate; game start, concede and leave offer
+   nothing. Known gaps: skipped phases are offered late; Untap, Cleanup, `IsPresent$`, `CheckSVar`,
+   `PlayerTurn$`/`OpponentTurn$`, other deciders and `Defined$ TriggeredPlayer` chains stay manual with a
+   `trigger-param:Phase.<Key>` or chain reason. Tests: tests/movecard_tests/phase_triggers_test.cpp,
+   tests/rules/trigger_spec_test.cpp.
 7b. `Token` effect. Creates tokens from Forge token scripts (`TokenScript$` is a file base name, since many
    scripts share a `Name:`). Supported: integer `TokenAmount$`, a list of scripts, `TokenOwner$ You`,
    `TokenTapped$`. Tokens are made on the caster's battlefield face-up with the script's name, colour, P/T and
