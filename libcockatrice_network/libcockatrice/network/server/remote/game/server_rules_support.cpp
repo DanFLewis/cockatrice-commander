@@ -22,6 +22,23 @@ QList<Server_Player *> livePlayers(Server_Game *game)
     return players;
 }
 
+FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card *card, const QString &faceName)
+{
+    const auto lookup = library.find(card->getName());
+    if (!lookup) {
+        return {};
+    }
+    // The names are client-supplied: only one that is a face of this very script counts.
+    for (const QString &name : {faceName, card->getActiveFace()}) {
+        if (!name.isEmpty()) {
+            if (const int index = lookup.script->faceIndex(name); index >= 0) {
+                return {lookup.script, index};
+            }
+        }
+    }
+    return {lookup.script, lookup.face};
+}
+
 const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
     if (card->isOfferedTrigger()) {
@@ -31,11 +48,8 @@ const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Ser
         const auto token = library.findToken(card->getTokenScript());
         return token ? &token->faces[0] : nullptr;
     }
-    const auto lookup = library.find(card->getName());
-    if (!lookup) {
-        return nullptr;
-    }
-    return &lookup.script->faces[qMax(0, lookup.face)];
+    const FaceChoice choice = chooseFace(library, card);
+    return choice ? &choice.script->faces[choice.face] : nullptr;
 }
 
 rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
