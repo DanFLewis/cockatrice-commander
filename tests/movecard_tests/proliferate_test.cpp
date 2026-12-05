@@ -1,0 +1,332 @@
+/** @file proliferate_test.cpp
+ *  @brief Tests for Proliferate (MASS-S3): the support check, the pick prompt over permanents and players,
+ *         one more of each counter kind, who gets asked, and undo. Scripts are made-up cards.
+ *  @ingroup Tests
+ */
+
+#include "game/effect_handler.h"
+#include "game/game_config.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_counter.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_create_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+class LowestRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+};
+
+const char *kScripts[][2] = {
+    {"prolif", "Name:Test Proliferate\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Proliferate\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    deck.addCard("Test Proliferate", "main");
+    for (int i = 0; i < 30; ++i) {
+        deck.addCard("Test Bear", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+class ProliferateTest : public ::testing::Test
+{
+protected:
+    LowestRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[3];
+    QuietUserInterface *uis[3] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[3] = {};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &script : kScripts) {
+            server.library.addScript(script[0], script[1]);
+        }
+        for (int i = 0; i < 3; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame()
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 3,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = true};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 3; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    /// Moves the first card called @p name from the library to @p zone.
+    static Server_Card *put(Server_Player *player, const QString &name, const char *zone)
+    {
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+        Server_CardZone *to = player->getZones().value(zone);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() == name) {
+                CardToMove move;
+                move.set_card_id(i); // the library addresses cards by position
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, deck, {&move}, to, 0, 0), Response::RespOk);
+                return to->getCards().last();
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    static void counters(Server_Card *card, const QString &type, int value)
+    {
+        EXPECT_TRUE(card->setCounterByType(type, value));
+    }
+
+    static Server_Counter *makeCounter(Server_Player *player, const char *name, int value)
+    {
+        Command_CreateCounter cmd;
+        cmd.set_counter_name(name);
+        cmd.set_value(value);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->cmdCreateCounter(cmd, rc, ges), Response::RespOk);
+        return player->getCounters().last();
+    }
+
+    static Response::ResponseCode answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options,
+                                         GameEventStorage &ges)
+    {
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(promptId);
+        for (unsigned o : options) {
+            cmd.add_option(o);
+        }
+        ResponseContainer rc(0);
+        return player->cmdPromptResponse(cmd, rc, ges);
+    }
+
+    static Event_PromptRequest requestOf(const GameEventStorage &ges, bool toOthers = false)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_PromptRequest::ext) &&
+                item->getRecipients().testFlag(GameEventStorageItem::SendToOthers) == toOthers) {
+                return event.GetExtension(Event_PromptRequest::ext);
+            }
+        }
+        return {};
+    }
+
+    static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(card->getId());
+        ResponseContainer rc(0);
+        return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode undoResolve(Server_Player *player)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdUndoResolve(cmd, rc, ges);
+    }
+};
+
+
+TEST_F(ProliferateTest, SupportCheck)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Proliferate")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Proliferate")), QStringList{});
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Proliferate | Amount$ 2")).isEmpty()); // repeat stays manual
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Proliferate | Bogus$ 1")).isEmpty());
+    EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Proliferate")), nullptr);
+}
+
+TEST_F(ProliferateTest, GivesOneMoreOfEachKindToPickedPermanentsAndPlayersAndUndoes)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *skipped = put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[2], "Test Bear", ZoneNames::TABLE); // no counters: not an option
+    counters(mine, "+1/+1", 2);
+    counters(mine, "charge", 1);
+    counters(theirs, "-1/-1", 1);
+    counters(skipped, "+1/+1", 4);
+    Server_Counter *energy = makeCounter(players[0], "energy", 3);
+    makeCounter(players[1], "Notes", 5); // not a proliferating counter: that player is not an option
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Proliferate", ZoneNames::STACK), ges), Response::RespOk);
+    const Event_PromptRequest full = requestOf(ges);
+    EXPECT_EQ(full.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    EXPECT_EQ(full.prompt().min(), 0u);
+    ASSERT_EQ(full.prompt().options_size(), 4); // three permanents and the energy player
+    EXPECT_EQ(full.prompt().max(), 4u);
+    EXPECT_EQ(full.prompt().options(0).card_id(), mine->getId());
+    EXPECT_EQ(full.prompt().options(3).player_id(), players[0]->getPlayerId());
+    EXPECT_EQ(full.prompt().options(3).card_id(), -1);
+    EXPECT_EQ(requestOf(ges, true).prompt().options_size(), 0); // others only see that a question is open
+    EXPECT_EQ(mine->getCounter(mine->counterIdForType("+1/+1")), 2); // nothing changes until answered
+
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], full.prompt().prompt_id(), {0, 1, 3}, done), Response::RespOk);
+    EXPECT_EQ(mine->getCounter(mine->counterIdForType("+1/+1")), 3);
+    EXPECT_EQ(mine->getCounter(mine->counterIdForType("charge")), 2);
+    EXPECT_EQ(theirs->getCounter(theirs->counterIdForType("-1/-1")), 2);
+    EXPECT_EQ(skipped->getCounter(skipped->counterIdForType("+1/+1")), 4); // not picked
+    EXPECT_EQ(energy->getCount(), 4);
+
+    // A counter changed by hand since the resolve makes undo refuse.
+    EXPECT_TRUE(mine->setCounterByType("charge", 5));
+    EXPECT_EQ(undoResolve(players[0]), Response::RespContextError);
+    EXPECT_TRUE(mine->setCounterByType("charge", 2));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(mine->getCounter(mine->counterIdForType("+1/+1")), 2);
+    EXPECT_EQ(mine->getCounter(mine->counterIdForType("charge")), 1);
+    EXPECT_EQ(theirs->getCounter(theirs->counterIdForType("-1/-1")), 1);
+    EXPECT_EQ(energy->getCount(), 3);
+}
+
+TEST_F(ProliferateTest, PickingNothingChangesNothing)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    counters(mine, "+1/+1", 2);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Proliferate", ZoneNames::STACK), ges), Response::RespOk);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], requestOf(ges).prompt().prompt_id(), {}, done), Response::RespOk);
+    EXPECT_EQ(mine->getCounter(mine->counterIdForType("+1/+1")), 2);
+}
+
+TEST_F(ProliferateTest, NothingWithCountersAsksNothing)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Proliferate", ZoneNames::STACK), ges), Response::RespOk);
+    EXPECT_EQ(requestOf(ges).prompt().options_size(), 0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+}
+
+} // namespace
