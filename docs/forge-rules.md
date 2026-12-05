@@ -38,9 +38,9 @@ cardsfolder.
 | Topic | Decision |
 |---|---|
 | Opt-in | A separate game flag, "Automate card effects", independent of Commander rules. It needs a `Command_CreateGame`/`ServerInfo_Game` field and a webatrice toggle. With no cardsfolder configured, creating a game with the flag is **refused**, never silently ignored. |
-| P/T | Server computes, players can override. Each card keeps the script's base P/T, the computed P/T, and an optional manual override. Computed = base + P/T counters (real card counters) + additive static bonuses, which all commute in layer 7c. A player's manual P/T edit sets a sticky override that recomputes never touch until the player clears it. A card touched by anything non-additive (copy/clone, face-down 2/2, "base P/T becomes X", switch) drops to manual rather than show a wrong number. Tokens have no script, so their base is the client's value. |
-| Resolving | An explicit resolve command and button. Moving a card by hand never runs an effect. Triggers (e.g. ETB) are detected and **offered** to their controller as a pending item to confirm or dismiss; they never auto-run. |
-| Coverage | Per ability chain. An ability is automated when everything its `SubAbility$`/`Execute$`/SVar chain uses is supported. The whole card stays manual only if it has an unsupported `S:` or `R:` line, because those change the game state continuously. (The checker follows `SubAbility$` today; `Execute$` matters once triggers are supported.) |
+| P/T | Server computes, players can override. Each card has a base (the script's P/T, or for cards with no script the P/T the client sent when it entered or was turned face up), the displayed P/T, and a sticky-override flag. Computed = base + additive static bonuses, which all commute in layer 7c. P/T counters are not counted yet (Cockatrice card counters have no names). A player's manual P/T edit sets the override, which recomputes never touch until the player clears it (empty P/T, or the base value). A card touched by anything non-additive (copy/clone, face-down 2/2, "base P/T becomes X", switch), or whose selector needs types the server doesn't know, is left as it is rather than show a wrong number. Statics are recomputed after every command. |
+| Resolving | An explicit resolve command and button. Moving a card by hand never runs an effect. Triggers (e.g. ETB) are detected and **offered** to their controller; they never auto-run. An offer is a token on the controller's stack, announced by a `TRIGGER_OFFERED` notice (its `card_id` is the token) and an ordinary `Event_CreateToken`. The controller **resolves** it with `Command_ResolveCard` (the token is destroyed and `CARD_RESOLVED` is sent; a refusal keeps it with `RESOLVE_REFUSED`) and **declines** it by moving it anywhere (any move to another zone destroys it, even stack to battlefield). `Command_UndoResolve` brings a resolved offer back. Targets come from arrows drawn from the token. |
+| Coverage | Per ability chain. An ability is fully automated when everything its `SubAbility$`/`Execute$`/SVar chain uses is supported. When a spell's `SubAbility$` chain has at least one supported non-`Cleanup` link alongside unautomated links (or a spell-level static/replacement), `Command_ResolveCard` runs the supported parts, records them for Undo Resolve, and emits `CARD_PARTIALLY_RESOLVED` with a warning listing what to finish by hand. Spells with zero supported effects are refused (`RESOLVE_REFUSED`). |
 | Hidden info | Anything that reads a hidden zone (`PeekAndReveal`, library searches, `Dig`) is unsupported until it goes through the existing private-reveal paths (`cmdRevealCards`, zone visibility) and that is reviewed. |
 | Undo | Each Resolve emits one batch of ordinary game events and can be undone as a unit ("undo last resolve"). |
 | Drift | No shadow rules state. Statics are recomputed from the live board after every command, so manual actions can't desync automation. |
@@ -78,8 +78,9 @@ cardsfolder.
   set card attribute), so clients see ordinary events. `Server_Card` needs new state for this: base
   P/T, manual override, face state, and later chosen type and remembered objects.
 - **Prompt protocol:** a server-to-player request with a player response, for choices the scripts
-  ask for: a choice of type or color (`ChooseType`), "you may", picking targets, and dividing amounts
-  (`DividedAsYouChoose`). Banner-style cards, Delver and Fire // Ice all need it.
+  ask for: a choice of type or color (`ChooseType`) and dividing amounts (`DividedAsYouChoose`).
+  Banner-style cards, Delver and Fire // Ice all need it. Triggers and "you may" no longer wait on
+  it: an offered trigger is resolved or declined with the stack token (build order step 7).
 - **Targets:** arrows the caster drew from the spell are used only for single-target spells. They
   are read and checked against `ValidTgts$` at Resolve; an illegal or missing target refuses the
   resolve with a reason. Arrows have no order, amounts or target slots, and are deleted when cards
@@ -114,9 +115,31 @@ cardsfolder.
    card to its owner's zone, DealDamage and targeted GainLife/LoseLife change a player's life.
    Shroud, Hexproof, Protection and Ward on the target's own script refuse. Tests:
    tests/rules and tests/movecard_tests/card_effects_test.cpp.)*
-6. Additive P/T statics (`S:Mode$ Continuous` with `AddPower`/`AddToughness`) with the base,
-   counters and override fields above.
+6. Additive P/T statics (`S:Mode$ Continuous` with `AddPower`/`AddToughness`) with the base
+   and override fields above.
+   *(done; no protocol change, the displayed P/T string and `Event_SetCardAttr` carry the result. After
+   every command `Server_Game::recomputeStatics` sums the additive statics of face-up battlefield cards
+   onto each face-up creature's base and sends a P/T event, under the controller's id, only when the
+   value changed. `rules::PtStatic` classifies each `S:` line as additive, unsupported (sets P/T, X
+   amounts, conditions: cards it might affect are left alone) or irrelevant. `ValidSelector` gained
+   `EquippedBy`/`EnchantedBy`/`AttachedBy` and now answers Unknown for properties it doesn't know.
+   Variable P/T followed: `rules::CountExpr` evaluates `Count$Valid`/`ValidGraveyard`/`ValidBattlefield,Graveyard`
+   (selectors with `YouOwn`/`OppOwn` and type-word properties), `ValidHand` (sizes only), `NumInAllHands`,
+   `Domain`, `Number$` and `SVar$` with the `Plus`/`Minus`/`Times`/`NMinus`/`LimitMax`/`LimitMin`/`Twice`/`Thrice`/
+   `HalfUp`/`HalfDown` suffixes. Additive amounts may be such a count (`AddPower$ X`, `-X`), evaluated once per
+   source. A `CharacteristicDefining$ True` static with `SetPower`/`SetToughness` (kind `Cda`) sets its own card's
+   base in layer 7a before the anthems apply; any such static is scoped to its own card, so it no longer makes
+   other cards manual. A count that can't be known (a counted card of unknown type) leaves what it matches
+   manual, and a CDA card that turns manual gets its printed `*/*` back instead of a stale number.
+   Tests: tests/rules and tests/movecard_tests/card_effects_test.cpp.)*
 7. Offered triggers, `ChangesZone` ETB first.
+   *(done; branch `etb-triggers`, not stacked on step 6. A card with a supported `T:Mode$ ChangesZone |
+   Destination$ Battlefield | ValidCard$ Card.Self` trigger (`Origin$` absent or `Any`, `Execute$` naming
+   a supported chain, `OptionalDecider$` absent or `You`) that enters its mover's own battlefield by a
+   `Command_MoveCard` from another zone gets one stack token per trigger. `Server_Player::onCardBeingMoved`
+   only records the card; `processGameCommand` makes the offers after a successful move, so resolves and
+   undos never offer. Tokens carry server-only `offeredTrigger`/`offeredTriggerSource` state. Tests:
+   tests/rules and `OfferedTriggersTest` in tests/movecard_tests/card_effects_test.cpp.)*
 7b. `Token` effect. Creates tokens from Forge token scripts (`TokenScript$` is a file base name, since many
    scripts share a `Name:`). Supported: integer `TokenAmount$`, a list of scripts, `TokenOwner$ You`,
    `TokenTapped$`. Tokens are made on the caster's battlefield face-up with the script's name, colour, P/T and
@@ -131,7 +154,7 @@ cardsfolder.
   creature) needs that first.
 - Choices and prompts (see prompt protocol): not built yet.
 - Hidden information: peeks and library searches are unsupported until reviewed.
-- Undo: `Command_UndoResolve` undoes the most recent resolved spell as a single atomic unit
+- Undo: `Command_UndoResolve` undoes the most recent resolved spell or trigger as a single atomic unit
   (restoring the spell to the stack, reversing draws in library order, reversing life and player
   damage changes, and restoring permanents moved by `DestroyAll`, `Destroy`, or `ChangeZone` —
   including stolen permanents, counters, tokens and attachments), refusing with
@@ -144,7 +167,33 @@ cardsfolder.
   only the resolve-side refusal has a test; the create-game check lives in the protocol handler.
 - The desktop client logs resolve notices but has no Resolve button or create-game toggle yet;
   those are in webatrice only.
+- P/T counters are not counted: Cockatrice card counters have no names, so a +1/+1 counter is applied by
+  editing P/T by hand (which makes the P/T a sticky override) until a counter convention is chosen.
+- The desktop client's "+1/+1" and "Set P/T" send absolute values, so a quick pump makes the P/T a sticky
+  override. "Reset P/T" sends nothing when the printed and displayed values match; clear an override by
+  setting an empty P/T. Setting a value equal to the base also clears it.
+- A card left manual (override, face-down, no integer base such as `*/*`, or hit by an unsupported static)
+  keeps its last number until edited. Statics from other zones, type-changing statics and granted
+  keywords are not seen.
 - Copies, face-down and layers beyond additive 7c P/T: cards touched by them stay manual.
+- Variable P/T counts that aren't supported (the card stays manual): `CardCounters`, `Devotion`, `Chroma`,
+  `YourLifeTotal`, `Compare`, `ValidExile`, `ValidLibrary`, `xPaid`, `ChosenNumber`, `PlayerCount*`, anything
+  with a `$` after the selector, and `Remembered$`/`Imprinted$`/`Equipped$` amounts. Hand contents are hidden,
+  so only `Count$ValidHand Card.YouOwn`/`YouCtrl`/`OppOwn` (and `NumInAllHands`) work, not typed hand counts.
+  Battlefield `YouOwn`/`OppOwn` is unknown (owners aren't tracked there). CDA cards the server can't work out
+  (conditions, `AddType$`, other zones, `1+*` written in `PT:`, a base side that isn't a number) go manual and
+  show their printed `*/*`. Selector properties are limited to a fixed list of supertypes, card types and
+  basic land types; colours, `Token`, subtypes and `cmc`/`power` tests are unsupported.
+- Type changes: if any face-up permanent has a Continuous static with `AddType$`, `RemoveType$`, `SetType$`,
+  `Remove...Types$` or `AddAllCreatureTypes$`, type tests other than `Card`/`Permanent` are unknown for every
+  battlefield card, so counts and anthems that rely on types go manual. A `K:Changeling` card matches any creature
+  subtype. `AffectedDefined$ Self` on a P/T static works like `Affected$ Card.Self`; other `AffectedDefined$`
+  values are unsupported.
+  This check covers P/T only: targeting and `DestroyAll` still read printed types, so a permanent animated by
+  a static can be missed by "destroy all creatures".
+- Permanents animated or crewed by activated abilities are counted by their printed types.
+- Unscripted cards with a P/T (most tokens) are treated as creatures, so an unscripted noncreature with a
+  typed-in P/T can be miscounted.
 - Command-zone `Effect` objects and `RememberObjects` state (e.g. Palace Jailer) are not modelled.
 - Replacement effects (`R:`) are unsupported, and their cards stay manual.
 - Owner vs controller: the player whose battlefield a card is on controls it. The owner comes from the
@@ -169,5 +218,14 @@ cardsfolder.
   At most 100 tokens per resolve. Tokens made by script are typed; tokens made by hand are not.
 - Undo of a token-making spell removes its tokens, and is refused if one has moved or is gone (counters and
   tapping are fine).
+- Triggers stay manual (no offer is made) for: unsupported shapes and chains (watchers of other cards
+  such as `Creature.Other+YouCtrl`, `Card.Self+kicked`, `wasCast*`, `CheckSVar`/`IsPresent`/revolt
+  conditions, `Static$ True`, other trigger modes), face-down and morph entries and turning a card face
+  up, tokens and copies, cards another player or a judge puts on your battlefield, control changes,
+  split cards, cards with a vetoing `S:` or `R:` line, MDFC and transform back faces, trigger ordering
+  and timing, "as enters" replacements, and desktop client users (no Resolve button). A mass move can
+  flood the stack with offers; there is no cap yet.
+- Offers are logged as "creates token: <name>" by clients, and webatrice needs a Resolve action on stack
+  tokens and to render `TRIGGER_OFFERED` (separate PR).
 - Valid-target highlighting and the stack with conditional auto-pass and priority are later work
   that builds on `ValidSelector`, the prompt protocol and Resolve.

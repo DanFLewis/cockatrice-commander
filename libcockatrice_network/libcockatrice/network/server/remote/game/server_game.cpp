@@ -29,6 +29,7 @@
 #include "game/server_deck_validation_strategy.h"
 #include "game/server_game_lifecycle_strategy.h"
 #include "game/server_match_result_strategy.h"
+#include "game/server_pt_statics.h"
 #include "libcockatrice/protocol/pb/command_move_card.pb.h"
 #include "libcockatrice/protocol/pb/game_event.pb.h"
 #include "libcockatrice/protocol/pb/game_event_container.pb.h"
@@ -81,6 +82,8 @@
 #include <libcockatrice/protocol/pb/event_set_active_player.pb.h>
 #include <libcockatrice/protocol/pb/game_replay.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <qlogging.h>
@@ -793,8 +796,67 @@ void Server_Game::addPlayer(Server_AbstractUserInterface *userInterface,
     createGameJoinedEvent(newParticipant, rc, false);
 }
 
+void Server_Game::offerTriggers(GameEventStorage &ges)
+{
+    const QList<QPointer<QObject>> entered = enteredCards;
+    enteredCards.clear();
+    const rules::CardScriptLibrary *library = automateCardEffects ? room->getServer()->getCardScriptLibrary() : nullptr;
+    if (!library) {
+        return;
+    }
+    for (const QPointer<QObject> &enteredCard : entered) {
+        auto *card = qobject_cast<Server_Card *>(enteredCard.data());
+        Server_CardZone *table = card ? card->getZone() : nullptr;
+        auto *controller = table ? qobject_cast<Server_Player *>(table->getPlayer()) : nullptr;
+        if (!controller || controller->getConceded() || table->getName() != QLatin1String(ZoneNames::TABLE) ||
+            card->getFaceDown() || card->isOfferedTrigger()) {
+            continue;
+        }
+        const auto lookup = library->find(card->getName());
+        if (!lookup || lookup.face < 0) {
+            continue; // no script, or a split card, where the server doesn't know which half entered
+        }
+        const rules::CardFace &face = lookup.script->faces[lookup.face];
+        const rules::FaceSupport support = rules::checkSupport(face);
+        Server_CardZone *stack = controller->getZones().value(ZoneNames::STACK);
+        if (support.vetoed || !stack) {
+            continue;
+        }
+        for (int i = 0; i < face.triggers.size(); ++i) {
+            const QString source = QStringLiteral("T:%1").arg(i);
+            bool supported = false;
+            for (const rules::AbilitySupport &a : support.abilities) {
+                supported = supported || (a.source == source && a.supported);
+            }
+            if (!supported || !rules::isSelfEntersTrigger(face.triggers[i])) {
+                continue;
+            }
+            Server_Card *offer = controller->createTokenCard(
+                stack, {card->getName(), card->getProviderId()}, stack->getCards().size(), 0,
+                QStringLiteral("Trigger: when this enters. Resolve to run it, or move it away to decline."), true, ges);
+            offer->setOfferedTrigger(i, card);
+            Event_GameLogNotice notice;
+            notice.set_notice_type(Event_GameLogNotice::TRIGGER_OFFERED);
+            notice.set_card_id(offer->getId());
+            notice.set_card_name(card->getName().toStdString());
+            ges.enqueueGameEvent(notice, controller->getPlayerId());
+        }
+    }
+}
+
+void Server_Game::recomputeStatics(GameEventStorage &ges)
+{
+    if (!automateCardEffects || !gameStarted) {
+        return;
+    }
+    if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
+        recomputePtStatics(this, *library, ges);
+    }
+}
+
 void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Event_Leave::LeaveReason reason)
 {
+    enteredCards.clear();
     room->getServer()->removePersistentPlayer(QString::fromStdString(participant->getUserInfo()->name()), room->getId(),
                                               gameId, participant->getPlayerId());
     participants.remove(participant->getPlayerId());
@@ -807,6 +869,8 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
         removeArrowsRelatedToPlayer(ges, player);
         unattachCards(ges, player);
         passDesignationsFrom(participant->getPlayerId(), ges);
+        // Their statics stop applying now that they are out of `participants`.
+        recomputeStatics(ges);
     }
 
     Event_Leave event;
