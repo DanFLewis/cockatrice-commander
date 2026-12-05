@@ -27,6 +27,7 @@
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -463,6 +464,27 @@ TEST_F(ActivateTest, TokenMakingAbilityWithAPumpSubLinkResolves)
     ASSERT_EQ(heartwoods, 1);
     EXPECT_EQ(heartwood->getTokenScript(), "rg_a_heartwood");
     EXPECT_EQ(elder->getPT(), "6/4"); // +X/+0, X = the one artifact (the new token) you control
+}
+
+TEST_F(ActivateTest, UndoingAResolveBringsTheAbilityTokenBackMarked)
+{
+    startGame();
+    Server_Card *card = seer();
+    GameEventStorage ges;
+    ASSERT_EQ(activate(card, 1, ges), Response::RespOk);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(stackTop(), ges2), Response::RespOk);
+    ASSERT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
+    Command_UndoResolve undo;
+    ResponseContainer rc(0);
+    GameEventStorage ges3;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, ges3), Response::RespOk);
+    ASSERT_NE(stackTop(), nullptr);
+    Event_CreateToken created;
+    ASSERT_TRUE(createTokenOf(ges3, created));
+    EXPECT_TRUE(created.ability_token());
+    EXPECT_EQ(created.ability_source_id(), card->getId());
+    EXPECT_EQ(created.ability_index(), 1);
 }
 
 TEST_F(ActivateTest, DecliningIsMovingTheTokenOffTheStack)
