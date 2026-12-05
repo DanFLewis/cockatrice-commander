@@ -2,6 +2,7 @@
 #define SERVER_ABILITIES_H
 
 #include <QString>
+#include <libcockatrice/rules/cost.h>
 
 class GameEventStorage;
 class Server_Card;
@@ -35,6 +36,8 @@ struct AbilityActivation
     QString reason;
     /// The refusal is "the server does not automate this" rather than "there is nothing to activate".
     bool unsupported = false;
+    /// A rule the activation may break (sorcery speed); never a refusal.
+    QString advisory;
     /// The source card's name, empty for a face-down card.
     QString cardName;
 };
@@ -48,5 +51,20 @@ AbilityActivation activateAbility(Server_Player *player,
                                   Server_Card *source,
                                   int abilityIndex,
                                   GameEventStorage &ges);
+
+/// What Command_ActivateAbility with `cycle` found on a card in hand.
+struct CyclingCheck
+{
+    /// Why the server will not cycle it; empty when it will.
+    QString reason;
+    /// The refusal is "the server does not automate this" rather than "there is nothing to cycle".
+    bool unsupported = false;
+    /// The plain `Cycling` cost (valid when @c reason is empty).
+    rules::Cost cost;
+};
+
+/// Looks for a plain `Cycling` keyword on @p card (in hand) that the server can pay. TypeCycling stays manual
+/// (it needs a library search the cycle path does not run); several Cycling lines use the first readable one.
+CyclingCheck checkCycling(const rules::CardScriptLibrary &library, Server_Card *card);
 
 #endif

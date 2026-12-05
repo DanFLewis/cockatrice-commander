@@ -196,7 +196,7 @@ TEST(ScriptSupport, ChainIsJudgedThroughSubAbilities)
 TEST(ScriptSupport, UnknownParamOrExpressionBlocksTheAbility)
 {
     CardFace face;
-    face.abilities.append(ScriptAbility::parse("SP$ DealDamage | ValidTgts$ Any | NumDmg$ X | DividedAsYouChoose$ 2"));
+    face.abilities.append(ScriptAbility::parse("SP$ DealDamage | Defined$ You | NumDmg$ X | DividedAsYouChoose$ 2"));
     const FaceSupport s = checkSupport(face);
     EXPECT_FALSE(s.abilities[0].supported);
     EXPECT_TRUE(s.abilities[0].reasons.contains("expr:DealDamage.NumDmg"));
@@ -418,7 +418,7 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
     auto reasons = [](const QString &line, const QString &svar = "DB$ Draw | NumCards$ 1") {
         return supportForTrigger(line, svar).abilities[0].reasons;
     };
-    EXPECT_EQ(reasons("Mode$ AttackersDeclared | Execute$ TrigDraw"), QStringList{"trigger:AttackersDeclared"});
+    EXPECT_EQ(reasons("Mode$ Cycled | Execute$ TrigDraw"), QStringList{"trigger:Cycled"});
     EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.Green | "
                       "Execute$ TrigDraw"),
               QStringList{"trigger-valid:Creature.Green"});

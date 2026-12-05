@@ -138,7 +138,7 @@ ValidSelector ValidSelector::parse(const QString &text)
     static const QSet<QString> props = {"YouCtrl", "OppCtrl", "YouDontCtrl", "Other",
                                         "Self",    "tapped",  "untapped", "EquippedBy",
                                         "EnchantedBy", "AttachedBy", "YouOwn", "OppOwn", "attacking", "blocking", "nonToken",
-                                        "IsCommander", "IsNotCommander"};
+                                        "IsCommander", "IsNotCommander", "ChosenType"};
     ValidSelector selector;
     for (const QString &alternative : text.trimmed().split(QLatin1Char(','))) {
         const QString part = alternative.trimmed();
@@ -201,6 +201,11 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
             m = !card.commanderKnown ? Match::Unknown : card.isCommander ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("IsNotCommander")) {
             m = !card.commanderKnown ? Match::Unknown : card.isCommander ? Match::No : Match::Yes;
+        } else if (prop == QLatin1String("ChosenType")) {
+            // The card has the type its source chose; with nothing chosen it matches nothing.
+            m = !card.sourceChosenKnown ? Match::Unknown
+                : card.sourceChosenType.isEmpty() ? Match::No
+                                                  : hasType(card, card.sourceChosenType);
         } else if (prop == QLatin1String("nonToken")) {
             m = !card.tokenKnown ? Match::Unknown : card.isToken ? Match::No : Match::Yes;
         } else if (QString stat, keyword; true) {

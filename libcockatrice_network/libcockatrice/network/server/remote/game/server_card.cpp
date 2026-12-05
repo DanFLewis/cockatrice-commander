@@ -77,6 +77,8 @@ void Server_Card::resetState(bool keepAnnotations)
     setPtOverride(false);
     if (!keepAnnotations) {
         setAnnotation(QString());
+        setChosenType(QString());
+        setChosenColor(QString());
     }
     setDoesntUntap(false);
     damage = 0;
@@ -343,6 +345,9 @@ void Server_Card::getInfo(ServerInfo_Card *info)
     }
     if (!annotation.isEmpty()) {
         info->set_annotation(annotation.toStdString());
+    }
+    if (const QString chosen = chosenSummary(); !chosen.isEmpty()) {
+        info->set_chosen(chosen.toStdString());
     }
     if (destroyOnZoneChange) {
         info->set_destroy_on_zone_change(true);

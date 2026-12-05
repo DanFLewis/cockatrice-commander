@@ -24,7 +24,9 @@
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
+#include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
@@ -611,12 +613,15 @@ QString CardEffectResolver::resolve(Server_Card *card,
     QStringList fullReasons;
     Server_Card *sourcePermanent = nullptr; // the card an offered trigger came from, if it is still around
     if (card->isOfferedAbility()) {
-        if (support.vetoed) {
+        const int index = card->getOfferedAbility();
+        // Numbers past the `A:` lines are the Equip keywords (ATT-S3), whose attach does not depend on the rest of the face.
+        const bool equipKeyword = index >= face.abilities.size();
+        if (support.vetoed && !equipKeyword) {
             return QStringLiteral("this card has effects the server does not automate (%1)")
                 .arg(support.vetoReasons.join(QStringLiteral(", ")));
         }
-        const int index = card->getOfferedAbility();
-        if (index >= face.abilities.size() || face.abilities[index].kind != QLatin1String("AB")) {
+        rules::ScriptAbility offered;
+        if (!rules::AttachSpec::activatedAbility(face, index, offered) || offered.kind != QLatin1String("AB")) {
             return QStringLiteral("this ability is no longer on the card; move it away");
         }
         const QString source = QStringLiteral("A:%1").arg(index);
@@ -625,7 +630,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 return QStringLiteral("not automated yet (%1)").arg(a.reasons.join(QStringLiteral(", ")));
             }
         }
-        firstLink = face.abilities[index];
+        firstLink = offered;
         sourcePermanent = card->getOfferedTriggerSource();
     } else if (card->isOfferedTrigger()) {
         if (support.vetoed) {
@@ -633,7 +638,28 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 .arg(support.vetoReasons.join(QStringLiteral(", ")));
         }
         const int index = card->getOfferedTrigger();
-        if (rules::isSagaOffer(index)) {
+        if (rules::isEffectTriggerOffer(index)) {
+            // A trigger of a resolved Effect (FX-S3): the game's effect list says which SVar, the face holds the chain.
+            const EffectStatic *entry = nullptr;
+            for (const EffectStatic &candidate : game->getEffectStatics()) {
+                if (candidate.id == rules::effectIdOfOffer(index)) {
+                    entry = &candidate;
+                }
+            }
+            const QString triggerSvar = entry ? entry->triggers.value(rules::effectOrdinalOfOffer(index)) : QString();
+            if (triggerSvar.isEmpty() || !face.svars.contains(triggerSvar)) {
+                return QStringLiteral("the effect this trigger came from has ended; move it away");
+            }
+            const rules::ScriptAbility triggerLine = rules::effectTriggerLine(face.svars.value(triggerSvar));
+            if (const QStringList why = rules::checkTriggerLine(face, triggerLine); !why.isEmpty()) {
+                return QStringLiteral("not automated yet (%1)").arg(why.join(QStringLiteral(", ")));
+            }
+            const QString execute = triggerLine.param(QStringLiteral("Execute")).trimmed();
+            if (execute.isEmpty() || !face.svars.contains(execute)) {
+                return QStringLiteral("this trigger's effect (%1) is missing from the card").arg(execute);
+            }
+            firstLink = rules::ScriptAbility::parse(face.svars.value(execute));
+        } else if (rules::isSagaOffer(index)) {
             // A Saga's lore counter or chapter: its link comes from the K:Chapter line, not from a T: line.
             if (const QString why = rules::sagaOfferLink(face, index, &firstLink); !why.isEmpty()) {
                 return why;
@@ -832,6 +858,28 @@ QString CardEffectResolver::resolve(Server_Card *card,
             self(self, next, depth + 1);
         }
     };
+    // A Read ahead Saga's entry offer: the caster picks the chapter to start on, and that many lore counters go on.
+    int readAheadChapter = 0; // 1-based, 0 when this is not a read ahead offer
+    if (card->isOfferedTrigger() && card->getOfferedTrigger() == rules::kReadAheadOffer) {
+        const rules::SagaSpec saga = rules::SagaSpec::parse(face);
+        PromptSpec spec;
+        spec.kind = PromptSpec::PickMode;
+        spec.text = QStringLiteral("Read ahead: choose a chapter to start on");
+        for (int chapter = 0; chapter < saga.chapterCount; ++chapter) {
+            spec.options.append({QStringLiteral("c%1").arg(chapter + 1),
+                                 rules::chapterText(face, saga, chapter, nameOf(sourcePermanent ? sourcePermanent : card))});
+        }
+        QStringList keys;
+        if (spec.options.isEmpty() || !sourcePermanent) {
+            return QStringLiteral("this Saga is no longer on the battlefield; move it away");
+        }
+        if (!ask(spec, keys)) {
+            return prompts.refusal;
+        }
+        readAheadChapter = keys.first().mid(1).toInt();
+        firstLink = rules::ScriptAbility::parse(
+            QStringLiteral("DB$ PutCounter | Defined$ Self | CounterType$ LORE | CounterNum$ %1").arg(readAheadChapter));
+    }
     expand(expand, firstLink, 0);
     if (halted) {
         return prompts.refusal; // empty when cursor->needed holds the question to ask
@@ -1282,6 +1330,74 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 }
                 if (link.has(QStringLiteral("ValidPlayers"))) {
                     reason = damagePlayers(definedPlayers(link.param(QStringLiteral("ValidPlayers")).trimmed()));
+                }
+            } else if (targeted && link.has(QStringLiteral("DividedAsYouChoose"))) {
+                // Divided damage: the caster splits the total among the targets (at least 1 each) through a DIVIDE
+                // prompt. One target takes it all without asking. Answers are replayed like any other prompt.
+                int total = 0;
+                if (!effectsupport::amountOf(link, QStringLiteral("DividedAsYouChoose"), handlerContext, &total) ||
+                    total < 0) {
+                    return QStringLiteral("this spell has no divided amount the server can read");
+                }
+                QList<Target> hit;
+                for (const Target &each : allTargets) {
+                    if (each.card || each.player) {
+                        hit.append(each);
+                    }
+                }
+                if (hit.size() > total) {
+                    return QStringLiteral("%1 targets share only %2 damage, but each needs at least 1; resolve it by hand")
+                        .arg(hit.size())
+                        .arg(total);
+                }
+                QList<int> split;
+                if (hit.size() == 1) {
+                    split.append(total);
+                } else if (hit.size() > 1) {
+                    PromptSpec spec;
+                    spec.kind = PromptSpec::Divide;
+                    spec.min = 1; // the least any one target may get
+                    spec.max = total;
+                    spec.total = total;
+                    spec.text = QStringLiteral("Divide %1 damage among the targets").arg(total);
+                    for (int i = 0; i < hit.size(); ++i) {
+                        PromptOption o;
+                        o.suggested = total / hit.size() + (i < total % hit.size() ? 1 : 0);
+                        if (hit[i].card) {
+                            o.key = QStringLiteral("c%1").arg(hit[i].card->getId());
+                            o.label = hit[i].card->getName();
+                            o.playerId = hit[i].controller ? hit[i].controller->getPlayerId() : -1;
+                            o.zoneName = hit[i].zone.isEmpty() ? QString(ZoneNames::TABLE) : hit[i].zone;
+                            o.cardId = hit[i].card->getId();
+                        } else {
+                            o.key = QStringLiteral("p%1").arg(hit[i].player->getPlayerId());
+                            o.label = hit[i].player->getPlayerName();
+                            o.playerId = hit[i].player->getPlayerId();
+                        }
+                        spec.options.append(o);
+                    }
+                    QStringList amounts;
+                    if (!ask(spec, amounts)) {
+                        return prompts.refusal; // empty when cursor->needed holds the question to ask
+                    }
+                    for (const QString &each : amounts) {
+                        split.append(each.toInt());
+                    }
+                }
+                for (int i = 0; i < hit.size() && i < split.size(); ++i) {
+                    if (hit[i].card) {
+                        reason = damageCard(hit[i].card, hit[i].controller, split[i]);
+                        if (!reason.isEmpty()) {
+                            return reason;
+                        }
+                    } else if (split[i] > 0) {
+                        if (!hit[i].player->hasLifeCounter()) {
+                            return QStringLiteral("%1 has no life counter").arg(hit[i].player->getPlayerName());
+                        }
+                        Step hurt{Step::Life, {hit[i].player}, -split[i]};
+                        hurt.dealsDamage = true;
+                        steps.append(hurt);
+                    }
                 }
             } else if (targeted) {
                 // Every arrow's target takes the damage: cards one by one, then the players together.
@@ -1960,6 +2076,22 @@ QString CardEffectResolver::resolve(Server_Card *card,
         }
     }
 
+    // The chosen chapter of a Read ahead Saga: the lore counters just put on it skip the chapters before it.
+    if (readAheadChapter > 0 && sourcePermanent) {
+        game->noteSagaReadAhead(sourcePermanent, readAheadChapter - 1);
+    }
+    // "Whenever the final chapter ability of a Saga you control resolves": the Saga it came from, if still around.
+    if (card->isOfferedTrigger() && sourcePermanent && rules::isFinalChapterOffer(face, card->getOfferedTrigger())) {
+        TriggerEvent chapterEvent;
+        chapterEvent.kind = rules::TriggerSpec::Event::ChapterResolved;
+        chapterEvent.subject = sourcePermanent;
+        chapterEvent.name = sourcePermanent->getName();
+        chapterEvent.activeFace = sourcePermanent->getActiveFace();
+        chapterEvent.providerId = sourcePermanent->getProviderId();
+        chapterEvent.faceDown = sourcePermanent->getFaceDown();
+        chapterEvent.controllerId = caster->getPlayerId();
+        damageEvents.append(chapterEvent);
+    }
     // Offered last, so the board the triggers see is the one after the spell and what died of the damage.
     record.offeredTokens = effectsupport::offerDamage(game, damageEvents, ges);
 

@@ -285,7 +285,7 @@ void Server_Game::fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pendi
     out->set_text(pending.spec.text.toStdString());
     out->set_min(pending.spec.min);
     out->set_max(pending.spec.max);
-    out->set_total(pending.spec.options.size());
+    out->set_total(pending.spec.kind == PromptSpec::Divide ? pending.spec.total : pending.spec.options.size());
     out->set_seconds_left(qMax(0, pending.deadline - secondsElapsed));
     out->set_step(pending.spec.step);
     if (!withOptions) {
@@ -295,6 +295,9 @@ void Server_Game::fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pendi
         ServerInfo_Prompt::Option *option = out->add_options();
         option->set_label(o.label.toStdString());
         option->set_player_id(o.playerId);
+        if (pending.spec.kind == PromptSpec::Divide) {
+            option->set_suggested(o.suggested);
+        }
         if (o.cardId >= 0) {
             option->set_zone_name(o.zoneName.toStdString());
             option->set_card_id(o.cardId);
@@ -458,9 +461,9 @@ Event_GameStateChanged Server_Game::createGameStateChangedEvent(Server_AbstractP
     }
     if (automateCardEffects && !effectStatics.isEmpty()) {
         if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
-            for (const serverrules::EffectStaticSource &source :
-                 serverrules::effectStaticSources(const_cast<Server_Game *>(this), *library)) {
-                event.add_effect_statics(source.description.toStdString());
+            for (const QString &effectText :
+                 serverrules::effectDescriptions(const_cast<Server_Game *>(this), *library)) {
+                event.add_effect_statics(effectText.toStdString());
             }
         }
     }
@@ -1369,8 +1372,16 @@ void Server_Game::clearEffectStaticsAtTurnEnd()
     if (effectStatics.isEmpty()) {
         return;
     }
-    const int expired = effectStatics.size();
-    effectStatics.clear();
+    int expired = 0;
+    for (int i = effectStatics.size() - 1; i >= 0; --i) {
+        if (!effectStatics[i].permanent) { // emblems stay for the rest of the game
+            effectStatics.removeAt(i);
+            ++expired;
+        }
+    }
+    if (expired == 0) {
+        return;
+    }
     if (automateCardEffects && gameStarted) {
         GameEventStorage ges;
         Event_GameLogNotice notice;

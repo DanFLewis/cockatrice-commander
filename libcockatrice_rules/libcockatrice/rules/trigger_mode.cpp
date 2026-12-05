@@ -11,11 +11,16 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerChangesZoneTrigger(*this);
     registerPhaseTrigger(*this);
     registerAttacksTrigger(*this);
+    registerAttackersDeclaredTrigger(*this);
+    registerAttackerBlockedTrigger(*this);
+    registerAttackerBlockedByCreatureTrigger(*this);
+    registerAttackerUnblockedTrigger(*this);
     registerSpellCastTrigger(*this);
     registerDamageDoneTrigger(*this);
     registerDrawnTrigger(*this);
     registerTapsTrigger(*this);
     registerLifeGainedTrigger(*this);
+    registerFinalChapterTrigger(*this);
     registerBecomesTargetTrigger(*this);
     registerChangesZoneAllTrigger(*this);
 }

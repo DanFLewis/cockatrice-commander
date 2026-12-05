@@ -54,4 +54,47 @@ QList<EffectStaticSource> effectStaticSources(Server_Game *game, const rules::Ca
     return sources;
 }
 
+QList<EffectTriggerSource> effectTriggerSources(Server_Game *game, const rules::CardScriptLibrary &library)
+{
+    QList<EffectTriggerSource> sources;
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        if (entry.triggers.isEmpty()) {
+            continue;
+        }
+        auto *controller = qobject_cast<Server_Player *>(game->getPlayers().value(entry.controllerId, nullptr));
+        Server_Card *card = findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId);
+        if (!controller || controller->getConceded() || !card) {
+            continue;
+        }
+        const rules::CardFace *face = faceOf(library, card);
+        bool complete = face != nullptr;
+        for (const QString &name : entry.triggers) {
+            complete = complete && face->svars.contains(name);
+        }
+        if (complete) {
+            sources.append({entry.id, controller, card, face, entry.triggers, entry.permanent});
+        }
+    }
+    return sources;
+}
+
+QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary &library)
+{
+    QStringList lines;
+    for (const EffectStaticSource &source : effectStaticSources(game, library)) {
+        lines.append(source.description);
+    }
+    for (const EffectTriggerSource &source : effectTriggerSources(game, library)) {
+        QString what = rules::ScriptAbility::parse(source.face->svars.value(source.triggers.value(0)))
+                           .param(QStringLiteral("TriggerDescription"))
+                           .trimmed();
+        what.replace(QLatin1String("CARDNAME"), source.card->getName());
+        if (what.isEmpty()) {
+            what = source.permanent ? QStringLiteral("emblem") : QStringLiteral("trigger until end of turn");
+        }
+        lines.append(QStringLiteral("%1: %2").arg(source.card->getName(), what));
+    }
+    return lines;
+}
+
 } // namespace serverrules

@@ -1,10 +1,13 @@
 #include "server_abilities.h"
 
 #include "server_card.h"
+#include "server_game.h"
 #include "server_cardzone.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 
+#include <libcockatrice/rules/alt_cast_spec.h>
+#include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/string_limits.h>
@@ -35,9 +38,23 @@ AbilityActivation refused(AbilityActivation result, const QString &reason, bool 
 AbilityRefusal checkAbility(const rules::CardFace &face, int abilityIndex)
 {
     AbilityRefusal r;
-    if (abilityIndex < 0 || abilityIndex >= face.abilities.size() ||
-        face.abilities[abilityIndex].kind != QLatin1String("AB")) {
+    rules::ScriptAbility ability;
+    rules::AttachSpec::Equip equip;
+    if (!rules::AttachSpec::activatedAbility(face, abilityIndex, ability, &equip) ||
+        ability.kind != QLatin1String("AB")) {
         r.reason = QStringLiteral("this card has no activated ability %1").arg(abilityIndex);
+        return r;
+    }
+    if (abilityIndex >= face.abilities.size()) {
+        // An Equip keyword (ATT-S3). The attach itself is automated whatever else the card says: statics the
+        // server does not run only affect the bonuses, not the attaching, so the face veto does not apply.
+        if (!equip.isSupported()) {
+            r.unsupported = true;
+            r.reason = QStringLiteral("this Equip is not automated yet; attach it by hand");
+        } else if (const QStringList reasons = rules::checkAbilityLink(ability); !reasons.isEmpty()) {
+            r.unsupported = true;
+            r.reason = QStringLiteral("not automated yet (%1)").arg(reasons.join(QStringLiteral(", ")));
+        }
         return r;
     }
     if (face.abilities[abilityIndex].api == QLatin1String("Mana")) {
@@ -87,7 +104,8 @@ AbilityActivation activateAbility(Server_Player *player,
     if (!refusal.reason.isEmpty()) {
         return refused(result, refusal.reason, refusal.unsupported);
     }
-    const rules::ScriptAbility &ability = face.abilities[abilityIndex];
+    rules::ScriptAbility ability;
+    rules::AttachSpec::activatedAbility(face, abilityIndex, ability);
     Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
     if (!stack) {
         return refused(result, QStringLiteral("there is no stack to put the ability on"), true);
@@ -98,5 +116,63 @@ AbilityActivation activateAbility(Server_Player *player,
     token->setActiveFace(source->getActiveFace());
     token->setOfferedAbility(abilityIndex, source);
     result.token = token;
+    if (ability.param(QStringLiteral("SorcerySpeed")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0) {
+        // Advisory only: the ability is on the stack either way.
+        const Server_Game *game = player->getGame();
+        const int phase = game->getActivePhase();
+        bool otherOnStack = false;
+        for (const StackRef &ref : game->getStackOrder()) {
+            otherOnStack |= !(ref.playerId == player->getPlayerId() && ref.cardId == token->getId());
+        }
+        if (game->getActivePlayer() != player->getPlayerId() || (phase != 3 && phase != 9) || otherOnStack) {
+            result.advisory = QStringLiteral("sorcery speed: normally only in your main phase with an empty stack");
+        }
+    }
     return result;
+}
+
+CyclingCheck checkCycling(const rules::CardScriptLibrary &library, Server_Card *card)
+{
+    CyclingCheck check;
+    if (card->getFaceDown()) {
+        check.reason = QStringLiteral("face-down cards are cycled by hand");
+        check.unsupported = true;
+        return check;
+    }
+    const serverrules::FaceChoice choice = serverrules::chooseFace(library, card);
+    if (!choice.script) {
+        check.reason = QStringLiteral("no card script for this card");
+        check.unsupported = true;
+        return check;
+    }
+    if (!choice) {
+        check.reason = QStringLiteral("split card: cycle the half you mean by hand");
+        check.unsupported = true;
+        return check;
+    }
+    const rules::CardFace &face = choice.script->faces[choice.face];
+    bool sawType = false;
+    QStringList problems;
+    for (const QString &line : face.keywords) {
+        const rules::AltCastSpec spec = rules::AltCastSpec::parse(line);
+        if (spec.kind == rules::AltCastSpec::TypeCycling) {
+            sawType = true;
+        } else if (spec.kind == rules::AltCastSpec::Cycling) {
+            if (spec.isSupported()) {
+                check.cost = spec.cost;
+                return check;
+            }
+            problems << spec.reasons;
+        }
+    }
+    check.unsupported = true;
+    if (!problems.isEmpty()) {
+        check.reason = QStringLiteral("a cycling cost the server cannot read (%1)").arg(problems.join(QStringLiteral(", ")));
+    } else if (sawType) {
+        check.reason = QStringLiteral("typecycling searches the library: do it by hand");
+    } else {
+        check.reason = QStringLiteral("this card has no cycling");
+        check.unsupported = false;
+    }
+    return check;
 }

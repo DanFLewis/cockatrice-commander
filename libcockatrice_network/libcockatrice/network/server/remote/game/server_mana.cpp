@@ -11,6 +11,7 @@
 #include <QSet>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
+#include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -438,7 +439,7 @@ void considerCostStatic(CostChanges &out,
         return;
     }
     const rules::CardFacts facts =
-        serverrules::factsOf(library, spell, controller == caster, spell == source);
+        serverrules::factsOf(library, spell, controller == caster, spell == source, false, source);
     switch (mod.validCard.matches(facts)) {
         case rules::Match::No:
             return;
@@ -533,7 +534,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     QStringList costProblems;
     const rules::CardFace *spellFace = nullptr;
     CostChanges changes;
-    if (spell->getFaceDown()) {
+    if (request.hasCost) {
+        cost = request.cost;
+    } else if (spell->getFaceDown()) {
         costProblems << QStringLiteral("cost:face-down");
     } else if (!library) {
         costProblems << QStringLiteral("cost:no-scripts");
@@ -548,8 +551,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             if (spell->isOfferedAbility()) {
                 // An ability token owes the ability's own Cost$; spell cost changes don't apply to it.
                 const int index = spell->getOfferedAbility();
-                if (index < spellFace->abilities.size()) {
-                    cost = rules::Cost::parse(spellFace->abilities[index].param(QStringLiteral("Cost")));
+                rules::ScriptAbility offered;
+                if (rules::AttachSpec::activatedAbility(*spellFace, index, offered)) {
+                    cost = rules::Cost::parse(offered.param(QStringLiteral("Cost")));
                 } else {
                     costProblems << QStringLiteral("cost:no-ability");
                 }

@@ -1,0 +1,274 @@
+// Proliferate: the resolve side. The support side is libcockatrice/rules/effects/proliferate.cpp.
+//
+// The caster answers one PICK_CARDS prompt (min 0) listing every permanent that has a counter and every player
+// who has a counter that proliferates (poison, energy, experience, rad and similar; never life or commander
+// damage). Each picked permanent gets one more of each kind of counter it has, each picked player one more of each
+// such counter. Nothing is cached: the kinds are read from the live board when the effect runs. The undo step
+// lists every counter actually raised with the value it reached, and refuses when one has changed since.
+
+#include "../effect_handler.h"
+#include "../server_card.h"
+#include "../server_cardzone.h"
+#include "../server_counter.h"
+#include "../server_player.h"
+#include "../server_prompt.h"
+#include "../../server_response_containers.h"
+
+#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/utility/zone_names.h>
+
+using effecthandlers::findLivePlayer;
+using effecthandlers::nameOf;
+
+namespace
+{
+
+const QString kFamily = QStringLiteral("Proliferate");
+
+/// Most options one prompt lists; a board with more counters than this is left for the players.
+constexpr int kMaxOptions = 150;
+
+bool proliferates(const Server_Player *p, const Server_Counter *counter)
+{
+    if (!counter || counter->getCount() <= 0) {
+        return false;
+    }
+    if (counter->getId() == p->getPoisonCounterId()) {
+        return true;
+    }
+    static const QStringList kinds = {QStringLiteral("poison"), QStringLiteral("energy"), QStringLiteral("experience"),
+                                      QStringLiteral("rad"), QStringLiteral("radiation")};
+    return kinds.contains(counter->getName().trimmed().toLower());
+}
+
+bool cardHasCounters(const Server_Card *card)
+{
+    for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {
+        if (it.value() > 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool playerHasCounters(const Server_Player *p)
+{
+    for (const Server_Counter *counter : p->getCounters()) {
+        if (proliferates(p, counter)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+class ProliferateEffect : public PlannedEffect
+{
+public:
+    struct CardPick
+    {
+        Server_Player *controller;
+        int cardId;
+    };
+
+    ProliferateEffect(QList<CardPick> _cards, QList<Server_Player *> _players, Server_Player *_caster)
+        : cards(std::move(_cards)), players(std::move(_players)), caster(_caster)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        QVariantList cardChanges; // flattened (player id, card id, counter id, delta, value after)
+        QVariantList playerChanges; // flattened (player id, counter id, delta, value after)
+        for (const CardPick &pick : cards) {
+            Server_CardZone *table = pick.controller->getZones().value(ZoneNames::TABLE);
+            Server_Card *card = table ? table->getCard(pick.cardId) : nullptr;
+            if (!card) {
+                continue; // it left since the question was asked: skip, never refuse
+            }
+            const QMap<int, int> counters = card->getCounters();
+            for (auto it = counters.cbegin(); it != counters.cend(); ++it) {
+                if (it.value() <= 0) {
+                    continue;
+                }
+                const int before = card->getCounter(it.key());
+                Command_SetCardCounter cmd;
+                cmd.set_zone(ZoneNames::TABLE);
+                cmd.set_card_id(card->getId());
+                cmd.set_counter_id(it.key());
+                cmd.set_counter_value(before + 1);
+                ResponseContainer rc(0);
+                pick.controller->cmdSetCardCounter(cmd, rc, ges);
+                const int after = card->getCounter(it.key());
+                if (after != before) {
+                    cardChanges << pick.controller->getPlayerId() << card->getId() << it.key() << (after - before)
+                                << after;
+                }
+            }
+        }
+        for (Server_Player *p : players) {
+            const QList<Server_Counter *> all = p->getCounters().values();
+            for (const Server_Counter *counter : all) {
+                if (!proliferates(p, counter)) {
+                    continue;
+                }
+                const int id = counter->getId();
+                const int before = counter->getCount();
+                p->changeCounter(id, 1, ges);
+                const Server_Counter *now = p->getCounters().value(id, nullptr);
+                if (now && now->getCount() != before) {
+                    playerChanges << p->getPlayerId() << id << (now->getCount() - before) << now->getCount();
+                }
+            }
+        }
+        if (cardChanges.isEmpty() && playerChanges.isEmpty()) {
+            return;
+        }
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kFamily;
+        step.playerId = caster->getPlayerId();
+        step.data.insert(QStringLiteral("cards"), cardChanges);
+        step.data.insert(QStringLiteral("players"), playerChanges);
+        undoSteps.append(step);
+    }
+
+private:
+    QList<CardPick> cards;
+    QList<Server_Player *> players;
+    Server_Player *caster;
+};
+
+class ProliferateHandler : public EffectHandler
+{
+public:
+    QString family() const override
+    {
+        return kFamily;
+    }
+
+    QStringList apis() const override
+    {
+        return {QStringLiteral("Proliferate")};
+    }
+
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        if (ctx.targeted) {
+            return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
+        }
+        PromptSpec prompt;
+        prompt.kind = PromptSpec::PickCards;
+        prompt.responderId = ctx.caster->getPlayerId();
+        prompt.min = 0;
+        prompt.text = QStringLiteral("Proliferate: choose any number of permanents and players with counters");
+        for (Server_Player *p : ctx.players) {
+            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+            for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+                if (!cardHasCounters(card)) {
+                    continue;
+                }
+                PromptOption o;
+                o.key = QStringLiteral("c%1:%2").arg(p->getPlayerId()).arg(card->getId());
+                o.label = nameOf(card);
+                o.playerId = p->getPlayerId();
+                o.zoneName = ZoneNames::TABLE;
+                o.cardId = card->getId();
+                prompt.options.append(o);
+            }
+        }
+        for (Server_Player *p : ctx.players) {
+            if (playerHasCounters(p)) {
+                PromptOption o;
+                o.key = QStringLiteral("p%1").arg(p->getPlayerId());
+                o.label = p->getPlayerName();
+                o.playerId = p->getPlayerId();
+                prompt.options.append(o);
+            }
+        }
+        if (prompt.options.isEmpty()) {
+            return {}; // nothing has a counter
+        }
+        if (prompt.options.size() > kMaxOptions) {
+            return QStringLiteral("too many permanents have counters to list; proliferate by hand");
+        }
+        prompt.max = prompt.options.size();
+        QStringList keys;
+        if (!ctx.ask(prompt, keys)) {
+            return {}; // the resolver reports the question, or why the stored answer no longer fits
+        }
+        QList<ProliferateEffect::CardPick> cards;
+        QList<Server_Player *> players;
+        for (const QString &key : keys) {
+            if (key.startsWith(QLatin1Char('p'))) {
+                Server_Player *p = findLivePlayer(ctx.game, key.mid(1).toInt());
+                if (!p) {
+                    return QStringLiteral("a chosen player is no longer in the game");
+                }
+                players.append(p);
+            } else {
+                const QStringList parts = key.mid(1).split(QLatin1Char(':'));
+                Server_Player *p = parts.size() == 2 ? findLivePlayer(ctx.game, parts[0].toInt()) : nullptr;
+                if (!p) {
+                    return QStringLiteral("a chosen permanent is no longer on the battlefield");
+                }
+                cards.append({p, parts[1].toInt()});
+            }
+        }
+        if (!cards.isEmpty() || !players.isEmpty()) {
+            out.effects.append(std::make_shared<ProliferateEffect>(cards, players, ctx.caster));
+        }
+        return {};
+    }
+
+    QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
+    {
+        const QVariantList cards = step.data.value(QStringLiteral("cards")).toList();
+        for (int i = 0; i + 4 < cards.size(); i += 5) {
+            Server_Player *p = findLivePlayer(game, cards[i].toInt());
+            Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+            const Server_Card *card = table ? table->getCard(cards[i + 1].toInt()) : nullptr;
+            if (!card) {
+                return QStringLiteral("a permanent that was given a counter is no longer on the battlefield");
+            }
+            if (card->getCounter(cards[i + 2].toInt()) != cards[i + 4].toInt()) {
+                return QStringLiteral("the counters on %1 have changed since the resolve").arg(nameOf(card));
+            }
+        }
+        const QVariantList players = step.data.value(QStringLiteral("players")).toList();
+        for (int i = 0; i + 3 < players.size(); i += 4) {
+            Server_Player *p = findLivePlayer(game, players[i].toInt());
+            const Server_Counter *counter = p ? p->getCounters().value(players[i + 1].toInt(), nullptr) : nullptr;
+            if (!counter || counter->getCount() != players[i + 3].toInt()) {
+                return QStringLiteral("a player's counters have changed since the resolve");
+            }
+        }
+        return {};
+    }
+
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
+    {
+        const QVariantList cards = step.data.value(QStringLiteral("cards")).toList();
+        for (int i = 0; i + 4 < cards.size(); i += 5) {
+            Server_Player *p = findLivePlayer(game, cards[i].toInt());
+            Command_SetCardCounter cmd;
+            cmd.set_zone(ZoneNames::TABLE);
+            cmd.set_card_id(cards[i + 1].toInt());
+            cmd.set_counter_id(cards[i + 2].toInt());
+            cmd.set_counter_value(cards[i + 4].toInt() - cards[i + 3].toInt());
+            ResponseContainer rc(0);
+            p->cmdSetCardCounter(cmd, rc, ges);
+        }
+        const QVariantList players = step.data.value(QStringLiteral("players")).toList();
+        for (int i = 0; i + 3 < players.size(); i += 4) {
+            Server_Player *p = findLivePlayer(game, players[i].toInt());
+            p->changeCounter(players[i + 1].toInt(), -players[i + 2].toInt(), ges);
+        }
+    }
+};
+
+} // namespace
+
+std::shared_ptr<const EffectHandler> effecthandlers::makeProliferateHandler()
+{
+    return std::make_shared<ProliferateHandler>();
+}

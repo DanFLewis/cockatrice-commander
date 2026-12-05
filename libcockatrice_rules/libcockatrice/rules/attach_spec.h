@@ -100,6 +100,17 @@ struct AttachSpec
     static bool parseEquip(const QString &keyword, Equip &out);
     /// An ability whose API is `Attach`; face may be null for a `DB$` SVar. False for other APIs.
     static bool parseAbility(const CardFace *face, const ScriptAbility &line, Ability &out);
+
+    /// ATT-S3: an Equip keyword read as the activated ability it is, `AB$ Attach | Cost$ <cost> |
+    /// ValidTgts$ <valid or Creature.YouCtrl> | SorcerySpeed$ True`, so the ordinary ability machinery can run it.
+    static ScriptAbility equipAsAbility(const Equip &equip);
+
+    /// The activated ability numbered @p index on @p face. Numbers below face.abilities.size() are the `A:`
+    /// lines; the Equip keywords follow them in keyword order (the face's equips), so Command_ActivateAbility
+    /// and the ability list share one numbering. @p equip is set for those; false when the index names nothing.
+    static bool activatedAbility(const CardFace &face, int index, ScriptAbility &out, Equip *equip = nullptr);
+    /// How many activated-ability numbers the face has: its `A:` lines plus its Equip keywords.
+    static int activatedAbilityCount(const CardFace &face);
 };
 
 } // namespace rules

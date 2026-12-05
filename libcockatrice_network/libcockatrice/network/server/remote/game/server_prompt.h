@@ -15,6 +15,7 @@ struct PromptOption
     int playerId = -1;
     QString zoneName; ///< PickCards: the zone the card is in, on playerId's side
     int cardId = -1;  ///< PickCards: the card
+    int suggested = 0; ///< Divide: the default share offered for this option (an even split)
 };
 
 /// A question the resolver needs answered before it can continue (docs/forge-rules.md, step 4).
@@ -26,6 +27,7 @@ struct PromptSpec
         PickPlayer = 1,
         PickCards = 2,
         PickMode = 3,
+        Divide = 5, ///< answer is one amount per option, in order: each >= min, together exactly total
         OrderCards = 6, ///< answer lists every option once, in the order wanted
     } kind = Confirm;
     int responderId = -1; ///< who answers; -1 is the caster
@@ -33,6 +35,7 @@ struct PromptSpec
     QString text;
     int min = 1;
     int max = 1;
+    int total = 0; ///< Divide: the amount to divide
     int step = 0; ///< how many questions were answered before this one
     QList<PromptOption> options;
 };
@@ -53,6 +56,27 @@ public:
     /// returns false: either @ref needed is set (ask the player) or @ref refusal is (stale).
     bool ask(PromptSpec spec, QStringList &keys)
     {
+        if (next < answers.size() && spec.kind == PromptSpec::Divide) {
+            // One amount per option, each at least min, adding up to exactly total.
+            const QStringList &stored = answers[next];
+            qint64 sum = 0;
+            bool ok = stored.size() == spec.options.size();
+            for (const QString &amount : stored) {
+                bool numeric = false;
+                const int value = amount.toInt(&numeric);
+                ok = ok && numeric && value >= spec.min && value <= spec.total - sum;
+                if (ok) {
+                    sum += value;
+                }
+            }
+            if (!ok || sum != spec.total) {
+                refusal = QStringLiteral("an earlier answer no longer fits the board; resolve it by hand");
+                return false;
+            }
+            keys = stored;
+            ++next;
+            return true;
+        }
         if (next < answers.size()) {
             const QStringList &stored = answers[next];
             QStringList seen;

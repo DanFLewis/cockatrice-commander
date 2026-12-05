@@ -123,6 +123,8 @@ struct CostPayRequest
     bool hasLife = false;     ///< `life` overrides the cost's own PayLife amount
     int life = 0;
     QList<Tap> taps;          ///< permanents to tap for mana before paying
+    bool hasCost = false;     ///< pay @c cost instead of the card's own (a keyword cost such as Cycling)
+    rules::Cost cost;
 };
 
 /// The plan CostPayer made, and what it did.
