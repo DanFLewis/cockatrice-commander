@@ -43,6 +43,8 @@
 #include <libcockatrice/protocol/pb/command_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_set_playmat.pb.h>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/commander_pairing.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -261,6 +263,37 @@ void Server_Player::setCounterValue(Server_Counter *counter, int value, GameEven
     }
 }
 
+void Server_Player::noticeCommanderPairing(const Server_Card *first, const Server_Card *second, GameEventStorage &ges)
+{
+    // Advisory: the designation has already happened and stays whatever the answer is.
+    if (!game->getAutomateCardEffects()) {
+        return;
+    }
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return;
+    }
+    const auto faceOf = [library](const Server_Card *card, rules::CardFace &face) {
+        const rules::CardScriptLibrary::Lookup lookup = library->find(card->getName());
+        if (!lookup || lookup.script->faces.isEmpty()) {
+            return false;
+        }
+        face = lookup.script->faces.value(qMax(0, lookup.face));
+        return true;
+    };
+    rules::CardFace a, b;
+    if (!faceOf(first, a) || !faceOf(second, b)) {
+        return; // no script for one of them, so there is nothing to judge from
+    }
+    const rules::CommanderPairResult result = rules::checkCommanderPair(a, b);
+    Event_GameLogNotice event;
+    event.set_notice_type(Event_GameLogNotice::COMMANDER_PAIRING);
+    event.set_card_name(second->getName().toStdString());
+    event.set_value(result.ok ? 1 : 0);
+    event.set_reason((result.ok ? result.rule : result.reason).toStdString());
+    ges.enqueueGameEvent(event, playerId);
+}
+
 void Server_Player::registerCommander(Server_Card *card, GameEventStorage *ges, bool linkOpponents)
 {
     if (card->isCommander() || commanders.contains(card)) {
@@ -270,6 +303,9 @@ void Server_Player::registerCommander(Server_Card *card, GameEventStorage *ges, 
     commanders.append(card);
     Server_Counter *tax = createCounter(QString("Tax: %1").arg(card->getName()), makeColor(200, 170, 255), 0, ges);
     commanderTaxCounters.insert(card, tax->getId());
+    if (ges && commanders.size() == 2) {
+        noticeCommanderPairing(commanders.first(), card, *ges);
+    }
 
     if (!linkOpponents) {
         return;
@@ -1411,15 +1447,27 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
             break;
     }
     re->set_paid(result.outcome == CostPayResult::Paid);
-    if (result.plan.status != rules::PaymentPlan::Unsupported) {
+    auto costText = [](const rules::Cost &cost) {
         QStringList shards;
-        for (const rules::ManaShard &shard : result.plan.effectiveCost.mana.shards) {
+        for (const rules::ManaShard &shard : cost.mana.shards) {
             shards << shard.text;
         }
-        for (const rules::CostPart &part : result.plan.effectiveCost.parts) {
+        for (const rules::CostPart &part : cost.parts) {
             shards << part.raw;
         }
-        re->set_cost((shards.isEmpty() ? QStringLiteral("0") : shards.join(QLatin1Char(' '))).toStdString());
+        return (shards.isEmpty() ? QStringLiteral("0") : shards.join(QLatin1Char(' '))).toStdString();
+    };
+    if (result.plan.status != rules::PaymentPlan::Unsupported) {
+        re->set_cost(costText(result.plan.effectiveCost));
+        if (!result.adjustments.isEmpty()) {
+            re->set_base_cost(costText(result.baseCost));
+        }
+    }
+    for (const CostAdjustment &adjustment : result.adjustments) {
+        auto *out = re->add_adjustments();
+        out->set_card_id(adjustment.cardId);
+        out->set_card_name(adjustment.cardName.toStdString());
+        out->set_raise(adjustment.raise);
     }
     re->set_commander_tax(result.commanderTax);
     fillManaPool(re->mutable_pool(), result.pool);

@@ -195,6 +195,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  tap_untap_all_test
+  SOURCES
+  tap_untap_all_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   sba_test
   SOURCES
   sba_test.cpp
@@ -237,6 +250,19 @@ cockatrice_add_test(
   pay_cost_test
   SOURCES
   pay_cost_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  commander_pairing_notice_test
+  SOURCES
+  commander_pairing_notice_test.cpp
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng

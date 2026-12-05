@@ -60,6 +60,7 @@ class Command_QueryCardSupport;
 class Command_UndoResolve;
 class Command_TapForMana;
 class Command_UndoMana;
+class Command_SetPhaseStops;
 class Command_PayCost;
 class Command_DeclareAttacker;
 class Command_DeclareBlocker;
@@ -165,6 +166,8 @@ public:
     cmdDeclareBlocker(const Command_DeclareBlocker &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &rc, GameEventStorage &ges);
+    virtual Response::ResponseCode
+    cmdSetPhaseStops(const Command_SetPhaseStops &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdUndoMana(const Command_UndoMana &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode

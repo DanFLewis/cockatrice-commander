@@ -1,12 +1,16 @@
 #include "script_support.h"
 
+#include "alt_cast_spec.h"
+#include "attach_spec.h"
 #include "combat_restriction.h"
 #include "effect_registry.h"
+#include "etb_counter.h"
 #include "keyword_grant.h"
 #include "pt_static.h"
 #include "replacement_spec.h"
 #include "target_spec.h"
 #include "token_effect.h"
+#include "trigger_mode.h"
 #include "trigger_spec.h"
 #include "valid_selector.h"
 
@@ -520,7 +524,9 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
 {
     const TriggerSpec spec = TriggerSpec::parse(trigger);
     reasons.append(spec.unsupported);
-    if (!trigger.isValid() || (trigger.api != QLatin1String("ChangesZone") && trigger.api != QLatin1String("Phase"))) {
+    // Modes the server can't run yet are left at their own `trigger:<Mode>` gate; the chain is judged only for the rest.
+    const TriggerMode *mode = trigger.isValid() ? TriggerModeRegistry::instance().find(trigger.api) : nullptr;
+    if (!mode || !mode->checksChain) {
         return;
     }
     const QString execute = trigger.param(QStringLiteral("Execute")).trimmed();
@@ -605,6 +611,57 @@ bool isIgnoredParam(const QString &key)
            ignored.contains(key);
 }
 
+// Reports each `K:` line with the spec parser that covers it. Informational only (KCOV): nothing here
+// vetoes a face or changes `supported`.
+static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
+{
+    for (int i = 0; i < face.keywords.size(); ++i) {
+        const QString &line = face.keywords[i];
+        KeywordSupport entry;
+        entry.source = QStringLiteral("K:%1").arg(i);
+        const qsizetype colon = line.indexOf(QLatin1Char(':'));
+        entry.family = (colon > 0 ? line.left(colon) : line).trimmed();
+        auto prefixed = [&](const QStringList &reasons) {
+            for (const QString &r : reasons) {
+                entry.reasons.append(r.startsWith(QLatin1String("keyword:")) ? r
+                                                                           : QStringLiteral("keyword:%1.%2").arg(entry.family, r));
+            }
+        };
+        AttachSpec::Enchant enchant;
+        AttachSpec::Equip equip;
+        const AltCastSpec alt = AltCastSpec::parse(line);
+        const EtbCounter etb = EtbCounter::parse(line);
+        if (AttachSpec::parseEnchant(line, enchant)) {
+            entry.recognised = true;
+            if (!enchant.isSupported()) {
+                entry.reasons.append(QStringLiteral("keyword:Enchant.selector"));
+            }
+        } else if (AttachSpec::parseEquip(line, equip)) {
+            entry.recognised = true;
+            if (!equip.cost.isSupported()) {
+                entry.reasons.append(QStringLiteral("keyword:Equip.cost"));
+            }
+            if (!equip.selector.isSupported()) {
+                entry.reasons.append(QStringLiteral("keyword:Equip.selector"));
+            }
+            if (equip.hasReduceCost) {
+                entry.reasons.append(QStringLiteral("keyword:Equip.reducecost"));
+            }
+        } else if (alt.kind != AltCastSpec::None) {
+            entry.recognised = true;
+            prefixed(alt.reasons);
+        } else if (entry.family == QLatin1String("etbCounter")) {
+            entry.recognised = true;
+            prefixed(etb.unsupported);
+            if (etb.unsupported.isEmpty() && !etb.isValid()) {
+                entry.reasons.append(QStringLiteral("keyword:etbCounter.shape"));
+            }
+        }
+        entry.parsed = entry.recognised && entry.reasons.isEmpty();
+        out.append(entry);
+    }
+}
+
 FaceSupport checkSupport(const CardFace &face)
 {
     FaceSupport result;
@@ -653,6 +710,7 @@ FaceSupport checkSupport(const CardFace &face)
         entry.supported = entry.reasons.isEmpty() && !result.vetoed;
         result.abilities.append(entry);
     }
+    checkKeywords(face, result.keywordLines);
     return result;
 }
 
