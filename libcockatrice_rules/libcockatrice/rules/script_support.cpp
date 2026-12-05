@@ -2,6 +2,7 @@
 
 #include "pt_static.h"
 #include "target_spec.h"
+#include "token_effect.h"
 #include "trigger_spec.h"
 #include "valid_selector.h"
 
@@ -31,6 +32,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"DealDamage", {"ValidTgts", "NumDmg", "NoPrevention", "TargetMin", "TargetMax"}},
         // Clears Forge's remembered/imprinted bookkeeping, which the server does not keep.
         {"Cleanup", {}},
+        // Parameters are judged by TokenEffect::parse; the allowed set here is unused.
+        {"Token", {}},
     };
     return apis;
 }
@@ -65,6 +68,10 @@ const QSet<QString> &supportedDefinedPlayers()
 
 void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QStringList &reasons)
 {
+    if (ability.api == QLatin1String("Token")) {
+        reasons.append(TokenEffect::parse(ability).unsupported);
+        return;
+    }
     for (const auto &[key, value] : ability.params) {
         if (isIgnoredParam(key)) {
             continue;

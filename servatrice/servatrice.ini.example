@@ -391,6 +391,11 @@ store_replays=true
 ; docs/forge-rules.md for how to get them. Leave empty to refuse such games.
 forge_cardsfolder=
 
+; Folder of Forge token scripts (forge-gui/res/tokenscripts), read the same way. Spells that create tokens
+; are resolved only when the token script is found here. Default: the "tokenscripts" folder next to
+; forge_cardsfolder. Add it to a sparse checkout with: git sparse-checkout add forge-gui/res/tokenscripts
+;forge_tokenscripts=
+
 ; Flood caps for offered card triggers in "Automate card effects" games. A command offers at most
 ; trigger_cap_per_command triggers, and a player never has more than trigger_cap_per_player pending offers. Triggers
 ; over the cap are not offered and the game log says how many were left to resolve by hand.

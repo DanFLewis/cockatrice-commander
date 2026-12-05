@@ -1,0 +1,110 @@
+#include "token_effect.h"
+
+#include "script_support.h"
+
+#include <QHash>
+#include <QRegularExpression>
+#include <QSet>
+
+namespace rules
+{
+
+namespace
+{
+/// Same limit as the client's text fields (MAX_TEXT_LENGTH in libcockatrice_utility).
+constexpr int kMaxAnnotation = 0xfff;
+} // namespace
+
+TokenEffect TokenEffect::parse(const ScriptAbility &ability)
+{
+    static const QRegularExpression nameRegex{QStringLiteral("^[A-Za-z0-9_]+$")};
+    TokenEffect effect;
+    bool sawScript = false;
+    QSet<QString> seen;
+    auto refuse = [&](const QString &reason) {
+        if (!seen.contains(reason)) {
+            seen.insert(reason);
+            effect.unsupported.append(reason);
+        }
+    };
+
+    for (const auto &[key, rawValue] : ability.params) {
+        const QString value = rawValue.trimmed();
+        if (isIgnoredParam(key) || key == QLatin1String("Cost") || key == QLatin1String("SubAbility")) {
+            continue;
+        }
+        if (key == QLatin1String("TokenScript")) {
+            sawScript = true;
+            for (const QString &part : value.split(QLatin1Char(','))) {
+                const QString name = part.trimmed();
+                if (!nameRegex.match(name).hasMatch()) {
+                    refuse(QStringLiteral("token-script:") + value);
+                } else {
+                    effect.scripts.append(name);
+                }
+            }
+        } else if (key == QLatin1String("TokenAmount")) {
+            bool ok = false;
+            const int amount = value.toInt(&ok);
+            if (!ok || amount < 1) {
+                refuse(QStringLiteral("expr:Token.TokenAmount"));
+            } else {
+                effect.amount = amount;
+            }
+        } else if (key == QLatin1String("TokenOwner")) {
+            if (value != QLatin1String("You")) {
+                refuse(QStringLiteral("token-owner:") + value);
+            }
+        } else if (key == QLatin1String("TokenTapped")) {
+            if (value == QLatin1String("True")) {
+                effect.tapped = true;
+            } else if (value != QLatin1String("False")) {
+                refuse(QStringLiteral("token-param:") + key);
+            }
+        } else {
+            refuse(QStringLiteral("token-param:") + key);
+        }
+    }
+    if (!sawScript) {
+        refuse(QStringLiteral("token-script:"));
+    }
+    return effect;
+}
+
+TokenAppearance tokenAppearance(const CardFace &face)
+{
+    TokenAppearance look;
+    look.name = face.name;
+    look.pt = face.pt;
+
+    static const QHash<QString, QString> letters = {{"white", "w"}, {"blue", "u"},  {"black", "b"},
+                                                    {"red", "r"},   {"green", "g"}};
+    QStringList colors;
+    for (const QString &part : face.colors.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString name = part.trimmed().toLower();
+        if (name == QLatin1String("all")) {
+            colors = {"w", "u", "b", "r", "g"};
+            break;
+        }
+        if (letters.contains(name) && !colors.contains(letters.value(name))) {
+            colors.append(letters.value(name));
+        }
+    }
+    look.color = colors.size() == 1 ? colors.first() : (colors.isEmpty() ? QString() : QStringLiteral("m"));
+
+    QStringList parts;
+    const QString keywords = face.keywords.join(QStringLiteral(", "));
+    if (!keywords.isEmpty()) {
+        parts.append(keywords);
+    }
+    if (!face.oracle.trimmed().isEmpty()) {
+        parts.append(face.oracle.trimmed());
+    }
+    look.annotation = parts.join(QLatin1Char('\n')).left(kMaxAnnotation);
+
+    const QStringList types = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    look.row = types.contains(QStringLiteral("Creature")) ? 2 : (types.contains(QStringLiteral("Land")) ? 0 : 1);
+    return look;
+}
+
+} // namespace rules
