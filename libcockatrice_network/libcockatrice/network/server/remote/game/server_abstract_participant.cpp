@@ -9,6 +9,7 @@
 #include "libcockatrice/protocol/pb/game_commands.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h"
 #include "server_game.h"
+#include "server_saga.h"
 #include "server_rules_capabilities.h"
 #include "server_response_containers.h"
 #include "serverinfo_user_container.h"
@@ -630,12 +631,17 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &command, Respo
     }
     Server_Game *const g = game;
     g->clearTriggerEvents(); // only events of this command may be offered triggers
+    SagaLoreWatch sagaLore(g); // lore counters before the command, whoever changes them
     const Response::ResponseCode response = dispatchGameCommand(command, rc, ges);
     if (commandOffersTriggers(type) && response == Response::RespOk) {
         g->applyEnterReplacements(ges); // the card is tapped before any trigger is offered
+        offerSagaEntry(g, g->enteredCards(), ges);
         g->offerTriggers(ges);
     } else {
         g->clearTriggerEvents(); // resolves, undos and other commands that move cards never offer
+    }
+    if (response == Response::RespOk && type != GameCommand::UNDO_RESOLVE) {
+        sagaLore.offerChapters(ges);
     }
     // Leaving removes this participant and may close the game; removeParticipant recomputes and flushes for itself.
     g->recomputeStatics(ges);
