@@ -123,9 +123,12 @@ Server_Game::~Server_Game()
     gameClosed = true;
     sendGameEventContainer(prepareGameEvent(Event_GameClosed(), -1));
     for (auto *participant : participants.values()) {
+        room->getServer()->removePersistentPlayer(QString::fromStdString(participant->getUserInfo()->name()),
+                                                  room->getId(), gameId, participant->getPlayerId());
         participant->prepareDestroy();
     }
     participants.clear();
+    resolveHistory.clear();
 
     room->removeGame(this);
     delete creatorInfo;
@@ -236,7 +239,7 @@ void Server_Game::pingClockTimeout()
 
     const int maxTime = room->getServer()->getMaxGameInactivityTime();
     if (allPlayersInactive) {
-        if (((maxTime > 0) && (++inactivityCounter >= maxTime)) || (playerCount < maxPlayers)) {
+        if (playerCount == 0 || ((maxTime > 0) && (++inactivityCounter >= maxTime))) {
             deleteLater();
         }
     } else {
@@ -331,10 +334,16 @@ Event_GameStateChanged Server_Game::createGameStateChangedEvent(Server_AbstractP
     event.set_seconds_elapsed(secondsElapsed);
     if (gameStarted) {
         event.set_game_started(true);
-        event.set_active_player_id(0);
-        event.set_active_phase(0);
+        event.set_active_player_id(activePlayer >= 0 ? activePlayer : 0);
+        event.set_active_phase(activePhase >= 0 ? activePhase : 0);
     } else {
         event.set_game_started(false);
+    }
+    event.set_turn_order_reversed(turnOrderReversed);
+    if (hasResolveHistory()) {
+        const ResolveRecord &last = lastResolveRecord();
+        event.set_last_resolve_card_name(last.spellName.toStdString());
+        event.set_last_resolve_player_id(last.casterPlayerId);
     }
 
     // Emit the player list in seat order so every client (including old ones
@@ -464,6 +473,7 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
     monarchId = -1;
     initiativeId = -1;
     pendingDesignations.clear();
+    resolveHistory.clear();
     nextTurn();
     room->getServer()->observeGameStartDurationMs(startupTimer.nsecsElapsed() / 1000000);
 
@@ -633,6 +643,7 @@ void Server_Game::stopGameIfFinished()
     monarchId = -1;
     initiativeId = -1;
     pendingDesignations.clear();
+    resolveHistory.clear();
 
     for (auto *player : players.values()) {
         player->clearZones();
@@ -773,7 +784,7 @@ void Server_Game::addPlayer(Server_AbstractUserInterface *userInterface,
         emit gameInfoChanged(gameInfo);
     }
 
-    if ((newParticipant->getUserInfo()->user_level() & ServerInfo_User::IsRegistered) && !roleInfo.isSpectator) {
+    if (!roleInfo.isSpectator) {
         room->getServer()->addPersistentPlayer(playerName, room->getId(), gameId, newParticipant->getPlayerId());
     }
 
@@ -1177,6 +1188,12 @@ void Server_Game::createGameJoinedEvent(Server_AbstractParticipant *joiningParti
     event2.set_game_started(gameStarted);
     event2.set_active_player_id(activePlayer);
     event2.set_active_phase(activePhase);
+    event2.set_turn_order_reversed(turnOrderReversed);
+    if (hasResolveHistory()) {
+        const ResolveRecord &last = lastResolveRecord();
+        event2.set_last_resolve_card_name(last.spellName.toStdString());
+        event2.set_last_resolve_player_id(last.casterPlayerId);
+    }
 
     bool omniscient = (joiningParticipant->isSpectator() && spectatorsSeeEverything) || joiningParticipant->isJudge();
     for (auto *participant : getParticipantsInSeatOrder()) {

@@ -1,6 +1,8 @@
 #ifndef SERVER_CARD_EFFECTS_H
 #define SERVER_CARD_EFFECTS_H
 
+#include <QList>
+#include <QMap>
 #include <QString>
 
 class GameEventStorage;
@@ -14,13 +16,74 @@ namespace rules
 class CardScriptLibrary;
 }
 
+/// Snapshot of a card's battlefield or stack state captured before a resolve moves/destroys it.
+struct ResolveSnapshotCard
+{
+    int playerId = -1;
+    int cardId = -1;
+    bool wasToken = false;
+    QString name;
+    QString providerId;
+    int x = 0;
+    int y = 0;
+    bool faceDown = false;
+    bool tapped = false;
+    bool attacking = false;
+    bool doesntUntap = false;
+    QString color;
+    QString pt;
+    QString annotation;
+    QMap<int, int> counters;
+    int attachPlayerId = -1;
+    QString attachZone;
+    int attachCardId = -1;
+};
+
+/// An attachment on a permanent that stayed on the battlefield when its parent was destroyed.
+struct ResolveDetachedAttachment
+{
+    int attachedPlayerId = -1;
+    int attachedCardId = -1;
+    int parentPlayerId = -1;
+    int parentCardId = -1;
+};
+
+/// One reversible step performed during CardEffectResolver::resolve().
+struct ResolveUndoStep
+{
+    enum Kind
+    {
+        Draw,
+        Life,
+        Destroy,
+    } kind = Draw;
+    int playerId = -1;
+    int lifeDelta = 0;
+    QList<int> drawnCardIds;
+    QList<ResolveSnapshotCard> destroyed;
+    QList<ResolveDetachedAttachment> detachedAttachments;
+};
+
+/// Complete record of a single resolved spell so Command_UndoResolve can reverse it as a unit.
+struct ResolveRecord
+{
+    int casterPlayerId = -1;
+    int spellCardId = -1;
+    QString spellName;
+    bool spellWasToken = false;
+    int originalStackIndex = 0;
+    ResolveSnapshotCard spellSnapshot;
+    QList<ResolveUndoStep> steps;
+};
+
 /**
- * Runs a spell's Forge script on the server (docs/forge-rules.md, build order step 3).
+ * Runs a spell's Forge script on the server (docs/forge-rules.md, build order step 3), and can
+ * undo a recorded resolve as a single atomic unit.
  *
  * Supported today: spells with exactly one spell ability whose chain uses only Draw, GainLife,
  * LoseLife, DestroyAll and Cleanup, with no targets and no choices. Everything is checked before
- * anything changes, so a refused resolve leaves the game as it was. Effects run through the
- * ordinary primitives (draw, set counter, move card), so clients see normal events.
+ * anything changes, so a refused resolve (or refused undo) leaves the game as it was. Effects
+ * run through the ordinary primitives (draw, set counter, move card), so clients see normal events.
  */
 class CardEffectResolver
 {
@@ -28,8 +91,16 @@ public:
     CardEffectResolver(Server_Game *game, Server_Player *caster, const rules::CardScriptLibrary &library);
 
     /// Resolves @p card, which is on the caster's stack. Returns an empty string on success, or
-    /// the reason nothing happened.
-    QString resolve(Server_Card *card, Server_CardZone *stack, GameEventStorage &ges);
+    /// the reason nothing happened. When @p recordOut is provided and resolve succeeds, it is
+    /// populated with everything needed to undo the resolve.
+    QString resolve(Server_Card *card,
+                    Server_CardZone *stack,
+                    GameEventStorage &ges,
+                    ResolveRecord *recordOut = nullptr);
+
+    /// Undoes @p record as a single unit. Checks all preconditions before mutating anything;
+    /// returns an empty string on success, or the reason nothing happened.
+    static QString undo(Server_Game *game, const ResolveRecord &record, GameEventStorage &ges);
 
 private:
     Server_Game *game;

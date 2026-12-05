@@ -43,6 +43,7 @@
 #include <libcockatrice/protocol/pb/command_set_playmat.pb.h>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/command_set_sideboard_lock.pb.h>
 #include <libcockatrice/protocol/pb/command_set_sideboard_plan.pb.h>
 #include <libcockatrice/protocol/pb/command_shuffle.pb.h>
@@ -932,6 +933,21 @@ bool Server_Player::hasLifeCounter() const
     return false;
 }
 
+void Server_Player::forgetDrawnCard(int cardId)
+{
+    lastDrawList.removeAll(cardId);
+}
+
+int Server_Player::getLifeTotal() const
+{
+    for (const Server_Counter *c : counters) {
+        if (c->getName() == QLatin1String("life")) {
+            return c->getCount();
+        }
+    }
+    return 0;
+}
+
 void Server_Player::changeLife(int delta, GameEventStorage &ges)
 {
     for (Server_Counter *c : counters) {
@@ -973,7 +989,8 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
     }
 
     const QString cardName = card->getFaceDown() ? QString() : card->getName();
-    const QString reason = CardEffectResolver(game, this, *library).resolve(card, stack, ges);
+    ResolveRecord record;
+    const QString reason = CardEffectResolver(game, this, *library).resolve(card, stack, ges, &record);
     Event_GameLogNotice event;
     event.set_card_name(cardName.toStdString());
     if (!reason.isEmpty()) {
@@ -982,7 +999,55 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
         ges.enqueueGameEvent(event, playerId);
         return Response::RespContextError;
     }
+    game->pushResolveRecord(record);
     event.set_notice_type(Event_GameLogNotice::CARD_RESOLVED);
+    ges.enqueueGameEvent(event, playerId);
+    return Response::RespOk;
+}
+
+Response::ResponseCode
+Server_Player::cmdUndoResolve(const Command_UndoResolve & /*cmd*/, ResponseContainer & /*rc*/, GameEventStorage &ges)
+{
+    if (!game->getAutomateCardEffects()) {
+        return Response::RespFunctionNotAllowed;
+    }
+    if (!game->getGameStarted()) {
+        return Response::RespGameNotStarted;
+    }
+    if (conceded) {
+        return Response::RespContextError;
+    }
+    if (!game->hasResolveHistory()) {
+        Event_GameLogNotice event;
+        event.set_notice_type(Event_GameLogNotice::UNDO_RESOLVE_FAILED);
+        event.set_reason("there is no resolved spell to undo");
+        ges.enqueueGameEvent(event, playerId);
+        return Response::RespContextError;
+    }
+
+    const ResolveRecord &record = game->lastResolveRecord();
+    if (record.casterPlayerId != playerId && !isJudge()) {
+        Event_GameLogNotice event;
+        event.set_notice_type(Event_GameLogNotice::UNDO_RESOLVE_FAILED);
+        event.set_card_name(record.spellName.toStdString());
+        event.set_reason("only the caster or a judge can undo the last resolve");
+        ges.enqueueGameEvent(event, playerId);
+        return Response::RespFunctionNotAllowed;
+    }
+
+    const QString spellName = record.spellName;
+    const QString reason = CardEffectResolver::undo(game, record, ges);
+    Event_GameLogNotice event;
+    event.set_card_name(spellName.toStdString());
+    if (!reason.isEmpty()) {
+        event.set_notice_type(Event_GameLogNotice::UNDO_RESOLVE_FAILED);
+        event.set_reason(reason.toStdString());
+        ges.enqueueGameEvent(event, playerId);
+        return Response::RespContextError;
+    }
+
+    game->popResolveRecord();
+    event.set_notice_type(Event_GameLogNotice::RESOLVE_UNDONE);
     ges.enqueueGameEvent(event, playerId);
     return Response::RespOk;
 }
