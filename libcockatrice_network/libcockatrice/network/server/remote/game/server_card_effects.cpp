@@ -1662,6 +1662,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
         return QStringLiteral("%1 is not a creature, planeswalker or battle; resolve it by hand").arg(nameOf(permanent));
     };
     int tokensPlanned = 0;
+    QList<rules::CardFacts> plannedTokenFacts; // one per token the Token links so far plan (see EffectPlanContext)
     int supportedEffects = 0;
     bool spellPlaced = false; // a handler moves the spell itself (EffectPlan::placesSpell)
     QString firstUnmodelledReason;
@@ -1707,6 +1708,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     remembered.produced = delayedRemembers;
     handlerContext.remembered = &remembered;
     handlerContext.tokensPlanned = &tokensPlanned;
+    handlerContext.plannedTokenFacts = &plannedTokenFacts;
     QHash<const Server_Player *, int> milledSoFar; // cards earlier Mill and Draw links of this plan take off each library
     // PROMPT-AFTER: the cards earlier Draw links of this plan will put into each hand, in draw order, so a later
     // Discard can ask about them before anything has moved (the library's top cards are known to the server).
@@ -2277,6 +2279,12 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 }
                 tokenOwner = targetedController;
             }
+            for (const auto &made : tokenPlan.tokens) {
+                for (int n = 0; n < made.second; ++n) {
+                    plannedTokenFacts.append(effectsupport::plannedTokenFacts(library, made.first, tokenOwner == caster,
+                                                                              tokenPlan.tapped));
+                }
+            }
             Step step{Step::CreateTokens, {}, 0};
             step.controller = tokenOwner;
             step.tapped = tokenPlan.tapped;
@@ -2392,10 +2400,10 @@ QString CardEffectResolver::resolve(Server_Card *card,
         } else if ((api == QLatin1String("Pump") && (targeted || link.has(QStringLiteral("Defined")))) ||
                    (api == QLatin1String("PumpAll") && !targeted)) {
             EndOfTurnBuff proto;
-            // Amounts are counted while planning, before any earlier link has run. After a link that made tokens a
-            // counted amount (+X) would be read without them and the pump would silently do nothing, so the whole
-            // resolve is left to the player instead.
-            if (tokensPlanned > 0) {
+            // A counted amount (+X) sees the tokens earlier Token links plan (EffectPlanContext::plannedTokenFacts).
+            // Tokens some other link makes (a copy, a played token) aren't modelled, so after those the count would
+            // be read without them and the pump would silently do nothing: the resolve is left to the player.
+            if (tokensPlanned > plannedTokenFacts.size()) {
                 bool literal = true;
                 for (const char *key : {"NumAtt", "NumDef"}) {
                     link.param(QString::fromLatin1(key), QStringLiteral("0")).trimmed().toInt(&literal);
