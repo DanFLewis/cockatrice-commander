@@ -620,6 +620,15 @@ bool commandOffersTriggers(GameCommand::GameCommandType type)
     return type == GameCommand::MOVE_CARD || type == GameCommand::DRAW_CARDS || type == GameCommand::SET_CARD_ATTR ||
            type == GameCommand::INC_COUNTER || type == GameCommand::SET_COUNTER || type == GameCommand::CREATE_ARROW;
 }
+
+/// Commands whose automated moves offer ChangesZoneAll triggers (and nothing else): a resolve, an ability's effect,
+/// a prompt answer, a paid cost and combat damage. Undos and judge commands offer nothing.
+bool commandOffersZoneBatches(GameCommand::GameCommandType type)
+{
+    return type == GameCommand::RESOLVE_CARD || type == GameCommand::ACTIVATE_ABILITY ||
+           type == GameCommand::PROMPT_RESPONSE || type == GameCommand::PAY_COST ||
+           type == GameCommand::DEAL_COMBAT_DAMAGE;
+}
 } // namespace
 
 Response::ResponseCode
@@ -637,8 +646,10 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &command, Respo
         g->applyEnterReplacements(ges); // the card is tapped before any trigger is offered
         offerSagaEntry(g, g->enteredCards(), ges);
         g->offerTriggers(ges);
+    } else if (commandOffersZoneBatches(type) && response == Response::RespOk) {
+        g->offerZoneBatches(ges); // what the server moved offers "one or more cards" triggers; no enters or dies
     } else {
-        g->clearTriggerEvents(); // resolves, undos and other commands that move cards never offer
+        g->clearTriggerEvents(); // undos and other commands that move cards never offer
     }
     if (response == Response::RespOk && type != GameCommand::UNDO_RESOLVE) {
         sagaLore.offerChapters(ges);
