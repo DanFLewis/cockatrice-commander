@@ -1,0 +1,16 @@
+syntax = "proto2";
+import "game_commands.proto";
+
+// Commander rules: hand the monarch or the initiative to a player. Taking it from someone else clears theirs.
+message Command_SetDesignation {
+    enum Designation {
+        MONARCH = 1;
+        INITIATIVE = 2;
+    }
+    extend GameCommand {
+        optional Command_SetDesignation ext = 1300;
+    }
+    optional Designation designation = 1;
+    // The player who takes the designation; -1 clears it from everyone
+    optional sint32 player_id = 2 [default = -1];
+}

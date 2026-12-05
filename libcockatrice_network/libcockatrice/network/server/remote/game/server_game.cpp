@@ -73,6 +73,8 @@
 #include <libcockatrice/protocol/pb/event_kicked.pb.h>
 #include <libcockatrice/protocol/pb/event_leave.pb.h>
 #include <libcockatrice/protocol/pb/event_player_order_changed.pb.h>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_player_properties_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_replay_added.pb.h>
 #include <libcockatrice/protocol/pb/event_set_active_phase.pb.h>
@@ -459,6 +461,9 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
     sendGameStateToPlayers();
 
     activePlayer = -1;
+    monarchId = -1;
+    initiativeId = -1;
+    pendingDesignations.clear();
     nextTurn();
     room->getServer()->observeGameStartDurationMs(startupTimer.nsecsElapsed() / 1000000);
 
@@ -625,6 +630,9 @@ void Server_Game::stopGameIfFinished()
     }
 
     gameStarted = false;
+    monarchId = -1;
+    initiativeId = -1;
+    pendingDesignations.clear();
 
     for (auto *player : players.values()) {
         player->clearZones();
@@ -787,6 +795,7 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
         auto *player = static_cast<Server_AbstractPlayer *>(participant);
         removeArrowsRelatedToPlayer(ges, player);
         unattachCards(ges, player);
+        passDesignationsFrom(participant->getPlayerId(), ges);
     }
 
     Event_Leave event;
@@ -917,10 +926,19 @@ void Server_Game::setActivePlayer(int _activePlayer)
     removeArrows(0, true);
 
     activePlayer = _activePlayer;
+    endStepHandled = false;
 
     Event_SetActivePlayer event;
     event.set_active_player_id(activePlayer);
     sendGameEventContainer(prepareGameEvent(event, -1));
+
+    if (!pendingDesignations.isEmpty()) {
+        GameEventStorage ges;
+        for (int designation : pendingDesignations.values()) {
+            setDesignationHolder(designation, activePlayer, ges);
+        }
+        ges.sendToGame(this);
+    }
 
     setActivePhase(0);
 }
@@ -935,6 +953,107 @@ void Server_Game::setActivePhase(int newPhase)
     Event_SetActivePhase event;
     event.set_phase(activePhase);
     sendGameEventContainer(prepareGameEvent(event, -1));
+
+    if (commanderRules && gameStarted && activePhase == END_PHASE && !endStepHandled) {
+        runEndStepHooks();
+    }
+}
+
+int Server_Game::getDesignationHolder(int designation) const
+{
+    switch (designation) {
+        case Command_SetDesignation::MONARCH:
+            return monarchId;
+        case Command_SetDesignation::INITIATIVE:
+            return initiativeId;
+        default:
+            return -1;
+    }
+}
+
+void Server_Game::setDesignationHolder(int designation, int playerId, GameEventStorage &ges)
+{
+    QMutexLocker locker(&gameMutex);
+
+    int *holder = designation == Command_SetDesignation::MONARCH      ? &monarchId
+                  : designation == Command_SetDesignation::INITIATIVE ? &initiativeId
+                                                                      : nullptr;
+    if (!holder) {
+        return;
+    }
+    pendingDesignations.remove(designation);
+    const int previous = *holder;
+    if (previous == playerId) {
+        return;
+    }
+    *holder = playerId;
+
+    for (int id : {previous, playerId}) {
+        if (id == -1 || !participants.contains(id)) {
+            continue;
+        }
+        Event_PlayerPropertiesChanged event;
+        auto *properties = event.mutable_player_properties();
+        if (designation == Command_SetDesignation::MONARCH) {
+            properties->set_monarch(id == playerId);
+        } else {
+            properties->set_initiative(id == playerId);
+        }
+        ges.enqueueGameEvent(event, id);
+    }
+}
+
+void Server_Game::passDesignationsFrom(int playerId, GameEventStorage &ges)
+{
+    QMutexLocker locker(&gameMutex);
+
+    for (int designation : {int(Command_SetDesignation::MONARCH), int(Command_SetDesignation::INITIATIVE)}) {
+        if (getDesignationHolder(designation) != playerId) {
+            continue;
+        }
+        // Rule 800.4a: the active player takes it; if the leaver was active, the next active player does.
+        if (activePlayer != -1 && activePlayer != playerId) {
+            setDesignationHolder(designation, activePlayer, ges);
+        } else {
+            setDesignationHolder(designation, -1, ges);
+            pendingDesignations.insert(designation);
+        }
+    }
+}
+
+void Server_Game::runEndStepHooks()
+{
+    endStepHandled = true;
+    if (monarchId == -1 || monarchId != activePlayer) {
+        return;
+    }
+    auto *monarch = qobject_cast<Server_Player *>(getPlayers().value(monarchId));
+    if (!monarch || monarch->getConceded()) {
+        return;
+    }
+    // The monarch draws a card at the beginning of their end step.
+    GameEventStorage ges;
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::MONARCH_DRAW);
+    ges.enqueueGameEvent(notice, monarchId);
+    monarch->drawCards(ges, 1);
+    ges.sendToGame(this);
+}
+
+void Server_Game::runCleanupHooks(GameEventStorage &ges)
+{
+    auto *player = qobject_cast<Server_Player *>(getPlayers().value(activePlayer));
+    if (!player || player->getConceded()) {
+        return;
+    }
+    Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
+    const int handSize = hand ? hand->getCards().size() : 0;
+    if (handSize > MAXIMUM_HAND_SIZE) {
+        Event_GameLogNotice notice;
+        notice.set_notice_type(Event_GameLogNotice::HAND_SIZE_EXCEEDED);
+        notice.set_value(handSize);
+        ges.enqueueGameEvent(notice, activePlayer);
+    }
 }
 
 qint64 Server_Game::generateArrowId()
@@ -969,6 +1088,21 @@ void Server_Game::nextTurn()
     }
 
     auto players = getPlayers();
+
+    // Commander rules: finish the outgoing turn (end step if it was skipped, then cleanup) before the next
+    // one starts, so the log reads in order. A conceding player's zones are already gone, so skip them.
+    if (commanderRules && gameStarted && activePlayer != -1) {
+        Server_AbstractPlayer *outgoing = players.value(activePlayer);
+        if (outgoing && !outgoing->getConceded()) {
+            if (!endStepHandled) {
+                runEndStepHooks();
+            }
+            GameEventStorage ges;
+            runCleanupHooks(ges);
+            ges.sendToGame(this);
+        }
+    }
+
     // Advance in seat order, not id order, so shuffles/reorders change the
     // turn sequence while ids stay stable.
     QList<int> keys;

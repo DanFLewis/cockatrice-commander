@@ -39,6 +39,7 @@
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_set_playmat.pb.h>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_set_sideboard_lock.pb.h>
 #include <libcockatrice/protocol/pb/command_set_sideboard_plan.pb.h>
 #include <libcockatrice/protocol/pb/command_shuffle.pb.h>
@@ -119,6 +120,10 @@ void Server_Player::setupZones()
     addCounter(new Server_Counter(5, "g", makeColor(150, 255, 150), 20, 0));
     addCounter(new Server_Counter(6, "x", makeColor(255, 255, 255), 20, 0));
     addCounter(new Server_Counter(7, "storm", makeColor(255, 150, 30), 20, 0));
+    poisonCounterId = -1;
+    if (game->getCommanderRules()) {
+        poisonCounterId = createCounter("poison", makeColor(150, 220, 90), 0, nullptr)->getId();
+    }
 
     // ------------------------------------------------------------------
 
@@ -293,18 +298,17 @@ void Server_Player::onCounterChanged(int counterId, int oldValue, int newValue, 
     if (!game->getCommanderRules()) {
         return;
     }
-    bool isCommanderDamage = false;
-    for (int id : commanderDamageCounters) {
-        isCommanderDamage |= id == counterId;
-    }
-    if (!isCommanderDamage) {
+    if (!commanderDamageCounters.values().contains(counterId)) {
+        checkLossThresholds(counterId, oldValue, newValue, ges);
         return;
     }
 
     // Commander damage is also ordinary damage: mirror the change onto life so players track it once.
     // Lowering the tally (fixing a misclick) gives the life back.
     if (Server_Counter *life = counters.value(LIFE_COUNTER_ID, nullptr)) {
-        setCounterValue(life, life->getCount() - (newValue - oldValue), ges);
+        const int oldLife = life->getCount();
+        setCounterValue(life, oldLife - (newValue - oldValue), ges);
+        checkLossThresholds(LIFE_COUNTER_ID, oldLife, life->getCount(), ges);
     }
 
     if (oldValue < COMMANDER_DAMAGE_LETHAL && newValue >= COMMANDER_DAMAGE_LETHAL) {
@@ -312,6 +316,23 @@ void Server_Player::onCounterChanged(int counterId, int oldValue, int newValue, 
         event.set_notice_type(Event_GameLogNotice::COMMANDER_DAMAGE_LETHAL);
         ges.enqueueGameEvent(event, playerId);
     }
+}
+
+// Rule 704.5a/c: a player at 0 or less life, or with 10 or more poison counters, loses. We only announce it,
+// once, as the value crosses the line; conceding stays the player's call (rules-assisted, not enforced).
+void Server_Player::checkLossThresholds(int counterId, int oldValue, int newValue, GameEventStorage &ges)
+{
+    Event_GameLogNotice event;
+    if (counterId == LIFE_COUNTER_ID && oldValue > 0 && newValue <= 0) {
+        event.set_notice_type(Event_GameLogNotice::LIFE_LETHAL);
+    } else if (counterId == poisonCounterId && counterId != -1 && oldValue < POISON_LETHAL &&
+               newValue >= POISON_LETHAL) {
+        event.set_notice_type(Event_GameLogNotice::POISON_LETHAL);
+    } else {
+        return;
+    }
+    event.set_value(newValue);
+    ges.enqueueGameEvent(event, playerId);
 }
 
 void Server_Player::clearZones()
@@ -393,6 +414,30 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
             int taxId = owner ? owner->getCommanderTaxCounterId(card) : -1;
             if (Server_Counter *tax = owner ? owner->counters.value(taxId, nullptr) : nullptr) {
                 owner->setCounterValue(tax, tax->getCount() + COMMANDER_TAX_PER_CAST, ges);
+            }
+        }
+        // A commander going to a graveyard, exile, hand or library may return to the command zone instead
+        // (rule 903.9). Announce it with enough detail for clients to offer a one-click move back.
+        static const QSet<QString> returnableZones = {ZoneNames::GRAVE, ZoneNames::EXILE, ZoneNames::HAND,
+                                                      ZoneNames::DECK};
+        auto *targetOwner = qobject_cast<Server_Player *>(targetzone->getPlayer());
+        if (card->isCommander() && startzone != targetzone && returnableZones.contains(targetzone->getName()) &&
+            targetOwner && targetOwner->getCommanderTaxCounterId(card) != -1) {
+            Event_GameLogNotice event;
+            event.set_notice_type(Event_GameLogNotice::COMMANDER_ZONE_CHANGE);
+            event.set_card_name(card->getName().toStdString());
+            event.set_zone_name(targetzone->getName().toStdString());
+            // Hidden zones address cards by position, so send that too.
+            event.set_value(static_cast<int>(targetzone->getCards().indexOf(card)));
+            if (targetzone->getType() == ServerInfo_Zone::PublicZone) {
+                event.set_card_id(card->getId());
+                ges.enqueueGameEvent(event, targetOwner->getPlayerId());
+            } else {
+                Event_GameLogNotice eventPrivate(event);
+                eventPrivate.set_card_id(card->getId());
+                ges.enqueueGameEvent(eventPrivate, targetOwner->getPlayerId(), GameEventStorageItem::SendToPrivate,
+                                     targetOwner->getPlayerId());
+                ges.enqueueGameEvent(event, targetOwner->getPlayerId(), GameEventStorageItem::SendToOthers);
             }
         }
         // Putting a card into your own command zone designates it as a commander (partners, backgrounds,
@@ -793,6 +838,42 @@ Response::ResponseCode Server_Player::cmdSetActivePhase(const Command_SetActiveP
     game->setActivePhase(cmd.phase());
 
     return Response::RespOk;
+}
+
+Response::ResponseCode Server_Player::cmdSetDesignation(const Command_SetDesignation &cmd,
+                                                        ResponseContainer & /*rc*/,
+                                                        GameEventStorage &ges)
+{
+    if (!game->getCommanderRules()) {
+        return Response::RespFunctionNotAllowed;
+    }
+    if (!game->getGameStarted()) {
+        return Response::RespGameNotStarted;
+    }
+    if (conceded && !isJudge()) {
+        return Response::RespContextError;
+    }
+    if (!Command_SetDesignation::Designation_IsValid(cmd.designation())) {
+        return Response::RespContextError;
+    }
+    const int target = cmd.player_id();
+    if (target != -1) {
+        Server_AbstractPlayer *targetPlayer = game->getPlayers().value(target, nullptr);
+        if (!targetPlayer || targetPlayer->getConceded()) {
+            return Response::RespNameNotFound;
+        }
+    }
+    game->setDesignationHolder(cmd.designation(), target, ges);
+    return Response::RespOk;
+}
+
+void Server_Player::getPlayerProperties(ServerInfo_PlayerProperties &result)
+{
+    Server_AbstractPlayer::getPlayerProperties(result);
+    if (game->getCommanderRules()) {
+        result.set_monarch(game->getDesignationHolder(Command_SetDesignation::MONARCH) == playerId);
+        result.set_initiative(game->getDesignationHolder(Command_SetDesignation::INITIATIVE) == playerId);
+    }
 }
 
 Response::ResponseCode Server_Player::cmdChangeZoneProperties(const Command_ChangeZoneProperties &cmd,

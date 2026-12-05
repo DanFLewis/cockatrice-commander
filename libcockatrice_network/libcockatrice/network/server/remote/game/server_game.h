@@ -97,6 +97,17 @@ private:
     bool shareDecklistsOnLoad;
     bool shufflePlayers;
     bool commanderRules;
+    // Commander rules designations: the holder's player id, or -1. A designation whose holder left
+    // while active goes to the next active player (rule 800.4a); pendingDesignations marks those.
+    int monarchId = -1;
+    int initiativeId = -1;
+    QSet<int> pendingDesignations;
+    // Set once this turn's end-step hooks ran, so phase toggling or skipping the end step can't repeat them.
+    bool endStepHandled = false;
+    void runEndStepHooks();
+    static constexpr int END_PHASE = 10;
+    static constexpr int MAXIMUM_HAND_SIZE = 7;
+    void runCleanupHooks(GameEventStorage &ges);
     int inactivityCounter;
     int startTimeOfThisGame, secondsElapsed;
     bool firstGameStarted;
@@ -209,6 +220,11 @@ public:
     {
         return commanderRules;
     }
+    /// Commander rules: designation is a Command_SetDesignation::Designation value.
+    int getDesignationHolder(int designation) const;
+    void setDesignationHolder(int designation, int playerId, GameEventStorage &ges);
+    /// Commander rules: hands a leaving or conceding player's designations on (rule 800.4a).
+    void passDesignationsFrom(int playerId, GameEventStorage &ges);
     Response::ResponseCode
     checkJoin(ServerInfo_User *user, const QString &_password, const GameRoleInfo &roleInfo, bool overrideRestrictions);
     bool containsUser(const QString &userName) const;
