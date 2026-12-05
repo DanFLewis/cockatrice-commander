@@ -102,6 +102,8 @@ const char *kScripts[][2] = {
                 "A:AB$ ChangeZone | Cost$ 0 | Defined$ Self | Origin$ Battlefield | Destination$ Hand\n"},
     {"grave", "Name:Test Self Grave\nManaCost:G\nTypes:Creature Bear\nPT:1/1\n"
               "A:AB$ ChangeZone | Cost$ 0 | Defined$ Self | Origin$ Graveyard | Destination$ Hand\n"},
+    {"implicit", "Name:Test Implicit Bouncer\nManaCost:G\nTypes:Creature Bear\nPT:1/1\n"
+                 "A:AB$ ChangeZone | Cost$ 0 | Origin$ Battlefield | Destination$ Hand\n"},
     {"suicide", "Name:Test Self Destroyer\nManaCost:G\nTypes:Creature Bear\nPT:1/1\n"
                 "A:AB$ Destroy | Cost$ 0 | Defined$ Self\n"},
     {"chain", "Name:Test Chainer\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
@@ -120,7 +122,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Self Pumper", "Test Lord", "Test Pump Aura", "Test Self Bouncer", "Test Self Grave",
-                             "Test Self Destroyer", "Test Chainer", "Test Rememberer", "Test Trigger Pumper"}) {
+                             "Test Self Destroyer", "Test Implicit Bouncer", "Test Chainer", "Test Rememberer", "Test Trigger Pumper"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -438,6 +440,28 @@ TEST(DefinedSpecSupport, TheFormsTheResolverReadsAreSupportedAndTheRestNameTheir
     }
 }
 
+TEST(DefinedSpecSupport, AChangeZoneWithoutADefinedReadsAsSelf)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    auto reasons = [](const char *line) { return checkAbilityLink(ScriptAbility::parse(line)); };
+    EXPECT_EQ(ScriptAbility::parse("AB$ ChangeZone | Cost$ 0 | Origin$ Battlefield | Destination$ Hand").param("Defined"),
+              QStringLiteral("Self"));
+    EXPECT_TRUE(reasons("AB$ ChangeZone | Cost$ 0 | Origin$ Battlefield | Destination$ Hand").isEmpty());
+    EXPECT_TRUE(reasons("AB$ ChangeZone | Cost$ 0 | Origin$ Graveyard | Destination$ Battlefield | ActivationZone$ Graveyard")
+                    .isEmpty());
+    // Targeted, searching, picking and other-origin forms are left as they were.
+    EXPECT_FALSE(ScriptAbility::parse("AB$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Hand")
+                     .has("Defined"));
+    EXPECT_FALSE(ScriptAbility::parse("AB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature | Hidden$ True")
+                     .has("Defined"));
+    EXPECT_FALSE(ScriptAbility::parse("AB$ ChangeZone | Origin$ Stack | Destination$ Exile").has("Defined"));
+    EXPECT_FALSE(ScriptAbility::parse("AB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | RememberChanged$ True")
+                     .has("Defined"));
+    EXPECT_TRUE(reasons("AB$ ChangeZone | Cost$ 0 | Origin$ Stack | Destination$ Exile").contains("zone:ChangeZone.Origin.Stack"));
+    EXPECT_TRUE(reasons("AB$ Destroy | Cost$ 0").contains("targets:none"));
+}
+
 TEST(DefinedSpecSupport, ChainsNeedTheirProducers)
 {
     auto reasonsFor = [](const char *script) {
@@ -523,6 +547,19 @@ TEST_F(DefinedResolverTest, SelfChangeZoneMovesTheSourceAndUndoBringsItBack)
     EXPECT_FALSE(inZone(players[0], ZoneNames::TABLE, "Test Self Bouncer"));
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(inZone(players[0], ZoneNames::TABLE, "Test Self Bouncer"));
+}
+
+TEST_F(DefinedResolverTest, ChangeZoneWithoutDefinedMovesTheSourceAndUndoBringsItBack)
+{
+    startGame();
+    Server_Card *bouncer = put(players[0], "Test Implicit Bouncer", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], bouncer, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(inZone(players[0], ZoneNames::HAND, "Test Implicit Bouncer"));
+    EXPECT_FALSE(inZone(players[0], ZoneNames::TABLE, "Test Implicit Bouncer"));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(inZone(players[0], ZoneNames::TABLE, "Test Implicit Bouncer"));
 }
 
 TEST_F(DefinedResolverTest, SelfChangeZoneFromTheGraveyardNeedsTheCardThere)
