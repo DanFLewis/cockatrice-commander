@@ -606,6 +606,30 @@ TEST(ScriptSupport, CheckAbilityLinkEvaluatesSingleLink)
               QStringList{"expr:GainLife.LifeAmount"});
 }
 
+TEST(ScriptSupport, CardEffectsWithoutArrowOrDefinedActOnSelf)
+{
+    CardFace face;
+    const char *lines[] = {
+        "AB$ Pump | Cost$ R | NumAtt$ +1",
+        "AB$ PutCounter | Cost$ T | CounterType$ P1P1 | CounterNum$ 1",
+        "AB$ RemoveCounter | Cost$ T | CounterType$ P1P1 | CounterNum$ 1",
+        "SP$ PutCounter | Bolster$ 3",
+        "SP$ PutCounter | Choices$ Creature.YouCtrl | CounterType$ P1P1 | CounterNum$ 1",
+        "SP$ Pump | ValidTgts$ Creature | NumAtt$ +1",
+    };
+    for (const char *line : lines) {
+        face.abilities.append(ScriptAbility::parse(line));
+    }
+    EXPECT_EQ(face.abilities[0].param("Defined"), "Self");
+    EXPECT_FALSE(face.abilities[5].has("Defined"));
+    const FaceSupport s = checkSupport(face);
+    EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(", ").toStdString();
+    EXPECT_TRUE(s.abilities[1].supported) << s.abilities[1].reasons.join(", ").toStdString();
+    EXPECT_TRUE(s.abilities[2].supported) << s.abilities[2].reasons.join(", ").toStdString();
+    EXPECT_FALSE(s.abilities[3].supported) << "Bolster picks its own subject";
+    EXPECT_FALSE(s.abilities[4].supported) << "Choices$ picks its own subject";
+}
+
 namespace
 {
 CardFacts known(const QStringList &types, bool youControl = true)
@@ -1387,7 +1411,7 @@ TEST(ScriptSupport, CounterEffectsAcceptIntegerCountsAndRefuseThePlayerAndExpres
     EXPECT_TRUE(reasons("SP$ PutCounter | ValidTgts$ Creature | CounterNum$ 1").contains("counter:PutCounter.type"));
     EXPECT_TRUE(reasons("SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ Any").isEmpty());
     EXPECT_TRUE(reasons("SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ All").contains("counter:RemoveCounter.type"));
-    EXPECT_TRUE(reasons("SP$ PutCounter | CounterType$ P1P1").contains("targets:none"));
+    EXPECT_TRUE(reasons("SP$ PutCounter | CounterType$ P1P1").isEmpty()) << "no Defined$ and no arrow: Forge defaults to Self";
     EXPECT_TRUE(reasons("SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | Placer$ You")
                     .contains("param:PutCounter.Placer"));
 }
