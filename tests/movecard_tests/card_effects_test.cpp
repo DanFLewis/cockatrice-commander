@@ -346,7 +346,7 @@ const char *kScripts[][2] = {
     {"volley", "Name:Test Volley\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ X\n"
                 "SVar:X:Count$Valid Creature.YouCtrl\n"},
     {"lash", "Name:Test Lash\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ X\n"
-              "SVar:X:Count$xPaid\n"},
+              "SVar:X:Count$Devotion.Red\n"},
     {"zap", "Name:Test Zap\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 1\n"},
     {"muster", "Name:Test Muster\nManaCost:2 W\nTypes:Sorcery\nA:SP$ Token | TokenScript$ w_1_1_test | TokenAmount$ 3\n"},
     {"pair", "Name:Test Pair\nManaCost:3\nTypes:Sorcery\n"
@@ -5157,10 +5157,10 @@ TEST_F(CardEffectsTest, QueryAppliesShroudHexproofProtectionAndWard)
     EXPECT_TRUE(hasCard(r.legal_cards(), players[0], ownHexproof));
     EXPECT_FALSE(hasCard(r.legal_cards(), players[0], ownShroud));
     EXPECT_FALSE(hasCard(r.unknown_cards(), players[0], ownShroud));
-    for (const Server_Card *c : {protection, ward}) {
-        EXPECT_FALSE(hasCard(r.legal_cards(), players[1], c));
-        EXPECT_TRUE(hasCard(r.unknown_cards(), players[1], c));
-    }
+    EXPECT_FALSE(hasCard(r.legal_cards(), players[1], protection));
+    EXPECT_TRUE(hasCard(r.unknown_cards(), players[1], protection));
+    // Ward is a trigger, not a restriction: the target is legal and the Ward offer follows (target_keywords_test).
+    EXPECT_TRUE(hasCard(r.legal_cards(), players[1], ward));
 }
 
 TEST_F(CardEffectsTest, QueryLeavesScriptlessTokensUnknown)

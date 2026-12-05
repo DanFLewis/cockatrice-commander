@@ -123,6 +123,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
             board.sourceToughness = own.toughness;
         }
     }
+    if (ctx.spell && ctx.spell->getXPaid() >= 0) {
+        board.xPaid = ctx.spell->getXPaid(); // the server charged it; a manual cast leaves X unknown
+    }
     if (ctx.caster) {
         if (const Server_Counter *life = ctx.caster->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
             board.yourLife = life->getCount();

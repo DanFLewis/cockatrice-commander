@@ -88,6 +88,8 @@ private:
     // The player the trigger event was about (TriggerEvent::controllerId: who drew, gained life, ...), or -1.
     // Read by UnlessPayer$ TriggeredCardController (PROMPT-S6).
     int offeredEventPlayer = -1;
+    // The spell a BecomesTarget event was about (a Ward offer counters it unless its controller pays).
+    QPointer<Server_ArrowTarget> offeredEventCard;
     // An ability token (Command_ActivateAbility): the index of the `A:` line on the source face, or -1. It
     // shares offeredTriggerSource with a trigger offer, and a token is one or the other.
     int offeredAbility = -1;
@@ -99,6 +101,10 @@ private:
     // ALT-S2, server-only: the permanent came back with Unearth and is exiled at the end step or if it would leave.
     // Cleared on any move off the battlefield.
     bool unearthed = false;
+    // X-PAID, server-only: the X CostPayer charged for this spell or ability token (Count$xPaid), or -1 when the
+    // server didn't charge one. Set on a paid cast, cleared when it is undone, when the card goes onto a stack
+    // and when it leaves the stack and the battlefield.
+    int xPaid = -1;
 
 public:
     Server_Card(const CardRef &cardRef, int _id, int _coord_x, int _coord_y, Server_CardZone *_zone = nullptr);
@@ -193,6 +199,14 @@ public:
     {
         castFromZone = fromZone;
         castTaxOwed = taxOwed;
+    }
+    int getXPaid() const
+    {
+        return xPaid;
+    }
+    void setXPaid(int value)
+    {
+        xPaid = value;
     }
     bool isUnearthed() const
     {
@@ -400,6 +414,14 @@ public:
     void setOfferedEventPlayer(int playerId)
     {
         offeredEventPlayer = playerId;
+    }
+    Server_Card *getOfferedEventCard() const
+    {
+        return static_cast<Server_Card *>(offeredEventCard.data());
+    }
+    void setOfferedEventCard(Server_Card *card)
+    {
+        offeredEventCard = card;
     }
     void setOfferedTrigger(int index, Server_Card *source)
     {

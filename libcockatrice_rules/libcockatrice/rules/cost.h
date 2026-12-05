@@ -100,6 +100,8 @@ struct Cost
     static Cost forSpell(const CardFace &face, const ScriptAbility &ability);
 
     [[nodiscard]] const CostPart *part(const QString &kind) const;
+    /// This cost with every `X` mana shard charged as @p x generic mana (X >= 0); the same cost when it has none.
+    [[nodiscard]] Cost withX(int x) const;
 
     /// Why the server cannot pay this by itself yet (v1: generic, WUBRG, C, two-colour hybrid, `T`,
     /// `PayLife<int>`): `cost:X`, `cost:Sac`, `cost:Phyrexian`, `cost:TwoBrid`, `cost:Snow`, `cost:Q`,

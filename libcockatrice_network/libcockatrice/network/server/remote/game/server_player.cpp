@@ -557,6 +557,7 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
             }
         }
         card->setCastInfo(startzone->getName(), taxOwed);
+        card->setXPaid(-1); // a new cast: X is paid again
         // Automated card effects: a card cast from its owner's hand or command zone may set off "whenever a spell is
         // cast" triggers; they are offered once the command is done. A face-down cast, and anything a script does not
         // describe, offers nothing that names it.
@@ -578,6 +579,9 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
         }
     } else if (targetzone->getName() != ZoneNames::STACK) {
         card->setCastInfo(QString(), 0);
+    }
+    if (targetzone->getName() != ZoneNames::TABLE && targetzone->getName() != ZoneNames::STACK) {
+        card->setXPaid(-1); // the X it was cast with is only read while it is on the stack or the battlefield
     }
     if (targetzone->getName() != ZoneNames::TABLE) {
         card->setUnearthed(false);
@@ -1607,7 +1611,10 @@ Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseCo
     }
     if (cmd.pay_cost()) {
         // The same automatic payment as Command_PayCost with no choices: paid only when there is one way to.
-        const CostPayResult paid = CostPayer(game, this, library).pay(result.token, CostPayRequest(), manaHistory, &ges);
+        CostPayRequest payRequest;
+        payRequest.hasX = cmd.has_x();
+        payRequest.x = cmd.x();
+        const CostPayResult paid = CostPayer(game, this, library).pay(result.token, payRequest, manaHistory, &ges);
         if (paid.outcome == CostPayResult::Paid) {
             manaHistory.append(paid.record);
             while (manaHistory.size() > MAX_MANA_HISTORY) {
@@ -1766,6 +1773,8 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
     }
     request.hasLife = cmd.has_life();
     request.life = cmd.life();
+    request.hasX = cmd.has_x();
+    request.x = cmd.x();
     for (const Command_PayCost::Source &source : cmd.sources()) {
         CostPayRequest::Tap tap;
         tap.cardId = source.card_id();
@@ -1818,6 +1827,9 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
         out->set_raise(adjustment.raise);
     }
     re->set_commander_tax(result.commanderTax);
+    if (result.xCharged) {
+        re->set_x_paid(result.xValue);
+    }
     fillManaPool(re->mutable_pool(), result.pool);
     fillManaPool(re->mutable_spend(), result.spend.spend);
     re->set_life(result.spend.life);
