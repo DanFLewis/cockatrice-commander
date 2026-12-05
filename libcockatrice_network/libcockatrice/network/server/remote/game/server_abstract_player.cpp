@@ -731,6 +731,13 @@ void Server_AbstractPlayer::onCardBeingMoved(GameEventStorage &ges,
                           "1");
     }
 
+    // A permanent that arrives on the battlefield (or changes controller) is summoning sick until its controller's
+    // next turn begins. Reported whether or not card effects are automated: it is information, not automation.
+    if (targetzone->getName() == ZoneNames::TABLE && startzone != targetzone && !card->getSummoningSick()) {
+        targetzone->getPlayer()->setCardAttrHelper(ges, targetzone->getPlayer()->getPlayerId(), targetzone->getName(),
+                                                   card->getId(), AttrSummoningSick, "1");
+    }
+
     // The face the card is cast or played as. Only the stack and the battlefield show a face; anywhere else the
     // card has already lost it (Server_Card::resetState).
     if (targetzone->getName() == ZoneNames::STACK || targetzone->getName() == ZoneNames::TABLE) {
@@ -1239,6 +1246,10 @@ Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
     card->setFaceDown(faceDown);
     zone->insertCard(card, xCoord, yCoord);
     sendCreateTokenEvents(zone, card, xCoord, yCoord, ges);
+    if (zone->getName() == ZoneNames::TABLE) {
+        setCardAttrHelper(ges, zone->getPlayer()->getPlayerId(), zone->getName(), card->getId(), AttrSummoningSick,
+                          "1");
+    }
     return card;
 }
 

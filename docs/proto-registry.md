@@ -99,3 +99,4 @@ extendee, so the same number may appear under different extendees.
 - PROMPT-S6 (unless-pays): ServerInfo_Prompt.Kind UNLESS_PAY = 7 (options `pay` / `decline`, answered by responder_player_id). No others.
 - X-PAID (x-paid): message-local only: Command_PayCost field 6 x, Command_ActivateAbility field 7 x, Response_PayCost field 15 x_paid. No global numbers.
 - ALT-S3 (kicker): message-local only: Command_PayCost field 7 kicks, field 8 buyback; Response_PayCost field 16 kicks_paid, field 17 buyback_paid. No global numbers.
+- SICK-STATE (sick-state): CardAttribute AttrSummoningSick = 11; ServerInfo_Card field 26 `summoning_sick`, field 27 `has_haste`. No others.

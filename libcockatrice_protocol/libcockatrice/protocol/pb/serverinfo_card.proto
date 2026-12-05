@@ -72,4 +72,13 @@ message ServerInfo_Card {
     // the name of the card this permanent is a copy of (a token copy, or a card that became a copy of another);
     // omitted when it is not a copy. The server reads that card's script for it.
     optional string copy_of = 25;
+
+    // true for a permanent that has not been continuously controlled since the start of its controller's most recent
+    // turn (rule 302.6; haste is not considered, see has_haste); omitted otherwise. Reported even when card effects
+    // are not automated.
+    optional bool summoning_sick = 26;
+
+    // true for a face-up battlefield permanent that has Haste, from its script, granted keywords and until-end-of-turn
+    // grants; omitted otherwise or when the server cannot read its script
+    optional bool has_haste = 27;
 }
