@@ -92,6 +92,17 @@ public:
     /** @param _cardSetNumber Set the collector number. */
     virtual void setCardCollectorNumber(const QString &_cardSetNumber) = 0;
 
+    /** @return Whether this entry is marked as a commander (the command zone is seeded from these). */
+    [[nodiscard]] virtual bool isCommander() const
+    {
+        return false;
+    }
+
+    /** @param _commander Mark or unmark this entry as a commander. */
+    virtual void setCommander(bool /*_commander*/)
+    {
+    }
+
     /** @return The format legality of the card. */
     virtual bool getFormatLegality() const = 0;
 

@@ -142,7 +142,9 @@ public:
                 QString providerId = cardData.value("scryfall_id").toString();
 
                 deckList.setBannerCard({commanderName, providerId});
-                deckList.addCard(commanderName, DECK_ZONE_MAIN, -1, {setName, collectorNumber, providerId});
+                if (auto *commanderNode = deckList.addCard(commanderName, DECK_ZONE_MAIN, -1, {setName, collectorNumber, providerId})) {
+                    commanderNode->setCommander(true);
+                }
             }
         }
 
@@ -250,7 +252,9 @@ public:
             QString providerId = commanderCard.value("scryfallId").toString();
 
             deckList.setBannerCard({commanderName, providerId});
-            deckList.addCard(commanderName, DECK_ZONE_MAIN, -1, {setName, collectorNumber, providerId});
+            if (auto *commanderNode = deckList.addCard(commanderName, DECK_ZONE_MAIN, -1, {setName, collectorNumber, providerId})) {
+                commanderNode->setCommander(true);
+            }
         }
 
         return deckList;

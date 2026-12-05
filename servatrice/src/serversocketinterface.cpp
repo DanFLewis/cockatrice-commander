@@ -61,6 +61,7 @@
 #include <QMetaObject>
 #include <QMetaType>
 #include <QMutexLocker>
+#include <QPointer>
 #include <QNetworkRequest>
 #include <QRandomGenerator>
 #include <QReadLocker>
@@ -88,6 +89,8 @@
 #include <libcockatrice/protocol/pb/command_deck_download.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_download_public.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_history_list.pb.h>
+#include <libcockatrice/protocol/pb/command_report_issue.pb.h>
+#include <libcockatrice/protocol/pb/response_report_issue.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_list.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_list_other_user.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_new_dir.pb.h>
@@ -179,6 +182,8 @@
 #include <qlogging.h>
 #include <qnamespace.h>
 #include <server_response_containers.h>
+#include <game/server_abstract_participant.h>
+#include <game/server_game.h>
 #include <server_room.h>
 #include <stddef.h>
 #include <string>
@@ -380,6 +385,8 @@ Response::ResponseCode AbstractServerSocketInterface::processExtendedSessionComm
             return cmdDeckSyncCheck(cmd.GetExtension(Command_DeckSyncCheck::ext), rc);
         case SessionCommand::DECK_HISTORY_LIST:
             return cmdDeckHistoryList(cmd.GetExtension(Command_DeckHistoryList::ext), rc);
+        case SessionCommand::REPORT_ISSUE:
+            return cmdReportIssue(cmd.GetExtension(Command_ReportIssue::ext), rc);
         case SessionCommand::REPLAY_LIST:
             return cmdReplayList(cmd.GetExtension(Command_ReplayList::ext), rc);
         case SessionCommand::REPLAY_DOWNLOAD:
@@ -869,6 +876,119 @@ Response::ResponseCode AbstractServerSocketInterface::cmdDeckHistoryList(const C
     }
     rc.setResponseExtension(re);
     return Response::RespOk;
+}
+
+QString AbstractServerSocketInterface::issueGameContext(int gameId) const
+{
+    int roomId = -1;
+    int playerId = -1;
+    if (gameId < 0 || !getGameInfo(gameId, roomId, playerId)) {
+        return {};
+    }
+
+    QReadLocker roomsLocker(&servatrice->roomsLock);
+    Server_Room *room = servatrice->getRooms().value(roomId);
+    if (!room) {
+        return {};
+    }
+    QReadLocker roomGamesLocker(&room->gamesLock);
+    Server_Game *game = room->getGames().value(gameId);
+    if (!game) {
+        return {};
+    }
+    QMutexLocker gameLocker(&game->gameMutex);
+    QString activeName;
+    if (auto *active = game->getParticipants().value(game->getActivePlayer())) {
+        activeName = QString::fromStdString(active->getUserInfo()->name());
+    }
+    // The server keeps no turn counter or text game log, so the block carries what it does know.
+    QString context = QStringLiteral("- Game id: %1\n- Players: %2\n- Phase index: %3").arg(gameId)
+                          .arg(game->getPlayerCount())
+                          .arg(game->getActivePhase());
+    if (!activeName.isEmpty()) {
+        activeName.remove(QLatin1Char('`'));
+        activeName.remove(QLatin1Char('\r'));
+        activeName.replace(QLatin1Char('\n'), QLatin1Char(' '));
+        context += QStringLiteral("\n- Active player: `%1`").arg(activeName.trimmed());
+    }
+    return context;
+}
+
+Response::ResponseCode AbstractServerSocketInterface::cmdReportIssue(const Command_ReportIssue &cmd,
+                                                                     ResponseContainer &rc)
+{
+    if (authState != PasswordRight) {
+        return Response::RespFunctionNotAllowed;
+    }
+    IssueReporter *reporter = servatrice->getIssueReporter();
+    if (!reporter) {
+        return Response::RespInternalError;
+    }
+
+    IssueReportInput input;
+    input.title = QString::fromStdString(cmd.title());
+    input.body = QString::fromStdString(cmd.body());
+    input.userName = QString::fromStdString(userInfo->name());
+    input.serverName = servatrice->getServerName();
+    if (cmd.has_game_id()) {
+        input.gameContext = issueGameContext(cmd.game_id());
+    }
+
+    const int cmdId = rc.getCmdId();
+    QPointer<AbstractServerSocketInterface> self(this);
+    // The outcome may arrive on the reporter's thread; hand it back to this socket's thread to answer.
+    reporter->submit(input, [self, cmdId](const IssueOutcome &outcome) {
+        if (!self) {
+            return;
+        }
+        QMetaObject::invokeMethod(
+            self.data(),
+            [self, cmdId, outcome]() {
+                if (!self) {
+                    return;
+                }
+                self->sendIssueOutcome(cmdId, outcome);
+            },
+            Qt::QueuedConnection);
+    });
+    return Response::RespNothing;
+}
+
+void AbstractServerSocketInterface::sendIssueOutcome(int cmdId, const IssueOutcome &outcome)
+{
+    using Status = IssueOutcome::Status;
+    auto *re = new Response_ReportIssue;
+    Response::ResponseCode code = Response::RespOk;
+    switch (outcome.status) {
+        case Status::Filed:
+            re->set_status(Response_ReportIssue::FILED);
+            re->set_issue_url(outcome.url.toStdString());
+            re->set_issue_number(static_cast<uint32_t>(outcome.number));
+            break;
+        case Status::NotConfigured:
+            re->set_status(Response_ReportIssue::NOT_CONFIGURED);
+            code = Response::RespFunctionNotAllowed;
+            break;
+        case Status::RateLimited:
+            re->set_status(Response_ReportIssue::RATE_LIMITED);
+            re->set_retry_after_seconds(static_cast<uint32_t>(outcome.retryAfterSeconds));
+            code = Response::RespTooManyRequests;
+            break;
+        case Status::Invalid:
+            re->set_status(Response_ReportIssue::INVALID);
+            code = Response::RespInvalidData;
+            break;
+        case Status::Failed:
+            re->set_status(Response_ReportIssue::FAILED);
+            code = Response::RespInternalError;
+            break;
+    }
+    if (outcome.status != Status::Filed) {
+        re->set_message(outcome.message.toStdString());
+    }
+    ResponseContainer rc(cmdId);
+    rc.setResponseExtension(re);
+    sendResponseContainer(rc, code);
 }
 
 Response::ResponseCode AbstractServerSocketInterface::cmdDeckDownloadPublic(const Command_DeckDownloadPublic &cmd,

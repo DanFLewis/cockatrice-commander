@@ -354,6 +354,16 @@ bool Servatrice::initServer()
         }
     }
 
+    // Never log the config: it carries the GitHub token.
+    issueReporter = new IssueReporter(IssueReportConfig::fromSettings(
+                                          [this](const QString &key, const QVariant &fallback) {
+                                              return settingsCache->value(key, fallback);
+                                          }),
+                                      {}, this);
+    if (issueReporter->config().enabled && !issueReporter->config().isConfigured()) {
+        qWarning() << "[issues] is enabled but needs a repo (owner/name) and a token; issue filing stays off";
+    }
+
     triggerCapPerCommand = qMax(1, settingsCache->value("game/trigger_cap_per_command", 25).toInt());
     triggerCapPerPlayer = qMax(1, settingsCache->value("game/trigger_cap_per_player", 50).toInt());
 

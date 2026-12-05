@@ -54,4 +54,7 @@ void AbstractDecklistCardNode::writeElement(QXmlStreamWriter *xml)
     if (!getCardProviderId().isEmpty()) {
         xml->writeAttribute("uuid", getCardProviderId());
     }
+    if (isCommander()) {
+        xml->writeAttribute("commander", "1");
+    }
 }
