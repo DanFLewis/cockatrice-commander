@@ -10,6 +10,8 @@ message Command_TapForMana {
     }
     optional sint32 card_id = 1 [default = -1];
     // Index into the card's mana abilities (rules::manaAbilities), in the order the server lists them.
+    // Pass -1 to evaluate all currently activatable tap-mana abilities on the card and prompt across them
+    // (returning per-option ability_index and secondary effects in Response_TapForMana.detailed_options).
     optional sint32 ability_index = 2 [default = 0];
     // One letter (W U B R G C) per mana to choose; a single entry applies to every mana of the ability.
     repeated string choice = 3;

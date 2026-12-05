@@ -42,6 +42,21 @@ struct ManaRecord
     /// (state, attachments, place), filled when the move is made; undo puts the permanent back with it.
     bool sacrificed = false;
     ResolveUndoStep leftStep;
+    /// Trigger offer tokens (player id, stack card id) created by tapping for mana (e.g. City of Brass Taps trigger);
+    /// withdrawn atomically if the mana action is undone.
+    QList<QPair<int, int>> offeredTokens;
+};
+
+/// One selectable option in a NeedsChoice response, carrying which ability it activates and any secondary effects.
+struct ManaChoiceOption
+{
+    int abilityIndex = 0;
+    QString mana;
+    int amount = 1;
+    int selfDamage = 0;
+    int lifeCost = 0;
+    bool sacrificesSelf = false;
+    int triggerDamage = 0;
 };
 
 /// What a tap for mana did or why it did not.
@@ -56,6 +71,7 @@ struct ManaTapResult
     bool unsupported = false;  ///< Refused because the server does not model it (the client may fall back)
     QString reason;
     QStringList options;       ///< letters to choose each mana from
+    QList<ManaChoiceOption> detailedOptions; ///< per-option ability index and secondary effects (NeedsChoice)
     int amount = 0;
     int abilityIndex = 0;
     bool restricted = false;   ///< the ability's mana is restricted; it was added as plain mana
@@ -86,12 +102,15 @@ class ManaTapper
 public:
     ManaTapper(Server_Game *game, Server_Player *player, const rules::CardScriptLibrary &library);
 
-    /// @p card must be on the player's battlefield. @p choice is one letter per mana, or a single letter
-    /// for all of them. Checks everything before changing anything.
+    /// @p card must be on the player's battlefield. @p abilityIndex < 0 inspects all currently activatable
+    /// tap-mana abilities on @p card (prompting across them when 2+ options exist, or running the sole option).
+    /// @p choice is one letter per mana, or a single letter for all of them. Checks everything before changing anything.
     ManaTapResult tap(Server_Card *card, int abilityIndex, const QStringList &choice, GameEventStorage &ges) const;
 
     /// What tap() would do, changing nothing. Done means apply() can make it happen.
     ManaTapResult check(Server_Card *card, int abilityIndex, const QStringList &choice) const;
+    /// Evaluates all activatable mana abilities on @p card when no specific abilityIndex was chosen.
+    ManaTapResult checkAny(Server_Card *card, const QStringList &choice) const;
     /// Taps the card and adds the mana of a Done result from check().
     void apply(const ManaTapResult &checked, GameEventStorage &ges) const;
     /// Like apply(), and records what a sacrifice cost moved in @p record (for undo).

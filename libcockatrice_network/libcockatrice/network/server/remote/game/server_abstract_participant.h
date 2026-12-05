@@ -173,6 +173,13 @@ public:
     cmdSetPhaseStops(const Command_SetPhaseStops &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdUndoMana(const Command_UndoMana &cmd, ResponseContainer &rc, GameEventStorage &ges);
+    virtual int getManaActionsRecorded() const
+    {
+        return 0;
+    }
+    virtual void addOffersToLastMana(const QList<QPair<int, int>> & /*offers*/)
+    {
+    }
     virtual Response::ResponseCode
     cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
