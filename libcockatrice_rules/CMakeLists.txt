@@ -1,19 +1,21 @@
 set(HEADERS libcockatrice/rules/card_script.h libcockatrice/rules/card_script_library.h
-            libcockatrice/rules/cost.h libcockatrice/rules/count_expr.h libcockatrice/rules/pt_static.h
-            libcockatrice/rules/replacement_spec.h
-            libcockatrice/rules/script_support.h libcockatrice/rules/target_spec.h libcockatrice/rules/token_effect.h
-            libcockatrice/rules/trigger_spec.h
-            libcockatrice/rules/valid_selector.h
+            libcockatrice/rules/combat_restriction.h libcockatrice/rules/cost.h libcockatrice/rules/cost_modifier.h
+            libcockatrice/rules/count_expr.h libcockatrice/rules/etb_counter.h libcockatrice/rules/keyword_grant.h
+            libcockatrice/rules/pt_static.h libcockatrice/rules/replacement_spec.h libcockatrice/rules/script_support.h
+            libcockatrice/rules/target_spec.h libcockatrice/rules/token_effect.h libcockatrice/rules/trigger_spec.h
+            libcockatrice/rules/valid_selector.h libcockatrice/rules/zone_move_spec.h
 )
 
 add_library(
   libcockatrice_rules STATIC ${HEADERS} libcockatrice/rules/card_script.cpp
-                             libcockatrice/rules/card_script_library.cpp libcockatrice/rules/cost.cpp
-                             libcockatrice/rules/count_expr.cpp libcockatrice/rules/pt_static.cpp
+                             libcockatrice/rules/card_script_library.cpp libcockatrice/rules/combat_restriction.cpp
+                             libcockatrice/rules/cost.cpp libcockatrice/rules/cost_modifier.cpp
+                             libcockatrice/rules/count_expr.cpp libcockatrice/rules/etb_counter.cpp
+                             libcockatrice/rules/keyword_grant.cpp libcockatrice/rules/pt_static.cpp
                              libcockatrice/rules/replacement_spec.cpp
                              libcockatrice/rules/script_support.cpp libcockatrice/rules/target_spec.cpp
                              libcockatrice/rules/token_effect.cpp libcockatrice/rules/trigger_spec.cpp
-                             libcockatrice/rules/valid_selector.cpp
+                             libcockatrice/rules/valid_selector.cpp libcockatrice/rules/zone_move_spec.cpp
 )
 
 target_include_directories(libcockatrice_rules PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

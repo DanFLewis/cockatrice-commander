@@ -1,0 +1,80 @@
+#include "keyword_grant.h"
+
+#include <QSet>
+
+#include "script_support.h"
+
+namespace rules
+{
+
+KeywordGrant KeywordGrant::parse(const ScriptAbility &ability)
+{
+    KeywordGrant result;
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
+        !ability.has(QStringLiteral("AddKeyword"))) {
+        return result;
+    }
+    // A static that works on cards in another zone does not change what is on the battlefield.
+    if (ability.has(QStringLiteral("AffectedZone")) &&
+        ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Battlefield")) {
+        return result;
+    }
+    result.present = true;
+
+    static const QSet<QString> allowed = {"Affected", "AffectedDefined", "AddKeyword", "AddPower", "AddToughness",
+                                          "AffectedZone", "EffectZone"};
+    for (const auto &param : ability.params) {
+        if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
+            result.unsupported.append(QStringLiteral("param:") + param.first);
+        }
+    }
+    if (ability.has(QStringLiteral("EffectZone")) &&
+        ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
+        result.unsupported.append(QStringLiteral("param:EffectZone"));
+    }
+
+    const bool hasAffected = ability.has(QStringLiteral("Affected"));
+    const QString affected = ability.param(QStringLiteral("Affected")).trimmed();
+    QString selector;
+    if (ability.has(QStringLiteral("AffectedDefined"))) {
+        const QString defined = ability.param(QStringLiteral("AffectedDefined")).trimmed();
+        if (defined == QLatin1String("Self") && !hasAffected) {
+            selector = QStringLiteral("Card.Self");
+        } else if ((defined == QLatin1String("Enchanted") || defined == QLatin1String("Equipped")) &&
+                   !affected.contains(QLatin1Char(','))) {
+            const QString attached = defined == QLatin1String("Enchanted") ? QStringLiteral("EnchantedBy")
+                                                                            : QStringLiteral("EquippedBy");
+            const QString base = hasAffected ? affected : QStringLiteral("Card");
+            selector = base + (base.contains(QLatin1Char('.')) ? QStringLiteral("+") : QStringLiteral(".")) + attached;
+        } else {
+            result.unsupported.append(QStringLiteral("affected:") + defined);
+        }
+    } else if (hasAffected) {
+        selector = affected;
+    } else {
+        result.unsupported.append(QStringLiteral("affected:missing"));
+    }
+    if (!selector.isEmpty()) {
+        result.affected = ValidSelector::parse(selector);
+        for (const QString &part : result.affected.unsupported) {
+            result.unsupported.append(QStringLiteral("valid:") + part);
+        }
+    }
+
+    for (const QString &raw : ability.param(QStringLiteral("AddKeyword")).split(QLatin1Char('&'))) {
+        const QString keyword = raw.trimmed();
+        if (keyword.isEmpty()) {
+            continue;
+        }
+        // Parameterised keywords (`Ward:2`, `Protection from black`, `MustBeBlockedBy Creature.X`) need more
+        // than a name to enforce.
+        if (keyword.contains(QLatin1Char(':')) || keyword.contains(QLatin1Char('.')) ||
+            keyword.startsWith(QLatin1String("Protection")) || keyword.startsWith(QLatin1String("MustBe"))) {
+            result.unsupported.append(QStringLiteral("keyword:") + keyword);
+        }
+        result.keywords.append(keyword);
+    }
+    return result;
+}
+
+} // namespace rules

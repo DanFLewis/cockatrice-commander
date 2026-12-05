@@ -142,6 +142,17 @@ cardsfolder.
    card to its owner's zone, DealDamage and targeted GainLife/LoseLife change a player's life.
    Shroud, Hexproof, Protection and Ward on the target's own script refuse. Tests:
    tests/rules and tests/movecard_tests/card_effects_test.cpp.)*
+5c. Counterspells (`Counter`, stack-effects plan S1).
+   *(done: `SP$ Counter | TargetType$ Spell | ValidTgts$ ...` targets a spell on any player's stack by the
+   same arrow rule. The target must match the selector (`Card`, `Card.nonCreature`, `Instant,Sorcery`, ...), not be
+   the counterspell itself or an offered-trigger token, and not say it can't be countered (`K:CantBeCountered` or
+   `R:Event$ Counter | ValidCard$ Card.Self`); otherwise the resolve is refused. The spell goes to its owner's
+   graveyard, or exile, hand or library per `Destination$`, with notice `SPELL_COUNTERED = 41`. Command_QueryValidTargets
+   lists the legal stack cards with `CardRef.zone = "stack"`. Undo (`ResolveUndoStep::CounterSpell`) puts the
+   countered spell back at its stack and game-wide stack slot, and is refused if it moved again. Not automated:
+   `TargetType$` other than `Spell` (Disallow), `UnlessCost$`, `Defined$ TriggeredSpellAbility`, spells cast from
+   another player's zone, and uncounterability granted by other cards. Replacement effects (Rest in Peace)
+   are not applied yet: TODO until the replacement layer merges.)*
 5b. Damage on permanents.
    *(done: `DealDamage` at creatures, planeswalkers and battles, untargeted `DealDamage` with
    `Defined$`, and `DamageAll`. Creatures get marked damage and, when it is lethal, are destroyed
@@ -175,6 +186,13 @@ cardsfolder.
    only records the card; `processGameCommand` makes the offers after a successful move, so resolves and
    undos never offer. Tokens carry server-only `offeredTrigger`/`offeredTriggerSource` state. Tests:
    tests/rules and `OfferedTriggersTest` in tests/movecard_tests/card_effects_test.cpp.)*
+7c. Watchers for ETB and dies (trigger-types slice 2). A face-up, scripted permanent whose `ChangesZone`
+   trigger has a supported `ValidCard$` selector (`Creature.Other+YouCtrl`, `Creature.OppCtrl`, ...) and
+   `TriggerZones$` absent or `Battlefield` is offered when a matching card enters or dies. Offers go on the
+   watcher's controller's stack, in turn order from the active player, then event order, then trigger index,
+   under the same flood caps. Only a clear match offers: a token with no script and no P/T is of unknown type
+   and offers nothing. Cards that left in the same command still watch (a wipe by hand), with null source.
+   Attachment props (`EnchantedBy`, ...) stay manual. Tests: `WatcherTriggersTest`, tests/rules/trigger_spec_test.cpp.
 7b. `Token` effect. Creates tokens from Forge token scripts (`TokenScript$` is a file base name, since many
    scripts share a `Name:`). Supported: integer `TokenAmount$`, a list of scripts, `TokenOwner$ You`,
    `TokenTapped$`. Tokens are made on the caster's battlefield face-up with the script's name, colour, P/T and
@@ -317,8 +335,8 @@ face is read).
   At most 100 tokens per resolve. Tokens made by script are typed; tokens made by hand are not.
 - Undo of a token-making spell removes its tokens, and is refused if one has moved or is gone (counters and
   tapping are fine).
-- Triggers stay manual (no offer is made) for: unsupported shapes and chains (watchers of other cards
-  such as `Creature.Other+YouCtrl`, `Card.Self+kicked`, `wasCast*`, `CheckSVar`/`IsPresent`/revolt
+- Triggers stay manual (no offer is made) for: unsupported shapes and chains (selectors the server can't judge,
+  such as `Card.Self+kicked`, `wasCast*`, `CheckSVar`/`IsPresent`/revolt
   conditions, `Static$ True`, other trigger modes), face-down and morph entries and turning a card face
   up, tokens and copies, cards another player or a judge puts on your battlefield, control changes,
   split cards, cards with a vetoing `S:` or `R:` line, MDFC and transform back faces, trigger ordering
