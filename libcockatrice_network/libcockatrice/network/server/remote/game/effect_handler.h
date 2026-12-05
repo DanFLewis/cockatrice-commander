@@ -89,6 +89,10 @@ struct EffectPlanContext
     /// planning-time bookkeeping only: nothing is stored, and the context is rebuilt on every resolve.
     /// The remembered cards of this resolve; null in a context built for a valid-target query.
     RememberedCards *remembered = nullptr;
+    /// Tokens the earlier links of this resolve already plan to create, across every link and handler. A handler
+    /// that creates tokens starts its plan from it (effectsupport::TokenPlan::total) and writes the new total back,
+    /// so the cap counts the whole resolve. Null in a context built for a valid-target query.
+    int *tokensPlanned = nullptr;
     std::function<bool(const Server_Card *)> isLeaving;     ///< a card an earlier link sends off the battlefield
     std::function<void(const Server_Card *)> markLeaving;   ///< records that this link does so
     std::function<bool(const Server_Card *)> isDamaged;     ///< a card an earlier link damages

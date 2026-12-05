@@ -192,9 +192,13 @@ public:
             if (const QString reason = copyBlock(ctx, copied); !reason.isEmpty()) {
                 return reason;
             }
-            if (spec.numCopies > effectsupport::MAX_TOKENS_PER_RESOLVE) {
+            const int already = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
+            if (already + spec.numCopies > effectsupport::MAX_TOKENS_PER_RESOLVE) {
                 return QStringLiteral("this would create more than %1 tokens; create them by hand")
                     .arg(effectsupport::MAX_TOKENS_PER_RESOLVE);
+            }
+            if (ctx.tokensPlanned) {
+                *ctx.tokensPlanned = already + spec.numCopies;
             }
             const rules::CardFace *face = serverrules::faceOf(*ctx.library, copied);
             int p = 0;

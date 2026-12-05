@@ -1100,6 +1100,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     handlerContext.ask = [&](const PromptSpec &spec, QStringList &keys) { return ask(spec, keys); };
     RememberedCards remembered; // planning-time only: never stored past this resolve
     handlerContext.remembered = &remembered;
+    handlerContext.tokensPlanned = &tokensPlanned;
     QHash<const Server_Player *, int> milledSoFar; // cards earlier Mill links of this plan take off each library
     for (const rules::ScriptAbility &link : supportedLinks) {
         const QString api = link.api;
