@@ -73,6 +73,7 @@ private:
     // ETB-COPY: the server dealt with this card's "enters as a copy" replacement (applied it, or the player declined,
     // or there was nothing to copy), so its printed 0/0 is not a surprise. Cleared by resetState().
     bool etbReplacementApplied = false;
+    bool etbCountersApplied = false; ///< the card's `etbCounter` keywords were applied for this entry
     QString chosenType;
     QString chosenColor;
     // Commander format: set when the card is designated a commander. Survives zone changes
@@ -401,6 +402,14 @@ public:
     bool getEtbReplacementApplied() const
     {
         return etbReplacementApplied;
+    }
+    bool getEtbCountersApplied() const
+    {
+        return etbCountersApplied;
+    }
+    void setEtbCountersApplied(bool value)
+    {
+        etbCountersApplied = value;
     }
     void setEtbReplacementApplied(bool value)
     {
