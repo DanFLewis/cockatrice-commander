@@ -49,6 +49,7 @@ struct CountExpr::Node
         ListProp,
         SourceCounters,
         PlayerCount,
+        HighestDiscarded, ///< PlayerCountPlayers$HighestValid<zones> Card.IsRemembered+YouOwn after a RememberDiscarded Discard
         OpponentCount,
         TargetHand,
         YourHand,
@@ -260,7 +261,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::ListProp:
             if (node.listName == QLatin1String("Remembered")) {
-                if (board.remembered) {
+                if (node.listProp == QLatin1String("Amount") && board.rememberedAmount.has_value()) {
+                    value = *board.rememberedAmount;
+                } else if (board.remembered) {
                     value = listProp(*board.remembered, node);
                 }
             } else if (board.targetedCard) {
@@ -282,6 +285,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::PlayerCount:
             value = board.playerCount;
+            break;
+        case Node::HighestDiscarded:
+            value = board.highestDiscarded;
             break;
         case Node::OpponentCount:
             value = board.opponentCount;
@@ -538,6 +544,16 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     if (head == QLatin1String("PlayerCountOpponents$Amount")) {
         node->kind = Node::OpponentCount;
         return node;
+    }
+    if (head.startsWith(QLatin1String("PlayerCountPlayers$HighestValid"))) {
+        // The most cards of the remembered (discarded) set any one player owns: Windfall. Only the remembered set is
+        // understood; the zone list in front of it names where Forge looks for the cards and does not change the count.
+        if (head.endsWith(QLatin1String(" Card.IsRemembered+YouOwn"))) {
+            node->kind = Node::HighestDiscarded;
+            return node;
+        }
+        reasons.append(QStringLiteral("count:PlayerCountPlayers$HighestValid"));
+        return nullptr;
     }
     if (head == QLatin1String("PlayerCountPlayers$Amount")) {
         node->kind = Node::PlayerCount;

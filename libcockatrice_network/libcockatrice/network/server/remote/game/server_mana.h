@@ -38,6 +38,14 @@ struct ManaRecord
     int lifePaid = 0;
     bool kickRecorded = false; ///< PayCost: the payment set the spell's kick count or Buyback; undoing it clears them
     bool xRecorded = false; ///< PayCost: the payment set the spell's xPaid; undoing it clears it
+    /// PayCost (PW-LOYALTY): the payment moved the loyalty counters of permanent `loyaltySourceId` by `loyaltyDelta`
+    /// (from `loyaltyBefore`) and used its turn's loyalty activation (`loyaltyPrevEpoch` is what it held before).
+    bool loyaltyRecorded = false;
+    int loyaltySourceId = -1;
+    QString loyaltySourceName;
+    int loyaltyDelta = 0;
+    int loyaltyBefore = 0;
+    int loyaltyPrevEpoch = -1;
     /// TapForMana (MANA-S9): the ability's cost had no `T`, so nothing was tapped (and undo untaps nothing).
     bool notTapped = false;
     /// TapForMana (MANA-S9): the cost sacrificed the permanent. The step is the resolver's own LeaveBattlefield undo
@@ -166,6 +174,7 @@ struct CostPayRequest
     bool hasKicks = false;    ///< the payer chose how many times to kick (ALT-S3)
     int kicks = 0;
     bool buyback = false;     ///< pay the Buyback cost too
+    bool altCost = false;     ///< pay the spell's AlternativeCost static instead of its mana cost (ALT-COST)
     bool hasCost = false;     ///< pay @c cost instead of the card's own (a keyword cost such as Cycling)
     rules::Cost cost;
 };
@@ -193,6 +202,7 @@ struct CostPayResult
     bool kickCharged = false;   ///< the request's kicks (or Buyback) are in the plan
     int kicksValue = 0;
     bool buybackCharged = false;
+    bool altCharged = false;    ///< the plan's cost is the spell's alternative cost
     QList<ManaSource> sources; ///< untapped sources left to tap
     QString cardName;          ///< empty for a face-down spell
     ManaRecord record;

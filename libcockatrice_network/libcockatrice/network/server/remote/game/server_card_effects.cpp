@@ -31,6 +31,7 @@
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
@@ -42,8 +43,10 @@
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/parsed_specs.h>
+#include <libcockatrice/rules/repeat_each.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/triggers/chapter.h>
 #include <libcockatrice/rules/token_effect.h>
@@ -107,10 +110,10 @@ struct Step
     /// LeaveBattlefield: the owner's zone the cards go to, and where in it (-1 is the bottom)
     QString destination = ZoneNames::GRAVE;
     int x = 0;
+    /// LeaveBattlefield: the cards are sacrificed (noted for Mode$ Sacrificed triggers and TurnHistory::sacrifices)
+    bool sacrificed = false;
     /// LeaveBattlefield: the permanent whose graveyard redirect sent these cards to `destination` (one notice per step)
     const Server_Card *redirector = nullptr;
-    /// LeaveBattlefield: true when this move is a Sacrifice effect (recorded in TurnHistory::sacrifices)
-    bool isSacrifice = false;
     /// Designation: a Command_SetDesignation::Designation value
     int designation = 0;
     /** CreateTokens: token script names and how many of each, and whether they enter tapped */
@@ -705,6 +708,67 @@ QString readLinkTargets(const rules::CardScriptLibrary &library,
     return {};
 }
 
+/// OFFER-TARGET: every target @p link could take, for an offered trigger with no arrow: the players and the cards on
+/// the battlefield (and in the zones the handler names) that pass the same checks an arrow's target does. A target
+/// whose legality can't be told sets @p unknownSeen and is left out.
+void collectLegalTargets(const rules::CardScriptLibrary &library,
+                         Server_Player *caster,
+                         const Server_Card *spell,
+                         const Server_Card *source,
+                         const rules::ScriptAbility &link,
+                         const QStringList &otherZones,
+                         const QList<Server_Player *> &players,
+                         bool allowX,
+                         std::optional<int> xValue,
+                         QList<Target> &out,
+                         bool &unknownSeen)
+{
+    const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
+    const rules::TargetSpec spec = rules::TargetSpec::parse(valid, allowX);
+    if (!spec.isSupported()) {
+        unknownSeen = true;
+        return;
+    }
+    QString ignored;
+    for (Server_Player *player : players) {
+        if (spec.players != rules::TargetSpec::None) {
+            const Legality legality = playerTargetLegality(spec, valid, caster, player, ignored);
+            if (legality == Legality::Legal) {
+                Target target;
+                target.player = player;
+                out.append(target);
+            }
+        }
+        if (!spec.hasCards) {
+            continue;
+        }
+        QStringList zoneNames{QString::fromLatin1(ZoneNames::TABLE)};
+        for (const QString &other : otherZones) {
+            if (other != QLatin1String(ZoneNames::TABLE)) {
+                zoneNames.append(other);
+            }
+        }
+        for (const QString &zoneName : zoneNames) {
+            Server_CardZone *zone = player->getZones().value(zoneName);
+            for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+                Server_Player *controller = nullptr;
+                const Legality legality =
+                    cardTargetLegality(library, caster, spec, valid, card, controller, ignored, source, otherZones,
+                                       spell, xValue);
+                if (legality == Legality::Unknown) {
+                    unknownSeen = true;
+                } else if (legality == Legality::Legal) {
+                    Target target;
+                    target.card = card;
+                    target.controller = controller;
+                    target.zone = zoneName;
+                    out.append(target);
+                }
+            }
+        }
+    }
+}
+
 QString describeSkippedLink(const rules::ScriptAbility &link, const QStringList &reasons)
 {
     const QString api = link.api.isEmpty() ? QStringLiteral("effect") : link.api;
@@ -883,6 +947,23 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 return QStringLiteral("this trigger's effect (%1) is missing from the card").arg(execute);
             }
             firstLink = rules::ScriptAbility::parse(face.svars.value(execute));
+        } else if (index == rules::kGrantedTriggerOffer) {
+            // ANIM-TRIG: a trigger an Animate granted to a permanent; the token is the granting card, and its SVar
+            // holds the trigger line and (through Execute$) the chain. It resolves even if the grant has ended.
+            const QString triggerSvar = card->getOfferedTriggerSvar().trimmed();
+            if (triggerSvar.isEmpty() || !face.svars.contains(triggerSvar)) {
+                return QStringLiteral("the trigger this came from is no longer on the card; move it away");
+            }
+            const rules::ScriptAbility triggerLine = rules::effectTriggerLine(face.svars.value(triggerSvar));
+            if (const QStringList why = rules::checkTriggerLine(face, triggerLine); !why.isEmpty()) {
+                return QStringLiteral("not automated yet (%1)").arg(why.join(QStringLiteral(", ")));
+            }
+            const QString execute = triggerLine.param(QStringLiteral("Execute")).trimmed();
+            if (execute.isEmpty() || !face.svars.contains(execute)) {
+                return QStringLiteral("this trigger's effect (%1) is missing from the card").arg(execute);
+            }
+            firstLink = rules::ScriptAbility::parse(face.svars.value(execute));
+            triggerScope = rules::triggerScopeFor(triggerLine);
         } else if (rules::isEffectTriggerOffer(index)) {
             // A trigger of a resolved Effect (FX-S3): the game's effect list says which SVar, the face holds the chain.
             const EffectStatic *entry = nullptr;
@@ -992,6 +1073,13 @@ QString CardEffectResolver::resolve(Server_Card *card,
             }
             return result;
         }
+        if (rules::isRememberedPlayer(defined)) {
+            // REPEAT-EACH: the player this iteration of a RepeatEach is on.
+            if (Server_Player *p = findLivePlayer(game, rules::rememberedPlayerId(defined))) {
+                result.append(p);
+            }
+            return result;
+        }
         if (defined == QLatin1String("TargetedController")) {
             if (targetedController && !targetedController->getConceded()) {
                 result.append(targetedController);
@@ -1080,7 +1168,39 @@ QString CardEffectResolver::resolve(Server_Card *card,
         QStringList keys;
         const QStringList linkCheck =
             rules::checkAbilityLink(link, playerWasChosen, &face.svars, triggerScope, expandedHasTarget);
-        if (link.api == QLatin1String("Charm") && linkCheck.isEmpty()) {
+        if (link.api == QLatin1String("RepeatEach") && linkCheck.isEmpty()) {
+            // REPEAT-EACH: the sub-ability chain once for each player, the player standing in for Player.IsRemembered.
+            const rules::RepeatEachPlan plan = rules::RepeatEachPlan::parse(link, face.svars);
+            QList<Server_Player *> each;
+            for (Server_Player *p : players) {
+                if (plan.who == rules::RepeatEachPlan::Who::Players || p != caster) {
+                    each.append(p);
+                }
+            }
+            if (each.size() * plan.chain.size() > 64) {
+                halted = true;
+                prompts.refusal = QStringLiteral("this repeats too many effects to plan; resolve it by hand");
+                return;
+            }
+            for (Server_Player *p : each) {
+                const auto stat = [p](const QString &name) {
+                    if (name == QLatin1String("LifeTotal")) {
+                        return p->getLifeTotal();
+                    }
+                    const char *zoneName = name == QLatin1String("CardsInHand")      ? ZoneNames::HAND
+                                           : name == QLatin1String("CardsInLibrary") ? ZoneNames::DECK
+                                                                                      : ZoneNames::GRAVE;
+                    const Server_CardZone *zone = p->getZones().value(zoneName);
+                    return zone ? int(zone->getCards().size()) : 0;
+                };
+                for (const rules::ScriptAbility &each_link : plan.instantiate(p->getPlayerId(), stat)) {
+                    self(self, each_link, depth + 1);
+                    if (halted) {
+                        return;
+                    }
+                }
+            }
+        } else if (link.api == QLatin1String("Charm") && linkCheck.isEmpty()) {
             const QStringList modes = link.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts);
             const int most = link.param(QStringLiteral("CharmNum"), QStringLiteral("1")).toInt();
             const int least = link.param(QStringLiteral("MinCharmNum"), QString::number(most)).toInt();
@@ -1429,101 +1549,169 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 }
             }
             QList<Server_Arrow *> arrows = arrowsFrom(caster, card);
-            std::sort(arrows.begin(), arrows.end(),
-                      [](const Server_Arrow *a, const Server_Arrow *b) { return a->getId() < b->getId(); });
-            QList<QList<Server_Arrow *>> assigned(ranges.size());
-            if (ranges.size() == 1) {
-                const LinkRange &range = ranges.first();
-                if (const QString reason = arrowCountReason(supportedLinks.at(range.index), range.min, range.max,
-                                                            arrows.size());
-                    !reason.isEmpty()) {
-                    return reason;
-                }
-                assigned[0] = arrows;
-            } else {
-                int sumMin = 0;
-                int sumMax = 0;
-                bool allFixed = true;
+            bool hasStackTargetLink = false; // a Counter link's targets are spells, which a pick doesn't list
+            for (const int index : targetedIdx) {
+                hasStackTargetLink = hasStackTargetLink || supportedLinks.at(index).api == QLatin1String("Counter");
+            }
+            if (card->isOfferedTrigger() && arrows.isEmpty() && !hasStackTargetLink) {
+                // An offered trigger or chapter with no arrow: the controller picks each link's targets from what is
+                // legal, so nobody has to know to draw one. An arrow, when there is one, wins (the branch below).
+                int legalTotal = 0;
                 for (const LinkRange &range : ranges) {
-                    sumMin += range.min;
-                    sumMax += range.max;
-                    allFixed = allFixed && range.min == range.max;
+                    const rules::ScriptAbility &link = supportedLinks.at(range.index);
+                    const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
+                    const bool allowXHere = hasComputableX(face.svars);
+                    QList<Target> candidates;
+                    bool unknownSeen = false;
+                    collectLegalTargets(library, caster, card, sourcePermanent, link, range.otherZones, players,
+                                        allowXHere, targetX, candidates, unknownSeen);
+                    if (candidates.isEmpty() && unknownSeen) {
+                        return QStringLiteral("can't tell which targets are legal (%1); resolve it by hand").arg(valid);
+                    }
+                    QList<Target> picked;
+                    const int lo = qMin(range.min, int(candidates.size()));
+                    const int hi = qMin(range.max, int(candidates.size()));
+                    if (hi > 0) {
+                        PromptSpec spec;
+                        spec.kind = PromptSpec::PickCards;
+                        spec.min = lo;
+                        spec.max = hi;
+                        spec.declinesOffer = true;
+                        const QString tgtPrompt = link.param(QStringLiteral("TgtPrompt")).trimmed();
+                        spec.text = tgtPrompt.isEmpty() ? QStringLiteral("Choose a target for %1").arg(nameOf(card))
+                                                        : tgtPrompt;
+                        for (const Target &each : candidates) {
+                            PromptOption option;
+                            if (each.card) {
+                                option.key = QStringLiteral("c%1").arg(each.card->getId());
+                                option.label = nameOf(each.card);
+                                option.playerId = each.controller ? each.controller->getPlayerId() : -1;
+                                option.zoneName = each.zone;
+                                option.cardId = each.card->getId();
+                            } else {
+                                option.key = QStringLiteral("p%1").arg(each.player->getPlayerId());
+                                option.label = each.player->getPlayerName();
+                                option.playerId = each.player->getPlayerId();
+                            }
+                            spec.options.append(option);
+                        }
+                        QStringList keys;
+                        if (!ask(spec, keys)) {
+                            return prompts.refusal; // empty when cursor->needed holds the question to ask
+                        }
+                        for (const Target &each : candidates) {
+                            const QString key = each.card ? QStringLiteral("c%1").arg(each.card->getId())
+                                                          : QStringLiteral("p%1").arg(each.player->getPlayerId());
+                            if (keys.contains(key)) {
+                                picked.append(each);
+                            }
+                        }
+                    } else if (range.min > 0) {
+                        droppedTargets.append(QStringLiteral("no legal target for %1").arg(valid));
+                    }
+                    legalTotal += int(picked.size());
+                    linkTargets[range.index] = picked;
                 }
-                if (arrows.isEmpty()) {
-                    return QStringLiteral("draw an arrow from this spell on the stack to each of its targets, then resolve");
+                if (legalTotal == 0) {
+                    fizzled = true;
                 }
-                if (arrows.size() < sumMin || arrows.size() > sumMax) {
-                    return QStringLiteral("this spell needs %1 targets across its effects, but has %2 arrows; draw or "
-                                          "remove arrows")
-                        .arg(sumMin == sumMax ? QString::number(sumMin) : QStringLiteral("%1 to %2").arg(sumMin).arg(sumMax))
-                        .arg(arrows.size());
+            } else {
+                std::sort(arrows.begin(), arrows.end(),
+                          [](const Server_Arrow *a, const Server_Arrow *b) { return a->getId() < b->getId(); });
+                QList<QList<Server_Arrow *>> assigned(ranges.size());
+                if (ranges.size() == 1) {
+                    const LinkRange &range = ranges.first();
+                    if (const QString reason = arrowCountReason(supportedLinks.at(range.index), range.min, range.max,
+                                                                arrows.size());
+                        !reason.isEmpty()) {
+                        return reason;
+                    }
+                    assigned[0] = arrows;
+                } else {
+                    int sumMin = 0;
+                    int sumMax = 0;
+                    bool allFixed = true;
+                    for (const LinkRange &range : ranges) {
+                        sumMin += range.min;
+                        sumMax += range.max;
+                        allFixed = allFixed && range.min == range.max;
+                    }
+                    if (arrows.isEmpty()) {
+                        return QStringLiteral("draw an arrow from this spell on the stack to each of its targets, then resolve");
+                    }
+                    if (arrows.size() < sumMin || arrows.size() > sumMax) {
+                        return QStringLiteral("this spell needs %1 targets across its effects, but has %2 arrows; draw or "
+                                              "remove arrows")
+                            .arg(sumMin == sumMax ? QString::number(sumMin) : QStringLiteral("%1 to %2").arg(sumMin).arg(sumMax))
+                            .arg(arrows.size());
+                    }
+                    QList<Server_Arrow *> rest = arrows;
+                    int minAfter = sumMin;
+                    int maxAfter = sumMax;
+                    for (int i = 0; i < ranges.size(); ++i) {
+                        const LinkRange &range = ranges.at(i);
+                        minAfter -= range.min;
+                        maxAfter -= range.max;
+                        if (i == ranges.size() - 1) {
+                            assigned[i] = rest;
+                            break;
+                        }
+                        const int lo = qMax(range.min, int(rest.size()) - maxAfter);
+                        const int hi = qMin(range.max, int(rest.size()) - minAfter);
+                        if (allFixed || (lo == hi && lo == int(rest.size()))) {
+                            // Unambiguous: each link takes the next arrows in the order they were declared.
+                            assigned[i] = rest.mid(0, hi);
+                            rest = rest.mid(hi);
+                            continue;
+                        }
+                        PromptSpec spec;
+                        spec.kind = PromptSpec::PickMode;
+                        spec.min = lo;
+                        spec.max = hi;
+                        spec.text = QStringLiteral("Choose the targets of %1 (%2)")
+                                        .arg(supportedLinks.at(range.index).api,
+                                             lo == hi ? QString::number(lo) : QStringLiteral("%1 to %2").arg(lo).arg(hi));
+                        for (Server_Arrow *arrow : rest) {
+                            Server_ArrowTarget *item = arrow->getTargetItem();
+                            QString label = QStringLiteral("target");
+                            if (auto *pickedCard = dynamic_cast<Server_Card *>(item)) {
+                                label = nameOf(pickedCard);
+                            } else if (auto *pickedPlayer = dynamic_cast<Server_Player *>(item)) {
+                                label = pickedPlayer->getPlayerName();
+                            }
+                            spec.options.append({QString::number(arrow->getId()), label});
+                        }
+                        QStringList keys;
+                        if (!ask(spec, keys)) {
+                            return prompts.refusal;
+                        }
+                        for (Server_Arrow *arrow : rest) {
+                            if (keys.contains(QString::number(arrow->getId()))) {
+                                assigned[i].append(arrow);
+                            }
+                        }
+                        for (Server_Arrow *arrow : assigned[i]) {
+                            rest.removeOne(arrow);
+                        }
+                    }
                 }
-                QList<Server_Arrow *> rest = arrows;
-                int minAfter = sumMin;
-                int maxAfter = sumMax;
+                const bool dropIllegal = arrows.size() > 1;
+                int legalTotal = 0;
                 for (int i = 0; i < ranges.size(); ++i) {
-                    const LinkRange &range = ranges.at(i);
-                    minAfter -= range.min;
-                    maxAfter -= range.max;
-                    if (i == ranges.size() - 1) {
-                        assigned[i] = rest;
-                        break;
+                    QList<Target> found;
+                    if (const QString reason = readLinkTargets(library, caster, card, sourcePermanent,
+                                                               supportedLinks.at(ranges.at(i).index), assigned.at(i), found,
+                                                               droppedTargets, ranges.at(i).otherZones, dropIllegal,
+                                                               allowX, targetX);
+                        !reason.isEmpty()) {
+                        return reason;
                     }
-                    const int lo = qMax(range.min, int(rest.size()) - maxAfter);
-                    const int hi = qMin(range.max, int(rest.size()) - minAfter);
-                    if (allFixed || (lo == hi && lo == int(rest.size()))) {
-                        // Unambiguous: each link takes the next arrows in the order they were declared.
-                        assigned[i] = rest.mid(0, hi);
-                        rest = rest.mid(hi);
-                        continue;
-                    }
-                    PromptSpec spec;
-                    spec.kind = PromptSpec::PickMode;
-                    spec.min = lo;
-                    spec.max = hi;
-                    spec.text = QStringLiteral("Choose the targets of %1 (%2)")
-                                    .arg(supportedLinks.at(range.index).api,
-                                         lo == hi ? QString::number(lo) : QStringLiteral("%1 to %2").arg(lo).arg(hi));
-                    for (Server_Arrow *arrow : rest) {
-                        Server_ArrowTarget *item = arrow->getTargetItem();
-                        QString label = QStringLiteral("target");
-                        if (auto *pickedCard = dynamic_cast<Server_Card *>(item)) {
-                            label = nameOf(pickedCard);
-                        } else if (auto *pickedPlayer = dynamic_cast<Server_Player *>(item)) {
-                            label = pickedPlayer->getPlayerName();
-                        }
-                        spec.options.append({QString::number(arrow->getId()), label});
-                    }
-                    QStringList keys;
-                    if (!ask(spec, keys)) {
-                        return prompts.refusal;
-                    }
-                    for (Server_Arrow *arrow : rest) {
-                        if (keys.contains(QString::number(arrow->getId()))) {
-                            assigned[i].append(arrow);
-                        }
-                    }
-                    for (Server_Arrow *arrow : assigned[i]) {
-                        rest.removeOne(arrow);
-                    }
+                    legalTotal += int(found.size());
+                    linkTargets[ranges.at(i).index] = found;
                 }
-            }
-            const bool dropIllegal = arrows.size() > 1;
-            int legalTotal = 0;
-            for (int i = 0; i < ranges.size(); ++i) {
-                QList<Target> found;
-                if (const QString reason = readLinkTargets(library, caster, card, sourcePermanent,
-                                                           supportedLinks.at(ranges.at(i).index), assigned.at(i), found,
-                                                           droppedTargets, ranges.at(i).otherZones, dropIllegal,
-                                                           allowX, targetX);
-                    !reason.isEmpty()) {
-                    return reason;
+                if (legalTotal == 0) {
+                    fizzled = true;
                 }
-                legalTotal += int(found.size());
-                linkTargets[ranges.at(i).index] = found;
-            }
-            if (legalTotal == 0) {
-                fizzled = true;
             }
         }
     }
@@ -1565,10 +1753,10 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     redirected.destination = verdict.zone;
                     redirected.x = verdict.libraryPosition;
                     redirected.redirector = verdict.redirector;
-                    redirected.isSacrifice = step.isSacrifice;
+                    redirected.sacrificed = step.sacrificed;
                     it = redirectedSteps.insert(key, redirected);
-                } else if (step.isSacrifice) {
-                    it->isSacrifice = true;
+                } else if (step.sacrificed) {
+                    it->sacrificed = true;
                 }
                 it->cards[{battlefield, owner}].append(permanent);
             } else {
@@ -1667,6 +1855,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
         return QStringLiteral("%1 is not a creature, planeswalker or battle; resolve it by hand").arg(nameOf(permanent));
     };
     int tokensPlanned = 0;
+    QList<rules::CardFacts> plannedTokenFacts; // one per token the Token links so far plan (see EffectPlanContext)
     int supportedEffects = 0;
     bool spellPlaced = false; // a handler moves the spell itself (EffectPlan::placesSpell)
     QString firstUnmodelledReason;
@@ -1712,10 +1901,12 @@ QString CardEffectResolver::resolve(Server_Card *card,
     remembered.produced = delayedRemembers;
     handlerContext.remembered = &remembered;
     handlerContext.tokensPlanned = &tokensPlanned;
+    handlerContext.plannedTokenFacts = &plannedTokenFacts;
     QHash<const Server_Player *, int> milledSoFar; // cards earlier Mill and Draw links of this plan take off each library
     // PROMPT-AFTER: the cards earlier Draw links of this plan will put into each hand, in draw order, so a later
     // Discard can ask about them before anything has moved (the library's top cards are known to the server).
     QHash<const Server_Player *, QList<Server_Card *>> plannedDrawn;
+    bool spellSelfExile = false;     // an `Origin$ Stack | Destination$ Exile` link: the spell is exiled, not binned
     bool handChangedByOther = false; // a link other than Draw changed a hand: later hand picks can't be asked
     for (const auto &payment : unlessPayments) {
         Step step{Step::Handler, {}, 0};
@@ -1751,8 +1942,36 @@ QString CardEffectResolver::resolve(Server_Card *card,
         if (api == QLatin1String("Cleanup")) {
             if (link.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True")) {
                 remembered.cards.clear();
+                remembered.amount.reset();
                 remembered.produced = false;
+                remembered.highestDiscarded = -1;
             }
+            continue;
+        }
+        if (link.has(QStringLiteral("ConditionCheckSVar"))) {
+            rules::ConditionCompare cmp; // Forge default: GE 1
+            if (link.has(QStringLiteral("ConditionSVarCompare")) &&
+                !rules::ConditionCompare::parse(link.param(QStringLiteral("ConditionSVarCompare")), cmp)) {
+                return QStringLiteral("this effect has a condition the server can't read; resolve it by hand");
+            }
+            int left = 0;
+            if (!effectsupport::amountOf(link, QStringLiteral("ConditionCheckSVar"), handlerContext, &left)) {
+                return QStringLiteral("this effect's condition can't be counted; resolve it by hand");
+            }
+            int right = cmp.value;
+            if (!cmp.operandSVar.isEmpty() && !effectsupport::evalAmount(cmp.operandSVar, handlerContext, &right)) {
+                return QStringLiteral("this effect's condition can't be counted; resolve it by hand");
+            }
+            if (!cmp.test(left, right)) {
+                ++supportedEffects;
+                continue;
+            }
+        }
+        if (link.isSpellSelfExile()) {
+            if (card->isOfferedTrigger()) {
+                return QStringLiteral("exiling an ability's source is not resolved by the server yet; resolve it by hand");
+            }
+            spellSelfExile = true; // applied where the spell leaves the stack
             continue;
         }
         auto blocked = [&](int events) -> QString {
@@ -2282,6 +2501,12 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 }
                 tokenOwner = targetedController;
             }
+            for (const auto &made : tokenPlan.tokens) {
+                for (int n = 0; n < made.second; ++n) {
+                    plannedTokenFacts.append(effectsupport::plannedTokenFacts(library, made.first, tokenOwner == caster,
+                                                                              tokenPlan.tapped));
+                }
+            }
             Step step{Step::CreateTokens, {}, 0};
             step.controller = tokenOwner;
             step.tapped = tokenPlan.tapped;
@@ -2295,12 +2520,15 @@ QString CardEffectResolver::resolve(Server_Card *card,
             const bool discard = api == QLatin1String("Discard");
             const QString validKey = discard ? QStringLiteral("DiscardValid") : QStringLiteral("SacValid");
             const QString valid = link.param(validKey).trimmed();
+            // Mode$ Hand: the whole hand goes, nobody chooses; NumCards$ is not read.
+            const bool wholeHand = discard && link.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Hand");
             const rules::ValidSelector selector =
                 rules::ValidSelector::parse(valid.isEmpty() ? QStringLiteral("Card") : valid);
             int amount = 0;
-            if (!effectsupport::amountOf(link, discard ? QStringLiteral("NumCards") : QStringLiteral("Amount"),
-                                         handlerContext, &amount, QStringLiteral("1")) ||
-                amount < 0) {
+            if (!wholeHand &&
+                (!effectsupport::amountOf(link, discard ? QStringLiteral("NumCards") : QStringLiteral("Amount"),
+                                          handlerContext, &amount, QStringLiteral("1")) ||
+                 amount < 0)) {
                 return QStringLiteral("this spell has no amount the server can read");
             }
             const QList<Server_Player *> affected =
@@ -2327,7 +2555,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     }
                 }
                 QList<Server_Card *> chosen = candidates;
-                if (amount == 0) {
+                if (wholeHand) {
+                    chosen = candidates;
+                } else if (amount == 0) {
                     chosen.clear();
                 } else if (candidates.size() > amount) {
                     PromptSpec spec;
@@ -2369,6 +2599,10 @@ QString CardEffectResolver::resolve(Server_Card *card,
                         }
                     }
                 }
+                if (discard && link.param(QStringLiteral("RememberDiscarded")).trimmed() == QLatin1String("True")) {
+                    // Windfall: the count of the largest discard this link makes, for a later Draw's amount.
+                    remembered.highestDiscarded = qMax(remembered.highestDiscarded, int(chosen.size()));
+                }
                 if (discard) {
                     if (!chosen.isEmpty()) {
                         Step step{Step::Discard, {p}, 0};
@@ -2377,7 +2611,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     }
                 } else {
                     Step step{Step::LeaveBattlefield, {}, 0};
-                    step.isSacrifice = true;
+                    step.sacrificed = true;
                     for (Server_Card *c : chosen) {
                         const QString reason = leave(c, p, step);
                         if (!reason.isEmpty()) {
@@ -2398,6 +2632,22 @@ QString CardEffectResolver::resolve(Server_Card *card,
         } else if ((api == QLatin1String("Pump") && (targeted || link.has(QStringLiteral("Defined")))) ||
                    (api == QLatin1String("PumpAll") && !targeted)) {
             EndOfTurnBuff proto;
+            // A counted amount (+X) sees the tokens earlier Token links plan (EffectPlanContext::plannedTokenFacts).
+            // Tokens some other link makes (a copy, a played token) aren't modelled, so after those the count would
+            // be read without them and the pump would silently do nothing: the resolve is left to the player.
+            if (tokensPlanned > plannedTokenFacts.size()) {
+                bool literal = true;
+                for (const char *key : {"NumAtt", "NumDef"}) {
+                    link.param(QString::fromLatin1(key), QStringLiteral("0")).trimmed().toInt(&literal);
+                    if (!literal) {
+                        break;
+                    }
+                }
+                if (!literal) {
+                    return QStringLiteral("a pump counted from the board after a link that creates tokens: resolve it by "
+                                          "hand");
+                }
+            }
             if (!effectsupport::amountOf(link, QStringLiteral("NumAtt"), handlerContext, &proto.addPower,
                                          QStringLiteral("0")) ||
                 !effectsupport::amountOf(link, QStringLiteral("NumDef"), handlerContext, &proto.addToughness,
@@ -2531,6 +2781,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     // The spell itself goes from the stack to the graveyard (offered triggers are ability tokens, not spells).
     effectsupport::MoveVerdict spellVerdict;
     bool flashbackExile = false;
+    bool adventureExile = false; // FACES-S: an adventure half that resolved is exiled "on an adventure"
     if (!card->isOfferedTrigger()) {
         spellVerdict = moveVerdict(library, players, card, caster, caster, QStringLiteral("Stack"),
                                    spellPlaced ? QStringLiteral("Battlefield") : QStringLiteral("Graveyard"));
@@ -2549,12 +2800,18 @@ QString CardEffectResolver::resolve(Server_Card *card,
             spellVerdict.zone = ZoneNames::EXILE;
             flashbackExile = true;
         }
+        if (!spellPlaced && !fizzled && !flashbackExile && !card->getDestroyOnZoneChange() && !card->getFaceDown() &&
+            choice.script->alternateMode == QLatin1String("Adventure") && choice.face == 1 && !spellVerdict.redirector) {
+            spellVerdict.zone = ZoneNames::EXILE;
+            adventureExile = true;
+        }
     }
 
     // ALT-S3: a spell whose Buyback cost was paid returns to its owner's hand instead of the graveyard. Flashback's exile
     // wins; a spell that is a copy has nothing to return; a replacement that already moves it is left to the player.
     bool buybackToHand = false;
-    if (!card->isOfferedTrigger() && !spellPlaced && !flashbackExile && !fizzled && card->isBuybackPaid() &&
+    if (!card->isOfferedTrigger() && !spellPlaced && !flashbackExile && !adventureExile && !fizzled &&
+        card->isBuybackPaid() &&
         !card->getDestroyOnZoneChange()) {
         if (spellVerdict.redirector) {
             return QStringLiteral("%1 changes where the spell goes and it has Buyback; resolve it by hand")
@@ -2562,6 +2819,25 @@ QString CardEffectResolver::resolve(Server_Card *card,
         }
         buybackToHand = true;
         spellVerdict.zone = ZoneNames::HAND;
+    }
+
+    // TGT-NONE: "Exile CARDNAME" as the last link: the resolved spell goes to exile instead of the graveyard. Flashback
+    // already exiles it; Buyback's hand return wins over nothing (the script exiles it, so the two are manual together).
+    bool spellToExile = false;
+    if (spellSelfExile && !card->isOfferedTrigger() && !spellPlaced && !flashbackExile && !adventureExile && !fizzled &&
+        !card->getDestroyOnZoneChange()) {
+        if (buybackToHand) {
+            return QStringLiteral("%1 exiles itself and it has Buyback; resolve it by hand").arg(nameOf(card));
+        }
+        spellVerdict = moveVerdict(library, players, card, caster, caster, QStringLiteral("Stack"),
+                                   QStringLiteral("Exile"));
+        if (spellVerdict.blocker || spellVerdict.redirector) {
+            const Server_Card *replacer = spellVerdict.blocker ? spellVerdict.blocker : spellVerdict.redirector;
+            return QStringLiteral("%1 changes where the spell goes and it exiles itself; resolve it by hand")
+                .arg(nameOf(replacer));
+        }
+        spellToExile = true;
+        spellVerdict.zone = ZoneNames::EXILE;
     }
 
     ResolveRecord record;
@@ -2573,7 +2849,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     record.originalStackIndex = qMax(0, stack->getCards().indexOf(card));
     record.globalStackIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
     record.spellSnapshot = snapshotCard(card, caster->getPlayerId(), caster->getPlayerId(), ZoneNames::GRAVE, 0);
-    if (spellVerdict.redirector || flashbackExile || buybackToHand) {
+    if (spellVerdict.redirector || flashbackExile || adventureExile || buybackToHand || spellToExile) {
         record.spellZone = spellVerdict.zone;
     }
 
@@ -2864,12 +3140,19 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 }
                 ResolveUndoStep undoStep;
                 undoStep.kind = ResolveUndoStep::LeaveBattlefield;
+                if (step.sacrificed) {
+                    for (auto it = step.cards.cbegin(); it != step.cards.cend(); ++it) {
+                        for (Server_Card *permanent : it.value()) {
+                            game->noteSacrificed(permanent, it.key().first->getPlayerId());
+                        }
+                    }
+                }
                 for (auto it = step.cards.cbegin(); it != step.cards.cend(); ++it) {
                     Server_Player *battlefield = it.key().first;
                     Server_Player *owner = it.key().second;
                     const int batchStart = undoStep.leftBattlefield.size();
                     for (Server_Card *permanent : it.value()) {
-                        if (step.isSacrifice) {
+                        if (step.sacrificed) {
                             rules::CardFacts sacFacts = factsOf(library, permanent, true, false);
                             if (permanent->getFaceDown()) {
                                 sacFacts.typesKnown = false;
@@ -2961,8 +3244,42 @@ QString CardEffectResolver::resolve(Server_Card *card,
             exiled.set_zone_name(ZoneNames::EXILE);
             exiled.set_reason("flashback");
             ges.enqueueGameEvent(exiled, caster->getPlayerId());
+        } else if (adventureExile) {
+            const QString name = nameOf(card);
+            Server_CardZone *exile = caster->getZones().value(ZoneNames::EXILE);
+            const QList<Server_Card *> exiledBefore = exile->getCards();
+            moveCards(ges, caster, stack, {card}, exile, 0);
+            // The move makes a new card in exile; `card` is gone.
+            Server_Card *exiled = nullptr;
+            for (Server_Card *candidate : exile->getCards()) {
+                if (!exiledBefore.contains(candidate)) {
+                    exiled = candidate;
+                }
+            }
+            const int spellId = exiled ? exiled->getId() : -1;
+            record.spellMovedCardId = spellId;
+            if (exiled) {
+                // Exile has no coordinates, so the attribute helper refuses it: set it and tell the clients.
+                exiled->setAnnotation(QStringLiteral("On an adventure"));
+                Event_SetCardAttr annotated;
+                annotated.set_zone_name(ZoneNames::EXILE);
+                annotated.set_card_id(spellId);
+                annotated.set_attribute(AttrAnnotation);
+                annotated.set_attr_value("On an adventure");
+                ges.enqueueGameEvent(annotated, caster->getPlayerId());
+            }
+            Event_GameLogNotice exiledNotice;
+            exiledNotice.set_notice_type(Event_GameLogNotice::ALT_CAST_EXILED);
+            exiledNotice.set_card_id(spellId);
+            exiledNotice.set_card_name(name.toStdString());
+            exiledNotice.set_zone_name(ZoneNames::EXILE);
+            exiledNotice.set_reason("adventure");
+            ges.enqueueGameEvent(exiledNotice, caster->getPlayerId());
         } else if (buybackToHand) {
             moveCards(ges, caster, stack, {card}, caster->getZones().value(ZoneNames::HAND), 0);
+            record.spellMovedCardId = card->getId();
+        } else if (spellToExile) {
+            moveCards(ges, caster, stack, {card}, caster->getZones().value(ZoneNames::EXILE), 0);
             record.spellMovedCardId = card->getId();
         } else if (spellVerdict.redirector) {
             // A replacement sends the resolved spell to another zone; undo takes it back from there.
@@ -3074,8 +3391,8 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
         refuse(Response_ValidTargets::UNSUPPORTED, QStringLiteral("face-down spells are resolved by hand"));
         return;
     }
-    const auto lookup = library.find(spell->getName());
-    if (!lookup) {
+    const FaceChoice lookup = chooseFace(library, spell);
+    if (!lookup.script) {
         refuse(Response_ValidTargets::NO_SCRIPT, QStringLiteral("no card script for this card"));
         return;
     }

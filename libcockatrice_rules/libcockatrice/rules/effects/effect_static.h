@@ -16,6 +16,11 @@ namespace rules
 constexpr int kEffectTriggerOfferBase = 100000;
 constexpr int kEffectTriggerStride = 32; ///< also the cap on triggers one Effect may name
 
+/// ANIM-TRIG: the index an offered token carries when it stands for a trigger an Animate granted to a permanent
+/// (`Triggers$`). The token is named after the granting card and its `offeredTriggerSvar` names the trigger SVar of
+/// that card's face; its source is the permanent that has the trigger.
+constexpr int kGrantedTriggerOffer = 92001;
+
 [[nodiscard]] inline bool isEffectTriggerOffer(int offeredIndex)
 {
     return offeredIndex >= kEffectTriggerOfferBase;

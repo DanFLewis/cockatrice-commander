@@ -14,6 +14,7 @@
 #include <tuple>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -373,6 +374,7 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
                                              player->getPlayerId(), card->getId()});
         }
     }
+    game->noteSacrificed(card, player->getPlayerId());
     apply(checked, ges);
     game->noteSacrificed(player->getPlayerId(), owner->getPlayerId(), sacFacts);
     Server_CardZone *ownerTable = owner->getZones().value(ZoneNames::TABLE);
@@ -405,6 +407,13 @@ void ManaTapper::apply(const ManaTapResult &checked, GameEventStorage &ges) cons
     }
     if (checked.record.lifePaid > 0) {
         player->changeLife(-checked.record.lifePaid, ges);
+    }
+    // Whenever a permanent is tapped for mana (the mana itself, and any triggered mana ability, is already added).
+    if (!checked.produced.isEmpty() && !checked.record.notTapped && !checked.record.sacrificed) {
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+        if (Server_Card *tapped = table ? table->getCard(checked.record.cardId) : nullptr) {
+            game->noteTappedForMana(tapped, player->getPlayerId(), checked.produced);
+        }
     }
 }
 
@@ -802,6 +811,14 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         if (!spell || (!record.cardName.isEmpty() && spell->getName() != record.cardName)) {
             return QStringLiteral("the spell is no longer on the stack");
         }
+        if (record.loyaltyRecorded) {
+            const Server_Card *source = table ? table->getCard(record.loyaltySourceId) : nullptr;
+            if (!source || source->getName() != record.loyaltySourceName ||
+                source->getCounters().value(source->counterIdForType(QStringLiteral("loyalty")), 0) !=
+                    record.loyaltyBefore + record.loyaltyDelta) {
+                return QStringLiteral("%1's loyalty changed since").arg(record.loyaltySourceName);
+            }
+        }
         for (int i = 0; i < record.tappedIds.size(); ++i) {
             Server_Card *card = table ? table->getCard(record.tappedIds[i]) : nullptr;
             const QString name = record.tappedNames.value(i);
@@ -834,6 +851,17 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
     }
     if (record.lifePaid != 0) {
         player->changeLife(record.lifePaid, ges);
+    }
+    if (record.loyaltyRecorded && record.kind == ManaRecord::PayCost && table) {
+        if (Server_Card *source = table->getCard(record.loyaltySourceId)) {
+            Event_SetCardCounter event;
+            event.set_zone_name(ZoneNames::TABLE);
+            event.set_card_id(source->getId());
+            if (source->setCounterByType(QStringLiteral("loyalty"), record.loyaltyBefore, &event)) {
+                ges.enqueueGameEvent(event, player->getPlayerId());
+            }
+            source->setLoyaltyPaidEpoch(record.loyaltyPrevEpoch);
+        }
     }
     if ((record.xRecorded || record.kickRecorded) && record.kind == ManaRecord::PayCost) {
         if (Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr)) {
@@ -881,6 +909,15 @@ QString forgeZone(const char *zone)
     }
     if (qstrcmp(zone, ZoneNames::COMMAND) == 0) {
         return QStringLiteral("Command");
+    }
+    if (qstrcmp(zone, ZoneNames::HAND) == 0) {
+        return QStringLiteral("Hand");
+    }
+    if (qstrcmp(zone, ZoneNames::GRAVE) == 0) {
+        return QStringLiteral("Graveyard");
+    }
+    if (qstrcmp(zone, ZoneNames::EXILE) == 0) {
+        return QStringLiteral("Exile");
     }
     return QString::fromLatin1(zone);
 }
@@ -1136,6 +1173,54 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
         }
     }
+    if (request.altCost && costProblems.isEmpty() && !request.hasCost) {
+        // ALT-COST: the payer chose the spell's alternative cost; it is charged instead of the mana cost. The condition
+        // is checked here and the payment refused when it doesn't hold; commander tax, cost modifiers, kicker and
+        // Buyback still apply to what is left.
+        if (!spellFace || spell->isOfferedAbility()) {
+            return refusedPayment(result, QStringLiteral("an alternative cost is for spells: pay by hand"));
+        }
+        if (spell->getCastFromZone() == QLatin1String(ZoneNames::GRAVE)) {
+            return refusedPayment(result, QStringLiteral("alt-cost: not combined with a graveyard cast: pay by hand"));
+        }
+        const QList<rules::AlternativeCostStatic> alts = rules::AlternativeCostStatic::forSpell(*spellFace);
+        if (alts.isEmpty()) {
+            return refusedPayment(result, QStringLiteral("this spell has no alternative cost"));
+        }
+        const QString castFrom = spell->getCastFromZone();
+        QStringList unavailable;
+        const rules::AlternativeCostStatic *chosen = nullptr;
+        for (const rules::AlternativeCostStatic &alt : alts) {
+            if (!alt.isSupported()) {
+                unavailable << QStringLiteral("alt-cost:unreadable: %1; pay by hand").arg(alt.reasons.join(QStringLiteral(", ")));
+                continue;
+            }
+            const QString from = castFrom.isEmpty() ? QStringLiteral("hand") : castFrom;
+            const QByteArray fromLatin = from.toLatin1();
+            if (!zoneListHas(alt.effectZone, fromLatin.constData())) {
+                unavailable << QStringLiteral("alt-cost: not from this zone");
+                continue;
+            }
+            rules::Match holds = rules::Match::Yes;
+            if (alt.condition.conditional) {
+                const QList<Server_Player *> players = serverrules::livePlayers(game);
+                const rules::BoardView board = serverrules::buildBoard(players, *library, player, spell,
+                                                                       serverrules::anyTypeChangingStatic(players, *library));
+                holds = alt.condition.evaluate(alt.condition.measure(board, spellFace->svars));
+            }
+            if (holds == rules::Match::Yes) {
+                chosen = &alt;
+                break;
+            }
+            unavailable << (holds == rules::Match::No ? QStringLiteral("alt-cost: its condition isn't met")
+                                                      : QStringLiteral("alt-cost: its condition can't be checked; pay by hand"));
+        }
+        if (!chosen) {
+            return refusedPayment(result, unavailable.join(QStringLiteral("; ")));
+        }
+        cost = chosen->cost;
+        result.altCharged = true;
+    }
     constexpr int kMaxX = 1000000;
     if (request.hasX && costProblems.isEmpty() && cost.mana.xCount() > 0) {
         const int maxX = kMaxX / cost.mana.xCount();
@@ -1290,6 +1375,26 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
     }
 
+    // PW-LOYALTY: a loyalty cost moves the source's loyalty counters; one loyalty ability per permanent per turn.
+    Server_Card *loyaltySource = nullptr;
+    int loyaltyDelta = 0;
+    QString loyaltyProblem;
+    if (spell->isOfferedAbility() && !request.hasCost) {
+        if (const std::optional<int> delta = cost.loyaltyDelta()) {
+            loyaltyDelta = *delta;
+            Server_Card *source = spell->getOfferedTriggerSource();
+            Server_CardZone *sourceTable = player->getZones().value(ZoneNames::TABLE, nullptr);
+            if (!source || !sourceTable || sourceTable->getCard(source->getId()) != source) {
+                loyaltyProblem = QStringLiteral("the loyalty ability's permanent is not on your battlefield");
+            } else if (source->getLoyaltyPaidEpoch() == game->getTurnEpoch()) {
+                loyaltyProblem = QStringLiteral("%1 already used a loyalty ability this turn").arg(source->getName());
+            } else if (source->getCounters().value(source->counterIdForType(QStringLiteral("loyalty")), 0) + loyaltyDelta < 0) {
+                loyaltyProblem = QStringLiteral("%1 does not have enough loyalty counters").arg(source->getName());
+            } else {
+                loyaltySource = source;
+            }
+        }
+    }
     bool payNow = false;
     if (request.hasPayment) {
         result.spend.spend = request.payment;
@@ -1335,6 +1440,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 break;
         }
     }
+    if (!loyaltyProblem.isEmpty()) {
+        result.issues << loyaltyProblem + QStringLiteral("; adjust the counters by hand");
+        payNow = false;
+    }
     if (!payNow || request.preview || !ges) {
         result.outcome = CostPayResult::NotPaid;
         return result;
@@ -1377,6 +1486,27 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (result.kickCharged || result.buybackCharged) {
         spell->setKickerPaid(result.kickCharged ? result.kicksValue : spell->getTimesKicked(), result.buybackCharged);
         record.kickRecorded = true;
+    }
+    if (loyaltySource) {
+        const int loyaltyId = loyaltySource->counterIdForType(QStringLiteral("loyalty"));
+        const int before = loyaltySource->getCounters().value(loyaltyId, 0);
+        Event_SetCardCounter event;
+        event.set_zone_name(ZoneNames::TABLE);
+        event.set_card_id(loyaltySource->getId());
+        if (loyaltySource->setCounterByType(QStringLiteral("loyalty"), before + loyaltyDelta, &event)) {
+            ges->enqueueGameEvent(event, player->getPlayerId());
+        }
+        record.loyaltyRecorded = true;
+        record.loyaltySourceId = loyaltySource->getId();
+        record.loyaltySourceName = loyaltySource->getName();
+        record.loyaltyDelta = loyaltyDelta;
+        record.loyaltyBefore = before;
+        record.loyaltyPrevEpoch = loyaltySource->getLoyaltyPaidEpoch();
+        loyaltySource->setLoyaltyPaidEpoch(game->getTurnEpoch());
+        if (before + loyaltyDelta <= 0) {
+            result.issues << QStringLiteral("%1 has no loyalty left; put it into the graveyard (state-based action)")
+                                 .arg(loyaltySource->getName());
+        }
     }
     result.record = record;
     result.outcome = CostPayResult::Paid;

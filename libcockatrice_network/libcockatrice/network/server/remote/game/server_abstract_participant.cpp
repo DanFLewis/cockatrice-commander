@@ -619,7 +619,8 @@ bool commandOffersTriggers(GameCommand::GameCommandType type)
 {
     // Manual play only: a hand-made draw, tap, life change or targeting arrow offers what a script waits for.
     return type == GameCommand::MOVE_CARD || type == GameCommand::DRAW_CARDS || type == GameCommand::SET_CARD_ATTR ||
-           type == GameCommand::INC_COUNTER || type == GameCommand::SET_COUNTER || type == GameCommand::CREATE_ARROW;
+           type == GameCommand::INC_COUNTER || type == GameCommand::SET_COUNTER || type == GameCommand::CREATE_ARROW ||
+           type == GameCommand::FLIP_CARD;
 }
 
 /// Commands whose automated moves offer ChangesZoneAll triggers (and nothing else): a resolve, an ability's effect,
@@ -690,6 +691,15 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &command, Respo
     g->recomputeStatics(ges);
     g->applyAdvisorySbas(ges, type == GameCommand::UNDO_RESOLVE);
     g->flushRulesState(ges);
+    if (response == Response::RespOk) {
+        // Step auto-advance, once this command's offers and prompts are in place so "nothing waits" is accurate.
+        const bool handDraw = type == GameCommand::DRAW_CARDS && g->getActivePlayer() == getPlayerId();
+        const bool combatConfirmed = type == GameCommand::CONFIRM_COMBAT;
+        if (handDraw || combatConfirmed || type == GameCommand::DEAL_COMBAT_DAMAGE ||
+            type == GameCommand::RESOLVE_CARD || type == GameCommand::PROMPT_RESPONSE) {
+            g->autoPassSteps(handDraw, combatConfirmed);
+        }
+    }
     return response;
 }
 

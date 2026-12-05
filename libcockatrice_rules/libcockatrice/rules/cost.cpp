@@ -239,6 +239,39 @@ Cost Cost::forSpell(const CardFace &face, const ScriptAbility &ability)
     return cost;
 }
 
+std::optional<int> CostPart::loyaltyDelta() const
+{
+    if (selector != QLatin1String("LOYALTY") || amountIsX || amount < 0 || amountText.trimmed().isEmpty()) {
+        return std::nullopt;
+    }
+    bool ok = false;
+    amountText.trimmed().toInt(&ok);
+    if (!ok) {
+        return std::nullopt;
+    }
+    if (kind == QLatin1String("AddCounter")) {
+        return amount;
+    }
+    if (kind == QLatin1String("SubCounter")) {
+        return -amount;
+    }
+    return std::nullopt;
+}
+
+std::optional<int> Cost::loyaltyDelta() const
+{
+    std::optional<int> delta;
+    for (const CostPart &p : parts) {
+        if (const std::optional<int> d = p.loyaltyDelta()) {
+            if (delta) {
+                return std::nullopt; // two loyalty parts: not a printed shape
+            }
+            delta = d;
+        }
+    }
+    return delta;
+}
+
 const CostPart *Cost::part(const QString &kind) const
 {
     for (const CostPart &p : parts) {
@@ -320,6 +353,8 @@ QStringList Cost::unsupportedReasons() const
             add(QStringLiteral("cost:unknown"));
         } else if (p.kind == QLatin1String("PayLife") && !p.amountIsX && p.amountText.toInt() > 0) {
             continue; // v1
+        } else if (p.loyaltyDelta().has_value()) {
+            continue; // PW-LOYALTY: CostPayer moves the loyalty counters itself
         } else {
             add(QStringLiteral("cost:") + p.kind);
         }

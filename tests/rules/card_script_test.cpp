@@ -251,6 +251,18 @@ TEST(ScriptSupport, PicksThatFollowAChangeStayManual)
               QStringList{"prompt:after-discard"});
 }
 
+TEST(ScriptSupport, ExileCardnameFromTheStackIsASelfExileLink)
+{
+    EXPECT_TRUE(ScriptAbility::parse("DB$ ChangeZone | Origin$ Stack | Destination$ Exile").isSpellSelfExile());
+    EXPECT_FALSE(ScriptAbility::parse("DB$ ChangeZone | Origin$ Stack | Destination$ Exile | Defined$ Self").isSpellSelfExile());
+    CardFace face;
+    face.abilities.append(ScriptAbility::parse("SP$ Draw | NumCards$ 1 | SubAbility$ DBX"));
+    face.svars.insert("DBX", "DB$ ChangeZone | Origin$ Stack | Destination$ Exile");
+    EXPECT_TRUE(checkSupport(face).abilities[0].reasons.isEmpty());
+    face.svars["DBX"] = "DB$ ChangeZone | Origin$ Stack | Destination$ Exile | WithCountersType$ TIME";
+    EXPECT_FALSE(checkSupport(face).abilities[0].reasons.isEmpty());
+}
+
 TEST(ScriptSupport, MissingSubAbilitySvarIsReported)
 {
     CardFace face;
@@ -435,9 +447,9 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
     EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.Green | "
                       "Execute$ TrigDraw"),
               QStringList{"trigger-valid:Creature.Green"});
-    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self+kicked | "
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self+kicked 2 | "
                       "Execute$ TrigDraw"),
-              QStringList{"trigger-valid:Card.Self+kicked"});
+              QStringList{"trigger-valid:Card.Self+kicked 2"});
     EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Ante | Destination$ Battlefield | ValidCard$ Card.Self | "
                       "Execute$ TrigDraw"),
               QStringList{"trigger-zone:Origin.Ante"});
@@ -1483,6 +1495,34 @@ TEST(ScriptSupport, CounterEffectsAcceptIntegerCountsAndRefuseThePlayerAndExpres
     EXPECT_TRUE(reasons("SP$ PutCounter | CounterType$ P1P1").isEmpty()) << "no Defined$ and no arrow: Forge defaults to Self";
     EXPECT_TRUE(reasons("SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | Placer$ You")
                     .contains("param:PutCounter.Placer"));
+}
+
+TEST(EtbCounter, ReadsSVarCountsAndCheckSVarConditions)
+{
+    const QMap<QString, QString> svars{{"X", "Count$Valid Creature.YouCtrl"},
+                                       {"WasKicked", "Count$Kicked.1.0"},
+                                       {"Y", "Count$xPaid"}};
+    const rules::EtbCounter amount = rules::EtbCounter::parse("etbCounter:P1P1:X", svars);
+    EXPECT_TRUE(amount.isValid());
+    EXPECT_EQ(amount.countExpr, QString("X"));
+    const rules::EtbCounter kicked =
+        rules::EtbCounter::parse("etbCounter:P1P1:2:CheckSVar$ WasKicked:If kicked, two counters.", svars);
+    EXPECT_TRUE(kicked.isValid());
+    EXPECT_EQ(kicked.count, 2);
+    EXPECT_EQ(kicked.checkSvar, QString("WasKicked"));
+    EXPECT_TRUE(kicked.compareHolds(1));
+    EXPECT_FALSE(kicked.compareHolds(0));
+    const rules::EtbCounter compared =
+        rules::EtbCounter::parse("etbCounter:P1P1:1:CheckSVar$ X | SVarCompare$ LT2:fewer than two.", svars);
+    EXPECT_TRUE(compared.isValid());
+    EXPECT_TRUE(compared.compareHolds(1));
+    EXPECT_FALSE(compared.compareHolds(2));
+    // An unknown SVar, another condition kind or an unreadable count keeps the keyword manual.
+    EXPECT_TRUE(rules::EtbCounter::parse("etbCounter:P1P1:Q", svars).unsupported.contains("keyword:etbCounter.count"));
+    EXPECT_TRUE(rules::EtbCounter::parse("etbCounter:P1P1:1:CheckSVar$ Missing:x", svars)
+                    .unsupported.contains("keyword:etbCounter.condition"));
+    EXPECT_TRUE(rules::EtbCounter::parse("etbCounter:P1P1:1:Revolt$ True:x", svars)
+                    .unsupported.contains("keyword:etbCounter.condition"));
 }
 
 TEST(EtbCounter, ParsesOnlyTheUnconditionalFixedCountForm)

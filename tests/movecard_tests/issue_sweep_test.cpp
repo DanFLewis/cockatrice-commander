@@ -470,18 +470,17 @@ TEST_F(IssueSweepScenario, HerdHeirloomGrantsTrampleOrRefusesWholeAbility)
     NEED_SCRIPTS();
     Server_Card *heirloom = put(players[0], "Herd Heirloom");
     put(players[0], "Test Bear");
-    const Response::ResponseCode code = activate(players[0], heirloom, 1);
-    // Either the whole ability is refused with a reason, or both halves (trample and the granted trigger) run.
-    EXPECT_NE(code, Response::RespOk) << "Animate Triggers$ is not run by the server, so the ability must be refused";
-    EXPECT_TRUE(offersOf(players[0]).isEmpty());
+    // ANIMATE-TRIGGERS (#197) runs the Animate Triggers$ link, so the whole ability (trample and the granted
+    // combat-damage trigger) is automated and the activation goes on the stack instead of being refused.
+    EXPECT_EQ(activate(players[0], heirloom, 1), Response::RespOk) << refusalText().toStdString();
+    EXPECT_EQ(offersOf(players[0]).size(), 1);
     Response_CardSupport support;
     ASSERT_TRUE(serverrules::describeCardSupport(&server.library, "Herd Heirloom", QString(), support));
     bool pumpListed = false;
     for (const auto &ability : support.abilities()) {
         if (!ability.is_mana_ability()) {
             pumpListed = true;
-            EXPECT_FALSE(ability.automated()) << "the Animate Triggers$ link is not run, so the whole ability is refused";
-            EXPECT_FALSE(ability.reason().empty());
+            EXPECT_TRUE(ability.automated()) << ability.reason();
         }
     }
     EXPECT_TRUE(pumpListed);
@@ -500,6 +499,14 @@ TEST_F(IssueSweepScenario, AeridActivationMakesAHeartwoodAndIsNotAManaAbility)
     EXPECT_EQ(resolveOffer(players[0], offersOf(players[0])[0]), Response::RespOk) << refusalText().toStdString();
     EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Heartwood"), before + 1);
     EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Aerid Konstrari"), 1) << "no copy of Aerid";
+    // "Then Aerid gets +X/+0, X the artifacts you control": X counts the Heartwood just made (webatrice #120).
+    int artifacts = 0;
+    for (Server_Card *each : players[0]->getZones().value(ZoneNames::TABLE)->getCards()) {
+        artifacts += each->getName() == QLatin1String("Heartwood") ? 1 : 0;
+    }
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs().first().addPower, artifacts);
+    EXPECT_EQ(game->getEotBuffs().first().targetCardId, aerid->getId());
     Response_CardSupport support;
     ASSERT_TRUE(serverrules::describeCardSupport(&server.library, "Aerid Konstrari", QString(), support));
     for (const auto &ability : support.abilities()) {

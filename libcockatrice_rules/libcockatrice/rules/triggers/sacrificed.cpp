@@ -1,0 +1,57 @@
+// Mode$ Sacrificed: a permanent was sacrificed by an effect (Sacrifice, SacrificeAll) or as the cost of a mana
+// ability. ValidCard$ is judged against the permanent as it last was; ValidPlayer$ (You, Opponent, Player) against
+// whoever sacrificed it, who is always its controller. A permanent a player drags to the graveyard by hand is not a
+// sacrifice and offers nothing. Origin$, Destination$ and the rest keep the trigger manual.
+
+#include "../trigger_mode.h"
+#include "event_params.h"
+
+namespace rules
+{
+
+namespace
+{
+
+void parseSacrificed(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::Sacrificed;
+    eventparams::checkParams(trigger, spec, QStringLiteral("Sacrificed"),
+                             {"ValidCard", "ValidPlayer", "Execute", "TriggerZones", "OptionalDecider"});
+    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:Sacrificed.ValidPlayer"));
+    }
+    const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
+    spec.selfOnly = valid == QLatin1String("Card.Self");
+    spec.validCard = eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec,
+                                               QStringLiteral("ValidCard"));
+}
+
+bool sacrificedMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    // Only a player's own permanents are sacrificed by them: the sacrificer is the permanent's controller.
+    if (spec.player != TriggerSpec::PlayerFilter::Any &&
+        (spec.player == TriggerSpec::PlayerFilter::You) != context.facts.youControl) {
+        return false;
+    }
+    return spec.validCard.matches(context.facts) == Match::Yes;
+}
+
+} // namespace
+
+void registerSacrificedTrigger(TriggerModeRegistry &registry)
+{
+    TriggerMode mode;
+    mode.name = QStringLiteral("Sacrificed");
+    mode.apis = {QStringLiteral("Sacrificed")};
+    mode.parse = parseSacrificed;
+    mode.checksChain = true;
+    TriggerEventRule rule;
+    rule.event = TriggerSpec::Event::Sacrificed;
+    rule.matches = sacrificedMatches;
+    rule.watchesLeavers = true; // the sacrificed permanent sees itself and the others sacrificed with it
+    rule.defaultText = QStringLiteral("Whenever a permanent is sacrificed.");
+    mode.events.append(rule);
+    registry.add(mode);
+}
+
+} // namespace rules

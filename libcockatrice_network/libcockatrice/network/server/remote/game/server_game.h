@@ -460,6 +460,11 @@ public:
     /// Remembers that @p card, a Server_Card now in @p playerId's graveyard, was discarded from that player's hand by an
     /// effect or cycling. Nothing when automation is off. A card moved from hand to graveyard by hand is not noted.
     void noteDiscard(QObject *card, int playerId);
+    /// Remembers that @p card, a Server_Card still on @p controllerId's battlefield, is about to be sacrificed by an effect
+    /// or a mana ability's cost. Call before the move, while it is still what it was. Nothing when automation is off.
+    void noteSacrificed(QObject *card, int controllerId);
+    /// Remembers that @p card was tapped for mana by @p playerId, adding the letters @p produced. Nothing when automation is off.
+    void noteTappedForMana(QObject *card, int playerId, const QString &produced);
     /// Remembers an event that happened to a player (drew a card, gained or lost life). Nothing when automation is off.
     void notePlayerEvent(rules::TriggerSpec::Event kind, int playerId, int amount = -1);
     void clearEntered()
@@ -601,12 +606,27 @@ public:
     {
         return activePlayer;
     }
+    /// Bumped when each turn begins (PW-LOYALTY reads it for "once per turn").
+    int getTurnEpoch() const
+    {
+        return turnHistoryEpoch;
+    }
     int getActivePhase() const
     {
         return activePhase;
     }
     void setActivePlayer(int newPlayer);
     void setActivePhase(int newPhase);
+    /// Step auto-advance (not priority auto-pass): after a hand draw in the draw step, a confirm of the attackers or
+    /// blockers, or combat damage, moves on to the next step when nothing waits on a player; unconfirming moves back.
+    /// Only with automated card effects. @p handDraw is true right after the active player drew by hand;
+    /// @p combatConfirmed after a confirm or unconfirm of the combat (only then does it move back a step).
+    void autoPassSteps(bool handDraw, bool combatConfirmed = false);
+    /// Whether a prompt, a stack item or an un-offered trigger event is waiting on a player.
+    bool stepsWaitOnPlayer() const
+    {
+        return pendingResolve.has_value() || !stackOrder.isEmpty() || !pendingTriggerEvents.isEmpty();
+    }
     /// The stops a player set (bit n = phase n); 0 for none.
     quint32 getPhaseStops(int playerId) const
     {

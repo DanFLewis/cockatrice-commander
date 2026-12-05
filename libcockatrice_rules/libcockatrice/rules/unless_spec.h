@@ -27,6 +27,7 @@ struct UnlessSpec
     bool present = false;        ///< the link has UnlessCost$ (never for Counter links)
     Cost cost;                   ///< the mana cost offered
     Payer payer = Payer::You;
+    bool activator = false;      ///< UnlessPayer$ TriggeredActivator: only a SpellCast trigger knows the caster
     bool switched = false;       ///< UnlessSwitched$ True: the effect happens only when the payer pays
     QStringList unsupported;     ///< why the server does not automate it, as `unless:...` reasons
 
