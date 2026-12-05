@@ -20,6 +20,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/target_spec.h>
+#include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <utility>
@@ -31,6 +32,9 @@ using serverrules::livePlayers;
 namespace
 {
 
+/** Most tokens one resolve may create; a typo'd amount must not flood the table. */
+constexpr int MAX_TOKENS_PER_RESOLVE = 100;
+
 struct Step
 {
     enum Kind
@@ -38,6 +42,7 @@ struct Step
         Draw,
         Life,
         LeaveBattlefield,
+        CreateTokens,
     } kind;
     QList<Server_Player *> players = {};
     int amount = 0;
@@ -46,6 +51,9 @@ struct Step
     /// LeaveBattlefield: the owner's zone the cards go to, and where in it (-1 is the bottom)
     QString destination = ZoneNames::GRAVE;
     int x = 0;
+    /** CreateTokens: token script names and how many of each, and whether they enter tapped */
+    QList<std::pair<QString, int>> tokens = {};
+    bool tapped = false;
 };
 
 /// The one target an arrow from the spell points at.
@@ -168,6 +176,7 @@ ResolveSnapshotCard snapshotCard(const Server_Card *card,
     snap.ptOverride = card->getPtOverride();
     snap.annotation = card->getAnnotation();
     snap.counters = card->getCounters();
+    snap.tokenScript = card->getTokenScript();
     if (Server_Card *parent = card->getParentCard()) {
         if (parent->getZone() && parent->getZone()->getPlayer()) {
             snap.attachPlayerId = parent->getZone()->getPlayer()->getPlayerId();
@@ -256,6 +265,7 @@ Server_Card *recreateToken(Server_Player *owner,
     }
     for (Server_Card *c : zone->getCards()) {
         if (!beforeIds.contains(c->getId())) {
+            c->setTokenScript(snap.tokenScript);
             if (snap.offeredTrigger >= 0) {
                 Server_Card *source = nullptr;
                 if (Server_Player *sourceController = findLivePlayer(owner->getGame(), snap.offeredTriggerSourcePlayerId)) {
@@ -565,6 +575,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
         }
         return reason;
     };
+    int tokensPlanned = 0;
     int supportedEffects = 0;
     QString firstUnmodelledReason;
     for (const rules::ScriptAbility &link : supportedLinks) {
@@ -661,6 +672,27 @@ QString CardEffectResolver::resolve(Server_Card *card,
             }
             steps.append({Step::Life, {target.player}, -amount});
             ++supportedEffects;
+        } else if (api == QLatin1String("Token") && !targeted) {
+            const rules::TokenEffect effect = rules::TokenEffect::parse(link);
+            if (!effect.unsupported.isEmpty()) {
+                return QStringLiteral("Token is not resolved by the server yet (%1)")
+                    .arg(effect.unsupported.join(QStringLiteral(", ")));
+            }
+            Step step{Step::CreateTokens, {}, 0};
+            step.tapped = effect.tapped;
+            for (const QString &name : effect.scripts) {
+                if (!library.findToken(name)) {
+                    return QStringLiteral("no token script '%1' on this server; create the tokens by hand").arg(name);
+                }
+                step.tokens.append({name, effect.amount});
+                tokensPlanned += effect.amount;
+                if (tokensPlanned > MAX_TOKENS_PER_RESOLVE) {
+                    return QStringLiteral("this spell would create more than %1 tokens; create them by hand")
+                        .arg(MAX_TOKENS_PER_RESOLVE);
+                }
+            }
+            steps.append(step);
+            ++supportedEffects;
         } else if (targeted) {
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(api);
         } else if (api != QLatin1String("Cleanup")) {
@@ -729,6 +761,32 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     }
                 }
                 break;
+            case Step::CreateTokens: {
+                Server_CardZone *table = caster->getZones().value(ZoneNames::TABLE);
+                ResolveUndoStep undoStep;
+                undoStep.kind = ResolveUndoStep::CreateTokens;
+                undoStep.playerId = caster->getPlayerId();
+                for (const auto &[name, amount] : step.tokens) {
+                    const rules::TokenAppearance look = rules::tokenAppearance(library.findToken(name)->faces[0]);
+                    for (int i = 0; i < amount; ++i) {
+                        int x = table->getFreeGridColumn(-1, look.row, look.name, false);
+                        x = qMax(0, x);
+                        Server_Card *token = caster->createTokenCard(table, {look.name, QString()}, x, look.row,
+                                                                     look.annotation, true, ges, false, look.color,
+                                                                     look.pt);
+                        token->setTokenScript(name);
+                        if (step.tapped) {
+                            caster->setCardAttrHelper(ges, caster->getPlayerId(), ZoneNames::TABLE, token->getId(),
+                                                      AttrTapped, QStringLiteral("1"));
+                        }
+                        undoStep.createdTokenIds.append(token->getId());
+                    }
+                }
+                if (!undoStep.createdTokenIds.isEmpty()) {
+                    record.steps.append(undoStep);
+                }
+                break;
+            }
             case Step::LeaveBattlefield: {
                 QSet<QPair<int, int>> leavingSet;
                 for (auto it = step.cards.cbegin(); it != step.cards.cend(); ++it) {
@@ -837,6 +895,20 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 }
                 if (!p->hasLifeCounter()) {
                     return QStringLiteral("%1 has no life counter").arg(p->getPlayerName());
+                }
+                break;
+            }
+            case ResolveUndoStep::CreateTokens: {
+                Server_Player *p = findLivePlayer(game, step.playerId);
+                Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+                if (!table) {
+                    return QStringLiteral("an affected player is no longer in the game");
+                }
+                for (int cardId : step.createdTokenIds) {
+                    if (!table->getCard(cardId)) {
+                        return QStringLiteral("a token created by %1 has moved or is gone")
+                            .arg(record.spellName.isEmpty() ? QStringLiteral("the resolved spell") : record.spellName);
+                    }
                 }
                 break;
             }
@@ -985,6 +1057,17 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                         cmd.set_target_zone(ZoneNames::TABLE);
                         cmd.set_target_card_id(newParentId);
                         attOwner->cmdAttachCard(cmd, rc, ges);
+                    }
+                }
+                break;
+            }
+            case ResolveUndoStep::CreateTokens: {
+                Server_Player *p = findLivePlayer(game, step.playerId);
+                Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+                for (int k = step.createdTokenIds.size() - 1; k >= 0; --k) {
+                    if (Server_Card *token = table->getCard(step.createdTokenIds.at(k))) {
+                        // The token is destroyed on leaving the battlefield.
+                        moveCards(ges, p, table, {token}, p->getZones().value(ZoneNames::GRAVE), 0);
                     }
                 }
                 break;
