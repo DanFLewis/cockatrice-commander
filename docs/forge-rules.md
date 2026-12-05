@@ -297,6 +297,11 @@ face is read).
 - Mill only mills into the graveyard (`Destination$` is refused) and reads only an integer amount.
   `TakeInitiative` does not venture into the Undercity, and the end-step monarch draw stays the
   server's existing hook. `Tap`/`Untap` take one arrow target; `Defined$ Self`-style forms are refused.
+  `TapAll`/`UntapAll` (`effects/tap_untap_all.cpp`, `effects/tap_untap_all_handler.cpp`) take only an untargeted
+  `ValidCards$`, matched with `factsOf` on the live battlefield at resolve. A selector that answers Unknown for any
+  permanent refuses the link; face-down permanents never match. At most 200 permanents change per link (a notice
+  says how many were left); one undo step lists every permanent changed, and undo is refused if one has left or
+  changed state again.
 - Hidden information: peeks and library searches are unsupported until reviewed.
 - Undo: `Command_UndoResolve` undoes the most recent resolved spell or trigger as a single atomic unit
   (restoring the spell to the stack, reversing draws in library order, reversing life and player

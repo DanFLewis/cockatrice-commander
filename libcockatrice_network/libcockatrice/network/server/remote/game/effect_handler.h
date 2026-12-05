@@ -117,6 +117,7 @@ QString nameOf(const Server_Card *card);
 
 /// Built-in families, one file each under effects/.
 std::shared_ptr<const EffectHandler> makeTapUntapHandler();
+std::shared_ptr<const EffectHandler> makeTapUntapAllHandler();
 } // namespace effecthandlers
 
 #endif

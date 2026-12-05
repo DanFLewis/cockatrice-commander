@@ -56,6 +56,7 @@ QStringList checkLinkParams(const ScriptAbility &ability, const QSet<QString> &a
 
 /// Built-in families, one file each under effects/. Called once by EffectRegistry's constructor.
 void registerTapUntapChecks(EffectRegistry &registry);
+void registerTapUntapAllChecks(EffectRegistry &registry);
 
 } // namespace rules
 
