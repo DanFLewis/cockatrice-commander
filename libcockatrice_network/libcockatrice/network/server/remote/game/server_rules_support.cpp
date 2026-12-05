@@ -171,6 +171,15 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
         facts.cmc = rules::ManaCost::parse(face->manaCost).manaValue();
         facts.keywordsKnown = true;
         facts.keywords = face->keywords;
+        if (!facts.powerKnown) {
+            int p = 0;
+            int t = 0;
+            if (face->basePowerToughness(p, t)) {
+                facts.powerKnown = true;
+                facts.power = p;
+                facts.toughness = t;
+            }
+        }
         if (card->getTokenScript().isEmpty() && !facts.tokenKnown) {
             facts.tokenKnown = true; // a scripted card that isn't from a token script is a real card
         }
