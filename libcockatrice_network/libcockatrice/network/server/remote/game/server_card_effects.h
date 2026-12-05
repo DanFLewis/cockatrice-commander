@@ -242,6 +242,13 @@ public:
     static void undoCounterStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges);
 
 private:
+    /// Resolve on a permanent spell: puts it onto the battlefield and records the move for undo.
+    QString resolvePermanentSpell(Server_Card *card,
+                                  Server_CardZone *stack,
+                                  GameEventStorage &ges,
+                                  ResolveRecord *recordOut,
+                                  QString *warningOut);
+
     Server_Game *game;
     Server_Player *caster;
     const rules::CardScriptLibrary &library;

@@ -29,6 +29,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeSetStateHandler());
     add(effecthandlers::makeZoneHandler());
     add(effecthandlers::makeAttachHandler());
+    add(effecthandlers::makePermanentEntersHandler());
     add(effecthandlers::makeChooseHandler());
     add(effecthandlers::makeLibraryLookHandler());
     add(effecthandlers::makeDigUntilHandler());
