@@ -31,6 +31,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/hand_size_static.h>
+#include <libcockatrice/rules/untap_other_static.h>
 
 #include "../server.h"
 #include "../server_database_interface.h"
@@ -1928,6 +1929,78 @@ void Server_Game::setActivePlayer(int _activePlayer)
     }
 
     setActivePhase(0);
+    untapForOtherPlayerStatics();
+}
+
+void Server_Game::untapForOtherPlayerStatics()
+{
+    if (!automateCardEffects || !gameStarted) {
+        return;
+    }
+    const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return;
+    }
+    const QList<Server_Player *> players = serverrules::livePlayers(this);
+    // Collect first, then untap: an untap can raise triggers that change the board.
+    QList<std::pair<Server_Player *, Server_Card *>> toUntap;
+    for (Server_Player *source : players) {
+        if (source->getPlayerId() == activePlayer) {
+            continue; // "each other player's untap step": not the source controller's own
+        }
+        const Server_CardZone *sourceTable = source->getZones().value(ZoneNames::TABLE);
+        if (!sourceTable) {
+            continue;
+        }
+        for (const Server_Card *holder : sourceTable->getCards()) {
+            if (holder->getFaceDown() || holder->isOfferedTrigger()) {
+                continue;
+            }
+            const rules::CardFace *face = serverrules::faceOf(*library, holder);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &ability : face->statics) {
+                const rules::UntapOtherStatic spec = rules::UntapOtherStatic::parse(ability);
+                if (!spec.isSupported()) {
+                    continue;
+                }
+                for (Server_Player *owner : players) {
+                    const Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE);
+                    if (!table) {
+                        continue;
+                    }
+                    for (Server_Card *card : table->getCards()) {
+                        if (!card->getTapped() || card->getFaceDown() || card->isOfferedTrigger()) {
+                            continue;
+                        }
+                        const rules::CardFacts facts = serverrules::factsOf(
+                            *library, card, owner == source, card == holder, false, holder);
+                        if (spec.valid.matches(facts) != rules::Match::Yes) {
+                            continue;
+                        }
+                        const std::pair<Server_Player *, Server_Card *> entry{owner, card};
+                        if (!toUntap.contains(entry)) {
+                            toUntap.append(entry);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (toUntap.isEmpty()) {
+        return;
+    }
+    GameEventStorage ges;
+    for (const auto &[owner, card] : toUntap) {
+        if (!card->getTapped()) {
+            continue;
+        }
+        owner->setCardAttrHelper(ges, owner->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrTapped,
+                                 QStringLiteral("0"));
+        noteCardEvent(rules::TriggerSpec::Event::Untaps, card);
+    }
+    ges.sendToGame(this);
 }
 
 void Server_Game::setActivePhase(int newPhase)

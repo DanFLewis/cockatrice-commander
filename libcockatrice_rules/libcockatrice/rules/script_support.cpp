@@ -12,6 +12,7 @@
 #include "effect_registry.h"
 #include "etb_counter.h"
 #include "hand_size_static.h"
+#include "untap_other_static.h"
 #include "keyword_grant.h"
 #include "pt_static.h"
 #include "repeat_each.h"
@@ -707,6 +708,13 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
     }
     // Hand-size continuous statics (SetMaxHandSize$ / RaiseMaxHandSize$): applied during cleanup.
     if (HandSizeStatic::parse(ability).isSupported()) {
+        return;
+    }
+    // UntapOtherPlayer: the server untaps the matching permanents when another player's turn begins.
+    if (ability.api == QLatin1String("UntapOtherPlayer")) {
+        for (const QString &reason : UntapOtherStatic::parse(ability).reasons) {
+            reasons.append(QStringLiteral("static:UntapOtherPlayer:") + reason);
+        }
         return;
     }
     // COST-S1: ReduceCost / RaiseCost are priced by the server when it plans a payment (CostPayer); one it can

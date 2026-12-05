@@ -42,6 +42,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/untap_other_static.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -125,6 +126,9 @@ const char *kScripts[][2] = {
     {"globallib", "Name:Test Global Library\nManaCost:4 U\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Player | SetMaxHandSize$ Unlimited\n"},
     {"smallhand", "Name:Test Small Hand\nManaCost:2 B\nTypes:Artifact\nS:Mode$ Continuous | Affected$ You | SetMaxHandSize$ 5\n"},
     {"shrink", "Name:Test Shrink\nManaCost:3 B\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Opponent | RaiseMaxHandSize$ -3\n"},
+    {"muse", "Name:Test Muse\nManaCost:3\nTypes:Artifact Creature Elf\nPT:3/3\nS:Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl | Description$ Untap all creatures you control during each other player's untap step.\n"},
+    {"selfrock", "Name:Test Self Rock\nManaCost:2\nTypes:Artifact\nS:Mode$ UntapOtherPlayer | ValidCard$ Card.Self | Description$ Untap during each other player's untap step.\n"},
+    {"gatedmuse", "Name:Test Gated Muse\nManaCost:2\nTypes:Enchantment\nS:Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl | IsPresent$ Card.Self+counters_GE4_QUEST\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -136,7 +140,7 @@ std::string makeDeck()
     }
     for (const char *name : {"Test Moat", "Test Fog Bank", "Test Veil", "Test Horde", "Test Rage", "Test Tax",
                               "Test Reach", "Test Cond", "Test Gift", "Test Prison", "Test Annex", "Test Archon",
-                              "Test Walker", "Test Tower", "Test Global Library", "Test Small Hand", "Test Shrink"}) {
+                              "Test Walker", "Test Tower", "Test Global Library", "Test Small Hand", "Test Shrink", "Test Muse", "Test Self Rock", "Test Gated Muse"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -555,4 +559,57 @@ TEST_F(RestrictionTest, HandSizeFixedAndRaiseAdjustCleanupThreshold)
     uis[0]->notices.clear();
     game->nextTurn();
     EXPECT_EQ(uis[0]->notices.count(Event_GameLogNotice::HAND_SIZE_EXCEEDED), 0);
+}
+
+TEST_F(RestrictionTest, UntapOtherPlayerParsesAndRefusesGates)
+{
+    using rules::UntapOtherStatic;
+    EXPECT_TRUE(UntapOtherStatic::parse(rules::ScriptAbility::parse(
+                    QStringLiteral("Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl,Land.YouCtrl"))).isSupported());
+    EXPECT_TRUE(UntapOtherStatic::parse(rules::ScriptAbility::parse(
+                    QStringLiteral("Mode$ UntapOtherPlayer | ValidCard$ Permanent.YouCtrl | ValidPlayer$ Opponent"))).isSupported());
+    EXPECT_FALSE(UntapOtherStatic::parse(rules::ScriptAbility::parse(
+                     QStringLiteral("Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl | IsPresent$ Card.Self"))).isSupported());
+    EXPECT_FALSE(UntapOtherStatic::parse(rules::ScriptAbility::parse(
+                     QStringLiteral("Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl | EffectZone$ Command"))).isSupported());
+    EXPECT_FALSE(UntapOtherStatic::parse(rules::ScriptAbility::parse(
+                     QStringLiteral("Mode$ UntapOtherPlayer | ValidCard$ Creature.Green+YouCtrl"))).isSupported());
+}
+
+TEST_F(RestrictionTest, UntapOtherPlayerUntapsDuringOthersTurnOnly)
+{
+    startGame();
+    Server_Card *muse = put(players[1], "Test Muse");
+    Server_Card *mine = put(players[1], "Test Bear");
+    Server_Card *theirs = put(players[2], "Test Bear");
+    Server_Card *rock = put(players[1], "Test Self Rock");
+    Server_Card *gated = put(players[1], "Test Gated Muse");
+    for (Server_Card *c : {muse, mine, theirs, rock, gated}) {
+        c->setTapped(true);
+    }
+    ASSERT_EQ(game->getActivePlayer(), 0);
+
+    game->nextTurn(); // player 1's own turn: its Muse does nothing for it
+    ASSERT_EQ(game->getActivePlayer(), 1);
+    EXPECT_TRUE(muse->getTapped());
+    EXPECT_TRUE(mine->getTapped());
+
+    game->nextTurn(); // player 2's untap step: player 1's creatures and the self-untapper untap
+    ASSERT_EQ(game->getActivePlayer(), 2);
+    EXPECT_FALSE(muse->getTapped());
+    EXPECT_FALSE(mine->getTapped());
+    EXPECT_FALSE(rock->getTapped());
+    EXPECT_TRUE(theirs->getTapped()); // not YouCtrl for the source
+    EXPECT_TRUE(gated->getTapped());  // the gate is unsupported, so the line does nothing
+}
+
+TEST_F(RestrictionTest, UntapOtherPlayerDoesNothingWithAutomationOff)
+{
+    startGame(false);
+    Server_Card *muse = put(players[1], "Test Muse");
+    muse->setTapped(true);
+    game->nextTurn();
+    game->nextTurn();
+    ASSERT_EQ(game->getActivePlayer(), 2);
+    EXPECT_TRUE(muse->getTapped());
 }
