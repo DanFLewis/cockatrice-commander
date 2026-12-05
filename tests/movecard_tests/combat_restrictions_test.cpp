@@ -80,9 +80,15 @@ public:
     void sendProtocolItem(const SessionEvent &) override
     {
     }
-    void sendProtocolItem(const GameEventContainer &) override
+    void sendProtocolItem(const GameEventContainer &container) override
     {
+        for (const GameEvent &event : container.event_list()) {
+            if (event.HasExtension(Event_GameLogNotice::ext)) {
+                notices.append(event.GetExtension(Event_GameLogNotice::ext).notice_type());
+            }
+        }
     }
+    QList<int> notices;
     void sendProtocolItem(const RoomEvent &) override
     {
     }
@@ -111,6 +117,14 @@ const char *kScripts[][2] = {
     {"reach", "Name:Test Reach\nManaCost:1 G\nTypes:Enchantment\nS:Mode$ CanAttackDefender | ValidCard$ Creature.YouCtrl\n"},
     {"cond", "Name:Test Cond\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature | IsPresent$ Creature.YouCtrl\n"},
     {"gift", "Name:Test Gift\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | Condition$ Threshold\n"},
+    {"prison", "Name:Test Prison\nManaCost:2 W\nTypes:Enchantment\nS:Mode$ CantAttackUnless | ValidCard$ Creature | Target$ You | Cost$ 2\n"},
+    {"annex", "Name:Test Annex\nManaCost:3 W\nTypes:Enchantment\nS:Mode$ CantAttackUnless | ValidCard$ Creature | Target$ You,Planeswalker.YouCtrl | Cost$ 2\n"},
+    {"archon", "Name:Test Archon\nManaCost:6 W W W\nTypes:Creature Archon\nPT:5/6\nS:Mode$ CantAttack | ValidCard$ Creature | Target$ You\n"},
+    {"walker", "Name:Test Walker\nManaCost:3 U\nTypes:Legendary Planeswalker Test\nLoyalty:3\n"},
+    {"tower", "Name:Test Tower\nManaCost:no cost\nTypes:Land\nS:Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited\nA:AB$ Mana | Cost$ T | Produced$ C\n"},
+    {"globallib", "Name:Test Global Library\nManaCost:4 U\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Player | SetMaxHandSize$ Unlimited\n"},
+    {"smallhand", "Name:Test Small Hand\nManaCost:2 B\nTypes:Artifact\nS:Mode$ Continuous | Affected$ You | SetMaxHandSize$ 5\n"},
+    {"shrink", "Name:Test Shrink\nManaCost:3 B\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Opponent | RaiseMaxHandSize$ -3\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -121,7 +135,8 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
     }
     for (const char *name : {"Test Moat", "Test Fog Bank", "Test Veil", "Test Horde", "Test Rage", "Test Tax",
-                              "Test Reach", "Test Cond", "Test Gift"}) {
+                              "Test Reach", "Test Cond", "Test Gift", "Test Prison", "Test Annex", "Test Archon",
+                              "Test Walker", "Test Tower", "Test Global Library", "Test Small Hand", "Test Shrink"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -163,7 +178,7 @@ protected:
         rng = nullptr;
     }
 
-    void startGame(bool automate = true)
+    void startGame(bool automate = true, bool commanderRules = false)
     {
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
@@ -180,7 +195,7 @@ protected:
                           .startingLifeTotal = 40,
                           .shareDecklistsOnLoad = false,
                           .shufflePlayers = false,
-                          .commanderRules = false,
+                          .commanderRules = commanderRules,
                           .automateCardEffects = automate};
         game = new Server_Game(config, &room);
         ResponseContainer rc(0);
@@ -434,4 +449,110 @@ TEST_F(RestrictionTest, ListIsCappedWithAMoreIssue)
     ASSERT_EQ(result.size(), COMBAT_RESTRICTION_ISSUE_CAP + 1);
     EXPECT_EQ(result.last().cardId, -1);
     EXPECT_TRUE(result.last().reason.startsWith("5 more"));
+}
+
+TEST_F(RestrictionTest, TargetYouOnlyTaxesAttacksOnControllerNotOthersOrPlaneswalkers)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    put(players[1], "Test Prison");
+    Server_Card *walker = put(players[1], "Test Walker");
+
+    // Attacking P1 (who controls Test Prison): taxed.
+    const auto onController = issues({attack(bear, 0, 1)});
+    ASSERT_EQ(onController.size(), 1);
+    EXPECT_TRUE(onController[0].reason.contains("pay {2} to attack with Test Bear (Test Prison)"));
+
+    // Attacking P2 (another opponent): not taxed.
+    EXPECT_TRUE(issues({attack(bear, 0, 2)}).isEmpty());
+
+    // Attacking P1's planeswalker: Target$ You only taxes attacking the player.
+    CombatAttack onWalker = attack(bear, 0, 1);
+    onWalker.defenderCardId = walker->getId();
+    EXPECT_TRUE(issues({onWalker}).isEmpty());
+}
+
+TEST_F(RestrictionTest, TargetYouAndPlaneswalkerTaxesBoth)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    put(players[1], "Test Annex");
+    Server_Card *walker = put(players[1], "Test Walker");
+
+    // Attacking P1: taxed.
+    ASSERT_EQ(issues({attack(bear, 0, 1)}).size(), 1);
+
+    // Attacking P1's planeswalker: also taxed.
+    CombatAttack onWalker = attack(bear, 0, 1);
+    onWalker.defenderCardId = walker->getId();
+    const auto walkerIssues = issues({onWalker});
+    ASSERT_EQ(walkerIssues.size(), 1);
+    EXPECT_TRUE(walkerIssues[0].reason.contains("pay {2} to attack with Test Bear (Test Annex)"));
+
+    // Attacking P2: not taxed.
+    EXPECT_TRUE(issues({attack(bear, 0, 2)}).isEmpty());
+}
+
+TEST_F(RestrictionTest, CantAttackTargetYouBlocksOnlyController)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    put(players[1], "Test Archon");
+
+    const auto onController = issues({attack(bear, 0, 1)});
+    ASSERT_EQ(onController.size(), 1);
+    EXPECT_TRUE(onController[0].reason.contains("Test Bear can't attack because of Test Archon"));
+    EXPECT_TRUE(issues({attack(bear, 0, 2)}).isEmpty());
+}
+
+TEST_F(RestrictionTest, HandSizeUnlimitedSuppressesCleanupNotice)
+{
+    startGame(true, true);
+    Server_Player *p0 = players[0];
+    Server_Player *p1 = players[1];
+    put(p0, "Test Tower"); // Affected$ You | SetMaxHandSize$ Unlimited
+
+    GameEventStorage ges;
+    p0->drawCards(ges, 9);
+    uis[0]->notices.clear();
+    game->nextTurn();
+    EXPECT_EQ(uis[0]->notices.count(Event_GameLogNotice::HAND_SIZE_EXCEEDED), 0);
+
+    // P1 does NOT control Test Tower -> still gets HAND_SIZE_EXCEEDED with 9 cards.
+    ASSERT_EQ(game->getActivePlayer(), p1->getPlayerId());
+    p1->drawCards(ges, 9);
+    uis[0]->notices.clear();
+    game->nextTurn();
+    EXPECT_EQ(uis[0]->notices.count(Event_GameLogNotice::HAND_SIZE_EXCEEDED), 1);
+
+    // Affected$ Player | SetMaxHandSize$ Unlimited suppresses notice for everyone.
+    put(p0, "Test Global Library");
+    Server_Player *p2 = players[2];
+    ASSERT_EQ(game->getActivePlayer(), p2->getPlayerId());
+    p2->drawCards(ges, 9);
+    uis[0]->notices.clear();
+    game->nextTurn();
+    EXPECT_EQ(uis[0]->notices.count(Event_GameLogNotice::HAND_SIZE_EXCEEDED), 0);
+}
+
+TEST_F(RestrictionTest, HandSizeFixedAndRaiseAdjustCleanupThreshold)
+{
+    startGame(true, true);
+    Server_Player *p0 = players[0];
+    Server_Player *p1 = players[1];
+    put(p0, "Test Small Hand"); // SetMaxHandSize$ 5 for P0
+    put(p1, "Test Shrink");     // RaiseMaxHandSize$ -3 for P1's opponents (so P0 gets 5 - 3 = 2)
+
+    GameEventStorage ges;
+    p0->drawCards(ges, 3); // 3 > 2 -> exceeds effective max hand size of 2
+    uis[0]->notices.clear();
+    game->nextTurn();
+    EXPECT_EQ(uis[0]->notices.count(Event_GameLogNotice::HAND_SIZE_EXCEEDED), 1);
+
+    // P1 is not affected by either static -> 6 cards (<= 7) is fine.
+    ASSERT_EQ(game->getActivePlayer(), p1->getPlayerId());
+    p1->drawCards(ges, 6);
+    uis[0]->notices.clear();
+    game->nextTurn();
+    EXPECT_EQ(uis[0]->notices.count(Event_GameLogNotice::HAND_SIZE_EXCEEDED), 0);
 }

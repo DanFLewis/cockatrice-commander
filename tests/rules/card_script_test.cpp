@@ -7,6 +7,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/etb_counter.h>
+#include <libcockatrice/rules/hand_size_static.h>
 #include <libcockatrice/rules/pt_static.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
@@ -1440,4 +1441,56 @@ TEST(ReplacementClassTest, SelfEnterStateLinesAreSupportedAndOthersAreNot)
     CardFace others = face("Event$ Untap | ActiveZones$ Battlefield | ValidCard$ Creature.EnchantedBy | "
                            "ValidStepTurnToController$ You | Layer$ CantHappen", {});
     EXPECT_TRUE(checkSupport(others).vetoed);
+}
+
+TEST(HandSizeStaticTest, ParsesSupportedAndRejectsUnsupported)
+{
+    const HandSizeStatic unlimited = HandSizeStatic::parse(
+        ScriptAbility::parse("Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited | Description$ x"));
+    EXPECT_TRUE(unlimited.isSupported());
+    EXPECT_EQ(unlimited.kind, HandSizeStatic::SetUnlimited);
+    EXPECT_EQ(unlimited.target, HandSizeStatic::You);
+
+    const HandSizeStatic global = HandSizeStatic::parse(
+        ScriptAbility::parse("Mode$ Continuous | EffectZone$ Battlefield | Affected$ Player | SetMaxHandSize$ Unlimited"));
+    EXPECT_TRUE(global.isSupported());
+    EXPECT_EQ(global.target, HandSizeStatic::Player);
+
+    const HandSizeStatic fixed = HandSizeStatic::parse(
+        ScriptAbility::parse("Mode$ Continuous | Affected$ You | SetMaxHandSize$ 10"));
+    EXPECT_TRUE(fixed.isSupported());
+    EXPECT_EQ(fixed.kind, HandSizeStatic::SetFixed);
+    EXPECT_EQ(fixed.value, 10);
+
+    const HandSizeStatic raise = HandSizeStatic::parse(
+        ScriptAbility::parse("Mode$ Continuous | Affected$ Opponent | RaiseMaxHandSize$ -3"));
+    EXPECT_TRUE(raise.isSupported());
+    EXPECT_EQ(raise.kind, HandSizeStatic::Raise);
+    EXPECT_EQ(raise.target, HandSizeStatic::Opponent);
+    EXPECT_EQ(raise.value, -3);
+
+    // Unsupported forms remain rejected.
+    EXPECT_FALSE(HandSizeStatic::parse(
+                     ScriptAbility::parse("Mode$ Continuous | Condition$ Delirium | Affected$ Opponent | SetMaxHandSize$ 4"))
+                     .isSupported());
+    EXPECT_FALSE(HandSizeStatic::parse(
+                     ScriptAbility::parse("Mode$ Continuous | Affected$ You | SetMaxHandSize$ X"))
+                     .isSupported());
+    EXPECT_FALSE(HandSizeStatic::parse(
+                     ScriptAbility::parse("Mode$ Continuous | Affected$ Player.Chosen | SetMaxHandSize$ 4"))
+                     .isSupported());
+
+    // Synthetic cards with SetMaxHandSize$ Unlimited or CantAttackUnless Target$ You are not vetoed.
+    const CardScript tower = CardScript::parse(
+        "Name:Test Tower\nManaCost:no cost\nTypes:Land\n"
+        "S:Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited | Description$ x\n"
+        "A:AB$ Mana | Cost$ T | Produced$ C\n");
+    ASSERT_EQ(tower.faces.size(), 1);
+    EXPECT_FALSE(checkSupport(tower.faces[0]).vetoed);
+
+    const CardScript prison = CardScript::parse(
+        "Name:Test Prison\nManaCost:2 W\nTypes:Enchantment\n"
+        "S:Mode$ CantAttackUnless | ValidCard$ Creature | Target$ You | Cost$ 2 | Description$ x\n");
+    ASSERT_EQ(prison.faces.size(), 1);
+    EXPECT_FALSE(checkSupport(prison.faces[0]).vetoed);
 }

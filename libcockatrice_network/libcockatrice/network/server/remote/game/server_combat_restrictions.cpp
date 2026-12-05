@@ -72,6 +72,36 @@ bool matches(Context &ctx,
     return selector.matches(facts) == rules::Match::Yes;
 }
 
+/// Whether @p attack's defender matches @p restriction's Target$ filter (as seen from @p controllerId).
+bool defenderMatches(Context &ctx,
+                     const rules::CombatRestriction &restriction,
+                     const CombatAttack &attack,
+                     int controllerId)
+{
+    using R = rules::CombatRestriction;
+    if (restriction.defenderMask == R::AnyDefender) {
+        return true;
+    }
+    if (attack.defenderPlayerId != controllerId) {
+        return false;
+    }
+    if (attack.defenderCardId < 0) {
+        return (restriction.defenderMask & R::ControllerPlayer) != 0;
+    }
+    if ((restriction.defenderMask & R::ControllerPermanent) != 0) {
+        return true;
+    }
+    if ((restriction.defenderMask & R::ControllerPlaneswalker) != 0) {
+        const Server_Card *defenderCard = cardOf(ctx.game, attack.defenderPlayerId, attack.defenderCardId);
+        if (!defenderCard || defenderCard->getFaceDown()) {
+            return false;
+        }
+        const rules::CardFacts facts = serverrules::factsOf(ctx.library, defenderCard, true, false);
+        return facts.typesKnown && facts.types.contains(QStringLiteral("Planeswalker"));
+    }
+    return false;
+}
+
 QString nameOf(const Server_Card *card)
 {
     return card->getName();
@@ -170,14 +200,14 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                         matches(ctx, restriction.attacker, attacker, source, attack.attackerPlayerId, controllerId, holder.effect);
                     switch (restriction.kind) {
                         case R::CantAttack:
-                            if (attackerMatches) {
+                            if (attackerMatches && defenderMatches(ctx, restriction, attack, controllerId)) {
                                 ctx.add(attack.attackerPlayerId, attack.attackerCardId,
                                         QStringLiteral("%1 can't attack because of %2")
                                             .arg(nameOf(attacker), nameOf(source)));
                             }
                             break;
                         case R::AttackCost:
-                            if (attackerMatches) {
+                            if (attackerMatches && defenderMatches(ctx, restriction, attack, controllerId)) {
                                 ctx.add(attack.attackerPlayerId, attack.attackerCardId,
                                         QStringLiteral("pay %1 to attack with %2 (%3)")
                                             .arg(describeCost(restriction.cost), nameOf(attacker), nameOf(source)));
