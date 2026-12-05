@@ -8,7 +8,7 @@ set(HEADERS libcockatrice/rules/alt_cast_spec.h libcockatrice/rules/animate_spec
             libcockatrice/rules/mana_ability.h libcockatrice/rules/pt_static.h libcockatrice/rules/parsed_specs.h libcockatrice/rules/replacement_spec.h libcockatrice/rules/saga_spec.h
             libcockatrice/rules/script_support.h libcockatrice/rules/set_state_spec.h libcockatrice/rules/target_spec.h libcockatrice/rules/token_effect.h
             libcockatrice/rules/trigger_attacks.h libcockatrice/rules/trigger_mode.h libcockatrice/rules/trigger_spec.h libcockatrice/rules/trigger_spellcast.h
-            libcockatrice/rules/triggers/damage_done.h
+            libcockatrice/rules/triggers/damage_done.h libcockatrice/rules/triggers/event_params.h
             libcockatrice/rules/valid_selector.h libcockatrice/rules/zone_move_spec.h
 )
 
