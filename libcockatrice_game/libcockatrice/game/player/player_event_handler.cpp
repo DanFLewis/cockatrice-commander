@@ -263,6 +263,10 @@ void PlayerEventHandler::setCardAttrHelper(const GameEventContext &context,
             // Marked damage has no board UI in the desktop client yet; it must never fall through to tapping.
             break;
         }
+        case AttrActiveFace: {
+            // The desktop client draws the front face of a card; the server tracks the face for its rules.
+            break;
+        }
         case AttrPT: {
             emit logSetPT(player, card, avalue);
             card->setPT(avalue);

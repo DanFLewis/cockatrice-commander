@@ -1001,8 +1001,8 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
     const QString cardName = card->getFaceDown() ? QString() : card->getName();
     ResolveRecord record;
     QString partialWarning;
-    const QString reason =
-        CardEffectResolver(game, this, *library).resolve(card, stack, ges, &record, &partialWarning);
+    const QString reason = CardEffectResolver(game, this, *library)
+                               .resolve(card, stack, ges, &record, &partialWarning, nameFromStdString(cmd.face_name()));
     Event_GameLogNotice event;
     event.set_card_name(cardName.toStdString());
     if (!reason.isEmpty()) {

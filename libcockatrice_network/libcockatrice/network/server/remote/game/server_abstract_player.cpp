@@ -432,6 +432,7 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         event.kind = rules::TriggerSpec::Event::Dies;
         event.subject = card;
         event.name = card->getName();
+        event.activeFace = card->getActiveFace();
         event.providerId = card->getProviderId();
         event.faceDown = card->getFaceDown();
         event.token = card->getDestroyOnZoneChange();
@@ -503,11 +504,19 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         int newX = isReversed ? targetzone->getCards().size() - xCoord + xIndex : xCoord + xIndex;
 
         bool faceDown = shouldBeFaceDown(cardStruct, startzone, targetzone);
+        // resetState() clears the active face, which only a move between the stack and the battlefield keeps.
+        const QString priorActiveFace = card->getActiveFace();
 
         if (targetzone->hasCoords()) {
             newX = targetzone->getFreeGridColumn(newX, yCoord, card->getName(), faceDown);
         } else {
             card->resetState(targetzone->getName() == ZoneNames::STACK);
+        }
+
+        const bool faceSurvives = (startzone->getName() == ZoneNames::STACK || startzone->getName() == ZoneNames::TABLE) &&
+                                  (targetzone->getName() == ZoneNames::STACK || targetzone->getName() == ZoneNames::TABLE);
+        if (faceSurvives) {
+            card->setActiveFace(priorActiveFace);
         }
 
         targetzone->insertCard(card, newX, yCoord);
@@ -627,6 +636,19 @@ void Server_AbstractPlayer::onCardBeingMoved(GameEventStorage &ges,
                           "1");
     }
 
+    // The face the card is cast or played as. Only the stack and the battlefield show a face; anywhere else the
+    // card has already lost it (Server_Card::resetState).
+    if (targetzone->getName() == ZoneNames::STACK || targetzone->getName() == ZoneNames::TABLE) {
+        if (thisCardProperties->has_active_face()) {
+            const QString requested = QString::fromStdString(thisCardProperties->active_face());
+            card->setActiveFace(requested.size() > MAX_NAME_LENGTH ? QString() : requested);
+        }
+        if (!card->getActiveFace().isEmpty() && !card->getFaceDown()) {
+            setCardAttrHelper(ges, targetzone->getPlayer()->getPlayerId(), targetzone->getName(), card->getId(),
+                              AttrActiveFace, card->getActiveFace());
+        }
+    }
+
     // set card pt
     QString ptString = QString::fromStdString(thisCardProperties->pt());
     if (!ptString.isEmpty()) {
@@ -710,8 +732,13 @@ Response::ResponseCode Server_AbstractPlayer::setCardAttrHelper(GameEventStorage
     if (!zone) {
         return Response::RespNameNotFound;
     }
-    if (!zone->hasCoords()) {
+    // The stack has no coordinates, but a spell on it can be a split half or an MDFC's back.
+    if (!zone->hasCoords() && !(attribute == AttrActiveFace && zone->getName() == ZoneNames::STACK)) {
         return Response::RespContextError;
+    }
+
+    if (attribute == AttrActiveFace && cardId == -1) {
+        return Response::RespInvalidCommand; // would reveal the face of every face-down card in the zone
     }
 
     QString result;
@@ -731,6 +758,9 @@ Response::ResponseCode Server_AbstractPlayer::setCardAttrHelper(GameEventStorage
         result = card->setAttribute(attribute, attrValue, false);
         if (result.isNull()) {
             return Response::RespInvalidCommand;
+        }
+        if (attribute == AttrActiveFace && card->getFaceDown()) {
+            return Response::RespOk; // remembered, but a face-down card shows nothing; the flip up tells everyone
         }
     }
 
@@ -967,6 +997,10 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
     }
     event.set_face_down(faceDown);
     ges.enqueueGameEvent(event, playerId);
+    if (!faceDown && !card->getActiveFace().isEmpty()) {
+        // The face was kept while the card was face down, but nobody was told; now it is public.
+        setCardAttrHelper(ges, playerId, zone->getName(), card->getId(), AttrActiveFace, card->getActiveFace());
+    }
 
     QString ptString = nameFromStdString(cmd.pt());
     if (!ptString.isEmpty() && !faceDown) {

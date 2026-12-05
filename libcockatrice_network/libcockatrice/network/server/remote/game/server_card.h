@@ -59,6 +59,9 @@ private:
     QString tokenScript; ///< Token script file name this card was made from (server-only); empty otherwise.
     bool doesntUntap;
     int damage = 0;
+    // Name of the face showing when it is not the front face (a split half, an MDFC back, a transformed side).
+    // Empty is the front face or a single-faced card. cardRef.name never changes. Cleared by resetState().
+    QString activeFace;
     // Commander format: set when the card is designated a commander. Survives zone changes
     // (unlike counters/PT/annotation, which resetState() clears) because the object persists.
     bool commander;
@@ -270,6 +273,14 @@ public:
     {
         offeredTrigger = index;
         offeredTriggerSource = source;
+    }
+    const QString &getActiveFace() const
+    {
+        return activeFace;
+    }
+    void setActiveFace(const QString &_activeFace)
+    {
+        activeFace = _activeFace;
     }
     void setDoesntUntap(bool _doesntUntap)
     {

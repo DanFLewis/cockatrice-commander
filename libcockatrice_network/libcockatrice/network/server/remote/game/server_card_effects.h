@@ -32,6 +32,7 @@ struct ResolveSnapshotCard
     int offeredTriggerSourceId = -1;
     int offeredTriggerSourcePlayerId = -1;
     QString name;
+    QString activeFace;     ///< the face showing (Server_Card::getActiveFace), restored by undo
     QString providerId;
     int x = 0;
     int y = 0;
@@ -119,11 +120,13 @@ public:
     /// populated with everything needed to undo the resolve. When only part of the spell's effect
     /// chain is automated, supported links still resolve and @p warningOut receives a human-readable
     /// summary of the unautomated parts to finish by hand.
+    /// A non-empty @p faceName that names one of the card's faces overrides the face the card is showing.
     QString resolve(Server_Card *card,
                     Server_CardZone *stack,
                     GameEventStorage &ges,
                     ResolveRecord *recordOut = nullptr,
-                    QString *warningOut = nullptr);
+                    QString *warningOut = nullptr,
+                    const QString &faceName = {});
 
     /// Undoes @p record as a single unit. Checks all preconditions before mutating anything;
     /// returns an empty string on success, or the reason nothing happened.

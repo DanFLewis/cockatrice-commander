@@ -56,4 +56,6 @@ message ServerInfo_Card {
 
     // damage marked on the card (omitted when 0)
     optional sint32 damage = 18;
+    // name of the face showing when it is not the front face; never sent for a card the viewer cannot see
+    optional string active_face = 21;
 }
