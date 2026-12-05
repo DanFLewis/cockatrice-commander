@@ -355,6 +355,8 @@ const char *kScripts[][2] = {
               "SVar:DBMake:DB$ Token | TokenScript$ w_1_1_test\n"},
     {"ghost", "Name:Test Ghost\nManaCost:1 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1 | SubAbility$ DBMake\n"
               "SVar:DBMake:DB$ Token | TokenScript$ no_such_script\n"},
+    {"census", "Name:Test Census\nManaCost:2 W\nTypes:Sorcery\nA:SP$ Token | TokenScript$ w_1_1_test | TokenAmount$ X\n"
+               "SVar:X:Count$Valid Creature.YouCtrl\n"},
     {"horde", "Name:Test Horde\nManaCost:9\nTypes:Sorcery\nA:SP$ Token | TokenScript$ w_1_1_test | TokenAmount$ 101\n"},
     {"opt", "Name:Test Opt\nManaCost:U\nTypes:Instant\n"
             "A:SP$ Scry | ScryNum$ X | SubAbility$ DBDraw\n"
@@ -385,7 +387,7 @@ std::string makeDeck()
                              "Test Twin Mode", "Test Favor", "Test Bad Favor", "Test Hollow", "Test Blast",
                              "Test Titan", "Test Phoenix", "Test Wisp", "Test Walker", "Test Siege", "Test Leech",
                              "Test Fang", "Test Sweep", "Test Scorch", "Test Pinch", "Test Zap", "Test Bolt",
-                             "Test Bolt", "Test Bolt", "Test Zap", "Test Siege", "Test Muster", "Test Pair",
+                             "Test Bolt", "Test Bolt", "Test Zap", "Test Siege", "Test Muster", "Test Census", "Test Pair",
                              "Test Study", "Test Ghost", "Test Horde", "Test Opt", "Test Plow", "Test Rollick",
                              "Test Scry Only", "Test Zap Draw", "Test Chime",
                              "Test Chime", "Test Twin", "Test Reaper", "Test Cobbler", "Test Shrouded",
@@ -3110,6 +3112,18 @@ TEST_F(TokenEffectsTest, CreatesTypedFaceUpTokensAndSpellGoesToGraveyard)
     }
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Muster"), 1);
     EXPECT_EQ(count(players[0], ZoneNames::STACK), 0);
+}
+
+TEST_F(TokenEffectsTest, TokenAmountCountsYourCreaturesWhenItResolves)
+{
+    addTokens();
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Census", ges), Response::RespOk);
+    EXPECT_EQ(tokensOn(players[0], "Test Soldier Token").size(), 2);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Census"), 1);
 }
 
 TEST_F(TokenEffectsTest, ScriptListMakesEachAmountTappedInTheRightRows)
