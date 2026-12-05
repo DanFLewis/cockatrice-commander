@@ -1719,6 +1719,7 @@ void Server_Game::setActivePlayer(int _activePlayer)
     endStepHandled = false;
     offeredPhasesThisTurn = 0;
     stopsNotifiedThisTurn = 0;
+    spellsCastThisTurn.clear();
 
     // Damage wears off at the end of every turn; with card effects automated the server clears it here.
     if (automateCardEffects) {

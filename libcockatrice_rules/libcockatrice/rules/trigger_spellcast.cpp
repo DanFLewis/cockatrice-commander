@@ -41,6 +41,33 @@ Match colorMatch(const SpellFacts &spell, const QString &prop)
     return spell.colors.contains(prop) ? Match::Yes : Match::No;
 }
 
+bool parseLiteralCompare(const QString &text, ConditionCompare &out)
+{
+    static const QRegularExpression form(QStringLiteral("^(GE|GT|LE|LT|EQ|NE)(\\d+)$"));
+    const QRegularExpressionMatch match = form.match(text.trimmed());
+    if (!match.hasMatch()) {
+        return false;
+    }
+    const QString op = match.captured(1);
+    if (op == QLatin1String("GE")) {
+        out.op = ConditionCompare::GE;
+    } else if (op == QLatin1String("GT")) {
+        out.op = ConditionCompare::GT;
+    } else if (op == QLatin1String("LE")) {
+        out.op = ConditionCompare::LE;
+    } else if (op == QLatin1String("LT")) {
+        out.op = ConditionCompare::LT;
+    } else if (op == QLatin1String("EQ")) {
+        out.op = ConditionCompare::EQ;
+    } else {
+        out.op = ConditionCompare::NE;
+    }
+    bool ok = false;
+    out.value = match.captured(2).toInt(&ok);
+    out.operandSVar.clear();
+    return ok;
+}
+
 } // namespace
 
 SpellFilter SpellFilter::parse(const QString &text)
@@ -91,7 +118,7 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::SpellCast;
     static const QSet<QString> known = {"ValidCard", "ValidActivatingPlayer", "TriggerZones", "OptionalDecider",
-                                        "Execute", "PlayerTurn", "OpponentTurn"};
+                                        "Execute", "PlayerTurn", "OpponentTurn", "ActivatorThisTurnCast"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || known.contains(key)) {
@@ -99,23 +126,31 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
         }
         spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.") + key);
     }
+    // Omitted ValidCard$ matches any spell in Forge (Kraum, Mangara, Monologue Tax, Lotho, ...).
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
     spec.selfOnly = valid == QLatin1String("Card.Self");
-    spec.spellFilter = SpellFilter::parse(valid);
+    spec.spellFilter = SpellFilter::parse(valid.isEmpty() ? QStringLiteral("Card") : valid);
     // The spell is not a permanent: attachment props mean nothing, and cast-from zones are not tracked.
     static const QRegularExpression attachment(QStringLiteral("EquippedBy|EnchantedBy|AttachedBy"));
-    if (valid.isEmpty() || !spec.spellFilter.isSupported() || attachment.match(valid).hasMatch()) {
-        spec.unsupported.append(QStringLiteral("trigger-valid:") + (valid.isEmpty() ? QStringLiteral("(none)") : valid));
+    if (!spec.spellFilter.isSupported() || (!valid.isEmpty() && attachment.match(valid).hasMatch())) {
+        spec.unsupported.append(QStringLiteral("trigger-valid:") + valid);
     }
     const QString who = trigger.param(QStringLiteral("ValidActivatingPlayer")).trimmed();
     if (who.isEmpty() || who == QLatin1String("Player")) {
         spec.activator = TriggerSpec::PlayerFilter::Any;
     } else if (who == QLatin1String("You")) {
         spec.activator = TriggerSpec::PlayerFilter::You;
-    } else if (who == QLatin1String("Opponent")) {
+    } else if (who == QLatin1String("Opponent") || who == QLatin1String("Player.Opponent")) {
         spec.activator = TriggerSpec::PlayerFilter::Opponent;
     } else {
         spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.ValidActivatingPlayer"));
+    }
+    if (trigger.has(QStringLiteral("ActivatorThisTurnCast"))) {
+        if (parseLiteralCompare(trigger.param(QStringLiteral("ActivatorThisTurnCast")), spec.castCountCompare)) {
+            spec.hasCastCount = true;
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.ActivatorThisTurnCast"));
+        }
     }
     // Watchers sit on the battlefield; a card's own trigger names no zone, or the zone the spell is cast from.
     const QString zones = trigger.param(QStringLiteral("TriggerZones")).trimmed();
