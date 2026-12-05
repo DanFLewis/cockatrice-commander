@@ -1,0 +1,172 @@
+#include "card_script.h"
+
+namespace rules
+{
+
+/// Card-level keys that never change what a card does: deckbuilding and AI hints, display text.
+static const QStringList &ignoredKeys()
+{
+    static const QStringList keys = {"AI",   "DeckHas", "DeckHints", "DeckNeeds", "DeckRule",
+                                     "Draft", "Text",    "Variant",   "SetInfo", "HandLifeModifier"};
+    return keys;
+}
+
+bool ScriptAbility::has(const QString &key) const
+{
+    for (const auto &p : params) {
+        if (p.first == key) {
+            return true;
+        }
+    }
+    return false;
+}
+
+QString ScriptAbility::param(const QString &key, const QString &fallback) const
+{
+    for (const auto &p : params) {
+        if (p.first == key) {
+            return p.second;
+        }
+    }
+    return fallback;
+}
+
+ScriptAbility ScriptAbility::parse(const QString &text)
+{
+    ScriptAbility result;
+    const QStringList pairs = text.split(QLatin1Char('|'));
+    for (int i = 0; i < pairs.size(); ++i) {
+        const QString pair = pairs[i].trimmed();
+        const int dollar = pair.indexOf(QLatin1Char('$'));
+        // A first pair without `$` is not an ability line. Plain SVars such as
+        // `Count$Valid Creature.YouCtrl` have one but fail the kind check below.
+        if (dollar <= 0) {
+            if (i == 0) {
+                return {};
+            }
+            continue;
+        }
+        const QString key = pair.left(dollar).trimmed();
+        const QString value = pair.mid(dollar + 1).trimmed();
+        if (i == 0) {
+            static const QStringList kinds = {"SP", "AB", "DB", "Mode", "Event"};
+            if (!kinds.contains(key)) {
+                return {};
+            }
+            result.kind = key;
+            result.api = value;
+        } else {
+            result.params.append({key, value});
+        }
+    }
+    return result;
+}
+
+bool CardFace::basePowerToughness(int &power, int &toughness) const
+{
+    const int slash = pt.indexOf(QLatin1Char('/'));
+    if (slash < 0) {
+        return false;
+    }
+    bool okP = false;
+    bool okT = false;
+    const int p = pt.left(slash).trimmed().toInt(&okP);
+    const int t = pt.mid(slash + 1).trimmed().toInt(&okT);
+    if (!okP || !okT) {
+        return false;
+    }
+    power = p;
+    toughness = t;
+    return true;
+}
+
+QString CardScript::cockatriceName() const
+{
+    if (faces.isEmpty()) {
+        return {};
+    }
+    if (isSplit()) {
+        return faces[0].name + QStringLiteral(" // ") + faces[1].name;
+    }
+    return faces[0].name;
+}
+
+int CardScript::faceIndex(const QString &name) const
+{
+    for (int i = 0; i < faces.size(); ++i) {
+        if (faces[i].name.compare(name, Qt::CaseInsensitive) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+CardScript CardScript::parse(const QString &text)
+{
+    CardScript script;
+    script.faces.append(CardFace{});
+    const QStringList lines = text.split(QLatin1Char('\n'));
+    for (QString line : lines) {
+        line = line.trimmed();
+        if (line.isEmpty() || line.startsWith(QLatin1Char('#'))) {
+            continue;
+        }
+        // `SPECIALIZE:<COLOR>` separates the base card from its specialized versions (Alchemy).
+        if (line == QLatin1String("ALTERNATE") || line.startsWith(QLatin1String("SPECIALIZE:"))) {
+            script.faces.append(CardFace{});
+            continue;
+        }
+        CardFace &face = script.faces.last();
+        const int colon = line.indexOf(QLatin1Char(':'));
+        if (colon <= 0) {
+            face.unknownKeys.append(line);
+            continue;
+        }
+        const QString key = line.left(colon);
+        const QString value = line.mid(colon + 1).trimmed();
+
+        if (key == QLatin1String("Name")) {
+            face.name = value;
+        } else if (key == QLatin1String("ManaCost")) {
+            face.manaCost = value;
+        } else if (key == QLatin1String("Types")) {
+            face.types = value;
+        } else if (key == QLatin1String("PT")) {
+            face.pt = value;
+        } else if (key == QLatin1String("Loyalty")) {
+            face.loyalty = value;
+        } else if (key == QLatin1String("Colors")) {
+            face.colors = value;
+        } else if (key == QLatin1String("Oracle")) {
+            face.oracle = value;
+        } else if (key == QLatin1String("K")) {
+            face.keywords.append(value);
+        } else if (key == QLatin1String("A")) {
+            face.abilities.append(ScriptAbility::parse(value));
+        } else if (key == QLatin1String("T")) {
+            face.triggers.append(ScriptAbility::parse(value));
+        } else if (key == QLatin1String("S")) {
+            face.statics.append(ScriptAbility::parse(value));
+        } else if (key == QLatin1String("R")) {
+            face.replacements.append(ScriptAbility::parse(value));
+        } else if (key == QLatin1String("SVar")) {
+            const int split = value.indexOf(QLatin1Char(':'));
+            if (split > 0) {
+                face.svars.insert(value.left(split), value.mid(split + 1));
+            } else {
+                face.unknownKeys.append(key);
+            }
+        } else if (key == QLatin1String("CopyFaceFrom")) {
+            face.copyFaceFrom = value;
+        } else if (key == QLatin1String("Defense")) {
+            face.loyalty = value; // Battles: same role as a planeswalker's starting loyalty.
+        } else if (key == QLatin1String("AlternateMode")) {
+            script.alternateMode = value;
+        } else if (!ignoredKeys().contains(key)) {
+            face.unknownKeys.append(key);
+        }
+    }
+    return script;
+}
+
+} // namespace rules

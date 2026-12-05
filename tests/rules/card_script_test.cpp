@@ -1,0 +1,280 @@
+// Fixtures are made-up cards written in Forge's script syntax. Forge's own scripts are GPL-3
+// and are never copied into this repository.
+
+#include <gtest/gtest.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/valid_selector.h>
+
+using namespace rules;
+
+namespace
+{
+
+const char *kSpark = "Name:Test Spark\n"
+                     "ManaCost:R\n"
+                     "Types:Instant\n"
+                     "A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 2 | AILogic$ Burn | SpellDescription$ Two damage.\n"
+                     "AI:RemoveDeck:Random\n"
+                     "DeckHints:Type$Wizard\n"
+                     "Oracle:Test Spark deals 2 damage to any target.\n";
+
+const char *kBuffer = "Name:Test Bannerman\n"
+                      "ManaCost:2 W\n"
+                      "Types:Creature Human Soldier\n"
+                      "PT:2/3\n"
+                      "K:Vigilance\n"
+                      "S:Mode$ Continuous | Affected$ Creature.Other+YouCtrl | AddPower$ 1 | AddToughness$ 1 | "
+                      "Description$ Other creatures you control get +1/+1.\n"
+                      "SVar:PlayMain1:TRUE\n"
+                      "Oracle:Other creatures you control get +1/+1.\n";
+
+const char *kSplit = "Name:Ember\n"
+                     "ManaCost:R\n"
+                     "Types:Instant\n"
+                     "A:SP$ DealDamage | ValidTgts$ Player | NumDmg$ 1 | SubAbility$ DBDraw | SpellDescription$ x\n"
+                     "SVar:DBDraw:DB$ Draw | NumCards$ 1\n"
+                     "AlternateMode:Split\n"
+                     "Oracle:x\n"
+                     "\n"
+                     "ALTERNATE\n"
+                     "\n"
+                     "Name:Frost\n"
+                     "ManaCost:U\n"
+                     "Types:Instant\n"
+                     "A:SP$ Tap | ValidTgts$ Permanent | SpellDescription$ y\n"
+                     "Oracle:y\n";
+
+} // namespace
+
+TEST(CardScriptParse, ReadsHeaderAndSplitsOnFirstColonOnly)
+{
+    const CardScript script = CardScript::parse(QString::fromUtf8(kBuffer) + "SVar:X:Count$Valid Creature.YouCtrl\n");
+    ASSERT_EQ(script.faces.size(), 1);
+    const CardFace &face = script.faces[0];
+    EXPECT_EQ(face.name, "Test Bannerman");
+    EXPECT_EQ(face.manaCost, "2 W");
+    EXPECT_EQ(face.types, "Creature Human Soldier");
+    EXPECT_EQ(face.keywords, QStringList{"Vigilance"});
+    EXPECT_EQ(face.svars.value("X"), "Count$Valid Creature.YouCtrl");
+    EXPECT_EQ(face.svars.value("PlayMain1"), "TRUE");
+    int p = 0, t = 0;
+    ASSERT_TRUE(face.basePowerToughness(p, t));
+    EXPECT_EQ(p, 2);
+    EXPECT_EQ(t, 3);
+}
+
+TEST(CardScriptParse, AbilityLineKeepsKindApiAndParams)
+{
+    const ScriptAbility a = ScriptAbility::parse("SP$ DealDamage | ValidTgts$ Any | NumDmg$ 2");
+    EXPECT_EQ(a.kind, "SP");
+    EXPECT_EQ(a.api, "DealDamage");
+    EXPECT_EQ(a.param("ValidTgts"), "Any");
+    EXPECT_EQ(a.param("NumDmg"), "2");
+    EXPECT_FALSE(a.has("Defined"));
+
+    const ScriptAbility s = ScriptAbility::parse("Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1");
+    EXPECT_EQ(s.kind, "Mode");
+    EXPECT_EQ(s.api, "Continuous");
+}
+
+TEST(CardScriptParse, PlainSvarIsNotAnAbility)
+{
+    EXPECT_FALSE(ScriptAbility::parse("Count$Valid Creature.YouCtrl").isValid());
+    EXPECT_FALSE(ScriptAbility::parse("TRUE").isValid());
+}
+
+TEST(CardScriptParse, UnknownStarPowerIsNotABase)
+{
+    CardFace face;
+    face.pt = "*/1+*";
+    int p = 0, t = 0;
+    EXPECT_FALSE(face.basePowerToughness(p, t));
+}
+
+TEST(CardScriptParse, IgnoresHintsAndCommentsButRecordsUnknownKeys)
+{
+    const CardScript script = CardScript::parse(QString::fromUtf8(kSpark) + "# a comment\nMystery:1\n");
+    EXPECT_EQ(script.faces[0].unknownKeys, QStringList{"Mystery"});
+}
+
+TEST(CardScriptParse, SplitCardHasTwoFacesAndJoinedName)
+{
+    const CardScript script = CardScript::parse(kSplit);
+    ASSERT_EQ(script.faces.size(), 2);
+    EXPECT_TRUE(script.isSplit());
+    EXPECT_EQ(script.cockatriceName(), "Ember // Frost");
+    EXPECT_EQ(script.faceIndex("frost"), 1);
+}
+
+TEST(CardScriptParse, CrlfLinesParseTheSame)
+{
+    QString text = QString::fromUtf8(kSpark);
+    text.replace("\n", "\r\n");
+    EXPECT_EQ(CardScript::parse(text).faces[0].abilities[0].param("NumDmg"), "2");
+}
+
+TEST(CardScriptLibrary, FindsByFaceAndJoinedNameCaseInsensitively)
+{
+    CardScriptLibrary library;
+    library.addScript("e/ember_frost.txt", kSplit);
+    library.addScript("t/test_spark.txt", kSpark);
+    EXPECT_EQ(library.size(), 2);
+
+    const auto joined = library.find("ember // frost");
+    ASSERT_TRUE(joined);
+    EXPECT_EQ(joined.face, -1);
+
+    const auto back = library.find("Frost");
+    ASSERT_TRUE(back);
+    EXPECT_EQ(back.face, 1);
+    EXPECT_EQ(back.script, joined.script) << "one parse is cached per file";
+
+    EXPECT_FALSE(library.find("No Such Card"));
+}
+
+TEST(ScriptSupport, SimpleSpellIsSupportedIgnoringAiAndText)
+{
+    const FaceSupport s = checkSupport(CardScript::parse(kSpark).faces[0]);
+    ASSERT_EQ(s.abilities.size(), 1);
+    EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(", ").toStdString();
+    EXPECT_FALSE(s.vetoed);
+}
+
+TEST(ScriptSupport, AdditiveAnthemIsSupported)
+{
+    const CardFace face = CardScript::parse(kBuffer).faces[0];
+    const FaceSupport s = checkSupport(face);
+    EXPECT_FALSE(s.vetoed) << s.vetoReasons.join(", ").toStdString();
+    EXPECT_TRUE(s.anythingAutomated(face));
+}
+
+TEST(ScriptSupport, ChainIsJudgedThroughSubAbilities)
+{
+    const CardScript script = CardScript::parse(kSplit);
+    EXPECT_TRUE(checkSupport(script.faces[0]).abilities[0].supported);
+
+    const FaceSupport frost = checkSupport(script.faces[1]);
+    EXPECT_FALSE(frost.abilities[0].supported);
+    EXPECT_EQ(frost.abilities[0].reasons, QStringList{"api:Tap"});
+}
+
+TEST(ScriptSupport, UnknownParamOrExpressionBlocksTheAbility)
+{
+    CardFace face;
+    face.abilities.append(ScriptAbility::parse("SP$ DealDamage | ValidTgts$ Any | NumDmg$ X | DividedAsYouChoose$ 2"));
+    const FaceSupport s = checkSupport(face);
+    EXPECT_FALSE(s.abilities[0].supported);
+    EXPECT_TRUE(s.abilities[0].reasons.contains("expr:DealDamage.NumDmg"));
+    EXPECT_TRUE(s.abilities[0].reasons.contains("param:DealDamage.DividedAsYouChoose"));
+}
+
+TEST(ScriptSupport, MissingSubAbilitySvarIsReported)
+{
+    CardFace face;
+    face.abilities.append(ScriptAbility::parse("SP$ Draw | NumCards$ 1 | SubAbility$ DBGone"));
+    EXPECT_EQ(checkSupport(face).abilities[0].reasons, QStringList{"svar-missing:DBGone"});
+}
+
+TEST(ScriptSupport, ReplacementOrNonAdditiveStaticVetoesTheWholeFace)
+{
+    CardFace face;
+    face.abilities.append(ScriptAbility::parse("SP$ Draw | NumCards$ 1"));
+    face.statics.append(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | SetPower$ 1"));
+    face.replacements.append(ScriptAbility::parse("Event$ Moved | ValidCard$ Card.Self"));
+    const FaceSupport s = checkSupport(face);
+    EXPECT_TRUE(s.vetoed);
+    EXPECT_TRUE(s.vetoReasons.contains("static-param:Continuous.SetPower"));
+    EXPECT_TRUE(s.vetoReasons.contains("replacement:Moved"));
+    EXPECT_FALSE(s.abilities[0].supported) << "a vetoed face runs nothing";
+    EXPECT_FALSE(s.anythingAutomated(face));
+}
+
+TEST(ScriptSupport, TriggersAreNotRunYet)
+{
+    CardFace face;
+    face.triggers.append(ScriptAbility::parse("Mode$ ChangesZone | Destination$ Battlefield | Execute$ TrigDraw"));
+    const FaceSupport s = checkSupport(face);
+    ASSERT_EQ(s.abilities.size(), 1);
+    EXPECT_FALSE(s.abilities[0].supported);
+    EXPECT_EQ(s.abilities[0].source, "T:0");
+}
+
+TEST(ScriptSupport, CleanupNoRegenAndSingleTargetCountsAreSupported)
+{
+    CardFace face;
+    face.abilities.append(ScriptAbility::parse("SP$ DestroyAll | ValidCards$ Creature | NoRegen$ True | SubAbility$ DBCleanup"));
+    face.abilities.append(ScriptAbility::parse("SP$ Destroy | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1"));
+    face.abilities.append(ScriptAbility::parse("SP$ Destroy | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 2"));
+    face.svars.insert("DBCleanup", "DB$ Cleanup | ClearRemembered$ True");
+    const FaceSupport s = checkSupport(face);
+    EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(", ").toStdString();
+    EXPECT_TRUE(s.abilities[1].supported) << s.abilities[1].reasons.join(", ").toStdString();
+    EXPECT_EQ(s.abilities[2].reasons, QStringList{"targets:many"});
+}
+
+TEST(ScriptSupport, DefinedPlayersAndValidCardsAreChecked)
+{
+    CardFace face;
+    face.abilities.append(ScriptAbility::parse("SP$ Draw | NumCards$ 2 | Defined$ Player"));
+    face.abilities.append(ScriptAbility::parse("SP$ Draw | NumCards$ 2 | Defined$ Player.controlsCreature"));
+    face.abilities.append(ScriptAbility::parse("SP$ DestroyAll | ValidCards$ Creature.cmcLE3"));
+    const FaceSupport s = checkSupport(face);
+    EXPECT_TRUE(s.abilities[0].supported);
+    EXPECT_EQ(s.abilities[1].reasons, QStringList{"defined:Draw.Player.controlsCreature"});
+    EXPECT_EQ(s.abilities[2].reasons, QStringList{"valid:cmcLE3"});
+}
+
+namespace
+{
+CardFacts known(const QStringList &types, bool youControl = true)
+{
+    CardFacts c;
+    c.typesKnown = true;
+    c.types = types;
+    c.youControl = youControl;
+    return c;
+}
+} // namespace
+
+TEST(ValidSelector, MatchesTypesAlternativesAndProperties)
+{
+    const CardFacts bear = known({"Creature", "Bear"});
+    const CardFacts land = known({"Basic", "Land", "Island"}, false);
+    const CardFacts relic = known({"Artifact"});
+
+    EXPECT_EQ(ValidSelector::parse("Creature").matches(bear), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Creature").matches(land), Match::No);
+    EXPECT_EQ(ValidSelector::parse("Artifact,Enchantment").matches(relic), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Permanent.nonLand").matches(land), Match::No);
+    EXPECT_EQ(ValidSelector::parse("Permanent.nonLand").matches(bear), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Land.nonBasic").matches(land), Match::No);
+    EXPECT_EQ(ValidSelector::parse("Permanent.nonLand+OppCtrl").matches(bear), Match::No);
+    EXPECT_EQ(ValidSelector::parse("Island").matches(land), Match::Yes);
+
+    CardFacts tapped = bear;
+    tapped.tapped = true;
+    EXPECT_EQ(ValidSelector::parse("Creature.tapped").matches(tapped), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Creature.untapped").matches(tapped), Match::No);
+}
+
+TEST(ValidSelector, UnknownTypesGiveUnknownUnlessSettled)
+{
+    CardFacts token; // no script: the server only knows it has P/T
+    token.types = {"Creature"};
+    token.youControl = true;
+    EXPECT_EQ(ValidSelector::parse("Creature").matches(token), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Goblin").matches(token), Match::Unknown);
+    EXPECT_EQ(ValidSelector::parse("Creature.nonArtifact").matches(token), Match::Unknown);
+    EXPECT_EQ(ValidSelector::parse("Permanent").matches(token), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Creature.OppCtrl").matches(token), Match::No) << "a settled No wins";
+}
+
+TEST(ValidSelector, ReportsWhatItCannotEvaluate)
+{
+    EXPECT_TRUE(ValidSelector::parse("Permanent.nonLand+OppCtrl").isSupported());
+    EXPECT_EQ(ValidSelector::parse("Creature.powerGE3").unsupported, QStringList{"powerGE3"});
+    EXPECT_EQ(ValidSelector::parse("Creature.Green").unsupported, QStringList{"Green"});
+    EXPECT_FALSE(ValidSelector::parse("Player").isSupported());
+}

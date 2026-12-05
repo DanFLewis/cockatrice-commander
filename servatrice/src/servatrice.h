@@ -41,6 +41,7 @@
 #include <QtGlobal>
 #include <atomic>
 #include <libcockatrice/protocol/pb/response_report_stats.pb.h>
+#include <libcockatrice/rules/card_script_library.h>
 #include <memory>
 #include <qtmetamacros.h>
 #include <server.h>
@@ -168,6 +169,7 @@ protected:
     virtual Server_DatabaseInterface *createMainDatabaseInterface();
 
 private:
+    std::unique_ptr<rules::CardScriptLibrary> cardScripts;
     enum DatabaseType
     {
         DatabaseNone,
@@ -334,6 +336,10 @@ public:
     int getMaxCommandCountPerInterval() const override;
     int getMaxUserTotal() const override;
     bool permitCreateGameAsJudge() const override;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return cardScripts.get();
+    }
     int getMaxTcpUserLimit() const;
     int getMaxWebSocketUserLimit() const;
     int getUsersWithAddress(const QHostAddress &address) const;

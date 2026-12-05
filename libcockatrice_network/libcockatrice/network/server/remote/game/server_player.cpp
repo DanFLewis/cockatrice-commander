@@ -17,6 +17,7 @@
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_counter.h"
+#include "server_card_effects.h"
 #include "server_game.h"
 #include "server_move_card_struct.h"
 #include "server_response_containers.h"
@@ -41,6 +42,7 @@
 #include <libcockatrice/protocol/pb/command_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_set_playmat.pb.h>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_sideboard_lock.pb.h>
 #include <libcockatrice/protocol/pb/command_set_sideboard_plan.pb.h>
 #include <libcockatrice/protocol/pb/command_shuffle.pb.h>
@@ -917,6 +919,71 @@ Response::ResponseCode Server_Player::cmdSetDesignation(const Command_SetDesigna
         }
     }
     game->setDesignationHolder(cmd.designation(), target, ges);
+    return Response::RespOk;
+}
+
+bool Server_Player::hasLifeCounter() const
+{
+    for (const Server_Counter *c : counters) {
+        if (c->getName() == QLatin1String("life")) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void Server_Player::changeLife(int delta, GameEventStorage &ges)
+{
+    for (Server_Counter *c : counters) {
+        if (c->getName() != QLatin1String("life")) {
+            continue;
+        }
+        const int oldValue = c->getCount();
+        if (c->incrementCount(delta)) {
+            Event_SetCounter event;
+            event.set_counter_id(c->getId());
+            event.set_value(c->getCount());
+            ges.enqueueGameEvent(event, playerId);
+            onCounterChanged(c->getId(), oldValue, c->getCount(), ges);
+        }
+        return;
+    }
+}
+
+Response::ResponseCode
+Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer & /*rc*/, GameEventStorage &ges)
+{
+    if (!game->getAutomateCardEffects()) {
+        return Response::RespFunctionNotAllowed;
+    }
+    if (!game->getGameStarted()) {
+        return Response::RespGameNotStarted;
+    }
+    if (conceded) {
+        return Response::RespContextError;
+    }
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return Response::RespFunctionNotAllowed;
+    }
+    Server_CardZone *stack = zones.value(ZoneNames::STACK);
+    Server_Card *card = stack ? stack->getCard(cmd.card_id()) : nullptr;
+    if (!card) {
+        return Response::RespNameNotFound;
+    }
+
+    const QString cardName = card->getFaceDown() ? QString() : card->getName();
+    const QString reason = CardEffectResolver(game, this, *library).resolve(card, stack, ges);
+    Event_GameLogNotice event;
+    event.set_card_name(cardName.toStdString());
+    if (!reason.isEmpty()) {
+        event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+        event.set_reason(reason.toStdString());
+        ges.enqueueGameEvent(event, playerId);
+        return Response::RespContextError;
+    }
+    event.set_notice_type(Event_GameLogNotice::CARD_RESOLVED);
+    ges.enqueueGameEvent(event, playerId);
     return Response::RespOk;
 }
 

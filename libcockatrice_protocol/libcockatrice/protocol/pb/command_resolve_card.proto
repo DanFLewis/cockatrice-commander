@@ -1,0 +1,12 @@
+syntax = "proto2";
+import "game_commands.proto";
+
+// Automated card effects: resolve a spell the player put on their stack, using its Forge script.
+// The server checks everything first and either runs the whole effect, then moves the card to the
+// graveyard, or changes nothing and sends a RESOLVE_REFUSED log notice with the reason.
+message Command_ResolveCard {
+    extend GameCommand {
+        optional Command_ResolveCard ext = 1301;
+    }
+    optional sint32 card_id = 1 [default = -1];
+}

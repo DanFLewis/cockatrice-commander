@@ -740,6 +740,7 @@ add_subdirectory(loading_from_clipboard)
 add_subdirectory(model_contract)
 add_subdirectory(movecard_tests)
 add_subdirectory(oracle)
+add_subdirectory(rules)
 add_subdirectory(settings)
 
 # libcockatrice_game only exists when the client is built.

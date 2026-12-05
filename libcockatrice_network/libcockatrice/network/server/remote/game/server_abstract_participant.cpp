@@ -45,6 +45,7 @@
 #include <libcockatrice/protocol/pb/command_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_set_player_order.pb.h>
 #include <libcockatrice/protocol/pb/command_set_playmat.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_set_sideboard_lock.pb.h>
 #include <libcockatrice/protocol/pb/command_set_sideboard_plan.pb.h>
@@ -150,6 +151,13 @@ Response::ResponseCode Server_AbstractParticipant::cmdSetSideboardPlan(const Com
 Response::ResponseCode Server_AbstractParticipant::cmdSetDesignation(const Command_SetDesignation & /*cmd*/,
                                                                   ResponseContainer & /*rc*/,
                                                                   GameEventStorage & /*ges*/)
+{
+    return Response::RespFunctionNotAllowed;
+}
+
+Response::ResponseCode Server_AbstractParticipant::cmdResolveCard(const Command_ResolveCard & /*cmd*/,
+                                                               ResponseContainer & /*rc*/,
+                                                               GameEventStorage & /*ges*/)
 {
     return Response::RespFunctionNotAllowed;
 }
@@ -576,6 +584,9 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &command, Respo
             break;
         case GameCommand::SET_DESIGNATION:
             return cmdSetDesignation(command.GetExtension(Command_SetDesignation::ext), rc, ges);
+            break;
+        case GameCommand::RESOLVE_CARD:
+            return cmdResolveCard(command.GetExtension(Command_ResolveCard::ext), rc, ges);
             break;
         case GameCommand::CHANGE_ZONE_PROPERTIES:
             return cmdChangeZoneProperties(command.GetExtension(Command_ChangeZoneProperties::ext), rc, ges);
