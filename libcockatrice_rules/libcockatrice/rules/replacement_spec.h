@@ -2,6 +2,7 @@
 #define COCKATRICE_RULES_REPLACEMENT_SPEC_H
 
 #include "card_script.h"
+#include "valid_selector.h"
 
 #include <QSet>
 #include <QString>
@@ -53,6 +54,28 @@ struct ReplacementSpec
     QStringList origins;
     QStringList destinations;
     QString validCard; ///< ValidCard$ (Moved) or ValidTarget$ (DamageDone), verbatim.
+
+    /**
+     * Description of a "would go to the graveyard, goes elsewhere instead" line (self "would die ->
+     * exile / hand / library", or Rest in Peace / Leyline of the Void style global redirects). It is
+     * only a description: `kind` stays Unsupported and isApplied() stays false for these lines, so the
+     * face stays manual and the server's blockingReplacer keeps refusing automated moves next to it.
+     * The resolver layer that applies it is a later slice.
+     */
+    struct Redirect
+    {
+        bool present = false;            ///< the line has the redirect shape (reasons may still rule it out)
+        bool selfOnly = false;           ///< `ValidCard$ Card.Self`
+        QString newDestination;          ///< `Exile`, `Hand` or `Library` (Forge names)
+        int libraryPosition = 0;         ///< for Library: 0 top, -1 bottom (Forge `LibraryPosition$`)
+        ValidSelector validCard;         ///< which cards, when not selfOnly
+        bool ownerFilterOpponent = false; ///< the selector restricts to cards an opponent owns (`OppOwn`)
+        QStringList reasons;             ///< why the server could not apply it; empty when supported
+        [[nodiscard]] bool supported() const
+        {
+            return present && reasons.isEmpty();
+        }
+    } redirect;
 
     /// False when a Moved line names zones that this move (Forge zone names; empty = unspecified)
     /// can't match. Other events always match.
