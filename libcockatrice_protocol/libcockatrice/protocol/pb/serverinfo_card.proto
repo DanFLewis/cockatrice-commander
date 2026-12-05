@@ -58,4 +58,7 @@ message ServerInfo_Card {
     optional sint32 damage = 18;
     // name of the face showing when it is not the front face; never sent for a card the viewer cannot see
     optional string active_face = 21;
+
+    // active until-end-of-turn buffs from automated effects, e.g. "+3/+3, Trample"; empty when none
+    optional string eot_buffs = 22;
 }

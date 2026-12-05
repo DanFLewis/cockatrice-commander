@@ -38,8 +38,17 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // Designations the server already tracks for Commander games (monarch, the initiative).
         {"BecomeMonarch", {"Defined"}},
         {"TakeInitiative", {"Defined"}},
+        // Counters a spell on the stack (TargetType$ Spell only); UnlessCost, remembered counters and so on are refused.
+        {"Counter", {"ValidTgts", "TargetType", "Destination", "LibraryPosition", "TargetMin", "TargetMax"}},
+        // Named counters on cards (Server_Card::counterIdForType); the player counters (poison, energy) are not.
+        {"PutCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
+        {"RemoveCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
+        {"PutCounterAll", {"CounterType", "CounterNum", "ValidCards"}},
         {"Tap", {"ValidTgts", "TargetMin", "TargetMax"}},
         {"Untap", {"ValidTgts", "TargetMin", "TargetMax"}},
+        // Until-end-of-turn buffs with fixed amounts and plain keywords; the server keeps them in EndOfTurnBuff.
+        {"Pump", {"ValidTgts", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax"}},
+        {"PumpAll", {"ValidCards", "NumAtt", "NumDef", "KW"}},
         // Clears Forge's remembered/imprinted bookkeeping, which the server does not keep.
         {"Cleanup", {}},
         // Prompts (docs/forge-rules.md, step 4): the caster picks modes or a player.
@@ -65,8 +74,9 @@ const QSet<QString> &commonParams()
 /// Parameters whose value must be a plain integer until expressions (X, Count$...) exist.
 const QSet<QString> &numericParams()
 {
-    static const QSet<QString> params = {"NumCards",   "LifeAmount", "NumDmg", "AddPower",
-                                         "AddToughness", "CharmNum",  "MinCharmNum", "Amount"};
+    static const QSet<QString> params = {"NumCards",   "LifeAmount", "NumDmg",     "AddPower", "AddToughness",
+                                         "CharmNum",   "MinCharmNum", "CounterNum", "NumAtt",   "NumDef",
+                                         "Amount"};
     return params;
 }
 
@@ -82,6 +92,12 @@ const QSet<QString> &supportedDefinedPlayers()
 {
     static const QSet<QString> defined = {"You", "Player", "Player.Opponent", "Opponent"};
     return defined;
+}
+
+bool isCounterApi(const QString &api)
+{
+    return api == QLatin1String("PutCounter") || api == QLatin1String("RemoveCounter") ||
+           api == QLatin1String("PutCounterAll");
 }
 
 void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QStringList &reasons, bool playerChosen)
@@ -135,6 +151,13 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         if (key == QLatin1String("Choices") && ability.api == QLatin1String("Charm")) {
             continue; // the mode SVars are checked as chains
         }
+        if (key == QLatin1String("Defined") && allowed.contains(key) && isCounterApi(ability.api)) {
+            // Counters go on cards, so only the effect's own permanent can be named without a target.
+            if (value.trimmed() != QLatin1String("Self")) {
+                reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
+            }
+            continue;
+        }
         if (key == QLatin1String("Defined") && allowed.contains(key) &&
             !supportedDefinedPlayers().contains(value.trimmed())) {
             reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
@@ -166,6 +189,14 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             }
             continue;
         }
+        if (key == QLatin1String("KW") && allowed.contains(key)) {
+            QStringList unsupported;
+            pumpKeywords(value, &unsupported);
+            for (const QString &keyword : unsupported) {
+                reasons.append(QStringLiteral("pump-param:KW.") + keyword);
+            }
+            continue;
+        }
         if (key == QLatin1String("LibraryPosition") && allowed.contains(key) && value.trimmed() != QLatin1String("0") &&
             value.trimmed() != QLatin1String("-1")) {
             reasons.append(QStringLiteral("expr:%1.%2").arg(ability.api, key));
@@ -185,8 +216,29 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
 {
     const QString &api = ability.api;
     const bool moves = api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone") ||
-                       api == QLatin1String("Tap") || api == QLatin1String("Untap");
+                       api == QLatin1String("Tap") || api == QLatin1String("Untap") ||
+                       api == QLatin1String("Pump");
     const bool damages = api == QLatin1String("DealDamage");
+    if (isCounterApi(api)) {
+        const QString type = ability.param(QStringLiteral("CounterType")).trimmed();
+        if (type.isEmpty() || type == QLatin1String("Any") || type == QLatin1String("All")) {
+            reasons.append(QStringLiteral("counter:%1.type").arg(api));
+        }
+        if (api == QLatin1String("PutCounterAll")) {
+            if (!ability.has(QStringLiteral("ValidCards"))) {
+                reasons.append(QStringLiteral("valid:PutCounterAll.nothing-valid"));
+            }
+            return;
+        }
+        if (!ability.has(QStringLiteral("ValidTgts"))) {
+            if (!ability.has(QStringLiteral("Defined"))) {
+                reasons.append(QStringLiteral("targets:none"));
+            }
+        } else if (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
+            reasons.append(QStringLiteral("valid:Player"));
+        }
+        return;
+    }
     if (api == QLatin1String("DamageAll")) {
         if (!ability.has(QStringLiteral("NumDmg"))) {
             reasons.append(QStringLiteral("expr:DamageAll.NumDmg"));
@@ -226,6 +278,23 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
     }
     if (api == QLatin1String("Mill") && !ability.has(QStringLiteral("NumCards"))) {
         reasons.append(QStringLiteral("expr:Mill.NumCards"));
+    }
+    if (api == QLatin1String("Counter")) {
+        if (!ability.has(QStringLiteral("ValidTgts"))) {
+            reasons.append(QStringLiteral("targets:none"));
+        } else if (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
+            reasons.append(QStringLiteral("valid:Player"));
+        }
+        // Countering an activated or triggered ability is not automated; only spells are.
+        const QString targetType = ability.param(QStringLiteral("TargetType")).trimmed();
+        if (targetType != QLatin1String("Spell")) {
+            reasons.append(QStringLiteral("targets:Counter.TargetType.") + targetType);
+        }
+        static const QSet<QString> counterDestinations = {"Graveyard", "Exile", "Hand", "Library"};
+        if (ability.has(QStringLiteral("Destination")) &&
+            !counterDestinations.contains(ability.param(QStringLiteral("Destination")).trimmed())) {
+            reasons.append(QStringLiteral("zone:Counter.Destination.") + ability.param(QStringLiteral("Destination")).trimmed());
+        }
     }
     if (api == QLatin1String("ChangeZone")) {
         static const QSet<QString> destinations = {"Graveyard", "Exile", "Hand", "Library"};
@@ -405,7 +474,7 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
     }
 }
 
-/// A trigger the server can offer: a self ETB or self dies (see TriggerSpec) whose Execute$ chain the resolver
+/// A trigger the server can offer: an ETB or dies trigger on its own card or a watcher (see TriggerSpec) whose Execute$ chain the resolver
 /// supports. Anything else about the trigger is a reason it stays manual.
 void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringList &reasons)
 {
@@ -443,6 +512,26 @@ QStringList checkAbilityLink(const ScriptAbility &ability, bool playerChosen)
     }
     return reasons;
 }
+
+QStringList pumpKeywords(const QString &kw, QStringList *unsupported)
+{
+    static const QSet<QString> simple = {"Flying",     "Trample",   "Deathtouch",    "Lifelink",
+                                         "First Strike", "Double Strike", "Vigilance", "Menace",
+                                         "Indestructible", "Hexproof", "Reach",       "Haste"};
+    QStringList result;
+    for (const QString &part : kw.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
+        const QString keyword = part.trimmed();
+        if (simple.contains(keyword)) {
+            if (!result.contains(keyword)) {
+                result.append(keyword);
+            }
+        } else if (unsupported) {
+            unsupported->append(keyword);
+        }
+    }
+    return result;
+}
+
 bool changesTypes(const ScriptAbility &ability)
 {
     if (!ability.isValid() || ability.api != QLatin1String("Continuous")) {

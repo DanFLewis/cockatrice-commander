@@ -20,8 +20,8 @@ class CardScriptLibrary;
 }
 class Server_Card;
 
-/// The keywords (K: lines) of the card's own face. Granted keywords and script-less tokens are unseen,
-/// as are those of face-down cards. The seam the trigger/static plans plug into later.
+/// The keywords (K: lines) of the card's own face. Script-less tokens are unseen; keywords from Pump/PumpAll are included,
+/// face-down cards have none. The seam the trigger/static plans plug into later.
 QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Server_Card *card);
 
 /// One attacking creature and what it attacks. Ids only: the cards stay in the players' zones, so the

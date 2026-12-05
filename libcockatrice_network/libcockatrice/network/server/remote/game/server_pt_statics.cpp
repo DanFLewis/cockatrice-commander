@@ -294,6 +294,12 @@ void recomputePtStatics(Server_Game *game, const rules::CardScriptLibrary &libra
             }
             power += counterDelta;
             toughness += counterDelta;
+            // Layer 7c: until-end-of-turn buffs from Pump and PumpAll come after every static.
+            int eotPower = 0;
+            int eotToughness = 0;
+            game->eotDeltaOf(player->getPlayerId(), card->getId(), eotPower, eotToughness);
+            power += eotPower;
+            toughness += eotToughness;
             const QString value = QStringLiteral("%1/%2").arg(power).arg(toughness);
             if (value != card->getPT()) {
                 updates.append({player, card, value});

@@ -980,10 +980,78 @@ void Server_Game::offerTriggers(GameEventStorage &ges)
     ::offerTriggers(this, events, ges);
 }
 
+void Server_Game::removeEotBuffs(const QList<EndOfTurnBuff> &buffs)
+{
+    for (const EndOfTurnBuff &buff : buffs) {
+        eotBuffs.removeOne(buff);
+    }
+}
+
+void Server_Game::pruneEotBuffsOf(int playerId, int cardId)
+{
+    for (int i = eotBuffs.size() - 1; i >= 0; --i) {
+        if (eotBuffs[i].targetPlayerId == playerId && eotBuffs[i].targetCardId == cardId) {
+            eotBuffs.removeAt(i);
+        }
+    }
+}
+
+void Server_Game::eotDeltaOf(int playerId, int cardId, int &power, int &toughness) const
+{
+    power = 0;
+    toughness = 0;
+    for (const EndOfTurnBuff &buff : eotBuffs) {
+        if (buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
+            power += buff.addPower;
+            toughness += buff.addToughness;
+        }
+    }
+}
+
+QStringList Server_Game::eotKeywordsOf(int playerId, int cardId) const
+{
+    QStringList keywords;
+    for (const EndOfTurnBuff &buff : eotBuffs) {
+        if (buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
+            for (const QString &keyword : buff.addKeywords) {
+                if (!keywords.contains(keyword)) {
+                    keywords.append(keyword);
+                }
+            }
+        }
+    }
+    return keywords;
+}
+
+QString Server_Game::eotSummaryOf(int playerId, int cardId) const
+{
+    int power = 0;
+    int toughness = 0;
+    eotDeltaOf(playerId, cardId, power, toughness);
+    QStringList parts;
+    if (power != 0 || toughness != 0) {
+        parts.append(QStringLiteral("%1%2/%3%4")
+                         .arg(power >= 0 ? QStringLiteral("+") : QString())
+                         .arg(power)
+                         .arg(toughness >= 0 ? QStringLiteral("+") : QString())
+                         .arg(toughness));
+    }
+    parts.append(eotKeywordsOf(playerId, cardId));
+    return parts.join(QStringLiteral(", "));
+}
+
 void Server_Game::recomputeStatics(GameEventStorage &ges)
 {
     if (!automateCardEffects || !gameStarted) {
         return;
+    }
+    // Drop buffs whose card is no longer on a live player's battlefield (concede, leave).
+    for (int i = eotBuffs.size() - 1; i >= 0; --i) {
+        auto *player = qobject_cast<Server_Player *>(getPlayers().value(eotBuffs[i].targetPlayerId, nullptr));
+        Server_CardZone *table = player && !player->getConceded() ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+        if (!table || !table->getCard(eotBuffs[i].targetCardId)) {
+            eotBuffs.removeAt(i);
+        }
     }
     if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
         recomputePtStatics(this, *library, ges);
@@ -1156,6 +1224,20 @@ void Server_Game::setActivePlayer(int _activePlayer)
             }
         }
         damageGes.sendToGame(this);
+    }
+
+    if (automateCardEffects && !eotBuffs.isEmpty()) {
+        const int expired = eotBuffs.size();
+        eotBuffs.clear();
+        GameEventStorage ges;
+        Event_GameLogNotice notice;
+        notice.set_notice_type(Event_GameLogNotice::EOT_BUFFS_CLEARED);
+        notice.set_value(expired);
+        ges.enqueueGameEvent(notice, -1);
+        recomputeStatics(ges);
+        ges.sendToGame(this);
+    } else {
+        eotBuffs.clear();
     }
 
     Event_SetActivePlayer event;
