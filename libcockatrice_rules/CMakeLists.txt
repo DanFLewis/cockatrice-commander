@@ -27,7 +27,7 @@ add_library(
                              libcockatrice/rules/script_support.cpp libcockatrice/rules/set_state_spec.cpp libcockatrice/rules/target_spec.cpp
                              libcockatrice/rules/token_effect.cpp libcockatrice/rules/trigger_attacks.cpp
                              libcockatrice/rules/trigger_mode.cpp libcockatrice/rules/trigger_spec.cpp libcockatrice/rules/trigger_spellcast.cpp
-                             libcockatrice/rules/triggers/attacks.cpp libcockatrice/rules/triggers/changes_zone.cpp
+                             libcockatrice/rules/triggers/attacks.cpp libcockatrice/rules/triggers/changes_zone.cpp libcockatrice/rules/triggers/damage_done.cpp
                              libcockatrice/rules/triggers/phase.cpp libcockatrice/rules/triggers/spell_cast.cpp
                              libcockatrice/rules/valid_selector.cpp libcockatrice/rules/zone_move_spec.cpp
 )
