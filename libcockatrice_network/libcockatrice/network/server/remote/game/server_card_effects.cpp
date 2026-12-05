@@ -1,5 +1,6 @@
 #include "server_card_effects.h"
 
+#include "defined_resolver.h"
 #include "effect_handler.h"
 #include "effect_support.h"
 #include "server_arrow.h"
@@ -30,6 +31,7 @@
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/parsed_specs.h>
@@ -1401,7 +1403,27 @@ QString CardEffectResolver::resolve(Server_Card *card,
             }
             steps.append(step);
             ++supportedEffects;
-        } else if ((api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone")) && targeted) {
+        } else if (((api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone")) && targeted) ||
+                   (api == QLatin1String("Destroy") && link.has(QStringLiteral("Defined")))) {
+            QList<Target> subjects = allTargets;
+            if (!targeted) {
+                // DEFINED-S1: the permanent(s) come from Defined$ instead of an arrow.
+                QList<EffectTarget> named;
+                if (const QString reason = definedresolver::resolveCards(
+                        rules::DefinedSpec::parse(link.param(QStringLiteral("Defined"))), handlerContext,
+                        ZoneNames::TABLE, named);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+                subjects.clear();
+                for (const EffectTarget &each : named) {
+                    Target t;
+                    t.card = each.card;
+                    t.controller = each.controller;
+                    t.zone = ZoneNames::TABLE;
+                    subjects.append(t);
+                }
+            }
             Step step{Step::LeaveBattlefield, {}, 0};
             if (api == QLatin1String("ChangeZone")) {
                 step.destination = zoneFor(link.param(QStringLiteral("Destination")).trimmed());
@@ -1413,7 +1435,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 step.x = link.param(QStringLiteral("LibraryPosition")).trimmed() == QLatin1String("-1") ? -1 : 0;
             }
             bool anyLeaves = false;
-            for (const Target &each : allTargets) {
+            for (const Target &each : subjects) {
                 if (!each.card) {
                     return QStringLiteral("this spell targets a card, not a player");
                 }
@@ -1768,7 +1790,8 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 }
             }
             ++supportedEffects;
-        } else if ((api == QLatin1String("Pump") && targeted) || (api == QLatin1String("PumpAll") && !targeted)) {
+        } else if ((api == QLatin1String("Pump") && (targeted || link.has(QStringLiteral("Defined")))) ||
+                   (api == QLatin1String("PumpAll") && !targeted)) {
             EndOfTurnBuff proto;
             if (!effectsupport::amountOf(link, QStringLiteral("NumAtt"), handlerContext, &proto.addPower,
                                          QStringLiteral("0")) ||
@@ -1779,7 +1802,21 @@ QString CardEffectResolver::resolve(Server_Card *card,
             proto.addKeywords = rules::pumpKeywords(link.param(QStringLiteral("KW")));
             proto.sourceName = nameOf(card);
             Step step{Step::Pump, {}, 0};
-            if (api == QLatin1String("Pump")) {
+            if (api == QLatin1String("Pump") && !targeted) {
+                // DEFINED-S1: the card(s) come from Defined$ (Self, Targeted, Enchanted, Equipped, Remembered, Valid ...).
+                QList<EffectTarget> subjects;
+                if (const QString reason = definedresolver::resolveCards(
+                        rules::DefinedSpec::parse(link.param(QStringLiteral("Defined"))), handlerContext,
+                        ZoneNames::TABLE, subjects);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+                for (const EffectTarget &each : subjects) {
+                    proto.targetPlayerId = each.controller->getPlayerId();
+                    proto.targetCardId = each.card->getId();
+                    step.buffs.append(proto);
+                }
+            } else if (api == QLatin1String("Pump")) {
                 if (!target.card || !target.controller) {
                     return QStringLiteral("this spell targets a player, not a card");
                 }
