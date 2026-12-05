@@ -157,4 +157,6 @@ message Event_GameLogNotice {
     optional string zone_name = 4;
     optional sint32 value = 5;
     optional string reason = 6;
+    // ABILITY_ACTIVATED: the card id of the source permanent (-1 when none); card_id is the ability token
+    optional sint32 source_card_id = 7 [default = -1];
 }

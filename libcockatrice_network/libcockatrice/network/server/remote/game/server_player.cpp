@@ -1508,12 +1508,13 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
                                                       "run it, or move it away to decline.")
                                            .arg(check.cardType)
                                            .left(MAX_TEXT_LENGTH);
-            Server_Card *token = createTokenCard(stack, {cardName, providerId}, stack->getCards().size(), 0,
-                                                 annotation, true, ges);
-            token->setActiveFace(activeFace);
             Server_Card *source = grave->getCards().isEmpty() ? nullptr : grave->getCards().last();
-            token->setOfferedTrigger(rules::kTypeCyclingOfferBase + check.searchIndex,
-                                     source && source->getName() == cardName ? source : nullptr);
+            Server_Card *token = createTokenCard(
+                stack, {cardName, providerId}, stack->getCards().size(), 0, annotation, true, ges, false, QString(),
+                QString(),
+                AbilityTokenMark{source && source->getName() == cardName ? source : nullptr, -1,
+                                 rules::kTypeCyclingOfferBase + check.searchIndex});
+            token->setActiveFace(activeFace);
         }
     } else {
         const int before = zones.value(ZoneNames::HAND)->getCards().size();
@@ -1688,6 +1689,7 @@ Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseCo
     }
     event.set_notice_type(Event_GameLogNotice::ABILITY_ACTIVATED);
     event.set_card_id(result.token->getId());
+    event.set_source_card_id(card->getId());
     event.set_zone_name(ZoneNames::STACK);
     event.set_value(static_cast<int>(cmd.ability_index()));
     event.set_reason(issues.join(QStringLiteral("; ")).toStdString());

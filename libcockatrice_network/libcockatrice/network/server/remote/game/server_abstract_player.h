@@ -10,6 +10,16 @@
 #include <qtmetamacros.h>
 
 class CardToMove;
+class Server_Card;
+
+/// Marks a stack token as an ability (activated: abilityIndex >= 0; trigger offer: triggerIndex >= 0) of `source`.
+/// createTokenCard applies it before the create event goes out.
+struct AbilityTokenMark
+{
+    Server_Card *source = nullptr;
+    int abilityIndex = -1;
+    int triggerIndex = -1;
+};
 class DeckList;
 class Server_Arrow;
 class Server_Card;
@@ -114,7 +124,8 @@ public:
                                  GameEventStorage &ges,
                                  bool faceDown = false,
                                  const QString &color = QString(),
-                                 const QString &pt = QString());
+                                 const QString &pt = QString(),
+                                 const AbilityTokenMark &mark = AbilityTokenMark());
 
     void addZone(Server_CardZone *zone);
     void addArrow(Server_Arrow *arrow);
