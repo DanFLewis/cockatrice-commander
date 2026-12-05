@@ -67,7 +67,7 @@ const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Ser
 
 namespace
 {
-bool grantingTypes = false; ///< a grant's own selector is being matched: it sees printed types only
+thread_local bool grantingTypes = false; ///< a grant's own selector is being matched: it sees printed types only
 }
 
 QStringList grantedTypesOf(const rules::CardScriptLibrary &library, const Server_Card *card)

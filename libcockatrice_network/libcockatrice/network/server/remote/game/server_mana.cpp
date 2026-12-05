@@ -347,7 +347,8 @@ ManaTapResult ManaTapper::check(Server_Card *card, int abilityIndex, const QStri
         return refused(QStringLiteral("%1 may add mana when this taps; tap it by hand").arg(unreadable), true);
     }
 
-    QString produced = ability.counted && !ability.fixed.isEmpty() ? QString(amount, ability.fixed.at(0)) : ability.fixed;
+    QString produced =
+        ability.counted && !ability.fixed.isEmpty() ? QString(qMax(0, amount), ability.fixed.at(0)) : ability.fixed;
     if (ability.choose && amount > 0) {
         QStringList picks;
         if (options.size() == 1) {
