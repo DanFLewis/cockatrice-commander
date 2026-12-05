@@ -85,12 +85,15 @@ struct EndOfTurnBuff
     int setPower = 0;
     int setToughness = 0;
     QStringList addTypes; ///< card types and subtypes the animation adds ("Creature", "Elemental")
+    /// ANIM-S2: an Animate with `Duration$ Permanent`: survives the end of the turn and lasts until the permanent
+    /// leaves the battlefield.
+    bool permanent = false;
     bool operator==(const EndOfTurnBuff &o) const
     {
         return targetPlayerId == o.targetPlayerId && targetCardId == o.targetCardId && addPower == o.addPower &&
                addToughness == o.addToughness && addKeywords == o.addKeywords && sourceName == o.sourceName &&
                regenShield == o.regenShield && preventAmount == o.preventAmount && setsPT == o.setsPT && setPower == o.setPower &&
-               setToughness == o.setToughness && addTypes == o.addTypes;
+               setToughness == o.setToughness && addTypes == o.addTypes && permanent == o.permanent;
     }
 };
 
