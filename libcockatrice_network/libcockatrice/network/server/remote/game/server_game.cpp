@@ -346,6 +346,14 @@ void Server_Game::closePrompt(int reason, const QString &why, GameEventStorage &
         notice.set_reason(why.toStdString());
         ges.enqueueGameEvent(notice, pending.casterId);
     }
+    // PROMPT-AFTER: a question that showed the cards about to be drawn is not simply forgotten.
+    if (pending.revealsDraw && (reason == Event_PromptClosed::CANCELLED || reason == Event_PromptClosed::TIMEOUT ||
+                                reason == Event_PromptClosed::STALE)) {
+        auto *caster = qobject_cast<Server_Player *>(getPlayers().value(pending.casterId, nullptr));
+        if (caster) {
+            caster->drawThenManual(pending, why, ges);
+        }
+    }
 }
 
 void Server_Game::cancelPromptFor(int playerId, GameEventStorage &ges)
