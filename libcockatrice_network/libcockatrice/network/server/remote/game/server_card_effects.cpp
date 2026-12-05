@@ -863,7 +863,16 @@ QString CardEffectResolver::resolve(Server_Card *card,
     handlerContext.isDamaged = [&plannedDamage](const Server_Card *c) {
         return plannedDamage.contains(const_cast<Server_Card *>(c));
     };
-    handlerContext.markDamaged = [&plannedDamage](Server_Card *c, int amount) { plannedDamage[c] += amount; };
+    // A creature a handler damages joins the lethal-damage pass at the end, like one DealDamage hit.
+    handlerContext.markDamaged = [&plannedDamage, &damageOrder, &damageController](Server_Card *c, int amount) {
+        if (!plannedDamage.contains(c)) {
+            if (auto *battlefield = qobject_cast<Server_Player *>(c->getZone() ? c->getZone()->getPlayer() : nullptr)) {
+                damageOrder.append(c);
+                damageController.insert(c, battlefield);
+            }
+        }
+        plannedDamage[c] += amount;
+    };
     handlerContext.ask = [&](const PromptSpec &spec, QStringList &keys) { return ask(spec, keys); };
     for (const rules::ScriptAbility &link : supportedLinks) {
         const QString api = link.api;
