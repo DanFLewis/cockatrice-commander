@@ -1,5 +1,6 @@
 #include "server_card_effects.h"
 
+#include "server_arrow.h"
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_game.h"
@@ -7,10 +8,12 @@
 
 #include <QMap>
 #include <QRegularExpression>
+#include <QSet>
 #include <utility>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -23,12 +26,23 @@ struct Step
     {
         Draw,
         Life,
-        Destroy,
+        LeaveBattlefield,
     } kind;
     QList<Server_Player *> players;
     int amount = 0;
-    /// Destroy: cards keyed by (battlefield they are on, owner whose graveyard they go to)
+    /// LeaveBattlefield: cards keyed by (battlefield they are on, owner whose zone they go to)
     QMap<std::pair<Server_Player *, Server_Player *>, QList<Server_Card *>> cards;
+    /// LeaveBattlefield: the owner's zone the cards go to, and where in it (-1 is the bottom)
+    QString destination = ZoneNames::GRAVE;
+    int x = 0;
+};
+
+/// The one target an arrow from the spell points at.
+struct Target
+{
+    Server_Player *player = nullptr;
+    Server_Card *card = nullptr;
+    Server_Player *controller = nullptr; ///< whose battlefield the card is on
 };
 
 QList<Server_Player *> livePlayers(Server_Game *game)
@@ -41,6 +55,12 @@ QList<Server_Player *> livePlayers(Server_Game *game)
         }
     }
     return players;
+}
+
+/// A card's name for a notice everyone sees; a face-down card's name is hidden.
+QString nameOf(const Server_Card *card)
+{
+    return card->getFaceDown() ? QStringLiteral("a face-down card") : card->getName();
 }
 
 /// The card's script face, or nullptr for cards without one (most tokens).
@@ -91,11 +111,31 @@ Server_Player *ownerOf(Server_Game *game, const Server_Card *card, Server_Player
     return nullptr;
 }
 
+/// Finds the owner of @p permanent on @p battlefield and checks that it can go to one of the owner's
+/// zones. Returns the reason it can't, or an empty string.
+QString findOwner(Server_Game *game, const Server_Card *permanent, Server_Player *battlefield, Server_Player *&owner)
+{
+    owner = ownerOf(game, permanent, battlefield);
+    if (!owner) {
+        return QStringLiteral("can't find the owner of %1 named in its annotation").arg(nameOf(permanent));
+    }
+    if (owner->getConceded()) {
+        return QStringLiteral("the owner of %1 has left the game; remove it by hand").arg(nameOf(permanent));
+    }
+    // The way back to the owner's battlefield refuses cards that are attached or have attachments, which
+    // would leave the card behind and stop the rest of the move.
+    if (owner != battlefield && (permanent->getParentCard() || !permanent->getAttachedCards().isEmpty())) {
+        return QStringLiteral("%1 is attached or has attachments; resolve it by hand").arg(nameOf(permanent));
+    }
+    return {};
+}
+
 void moveCards(GameEventStorage &ges,
                Server_Player *mover,
                Server_CardZone *from,
                const QList<Server_Card *> &cards,
-               Server_CardZone *to)
+               Server_CardZone *to,
+               int x)
 {
     QList<CardToMove *> moves;
     for (const Server_Card *card : cards) {
@@ -103,7 +143,7 @@ void moveCards(GameEventStorage &ges,
         move->set_card_id(card->getId());
         moves.append(move);
     }
-    mover->moveCard(ges, from, QList<const CardToMove *>(moves.cbegin(), moves.cend()), to, 0, 0);
+    mover->moveCard(ges, from, QList<const CardToMove *>(moves.cbegin(), moves.cend()), to, x, 0);
     qDeleteAll(moves);
 }
 
@@ -111,6 +151,121 @@ bool isIndestructible(const rules::CardScriptLibrary &library, const Server_Card
 {
     const rules::CardFace *face = card->getFaceDown() ? nullptr : faceOf(library, card);
     return face && face->keywords.contains(QStringLiteral("Indestructible"));
+}
+
+/// The zone a ChangeZone Destination$ names, or an empty string for zones not resolved yet.
+QString zoneFor(const QString &destination)
+{
+    if (destination == QLatin1String("Graveyard")) {
+        return ZoneNames::GRAVE;
+    }
+    if (destination == QLatin1String("Exile")) {
+        return ZoneNames::EXILE;
+    }
+    if (destination == QLatin1String("Hand")) {
+        return ZoneNames::HAND;
+    }
+    if (destination == QLatin1String("Library")) {
+        return ZoneNames::DECK;
+    }
+    return {};
+}
+
+/// Reads the target of @p link from the caster's arrows that start at @p spell. Arrows give one
+/// target with no slots or amounts, so exactly one arrow is needed. Returns the reason there is no
+/// legal target, or an empty string.
+QString findTarget(const rules::CardScriptLibrary &library,
+                   Server_Player *caster,
+                   const Server_Card *spell,
+                   const rules::ScriptAbility &link,
+                   Target &target)
+{
+    const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
+    const rules::TargetSpec spec = rules::TargetSpec::parse(valid);
+    QList<Server_Arrow *> arrows;
+    for (Server_Arrow *arrow : caster->getArrows()) {
+        if (arrow->getStartCard() == spell) {
+            arrows.append(arrow);
+        }
+    }
+    if (arrows.isEmpty()) {
+        QString reason = QStringLiteral("draw an arrow from this spell on the stack to its target, then resolve");
+        if (link.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0")) {
+            reason += QStringLiteral(" (or put it in the graveyard by hand if it has no target)");
+        }
+        return reason;
+    }
+    if (arrows.size() > 1) {
+        return QStringLiteral("this spell has one target; remove the extra arrows");
+    }
+
+    Server_ArrowTarget *item = arrows.first()->getTargetItem();
+    if (auto *player = dynamic_cast<Server_Player *>(item)) {
+        if (spec.players == rules::TargetSpec::None) {
+            return QStringLiteral("this spell can't target a player (%1)").arg(valid);
+        }
+        if (player->getConceded()) {
+            return QStringLiteral("the targeted player has left the game");
+        }
+        if (spec.players == rules::TargetSpec::OpponentsOnly && player == caster) {
+            return QStringLiteral("this spell targets an opponent, not you");
+        }
+        target.player = player;
+        return {};
+    }
+    auto *card = dynamic_cast<Server_Card *>(item);
+    if (!card) {
+        return QStringLiteral("can't tell what the arrow points at; resolve it by hand");
+    }
+    if (!spec.hasCards) {
+        return QStringLiteral("this spell can't target a card (%1)").arg(valid);
+    }
+    Server_CardZone *zone = card->getZone();
+    if (!zone || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
+        return QStringLiteral("%1 is not on the battlefield").arg(nameOf(card));
+    }
+    auto *controller = dynamic_cast<Server_Player *>(zone->getPlayer());
+    if (!controller || controller->getConceded()) {
+        return QStringLiteral("the controller of %1 has left the game; resolve it by hand").arg(nameOf(card));
+    }
+    const rules::Match m = spec.cards.matches(factsOf(library, card, controller == caster));
+    if (m == rules::Match::No) {
+        return QStringLiteral("%1 is not a legal target (%2)").arg(nameOf(card), valid);
+    }
+    if (m == rules::Match::Unknown) {
+        return QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(nameOf(card), valid);
+    }
+    // Keywords that stop targeting are only read from the card's own script; granted ones are not seen.
+    const rules::CardFace *face = card->getFaceDown() ? nullptr : faceOf(library, card);
+    for (const QString &keyword : face ? face->keywords : QStringList()) {
+        const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
+        if (name == QLatin1String("Shroud") || (name.startsWith(QLatin1String("Hexproof")) && controller != caster)) {
+            return QStringLiteral("%1 has %2 and can't be targeted").arg(nameOf(card), name);
+        }
+        if (name.startsWith(QLatin1String("Protection")) || name.startsWith(QLatin1String("Ward"))) {
+            return QStringLiteral("%1 has %2; resolve it by hand").arg(nameOf(card), name);
+        }
+    }
+    target.card = card;
+    target.controller = controller;
+    return {};
+}
+
+/// A face-up permanent with a replacement effect for damage, which the server can't apply.
+const Server_Card *damageReplacer(const rules::CardScriptLibrary &library, const QList<Server_Player *> &players)
+{
+    for (Server_Player *p : players) {
+        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+            const rules::CardFace *face = permanent->getFaceDown() ? nullptr : faceOf(library, permanent);
+            for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                if (r.api == QLatin1String("DamageDone")) {
+                    return permanent;
+                }
+            }
+        }
+    }
+    return nullptr;
 }
 
 } // namespace
@@ -174,65 +329,135 @@ QString CardEffectResolver::resolve(Server_Card *card, Server_CardZone *stack, G
         return result;
     };
 
-    QList<Step> steps;
-    rules::ScriptAbility link = face.abilities[spell];
-    for (int depth = 0; link.isValid() && depth <= 16; ++depth) {
-        if (link.has(QStringLiteral("ValidTgts"))) {
-            return QStringLiteral("spells with targets are not automated yet");
+    QList<rules::ScriptAbility> chain;
+    for (rules::ScriptAbility link = face.abilities[spell]; link.isValid() && chain.size() <= 16;) {
+        chain.append(link);
+        const QString sub = link.param(QStringLiteral("SubAbility"));
+        if (sub.isEmpty()) {
+            break;
         }
+        link = rules::ScriptAbility::parse(face.svars.value(sub));
+    }
+
+    // Targets come from the caster's arrows, and only for one link (checkSupport refuses more).
+    // Arrows are deleted as soon as their cards move, so the target is read once, here.
+    Target target;
+    for (const rules::ScriptAbility &link : chain) {
+        if (link.has(QStringLiteral("ValidTgts"))) {
+            const QString reason = findTarget(library, caster, card, link, target);
+            if (!reason.isEmpty()) {
+                return reason;
+            }
+            break;
+        }
+    }
+
+    QList<Step> steps;
+    QSet<const Server_Card *> leaving; // a card can only leave the battlefield once
+    auto leave = [&](Server_Card *permanent, Server_Player *battlefield, Step &step) {
+        if (leaving.contains(permanent)) {
+            return QStringLiteral("%1 would leave the battlefield twice; resolve it by hand").arg(nameOf(permanent));
+        }
+        Server_Player *owner = nullptr;
+        const QString reason = findOwner(game, permanent, battlefield, owner);
+        if (reason.isEmpty()) {
+            leaving.insert(permanent);
+            step.cards[{battlefield, owner}].append(permanent);
+        }
+        return reason;
+    };
+    int targetedLinks = 0;
+    for (const rules::ScriptAbility &link : chain) {
         const QString api = link.api;
         const QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
-        if (api == QLatin1String("Draw")) {
+        const bool targeted = link.has(QStringLiteral("ValidTgts"));
+        if (targeted && ++targetedLinks > 1) {
+            return QStringLiteral("only one effect of a spell can have a target; resolve it by hand");
+        }
+        if (api == QLatin1String("Draw") && !targeted) {
             steps.append({Step::Draw, definedPlayers(defined), link.param(QStringLiteral("NumCards"), "1").toInt()});
         } else if (api == QLatin1String("GainLife") || api == QLatin1String("LoseLife")) {
+            if (targeted && !target.player) {
+                return QStringLiteral("this spell targets a player, not a card");
+            }
+            const QList<Server_Player *> affected = targeted ? QList<Server_Player *>{target.player}
+                                                             : definedPlayers(defined);
             const int amount = link.param(QStringLiteral("LifeAmount"), "1").toInt();
-            for (const Server_Player *p : definedPlayers(defined)) {
+            for (const Server_Player *p : affected) {
                 if (!p->hasLifeCounter()) {
                     return QStringLiteral("%1 has no life counter").arg(QString::fromStdString(p->getUserInfo()->name()));
                 }
             }
-            steps.append({Step::Life, definedPlayers(defined), api == QLatin1String("GainLife") ? amount : -amount});
-        } else if (api == QLatin1String("DestroyAll")) {
+            steps.append({Step::Life, affected, api == QLatin1String("GainLife") ? amount : -amount});
+        } else if (api == QLatin1String("DestroyAll") && !targeted) {
             const QString valid = link.param(QStringLiteral("ValidCards"));
             const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
-            Step step{Step::Destroy, {}, 0};
+            Step step{Step::LeaveBattlefield, {}, 0};
             for (Server_Player *p : players) {
                 Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
                 for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
                     const rules::Match m = selector.matches(factsOf(library, permanent, p == caster));
                     if (m == rules::Match::Unknown) {
                         return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
-                            .arg(permanent->getName(), valid);
+                            .arg(nameOf(permanent), valid);
                     }
                     if (m == rules::Match::Yes && !isIndestructible(library, permanent)) {
-                        Server_Player *owner = ownerOf(game, permanent, p);
-                        if (!owner) {
-                            return QStringLiteral("can't find the owner of %1 named in its annotation")
-                                .arg(permanent->getName());
+                        const QString reason = leave(permanent, p, step);
+                        if (!reason.isEmpty()) {
+                            return reason;
                         }
-                        if (owner->getConceded()) {
-                            return QStringLiteral("the owner of %1 has left the game; remove it by hand")
-                                .arg(permanent->getName());
-                        }
-                        // The way back to the owner's battlefield refuses cards that are attached or have
-                        // attachments, which would leave the card behind and stop the rest of the move.
-                        if (owner != p && (permanent->getParentCard() || !permanent->getAttachedCards().isEmpty())) {
-                            return QStringLiteral("%1 is attached or has attachments; resolve it by hand")
-                                .arg(permanent->getName());
-                        }
-                        step.cards[{p, owner}].append(permanent);
                     }
                 }
             }
             steps.append(step);
+        } else if ((api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone")) && targeted) {
+            if (!target.card) {
+                return QStringLiteral("this spell targets a card, not a player");
+            }
+            Step step{Step::LeaveBattlefield, {}, 0};
+            if (api == QLatin1String("ChangeZone")) {
+                step.destination = zoneFor(link.param(QStringLiteral("Destination")).trimmed());
+                if (step.destination.isEmpty()) {
+                    return QStringLiteral("ChangeZone to %1 is not resolved by the server yet")
+                        .arg(link.param(QStringLiteral("Destination")));
+                }
+                // Forge's library positions: 0 is the top, -1 the bottom.
+                step.x = link.param(QStringLiteral("LibraryPosition")).trimmed() == QLatin1String("-1") ? -1 : 0;
+            } else if (isIndestructible(library, target.card)) {
+                continue; // the spell still resolves; the target survives
+            }
+            const QString reason = leave(target.card, target.controller, step);
+            if (!reason.isEmpty()) {
+                return reason;
+            }
+            steps.append(step);
+        } else if (api == QLatin1String("DealDamage") && targeted) {
+            if (!target.player) {
+                return QStringLiteral("damage to creatures is not modelled yet; resolve it by hand");
+            }
+            for (const QString &keyword : {QStringLiteral("Lifelink"), QStringLiteral("Infect")}) {
+                if (face.keywords.contains(keyword)) {
+                    return QStringLiteral("this spell has %1; resolve it by hand").arg(keyword);
+                }
+            }
+            if (const Server_Card *replacer = damageReplacer(library, players)) {
+                return QStringLiteral("%1 changes how damage is dealt; resolve it by hand").arg(nameOf(replacer));
+            }
+            if (!target.player->hasLifeCounter()) {
+                return QStringLiteral("%1 has no life counter")
+                    .arg(QString::fromStdString(target.player->getUserInfo()->name()));
+            }
+            bool ok = false;
+            const int amount = link.param(QStringLiteral("NumDmg")).toInt(&ok);
+            if (!ok) {
+                return QStringLiteral("this spell has no damage amount the server can read");
+            }
+            steps.append({Step::Life, {target.player}, -amount});
+        } else if (targeted) {
+            return QStringLiteral("%1 with a target is not resolved by the server yet").arg(api);
         } else if (api != QLatin1String("Cleanup")) {
             return QStringLiteral("%1 is not resolved by the server yet").arg(api);
         }
-        const QString sub = link.param(QStringLiteral("SubAbility"));
-        if (sub.isEmpty()) {
-            break;
-        }
-        link = rules::ScriptAbility::parse(face.svars.value(sub));
     }
 
     for (const Step &step : steps) {
@@ -247,19 +472,19 @@ QString CardEffectResolver::resolve(Server_Card *card, Server_CardZone *stack, G
                     p->changeLife(step.amount, ges);
                 }
                 break;
-            case Step::Destroy:
+            case Step::LeaveBattlefield:
                 for (auto it = step.cards.cbegin(); it != step.cards.cend(); ++it) {
                     Server_Player *battlefield = it.key().first;
                     Server_Player *owner = it.key().second;
                     // A card can only move to another player's battlefield, so a card controlled by someone
-                    // else first goes back to its owner's battlefield (as on concede), then to the graveyard.
-                    // Moving to another player gives the card a new id, so ids are read at each move.
+                    // else first goes back to its owner's battlefield (as on concede), then to the owner's
+                    // zone. Moving to another player gives the card a new id, so ids are read at each move.
                     if (battlefield != owner) {
                         moveCards(ges, battlefield, battlefield->getZones().value(ZoneNames::TABLE), it.value(),
-                                  owner->getZones().value(ZoneNames::TABLE));
+                                  owner->getZones().value(ZoneNames::TABLE), 0);
                     }
                     moveCards(ges, owner, owner->getZones().value(ZoneNames::TABLE), it.value(),
-                              owner->getZones().value(ZoneNames::GRAVE));
+                              owner->getZones().value(step.destination), step.x);
                 }
                 break;
         }
