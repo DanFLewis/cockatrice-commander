@@ -63,6 +63,7 @@ QStringList checkLinkParams(const ScriptAbility &ability, const QSet<QString> &a
 void registerTapUntapChecks(EffectRegistry &registry);
 void registerTapUntapAllChecks(EffectRegistry &registry);
 void registerAttachChecks(EffectRegistry &registry);
+void registerChooseChecks(EffectRegistry &registry);
 void registerLibraryLookChecks(EffectRegistry &registry);
 void registerSetStateChecks(EffectRegistry &registry);
 void registerZoneChecks(EffectRegistry &registry);

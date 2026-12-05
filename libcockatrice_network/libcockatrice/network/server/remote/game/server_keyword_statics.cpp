@@ -79,7 +79,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                     }
                 }
                 const rules::CardFacts facts =
-                    serverrules::factsOf(library, card, youControl, source == card, source->getParentCard() == card);
+                    serverrules::factsOf(library, card, youControl, source == card, source->getParentCard() == card, source);
                 const rules::Match match = grant.affected.matches(facts);
                 if (match == rules::Match::Unknown) {
                     result.unknown = true;

@@ -64,7 +64,7 @@ bool matches(Context &ctx,
              int sourcePlayerId)
 {
     const rules::CardFacts facts = serverrules::factsOf(ctx.library, card, cardPlayerId == sourcePlayerId,
-                                                        card == source, source->getParentCard() == card);
+                                                        card == source, source->getParentCard() == card, source);
     return selector.matches(facts) == rules::Match::Yes;
 }
 

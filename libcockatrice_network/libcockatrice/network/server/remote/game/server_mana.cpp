@@ -438,7 +438,7 @@ void considerCostStatic(CostChanges &out,
         return;
     }
     const rules::CardFacts facts =
-        serverrules::factsOf(library, spell, controller == caster, spell == source);
+        serverrules::factsOf(library, spell, controller == caster, spell == source, false, source);
     switch (mod.validCard.matches(facts)) {
         case rules::Match::No:
             return;

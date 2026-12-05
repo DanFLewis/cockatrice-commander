@@ -71,6 +71,7 @@ line there when you reserve one.
 | | 21 | `active_face` |
 | | 22 | `eot_buffs` |
 | | 23 | `granted_keywords` |
+| | 24 | `chosen` |
 | `Event_GameStateChanged` field | 30 | `phase_stops` |
 | | 31 | `effect_statics` |
 | `Command_ResolveCard` field | 2 | `face_name` |
