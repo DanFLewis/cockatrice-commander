@@ -784,8 +784,8 @@ TEST_F(AltCostTest, PayingTheManaCostSendsNoAltNotice)
 {
     startGame();
     Server_Player *p = players[0];
-    CAST(spell, "Test Kick", p);
-    setPool(p, "g", 3);
+    CAST(spell, "Test Night", p);
+    setPool(p, "u", 3);
     GameEventStorage ges;
     Paid paid = pay(p, spell, ges, Pay{});
     ASSERT_TRUE(paid.response.paid()) << paid.response.DebugString();
