@@ -485,8 +485,6 @@ TEST_F(LibraryLookTest, ASmallLibraryLooksAtWhatIsThere)
     EXPECT_EQ(requestOf(ges).prompt().options_size(), 1);
 }
 
-} // namespace
-
 TEST_F(LibraryLookTest, DigExilesEveryLookedCardAndRemembersThemForTheNextLink)
 {
     startGame();
@@ -523,3 +521,5 @@ TEST_F(LibraryLookTest, DigPutsThePickOntoTheBattlefieldTheRestInTheGraveyardAnd
     EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(library(players[0]), before);
 }
+
+} // namespace

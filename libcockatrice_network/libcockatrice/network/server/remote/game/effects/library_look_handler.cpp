@@ -14,7 +14,6 @@
 #include "../server_rules_support.h"
 
 #include <QHash>
-#include <algorithm>
 #include <QVariant>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
