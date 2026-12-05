@@ -101,6 +101,10 @@ message Event_GameLogNotice {
         // Automated card effects: a ChangeZoneAll or SacrificeAll (card_name) moved only the first 100 cards; value is how many
         // more matched and were left where they are, for the players to move by hand
         ZONE_ALL_CAPPED = 52;
+        // Automated card effects: an effect moved card_name out of a graveyard (a reanimation, a return to hand or
+        // library, or exile); zone_name is where it went (a ZoneNames value) and reason names the player whose
+        // graveyard it left
+        GRAVEYARD_CARD_MOVED = 53;
     }
 
     extend GameEvent {

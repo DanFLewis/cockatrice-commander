@@ -50,6 +50,7 @@ add_library(
   game/effects/set_state_handler.cpp
   game/effects/tap_untap_handler.cpp
   game/effects/tap_untap_all_handler.cpp
+  game/effects/zone_handler.cpp
   game/effects/zone_all_handler.cpp
   game/server_abstract_participant.cpp
   game/server_abstract_player.cpp

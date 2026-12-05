@@ -56,6 +56,7 @@ line there when you reserve one.
 | | 50 | `AURA_ATTACHED` |
 | | 51 | `PHASE_STOP` |
 | | 52 | `ZONE_ALL_CAPPED` |
+| | 53 | `GRAVEYARD_CARD_MOVED` |
 | `CardAttribute` | 1-8 | `AttrTapped` through `AttrDamage` |
 | | 10 | `AttrActiveFace` |
 | `CardToMove` field | 5 | `active_face` |

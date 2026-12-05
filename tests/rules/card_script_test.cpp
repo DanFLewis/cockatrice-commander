@@ -535,7 +535,7 @@ TEST(ScriptSupport, SingleTargetEffectsAreChecked)
     const char *lines[] = {
         "SP$ Destroy | NoRegen$ True",
         "SP$ Destroy | ValidTgts$ Creature | SubAbility$ DBBounce",
-        "SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature",
+        "SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ValidTgts$ Creature",
         "SP$ Destroy | ValidTgts$ Creature.Green",
         "SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2",
         "SP$ ChangeZone | Origin$ Battlefield | Destination$ Library | LibraryPosition$ 2 | ValidTgts$ Creature",
@@ -553,7 +553,7 @@ TEST(ScriptSupport, SingleTargetEffectsAreChecked)
     EXPECT_EQ(s.abilities[0].reasons, QStringList{"targets:none"});
     EXPECT_EQ(s.abilities[1].reasons, QStringList{"targets:many"}) << "arrows give one target per spell";
     EXPECT_EQ(s.abilities[2].reasons,
-              (QStringList{"zone:ChangeZone.Origin.Graveyard", "zone:ChangeZone.Destination.Battlefield"}));
+              (QStringList{"zone:ChangeZone.Origin.Hand", "zone:ChangeZone.Destination.Battlefield"}));
     EXPECT_EQ(s.abilities[3].reasons, QStringList{"valid:Green"});
     EXPECT_TRUE(s.abilities[4].supported) << s.abilities[4].reasons.join(", ").toStdString();
     EXPECT_EQ(s.abilities[5].reasons, QStringList{"expr:ChangeZone.LibraryPosition"});
