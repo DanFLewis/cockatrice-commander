@@ -518,7 +518,7 @@ TEST_F(KeywordStaticsTest, PtStaticGateCountsTheBoardAndCounters)
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     put(players[0], "Test Banner", ZoneNames::TABLE);
-    Server_Card *saga = put(players[0], "Test Saga", ZoneNames::TABLE);
+    put(players[0], "Test Saga", ZoneNames::TABLE);
     const auto recompute = [&]() {
         GameEventStorage ges;
         QSet<const Server_Card *> uncertain;
