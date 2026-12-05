@@ -2,7 +2,10 @@
 
 #include "cost.h"
 
+#include "script_support.h"
+
 #include <QRegularExpression>
+#include <QSet>
 
 namespace rules
 {
@@ -24,15 +27,24 @@ bool allSymbols(const QStringList &tokens)
     return true;
 }
 
-void parseProduced(const ScriptAbility &ability, ManaAbility &out)
+void parseProduced(const ScriptAbility &ability, const QMap<QString, QString> &svars, ManaAbility &out)
 {
     const QString produced = ability.param(QStringLiteral("Produced")).trimmed();
     const QStringList tokens = produced.split(QLatin1Char(' '), Qt::SkipEmptyParts);
 
     bool amountOk = true;
     const QString amountText = ability.param(QStringLiteral("Amount"), QStringLiteral("1")).trimmed();
-    const int amount = amountText.toInt(&amountOk);
-    if (!amountOk || amount < 1) {
+    int amount = amountText.toInt(&amountOk);
+    if (!amountOk) {
+        const CountExpr expr = CountExpr::parseAmount(amountText, svars);
+        if (!expr.isSupported()) {
+            out.unsupported << QStringLiteral("amount:%1").arg(amountText);
+            return;
+        }
+        out.counted = true;
+        out.count = expr;
+        amount = 1;
+    } else if (amount < 1) {
         out.unsupported << QStringLiteral("amount:%1").arg(amountText);
         return;
     }
@@ -58,7 +70,9 @@ void parseProduced(const ScriptAbility &ability, ManaAbility &out)
         out.choose = true;
         out.options = kColors;
     } else if (allSymbols(tokens)) {
-        if (tokens.size() > 1 && amount != 1) {
+        if (out.counted && tokens.size() > 1) {
+            out.unsupported << QStringLiteral("produced:%1 counted").arg(produced);
+        } else if (tokens.size() > 1 && amount != 1) {
             out.unsupported << QStringLiteral("produced:%1 x%2").arg(produced).arg(amount);
         } else {
             for (int i = 0; i < amount; ++i) {
@@ -73,6 +87,37 @@ void parseProduced(const ScriptAbility &ability, ManaAbility &out)
     }
 }
 
+void parseReflected(const ScriptAbility &ability, ManaAbility &out)
+{
+    out.reflected = true;
+    out.choose = true;
+    out.amount = 1;
+    const QString property = ability.param(QStringLiteral("ReflectProperty")).trimmed();
+    if (property != QLatin1String("Produce")) {
+        out.unsupported << QStringLiteral("reflect:%1").arg(property);
+    }
+    const QString colorOrType = ability.param(QStringLiteral("ColorOrType")).trimmed();
+    if (colorOrType == QLatin1String("Type")) {
+        out.reflectType = true;
+    } else if (colorOrType != QLatin1String("Color")) {
+        out.unsupported << QStringLiteral("reflect-kind:%1").arg(colorOrType);
+    }
+    const QString valid = ability.param(QStringLiteral("Valid")).trimmed();
+    if (valid.startsWith(QLatin1String("Defined")) || valid.isEmpty()) {
+        out.unsupported << QStringLiteral("reflect-valid:%1").arg(valid);
+        return;
+    }
+    out.reflectValid = ValidSelector::parse(valid);
+    for (const QString &part : out.reflectValid.unsupported) {
+        out.unsupported << QStringLiteral("valid:") + part;
+    }
+    for (const QString &key : {QStringLiteral("SubAbility"), QStringLiteral("RestrictValid")}) {
+        if (ability.has(key)) {
+            out.unsupported << QStringLiteral("param:%1").arg(key);
+        }
+    }
+}
+
 void addLetters(const QString &text, QString &letters)
 {
     for (const QChar c : text) {
@@ -83,7 +128,7 @@ void addLetters(const QString &text, QString &letters)
 }
 } // namespace
 
-QList<ManaAbility> manaAbilities(const CardFace &face)
+QList<ManaAbility> manaAbilities(const CardFace &face, const QStringList &extraTypes)
 {
     QList<ManaAbility> result;
     static const QStringList vetoed = {QStringLiteral("SubAbility"),       QStringLiteral("ConditionPresent"),
@@ -92,7 +137,8 @@ QList<ManaAbility> manaAbilities(const CardFace &face)
                                        QStringLiteral("Activation"),       QStringLiteral("ActivationZone")};
     for (int i = 0; i < face.abilities.size(); ++i) {
         const ScriptAbility &ability = face.abilities[i];
-        if (ability.kind != QLatin1String("AB") || ability.api != QLatin1String("Mana")) {
+        if (ability.kind != QLatin1String("AB") ||
+            (ability.api != QLatin1String("Mana") && ability.api != QLatin1String("ManaReflected"))) {
             continue;
         }
         const Cost cost = Cost::parse(ability.param(QStringLiteral("Cost")));
@@ -107,7 +153,11 @@ QList<ManaAbility> manaAbilities(const CardFace &face)
                 mana.unsupported << QStringLiteral("param:%1").arg(key);
             }
         }
-        parseProduced(ability, mana);
+        if (ability.api == QLatin1String("ManaReflected")) {
+            parseReflected(ability, mana);
+        } else {
+            parseProduced(ability, face.svars, mana);
+        }
         result.append(mana);
     }
 
@@ -116,7 +166,8 @@ QList<ManaAbility> manaAbilities(const CardFace &face)
                                                         {QStringLiteral("Swamp"), QLatin1Char('B')},
                                                         {QStringLiteral("Mountain"), QLatin1Char('R')},
                                                         {QStringLiteral("Forest"), QLatin1Char('G')}};
-    const QStringList types = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    QStringList types = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    types += extraTypes;
     if (types.contains(QLatin1String("Land"))) {
         for (const auto &[name, letter] : basics) {
             if (types.contains(name)) {
@@ -126,6 +177,123 @@ QList<ManaAbility> manaAbilities(const CardFace &face)
                 result.append(mana);
             }
         }
+    }
+    return result;
+}
+
+TypeGrant TypeGrant::parse(const ScriptAbility &ability)
+{
+    TypeGrant result;
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
+        !ability.has(QStringLiteral("AddType"))) {
+        return result;
+    }
+    if (ability.has(QStringLiteral("AffectedZone")) &&
+        ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Battlefield")) {
+        return result; // a static on cards in another zone changes nothing on the battlefield
+    }
+    result.present = true;
+    static const QSet<QString> allowed = {"Affected", "AffectedDefined", "AddType", "AffectedZone", "EffectZone"};
+    for (const auto &param : ability.params) {
+        if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
+            result.unsupported.append(QStringLiteral("param:") + param.first);
+        }
+    }
+    if (ability.has(QStringLiteral("EffectZone")) &&
+        ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
+        result.unsupported.append(QStringLiteral("param:EffectZone"));
+    }
+    const bool hasAffected = ability.has(QStringLiteral("Affected"));
+    const QString affected = ability.param(QStringLiteral("Affected")).trimmed();
+    QString selector;
+    if (ability.has(QStringLiteral("AffectedDefined"))) {
+        const QString defined = ability.param(QStringLiteral("AffectedDefined")).trimmed();
+        QString attached;
+        if (defined == QLatin1String("Self") && !hasAffected) {
+            selector = QStringLiteral("Card.Self");
+        } else if ((defined == QLatin1String("Enchanted") || defined == QLatin1String("Equipped")) &&
+                   !affected.contains(QLatin1Char(','))) {
+            attached = defined == QLatin1String("Enchanted") ? QStringLiteral("EnchantedBy") : QStringLiteral("EquippedBy");
+            const QString base = hasAffected ? affected : QStringLiteral("Card");
+            selector = base + (base.contains(QLatin1Char('.')) ? QStringLiteral("+") : QStringLiteral(".")) + attached;
+        } else {
+            result.unsupported.append(QStringLiteral("affected:") + defined);
+        }
+    } else if (hasAffected) {
+        selector = affected;
+    } else {
+        result.unsupported.append(QStringLiteral("affected:missing"));
+    }
+    if (!selector.isEmpty()) {
+        result.affected = ValidSelector::parse(selector);
+        for (const QString &part : result.affected.unsupported) {
+            result.unsupported.append(QStringLiteral("valid:") + part);
+        }
+    }
+    static const QStringList basics = {QStringLiteral("Plains"), QStringLiteral("Island"), QStringLiteral("Swamp"),
+                                       QStringLiteral("Mountain"), QStringLiteral("Forest")};
+    for (const QString &raw : ability.param(QStringLiteral("AddType")).split(QLatin1Char('&'))) {
+        const QString type = raw.trimmed();
+        if (type.isEmpty()) {
+            continue;
+        }
+        if (type == QLatin1String("AllBasicLandType")) {
+            result.types += basics;
+        } else if (type.contains(QLatin1Char(' ')) || type.startsWith(QLatin1String("Chosen")) ||
+                   type.startsWith(QLatin1String("All"))) {
+            result.unsupported.append(QStringLiteral("type:") + type);
+        } else {
+            result.types.append(type);
+        }
+    }
+    result.unsupported.removeDuplicates();
+    return result;
+}
+
+QList<ManaBonus> manaBonuses(const CardFace &face)
+{
+    QList<ManaBonus> result;
+    for (const ScriptAbility &trigger : face.triggers) {
+        if (trigger.kind != QLatin1String("Mode") || trigger.api != QLatin1String("TapsForMana")) {
+            continue;
+        }
+        const ScriptAbility effect = ScriptAbility::parse(face.svars.value(trigger.param(QStringLiteral("Execute")).trimmed()));
+        if (!effect.isValid() || effect.api != QLatin1String("Mana") || effect.kind == QLatin1String("Mode")) {
+            continue; // an effect that is not mana (damage, counters) is not a bonus
+        }
+        ManaBonus bonus;
+        static const QSet<QString> allowed = {"ValidCard", "Activator", "Execute", "TriggerZones", "Static"};
+        for (const auto &param : trigger.params) {
+            if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
+                bonus.unsupported << QStringLiteral("param:") + param.first;
+            }
+        }
+        const QString activator = trigger.param(QStringLiteral("Activator")).trimmed();
+        if (trigger.has(QStringLiteral("Activator")) && activator != QLatin1String("You")) {
+            bonus.unsupported << QStringLiteral("activator:") + activator;
+        }
+        bonus.activatorYou = activator == QLatin1String("You");
+        if (trigger.has(QStringLiteral("TriggerZones")) &&
+            trigger.param(QStringLiteral("TriggerZones")).trimmed() != QLatin1String("Battlefield")) {
+            bonus.unsupported << QStringLiteral("param:TriggerZones"); // an Effect object in the command zone
+        }
+        bonus.valid = ValidSelector::parse(trigger.param(QStringLiteral("ValidCard")));
+        for (const QString &part : bonus.valid.unsupported) {
+            bonus.unsupported << QStringLiteral("valid:") + part;
+        }
+        ManaAbility parsed;
+        parseProduced(effect, face.svars, parsed);
+        bonus.unsupported += parsed.unsupported;
+        if (parsed.unsupported.isEmpty() && (parsed.choose || parsed.counted || parsed.fixed.isEmpty())) {
+            bonus.unsupported << QStringLiteral("produced:%1").arg(effect.param(QStringLiteral("Produced")));
+        }
+        for (const QString &key : {QStringLiteral("SubAbility"), QStringLiteral("RestrictValid")}) {
+            if (effect.has(key)) {
+                bonus.unsupported << QStringLiteral("param:") + key;
+            }
+        }
+        bonus.fixed = parsed.fixed;
+        result.append(bonus);
     }
     return result;
 }

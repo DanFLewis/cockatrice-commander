@@ -8,6 +8,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cost.h>
+#include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <QHash>
@@ -62,6 +63,55 @@ const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Ser
     }
     const FaceChoice choice = chooseFace(library, card);
     return choice ? &choice.script->faces[choice.face] : nullptr;
+}
+
+namespace
+{
+bool grantingTypes = false; ///< a grant's own selector is being matched: it sees printed types only
+}
+
+QStringList grantedTypesOf(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    QStringList granted;
+    const Server_CardZone *zone = card->getZone();
+    if (grantingTypes || card->getFaceDown() || !zone || zone->getName() != ZoneNames::TABLE || !zone->getPlayer() ||
+        !zone->getPlayer()->getGame()) {
+        return granted;
+    }
+    grantingTypes = true;
+    for (const Server_Player *player : livePlayers(zone->getPlayer()->getGame())) {
+        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+        if (!table) {
+            continue;
+        }
+        for (const Server_Card *source : table->getCards()) {
+            const rules::CardFace *face = source->getFaceDown() ? nullptr : faceOf(library, source);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &ability : face->statics) {
+                if (ability.api != QLatin1String("Continuous") || !ability.has(QStringLiteral("AddType"))) {
+                    continue;
+                }
+                const rules::TypeGrant grant = rules::TypeGrant::parse(ability);
+                if (!grant.supported()) {
+                    continue;
+                }
+                const rules::CardFacts facts = factsOf(library, card, zone->getPlayer() == player, source == card,
+                                                       source->getParentCard() == card, source);
+                if (grant.affected.matches(facts) != rules::Match::Yes) {
+                    continue;
+                }
+                for (const QString &type : grant.types) {
+                    if (!granted.contains(type)) {
+                        granted.append(type);
+                    }
+                }
+            }
+        }
+    }
+    grantingTypes = false;
+    return granted;
 }
 
 rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
@@ -129,6 +179,14 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
         }
     } else if (int p = 0, t = 0; !card->getPT().isEmpty() || rules::parsePT(card->getBasePT(), p, t)) {
         facts.types = {QStringLiteral("Creature")}; // a token with P/T; its other types are unknown
+    }
+    // MANA-S7: types a plain AddType$ static gives (a land type, "snow"), for the permanents it affects.
+    if (facts.typesKnown && !card->getFaceDown()) {
+        for (const QString &type : grantedTypesOf(library, card)) {
+            if (!facts.types.contains(type)) {
+                facts.types.append(type);
+            }
+        }
     }
     // ANIM-S1b: types an Animate gave the permanent until end of turn.
     if (const Server_CardZone *zone = card->getZone(); zone && zone->getPlayer() && zone->getName() == ZoneNames::TABLE) {

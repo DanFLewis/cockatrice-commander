@@ -9,11 +9,13 @@
 #include "server_rules_support.h"
 
 #include <QSet>
+#include <optional>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace
@@ -60,7 +62,11 @@ QString manaChangingPermanent(Server_Game *game, const rules::CardScriptLibrary 
             }
             for (const rules::ScriptAbility &s : face->statics) {
                 bool changes = s.api == QLatin1String("ManaConvert");
-                if (s.api == QLatin1String("Continuous") &&
+                // MANA-S7: a plain AddType$ is read (grantedTypesOf), so it no longer vetoes.
+                const bool plainGrant = s.api == QLatin1String("Continuous") && s.has(QStringLiteral("AddType")) &&
+                                        rules::TypeGrant::parse(s).supported() && !s.has(QStringLiteral("AddAbility")) &&
+                                        !s.has(QStringLiteral("RemoveAllAbilities"));
+                if (!plainGrant && s.api == QLatin1String("Continuous") &&
                     s.param(QStringLiteral("Affected")).contains(QLatin1String("Land"))) {
                     for (const QString &key : typeChanging) {
                         changes = changes || s.has(key);
@@ -94,6 +100,131 @@ QString optionsOf(const rules::ManaAbility &ability, Server_Player *player, cons
         }
     }
     return ordered;
+}
+
+/// Letters a supported, non-reflected ability can add, in WUBRGC order; unknown when the server cannot tell.
+QString lettersOf(const rules::ManaAbility &ability, Server_Player *owner, const rules::CardScriptLibrary &library)
+{
+    const QString raw = ability.choose ? optionsOf(ability, owner, library) : ability.fixed;
+    QString ordered;
+    for (const QChar c : QStringLiteral("WUBRGC")) {
+        if (raw.contains(c)) {
+            ordered.append(c);
+        }
+    }
+    return ordered;
+}
+
+/// ManaReflected: the letters the matching permanents could produce. @p known is false when one of them has a mana
+/// ability the server cannot read, or a selector cannot be answered, so the answer would be a guess.
+QString reflectedOptions(const rules::ManaAbility &ability,
+                         const Server_Card *self,
+                         Server_Player *player,
+                         Server_Game *game,
+                         const rules::CardScriptLibrary &library,
+                         bool &known)
+{
+    known = true;
+    QString letters;
+    for (Server_Player *other : serverrules::livePlayers(game)) {
+        const Server_CardZone *table = other->getZones().value(ZoneNames::TABLE, nullptr);
+        if (!table) {
+            continue;
+        }
+        for (const Server_Card *card : table->getCards()) {
+            if (card == self || card->getFaceDown()) {
+                continue;
+            }
+            const rules::Match match =
+                ability.reflectValid.matches(serverrules::factsOf(library, card, other == player, false));
+            if (match == rules::Match::Unknown) {
+                known = false;
+                continue;
+            }
+            if (match != rules::Match::Yes) {
+                continue;
+            }
+            const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card);
+            if (!chosen) {
+                known = false;
+                continue;
+            }
+            for (const rules::ManaAbility &theirs :
+                 rules::manaAbilities(chosen.script->faces[chosen.face], serverrules::grantedTypesOf(library, card))) {
+                if (theirs.reflected) {
+                    continue; // a reflecting permanent adds what the others could, nothing of its own
+                }
+                if (!theirs.isSupported()) {
+                    known = false;
+                    continue;
+                }
+                letters += lettersOf(theirs, other, library);
+            }
+        }
+    }
+    QString ordered;
+    for (const QChar c : QStringLiteral("WUBRGC")) {
+        if (letters.contains(c) && (c != QLatin1Char('C') || ability.reflectType)) {
+            ordered.append(c);
+        }
+    }
+    return ordered;
+}
+
+/// What a counted ability adds right now (nullopt: the count can't be known). Plain abilities add their own amount.
+std::optional<int> amountOf(const rules::ManaAbility &ability,
+                            const Server_Card *card,
+                            Server_Player *player,
+                            Server_Game *game,
+                            const rules::CardScriptLibrary &library)
+{
+    if (!ability.counted) {
+        return ability.amount;
+    }
+    const QList<Server_Player *> players = serverrules::livePlayers(game);
+    const rules::BoardView board = serverrules::buildBoard(players, library, player, card,
+                                                           serverrules::anyTypeChangingStatic(players, library));
+    return ability.count.evaluate(board);
+}
+
+/// The letters the ability adds beyond its own, from TapsForMana triggers of permanents on the table (MANA-S7).
+/// @p unreadable names a permanent whose bonus the server can't compute (the tap is then left to the player).
+QString bonusLetters(Server_Game *game,
+                     Server_Player *player,
+                     const Server_Card *tapped,
+                     const rules::CardScriptLibrary &library,
+                     QString &unreadable)
+{
+    QString letters;
+    for (Server_Player *holder : serverrules::livePlayers(game)) {
+        const Server_CardZone *table = holder->getZones().value(ZoneNames::TABLE, nullptr);
+        if (!table) {
+            continue;
+        }
+        for (const Server_Card *source : table->getCards()) {
+            const rules::CardFace *face = source->getFaceDown() ? nullptr : serverrules::faceOf(library, source);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ManaBonus &bonus : rules::manaBonuses(*face)) {
+                if (bonus.activatorYou && holder != player) {
+                    continue;
+                }
+                const rules::Match match =
+                    bonus.valid.matches(serverrules::factsOf(library, tapped, holder == player, source == tapped,
+                                                             source->getParentCard() == tapped, source));
+                if (match == rules::Match::No) {
+                    continue;
+                }
+                if (match == rules::Match::Unknown || !bonus.unsupported.isEmpty()) {
+                    unreadable = source->getName();
+                    continue;
+                }
+                letters += bonus.fixed;
+            }
+        }
+    }
+    return letters;
 }
 
 ManaTapResult refused(const QString &reason, bool unsupported = false)
@@ -171,7 +302,8 @@ ManaTapResult ManaTapper::check(Server_Card *card, int abilityIndex, const QStri
     if (!chosen) {
         return refused(QStringLiteral("split card: tap it for mana by hand"), true);
     }
-    const QList<rules::ManaAbility> abilities = rules::manaAbilities(chosen.script->faces[chosen.face]);
+    const QList<rules::ManaAbility> abilities =
+        rules::manaAbilities(chosen.script->faces[chosen.face], serverrules::grantedTypesOf(library, card));
     if (abilities.isEmpty()) {
         return refused(QStringLiteral("this card has no mana ability the server knows"), true);
     }
@@ -188,32 +320,54 @@ ManaTapResult ManaTapper::check(Server_Card *card, int abilityIndex, const QStri
         return refused(QStringLiteral("%1 may change what this taps for; tap it by hand").arg(changer), true);
     }
 
-    const QString options = optionsOf(ability, player, library);
+    QString options;
+    if (ability.reflected) {
+        bool known = true;
+        options = reflectedOptions(ability, card, player, game, library, known);
+        if (!known) {
+            return refused(QStringLiteral("what the other permanents could produce is not known; tap it by hand"), true);
+        }
+        if (options.isEmpty()) {
+            return refused(QStringLiteral("no permanent could produce mana of the kind it needs"));
+        }
+    } else {
+        options = optionsOf(ability, player, library);
+    }
     if (ability.commanderIdentity && options.isEmpty()) {
         return refused(QStringLiteral("no commander colour identity to produce mana of"), true);
     }
+    const std::optional<int> counted = amountOf(ability, card, player, game, library);
+    if (!counted) {
+        return refused(QStringLiteral("how much mana it adds can't be counted; tap it by hand"), true);
+    }
+    const int amount = *counted;
+    QString unreadable;
+    const QString bonus = bonusLetters(game, player, card, library, unreadable);
+    if (!unreadable.isEmpty()) {
+        return refused(QStringLiteral("%1 may add mana when this taps; tap it by hand").arg(unreadable), true);
+    }
 
-    QString produced = ability.fixed;
-    if (ability.choose) {
+    QString produced = ability.counted && !ability.fixed.isEmpty() ? QString(amount, ability.fixed.at(0)) : ability.fixed;
+    if (ability.choose && amount > 0) {
         QStringList picks;
         if (options.size() == 1) {
-            picks = QStringList(ability.amount, options);
+            picks = QStringList(amount, options);
         } else if (choice.isEmpty()) {
             ManaTapResult r;
             r.status = ManaTapResult::NeedsChoice;
             for (const QChar c : options) {
                 r.options << QString(c);
             }
-            r.amount = ability.amount;
+            r.amount = amount;
             r.abilityIndex = abilityIndex;
             r.restricted = ability.restricted;
             return r;
-        } else if (choice.size() == ability.amount) {
+        } else if (choice.size() == amount) {
             picks = choice;
         } else if (choice.size() == 1) {
-            picks = QStringList(ability.amount, choice.first());
+            picks = QStringList(amount, choice.first());
         } else {
-            return refused(QStringLiteral("choose %1 mana, got %2").arg(ability.amount).arg(choice.size()));
+            return refused(QStringLiteral("choose %1 mana, got %2").arg(amount).arg(choice.size()));
         }
         for (const QString &pick : picks) {
             if (pick.size() != 1 || !options.contains(pick)) {
@@ -222,6 +376,7 @@ ManaTapResult ManaTapper::check(Server_Card *card, int abilityIndex, const QStri
         }
         produced = picks.join(QString());
     }
+    produced += bonus;
 
     ManaRecord record;
     record.cardId = card->getId();
@@ -262,7 +417,8 @@ QList<ManaSource> ManaTapper::sources() const
         if (!chosen) {
             continue;
         }
-        const QList<rules::ManaAbility> abilities = rules::manaAbilities(chosen.script->faces[chosen.face]);
+        const QList<rules::ManaAbility> abilities =
+            rules::manaAbilities(chosen.script->faces[chosen.face], serverrules::grantedTypesOf(library, card));
         for (int i = 0; i < abilities.size(); ++i) {
             const rules::ManaAbility &ability = abilities[i];
             if (!ability.isSupported()) {
@@ -273,14 +429,31 @@ QList<ManaSource> ManaTapper::sources() const
             source.cardName = card->getName();
             source.abilityIndex = i;
             source.choose = ability.choose;
-            source.amount = ability.amount;
-            source.produces = ability.choose ? optionsOf(ability, player, library) : ability.fixed;
+            const std::optional<int> counted = amountOf(ability, card, player, game, library);
+            if (!counted || *counted < 1) {
+                continue; // can't be counted, or adds nothing now
+            }
+            source.amount = *counted;
+            QString options;
+            if (ability.reflected) {
+                bool known = true;
+                options = reflectedOptions(ability, card, player, game, library, known);
+                if (!known) {
+                    continue;
+                }
+            } else {
+                options = ability.choose ? optionsOf(ability, player, library) : ability.fixed;
+                if (ability.counted && !ability.choose && !options.isEmpty()) {
+                    options = QString(*counted, options.at(0));
+                }
+            }
+            source.produces = options;
             if (source.produces.isEmpty()) {
                 continue;
             }
             if (source.choose && source.produces.size() == 1) {
                 source.choose = false;
-                source.produces = QString(ability.amount, source.produces.at(0));
+                source.produces = QString(source.amount, source.produces.at(0));
             }
             result.append(source);
         }

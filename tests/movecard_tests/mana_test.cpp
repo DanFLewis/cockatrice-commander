@@ -113,6 +113,16 @@ const char *kScripts[][2] = {
     {"leader", "Name:Test Leader\nManaCost:1 W U\nTypes:Legendary Creature Human\nPT:2/2\n"},
     {"moon", "Name:Test Moon\nManaCost:2 R\nTypes:Enchantment\n"
              "S:Mode$ Continuous | Affected$ Land.nonBasic | RemoveAllAbilities$ True | AddType$ Mountain\n"},
+    {"fog", "Name:Test Fog\nManaCost:2 B\nTypes:Enchantment\n"
+            "S:Mode$ Continuous | Affected$ Land | AddType$ Swamp | Description$ Each land is a Swamp too.\n"},
+    {"reflector", "Name:Test Reflector\nManaCost:2\nTypes:Artifact\n"
+                  "A:AB$ ManaReflected | Cost$ T | ColorOrType$ Color | Valid$ Land.OppCtrl | ReflectProperty$ Produce\n"},
+    {"cradle", "Name:Test Cradle\nTypes:Legendary Land\n"
+               "A:AB$ Mana | Cost$ T | Produced$ G | Amount$ X\nSVar:X:Count$Valid Creature.YouCtrl\n"},
+    {"crypt", "Name:Test Crypt\nManaCost:2 B\nTypes:Creature Zombie\nPT:2/2\n"
+              "T:Mode$ TapsForMana | ValidCard$ Swamp | Activator$ You | Execute$ TrigMana | TriggerZones$ Battlefield | Static$ True\n"
+              "SVar:TrigMana:DB$ Mana | Produced$ B | Amount$ 1\n"},
+    {"marsh", "Name:Test Marsh\nTypes:Land Swamp\n"},
     {"urn", "Name:Test Urn\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ C | Amount$ X\nSVar:X:Count$xPaid\n"},
 };
 
@@ -121,7 +131,8 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Tundra", "Test Tower", "Test Twins", "Test Ring", "Test Prism", "Test Dual",
                              "Test Elf", "Test Cabal", "Test Vault", "Test Pain", "Test Altar", "Test Gate",
-                             "Test Leader", "Test Moon", "Test Urn"}) {
+                             "Test Leader", "Test Moon", "Test Urn", "Test Fog", "Test Reflector", "Test Cradle",
+                             "Test Crypt", "Test Marsh"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -543,6 +554,122 @@ TEST_F(ManaTest, ATypeChangingPermanentOnAnyBattlefieldMakesTheServerStepAside)
     EXPECT_NE(reasonOf(ges, Event_GameLogNotice::MANA_REFUSED).indexOf("Test Moon"), -1);
     EXPECT_FALSE(forest->getTapped());
     EXPECT_EQ(totalPool(players[0]), 0);
+}
+
+TEST(ManaAbilityTest, LandStaticsParse)
+{
+    const auto face = [](const char *text) { return rules::CardScript::parse(text).faces[0]; };
+    const rules::CardFace fog = face("Name:F\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Land | AddType$ Swamp\n");
+    const rules::TypeGrant grant = rules::TypeGrant::parse(fog.statics[0]);
+    EXPECT_TRUE(grant.supported());
+    EXPECT_EQ(grant.types, QStringList{"Swamp"});
+    // Removing types or setting more than types is not a plain grant.
+    EXPECT_FALSE(rules::TypeGrant::parse(
+                     face("Name:F\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Land.nonBasic | AddType$ Mountain | "
+                          "RemoveLandTypes$ True\n").statics[0]).supported());
+    EXPECT_EQ(rules::TypeGrant::parse(
+                  face("Name:F\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Land.YouCtrl | AddType$ AllBasicLandType\n")
+                      .statics[0]).types.size(), 5);
+    // A granted basic land type adds its intrinsic ability once.
+    const rules::CardFace land = face("Name:L\nTypes:Land Swamp\n");
+    EXPECT_EQ(rules::manaAbilities(land, {"Swamp", "Forest"}).size(), 2);
+    // Counted and reflected abilities.
+    const auto cradle = rules::manaAbilities(face("Name:C\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ G | Amount$ X\n"
+                                                  "SVar:X:Count$Valid Creature.YouCtrl\n"));
+    ASSERT_EQ(cradle.size(), 1);
+    EXPECT_TRUE(cradle[0].isSupported());
+    EXPECT_TRUE(cradle[0].counted);
+    const auto orchard = rules::manaAbilities(face(
+        "Name:O\nTypes:Land\nA:AB$ ManaReflected | Cost$ T | ColorOrType$ Color | Valid$ Land.OppCtrl | ReflectProperty$ Produce\n"));
+    ASSERT_EQ(orchard.size(), 1);
+    EXPECT_TRUE(orchard[0].isSupported());
+    EXPECT_TRUE(orchard[0].reflected);
+    EXPECT_FALSE(rules::manaAbilities(face("Name:O\nTypes:Land\nA:AB$ ManaReflected | Cost$ T | ColorOrType$ Color | "
+                                           "Valid$ Defined.Imprinted | ReflectProperty$ Is\n"))[0].isSupported());
+    // TapsForMana bonuses: only mana effects are listed.
+    const auto bonuses = rules::manaBonuses(face(
+        "Name:B\nTypes:Creature\nT:Mode$ TapsForMana | ValidCard$ Swamp | Activator$ You | Execute$ M | Static$ True\n"
+        "T:Mode$ TapsForMana | ValidCard$ Land | Execute$ D\nSVar:M:DB$ Mana | Produced$ B\nSVar:D:DB$ DealDamage | NumDmg$ 1\n"));
+    ASSERT_EQ(bonuses.size(), 1);
+    EXPECT_TRUE(bonuses[0].unsupported.isEmpty());
+    EXPECT_EQ(bonuses[0].fixed, "B");
+    EXPECT_TRUE(bonuses[0].activatorYou);
+}
+
+TEST_F(ManaTest, ALandTypeStaticGivesTheLandTheIntrinsicAbility)
+{
+    startGame();
+    Server_Card *tower = put(players[0], "Test Tower");
+    Server_Card *forest = put(players[0], "Forest");
+    put(players[1], "Test Fog"); // any battlefield's static counts
+    GameEventStorage g1;
+    EXPECT_EQ(tap(players[0], tower, g1, 1).code, Response::RespOk); // 0 is its own W/U, 1 the granted Swamp
+    EXPECT_EQ(pool(players[0], "b"), 1);
+    GameEventStorage g2;
+    EXPECT_EQ(tap(players[0], forest, g2, 0).code, Response::RespOk); // Swamp sorts before Forest
+    EXPECT_EQ(pool(players[0], "b"), 2);
+    EXPECT_TRUE(forest->getTapped());
+}
+
+TEST_F(ManaTest, AReflectingPermanentOffersWhatTheMatchingLandsCouldProduce)
+{
+    startGame();
+    Server_Card *reflector = put(players[0], "Test Reflector");
+    GameEventStorage none;
+    EXPECT_NE(tap(players[0], reflector, none).code, Response::RespOk); // the opponent has no land
+    EXPECT_FALSE(reflector->getTapped());
+    put(players[1], "Forest");
+    put(players[0], "Test Tower"); // mine: not counted by Land.OppCtrl
+    GameEventStorage one;
+    EXPECT_EQ(tap(players[0], reflector, one).code, Response::RespOk); // only G: no choice to make
+    EXPECT_EQ(pool(players[0], "g"), 1);
+    Server_Card *second = put(players[0], "Test Reflector");
+    put(players[1], "Test Tower");
+    GameEventStorage two;
+    const Tapped t = tap(players[0], second, two);
+    EXPECT_EQ(t.code, Response::RespOk);
+    ASSERT_TRUE(t.hasResponse);
+    EXPECT_FALSE(second->getTapped()); // asks which colour: W, U or G
+    EXPECT_EQ(t.response.options_size(), 3);
+    GameEventStorage three;
+    EXPECT_EQ(tap(players[0], second, three, 0, {"U"}).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "u"), 1);
+}
+
+TEST_F(ManaTest, ManaCountedFromTheBoard)
+{
+    startGame();
+    Server_Card *cradle = put(players[0], "Test Cradle");
+    put(players[0], "Test Elf");
+    put(players[0], "Test Elf");
+    put(players[1], "Test Elf"); // not mine
+    GameEventStorage ges;
+    EXPECT_EQ(tap(players[0], cradle, ges).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 2);
+    // Undo takes all of it back.
+    GameEventStorage undo;
+    EXPECT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 0);
+    EXPECT_FALSE(cradle->getTapped());
+}
+
+TEST_F(ManaTest, ATapsForManaBonusIsAddedToTheTap)
+{
+    startGame();
+    put(players[0], "Test Crypt");
+    Server_Card *mine = put(players[0], "Test Marsh");
+    Server_Card *theirs = put(players[1], "Test Marsh");
+    Server_Card *forest = put(players[0], "Forest");
+    GameEventStorage g1;
+    EXPECT_EQ(tap(players[0], mine, g1).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "b"), 2); // the Swamp's own B and the additional B
+    GameEventStorage g2;
+    EXPECT_EQ(tap(players[1], theirs, g2).code, Response::RespOk);
+    EXPECT_EQ(pool(players[1], "b"), 1); // "you tap": the opponent's Swamp gets no bonus
+    GameEventStorage g3;
+    EXPECT_EQ(tap(players[0], forest, g3).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 1); // not a Swamp
+    EXPECT_EQ(pool(players[0], "b"), 2);
 }
 
 TEST_F(ManaTest, CommandTowerUsesTheCommandersIdentity)
