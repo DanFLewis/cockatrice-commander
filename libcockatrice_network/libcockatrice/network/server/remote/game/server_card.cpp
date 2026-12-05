@@ -83,6 +83,7 @@ void Server_Card::resetState(bool keepAnnotations)
     setDoesntUntap(false);
     damage = 0;
     setActiveFace(QString());
+    copyOf.clear();
 }
 
 void Server_Card::setDamage(int _damage)
@@ -348,6 +349,9 @@ void Server_Card::getInfo(ServerInfo_Card *info)
     }
     if (const QString chosen = chosenSummary(); !chosen.isEmpty()) {
         info->set_chosen(chosen.toStdString());
+    }
+    if (!copyOf.isEmpty()) {
+        info->set_copy_of(copyOf.toStdString());
     }
     if (destroyOnZoneChange) {
         info->set_destroy_on_zone_change(true);
