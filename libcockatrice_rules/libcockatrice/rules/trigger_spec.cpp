@@ -23,7 +23,8 @@ TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
         spec.event = Event::Phase;
         bool ready = true;
         static const QSet<QString> knownPhase = {"Phase", "ValidPlayer", "Execute", "TriggerZones", "OptionalDecider"};
-        for (const auto &[key, value] : trigger.params) {
+        for (const auto &param : trigger.params) {
+            const QString &key = param.first;
             if (isIgnoredParam(key) || key == QLatin1String("Secondary")) {
                 continue;
             }
