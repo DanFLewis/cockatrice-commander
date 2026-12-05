@@ -237,7 +237,13 @@ face is read).
 
 ## Known gaps
 
-- No mana, priority or combat model on the server; costs are not paid or checked.
+- Mana: `Command_TapForMana` taps a permanent for the `AB$ Mana` abilities whose `Cost$` is exactly `T` (and the
+  intrinsic basic land types) and adds the mana to the six stock pool counters; `Command_UndoMana` undoes the
+  player's newest tap (history is per player). Refused, so the client falls back to its own guess: `Produced$
+  Chosen`, `Amount$ X`, `SubAbility$`, conditions, extra cost parts, face-down or split cards, and any board
+  holding a face-up `ManaConvert` static or a `Continuous` static that changes land types or abilities (Blood
+  Moon, Urborg). `RestrictValid$` mana is added unrestricted and flagged `restriction_not_tracked`. Costs are
+  still not paid or checked, the pool never empties, and there is no priority or combat model.
 - Damage: no combat damage, no prevention shields, and granted keywords (indestructible, deathtouch,
   regeneration) are not seen. Lethal damage from a later toughness drop is only highlighted by
   clients, never acted on. The loyalty rule for planeswalkers and battles is a heuristic: a target with

@@ -1,6 +1,6 @@
 set(HEADERS libcockatrice/rules/card_script.h libcockatrice/rules/card_script_library.h
-            libcockatrice/rules/cost.h libcockatrice/rules/count_expr.h libcockatrice/rules/pt_static.h
-            libcockatrice/rules/replacement_spec.h
+            libcockatrice/rules/cost.h libcockatrice/rules/count_expr.h libcockatrice/rules/mana_ability.h
+            libcockatrice/rules/pt_static.h libcockatrice/rules/replacement_spec.h
             libcockatrice/rules/script_support.h libcockatrice/rules/target_spec.h libcockatrice/rules/token_effect.h
             libcockatrice/rules/trigger_spec.h
             libcockatrice/rules/valid_selector.h
@@ -9,8 +9,8 @@ set(HEADERS libcockatrice/rules/card_script.h libcockatrice/rules/card_script_li
 add_library(
   libcockatrice_rules STATIC ${HEADERS} libcockatrice/rules/card_script.cpp
                              libcockatrice/rules/card_script_library.cpp libcockatrice/rules/cost.cpp
-                             libcockatrice/rules/count_expr.cpp libcockatrice/rules/pt_static.cpp
-                             libcockatrice/rules/replacement_spec.cpp
+                             libcockatrice/rules/count_expr.cpp libcockatrice/rules/mana_ability.cpp
+                             libcockatrice/rules/pt_static.cpp libcockatrice/rules/replacement_spec.cpp
                              libcockatrice/rules/script_support.cpp libcockatrice/rules/target_spec.cpp
                              libcockatrice/rules/token_effect.cpp libcockatrice/rules/trigger_spec.cpp
                              libcockatrice/rules/valid_selector.cpp
