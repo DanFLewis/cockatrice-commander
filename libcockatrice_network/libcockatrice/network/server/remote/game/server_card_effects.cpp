@@ -22,6 +22,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/token_effect.h>
@@ -530,15 +531,49 @@ QString findTarget(const rules::CardScriptLibrary &library,
     return {};
 }
 
-/// A face-up permanent with a replacement effect for damage, which the server can't apply.
-const Server_Card *damageReplacer(const rules::CardScriptLibrary &library, const QList<Server_Player *> &players)
+/// Forge's name for one of our zones, for matching `Origin$` / `Destination$`.
+QString forgeZone(const QString &zone)
+{
+    if (zone == QLatin1String(ZoneNames::GRAVE)) {
+        return QStringLiteral("Graveyard");
+    }
+    if (zone == QLatin1String(ZoneNames::EXILE)) {
+        return QStringLiteral("Exile");
+    }
+    if (zone == QLatin1String(ZoneNames::HAND)) {
+        return QStringLiteral("Hand");
+    }
+    if (zone == QLatin1String(ZoneNames::DECK)) {
+        return QStringLiteral("Library");
+    }
+    if (zone == QLatin1String(ZoneNames::STACK)) {
+        return QStringLiteral("Stack");
+    }
+    if (zone == QLatin1String(ZoneNames::TABLE)) {
+        return QStringLiteral("Battlefield");
+    }
+    return {};
+}
+
+/// A face-up permanent with a replacement effect the server can't apply, for any of the event kinds
+/// in @p events (rules::ReplacementSpec::EventKind bits). Lines that only concern their own card
+/// (`Card.Self`) count only when that card is @p affected. Moved lines count only when @p origin and
+/// @p destination (Forge zone names, empty = any) match their Origin$ / Destination$. Inert lines never block.
+const Server_Card *blockingReplacer(const rules::CardScriptLibrary &library,
+                                    const QList<Server_Player *> &players,
+                                    int events,
+                                    const Server_Card *affected = nullptr,
+                                    const QString &origin = {},
+                                    const QString &destination = {})
 {
     for (Server_Player *p : players) {
         Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
         for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
             const rules::CardFace *face = permanent->getFaceDown() ? nullptr : faceOf(library, permanent);
             for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
-                if (r.api == QLatin1String("DamageDone")) {
+                const rules::ReplacementSpec spec = rules::ReplacementSpec::parse(*face, r);
+                if (spec.kind == rules::ReplacementSpec::Unsupported && (spec.events & events) &&
+                    (!spec.selfOnly || permanent == affected) && spec.matchesMove(origin, destination)) {
                     return permanent;
                 }
             }
@@ -840,6 +875,11 @@ QString CardEffectResolver::resolve(Server_Card *card,
             return QStringLiteral("%1 is damaged and would also leave the battlefield; resolve it by hand")
                 .arg(nameOf(permanent));
         }
+        if (const Server_Card *replacer =
+                blockingReplacer(library, players, rules::ReplacementSpec::MoveEvent, permanent,
+                                 QStringLiteral("Battlefield"), forgeZone(step.destination))) {
+            return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
+        }
         Server_Player *owner = nullptr;
         const QString reason = findOwner(game, permanent, battlefield, owner);
         if (reason.isEmpty()) {
@@ -860,7 +900,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 }
             }
         }
-        if (const Server_Card *replacer = damageReplacer(library, players)) {
+        if (const Server_Card *replacer = blockingReplacer(library, players, rules::ReplacementSpec::DamageEvent)) {
             return QStringLiteral("%1 changes how damage is dealt; resolve it by hand").arg(nameOf(replacer));
         }
         return QString();
@@ -908,7 +948,15 @@ QString CardEffectResolver::resolve(Server_Card *card,
         const QString api = link.api;
         const QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
         const bool targeted = link.has(QStringLiteral("ValidTgts"));
+        auto blocked = [&](int events) -> QString {
+            const Server_Card *replacer = blockingReplacer(library, players, events);
+            return replacer ? QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer))
+                            : QString();
+        };
         if (api == QLatin1String("Draw") && !targeted) {
+            if (const QString reason = blocked(rules::ReplacementSpec::DrawEvent); !reason.isEmpty()) {
+                return reason;
+            }
             steps.append({Step::Draw, definedPlayers(defined), link.param(QStringLiteral("NumCards"), "1").toInt()});
             ++supportedEffects;
         } else if (api == QLatin1String("Mill")) {
@@ -951,6 +999,11 @@ QString CardEffectResolver::resolve(Server_Card *card,
             }
             const QList<Server_Player *> affected = targeted ? QList<Server_Player *>{target.player}
                                                              : definedPlayers(defined);
+            if (const QString reason = blocked(api == QLatin1String("GainLife") ? rules::ReplacementSpec::LifeGainEvent
+                                                                                 : rules::ReplacementSpec::LifeLossEvent);
+                !reason.isEmpty()) {
+                return reason;
+            }
             const int amount = link.param(QStringLiteral("LifeAmount"), "1").toInt();
             for (const Server_Player *p : affected) {
                 if (!p->hasLifeCounter()) {
@@ -1137,6 +1190,15 @@ QString CardEffectResolver::resolve(Server_Card *card,
         }
         if (!lethal.cards.isEmpty()) {
             steps.append(lethal);
+        }
+    }
+
+    // The spell itself goes from the stack to the graveyard (offered triggers are ability tokens, not spells).
+    if (!card->isOfferedTrigger()) {
+        if (const Server_Card *replacer =
+                blockingReplacer(library, players, rules::ReplacementSpec::MoveEvent, card, QStringLiteral("Stack"),
+                                 QStringLiteral("Graveyard"))) {
+            return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
         }
     }
 
