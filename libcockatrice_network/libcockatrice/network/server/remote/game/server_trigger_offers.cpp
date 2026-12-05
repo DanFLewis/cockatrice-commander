@@ -167,7 +167,7 @@ void offerTriggers(Server_Game *game,
         for (const QString &name : source.triggers) {
             const rules::ScriptAbility line = rules::effectTriggerLine(source.face->svars.value(name));
             rules::TriggerSpec spec = rules::TriggerSpec::parse(line);
-            if (!rules::checkTriggerLine(*source.face, line).isEmpty()) {
+            if (!rules::checkTriggerLine(*source.face, line, rules::effectTriggerRemembers(source.face->svars.value(name))).isEmpty()) {
                 spec.unsupported.append(QStringLiteral("chain")); // never matches
             }
             watcher.effectPrep.specs.append(spec);
@@ -191,6 +191,9 @@ void offerTriggers(Server_Game *game,
         }
         if (!rule || !rule->watchesLeavers || event.faceDown) {
             continue;
+        }
+        if (event.kind == rules::TriggerSpec::Event::ZoneChanged && event.originZone != ZoneNames::TABLE) {
+            continue; // only a card that left a battlefield can watch as a leaver
         }
         auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(event.controllerId));
         if (player && !player->getConceded()) {
@@ -242,12 +245,17 @@ void offerTriggers(Server_Game *game,
                 events[watcher.leaverEvent].kind == rules::TriggerSpec::Event::Cycled) {
                 continue;
             }
-            // A leaver of a ChangesZoneAll batch watches batches only, and a dies leaver watches the other events only,
-            // so a card leaving the battlefield is never counted twice.
-            if (watcher.leaverEvent >= 0 &&
-                (events[watcher.leaverEvent].kind == rules::TriggerSpec::Event::ChangesZoneAll) !=
-                    rule->subjectIsBatch) {
-                continue;
+            // Each leaver family (ChangesZoneAll, ZoneChanged, Dies) watches only events of its own kind, so a card
+            // leaving the battlefield to a graveyard is never counted twice across Dies, ZoneChanged and batches.
+            if (watcher.leaverEvent >= 0) {
+                const auto leaverKind = events[watcher.leaverEvent].kind;
+                if ((leaverKind == rules::TriggerSpec::Event::ChangesZoneAll) != rule->subjectIsBatch) {
+                    continue;
+                }
+                if ((leaverKind == rules::TriggerSpec::Event::ZoneChanged) !=
+                    (event.kind == rules::TriggerSpec::Event::ZoneChanged)) {
+                    continue;
+                }
             }
             const Prepared &prep = watcher.effectId >= 0 ? watcher.effectPrep : prepare(watcher.name, watcher.activeFace);
             if (!prep.face) {
@@ -257,6 +265,10 @@ void offerTriggers(Server_Game *game,
                 context.casterIsController = event.controllerId == watcher.controller->getPlayerId();
                 context.spell.card.youControl = context.casterIsController;
                 context.controllerIsTurnPlayer = watcher.controller->getPlayerId() == event.turnPlayerId;
+                context.castHistory = event.castHistory;
+                for (rules::SpellFacts &past : context.castHistory) {
+                    past.card.youControl = context.casterIsController;
+                }
             } else if (rule->subjectIsBatch) {
                 // Cards moved together: each is judged as this watcher's controller sees it.
                 const int watcherId = watcher.controller->getPlayerId();
@@ -286,12 +298,21 @@ void offerTriggers(Server_Game *game,
                                           ? false // an effect is not a permanent: nothing is its "Self"
                                       : watcher.card ? (subject && watcher.card.data() == subject)
                                                      : watcher.leaverEvent == e;
+                context.destinationZone = event.destinationZone;
                 context.facts = subjectFacts;
                 context.facts.youControl = subjectController == watcher.controller->getPlayerId();
                 context.facts.isSource = isSource;
-                if (rule->subjectOwnedByController) {
+                if (event.ownerId >= 0) {
+                    context.facts.ownerKnown = true;
+                    context.facts.youOwn = event.ownerId == watcher.controller->getPlayerId();
+                } else if (rule->subjectOwnedByController) {
                     context.facts.ownerKnown = true; // it was in its controller's hand
                     context.facts.youOwn = context.facts.youControl;
+                }
+                if (event.kind == rules::TriggerSpec::Event::ZoneChanged) {
+                    context.originZone = event.originZone;
+                    context.destinationZone = event.destinationZone;
+                    context.controllerIsTurnPlayer = watcher.controller->getPlayerId() == event.turnPlayerId;
                 }
                 if (rule->subjectIsDamage) {
                     const int watcherId = watcher.controller->getPlayerId();
@@ -433,7 +454,12 @@ void offerTriggers(Server_Game *game,
         offer->setOfferedTrigger(fromEffect ? rules::effectTriggerOfferIndex(watcher.effectId, c.trigger) : c.trigger,
                                  fromEffect ? nullptr : watcher.card.data());
         offer->setOfferedEventPlayer(event.controllerId);
+        offer->setOfferedEventOwner(event.ownerId);
+        offer->setOfferedEventAmount(event.eventAmount);
         ++created;
+        if (fromEffect) {
+            game->markEffectStaticFired(watcher.effectId); // a delayed trigger fires once (an ordinary effect trigger ignores this)
+        }
         if (createdOut) {
             createdOut->append({controller->getPlayerId(), offer->getId()});
         }

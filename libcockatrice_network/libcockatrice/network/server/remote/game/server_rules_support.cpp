@@ -134,8 +134,12 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     facts.attacking = card->getAttacking();
     facts.commanderKnown = true;
     facts.isCommander = card->isCommander();
+    facts.countersKnown = true;
     for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {
         const QString type = card->getCounterType(it.key()); // only counters registered by name
+        if (it.value() > 0 && type.isEmpty()) {
+            facts.countersKnown = false; // an unnamed counter may be of any kind
+        }
         if (type.isEmpty() || it.value() <= 0) {
             continue;
         }
@@ -153,9 +157,9 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
         facts.tokenKnown = true;
         facts.isToken = true;
         facts.cmcKnown = true; // a token has no mana cost
-    } else if (!card->getCopyOf().isEmpty() && card->getDestroyOnZoneChange()) {
+    } else if (card->getDestroyOnZoneChange()) {
         facts.tokenKnown = true;
-        facts.isToken = true; // a token copy: it has the copied mana cost, so cmc stays as the face says
+        facts.isToken = true; // a token copy or manual token; copies keep their copied mana cost
     }
     if (card->getFaceDown()) {
         facts.typesKnown = true; // a face-down permanent is a 2/2 creature with no other types

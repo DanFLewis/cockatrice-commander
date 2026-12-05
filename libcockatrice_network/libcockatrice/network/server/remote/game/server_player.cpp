@@ -378,6 +378,9 @@ void Server_Player::onCounterChanged(int counterId, int oldValue, int newValue, 
     if (Server_Counter *life = counters.value(LIFE_COUNTER_ID, nullptr)) {
         const int oldLife = life->getCount();
         setCounterValue(life, oldLife - (newValue - oldValue), ges);
+        if (life->getCount() < oldLife) {
+            game->notePlayerEvent(rules::TriggerSpec::Event::LifeLost, playerId, oldLife - life->getCount());
+        }
         checkLossThresholds(LIFE_COUNTER_ID, oldLife, life->getCount(), ges);
     }
 
@@ -575,6 +578,7 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                 event.controllerId = getPlayerId();
                 event.turnPlayerId = game->getActivePlayer();
                 event.spell = serverrules::spellFactsOf(*library, card, true);
+                event.castHistory = game->recordSpellCast(getPlayerId(), event.spell);
                 game->noteTriggerEvent(event);
             }
         }
@@ -887,8 +891,14 @@ Server_Player::cmdIncCounter(const Command_IncCounter &cmd, ResponseContainer & 
 
     const int oldValue = c->getCount();
     bool didChange = c->incrementCount(cmd.delta());
-    if (didChange && c->getId() == LIFE_COUNTER_ID && c->getCount() > oldValue) {
-        game->notePlayerEvent(rules::TriggerSpec::Event::LifeGained, playerId); // one gain, however large
+    if (didChange && c->getId() == LIFE_COUNTER_ID) {
+        if (c->getCount() > oldValue) {
+            game->notePlayerEvent(rules::TriggerSpec::Event::LifeGained, playerId,
+                                  c->getCount() - oldValue); // one gain, however large
+        } else if (c->getCount() < oldValue) {
+            game->notePlayerEvent(rules::TriggerSpec::Event::LifeLost, playerId,
+                                  oldValue - c->getCount()); // one loss, however large
+        }
     }
     if (didChange) {
         Event_SetCounter event;
@@ -945,8 +955,14 @@ Server_Player::cmdSetCounter(const Command_SetCounter &cmd, ResponseContainer & 
 
     const int oldValue = c->getCount();
     bool didChange = c->setCount(cmd.value());
-    if (didChange && c->getId() == LIFE_COUNTER_ID && c->getCount() > oldValue) {
-        game->notePlayerEvent(rules::TriggerSpec::Event::LifeGained, playerId); // one gain, however large
+    if (didChange && c->getId() == LIFE_COUNTER_ID) {
+        if (c->getCount() > oldValue) {
+            game->notePlayerEvent(rules::TriggerSpec::Event::LifeGained, playerId,
+                                  c->getCount() - oldValue); // one gain, however large
+        } else if (c->getCount() < oldValue) {
+            game->notePlayerEvent(rules::TriggerSpec::Event::LifeLost, playerId,
+                                  oldValue - c->getCount()); // one loss, however large
+        }
     }
     if (didChange) {
         Event_SetCounter event;
@@ -1094,6 +1110,9 @@ void Server_Player::changeLife(int delta, GameEventStorage &ges)
         }
         const int oldValue = c->getCount();
         if (c->incrementCount(delta)) {
+            if (c->getCount() < oldValue) {
+                game->notePlayerEvent(rules::TriggerSpec::Event::LifeLost, playerId, oldValue - c->getCount());
+            }
             Event_SetCounter event;
             event.set_counter_id(c->getId());
             event.set_value(c->getCount());
@@ -1301,6 +1320,9 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
     if (pending.enterCopy) {
         return answerEnterCopy(game, pending, keys, ges); // a card entering as a copy, not a spell on the stack
     }
+    if (pending.enterTapUnlessLife > 0) {
+        return game->answerEnterTapUnlessLife(pending, keys, ges);
+    }
     auto *caster = qobject_cast<Server_Player *>(game->getPlayers().value(pending.casterId, nullptr));
     Server_CardZone *stack = caster ? caster->getZones().value(ZoneNames::STACK) : nullptr;
     Server_Card *card = stack ? stack->getCard(pending.cardId) : nullptr;
@@ -1422,6 +1444,7 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
     cycled.activeFace = card->getActiveFace();
     cycled.providerId = card->getProviderId();
     cycled.controllerId = playerId;
+    cycled.ownerId = playerId;
     cycled.turnPlayerId = game->getActivePlayer();
     cycled.facts = serverrules::factsOf(*library, card, true);
     const QString providerId = card->getProviderId();
