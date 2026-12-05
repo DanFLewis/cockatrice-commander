@@ -220,6 +220,7 @@ struct CostPayResult
     int kicksValue = 0;
     bool buybackCharged = false;
     bool altCharged = false;    ///< the plan's cost is the spell's alternative cost
+    QString altCostText;        ///< altCharged: the alternative cost as written (`0`, `PayLife<1> ExileFromHand<1/..>`)
     /// ALT-COST-PICK: the payment is ready but the alternative cost needs the payer's pick first (nothing was paid).
     struct AltPickOption
     {
