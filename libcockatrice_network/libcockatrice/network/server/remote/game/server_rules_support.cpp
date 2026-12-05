@@ -48,7 +48,7 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     } else if (const rules::CardFace *face = faceOf(library, card)) {
         facts.typesKnown = true;
         facts.types = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-    } else if (!card->getPT().isEmpty()) {
+    } else if (int p = 0, t = 0; !card->getPT().isEmpty() || rules::parsePT(card->getBasePT(), p, t)) {
         facts.types = {QStringLiteral("Creature")}; // a token with P/T; its other types are unknown
     }
     return facts;

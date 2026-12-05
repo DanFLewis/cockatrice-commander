@@ -912,6 +912,9 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
     }
 
     card->setFaceDown(faceDown);
+    if (!faceDown) {
+        card->setPtOverride(false);
+    }
 
     Event_FlipCard event;
     event.set_zone_name(zone->getName().toStdString());
@@ -1416,8 +1419,8 @@ void Server_AbstractPlayer::markPtOverride(const QString &zoneName, int cardId, 
     int valueToughness = 0;
     const bool isNumber = rules::parsePT(value, valuePower, valueToughness);
     for (Server_Card *card : zone->getCards()) {
-        if (cardId != -1 && card->getId() != cardId) {
-            continue;
+        if ((cardId != -1 && card->getId() != cardId) || card->getFaceDown()) {
+            continue; // a face-down card's P/T is not the player's to override
         }
         int basePower = 0;
         int baseToughness = 0;
