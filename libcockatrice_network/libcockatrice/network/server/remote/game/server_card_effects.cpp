@@ -1438,7 +1438,8 @@ QString CardEffectResolver::resolve(Server_Card *card,
             }
             rules::ScriptAbility toRun = link;
             const rules::UnlessSpec unless = rules::UnlessSpec::parse(link);
-            if (run && linkCheck.isEmpty() && unless.isSupported()) {
+            // UnlessPayer$ TargetedController (COUNTER-UNLESS) is asked once the targets are read, further down.
+            if (run && linkCheck.isEmpty() && unless.isSupported() && unless.payer != rules::UnlessSpec::Payer::Targeted) {
                 // UnlessCost$ (PROMPT-S6): the payer may pay; the effect then does not happen (UnlessSwitched$: it
                 // happens only if they do). A payer who has left the game never pays.
                 toRun = rules::UnlessSpec::stripped(link);
@@ -1825,6 +1826,74 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     fizzled = true;
                 }
             }
+        }
+    }
+
+    // COUNTER-UNLESS: "counter target spell unless its controller pays" (and any targeted link with UnlessPayer$
+    // TargetedController): the controller of the link's own target answers an UNLESS_PAY prompt now that the targets
+    // are read. Paying drops the link (UnlessSwitched$: declining does); the rest of the spell still happens. A payer
+    // who has left the game never pays.
+    for (const int index : targetedIdx) {
+        if (fizzled || wardOffer) {
+            break;
+        }
+        const rules::ScriptAbility withUnless = supportedLinks.at(index);
+        const rules::UnlessSpec unless = rules::UnlessSpec::parse(withUnless);
+        if (!unless.isSupported() || unless.payer != rules::UnlessSpec::Payer::Targeted) {
+            continue;
+        }
+        supportedLinks[index] = rules::UnlessSpec::stripped(withUnless);
+        const QList<Target> found = linkTargets.value(index);
+        if (found.isEmpty()) {
+            continue; // no legal target left: the link does nothing anyway
+        }
+        if (found.size() != 1) {
+            return QStringLiteral("each target's controller may pay for this effect; resolve it by hand");
+        }
+        const Target &paidFor = found.first();
+        Server_Player *payer = paidFor.card ? paidFor.controller : paidFor.player;
+        if (!payer) {
+            return QStringLiteral("can't tell who may pay for this effect; resolve it by hand");
+        }
+        bool paid = false;
+        if (!payer->getConceded()) {
+            const QString costText = withUnless.param(QStringLiteral("UnlessCost")).trimmed();
+            const QString what = paidFor.card ? nameOf(paidFor.card) : payer->getPlayerName();
+            PromptSpec spec;
+            spec.kind = PromptSpec::UnlessPay;
+            spec.responderId = payer->getPlayerId();
+            if (withUnless.api == QLatin1String("Counter")) {
+                spec.text = unless.switched ? QStringLiteral("Pay %1 to have %2 countered (%3)?").arg(costText, what, nameOf(card))
+                                            : QStringLiteral("Pay %1, or %2 is countered (%3)?").arg(costText, what, nameOf(card));
+            } else {
+                spec.text = unless.switched
+                                ? QStringLiteral("Pay %1 to get the effect of %2 on %3?").arg(costText, nameOf(card), what)
+                                : QStringLiteral("Pay %1, or the effect of %2 happens to %3?").arg(costText, nameOf(card), what);
+            }
+            spec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(costText)},
+                            {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
+            QStringList keys;
+            if (!ask(spec, keys)) {
+                return prompts.refusal; // empty when cursor->needed holds the question to ask
+            }
+            paid = keys.first() == QLatin1String("pay");
+            if (paid) {
+                if (!unlessPoolLeft.contains(payer->getPlayerId())) {
+                    unlessPoolLeft.insert(payer->getPlayerId(), CostPayer::poolOf(payer));
+                }
+                rules::ManaPool &pool = unlessPoolLeft[payer->getPlayerId()];
+                const rules::ManaPool spend = unlessPayment(unless.cost, pool);
+                if (!spend.isEmpty()) {
+                    for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+                        pool.at(i) -= spend.at(i);
+                    }
+                    unlessPayments.append({payer, spend});
+                }
+            }
+        }
+        if (unless.switched ? !paid : paid) {
+            linkTargets[index].clear(); // the link is skipped like one whose targets all became illegal
+            choiceResolvedToNoOp = true;
         }
     }
 

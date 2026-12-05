@@ -58,7 +58,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // Designations the server already tracks for Commander games (monarch, the initiative).
         {"BecomeMonarch", {"Defined"}},
         {"TakeInitiative", {"Defined"}},
-        // Counters a spell on the stack (TargetType$ Spell only); UnlessCost, remembered counters and so on are refused.
+        // Counters a spell on the stack (TargetType$ Spell only); remembered counters and so on are refused.
+        // UnlessCost$ (COUNTER-UNLESS) is read by UnlessSpec, not here.
         {"Counter", {"ValidTgts", "TargetType", "Destination", "LibraryPosition", "TargetMin", "TargetMax"}},
         // Named counters on cards (Server_Card::counterIdForType); the player counters (poison, energy) are not.
         {"PutCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
@@ -961,6 +962,11 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen,
     }
     if (unless.present && unless.activator && !triggerScope.hasTriggeredActivator) {
         reasons.append(QStringLiteral("unless:payer:TriggeredActivator"));
+        return reasons;
+    }
+    if (unless.present && unless.payer == UnlessSpec::Payer::Targeted && !withUnless.has(QStringLiteral("ValidTgts"))) {
+        // COUNTER-UNLESS: the payer is read from this link's own target; an earlier link's target is not.
+        reasons.append(QStringLiteral("unless:payer:TargetedController"));
         return reasons;
     }
     // ALT-S3: `Condition$ Kicked` is a gate the server reads from the spell, not a parameter of the effect.

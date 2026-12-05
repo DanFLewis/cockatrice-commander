@@ -18,9 +18,6 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link)
     if (!link.isValid() || !link.has(QStringLiteral("UnlessCost"))) {
         return spec;
     }
-    if (link.api == QLatin1String("Counter")) {
-        return spec; // counter-unless-pays has the countered spell's controller as payer: not read here
-    }
     spec.present = true;
     const QString costText = link.param(QStringLiteral("UnlessCost")).trimmed();
     spec.cost = Cost::parse(costText);
@@ -29,9 +26,14 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link)
         !spec.cost.parts.isEmpty() || !spec.cost.unknownTokens.isEmpty() || !spec.cost.isSupported()) {
         spec.unsupported.append(QStringLiteral("unless:cost:") + costText);
     }
-    const QString payer = link.param(QStringLiteral("UnlessPayer"), QStringLiteral("You")).trimmed();
+    // "Counter target spell unless its controller pays": Forge's Counter defaults the payer to the target's controller.
+    const QString fallback =
+        link.api == QLatin1String("Counter") ? QStringLiteral("TargetedController") : QStringLiteral("You");
+    const QString payer = link.param(QStringLiteral("UnlessPayer"), fallback).trimmed();
     if (payer == QLatin1String("You")) {
         spec.payer = Payer::You;
+    } else if (payer == QLatin1String("TargetedController")) {
+        spec.payer = Payer::Targeted; // read from the link's own target once targets are known (needs ValidTgts$)
     } else if (payer == QLatin1String("TriggeredCardController") || payer == QLatin1String("TriggeredPlayer")) {
         spec.payer = Payer::Triggering;
     } else if (payer == QLatin1String("TriggeredActivator")) {
