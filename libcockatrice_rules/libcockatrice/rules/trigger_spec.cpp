@@ -60,6 +60,16 @@ TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
         spec.phaseReady = ready;
         return spec;
     }
+    if (trigger.api == QLatin1String("Attacks") || trigger.api == QLatin1String("AttackersDeclared")) {
+        // Gate stays until the server slice that notes attackers and offers these triggers removes it.
+        spec.unsupported.append(QStringLiteral("trigger:") + trigger.api);
+        spec.event = Event::Attacks;
+        spec.attacks = AttacksSpec::parse(trigger);
+        spec.selfOnly = spec.attacks.selfOnly;
+        spec.validCard = spec.attacks.attackers;
+        spec.unsupported.append(spec.attacks.unsupported);
+        return spec;
+    }
     if (trigger.api != QLatin1String("ChangesZone")) {
         spec.unsupported.append(QStringLiteral("trigger:") + trigger.api);
         return spec;

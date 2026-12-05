@@ -4,7 +4,7 @@ set(HEADERS libcockatrice/rules/attach_spec.h libcockatrice/rules/card_script.h
             libcockatrice/rules/count_expr.h libcockatrice/rules/etb_counter.h libcockatrice/rules/keyword_grant.h
             libcockatrice/rules/mana_ability.h libcockatrice/rules/pt_static.h libcockatrice/rules/replacement_spec.h
             libcockatrice/rules/script_support.h libcockatrice/rules/target_spec.h libcockatrice/rules/token_effect.h
-            libcockatrice/rules/trigger_spec.h libcockatrice/rules/valid_selector.h libcockatrice/rules/zone_move_spec.h
+            libcockatrice/rules/trigger_attacks.h libcockatrice/rules/trigger_spec.h libcockatrice/rules/valid_selector.h libcockatrice/rules/zone_move_spec.h
 )
 
 add_library(
@@ -16,7 +16,8 @@ add_library(
                              libcockatrice/rules/mana_ability.cpp libcockatrice/rules/pt_static.cpp
                              libcockatrice/rules/replacement_spec.cpp
                              libcockatrice/rules/script_support.cpp libcockatrice/rules/target_spec.cpp
-                             libcockatrice/rules/token_effect.cpp libcockatrice/rules/trigger_spec.cpp
+                             libcockatrice/rules/token_effect.cpp libcockatrice/rules/trigger_attacks.cpp
+                             libcockatrice/rules/trigger_spec.cpp
                              libcockatrice/rules/valid_selector.cpp libcockatrice/rules/zone_move_spec.cpp
 )
 

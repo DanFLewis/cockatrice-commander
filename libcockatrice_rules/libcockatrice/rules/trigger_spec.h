@@ -2,6 +2,7 @@
 #define COCKATRICE_RULES_TRIGGER_SPEC_H
 
 #include "card_script.h"
+#include "trigger_attacks.h"
 #include "valid_selector.h"
 
 #include <QStringList>
@@ -20,6 +21,7 @@ struct TriggerSpec
         Entered, ///< a card entered the battlefield
         Dies,    ///< a card went from the battlefield to a graveyard
         Phase,   ///< a turn phase began; parsed only, the trigger stays manual (see phaseReady)
+        Attacks, ///< a creature was declared as an attacker; parsed only, stays manual (see attacks)
     };
     enum class PlayerFilter
     {
@@ -38,6 +40,9 @@ struct TriggerSpec
     ValidSelector validCard; ///< `ValidCard$`, judged against the card that entered or died
     QString mode;          ///< the Mode$ value, or "(unparsed)"
     QStringList unsupported;
+    /// Attacks / AttackersDeclared triggers: the parsed shape. Its own `unsupported` reasons are folded into
+    /// `unsupported` next to the `trigger:<Mode>` gate, which keeps the trigger manual.
+    AttacksSpec attacks;
 
     [[nodiscard]] bool supported() const
     {
