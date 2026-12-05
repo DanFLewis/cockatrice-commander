@@ -619,7 +619,7 @@ TEST_F(ManaTest, UndoRefusesWhenThePermanentUntappedOrTheManaWasSpent)
     ASSERT_EQ(players[0]->cmdSetCardAttr(untap, rc, g3), Response::RespOk);
     for (Server_Counter *c : players[0]->getCounters()) {
         if (c->getName() == "g") {
-            c->setCount(0);
+            EXPECT_TRUE(c->setCount(0));
         }
     }
     GameEventStorage u2;

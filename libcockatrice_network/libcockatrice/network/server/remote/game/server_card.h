@@ -74,6 +74,11 @@ private:
     // its source card's triggers. offeredTrigger indexes the source face's triggers, or is -1 for any other card.
     int offeredTrigger = -1;
     QPointer<Server_ArrowTarget> offeredTriggerSource; // a Server_Card; QPointer needs the complete base type
+    // Automated payment (plan-mana-costs.md decision 9), server-only: the zone a card was put on a stack from and
+    // the commander tax it owed then. Set by Server_Player::onCardBeingMoved on a move onto a stack, cleared on
+    // any move off it. CostPayer reads it; nothing else is derived from it.
+    QString castFromZone;
+    int castTaxOwed = 0;
 
 public:
     Server_Card(const CardRef &cardRef, int _id, int _coord_x, int _coord_y, Server_CardZone *_zone = nullptr);
@@ -163,6 +168,19 @@ public:
     bool getDestroyOnZoneChange() const
     {
         return destroyOnZoneChange;
+    }
+    void setCastInfo(const QString &fromZone, int taxOwed)
+    {
+        castFromZone = fromZone;
+        castTaxOwed = taxOwed;
+    }
+    const QString &getCastFromZone() const
+    {
+        return castFromZone;
+    }
+    int getCastTaxOwed() const
+    {
+        return castTaxOwed;
     }
     bool isCommander() const
     {

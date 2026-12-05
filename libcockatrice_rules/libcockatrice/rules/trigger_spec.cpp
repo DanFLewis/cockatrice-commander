@@ -18,8 +18,8 @@ TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
     }
     spec.mode = trigger.api;
     if (trigger.api == QLatin1String("Phase")) {
-        // The gate below stays until the server slice that notes and offers Phase events (TRIG-S3b) removes it.
-        spec.unsupported.append(QStringLiteral("trigger:Phase"));
+        // Offered by the server when the turn reaches the phase (TRIG-S3b). Shapes it can't judge keep a
+        // trigger-param:Phase.<Key> reason.
         spec.event = Event::Phase;
         bool ready = true;
         static const QSet<QString> knownPhase = {"Phase", "ValidPlayer", "Execute", "TriggerZones", "OptionalDecider"};
@@ -28,7 +28,9 @@ TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
             if (isIgnoredParam(key) || key == QLatin1String("Secondary")) {
                 continue;
             }
-            if (!knownPhase.contains(key) || key == QLatin1String("OptionalDecider")) {
+            // "You may": declining the offered token is the choice, as for ChangesZone. Other deciders need a prompt.
+            if (!knownPhase.contains(key) ||
+                (key == QLatin1String("OptionalDecider") && param.second.trimmed() != QLatin1String("You"))) {
                 spec.unsupported.append(QStringLiteral("trigger-param:Phase.") + key);
                 ready = false;
             }
@@ -58,6 +60,16 @@ TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
             ready = false;
         }
         spec.phaseReady = ready;
+        return spec;
+    }
+    if (trigger.api == QLatin1String("Attacks") || trigger.api == QLatin1String("AttackersDeclared")) {
+        // Gate stays until the server slice that notes attackers and offers these triggers removes it.
+        spec.unsupported.append(QStringLiteral("trigger:") + trigger.api);
+        spec.event = Event::Attacks;
+        spec.attacks = AttacksSpec::parse(trigger);
+        spec.selfOnly = spec.attacks.selfOnly;
+        spec.validCard = spec.attacks.attackers;
+        spec.unsupported.append(spec.attacks.unsupported);
         return spec;
     }
     if (trigger.api == QLatin1String("SpellCast")) {

@@ -1,0 +1,270 @@
+#include "set_state_spec.h"
+
+#include "script_support.h"
+
+#include <QRegularExpression>
+#include <QSet>
+#include <algorithm>
+
+namespace rules
+{
+
+namespace
+{
+bool isTrue(const QString &v)
+{
+    return v.trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+}
+
+bool validCompare(const QString &c)
+{
+    static const QRegularExpression re(QStringLiteral("^(GE|GT|LE|LT|EQ|NE)\\d+$"));
+    return c.isEmpty() || re.match(c.trimmed()).hasMatch();
+}
+} // namespace
+
+QStringList SetStateSpec::Condition::unsupportedReasons() const
+{
+    QStringList r;
+    if (!checkSVar.isEmpty() || !svarCompare.isEmpty()) {
+        r.append(QStringLiteral("condition:CheckSVar"));
+    }
+    if (!defined.isEmpty()) {
+        r.append(QStringLiteral("condition:Defined.") + defined);
+    }
+    if (!zone.isEmpty() && zone != QLatin1String("Battlefield")) {
+        r.append(QStringLiteral("condition:Zone.") + zone);
+    }
+    if (!present.isEmpty()) {
+        for (const QString &part : presentSelector.unsupported) {
+            r.append(QStringLiteral("valid:") + part);
+        }
+    }
+    if (!validCompare(compare)) {
+        r.append(QStringLiteral("condition:Compare.") + compare);
+    }
+    if (present.isEmpty() && !compare.isEmpty()) {
+        r.append(QStringLiteral("condition:Compare.withoutPresent"));
+    }
+    return r;
+}
+
+QString SetStateSpec::modeName(Mode mode)
+{
+    switch (mode) {
+        case Transform:
+            return QStringLiteral("Transform");
+        case Flip:
+            return QStringLiteral("Flip");
+        case TurnFaceUp:
+            return QStringLiteral("TurnFaceUp");
+        case TurnFaceDown:
+            return QStringLiteral("TurnFaceDown");
+        case Unspecialize:
+            return QStringLiteral("Unspecialize");
+        case Meld:
+            return QStringLiteral("Meld");
+        case UnknownMode:
+            break;
+    }
+    return QStringLiteral("Unknown");
+}
+
+bool SetStateSpec::parseAbility(const CardFace *, const ScriptAbility &line, SetStateSpec &out)
+{
+    if (!line.isValid() || (line.api != QLatin1String("SetState") && line.api != QLatin1String("Meld"))) {
+        return false;
+    }
+    out = SetStateSpec();
+    out.kind = line.kind;
+    const bool isMeld = line.api == QLatin1String("Meld");
+    out.modeText = line.param(QStringLiteral("Mode")).trimmed();
+    if (isMeld) {
+        out.mode = Meld;
+    } else if (out.modeText == QLatin1String("Transform")) {
+        out.mode = Transform;
+    } else if (out.modeText == QLatin1String("Flip")) {
+        out.mode = Flip;
+    } else if (out.modeText == QLatin1String("TurnFaceUp")) {
+        out.mode = TurnFaceUp;
+    } else if (out.modeText == QLatin1String("TurnFaceDown")) {
+        out.mode = TurnFaceDown;
+    } else if (out.modeText == QLatin1String("Unspecialize")) {
+        out.mode = Unspecialize;
+    } else {
+        out.reasons.append(QStringLiteral("mode:") + (out.modeText.isEmpty() ? QStringLiteral("missing") : out.modeText));
+    }
+
+    out.defined = line.param(QStringLiteral("Defined")).trimmed();
+    out.validTgts = line.param(QStringLiteral("ValidTgts")).trimmed();
+    if (!out.validTgts.isEmpty()) {
+        out.tgts = ValidSelector::parse(out.validTgts);
+        out.target = Targeted;
+        for (const QString &part : out.tgts.unsupported) {
+            out.reasons.append(QStringLiteral("valid:") + part);
+        }
+    } else if (out.defined.isEmpty() || out.defined == QLatin1String("Self")) {
+        out.target = Self;
+    } else if (out.defined == QLatin1String("Targeted")) {
+        out.target = Targeted;
+    } else {
+        out.target = Other;
+        out.reasons.append(QStringLiteral("defined:") + out.defined);
+    }
+    if (isMeld && !out.defined.isEmpty()) {
+        out.reasons.append(QStringLiteral("param:Meld.Defined"));
+    }
+
+    if (line.kind == QLatin1String("AB")) {
+        out.costText = line.param(QStringLiteral("Cost")).trimmed();
+        out.cost = Cost::parse(out.costText);
+        if (!out.cost.unknownTokens.isEmpty()) {
+            out.reasons.append(QStringLiteral("cost:unknown"));
+        }
+    }
+
+    static const QSet<QString> handled = {"Mode",        "Defined",   "ValidTgts",    "Cost",          "SorcerySpeed",
+                                          "ActivationLimit", "Optional", "RememberChanged", "SubAbility",
+                                          "ConditionPresent", "ConditionCompare", "ConditionZone",
+                                          "ConditionDefined", "ConditionCheckSVar", "ConditionSVarCompare",
+                                          "TargetMin", "TargetMax", "Name", "Primary", "Secondary",
+                                          "SecondaryType", "Tapped", "Attacking"};
+    for (const auto &[key, rawValue] : line.params) {
+        const QString value = rawValue.trimmed();
+        if (key == QLatin1String("SorcerySpeed")) {
+            out.sorcerySpeed = isTrue(value);
+        } else if (key == QLatin1String("ActivationLimit")) {
+            out.activationLimit = value.toInt();
+        } else if (key == QLatin1String("Optional")) {
+            out.optional = isTrue(value);
+        } else if (key == QLatin1String("RememberChanged")) {
+            out.rememberChanged = isTrue(value);
+        } else if (key == QLatin1String("SubAbility")) {
+            out.subAbility = value;
+        } else if (key == QLatin1String("ConditionPresent")) {
+            out.condition.present = value;
+            out.condition.presentSelector = ValidSelector::parse(value);
+        } else if (key == QLatin1String("ConditionCompare")) {
+            out.condition.compare = value;
+        } else if (key == QLatin1String("ConditionZone")) {
+            out.condition.zone = value;
+        } else if (key == QLatin1String("ConditionDefined")) {
+            out.condition.defined = value;
+        } else if (key == QLatin1String("ConditionCheckSVar")) {
+            out.condition.checkSVar = value;
+        } else if (key == QLatin1String("ConditionSVarCompare")) {
+            out.condition.svarCompare = value;
+        } else if (key == QLatin1String("Name")) {
+            out.meldName = value;
+        } else if (key == QLatin1String("Primary")) {
+            out.meldPrimary = value;
+        } else if (key == QLatin1String("Secondary")) {
+            out.meldSecondary = value;
+        } else if (key == QLatin1String("TargetMin") || key == QLatin1String("TargetMax")) {
+            if (value != QLatin1String("1") && !(key == QLatin1String("TargetMin") && value == QLatin1String("0"))) {
+                out.reasons.append(QStringLiteral("targets:many"));
+            }
+        }
+        if (!handled.contains(key) && !isIgnoredParam(key)) {
+            out.reasons.append(QStringLiteral("param:SetState.") + key);
+        }
+    }
+    if (isMeld && (out.meldName.isEmpty() || out.meldPrimary.isEmpty() || out.meldSecondary.isEmpty())) {
+        out.reasons.append(QStringLiteral("param:Meld.incomplete"));
+    }
+    if (!isMeld && (line.has(QStringLiteral("Name")) || line.has(QStringLiteral("Primary")) ||
+                    line.has(QStringLiteral("Secondary")) || line.has(QStringLiteral("SecondaryType")) ||
+                    line.has(QStringLiteral("Tapped")) || line.has(QStringLiteral("Attacking")))) {
+        out.reasons.append(QStringLiteral("param:SetState.meldFields"));
+    }
+    out.reasons.append(out.condition.unsupportedReasons());
+    out.reasons.removeDuplicates();
+    return true;
+}
+
+DayNightKeywords DayNightKeywords::parse(const CardFace &face)
+{
+    DayNightKeywords k;
+    for (const QString &kw : face.keywords) {
+        const QString t = kw.trimmed();
+        if (t == QLatin1String("Daybound")) {
+            k.daybound = true;
+        } else if (t == QLatin1String("Nightbound")) {
+            k.nightbound = true;
+        }
+    }
+    return k;
+}
+
+FaceLayout FaceLayout::of(const CardScript &script)
+{
+    FaceLayout l;
+    l.alternateMode = script.alternateMode;
+    for (const CardFace &f : script.faces) {
+        l.faceNames.append(f.name);
+        const DayNightKeywords k = DayNightKeywords::parse(f);
+        l.daybound = l.daybound || k.daybound;
+        l.nightbound = l.nightbound || k.nightbound;
+    }
+    const bool two = script.faces.size() == 2;
+    l.doubleFaced = two && script.alternateMode == QLatin1String("DoubleFaced");
+    l.flip = two && script.alternateMode == QLatin1String("Flip");
+    l.meld = script.alternateMode == QLatin1String("Meld");
+    return l;
+}
+
+QStringList CardStateChanges::reasons() const
+{
+    QStringList r;
+    for (const SetStateSpec &a : abilities) {
+        r.append(a.reasons);
+    }
+    // A transform needs another face to turn to.
+    for (const SetStateSpec &a : abilities) {
+        if (a.mode == SetStateSpec::Transform && !layout.doubleFaced) {
+            r.append(QStringLiteral("face:Transform.noDoubleFace"));
+        } else if (a.mode == SetStateSpec::Flip && !layout.flip) {
+            r.append(QStringLiteral("face:Flip.noFlipFace"));
+        } else if (a.mode == SetStateSpec::Meld && !layout.meld) {
+            r.append(QStringLiteral("face:Meld.noMeldFace"));
+        }
+    }
+    if (layout.daybound != layout.nightbound && !layout.doubleFaced) {
+        r.append(QStringLiteral("face:DayNight.unpaired"));
+    }
+    if ((layout.daybound || layout.nightbound) && !layout.doubleFaced) {
+        r.append(QStringLiteral("face:DayNight.noDoubleFace"));
+    }
+    r.removeDuplicates();
+    return r;
+}
+
+CardStateChanges CardStateChanges::parse(const CardScript &script)
+{
+    CardStateChanges out;
+    out.layout = FaceLayout::of(script);
+    for (int i = 0; i < script.faces.size(); ++i) {
+        const CardFace &face = script.faces.at(i);
+        out.dayNight.append(DayNightKeywords::parse(face));
+        for (const ScriptAbility &line : face.abilities) {
+            SetStateSpec spec;
+            if (SetStateSpec::parseAbility(&face, line, spec)) {
+                out.abilities.append(spec);
+                out.faceIndex.append(i);
+            }
+        }
+        QStringList names = face.svars.keys();
+        std::sort(names.begin(), names.end());
+        for (const QString &name : names) {
+            const ScriptAbility line = ScriptAbility::parse(face.svars.value(name));
+            SetStateSpec spec;
+            if (SetStateSpec::parseAbility(&face, line, spec)) {
+                out.abilities.append(spec);
+                out.faceIndex.append(i);
+            }
+        }
+    }
+    return out;
+}
+
+} // namespace rules
