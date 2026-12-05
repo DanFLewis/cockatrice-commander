@@ -943,6 +943,29 @@ void Server_Game::noteCardEvent(rules::TriggerSpec::Event kind, QObject *card, i
     noteTriggerEvent(event);
 }
 
+void Server_Game::noteDiscard(QObject *card, int playerId)
+{
+    const auto *c = qobject_cast<const Server_Card *>(card);
+    const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
+    if (!automateCardEffects || !c || c->isOfferedTrigger()) {
+        return;
+    }
+    TriggerEvent event;
+    event.kind = rules::TriggerSpec::Event::Discarded;
+    event.subject = card;
+    event.name = c->getName();
+    event.activeFace = c->getActiveFace();
+    event.providerId = c->getProviderId();
+    event.faceDown = c->getFaceDown();
+    event.token = c->getDestroyOnZoneChange();
+    event.controllerId = playerId; // the discarder, who owns the card
+    event.turnPlayerId = activePlayer;
+    if (library) {
+        event.facts = serverrules::factsOf(*library, c, false, false);
+    }
+    noteTriggerEvent(event);
+}
+
 void Server_Game::notePlayerEvent(rules::TriggerSpec::Event kind, int playerId)
 {
     if (!automateCardEffects) {
@@ -1036,7 +1059,8 @@ void Server_Game::offerZoneBatches(GameEventStorage &ges)
     QList<TriggerEvent> events;
     for (const TriggerEvent &event : pendingTriggerEvents) {
         // A cycled card is the other thing an automated command (Command_ActivateAbility with cycle) offers.
-        if (event.kind == rules::TriggerSpec::Event::ChangesZoneAll || event.kind == rules::TriggerSpec::Event::Cycled) {
+        if (event.kind == rules::TriggerSpec::Event::ChangesZoneAll || event.kind == rules::TriggerSpec::Event::Cycled ||
+            event.kind == rules::TriggerSpec::Event::Discarded) {
             events.append(event);
         }
     }
@@ -1357,14 +1381,63 @@ bool Server_Game::kickParticipant(int playerId)
 void Server_Game::registerTurnHooks()
 {
     // Order matters: phase triggers are offered before phase stops are announced, as before the hook list existed.
+    turnHooks.addTurnEnded([](Server_Game &game) { game.exileUnearthed(); });
     turnHooks.addTurnEnded([](Server_Game &game) { game.clearEotBuffsAtTurnEnd(); });
     turnHooks.addTurnEnded([](Server_Game &game) { game.clearEffectStaticsAtTurnEnd(); });
     turnHooks.addTurnEnded([](Server_Game &game) { effecthandlers::returnGainedControl(game); });
+    turnHooks.addPhaseBegan([](Server_Game &game, int, int toPhase) {
+        if (toPhase >= END_PHASE) {
+            game.exileUnearthed();
+        }
+    });
     turnHooks.addPhaseBegan([](Server_Game &game, int fromPhase, int toPhase) {
         game.offerPhaseTriggers(fromPhase, toPhase, game.activePlayer);
     });
     turnHooks.addPhaseBegan(
         [](Server_Game &game, int fromPhase, int toPhase) { game.notifyPhaseStops(fromPhase, toPhase); });
+}
+
+void Server_Game::exileUnearthed()
+{
+    if (!automateCardEffects) {
+        return;
+    }
+    GameEventStorage ges;
+    bool any = false;
+    for (Server_AbstractParticipant *participant : getParticipants().values()) {
+        auto *player = qobject_cast<Server_Player *>(participant);
+        Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+        Server_CardZone *exile = player ? player->getZones().value(ZoneNames::EXILE) : nullptr;
+        if (!table || !exile) {
+            continue;
+        }
+        QList<Server_Card *> unearthed;
+        for (Server_Card *card : table->getCards()) {
+            if (card->isUnearthed()) {
+                unearthed.append(card);
+            }
+        }
+        for (Server_Card *card : unearthed) {
+            const QString name = card->getFaceDown() ? QString() : card->getName();
+            const int cardId = card->getId();
+            CardToMove move;
+            move.set_card_id(cardId);
+            if (player->moveCard(ges, table, {&move}, exile, 0, 0) != Response::RespOk) {
+                continue;
+            }
+            any = true;
+            Event_GameLogNotice notice;
+            notice.set_notice_type(Event_GameLogNotice::ALT_CAST_EXILED);
+            notice.set_card_id(cardId);
+            notice.set_card_name(name.toStdString());
+            notice.set_zone_name(ZoneNames::EXILE);
+            notice.set_reason("unearth");
+            ges.enqueueGameEvent(notice, player->getPlayerId());
+        }
+    }
+    if (any) {
+        ges.sendToGame(this);
+    }
 }
 
 void Server_Game::clearEotBuffsAtTurnEnd()

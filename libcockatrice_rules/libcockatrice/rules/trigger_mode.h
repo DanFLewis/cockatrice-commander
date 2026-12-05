@@ -117,6 +117,7 @@ void registerLifeGainedTrigger(TriggerModeRegistry &registry);
 void registerBecomesTargetTrigger(TriggerModeRegistry &registry);
 void registerFinalChapterTrigger(TriggerModeRegistry &registry);
 void registerChangesZoneAllTrigger(TriggerModeRegistry &registry);
+void registerDiscardedTrigger(TriggerModeRegistry &registry);
 void registerCycledTrigger(TriggerModeRegistry &registry);
 
 } // namespace rules

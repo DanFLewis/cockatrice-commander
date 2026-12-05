@@ -109,6 +109,9 @@ public:
     Response::ResponseCode drawCards(GameEventStorage &ges, int number);
     /// Command_ActivateAbility with `cycle`: pay a plain Cycling cost, discard the card from hand, draw.
     Response::ResponseCode cycleFromHand(const Command_ActivateAbility &cmd, GameEventStorage &ges);
+    /// Command_ActivateAbility with `unearth` (ALT-S2): pay the Unearth cost, return the card from the graveyard to the
+    /// battlefield with haste; it is exiled at the end step or if it would leave (Server_Game::exileUnearthed).
+    Response::ResponseCode unearthFromGrave(const Command_ActivateAbility &cmd, GameEventStorage &ges);
     void forgetDrawnCard(int cardId);
     /// Adds @p delta to the life counter, with the same events and loss checks as a manual change.
     void changeLife(int delta, GameEventStorage &ges);
