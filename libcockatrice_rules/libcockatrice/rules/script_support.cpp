@@ -37,6 +37,10 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // Designations the server already tracks for Commander games (monarch, the initiative).
         {"BecomeMonarch", {"Defined"}},
         {"TakeInitiative", {"Defined"}},
+        // Named counters on cards (Server_Card::counterIdForType); the player counters (poison, energy) are not.
+        {"PutCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
+        {"RemoveCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
+        {"PutCounterAll", {"CounterType", "CounterNum", "ValidCards"}},
         {"Tap", {"ValidTgts", "TargetMin", "TargetMax"}},
         {"Untap", {"ValidTgts", "TargetMin", "TargetMax"}},
         // Clears Forge's remembered/imprinted bookkeeping, which the server does not keep.
@@ -61,7 +65,7 @@ const QSet<QString> &commonParams()
 const QSet<QString> &numericParams()
 {
     static const QSet<QString> params = {"NumCards",   "LifeAmount", "NumDmg", "AddPower",
-                                         "AddToughness", "CharmNum",  "MinCharmNum"};
+                                         "AddToughness", "CharmNum",  "MinCharmNum", "CounterNum"};
     return params;
 }
 
@@ -77,6 +81,12 @@ const QSet<QString> &supportedDefinedPlayers()
 {
     static const QSet<QString> defined = {"You", "Player", "Player.Opponent", "Opponent"};
     return defined;
+}
+
+bool isCounterApi(const QString &api)
+{
+    return api == QLatin1String("PutCounter") || api == QLatin1String("RemoveCounter") ||
+           api == QLatin1String("PutCounterAll");
 }
 
 void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QStringList &reasons, bool playerChosen)
@@ -130,6 +140,13 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         if (key == QLatin1String("Choices") && ability.api == QLatin1String("Charm")) {
             continue; // the mode SVars are checked as chains
         }
+        if (key == QLatin1String("Defined") && allowed.contains(key) && isCounterApi(ability.api)) {
+            // Counters go on cards, so only the effect's own permanent can be named without a target.
+            if (value.trimmed() != QLatin1String("Self")) {
+                reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
+            }
+            continue;
+        }
         if (key == QLatin1String("Defined") && allowed.contains(key) &&
             !supportedDefinedPlayers().contains(value.trimmed())) {
             reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
@@ -174,6 +191,26 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
     const bool moves = api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone") ||
                        api == QLatin1String("Tap") || api == QLatin1String("Untap");
     const bool damages = api == QLatin1String("DealDamage");
+    if (isCounterApi(api)) {
+        const QString type = ability.param(QStringLiteral("CounterType")).trimmed();
+        if (type.isEmpty() || type == QLatin1String("Any") || type == QLatin1String("All")) {
+            reasons.append(QStringLiteral("counter:%1.type").arg(api));
+        }
+        if (api == QLatin1String("PutCounterAll")) {
+            if (!ability.has(QStringLiteral("ValidCards"))) {
+                reasons.append(QStringLiteral("valid:PutCounterAll.nothing-valid"));
+            }
+            return;
+        }
+        if (!ability.has(QStringLiteral("ValidTgts"))) {
+            if (!ability.has(QStringLiteral("Defined"))) {
+                reasons.append(QStringLiteral("targets:none"));
+            }
+        } else if (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
+            reasons.append(QStringLiteral("valid:Player"));
+        }
+        return;
+    }
     if (api == QLatin1String("DamageAll")) {
         if (!ability.has(QStringLiteral("NumDmg"))) {
             reasons.append(QStringLiteral("expr:DamageAll.NumDmg"));
