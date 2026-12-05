@@ -323,6 +323,44 @@ TEST_F(CardEffectsTest, DestroyAllSparesIndestructibleAndNonCreatures)
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Purge"), 1);
 }
 
+TEST_F(CardEffectsTest, DestroyedStolenCreatureGoesToItsOwnersGraveyard)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    // B's bear moves onto A's battlefield, which leaves "Owner: B" in its annotation.
+    CardToMove steal;
+    steal.set_card_id(bear->getId());
+    GameEventStorage stealGes;
+    ASSERT_EQ(players[1]->moveCard(stealGes, zone(players[1], ZoneNames::TABLE), {&steal},
+                                   zone(players[0], ZoneNames::TABLE), 0, 0),
+              Response::RespOk);
+    ASSERT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    ASSERT_TRUE(bear->getAnnotation().startsWith("Owner: B"));
+
+    Server_Card *spell = put(players[0], "Test Purge", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_TRUE(bear->getAnnotation().isEmpty()); // back with its owner, so the owner line is gone
+}
+
+TEST_F(CardEffectsTest, UnknownOwnerRefusesAndChangesNothing)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    bear->setAnnotation("Owner: Nobody Here");
+    Server_Card *spell = put(players[0], "Test Purge", ZoneNames::STACK);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Purge"), 1);
+}
+
 TEST_F(CardEffectsTest, UnknownCardOnTheBattlefieldRefusesAndChangesNothing)
 {
     startGame();

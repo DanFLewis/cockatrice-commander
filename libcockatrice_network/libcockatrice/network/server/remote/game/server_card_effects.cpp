@@ -6,6 +6,8 @@
 #include "server_player.h"
 
 #include <QMap>
+#include <QRegularExpression>
+#include <utility>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
@@ -25,7 +27,8 @@ struct Step
     } kind;
     QList<Server_Player *> players;
     int amount = 0;
-    QMap<Server_Player *, QList<int>> cards; ///< Destroy: card ids per battlefield owner
+    /// Destroy: cards keyed by (battlefield they are on, owner whose graveyard they go to)
+    QMap<std::pair<Server_Player *, Server_Player *>, QList<Server_Card *>> cards;
 };
 
 QList<Server_Player *> livePlayers(Server_Game *game)
@@ -65,6 +68,43 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library, const Server_C
         facts.types = {QStringLiteral("Creature")}; // a token with P/T; its other types are unknown
     }
     return facts;
+}
+
+/// The card's owner. A card that moved to another player's zone carries an "Owner: name" line in its
+/// annotation (see Server_AbstractPlayer::onCardBeingMoved); otherwise the battlefield's player owns it.
+/// Returns nullptr when the annotation names nobody still in the game.
+Server_Player *ownerOf(Server_Game *game, const Server_Card *card, Server_Player *battlefield)
+{
+    static const QRegularExpression ownerRegex{QStringLiteral("Owner: ?([^\n]+)")};
+    const QRegularExpressionMatch match = ownerRegex.match(card->getAnnotation());
+    if (!match.hasMatch()) {
+        return battlefield;
+    }
+    const QString name = match.captured(1).trimmed();
+    for (Server_AbstractPlayer *p : game->getPlayers()) {
+        auto *player = qobject_cast<Server_Player *>(p);
+        if (player && !player->getConceded() && player->getUserInfo() &&
+            QString::compare(QString::fromStdString(player->getUserInfo()->name()), name, Qt::CaseInsensitive) == 0) {
+            return player;
+        }
+    }
+    return nullptr;
+}
+
+void moveCards(GameEventStorage &ges,
+               Server_Player *mover,
+               Server_CardZone *from,
+               const QList<Server_Card *> &cards,
+               Server_CardZone *to)
+{
+    QList<CardToMove *> moves;
+    for (const Server_Card *card : cards) {
+        auto *move = new CardToMove;
+        move->set_card_id(card->getId());
+        moves.append(move);
+    }
+    mover->moveCard(ges, from, QList<const CardToMove *>(moves.cbegin(), moves.cend()), to, 0, 0);
+    qDeleteAll(moves);
 }
 
 bool isIndestructible(const rules::CardScriptLibrary &library, const Server_Card *card)
@@ -158,14 +198,19 @@ QString CardEffectResolver::resolve(Server_Card *card, Server_CardZone *stack, G
             Step step{Step::Destroy, {}, 0};
             for (Server_Player *p : players) {
                 Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-                for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
                     const rules::Match m = selector.matches(factsOf(library, permanent, p == caster));
                     if (m == rules::Match::Unknown) {
                         return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
                             .arg(permanent->getName(), valid);
                     }
                     if (m == rules::Match::Yes && !isIndestructible(library, permanent)) {
-                        step.cards[p].append(permanent->getId());
+                        Server_Player *owner = ownerOf(game, permanent, p);
+                        if (!owner) {
+                            return QStringLiteral("can't find the owner of %1 named in its annotation; resolve it by hand")
+                                .arg(permanent->getName());
+                        }
+                        step.cards[{p, owner}].append(permanent);
                     }
                 }
             }
@@ -194,16 +239,17 @@ QString CardEffectResolver::resolve(Server_Card *card, Server_CardZone *stack, G
                 break;
             case Step::Destroy:
                 for (auto it = step.cards.cbegin(); it != step.cards.cend(); ++it) {
-                    QList<CardToMove *> moves;
-                    for (int id : it.value()) {
-                        auto *move = new CardToMove;
-                        move->set_card_id(id);
-                        moves.append(move);
+                    Server_Player *battlefield = it.key().first;
+                    Server_Player *owner = it.key().second;
+                    // A card can only move to another player's battlefield, so a card controlled by someone
+                    // else first goes back to its owner's battlefield (as on concede), then to the graveyard.
+                    // Moving to another player gives the card a new id, so ids are read at each move.
+                    if (battlefield != owner) {
+                        moveCards(ges, battlefield, battlefield->getZones().value(ZoneNames::TABLE), it.value(),
+                                  owner->getZones().value(ZoneNames::TABLE));
                     }
-                    it.key()->moveCard(ges, it.key()->getZones().value(ZoneNames::TABLE),
-                                       QList<const CardToMove *>(moves.cbegin(), moves.cend()),
-                                       it.key()->getZones().value(ZoneNames::GRAVE), 0, 0);
-                    qDeleteAll(moves);
+                    moveCards(ges, owner, owner->getZones().value(ZoneNames::TABLE), it.value(),
+                              owner->getZones().value(ZoneNames::GRAVE));
                 }
                 break;
         }

@@ -127,8 +127,9 @@ cd forge-cards && git sparse-checkout set forge-gui/res/cardsfolder
 - Copies, face-down and layers beyond additive 7c P/T: cards touched by them stay manual.
 - Command-zone `Effect` objects and `RememberObjects` state (e.g. Palace Jailer) are not modelled.
 - Replacement effects (`R:`) are unsupported, and their cards stay manual.
-- Owner vs controller: the server treats the owner of the battlefield zone as controller; control
-  changes are not modelled.
+- Owner vs controller: the player whose battlefield a card is on controls it. The owner comes from the
+  "Owner:" line Cockatrice adds to the annotation when a card moves to another player's zone, so
+  DestroyAll sends a stolen card to its owner's graveyard. Other control-dependent rules are not modelled.
 - Tokens come from Forge's separate `tokenscripts` folder and are left out of the first slices.
 - Valid-target highlighting and the stack with conditional auto-pass and priority are later work
   that builds on `ValidSelector`, the prompt protocol and Resolve.
