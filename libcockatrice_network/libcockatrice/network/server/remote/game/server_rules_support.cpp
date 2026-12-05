@@ -171,7 +171,7 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
         facts.cmc = rules::ManaCost::parse(face->manaCost).manaValue();
         facts.keywordsKnown = true;
         facts.keywords = face->keywords;
-        if (!facts.powerKnown) {
+        if (!facts.powerKnown && card->getPT().isEmpty()) {
             int p = 0;
             int t = 0;
             if (face->basePowerToughness(p, t)) {
