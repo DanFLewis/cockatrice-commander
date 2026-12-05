@@ -442,15 +442,22 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
-<<<<<<< HEAD
   damage_done_offers_test
   SOURCES
   damage_done_offers_test.cpp
-=======
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   gain_control_test
   SOURCES
   gain_control_test.cpp
->>>>>>> commander/commander-rules
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng
