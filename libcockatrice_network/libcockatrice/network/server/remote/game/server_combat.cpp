@@ -712,7 +712,7 @@ static void offerAttackTriggers(Server_Game *game, const rules::CardScriptLibrar
     state.setAttackOffers(created);
 }
 
-/// Mode$ AttackerBlocked / AttackerBlockedByCreature / AttackerUnblocked triggers, offered once the blockers are
+/// Mode$ AttackerBlocked / AttackerBlockedByCreature / AttackerUnblocked / Blocks triggers, offered once the blockers are
 /// confirmed: one event per (attacker, blocker) pair for the first two, one per unblocked attacker for the last.
 static void offerBlockTriggers(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges)
 {
@@ -753,6 +753,21 @@ static void offerBlockTriggers(Server_Game *game, const rules::CardScriptLibrary
             events.append(event);
             event.kind = rules::TriggerSpec::Event::AttackerBlockedByCreature;
             events.append(event);
+            // Mode$ Blocks: the blocker is the subject and the attacker it blocks is the other party.
+            if (!blocker->getFaceDown()) {
+                TriggerEvent blocks;
+                blocks.kind = rules::TriggerSpec::Event::Blocks;
+                blocks.subject = blocker;
+                blocks.name = blocker->getName();
+                blocks.activeFace = blocker->getActiveFace();
+                blocks.providerId = blocker->getProviderId();
+                blocks.controllerId = entry.first;
+                blocks.blockerCard = card;
+                blocks.blockerControllerId = attack.attackerPlayerId;
+                blocks.blockerFacts = serverrules::factsOf(library, card, true);
+                blocks.blockerFacts.attacking = true;
+                events.append(blocks);
+            }
         }
     }
     QList<QPair<int, int>> created;

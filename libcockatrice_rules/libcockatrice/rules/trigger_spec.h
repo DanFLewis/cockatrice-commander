@@ -43,6 +43,10 @@ struct TriggerSpec
         Discarded, ///< a card was discarded from a hand by an effect or cycling (triggers/discarded.cpp)
         ChangesZoneAll, ///< one or more cards moved together between zones (triggers/changes_zone_all.cpp)
         Cycled, ///< a card was cycled: discarded from a hand for its Cycling cost (triggers/cycled.cpp)
+        Blocks, ///< a creature was declared as a blocker, once per (blocker, attacker) pair (triggers/blocks.cpp)
+        Sacrificed, ///< a permanent was sacrificed by an effect or a mana ability's cost (triggers/sacrificed.cpp)
+        TapsForMana, ///< a permanent was tapped for mana through the server's mana path (triggers/taps_for_mana.cpp)
+        TurnFaceUp, ///< a face-down permanent on a battlefield was turned face up (triggers/turn_face_up.cpp)
     };
     enum class PlayerFilter
     {
@@ -63,6 +67,9 @@ struct TriggerSpec
     bool selfOnly = false; ///< `ValidCard$ Card.Self` exactly: only the card itself can set it off
     ValidSelector validCard; ///< `ValidCard$`, judged against the card that entered or died
     ValidSelector validBlocker; ///< AttackerBlocked / AttackerBlockedByCreature: `ValidBlocker$`, judged against the blocker
+    ValidSelector validBlocked; ///< Blocks: `ValidBlocked$`, judged against the attacker the creature blocks
+    bool staticMana = false; ///< TapsForMana: `Static$ True`, a triggered mana ability the mana path resolves at once (never offered)
+    QString produced; ///< TapsForMana: `Produced$` mana letters (WUBRGC) the tap must have added; empty for any
     SpellFilter spellFilter; ///< SpellCast triggers: `ValidCard$`, judged against the spell (colours included)
     PlayerFilter activator = PlayerFilter::Any; ///< SpellCast triggers: `ValidActivatingPlayer$`, who cast it
     /// SpellCast triggers: `PlayerTurn$ True` (only on your turn) or `OpponentTurn$ True`; the server compares with activePlayer.

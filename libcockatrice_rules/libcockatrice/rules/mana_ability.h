@@ -87,6 +87,7 @@ struct ManaBonus
     bool activatorYou = false;  ///< `Activator$ You`: only when the trigger's controller taps
     QString fixed;              ///< letters added, already multiplied by Amount$
     QStringList unsupported;    ///< why the server cannot add it
+    int triggerIndex = -1;      ///< index of the T: line in CardFace::triggers
 };
 
 QList<ManaBonus> manaBonuses(const CardFace &face);

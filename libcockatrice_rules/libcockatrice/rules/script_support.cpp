@@ -164,11 +164,15 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::AttackerUnblocked:
         case TriggerSpec::Event::Taps:
         case TriggerSpec::Event::Untaps:
+        case TriggerSpec::Event::Blocks:
+        case TriggerSpec::Event::TapsForMana:
+        case TriggerSpec::Event::TurnFaceUp:
         case TriggerSpec::Event::BecomesTarget:
         case TriggerSpec::Event::DamageDone:
             scope.hasTriggeredCardController = true;
             break;
         case TriggerSpec::Event::Dies:
+        case TriggerSpec::Event::Sacrificed:
         case TriggerSpec::Event::ZoneChanged:
             scope.hasTriggeredCardController = true;
             scope.hasTriggeredCardOwner = true;
@@ -799,6 +803,30 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
     const QString execute = trigger.param(QStringLiteral("Execute")).trimmed();
     if (execute.isEmpty() || !face.svars.contains(execute)) {
         reasons.append(QStringLiteral("svar-missing:") + execute);
+        return;
+    }
+    if (spec.event == TriggerSpec::Event::TapsForMana && spec.staticMana) {
+        // A triggered mana ability: the mana path adds its mana at once (manaBonuses), so it is judged there, not as a chain.
+        const ScriptAbility effect = ScriptAbility::parse(face.svars.value(execute));
+        if (!effect.isValid() || effect.api != QLatin1String("Mana") || effect.kind == QLatin1String("Mode")) {
+            reasons.append(QStringLiteral("trigger-mana:effect"));
+            return;
+        }
+        const qsizetype index = &trigger - face.triggers.constData();
+        bool found = false;
+        if (index >= 0 && index < face.triggers.size()) {
+            for (const ManaBonus &bonus : manaBonuses(face)) {
+                if (bonus.triggerIndex == index) {
+                    found = true;
+                    for (const QString &why : bonus.unsupported) {
+                        reasons.append(QStringLiteral("trigger-mana:") + why);
+                    }
+                }
+            }
+        }
+        if (!found) {
+            reasons.append(QStringLiteral("trigger-mana:unread"));
+        }
         return;
     }
     int targeted = 0;
