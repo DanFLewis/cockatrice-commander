@@ -38,6 +38,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeRegenerateHandler());
     add(effecthandlers::makeAnimateHandler());
     add(effecthandlers::makeCounterPickHandler());
+    add(effecthandlers::makeCopyHandler());
 }
 
 EffectHandlerRegistry &EffectHandlerRegistry::instance()

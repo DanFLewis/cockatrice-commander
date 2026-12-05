@@ -86,6 +86,7 @@ void registerEffectStaticChecks(EffectRegistry &registry);
 void registerRegenerateChecks(EffectRegistry &registry);
 void registerAnimateChecks(EffectRegistry &registry);
 void registerCounterPickChecks(EffectRegistry &registry);
+void registerCopyPermanentChecks(EffectRegistry &registry);
 
 } // namespace rules
 

@@ -22,6 +22,7 @@ EffectRegistry::EffectRegistry()
     registerRegenerateChecks(*this);
     registerAnimateChecks(*this);
     registerCounterPickChecks(*this);
+    registerCopyPermanentChecks(*this);
 }
 
 EffectRegistry &EffectRegistry::instance()
