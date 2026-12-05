@@ -10,3 +10,4 @@ cockatrice_add_test(NAME cost_modifier_test SOURCES cost_modifier_test.cpp LIBS 
 cockatrice_add_test(NAME keyword_grant_test SOURCES keyword_grant_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME zone_move_spec_test SOURCES zone_move_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME valid_selector_test SOURCES valid_selector_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME replacement_spec_test SOURCES replacement_spec_test.cpp LIBS libcockatrice_rules)
