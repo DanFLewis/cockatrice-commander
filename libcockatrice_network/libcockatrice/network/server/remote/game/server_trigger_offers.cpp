@@ -167,7 +167,7 @@ void offerTriggers(Server_Game *game,
         for (const QString &name : source.triggers) {
             const rules::ScriptAbility line = rules::effectTriggerLine(source.face->svars.value(name));
             rules::TriggerSpec spec = rules::TriggerSpec::parse(line);
-            if (!rules::checkTriggerLine(*source.face, line).isEmpty()) {
+            if (!rules::checkTriggerLine(*source.face, line, rules::effectTriggerRemembers(source.face->svars.value(name))).isEmpty()) {
                 spec.unsupported.append(QStringLiteral("chain")); // never matches
             }
             watcher.effectPrep.specs.append(spec);
@@ -434,6 +434,9 @@ void offerTriggers(Server_Game *game,
                                  fromEffect ? nullptr : watcher.card.data());
         offer->setOfferedEventPlayer(event.controllerId);
         ++created;
+        if (fromEffect) {
+            game->markEffectStaticFired(watcher.effectId); // a delayed trigger fires once (an ordinary effect trigger ignores this)
+        }
         if (createdOut) {
             createdOut->append({controller->getPlayerId(), offer->getId()});
         }

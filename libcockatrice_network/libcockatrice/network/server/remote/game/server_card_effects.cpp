@@ -1,4 +1,5 @@
 #include "server_card_effects.h"
+#include "server_effect_statics.h"
 
 #include <algorithm>
 
@@ -713,6 +714,8 @@ QString CardEffectResolver::resolve(Server_Card *card,
     rules::ScriptAbility firstLink;
     QStringList fullReasons;
     Server_Card *sourcePermanent = nullptr; // the card an offered trigger came from, if it is still around
+    bool delayedRemembers = false;          // DELAY-S1: the offered trigger is a delayed one that carries cards
+    QList<Server_Card *> delayedCards;
     bool typeCyclingOffer = false;
     bool wardOffer = false;
     QString wardCost;
@@ -808,7 +811,16 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 return QStringLiteral("the effect this trigger came from has ended; move it away");
             }
             const rules::ScriptAbility triggerLine = rules::effectTriggerLine(face.svars.value(triggerSvar));
-            if (const QStringList why = rules::checkTriggerLine(face, triggerLine); !why.isEmpty()) {
+            // DELAY-S1: a delayed trigger carries the cards it remembered; the chain reads them as Remembered.
+            if (entry->delayed && entry->remembers) {
+                delayedRemembers = true;
+                for (const RememberedObject &object : entry->remembered) {
+                    if (Server_Card *live = serverrules::findCardByObject(game, object.card)) {
+                        delayedCards.append(live);
+                    }
+                }
+            }
+            if (const QStringList why = rules::checkTriggerLine(face, triggerLine, rules::effectTriggerRemembers(face.svars.value(triggerSvar))); !why.isEmpty()) {
                 return QStringLiteral("not automated yet (%1)").arg(why.join(QStringLiteral(", ")));
             }
             const QString execute = triggerLine.param(QStringLiteral("Execute")).trimmed();
@@ -1473,6 +1485,8 @@ QString CardEffectResolver::resolve(Server_Card *card,
     };
     handlerContext.ask = [&](const PromptSpec &spec, QStringList &keys) { return ask(spec, keys); };
     RememberedCards remembered; // planning-time only: never stored past this resolve
+    remembered.cards = delayedCards;
+    remembered.produced = delayedRemembers;
     handlerContext.remembered = &remembered;
     handlerContext.tokensPlanned = &tokensPlanned;
     QHash<const Server_Player *, int> milledSoFar; // cards earlier Mill links of this plan take off each library
