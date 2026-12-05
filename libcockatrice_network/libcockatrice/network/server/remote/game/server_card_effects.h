@@ -80,6 +80,7 @@ struct ResolveUndoStep
         Damage,      ///< damage marked on a creature that stayed (cardId, delta)
         CardCounter, ///< a loyalty or defense counter on a planeswalker or battle (cardId, counterId, delta)
         CreateTokens,
+        Discard, ///< cards moved from playerId's hand to their graveyard (discardedCardIds)
     } kind = Draw;
     int playerId = -1;
     int lifeDelta = 0;
@@ -94,6 +95,7 @@ struct ResolveUndoStep
     QList<ResolveSnapshotCard> leftBattlefield;
     QList<ResolveDetachedAttachment> detachedAttachments;
     QList<int> createdTokenIds; ///< CreateTokens: ids on the caster's battlefield
+    QList<int> discardedCardIds; ///< Discard: ids in the graveyard, in the order they were discarded
 };
 
 /// Complete record of a single resolved spell so Command_UndoResolve can reverse it as a unit.

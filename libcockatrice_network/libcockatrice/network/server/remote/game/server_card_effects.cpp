@@ -55,6 +55,7 @@ struct Step
         Damage,
         CardCounter,
         CreateTokens,
+        Discard,
     } kind;
     QList<Server_Player *> players = {};
     int amount = 0;
@@ -62,6 +63,8 @@ struct Step
     Server_Card *card = nullptr;
     Server_Player *controller = nullptr;
     int counterId = 0;
+    /// Discard: the chosen cards in players.first()'s hand
+    QList<Server_Card *> discarded = {};
     /// LeaveBattlefield: cards keyed by (battlefield they are on, owner whose zone they go to)
     QMap<std::pair<Server_Player *, Server_Player *>, QList<Server_Card *>> cards = {};
     /// LeaveBattlefield: the owner's zone the cards go to, and where in it (-1 is the bottom)
@@ -944,6 +947,10 @@ QString CardEffectResolver::resolve(Server_Card *card,
     int tokensPlanned = 0;
     int supportedEffects = 0;
     QString firstUnmodelledReason;
+    // Picks are asked against the board as it is before any link runs, so a pick that follows a link that changed
+    // that hand or battlefield can't be asked (checkSupport reports it as prompt:after-<api>).
+    QString handChangedBy;
+    QString boardChangedBy;
     for (const rules::ScriptAbility &link : supportedLinks) {
         const QString api = link.api;
         const QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
@@ -953,6 +960,21 @@ QString CardEffectResolver::resolve(Server_Card *card,
             return replacer ? QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer))
                             : QString();
         };
+        if ((api == QLatin1String("Discard") && !handChangedBy.isEmpty()) ||
+            (api == QLatin1String("Sacrifice") && !boardChangedBy.isEmpty())) {
+            return QStringLiteral("%1 depends on what %2 did first (prompt:after-%2); resolve it by hand")
+                .arg(api, api == QLatin1String("Discard") ? handChangedBy : boardChangedBy);
+        }
+        if ((api == QLatin1String("Draw") || api == QLatin1String("ChangeZone") || api == QLatin1String("Discard")) &&
+            handChangedBy.isEmpty()) {
+            handChangedBy = api.toLower();
+        }
+        if ((api == QLatin1String("ChangeZone") || api == QLatin1String("Destroy") ||
+             api == QLatin1String("DestroyAll") || api == QLatin1String("Token") || api == QLatin1String("DealDamage") ||
+             api == QLatin1String("DamageAll") || api == QLatin1String("Sacrifice")) &&
+            boardChangedBy.isEmpty()) {
+            boardChangedBy = api.toLower();
+        }
         if (api == QLatin1String("Draw") && !targeted) {
             if (const QString reason = blocked(rules::ReplacementSpec::DrawEvent); !reason.isEmpty()) {
                 return reason;
@@ -1137,6 +1159,84 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 }
             }
             steps.append(step);
+            ++supportedEffects;
+        } else if ((api == QLatin1String("Discard") || api == QLatin1String("Sacrifice")) &&
+                   (!targeted || target.player)) {
+            // Each affected player, in seat order, picks from their own hand or battlefield. With no more
+            // candidates than the amount there is nothing to choose and nothing is asked.
+            const bool discard = api == QLatin1String("Discard");
+            const QString validKey = discard ? QStringLiteral("DiscardValid") : QStringLiteral("SacValid");
+            const QString valid = link.param(validKey).trimmed();
+            const rules::ValidSelector selector = rules::ValidSelector::parse(valid.isEmpty() ? QStringLiteral("Card") : valid);
+            const int amount = link.param(discard ? QStringLiteral("NumCards") : QStringLiteral("Amount"), "1").toInt();
+            if (amount < 0) {
+                return QStringLiteral("this spell has no amount the server can read");
+            }
+            const QList<Server_Player *> affected = targeted ? QList<Server_Player *>{target.player} : definedPlayers(defined);
+            for (Server_Player *p : affected) {
+                Server_CardZone *zone = p->getZones().value(discard ? ZoneNames::HAND : ZoneNames::TABLE);
+                QList<Server_Card *> candidates;
+                for (Server_Card *c : zone ? zone->getCards() : QList<Server_Card *>()) {
+                    const rules::Match m =
+                        valid.isEmpty() ? rules::Match::Yes
+                                        : selector.matches(factsOf(library, c, p == caster,
+                                                                   sourcePermanent && c == sourcePermanent));
+                    if (m == rules::Match::Unknown) {
+                        return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                            .arg(discard ? QStringLiteral("a card in %1's hand").arg(p->getPlayerName()) : nameOf(c), valid);
+                    }
+                    if (m == rules::Match::Yes) {
+                        candidates.append(c);
+                    }
+                }
+                QList<Server_Card *> chosen = candidates;
+                if (amount == 0) {
+                    chosen.clear();
+                } else if (candidates.size() > amount) {
+                    PromptSpec spec;
+                    spec.kind = PromptSpec::PickCards;
+                    spec.responderId = p->getPlayerId();
+                    spec.min = amount;
+                    spec.max = amount;
+                    spec.text = discard ? QStringLiteral("Discard %1 card(s)").arg(amount)
+                                        : QStringLiteral("Sacrifice %1 permanent(s)").arg(amount);
+                    for (Server_Card *c : candidates) {
+                        PromptOption o;
+                        o.key = QStringLiteral("c%1").arg(c->getId());
+                        o.label = c->getName();
+                        o.playerId = p->getPlayerId();
+                        o.zoneName = discard ? ZoneNames::HAND : ZoneNames::TABLE;
+                        o.cardId = c->getId();
+                        spec.options.append(o);
+                    }
+                    QStringList keys;
+                    if (!ask(spec, keys)) {
+                        return prompts.refusal; // empty when cursor->needed holds the question to ask
+                    }
+                    chosen.clear();
+                    for (const QString &key : keys) {
+                        chosen.append(zone->getCard(key.mid(1).toInt()));
+                    }
+                }
+                if (discard) {
+                    if (!chosen.isEmpty()) {
+                        Step step{Step::Discard, {p}, 0};
+                        step.discarded = chosen;
+                        steps.append(step);
+                    }
+                } else {
+                    Step step{Step::LeaveBattlefield, {}, 0};
+                    for (Server_Card *c : chosen) {
+                        const QString reason = leave(c, p, step);
+                        if (!reason.isEmpty()) {
+                            return reason;
+                        }
+                    }
+                    if (!step.cards.isEmpty()) {
+                        steps.append(step);
+                    }
+                }
+            }
             ++supportedEffects;
         } else if (targeted) {
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(api);
@@ -1324,6 +1424,28 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     }
                 }
                 break;
+            case Step::Discard: {
+                Server_Player *p = step.players.first();
+                Server_CardZone *hand = p->getZones().value(ZoneNames::HAND);
+                Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE);
+                ResolveUndoStep undoStep;
+                undoStep.kind = ResolveUndoStep::Discard;
+                undoStep.playerId = p->getPlayerId();
+                QList<int> ids;
+                for (const Server_Card *c : step.discarded) {
+                    ids.append(c->getId());
+                }
+                moveCards(ges, p, hand, step.discarded, grave, 0);
+                for (int id : ids) {
+                    if (grave->getCard(id)) {
+                        undoStep.discardedCardIds.append(id);
+                    }
+                }
+                if (!undoStep.discardedCardIds.isEmpty()) {
+                    record.steps.append(undoStep);
+                }
+                break;
+            }
             case Step::Tap:
                 if (step.card->getTapped() != step.tap) {
                     ResolveUndoStep undoStep;
@@ -1596,6 +1718,23 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 }
                 break;
             }
+            case ResolveUndoStep::Discard: {
+                Server_Player *p = findLivePlayer(game, step.playerId);
+                if (!p) {
+                    return QStringLiteral("an affected player is no longer in the game");
+                }
+                Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE);
+                if (!grave || !p->getZones().value(ZoneNames::HAND)) {
+                    return QStringLiteral("%1's zones are unavailable").arg(p->getPlayerName());
+                }
+                for (int cardId : step.discardedCardIds) {
+                    if (!grave->getCard(cardId)) {
+                        return QStringLiteral("a card discarded by %1 is no longer in their graveyard")
+                            .arg(p->getPlayerName());
+                    }
+                }
+                break;
+            }
             case ResolveUndoStep::Life: {
                 Server_Player *p = findLivePlayer(game, step.playerId);
                 if (!p) {
@@ -1825,6 +1964,17 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                         // The token is destroyed on leaving the battlefield.
                         moveCards(ges, p, table, {token}, p->getZones().value(ZoneNames::GRAVE), 0);
                     }
+                }
+                break;
+            }
+            case ResolveUndoStep::Discard: {
+                Server_Player *p = findLivePlayer(game, step.playerId);
+                Server_CardZone *hand = p->getZones().value(ZoneNames::HAND);
+                Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE);
+                for (int k = step.discardedCardIds.size() - 1; k >= 0; --k) {
+                    CardToMove ret;
+                    ret.set_card_id(step.discardedCardIds.at(k));
+                    p->moveCard(ges, grave, {&ret}, hand, -1, 0, false);
                 }
                 break;
             }

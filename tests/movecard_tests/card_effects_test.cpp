@@ -164,6 +164,24 @@ const char *kScripts[][2] = {
     {"favor", "Name:Test Favor\nManaCost:W\nTypes:Sorcery\n"
               "A:SP$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent | SubAbility$ DBGive\n"
               "SVar:DBGive:DB$ GainLife | Defined$ ChosenPlayer | LifeAmount$ 5\n"},
+    {"mindrot", "Name:Test Mind Rot\nManaCost:2 B\nTypes:Sorcery\n"
+                "A:SP$ Discard | ValidTgts$ Player | NumCards$ 2 | Mode$ TgtChoose\n"},
+    {"rummage", "Name:Test Rummage\nManaCost:1 R\nTypes:Sorcery\n"
+                "A:SP$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose | SubAbility$ DBDraw\n"
+                "SVar:DBDraw:DB$ Draw | NumCards$ 1\n"},
+    {"loot", "Name:Test Loot\nManaCost:1 U\nTypes:Sorcery\n"
+             "A:SP$ Draw | NumCards$ 2 | SubAbility$ DBDiscard\n"
+             "SVar:DBDiscard:DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose\n"},
+    {"sneer", "Name:Test Sneer\nManaCost:B\nTypes:Sorcery\n"
+              "A:SP$ Discard | Defined$ Player.Opponent | NumCards$ 1 | Mode$ TgtChoose\n"},
+    {"cull", "Name:Test Cull\nManaCost:B\nTypes:Sorcery\n"
+             "A:SP$ Discard | Defined$ Player.Opponent | NumCards$ 1 | Mode$ TgtChoose | DiscardValid$ Card.Creature\n"},
+    {"churner", "Name:Test Churner\nManaCost:B\nTypes:Sorcery\n"
+                "A:SP$ Discard | Defined$ You | NumCards$ 1 | Mode$ Random\n"},
+    {"edict", "Name:Test Edict\nManaCost:1 B\nTypes:Sorcery\n"
+              "A:SP$ Sacrifice | Defined$ Player.Opponent | SacValid$ Creature\n"},
+    {"mandate", "Name:Test Mandate\nManaCost:2 B\nTypes:Sorcery\n"
+                "A:SP$ Sacrifice | ValidTgts$ Player | SacValid$ Creature | Amount$ 2\n"},
     {"hollow", "Name:Test Hollow\nManaCost:W\nTypes:Sorcery\nA:SP$ Charm | Choices$ DBNowhere\n"},
     {"badfavor", "Name:Test Bad Favor\nManaCost:W\nTypes:Sorcery\n"
                  "A:SP$ GainLife | Defined$ ChosenPlayer | LifeAmount$ 5\n"},
@@ -338,7 +356,9 @@ std::string makeDeck()
                              "Test Mood", "Test Swarm", "Test Grower", "Test Scholar", "Test Tyrant", "Test Drain",
                              "Test Oddity", "Test Sprawl", "Test Mire", "Test Morpher", "Test Reshaper",
                              "Test Pumper", "Test Limbo", "Test Hush", "Test Shade", "Test Tide",
-                             "Test Dryad Land", "Test Tapland", "Test Tapchime", "Test Checkland", "Test Sloth"}) {
+                             "Test Dryad Land", "Test Tapland", "Test Tapchime", "Test Checkland", "Test Sloth",
+                             "Test Mind Rot", "Test Rummage", "Test Loot", "Test Sneer", "Test Cull",
+                             "Test Churner", "Test Edict", "Test Mandate"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -483,6 +503,21 @@ protected:
             n += cardName.isEmpty() || card->getName() == cardName ? 1 : 0;
         }
         return n;
+    }
+
+    /// Moves @p n cards from every library to its hand (hands start empty).
+    void dealForests(int n)
+    {
+        for (Server_Player *player : players) {
+            for (int i = 0; i < n; ++i) {
+                CardToMove move;
+                move.set_card_id(0); // the library addresses cards by position
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, zone(player, ZoneNames::DECK), {&move},
+                                           zone(player, ZoneNames::HAND), 0, 0),
+                          Response::RespOk);
+            }
+        }
     }
 
     /// Moves the first card called @p name from wherever it is in hand or library to @p to.
@@ -2271,6 +2306,340 @@ TEST_F(PromptTest, CharmWithUnreadableModesIsRefusedWithoutAPrompt)
     EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_FALSE(refusalOf(ges).isEmpty());
     EXPECT_EQ(game->getPendingResolve(), nullptr);
+}
+
+TEST_F(PromptTest, TargetedDiscardAsksTheTargetInPrivate)
+{
+    startGame();
+    dealForests(4);
+    Server_Card *spell = put(players[0], "Test Mind Rot", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    const int hand = count(players[1], ZoneNames::HAND);
+    const int grave = count(players[1], ZoneNames::GRAVE);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest full = requestOf(ges);
+    ASSERT_TRUE(full.has_prompt());
+    EXPECT_EQ(full.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    EXPECT_EQ(full.prompt().responder_player_id(), players[1]->getPlayerId());
+    EXPECT_EQ(full.prompt().caster_player_id(), players[0]->getPlayerId());
+    EXPECT_EQ(full.prompt().min(), 2u);
+    EXPECT_EQ(full.prompt().max(), 2u);
+    ASSERT_EQ(full.prompt().options_size(), hand);
+    EXPECT_EQ(full.prompt().options(0).zone_name(), ZoneNames::HAND);
+    EXPECT_EQ(full.prompt().options(0).player_id(), players[1]->getPlayerId());
+    EXPECT_FALSE(full.prompt().options(0).card().name().empty());
+    EXPECT_EQ(requestOf(ges, true).prompt().options_size(), 0); // the hand stays private
+    // nothing changed yet
+    EXPECT_EQ(count(players[1], ZoneNames::HAND), hand);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Mind Rot"), 1);
+    const unsigned id = full.prompt().prompt_id();
+
+    GameEventStorage g1, g2, g3, g4;
+    EXPECT_EQ(answer(players[0], id, {0, 1}, g1), Response::RespFunctionNotAllowed); // the caster isn't asked
+    EXPECT_EQ(answer(players[1], id, {0}, g2), Response::RespContextError);          // too few
+    EXPECT_EQ(answer(players[1], id, {0, 0}, g3), Response::RespContextError);       // duplicate
+    EXPECT_EQ(answer(players[1], id, {0, unsigned(hand)}, g4), Response::RespContextError); // out of range
+    EXPECT_EQ(count(players[1], ZoneNames::HAND), hand);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+
+    const QString first = QString::fromStdString(full.prompt().options(0).card().name());
+    GameEventStorage ges2;
+    ASSERT_EQ(answer(players[1], id, {0, 1}, ges2), Response::RespOk);
+    EXPECT_EQ(closedCount(ges2, Event_PromptClosed::ANSWERED), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::HAND), hand - 2);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE), grave + 2);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Mind Rot"), 1);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    ASSERT_TRUE(game->hasResolveHistory());
+
+    GameEventStorage ges3;
+    ASSERT_EQ(undoResolve(players[0], ges3), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::HAND), hand);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE), grave);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Mind Rot"), 1);
+}
+
+TEST_F(PromptTest, CasterCanCancelAQuestionAnotherPlayerAnswers)
+{
+    startGame();
+    dealForests(4);
+    Server_Card *spell = put(players[0], "Test Mind Rot", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    const int hand = count(players[1], ZoneNames::HAND);
+    const unsigned id = resolveToPrompt(players[0], spell);
+    ASSERT_NE(id, 0u);
+    GameEventStorage nope;
+    EXPECT_EQ(answer(players[2], id, {}, nope, true), Response::RespFunctionNotAllowed);
+    EXPECT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage ges;
+    EXPECT_EQ(answer(players[0], id, {}, ges, true), Response::RespOk);
+    EXPECT_EQ(closedCount(ges, Event_PromptClosed::CANCELLED), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::HAND), hand);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Mind Rot"), 1);
+}
+
+TEST_F(PromptTest, ResponderLeavingCancelsTheQuestion)
+{
+    startGame();
+    dealForests(4);
+    Server_Card *spell = put(players[0], "Test Mind Rot", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    ASSERT_NE(resolveToPrompt(players[0], spell), 0u);
+    GameEventStorage ges;
+    game->cancelPromptFor(players[1]->getPlayerId(), ges);
+    EXPECT_EQ(closedCount(ges, Event_PromptClosed::CANCELLED), 1);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+}
+
+TEST_F(PromptTest, StaleDiscardAnswerWhenTheCardLeftTheHand)
+{
+    startGame();
+    dealForests(4);
+    Server_Card *spell = put(players[0], "Test Mind Rot", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    const unsigned id = resolveToPrompt(players[0], spell);
+    ASSERT_NE(id, 0u);
+    const int hand = count(players[1], ZoneNames::HAND);
+    // the first option leaves the hand by hand while the question is open
+    Server_CardZone *handZone = zone(players[1], ZoneNames::HAND);
+    CardToMove move;
+    move.set_card_id(handZone->getCards().at(0)->getId());
+    GameEventStorage mg;
+    ASSERT_EQ(players[1]->moveCard(mg, handZone, {&move}, zone(players[1], ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    GameEventStorage ges;
+    EXPECT_NE(answer(players[1], id, {0, 1}, ges), Response::RespOk);
+    EXPECT_EQ(closedCount(ges, Event_PromptClosed::STALE), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::HAND), hand - 1);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+}
+
+TEST_F(PromptTest, DiscardSelfThenDrawAsksTheCaster)
+{
+    startGame();
+    dealForests(4);
+    Server_Card *spell = put(players[0], "Test Rummage", ZoneNames::STACK);
+    const int hand = count(players[0], ZoneNames::HAND);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest request = requestOf(ges);
+    EXPECT_EQ(request.prompt().responder_player_id(), players[0]->getPlayerId());
+    EXPECT_EQ(request.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    GameEventStorage ges2;
+    ASSERT_EQ(answer(players[0], request.prompt().prompt_id(), {2}, ges2), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand); // discarded one, drew one
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE), 2);   // the spell and the discard
+    GameEventStorage ges3;
+    ASSERT_EQ(undoResolve(players[0], ges3), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE), 0);
+}
+
+TEST_F(PromptTest, DiscardWithAnEmptyHandAsksNothing)
+{
+    startGame();
+    Server_CardZone *handZone = zone(players[1], ZoneNames::HAND);
+    while (!handZone->getCards().isEmpty()) {
+        CardToMove move;
+        move.set_card_id(handZone->getCards().at(0)->getId());
+        GameEventStorage mg;
+        ASSERT_EQ(players[1]->moveCard(mg, handZone, {&move}, zone(players[1], ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
+    }
+    Server_Card *spell = put(players[0], "Test Sneer", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Sneer"), 1);
+}
+
+TEST_F(PromptTest, EachOpponentDiscardsInSeatOrder)
+{
+    startGame();
+    dealForests(4);
+    Server_Card *spell = put(players[0], "Test Sneer", ZoneNames::STACK);
+    const int hand1 = count(players[1], ZoneNames::HAND);
+    const int hand2 = count(players[2], ZoneNames::HAND);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest first = requestOf(ges);
+    EXPECT_EQ(first.prompt().responder_player_id(), players[1]->getPlayerId());
+    EXPECT_EQ(first.prompt().step(), 0u);
+    GameEventStorage ges2;
+    ASSERT_EQ(answer(players[1], first.prompt().prompt_id(), {0}, ges2), Response::RespOk);
+    const Event_PromptRequest second = requestOf(ges2);
+    ASSERT_TRUE(second.has_prompt());
+    EXPECT_EQ(second.prompt().responder_player_id(), players[2]->getPlayerId());
+    EXPECT_EQ(second.prompt().step(), 1u);
+    EXPECT_EQ(count(players[1], ZoneNames::HAND), hand1); // nothing happens until both answered
+    GameEventStorage ges3;
+    ASSERT_EQ(answer(players[2], second.prompt().prompt_id(), {0}, ges3), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::HAND), hand1 - 1);
+    EXPECT_EQ(count(players[2], ZoneNames::HAND), hand2 - 1);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    GameEventStorage ges4;
+    ASSERT_EQ(undoResolve(players[0], ges4), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::HAND), hand1);
+    EXPECT_EQ(count(players[2], ZoneNames::HAND), hand2);
+}
+
+TEST_F(PromptTest, DiscardValidLimitsTheOptionsAndSkipsTheQuestionWithNoChoice)
+{
+    startGame();
+    dealForests(4);
+    // One creature in hand, the rest of the hand is whatever the shuffle dealt: keep exactly one Test Bear.
+    Server_CardZone *handZone = zone(players[1], ZoneNames::HAND);
+    for (const Server_Card *c : handZone->getCards()) {
+        CardToMove move;
+        move.set_card_id(c->getId());
+        GameEventStorage mg;
+        ASSERT_EQ(players[1]->moveCard(mg, handZone, {&move}, zone(players[1], ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
+        break;
+    }
+    // Put bears into hand: move two Test Bear from the library.
+    for (int i = 0; i < 2; ++i) {
+        Server_CardZone *deck = zone(players[1], ZoneNames::DECK);
+        for (int k = 0; k < deck->getCards().size(); ++k) {
+            if (deck->getCards().at(k)->getName() == QLatin1String("Test Bear")) {
+                CardToMove move;
+                move.set_card_id(k);
+                GameEventStorage mg;
+                ASSERT_EQ(players[1]->moveCard(mg, deck, {&move}, handZone, 0, 0), Response::RespOk);
+                break;
+            }
+        }
+    }
+    int bears = 0;
+    for (const Server_Card *c : handZone->getCards()) {
+        bears += c->getName() == QLatin1String("Test Bear") ? 1 : 0;
+    }
+    ASSERT_GE(bears, 1);
+    Server_Card *spell = put(players[0], "Test Cull", ZoneNames::STACK);
+    const int hand = count(players[1], ZoneNames::HAND);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    if (bears == 1) {
+        EXPECT_EQ(game->getPendingResolve(), nullptr); // the only creature is discarded without asking
+        EXPECT_EQ(count(players[1], ZoneNames::HAND), hand - 1);
+    } else {
+        ASSERT_NE(game->getPendingResolve(), nullptr);
+        EXPECT_EQ(requestOf(ges).prompt().options_size(), bears);
+    }
+}
+
+TEST_F(PromptTest, DrawThenDiscardStaysManual)
+{
+    startGame();
+    dealForests(4);
+    Server_Card *spell = put(players[0], "Test Loot", ZoneNames::STACK);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_TRUE(refusalOf(ges).contains("prompt:after-draw")) << refusalOf(ges).toStdString();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Loot"), 1);
+}
+
+TEST_F(PromptTest, OtherDiscardModesStayManual)
+{
+    startGame();
+    dealForests(4);
+    Server_Card *spell = put(players[0], "Test Churner", ZoneNames::STACK);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+}
+
+TEST_F(PromptTest, EdictAsksEachOpponentWithAChoiceAndUndoRestoresThem)
+{
+    startGame();
+    // Opponent B has two creatures (a choice), opponent C has one (no question).
+    Server_Card *bearB1 = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *bearB2 = put(players[1], "Test Golem", ZoneNames::TABLE);
+    Server_Card *bearC = put(players[2], "Test Bear", ZoneNames::TABLE);
+    ASSERT_TRUE(bearB1 && bearB2 && bearC);
+    Server_Card *spell = put(players[0], "Test Edict", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest request = requestOf(ges);
+    ASSERT_TRUE(request.has_prompt());
+    EXPECT_EQ(request.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    EXPECT_EQ(request.prompt().responder_player_id(), players[1]->getPlayerId());
+    ASSERT_EQ(request.prompt().options_size(), 2);
+    EXPECT_EQ(request.prompt().options(0).zone_name(), ZoneNames::TABLE);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE), 2); // nothing leaves until answered
+    EXPECT_EQ(count(players[2], ZoneNames::TABLE), 1);
+    // The golem is picked: indestructible doesn't stop a sacrifice.
+    int golem = -1;
+    for (int i = 0; i < request.prompt().options_size(); ++i) {
+        golem = request.prompt().options(i).card_id() == bearB2->getId() ? i : golem;
+    }
+    ASSERT_GE(golem, 0);
+    GameEventStorage ges2;
+    ASSERT_EQ(answer(players[1], request.prompt().prompt_id(), {unsigned(golem)}, ges2), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Golem"), 1);
+    EXPECT_EQ(count(players[2], ZoneNames::TABLE), 0);
+    EXPECT_EQ(count(players[2], ZoneNames::GRAVE, "Test Bear"), 1);
+    GameEventStorage ges3;
+    ASSERT_EQ(undoResolve(players[0], ges3), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE), 2);
+    EXPECT_EQ(count(players[2], ZoneNames::TABLE), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Golem"), 0);
+}
+
+TEST_F(PromptTest, SacrificeStaleWhenTheChosenPermanentLeaves)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *golem = put(players[1], "Test Golem", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Edict", ZoneNames::STACK);
+    const unsigned id = resolveToPrompt(players[0], spell);
+    ASSERT_NE(id, 0u);
+    CardToMove move;
+    move.set_card_id(golem->getId());
+    GameEventStorage mg;
+    ASSERT_EQ(players[1]->moveCard(mg, zone(players[1], ZoneNames::TABLE), {&move}, zone(players[1], ZoneNames::GRAVE),
+                                   0, 0),
+              Response::RespOk);
+    GameEventStorage ges;
+    EXPECT_NE(answer(players[1], id, {2}, ges), Response::RespOk); // the golem, which is gone
+    EXPECT_EQ(closedCount(ges, Event_PromptClosed::STALE), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE), 2);
+}
+
+TEST_F(PromptTest, TargetedSacrificeTakesTwoFromTheTarget)
+{
+    startGame();
+    for (const char *name : {"Test Bear", "Test Bear", "Test Golem"}) {
+        put(players[2], name, ZoneNames::TABLE);
+    }
+    Server_Card *spell = put(players[0], "Test Mandate", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[2]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest request = requestOf(ges);
+    EXPECT_EQ(request.prompt().responder_player_id(), players[2]->getPlayerId());
+    EXPECT_EQ(request.prompt().min(), 2u);
+    EXPECT_EQ(request.prompt().options_size(), 3);
+    GameEventStorage ges2;
+    EXPECT_EQ(answer(players[2], request.prompt().prompt_id(), {0}, ges2), Response::RespContextError);
+    ASSERT_EQ(answer(players[2], request.prompt().prompt_id(), {0, 2}, ges2), Response::RespOk);
+    EXPECT_EQ(count(players[2], ZoneNames::TABLE), 1);
+    EXPECT_EQ(count(players[2], ZoneNames::GRAVE), 2);
+}
+
+TEST_F(PromptTest, SacrificeWithoutAValidChoiceDoesNothing)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Edict", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Edict"), 1);
 }
 
 class TokenEffectsTest : public CardEffectsTest

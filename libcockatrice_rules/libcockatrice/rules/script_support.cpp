@@ -45,6 +45,10 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // Prompts (docs/forge-rules.md, step 4): the caster picks modes or a player.
         {"Charm", {"Choices", "CharmNum", "MinCharmNum"}},
         {"ChoosePlayer", {"Defined", "Choices", "ChoiceTitle"}},
+        // Prompts, slice S2: the affected player picks the cards to discard from their hand (Mode$ TgtChoose
+        // only) or the permanents to sacrifice. Sacrifice needs an explicit SacValid$ (Forge's default is Self).
+        {"Discard", {"Mode", "NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax", "DiscardValid"}},
+        {"Sacrifice", {"SacValid", "Amount", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         // Parameters are judged by TokenEffect::parse; the allowed set here is unused.
         {"Token", {}},
     };
@@ -62,7 +66,7 @@ const QSet<QString> &commonParams()
 const QSet<QString> &numericParams()
 {
     static const QSet<QString> params = {"NumCards",   "LifeAmount", "NumDmg", "AddPower",
-                                         "AddToughness", "CharmNum",  "MinCharmNum"};
+                                         "AddToughness", "CharmNum",  "MinCharmNum", "Amount"};
     return params;
 }
 
@@ -142,7 +146,15 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             }
             continue;
         }
-        if (key == QLatin1String("ValidCards") && allowed.contains(key)) {
+        if (key == QLatin1String("Mode") && ability.api == QLatin1String("Discard")) {
+            if (value.trimmed() != QLatin1String("TgtChoose")) {
+                reasons.append(QStringLiteral("param:Discard.Mode"));
+            }
+            continue;
+        }
+        if ((key == QLatin1String("ValidCards") || key == QLatin1String("DiscardValid") ||
+             key == QLatin1String("SacValid")) &&
+            allowed.contains(key)) {
             for (const QString &part : ValidSelector::parse(value).unsupported) {
                 reasons.append(QStringLiteral("valid:") + part);
             }
@@ -199,11 +211,18 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
         if (damages && !ability.has(QStringLiteral("NumDmg"))) {
             reasons.append(QStringLiteral("expr:DealDamage.NumDmg"));
         }
-        if (api == QLatin1String("GainLife") || api == QLatin1String("LoseLife") || api == QLatin1String("Mill")) {
+        if (api == QLatin1String("GainLife") || api == QLatin1String("LoseLife") || api == QLatin1String("Mill") ||
+            api == QLatin1String("Discard") || api == QLatin1String("Sacrifice")) {
             for (const QString &term : spec.cardTerms) {
                 reasons.append(QStringLiteral("valid:") + term);
             }
         }
+    }
+    if (api == QLatin1String("Sacrifice") && !ability.has(QStringLiteral("SacValid"))) {
+        reasons.append(QStringLiteral("param:Sacrifice.SacValid-missing"));
+    }
+    if (api == QLatin1String("Discard") && !ability.has(QStringLiteral("Mode"))) {
+        reasons.append(QStringLiteral("param:Discard.Mode"));
     }
     if (api == QLatin1String("Mill") && !ability.has(QStringLiteral("NumCards"))) {
         reasons.append(QStringLiteral("expr:Mill.NumCards"));
@@ -221,6 +240,14 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
     }
 }
 
+/// What earlier links of a chain have changed, so a later choice (Discard from hand, Sacrifice from the
+/// battlefield) that depends on it is known to be unaskable up front. Holds the first API to change each.
+struct ChainFlow
+{
+    QString hand;
+    QString board;
+};
+
 /// Checks one ability and everything it chains into through SubAbility$. @p targeted counts the
 /// links with targets; arrows can only supply one.
 void checkChain(const CardFace &face,
@@ -228,6 +255,7 @@ void checkChain(const CardFace &face,
                 QStringList &reasons,
                 int &targeted,
                 bool &playerChosen,
+                ChainFlow &flow,
                 int depth = 0)
 {
     if (depth > 16) {
@@ -241,6 +269,29 @@ void checkChain(const CardFace &face,
     reasons.append(checkAbilityLink(ability, playerChosen));
     if (ability.api == QLatin1String("ChoosePlayer")) {
         playerChosen = true;
+    }
+    {
+        // The planner reads hands and battlefields before any link runs, so a pick that depends on an
+        // earlier link's outcome (Draw then Discard) can't be asked and stays manual.
+        const QString &api = ability.api;
+        const QString name = api.toLower();
+        if (api == QLatin1String("Discard") && !flow.hand.isEmpty()) {
+            reasons.append(QStringLiteral("prompt:after-") + flow.hand);
+        }
+        if (api == QLatin1String("Sacrifice") && !flow.board.isEmpty()) {
+            reasons.append(QStringLiteral("prompt:after-") + flow.board);
+        }
+        if ((api == QLatin1String("Draw") || api == QLatin1String("ChangeZone") || api == QLatin1String("Discard")) &&
+            flow.hand.isEmpty()) {
+            flow.hand = name;
+        }
+        if ((api == QLatin1String("ChangeZone") || api == QLatin1String("Destroy") ||
+             api == QLatin1String("DestroyAll") || api == QLatin1String("Token") ||
+             api == QLatin1String("DealDamage") || api == QLatin1String("DamageAll") ||
+             api == QLatin1String("Sacrifice")) &&
+            flow.board.isEmpty()) {
+            flow.board = name;
+        }
     }
     if (ability.api == QLatin1String("Charm")) {
         // Each mode is checked on its own; which one runs is only known after the caster picks,
@@ -257,8 +308,15 @@ void checkChain(const CardFace &face,
             }
             int modeTargeted = 0;
             bool modeChosen = playerChosen;
+            ChainFlow modeFlow = flow;
             checkChain(face, ScriptAbility::parse(face.svars.value(name)), reasons, modeTargeted, modeChosen,
-                       depth + 1);
+                       modeFlow, depth + 1);
+            if (flow.hand.isEmpty()) {
+                flow.hand = modeFlow.hand;
+            }
+            if (flow.board.isEmpty()) {
+                flow.board = modeFlow.board;
+            }
         }
     }
     if (ability.has(QStringLiteral("ValidTgts")) && ++targeted == 2) {
@@ -273,7 +331,7 @@ void checkChain(const CardFace &face,
         reasons.append(QStringLiteral("svar-missing:") + sub);
         return;
     }
-    checkChain(face, ScriptAbility::parse(face.svars.value(sub)), reasons, targeted, playerChosen, depth + 1);
+    checkChain(face, ScriptAbility::parse(face.svars.value(sub)), reasons, targeted, playerChosen, flow, depth + 1);
 }
 
 void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList &reasons)
@@ -363,7 +421,8 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
     }
     int targeted = 0;
     bool playerChosen = false;
-    checkChain(face, ScriptAbility::parse(face.svars.value(execute)), reasons, targeted, playerChosen);
+    ChainFlow flow;
+    checkChain(face, ScriptAbility::parse(face.svars.value(execute)), reasons, targeted, playerChosen, flow);
 }
 
 } // namespace
@@ -440,7 +499,8 @@ FaceSupport checkSupport(const CardFace &face)
         entry.api = a.api;
         int targeted = 0;
         bool playerChosen = false;
-        checkChain(face, a, entry.reasons, targeted, playerChosen);
+        ChainFlow flow;
+        checkChain(face, a, entry.reasons, targeted, playerChosen, flow);
         entry.supported = entry.reasons.isEmpty() && !result.vetoed;
         result.abilities.append(entry);
     }

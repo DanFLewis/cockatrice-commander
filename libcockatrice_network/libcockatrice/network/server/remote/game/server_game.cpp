@@ -290,6 +290,15 @@ void Server_Game::fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pendi
         ServerInfo_Prompt::Option *option = out->add_options();
         option->set_label(o.label.toStdString());
         option->set_player_id(o.playerId);
+        if (o.cardId >= 0) {
+            option->set_zone_name(o.zoneName.toStdString());
+            option->set_card_id(o.cardId);
+            Server_AbstractPlayer *owner = getPlayers().value(o.playerId, nullptr);
+            Server_CardZone *zone = owner ? owner->getZones().value(o.zoneName) : nullptr;
+            if (Server_Card *card = zone ? zone->getCard(o.cardId) : nullptr) {
+                card->getInfo(option->mutable_card());
+            }
+        }
     }
 }
 

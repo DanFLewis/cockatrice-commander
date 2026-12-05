@@ -13,6 +13,8 @@ struct PromptOption
     QString key;
     QString label;
     int playerId = -1;
+    QString zoneName; ///< PickCards: the zone the card is in, on playerId's side
+    int cardId = -1;  ///< PickCards: the card
 };
 
 /// A question the resolver needs answered before it can continue (docs/forge-rules.md, step 4).
@@ -22,8 +24,10 @@ struct PromptSpec
     {
         Confirm = 0,
         PickPlayer = 1,
+        PickCards = 2,
         PickMode = 3,
     } kind = Confirm;
+    int responderId = -1; ///< who answers; -1 is the caster
     bool valid = false; ///< set by PromptCursor when the resolver stopped to ask this
     QString text;
     int min = 1;

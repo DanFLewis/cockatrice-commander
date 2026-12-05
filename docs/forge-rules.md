@@ -132,6 +132,15 @@ cardsfolder.
    `Defined$ ChosenPlayer`. A choice that depends on an earlier link's outcome can't be asked up
    front and stays manual. The desktop client ignores prompts, so a resolve waits for the timeout
    or the caster's cancel. Tests: PromptTest in tests/movecard_tests/card_effects_test.cpp.
+   Slice S2 adds `Discard` with `Mode$ TgtChoose` (`NumCards$`, `Defined$`, `ValidTgts$ Player`,
+   `DiscardValid$`) and `Sacrifice` (`SacValid$` is required, `Amount$`, `Defined$`, `ValidTgts$ Player`) as
+   `PICK_CARDS` questions: the affected player, not the caster, answers from their own hand or battlefield,
+   each player in seat order ("each opponent" is one question per opponent). The caster or a judge can still
+   cancel a question someone else answers. Nothing is asked when the player has no more candidates than the
+   amount (an empty hand, one creature): they all go. Only the responder's copy lists the cards, so hands stay
+   private. Undo adds a `Discard` step (graveyard back to hand); a sacrifice is a `LeaveBattlefield` step. A
+   pick that follows a link that changed that hand or battlefield (Draw then Discard) is reported as
+   `prompt:after-<api>` and stays manual; other `Mode$` values (Random, Hand, Chooser) stay manual.
 5. `ValidSelector` with single-target Resolve (Destroy, ChangeZone, DealDamage to players), with
    targets from arrows checked at resolve.
    *(done; no protocol change. The target is the one arrow the caster drew from the spell on the
@@ -242,7 +251,7 @@ face is read).
   regeneration) are not seen. Lethal damage from a later toughness drop is only highlighted by
   clients, never acted on. The loyalty rule for planeswalkers and battles is a heuristic: a target with
   zero or several kinds of counter is refused. Regeneration is unsupported (`NoRegen` is ignored).
-- Choices and prompts: Optional, Charm and ChoosePlayer only (step 4, slice S1); Discard, Sacrifice,
+- Choices and prompts: Optional, Charm, ChoosePlayer (slice S1), Discard and Sacrifice (slice S2) only;
   Scry, Surveil, Dig, ChooseType/Color and divided damage are not built yet.
 - Mill only mills into the graveyard (`Destination$` is refused) and reads only an integer amount.
   `TakeInitiative` does not venture into the Undercity, and the end-step monarch draw stays the
