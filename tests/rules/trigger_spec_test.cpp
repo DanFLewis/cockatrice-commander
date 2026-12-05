@@ -220,7 +220,6 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
         }
     }
     EXPECT_EQ(names, (QSet<QString>{"ChangesZone", "Phase", "Attacks", "SpellCast", "DamageDone", "Drawn", "Taps",
-    EXPECT_EQ(names, (QSet<QString>{"ChangesZone", "Phase", "Attacks", "SpellCast", "DamageDone", "Drawn", "Taps",
                                      "LifeGained", "BecomesTarget", "ChangesZoneAll", "FinalChapter"}));
     EXPECT_EQ(apis, (QSet<QString>{"ChangesZone", "Phase", "Attacks", "AttackersDeclared", "SpellCast", "DamageDone",
                                     "DamageDoneOnce", "Drawn", "Taps", "LifeGained", "BecomesTarget", "ChangesZoneAll",

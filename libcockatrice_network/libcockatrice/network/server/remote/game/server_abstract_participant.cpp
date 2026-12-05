@@ -648,6 +648,9 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &command, Respo
         offerSagaEntry(g, g->enteredCards(), ges);
         g->offerTriggers(ges);
     } else if (commandOffersZoneBatches(type) && response == Response::RespOk) {
+        if (type != GameCommand::UNDO_RESOLVE) {
+            offerSagaEntry(g, g->enteredCards(), ges); // a Saga a resolve put onto the battlefield
+        }
         g->offerZoneBatches(ges); // what the server moved offers "one or more cards" triggers; no enters or dies
     } else {
         if (response == Response::RespOk && type != GameCommand::UNDO_RESOLVE) {
