@@ -6,6 +6,7 @@
 
 #include "game/game_config.h"
 #include "game/server_card.h"
+#include "game/server_combat.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
@@ -843,6 +844,86 @@ TEST_F(CombatTest, ConfirmLocksBlocksAndUnconfirmReopens)
     EXPECT_FALSE(game->getCombat().getBlockersConfirmed());
     GameEventStorage removal;
     EXPECT_EQ(block(players[1], wall, 0, bear->getId(), removal, false, true), Response::RespOk);
+}
+
+TEST_F(CombatTest, EachDefenderConfirmsTheirOwnBlocks)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *knight = put(players[0], "Test Knight");
+    Server_Card *wall = put(players[1], "Test Wall");
+    Server_Card *otherWall = put(players[2], "Test Wall");
+    game->setActivePhase(kDeclareAttackers);
+    declareOk(bear, 1);
+    declareOk(knight, 2);
+    GameEventStorage attackers;
+    ASSERT_EQ(confirm(players[0], attackers), Response::RespOk);
+    game->setActivePhase(kDeclareBlockers);
+
+    GameEventStorage ges;
+    ASSERT_EQ(block(players[1], wall, 0, bear->getId(), ges), Response::RespOk);
+    GameEventStorage first;
+    ASSERT_EQ(confirmBlocks(players[1], first), Response::RespOk);
+    // One of two defenders: blocks are not locked for everyone yet
+    EXPECT_FALSE(game->getCombat().getBlockersConfirmed());
+    EXPECT_EQ(game->getCombat().getBlockConfirmedBy(), QSet<int>({1}));
+    ASSERT_EQ(combatEventsOf(first).size(), 1);
+    const auto &info = combatEventsOf(first).first().combat();
+    EXPECT_FALSE(info.blockers_confirmed());
+    ASSERT_EQ(info.blockers_confirmed_player_id_size(), 1);
+    EXPECT_EQ(info.blockers_confirmed_player_id(0), 1);
+
+    // The confirmed defender's blocks are locked; the other defender still declares theirs
+    GameEventStorage locked;
+    EXPECT_EQ(block(players[1], wall, 0, bear->getId(), locked, false, true), Response::RespContextError);
+    GameEventStorage again;
+    EXPECT_EQ(confirmBlocks(players[1], again), Response::RespContextError);
+    GameEventStorage other;
+    ASSERT_EQ(block(players[2], otherWall, 0, knight->getId(), other), Response::RespOk);
+    // The attackers can't be unconfirmed once any defender locked their blocks
+    GameEventStorage unconfirmAttackers;
+    EXPECT_EQ(confirm(players[0], unconfirmAttackers, true), Response::RespContextError);
+    // The other defender hasn't confirmed, so they can't unconfirm
+    GameEventStorage notYet;
+    EXPECT_EQ(confirmBlocks(players[2], notYet, true), Response::RespContextError);
+
+    GameEventStorage last;
+    ASSERT_EQ(confirmBlocks(players[2], last), Response::RespOk);
+    EXPECT_TRUE(game->getCombat().getBlockersConfirmed());
+    EXPECT_EQ(game->getCombat().getBlockConfirmedBy(), QSet<int>({1, 2}));
+
+    // Unconfirming reopens only that defender's blocks
+    GameEventStorage undo;
+    ASSERT_EQ(confirmBlocks(players[2], undo, true), Response::RespOk);
+    EXPECT_FALSE(game->getCombat().getBlockersConfirmed());
+    EXPECT_EQ(game->getCombat().getBlockConfirmedBy(), QSet<int>({1}));
+    GameEventStorage stillLocked;
+    EXPECT_EQ(block(players[1], wall, 0, bear->getId(), stillLocked, false, true), Response::RespContextError);
+    GameEventStorage reopened;
+    EXPECT_EQ(block(players[2], otherWall, 0, knight->getId(), reopened, false, true), Response::RespOk);
+}
+
+TEST_F(CombatTest, BlocksLockWhenTheLastUnconfirmedDefenderDropsOut)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *knight = put(players[0], "Test Knight");
+    game->setActivePhase(kDeclareAttackers);
+    declareOk(bear, 1);
+    declareOk(knight, 2);
+    GameEventStorage attackers;
+    ASSERT_EQ(confirm(players[0], attackers), Response::RespOk);
+    game->setActivePhase(kDeclareBlockers);
+
+    GameEventStorage ges;
+    ASSERT_EQ(confirmBlocks(players[1], ges), Response::RespOk);
+    EXPECT_FALSE(game->getCombat().getBlockersConfirmed());
+    // The only attack on player 2 ends (the knight leaves the battlefield)
+    GameEventStorage left;
+    combat::cardLeft(game, left, 0, knight->getId());
+    EXPECT_TRUE(game->getCombat().getBlockersConfirmed());
+    ASSERT_FALSE(combatEventsOf(left).isEmpty());
+    EXPECT_TRUE(combatEventsOf(left).last().combat().blockers_confirmed());
 }
 
 TEST_F(CombatTest, OnlyAnAttackedPlayerConfirmsBlocksAfterTheAttackers)

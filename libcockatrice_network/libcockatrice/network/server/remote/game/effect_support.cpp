@@ -444,8 +444,22 @@ Server_Card *recreateToken(Server_Player *owner,
     cmd.set_face_down(snap.faceDown);
     cmd.set_x(snap.x);
     cmd.set_y(snap.y);
+    // An ability token on the stack comes back marked before its create event goes out.
+    Server_Card *markSource = nullptr;
+    if (snap.offeredTrigger >= 0 || snap.offeredAbility >= 0) {
+        if (Server_Player *sourceController = findLivePlayer(owner->getGame(), snap.offeredTriggerSourcePlayerId)) {
+            if (Server_CardZone *table = sourceController->getZones().value(ZoneNames::TABLE)) {
+                markSource = table->getCard(snap.offeredTriggerSourceId);
+            }
+        }
+        owner->setNextTokenMark(
+            AbilityTokenMark{markSource, snap.offeredAbility >= 0 ? snap.offeredAbility : -1,
+                             snap.offeredAbility >= 0 ? -1 : snap.offeredTrigger});
+    }
     ResponseContainer rc(0);
-    if (owner->cmdCreateToken(cmd, rc, ges) != Response::RespOk) {
+    const Response::ResponseCode created = owner->cmdCreateToken(cmd, rc, ges);
+    owner->setNextTokenMark(AbilityTokenMark());
+    if (created != Response::RespOk) {
         return nullptr;
     }
     for (Server_Card *c : zone->getCards()) {
@@ -455,12 +469,7 @@ Server_Card *recreateToken(Server_Player *owner,
                 c->setCopyOf(snap.copyOf);
             }
             if (snap.offeredTrigger >= 0 || snap.offeredAbility >= 0) {
-                Server_Card *source = nullptr;
-                if (Server_Player *sourceController = findLivePlayer(owner->getGame(), snap.offeredTriggerSourcePlayerId)) {
-                    if (Server_CardZone *table = sourceController->getZones().value(ZoneNames::TABLE)) {
-                        source = table->getCard(snap.offeredTriggerSourceId);
-                    }
-                }
+                Server_Card *source = markSource;
                 if (snap.offeredAbility >= 0) {
                     c->setOfferedAbility(snap.offeredAbility, source);
                 } else {

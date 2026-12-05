@@ -703,6 +703,67 @@ QString readLinkTargets(const rules::CardScriptLibrary &library,
     return {};
 }
 
+/// OFFER-TARGET: every target @p link could take, for an offered trigger with no arrow: the players and the cards on
+/// the battlefield (and in the zones the handler names) that pass the same checks an arrow's target does. A target
+/// whose legality can't be told sets @p unknownSeen and is left out.
+void collectLegalTargets(const rules::CardScriptLibrary &library,
+                         Server_Player *caster,
+                         const Server_Card *spell,
+                         const Server_Card *source,
+                         const rules::ScriptAbility &link,
+                         const QStringList &otherZones,
+                         const QList<Server_Player *> &players,
+                         bool allowX,
+                         std::optional<int> xValue,
+                         QList<Target> &out,
+                         bool &unknownSeen)
+{
+    const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
+    const rules::TargetSpec spec = rules::TargetSpec::parse(valid, allowX);
+    if (!spec.isSupported()) {
+        unknownSeen = true;
+        return;
+    }
+    QString ignored;
+    for (Server_Player *player : players) {
+        if (spec.players != rules::TargetSpec::None) {
+            const Legality legality = playerTargetLegality(spec, valid, caster, player, ignored);
+            if (legality == Legality::Legal) {
+                Target target;
+                target.player = player;
+                out.append(target);
+            }
+        }
+        if (!spec.hasCards) {
+            continue;
+        }
+        QStringList zoneNames{QString::fromLatin1(ZoneNames::TABLE)};
+        for (const QString &other : otherZones) {
+            if (other != QLatin1String(ZoneNames::TABLE)) {
+                zoneNames.append(other);
+            }
+        }
+        for (const QString &zoneName : zoneNames) {
+            Server_CardZone *zone = player->getZones().value(zoneName);
+            for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+                Server_Player *controller = nullptr;
+                const Legality legality =
+                    cardTargetLegality(library, caster, spec, valid, card, controller, ignored, source, otherZones,
+                                       spell, xValue);
+                if (legality == Legality::Unknown) {
+                    unknownSeen = true;
+                } else if (legality == Legality::Legal) {
+                    Target target;
+                    target.card = card;
+                    target.controller = controller;
+                    target.zone = zoneName;
+                    out.append(target);
+                }
+            }
+        }
+    }
+}
+
 QString describeSkippedLink(const rules::ScriptAbility &link, const QStringList &reasons)
 {
     const QString api = link.api.isEmpty() ? QStringLiteral("effect") : link.api;
@@ -1427,101 +1488,169 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 }
             }
             QList<Server_Arrow *> arrows = arrowsFrom(caster, card);
-            std::sort(arrows.begin(), arrows.end(),
-                      [](const Server_Arrow *a, const Server_Arrow *b) { return a->getId() < b->getId(); });
-            QList<QList<Server_Arrow *>> assigned(ranges.size());
-            if (ranges.size() == 1) {
-                const LinkRange &range = ranges.first();
-                if (const QString reason = arrowCountReason(supportedLinks.at(range.index), range.min, range.max,
-                                                            arrows.size());
-                    !reason.isEmpty()) {
-                    return reason;
-                }
-                assigned[0] = arrows;
-            } else {
-                int sumMin = 0;
-                int sumMax = 0;
-                bool allFixed = true;
+            bool hasStackTargetLink = false; // a Counter link's targets are spells, which a pick doesn't list
+            for (const int index : targetedIdx) {
+                hasStackTargetLink = hasStackTargetLink || supportedLinks.at(index).api == QLatin1String("Counter");
+            }
+            if (card->isOfferedTrigger() && arrows.isEmpty() && !hasStackTargetLink) {
+                // An offered trigger or chapter with no arrow: the controller picks each link's targets from what is
+                // legal, so nobody has to know to draw one. An arrow, when there is one, wins (the branch below).
+                int legalTotal = 0;
                 for (const LinkRange &range : ranges) {
-                    sumMin += range.min;
-                    sumMax += range.max;
-                    allFixed = allFixed && range.min == range.max;
+                    const rules::ScriptAbility &link = supportedLinks.at(range.index);
+                    const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
+                    const bool allowXHere = hasComputableX(face.svars);
+                    QList<Target> candidates;
+                    bool unknownSeen = false;
+                    collectLegalTargets(library, caster, card, sourcePermanent, link, range.otherZones, players,
+                                        allowXHere, targetX, candidates, unknownSeen);
+                    if (candidates.isEmpty() && unknownSeen) {
+                        return QStringLiteral("can't tell which targets are legal (%1); resolve it by hand").arg(valid);
+                    }
+                    QList<Target> picked;
+                    const int lo = qMin(range.min, int(candidates.size()));
+                    const int hi = qMin(range.max, int(candidates.size()));
+                    if (hi > 0) {
+                        PromptSpec spec;
+                        spec.kind = PromptSpec::PickCards;
+                        spec.min = lo;
+                        spec.max = hi;
+                        spec.declinesOffer = true;
+                        const QString tgtPrompt = link.param(QStringLiteral("TgtPrompt")).trimmed();
+                        spec.text = tgtPrompt.isEmpty() ? QStringLiteral("Choose a target for %1").arg(nameOf(card))
+                                                        : tgtPrompt;
+                        for (const Target &each : candidates) {
+                            PromptOption option;
+                            if (each.card) {
+                                option.key = QStringLiteral("c%1").arg(each.card->getId());
+                                option.label = nameOf(each.card);
+                                option.playerId = each.controller ? each.controller->getPlayerId() : -1;
+                                option.zoneName = each.zone;
+                                option.cardId = each.card->getId();
+                            } else {
+                                option.key = QStringLiteral("p%1").arg(each.player->getPlayerId());
+                                option.label = each.player->getPlayerName();
+                                option.playerId = each.player->getPlayerId();
+                            }
+                            spec.options.append(option);
+                        }
+                        QStringList keys;
+                        if (!ask(spec, keys)) {
+                            return prompts.refusal; // empty when cursor->needed holds the question to ask
+                        }
+                        for (const Target &each : candidates) {
+                            const QString key = each.card ? QStringLiteral("c%1").arg(each.card->getId())
+                                                          : QStringLiteral("p%1").arg(each.player->getPlayerId());
+                            if (keys.contains(key)) {
+                                picked.append(each);
+                            }
+                        }
+                    } else if (range.min > 0) {
+                        droppedTargets.append(QStringLiteral("no legal target for %1").arg(valid));
+                    }
+                    legalTotal += int(picked.size());
+                    linkTargets[range.index] = picked;
                 }
-                if (arrows.isEmpty()) {
-                    return QStringLiteral("draw an arrow from this spell on the stack to each of its targets, then resolve");
+                if (legalTotal == 0) {
+                    fizzled = true;
                 }
-                if (arrows.size() < sumMin || arrows.size() > sumMax) {
-                    return QStringLiteral("this spell needs %1 targets across its effects, but has %2 arrows; draw or "
-                                          "remove arrows")
-                        .arg(sumMin == sumMax ? QString::number(sumMin) : QStringLiteral("%1 to %2").arg(sumMin).arg(sumMax))
-                        .arg(arrows.size());
+            } else {
+                std::sort(arrows.begin(), arrows.end(),
+                          [](const Server_Arrow *a, const Server_Arrow *b) { return a->getId() < b->getId(); });
+                QList<QList<Server_Arrow *>> assigned(ranges.size());
+                if (ranges.size() == 1) {
+                    const LinkRange &range = ranges.first();
+                    if (const QString reason = arrowCountReason(supportedLinks.at(range.index), range.min, range.max,
+                                                                arrows.size());
+                        !reason.isEmpty()) {
+                        return reason;
+                    }
+                    assigned[0] = arrows;
+                } else {
+                    int sumMin = 0;
+                    int sumMax = 0;
+                    bool allFixed = true;
+                    for (const LinkRange &range : ranges) {
+                        sumMin += range.min;
+                        sumMax += range.max;
+                        allFixed = allFixed && range.min == range.max;
+                    }
+                    if (arrows.isEmpty()) {
+                        return QStringLiteral("draw an arrow from this spell on the stack to each of its targets, then resolve");
+                    }
+                    if (arrows.size() < sumMin || arrows.size() > sumMax) {
+                        return QStringLiteral("this spell needs %1 targets across its effects, but has %2 arrows; draw or "
+                                              "remove arrows")
+                            .arg(sumMin == sumMax ? QString::number(sumMin) : QStringLiteral("%1 to %2").arg(sumMin).arg(sumMax))
+                            .arg(arrows.size());
+                    }
+                    QList<Server_Arrow *> rest = arrows;
+                    int minAfter = sumMin;
+                    int maxAfter = sumMax;
+                    for (int i = 0; i < ranges.size(); ++i) {
+                        const LinkRange &range = ranges.at(i);
+                        minAfter -= range.min;
+                        maxAfter -= range.max;
+                        if (i == ranges.size() - 1) {
+                            assigned[i] = rest;
+                            break;
+                        }
+                        const int lo = qMax(range.min, int(rest.size()) - maxAfter);
+                        const int hi = qMin(range.max, int(rest.size()) - minAfter);
+                        if (allFixed || (lo == hi && lo == int(rest.size()))) {
+                            // Unambiguous: each link takes the next arrows in the order they were declared.
+                            assigned[i] = rest.mid(0, hi);
+                            rest = rest.mid(hi);
+                            continue;
+                        }
+                        PromptSpec spec;
+                        spec.kind = PromptSpec::PickMode;
+                        spec.min = lo;
+                        spec.max = hi;
+                        spec.text = QStringLiteral("Choose the targets of %1 (%2)")
+                                        .arg(supportedLinks.at(range.index).api,
+                                             lo == hi ? QString::number(lo) : QStringLiteral("%1 to %2").arg(lo).arg(hi));
+                        for (Server_Arrow *arrow : rest) {
+                            Server_ArrowTarget *item = arrow->getTargetItem();
+                            QString label = QStringLiteral("target");
+                            if (auto *pickedCard = dynamic_cast<Server_Card *>(item)) {
+                                label = nameOf(pickedCard);
+                            } else if (auto *pickedPlayer = dynamic_cast<Server_Player *>(item)) {
+                                label = pickedPlayer->getPlayerName();
+                            }
+                            spec.options.append({QString::number(arrow->getId()), label});
+                        }
+                        QStringList keys;
+                        if (!ask(spec, keys)) {
+                            return prompts.refusal;
+                        }
+                        for (Server_Arrow *arrow : rest) {
+                            if (keys.contains(QString::number(arrow->getId()))) {
+                                assigned[i].append(arrow);
+                            }
+                        }
+                        for (Server_Arrow *arrow : assigned[i]) {
+                            rest.removeOne(arrow);
+                        }
+                    }
                 }
-                QList<Server_Arrow *> rest = arrows;
-                int minAfter = sumMin;
-                int maxAfter = sumMax;
+                const bool dropIllegal = arrows.size() > 1;
+                int legalTotal = 0;
                 for (int i = 0; i < ranges.size(); ++i) {
-                    const LinkRange &range = ranges.at(i);
-                    minAfter -= range.min;
-                    maxAfter -= range.max;
-                    if (i == ranges.size() - 1) {
-                        assigned[i] = rest;
-                        break;
+                    QList<Target> found;
+                    if (const QString reason = readLinkTargets(library, caster, card, sourcePermanent,
+                                                               supportedLinks.at(ranges.at(i).index), assigned.at(i), found,
+                                                               droppedTargets, ranges.at(i).otherZones, dropIllegal,
+                                                               allowX, targetX);
+                        !reason.isEmpty()) {
+                        return reason;
                     }
-                    const int lo = qMax(range.min, int(rest.size()) - maxAfter);
-                    const int hi = qMin(range.max, int(rest.size()) - minAfter);
-                    if (allFixed || (lo == hi && lo == int(rest.size()))) {
-                        // Unambiguous: each link takes the next arrows in the order they were declared.
-                        assigned[i] = rest.mid(0, hi);
-                        rest = rest.mid(hi);
-                        continue;
-                    }
-                    PromptSpec spec;
-                    spec.kind = PromptSpec::PickMode;
-                    spec.min = lo;
-                    spec.max = hi;
-                    spec.text = QStringLiteral("Choose the targets of %1 (%2)")
-                                    .arg(supportedLinks.at(range.index).api,
-                                         lo == hi ? QString::number(lo) : QStringLiteral("%1 to %2").arg(lo).arg(hi));
-                    for (Server_Arrow *arrow : rest) {
-                        Server_ArrowTarget *item = arrow->getTargetItem();
-                        QString label = QStringLiteral("target");
-                        if (auto *pickedCard = dynamic_cast<Server_Card *>(item)) {
-                            label = nameOf(pickedCard);
-                        } else if (auto *pickedPlayer = dynamic_cast<Server_Player *>(item)) {
-                            label = pickedPlayer->getPlayerName();
-                        }
-                        spec.options.append({QString::number(arrow->getId()), label});
-                    }
-                    QStringList keys;
-                    if (!ask(spec, keys)) {
-                        return prompts.refusal;
-                    }
-                    for (Server_Arrow *arrow : rest) {
-                        if (keys.contains(QString::number(arrow->getId()))) {
-                            assigned[i].append(arrow);
-                        }
-                    }
-                    for (Server_Arrow *arrow : assigned[i]) {
-                        rest.removeOne(arrow);
-                    }
+                    legalTotal += int(found.size());
+                    linkTargets[ranges.at(i).index] = found;
                 }
-            }
-            const bool dropIllegal = arrows.size() > 1;
-            int legalTotal = 0;
-            for (int i = 0; i < ranges.size(); ++i) {
-                QList<Target> found;
-                if (const QString reason = readLinkTargets(library, caster, card, sourcePermanent,
-                                                           supportedLinks.at(ranges.at(i).index), assigned.at(i), found,
-                                                           droppedTargets, ranges.at(i).otherZones, dropIllegal,
-                                                           allowX, targetX);
-                    !reason.isEmpty()) {
-                    return reason;
+                if (legalTotal == 0) {
+                    fizzled = true;
                 }
-                legalTotal += int(found.size());
-                linkTargets[ranges.at(i).index] = found;
-            }
-            if (legalTotal == 0) {
-                fizzled = true;
             }
         }
     }
@@ -2392,6 +2521,22 @@ QString CardEffectResolver::resolve(Server_Card *card,
         } else if ((api == QLatin1String("Pump") && (targeted || link.has(QStringLiteral("Defined")))) ||
                    (api == QLatin1String("PumpAll") && !targeted)) {
             EndOfTurnBuff proto;
+            // Amounts are counted while planning, before any earlier link has run. After a link that made tokens a
+            // counted amount (+X) would be read without them and the pump would silently do nothing, so the whole
+            // resolve is left to the player instead.
+            if (tokensPlanned > 0) {
+                bool literal = true;
+                for (const char *key : {"NumAtt", "NumDef"}) {
+                    link.param(QString::fromLatin1(key), QStringLiteral("0")).trimmed().toInt(&literal);
+                    if (!literal) {
+                        break;
+                    }
+                }
+                if (!literal) {
+                    return QStringLiteral("a pump counted from the board after a link that creates tokens: resolve it by "
+                                          "hand");
+                }
+            }
             if (!effectsupport::amountOf(link, QStringLiteral("NumAtt"), handlerContext, &proto.addPower,
                                          QStringLiteral("0")) ||
                 !effectsupport::amountOf(link, QStringLiteral("NumDef"), handlerContext, &proto.addToughness,

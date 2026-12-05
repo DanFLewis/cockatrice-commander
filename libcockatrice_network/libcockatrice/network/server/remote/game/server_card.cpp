@@ -355,6 +355,15 @@ void Server_Card::getInfo(ServerInfo_Card *info)
     if (!copyOf.isEmpty()) {
         info->set_copy_of(copyOf.toStdString());
     }
+    if (isOfferedTrigger()) {
+        info->set_ability_token(true);
+        if (const Server_Card *source = getOfferedTriggerSource()) {
+            info->set_ability_source_id(source->getId());
+        }
+        if (offeredAbility >= 0) {
+            info->set_ability_index(offeredAbility);
+        }
+    }
     if (destroyOnZoneChange) {
         info->set_destroy_on_zone_change(true);
     }
