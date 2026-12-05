@@ -72,7 +72,7 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library, const Server_C
 
 /// The card's owner. A card that moved to another player's zone carries an "Owner: name" line in its
 /// annotation (see Server_AbstractPlayer::onCardBeingMoved); otherwise the battlefield's player owns it.
-/// Returns nullptr when the annotation names nobody still in the game.
+/// Returns nullptr when the annotation names nobody in the game.
 Server_Player *ownerOf(Server_Game *game, const Server_Card *card, Server_Player *battlefield)
 {
     static const QRegularExpression ownerRegex{QStringLiteral("Owner: ?([^\n]+)")};
@@ -83,7 +83,7 @@ Server_Player *ownerOf(Server_Game *game, const Server_Card *card, Server_Player
     const QString name = match.captured(1).trimmed();
     for (Server_AbstractPlayer *p : game->getPlayers()) {
         auto *player = qobject_cast<Server_Player *>(p);
-        if (player && !player->getConceded() && player->getUserInfo() &&
+        if (player && player->getUserInfo() &&
             QString::compare(QString::fromStdString(player->getUserInfo()->name()), name, Qt::CaseInsensitive) == 0) {
             return player;
         }
@@ -207,7 +207,11 @@ QString CardEffectResolver::resolve(Server_Card *card, Server_CardZone *stack, G
                     if (m == rules::Match::Yes && !isIndestructible(library, permanent)) {
                         Server_Player *owner = ownerOf(game, permanent, p);
                         if (!owner) {
-                            return QStringLiteral("can't find the owner of %1 named in its annotation; resolve it by hand")
+                            return QStringLiteral("can't find the owner of %1 named in its annotation")
+                                .arg(permanent->getName());
+                        }
+                        if (owner->getConceded()) {
+                            return QStringLiteral("the owner of %1 has left the game; remove it by hand")
                                 .arg(permanent->getName());
                         }
                         step.cards[{p, owner}].append(permanent);

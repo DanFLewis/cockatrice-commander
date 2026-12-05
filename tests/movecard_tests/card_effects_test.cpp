@@ -361,6 +361,20 @@ TEST_F(CardEffectsTest, UnknownOwnerRefusesAndChangesNothing)
     EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Purge"), 1);
 }
 
+TEST_F(CardEffectsTest, CardOfAPlayerWhoLeftRefusesAndChangesNothing)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    bear->setAnnotation("Owner: B");
+    players[1]->setConceded(true);
+    Server_Card *spell = put(players[0], "Test Purge", ZoneNames::STACK);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Purge"), 1);
+}
+
 TEST_F(CardEffectsTest, UnknownCardOnTheBattlefieldRefusesAndChangesNothing)
 {
     startGame();
