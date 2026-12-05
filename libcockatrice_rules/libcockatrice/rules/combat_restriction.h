@@ -1,0 +1,66 @@
+#ifndef COCKATRICE_RULES_COMBAT_RESTRICTION_H
+#define COCKATRICE_RULES_COMBAT_RESTRICTION_H
+
+#include "card_script.h"
+#include "cost.h"
+#include "valid_selector.h"
+
+#include <QString>
+#include <QStringList>
+
+namespace rules
+{
+
+/**
+ * What one combat `S:` line restricts (Mode$ CantBlockBy, CantAttack, CantBlock, MustAttack,
+ * CantAttackUnless, MinMaxBlocker, CanAttackDefender). Parser only: the server reports these as
+ * advisory combat issues in a later slice.
+ *
+ * Statics with a condition (IsPresent$, CheckSVar$, Condition$ ...), a defender filter the server can't
+ * evaluate (Target$, UnlessDefender$), or any parameter this parser doesn't know keep their kind but are
+ * not supported: the reasons say why and the restriction must not be enforced.
+ */
+struct CombatRestriction
+{
+    enum Kind
+    {
+        None,          ///< not a combat restriction static
+        CantBeBlocked, ///< CantBlockBy: `attacker` can't be blocked by `blocker`
+        CantAttack,    ///< CantAttack: `attacker` can't attack
+        CantBlock,     ///< CantBlock: `blocker` can't block
+        MustAttack,    ///< MustAttack: `attacker` attacks each combat if able
+        AttackCost,    ///< CantAttackUnless: `attacker` can't attack unless `cost` is paid
+        BlockerCount,  ///< MinMaxBlocker: `attacker` needs minBlockers..maxBlockers blockers
+        IgnoreDefender, ///< CanAttackDefender: `attacker` can attack despite defender
+    };
+
+    Kind kind = None;
+    /// The creature that attacks (ValidAttacker$, ValidCard$ or ValidCreature$ by mode). Card when absent
+    /// on CantBlockBy.
+    ValidSelector attacker;
+    /// CantBlock and CantBlockBy: the creature that blocks (ValidCard$ / ValidBlocker$).
+    ValidSelector blocker;
+    /// CantAttackUnless: the cost to pay for each attacker.
+    Cost cost;
+    bool hasCost = false;
+    int minBlockers = 0;
+    int maxBlockers = 0;
+    bool hasMin = false; ///< Min$ present
+    bool hasMax = false; ///< Max$ present
+    /// Target$ as written (who or what may be attacked); non-empty makes the restriction unsupported.
+    QString defender;
+    /// Why the server can't use it (`param:IsPresent`, `selector:powerGE7`, `cost:...`), for the coverage report.
+    QStringList reasons;
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return kind != None && reasons.isEmpty();
+    }
+
+    /// Parses a `Mode$` static; None for any other line.
+    static CombatRestriction parse(const ScriptAbility &ability);
+};
+
+} // namespace rules
+
+#endif

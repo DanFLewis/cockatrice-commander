@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/etb_counter.h>
 #include <libcockatrice/rules/pt_static.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
@@ -321,9 +322,9 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
         return supportForTrigger(line, svar).abilities[0].reasons;
     };
     EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | Execute$ TrigDraw"), QStringList{"trigger:Attacks"});
-    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.Other+YouCtrl | "
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.cmcLE3 | "
                       "Execute$ TrigDraw"),
-              QStringList{"trigger-valid:Creature.Other+YouCtrl"});
+              QStringList{"trigger-valid:Creature.cmcLE3"});
     EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self+kicked | "
                       "Execute$ TrigDraw"),
               QStringList{"trigger-valid:Card.Self+kicked"});
@@ -336,8 +337,8 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
                       "Execute$ TrigDraw"),
               (QStringList{"trigger-zone:Destination.Exile", "trigger-zone:Origin.Battlefield"}));
     EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | "
-                      "ValidCard$ Creature.Other+YouCtrl | Execute$ TrigDraw"),
-              QStringList{"trigger-valid:Creature.Other+YouCtrl"});
+                      "ValidCard$ Creature.cmcLE3 | Execute$ TrigDraw"),
+              QStringList{"trigger-valid:Creature.cmcLE3"});
     EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw | "
                       "Static$ True"),
               QStringList{"trigger-param:ChangesZone.Static"});
@@ -1215,6 +1216,41 @@ TEST(PtStaticParse, AffectedDefinedSelfIsASelfPump)
         EXPECT_EQ(PtStatic::parse(ScriptAbility::parse(line), svars).kind, PtStatic::Unsupported) << line;
         EXPECT_TRUE(checkSupport(cdaFace("1/1", {line}, svars)).vetoed) << line;
     }
+}
+
+TEST(ScriptSupport, CounterEffectsAcceptIntegerCountsAndRefuseThePlayerAndExpressionForms)
+{
+    auto reasons = [](const char *text) { return checkAbilityLink(ScriptAbility::parse(text), false); };
+    EXPECT_TRUE(reasons("SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 2").isEmpty());
+    EXPECT_TRUE(reasons("AB$ PutCounter | Defined$ Self | CounterType$ LORE").isEmpty());
+    EXPECT_TRUE(reasons("SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1").isEmpty());
+    EXPECT_TRUE(reasons("SP$ PutCounterAll | ValidCards$ Creature.YouCtrl | CounterType$ P1P1").isEmpty());
+    EXPECT_TRUE(reasons("SP$ PutCounter | Defined$ You | CounterType$ POISON").contains("defined:PutCounter.You"));
+    EXPECT_TRUE(reasons("SP$ PutCounter | ValidTgts$ Any | CounterType$ P1P1").contains("valid:Player"));
+    EXPECT_TRUE(reasons("SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ X")
+                    .contains("expr:PutCounter.CounterNum"));
+    EXPECT_TRUE(reasons("SP$ PutCounter | ValidTgts$ Creature | CounterNum$ 1").contains("counter:PutCounter.type"));
+    EXPECT_TRUE(reasons("SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ Any").contains("counter:RemoveCounter.type"));
+    EXPECT_TRUE(reasons("SP$ PutCounter | CounterType$ P1P1").contains("targets:none"));
+    EXPECT_TRUE(reasons("SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | Placer$ You")
+                    .contains("param:PutCounter.Placer"));
+}
+
+TEST(EtbCounter, ParsesOnlyTheUnconditionalFixedCountForm)
+{
+    const EtbCounter plain = EtbCounter::parse("etbCounter:P1P1:2");
+    EXPECT_TRUE(plain.isValid());
+    EXPECT_EQ(plain.type, QStringLiteral("P1P1"));
+    EXPECT_EQ(plain.count, 2);
+    EXPECT_TRUE(EtbCounter::parse("etbCounter:OIL:3:no Condition:It enters with oil.").isValid());
+    EXPECT_TRUE(EtbCounter::parse("etbCounter:P1P1:2:CheckSVar$ WasKicked:Kicked.")
+                    .unsupported.contains("keyword:etbCounter.condition"));
+    EXPECT_TRUE(EtbCounter::parse("etbCounter:P1P1:X:no Condition:X").unsupported.contains("keyword:etbCounter.count"));
+    EXPECT_TRUE(EtbCounter::parse("etbCounter:EACH P1P1,Flying:1:no Condition:x")
+                    .unsupported.contains("keyword:etbCounter.type"));
+    const EtbCounter other = EtbCounter::parse("Flying");
+    EXPECT_FALSE(other.isValid());
+    EXPECT_TRUE(other.unsupported.isEmpty());
 }
 
 TEST(ReplacementClassTest, SelfEnterStateLinesAreSupportedAndOthersAreNot)

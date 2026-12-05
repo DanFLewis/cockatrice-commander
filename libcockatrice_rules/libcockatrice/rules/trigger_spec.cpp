@@ -2,6 +2,7 @@
 
 #include "script_support.h"
 
+#include <QRegularExpression>
 #include <QSet>
 
 namespace rules
@@ -20,7 +21,7 @@ TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
         spec.unsupported.append(QStringLiteral("trigger:") + trigger.api);
         return spec;
     }
-    static const QSet<QString> known = {"Destination", "ValidCard", "Origin", "Execute", "OptionalDecider"};
+    static const QSet<QString> known = {"Destination", "ValidCard", "Origin", "Execute", "OptionalDecider", "TriggerZones"};
     for (const auto &[key, value] : trigger.params) {
         if (isIgnoredParam(key) || key == QLatin1String("Secondary")) {
             continue;
@@ -49,8 +50,16 @@ TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
     }
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
     spec.selfOnly = valid == QLatin1String("Card.Self");
-    if (!spec.selfOnly) {
+    spec.validCard = ValidSelector::parse(valid);
+    // The attachment props are about the source of an effect, not the card that moved, so they mean nothing here.
+    static const QRegularExpression attachment(QStringLiteral("EquippedBy|EnchantedBy|AttachedBy"));
+    if (valid.isEmpty() || !spec.validCard.isSupported() || attachment.match(valid).hasMatch()) {
         spec.unsupported.append(QStringLiteral("trigger-valid:") + (valid.isEmpty() ? QStringLiteral("(none)") : valid));
+    }
+    // Watchers sit on the battlefield. A card's own trigger names no zone; any other zone is for a later slice.
+    const QString zones = trigger.param(QStringLiteral("TriggerZones")).trimmed();
+    if (!zones.isEmpty() && zones != QLatin1String("Battlefield")) {
+        spec.unsupported.append(QStringLiteral("trigger-zone:TriggerZones.") + zones);
     }
     if (trigger.has(QStringLiteral("OptionalDecider")) &&
         trigger.param(QStringLiteral("OptionalDecider")).trimmed() != QLatin1String("You")) {

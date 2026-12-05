@@ -78,7 +78,7 @@ struct ResolveUndoStep
         Tap,
         Designation,
         Damage,      ///< damage marked on a creature that stayed (cardId, delta)
-        CardCounter, ///< a loyalty or defense counter on a planeswalker or battle (cardId, counterId, delta)
+        CardCounter, ///< a counter put on, removed from or lost by a permanent (cardId, counterId, counterType, delta)
         CreateTokens,
         CounterSpell, ///< a spell countered off the stack (countered, counteredStackIndex, counteredGlobalIndex)
     } kind = Draw;
@@ -86,7 +86,8 @@ struct ResolveUndoStep
     int lifeDelta = 0;
     int cardId = -1;    ///< Damage, CardCounter, Tap: the permanent on playerId's battlefield
     int counterId = 0;  ///< CardCounter
-    int delta = 0;      ///< Damage: damage added; CardCounter: change in the counter (negative)
+    QString counterType; ///< CardCounter: the name the counter had, empty for an unnamed one
+    int delta = 0;      ///< Damage: damage added; CardCounter: change in the counter (negative when it was lowered)
     QList<int> drawnCardIds;
     QList<int> milledCardIds;   ///< Mill: ids in the graveyard, in the order they were milled (top first)
     bool tappedBefore = false;  ///< Tap: its state before the resolve (it changed to the opposite)
