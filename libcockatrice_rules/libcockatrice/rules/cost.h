@@ -6,6 +6,7 @@
 #include <QList>
 #include <QString>
 #include <QStringList>
+#include <optional>
 
 /**
  * Parsed Forge costs (docs/forge-rules.md; plan-mana-costs.md, slice S1). Parsing only: nothing here
@@ -75,6 +76,10 @@ struct CostPart
     QString description; ///< third argument, human readable
     QString raw;         ///< the whole token
 
+    /// PW-LOYALTY: `AddCounter<N/LOYALTY>` is +N, `SubCounter<N/LOYALTY>` is -N (N a plain integer); anything else
+    /// (an X amount, another counter) is not a loyalty cost.
+    [[nodiscard]] std::optional<int> loyaltyDelta() const;
+
     [[nodiscard]] bool targetsSelf() const
     {
         return selector == QLatin1String("CARDNAME");
@@ -100,6 +105,8 @@ struct Cost
     static Cost forSpell(const CardFace &face, const ScriptAbility &ability);
 
     [[nodiscard]] const CostPart *part(const QString &kind) const;
+    /// PW-LOYALTY: the net loyalty change this cost makes (one loyalty part), or nothing when it has none.
+    [[nodiscard]] std::optional<int> loyaltyDelta() const;
     /// This cost with every `X` mana shard charged as @p x generic mana (X >= 0); the same cost when it has none.
     [[nodiscard]] Cost withX(int x) const;
     /// This cost with @p extra added @p times over (an additional cost such as Kicker or Buyback): mana shards and parts

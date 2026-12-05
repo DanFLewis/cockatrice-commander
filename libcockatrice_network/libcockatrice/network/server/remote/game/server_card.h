@@ -60,6 +60,7 @@ private:
     bool destroyOnZoneChange;
     QString tokenScript; ///< Token script file name this card was made from (server-only); empty otherwise.
     bool doesntUntap;
+    bool summoningSick = false; ///< not continuously controlled since its controller's turn began (rule 302.6)
     int damage = 0;
     // Name of the face showing when it is not the front face (a split half, an MDFC back, a transformed side).
     // Empty is the front face or a single-faced card. cardRef.name never changes. Cleared by resetState().
@@ -117,6 +118,9 @@ private:
     // or sent no count) and whether it charged Buyback. Cleared like xPaid.
     int timesKicked = -1;
     bool buybackPaid = false;
+    // PW-LOYALTY, server-only: the game's turn epoch when a loyalty cost was last paid for this permanent (-1: never).
+    // One loyalty ability per planeswalker per turn is read from it; cleared when it leaves the battlefield.
+    int loyaltyPaidEpoch = -1;
 
 public:
     Server_Card(const CardRef &cardRef, int _id, int _coord_x, int _coord_y, Server_CardZone *_zone = nullptr);
@@ -199,6 +203,10 @@ public:
     {
         return damage;
     }
+    bool getSummoningSick() const
+    {
+        return summoningSick;
+    }
     bool getDoesntUntap() const
     {
         return doesntUntap;
@@ -219,6 +227,14 @@ public:
     void setXPaid(int value)
     {
         xPaid = value;
+    }
+    int getLoyaltyPaidEpoch() const
+    {
+        return loyaltyPaidEpoch;
+    }
+    void setLoyaltyPaidEpoch(int epoch)
+    {
+        loyaltyPaidEpoch = epoch;
     }
     int getTimesKicked() const
     {
@@ -500,6 +516,10 @@ public:
     void setActiveFace(const QString &_activeFace)
     {
         activeFace = _activeFace;
+    }
+    void setSummoningSick(bool sick)
+    {
+        summoningSick = sick;
     }
     void setDoesntUntap(bool _doesntUntap)
     {

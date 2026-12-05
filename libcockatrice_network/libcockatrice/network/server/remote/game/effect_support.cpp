@@ -36,6 +36,40 @@ namespace effectsupport
 
 static const QMap<QString, QString> *svarsOf(const EffectPlanContext &ctx);
 
+rules::CardFacts plannedTokenFacts(const rules::CardScriptLibrary &library,
+                                   const QString &script,
+                                   bool youControl,
+                                   bool tapped)
+{
+    rules::CardFacts facts;
+    facts.tapped = tapped;
+    facts.youControl = youControl;
+    facts.commanderKnown = true;
+    facts.countersKnown = true;
+    facts.tokenKnown = true;
+    facts.isToken = true;
+    facts.cmcKnown = true; // a token has no mana cost
+    const std::shared_ptr<const rules::CardScript> token = library.findToken(script);
+    if (!token || token->faces.isEmpty()) {
+        return facts;
+    }
+    const rules::CardFace &face = token->faces.first();
+    facts.typesKnown = true;
+    facts.types = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    facts.keywordsKnown = true;
+    facts.keywords = face.keywords;
+    if (int p = 0, t = 0; face.basePowerToughness(p, t)) {
+        facts.powerKnown = true;
+        facts.power = p;
+        facts.toughness = t;
+    }
+    for (const QString &keyword : face.keywords) {
+        facts.changeling = facts.changeling || (keyword.trimmed() == QLatin1String("Changeling") &&
+                                                facts.types.contains(QStringLiteral("Creature")));
+    }
+    return facts;
+}
+
 QString planTokens(const rules::CardScriptLibrary &library,
                    const rules::ScriptAbility &link,
                    TokenPlan &plan,
@@ -88,6 +122,14 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
     }
     const Server_Card *source = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
     rules::BoardView board;
+    // Tokens earlier links of this resolve will make count as permanents for a later amount (Token, then a pump
+    // counted from the board).
+    if (ctx.plannedTokenFacts) {
+        for (rules::CardFacts facts : *ctx.plannedTokenFacts) {
+            facts.typesMutable = typesMutable;
+            board.battlefield.append(facts);
+        }
+    }
     for (const Server_Player *player : ctx.players) {
         const bool mine = player == ctx.caster;
         if (const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE)) {
@@ -155,6 +197,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
         if (hand) {
             board.targetPlayerHand = static_cast<int>(hand->getCards().size());
         }
+    }
+    if (ctx.remembered && ctx.remembered->highestDiscarded >= 0) {
+        board.highestDiscarded = ctx.remembered->highestDiscarded;
     }
     if (ctx.remembered && ctx.remembered->produced) {
         QList<rules::CardFacts> list;
@@ -338,6 +383,7 @@ ResolveSnapshotCard snapshotCard(const Server_Card *card,
     snap.attacking = card->getAttacking();
     snap.doesntUntap = card->getDoesntUntap();
     snap.damage = card->getDamage();
+    snap.summoningSick = card->getSummoningSick();
     snap.color = card->getColor();
     snap.pt = card->getPT();
     snap.basePT = card->getBasePT();
@@ -383,6 +429,10 @@ void restoreCardState(Server_Player *owner,
     }
     if (snap.doesntUntap && !card->getDoesntUntap()) {
         owner->setCardAttrHelper(ges, ownerId, zoneName, cardId, AttrDoesntUntap, QStringLiteral("1"));
+    }
+    if (zoneName == ZoneNames::TABLE && card->getSummoningSick() != snap.summoningSick) {
+        owner->setCardAttrHelper(ges, ownerId, zoneName, cardId, AttrSummoningSick,
+                                 snap.summoningSick ? QStringLiteral("1") : QStringLiteral("0"));
     }
     if (snap.damage > 0 && card->getDamage() != snap.damage) {
         owner->setCardAttrHelper(ges, ownerId, zoneName, cardId, AttrDamage, QString::number(snap.damage));

@@ -11,16 +11,13 @@ namespace
 
 /// `Animate` on the ability's own permanent or on one targeted permanent, or `AnimateAll` on every matching
 /// permanent, until end of turn or permanently, giving a power and toughness, added types and keywords.
-/// UntilHostLeavesPlay, colours, removed types, abilities and
-/// triggers (everything AnimateSpec lists in `unsupported`) stay manual.
+/// UntilHostLeavesPlay, colours, removed types, abilities
+/// (everything AnimateSpec lists in `unsupported`) stay manual.
 QStringList checkAnimate(const ScriptAbility &ability, bool, const QMap<QString, QString> *svars)
 {
     const QMap<QString, QString> none;
     const AnimateSpec spec = AnimateSpec::parse(ability, svars ? *svars : none);
     QStringList reasons = spec.unsupported;
-    if (spec.defineTargeted) {
-        reasons.append(QStringLiteral("defined:Targeted"));
-    }
     if (spec.duration == AnimateSpec::UntilHostLeavesPlay) {
         reasons.append(QStringLiteral("duration:host-leaves-play"));
     }

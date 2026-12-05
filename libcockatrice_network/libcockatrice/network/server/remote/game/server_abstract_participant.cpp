@@ -690,6 +690,15 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &command, Respo
     g->recomputeStatics(ges);
     g->applyAdvisorySbas(ges, type == GameCommand::UNDO_RESOLVE);
     g->flushRulesState(ges);
+    if (response == Response::RespOk) {
+        // Step auto-advance, once this command's offers and prompts are in place so "nothing waits" is accurate.
+        const bool handDraw = type == GameCommand::DRAW_CARDS && g->getActivePlayer() == getPlayerId();
+        const bool combatConfirmed = type == GameCommand::CONFIRM_COMBAT;
+        if (handDraw || combatConfirmed || type == GameCommand::DEAL_COMBAT_DAMAGE ||
+            type == GameCommand::RESOLVE_CARD || type == GameCommand::PROMPT_RESPONSE) {
+            g->autoPassSteps(handDraw, combatConfirmed);
+        }
+    }
     return response;
 }
 

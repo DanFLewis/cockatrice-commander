@@ -21,6 +21,7 @@
 #define SERVATRICE_H
 
 #include "metrics_registry.h"
+#include "issue_reporter.h"
 #include "ratelimiter.h"
 #include "smtpclient.h"
 
@@ -216,6 +217,7 @@ private:
     static constexpr int reportStatsCacheTtlSeconds = 60;
 
     RateLimiter rateLimiter;
+    IssueReporter *issueReporter = nullptr; ///< lives in the main thread; created by initServer()
 
     mutable QMutex serverListMutex;
     QList<ServerProperties> serverList;
@@ -404,6 +406,11 @@ public:
      */
     void watchWorkerThread(QThread *thread);
 
+    /// Files client bug reports as GitHub issues; null before initServer().
+    IssueReporter *getIssueReporter() const
+    {
+        return issueReporter;
+    }
     RateLimiter *getRateLimiter()
     {
         return &rateLimiter;
