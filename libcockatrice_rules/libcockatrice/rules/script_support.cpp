@@ -105,7 +105,9 @@ bool isInteger(const QString &value)
 bool takesSeveralTargets(const QString &api)
 {
     return api == QLatin1String("DealDamage") || api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone") ||
-           api == QLatin1String("Fight");
+           api == QLatin1String("Fight") || api == QLatin1String("Pump") || api == QLatin1String("Tap") ||
+           api == QLatin1String("Untap") || api == QLatin1String("PutCounter") ||
+           api == QLatin1String("RemoveCounter");
 }
 
 /// The effects whose `Defined$` names cards (DefinedSpec) rather than players.
@@ -156,6 +158,16 @@ bool amountIsComputable(const ScriptAbility &ability, const QString &key, const 
     return !expr.usesTarget() || ability.has(QStringLiteral("ValidTgts"));
 }
 
+/// A `TargetMax$` that is not an integer: an amount expression the server evaluates at resolve (`X`, `Count$...`).
+bool targetMaxIsComputable(const ScriptAbility &ability, const QString &value, const QMap<QString, QString> *svars)
+{
+    if (!svars || !ability.has(QStringLiteral("ValidTgts"))) {
+        return false;
+    }
+    const CountExpr expr = CountExpr::parseAmount(value, *svars);
+    return expr.isSupported() && !expr.usesTarget();
+}
+
 void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QStringList &reasons, bool playerChosen,
                  const QMap<QString, QString> *svars = nullptr)
 {
@@ -173,13 +185,28 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         if ((key == QLatin1String("TargetMax") && value.trimmed() != QLatin1String("1")) ||
             (key == QLatin1String("TargetMin") && value.trimmed() != QLatin1String("0") &&
              value.trimmed() != QLatin1String("1"))) {
-            // Several arrows are read for the effects that act on each target; anything but plain integers
-            // with min <= max stays manual.
-            if (!takesSeveralTargets(ability.api) || !isInteger(value) || value.trimmed().toInt() < 1 ||
-                ability.param(QStringLiteral("TargetMin")).trimmed().toInt() >
-                    (ability.has(QStringLiteral("TargetMax")) ? ability.param(QStringLiteral("TargetMax")).trimmed().toInt()
-                                                              : 1)) {
+            // Several arrows are read for the effects that act on each target. TargetMax may also be an amount the
+            // server works out when the spell resolves (`X`, `Count$...`); anything else stays manual (targets:many).
+            bool countOk = takesSeveralTargets(ability.api) && isInteger(value) && value.trimmed().toInt() >= 1;
+            if (takesSeveralTargets(ability.api) && key == QLatin1String("TargetMax") && !isInteger(value)) {
+                countOk = targetMaxIsComputable(ability, value, svars);
+            }
+            const QString maxText = ability.has(QStringLiteral("TargetMax")) ? ability.param(QStringLiteral("TargetMax")).trimmed()
+                                                                             : QStringLiteral("1");
+            if (countOk && isInteger(maxText) && ability.param(QStringLiteral("TargetMin")).trimmed().toInt() > maxText.toInt()) {
+                countOk = false;
+            }
+            if (!countOk) {
                 reasons.append(QStringLiteral("targets:many"));
+            }
+            continue;
+        }
+        if ((key == QLatin1String("TargetsWithSameController") || key == QLatin1String("TargetsWithDifferentControllers") ||
+             key == QLatin1String("TargetUnique")) &&
+            takesSeveralTargets(ability.api)) {
+            // Checked when the targets are read (findTargets); TargetUnique holds for one link by itself.
+            if (key != QLatin1String("TargetUnique") && value.trimmed() != QLatin1String("True")) {
+                reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             }
             continue;
         }
@@ -480,7 +507,7 @@ void checkChain(const CardFace &face,
         }
     }
     if (ability.has(QStringLiteral("ValidTgts")) && ++targeted == 2) {
-        reasons.append(QStringLiteral("targets:many"));
+        reasons.append(QStringLiteral("targets:links")); // arrows are not tied to a link: one targeted link per spell
     }
 
     const QString sub = ability.param(QStringLiteral("SubAbility"));
