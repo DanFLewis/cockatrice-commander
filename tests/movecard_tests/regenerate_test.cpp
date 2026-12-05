@@ -381,3 +381,5 @@ TEST_F(RegenerateTest, ShieldExpiresAtEndOfTurn)
     game->setActivePlayer(1);
     EXPECT_EQ(game->regenShieldsOf(1, bear->getId()), 0);
 }
+
+} // namespace

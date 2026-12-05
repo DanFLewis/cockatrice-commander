@@ -30,7 +30,7 @@ const QString kConsume = QStringLiteral("consume");
 class GrantShieldEffect : public PlannedEffect
 {
 public:
-    GrantShieldEffect(Server_Game *_game, Server_Card *_card, Server_Player *_controller, const QString &_sourceName)
+    GrantShieldEffect(Server_Game *_game, Server_Card *_card, Server_AbstractPlayer *_controller, const QString &_sourceName)
         : game(_game), card(_card), controller(_controller), sourceName(_sourceName)
     {
     }
@@ -56,7 +56,7 @@ public:
 private:
     Server_Game *game;
     Server_Card *card;
-    Server_Player *controller;
+    Server_AbstractPlayer *controller;
     QString sourceName;
 };
 
@@ -76,7 +76,7 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         Server_Card *card = nullptr;
-        Server_Player *controller = nullptr;
+        Server_AbstractPlayer *controller = nullptr;
         if (link.has(QStringLiteral("ValidTgts"))) {
             if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
                 return QStringLiteral("this effect needs a permanent as its target");

@@ -13,8 +13,11 @@ namespace
 /// Other Defined$ values (Enchanted, ParentTarget, a group of creatures) stay manual.
 QStringList checkRegenerate(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"ValidTgts", "Defined", "TargetMin", "TargetMax"};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax"};
+    // Defined$ is judged below (the generic player check doesn't know a permanent's Self), so it is left out here.
+    ScriptAbility rest = ability;
+    rest.params.removeIf([](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Defined"); });
+    QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
     if (ability.has(QStringLiteral("ValidTgts"))) {
         if (ability.has(QStringLiteral("Defined"))) {
             reasons.append(QStringLiteral("targets:Regenerate.defined"));
