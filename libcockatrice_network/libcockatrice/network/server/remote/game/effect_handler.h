@@ -4,6 +4,8 @@
 #include "server_card_effects.h"
 #include "server_prompt.h"
 
+#include <libcockatrice/rules/valid_selector.h>
+
 #include <QHash>
 #include <QList>
 #include <QMap>
@@ -93,6 +95,10 @@ struct EffectPlanContext
     /// that creates tokens starts its plan from it (effectsupport::TokenPlan::total) and writes the new total back,
     /// so the cap counts the whole resolve. Null in a context built for a valid-target query.
     int *tokensPlanned = nullptr;
+    /// What the tokens of earlier Token links will be on the battlefield (one entry per token), so a count evaluated
+    /// later in the same resolve sees them. Fewer entries than *tokensPlanned means some tokens (a copy, a played
+    /// token) are not modelled, and a board count after them can't be trusted. Null in a valid-target query.
+    QList<rules::CardFacts> *plannedTokenFacts = nullptr;
     std::function<bool(const Server_Card *)> isLeaving;     ///< a card an earlier link sends off the battlefield
     std::function<void(const Server_Card *)> markLeaving;   ///< records that this link does so
     std::function<bool(const Server_Card *)> isDamaged;     ///< a card an earlier link damages

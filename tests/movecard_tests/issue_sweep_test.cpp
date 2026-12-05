@@ -500,6 +500,14 @@ TEST_F(IssueSweepScenario, AeridActivationMakesAHeartwoodAndIsNotAManaAbility)
     EXPECT_EQ(resolveOffer(players[0], offersOf(players[0])[0]), Response::RespOk) << refusalText().toStdString();
     EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Heartwood"), before + 1);
     EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Aerid Konstrari"), 1) << "no copy of Aerid";
+    // "Then Aerid gets +X/+0, X the artifacts you control": X counts the Heartwood just made (webatrice #120).
+    int artifacts = 0;
+    for (Server_Card *each : players[0]->getZones().value(ZoneNames::TABLE)->getCards()) {
+        artifacts += each->getName() == QLatin1String("Heartwood") ? 1 : 0;
+    }
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs().first().addPower, artifacts);
+    EXPECT_EQ(game->getEotBuffs().first().targetCardId, aerid->getId());
     Response_CardSupport support;
     ASSERT_TRUE(serverrules::describeCardSupport(&server.library, "Aerid Konstrari", QString(), support));
     for (const auto &ability : support.abilities()) {
