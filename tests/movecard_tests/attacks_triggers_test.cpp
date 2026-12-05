@@ -351,6 +351,8 @@ protected:
     }
 };
 
+} // namespace
+
 TEST_F(AttacksTriggersTest, SelfTriggerIsOfferedWhenTheAttackersAreConfirmed)
 {
     startGame();
