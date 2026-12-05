@@ -1,5 +1,7 @@
 #include <QSet>
 #include <gtest/gtest.h>
+#include <libcockatrice/rules/alt_cast_spec.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/trigger_mode.h>
@@ -240,11 +242,11 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
     EXPECT_EQ(names, (QSet<QString>{"ChangesZone", "Phase", "Attacks", "AttackersDeclared", "AttackerBlocked",
                                      "AttackerBlockedByCreature", "AttackerUnblocked", "SpellCast", "DamageDone",
                                      "Drawn", "Taps", "LifeGained", "BecomesTarget", "ChangesZoneAll",
-                                     "FinalChapter"}));
+                                     "Cycled", "FinalChapter"}));
     EXPECT_EQ(apis, (QSet<QString>{"ChangesZone", "Phase", "Attacks", "AttackersDeclared", "AttackerBlocked",
                                     "AttackerBlockedByCreature", "AttackerUnblocked", "SpellCast", "DamageDone",
                                     "DamageDoneOnce", "Drawn", "Taps", "LifeGained", "BecomesTarget", "ChangesZoneAll",
-                                    "AbilityResolves", "AbilityTriggered"}));
+                                    "Cycled", "AbilityResolves", "AbilityTriggered"}));
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Entered), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Dies), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Phase), nullptr);
@@ -259,7 +261,32 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::ChapterResolved), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::ChapterTriggered), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::ChangesZoneAll), nullptr);
+    EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Cycled), nullptr);
     EXPECT_EQ(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::None), nullptr);
+}
+
+TEST(TriggerModeTable, CycledReadsItsParametersAndKeepsLimitsManual)
+{
+    const TriggerSpec self = specOf("Mode$ Cycled | ValidCard$ Card.Self | Execute$ X");
+    EXPECT_EQ(self.event, TriggerSpec::Event::Cycled);
+    EXPECT_TRUE(self.selfOnly);
+    EXPECT_TRUE(self.unsupported.isEmpty());
+    const TriggerSpec watcher =
+        specOf("Mode$ Cycled | ValidCard$ Card.YouOwn | TriggerZones$ Battlefield | ValidPlayer$ You | Execute$ X");
+    EXPECT_FALSE(watcher.selfOnly);
+    EXPECT_TRUE(watcher.unsupported.isEmpty());
+    EXPECT_FALSE(specOf("Mode$ Cycled | ValidCard$ Card | FirstTime$ True | Execute$ X").unsupported.isEmpty());
+    EXPECT_FALSE(specOf("Mode$ Cycled | ValidCard$ Card | TriggerZones$ Graveyard | Execute$ X").unsupported.isEmpty());
+}
+
+TEST(AltCastSpecTypeCycling, SearchLinkIsSupported)
+{
+    const rules::AltCastSpec spec = rules::AltCastSpec::parse(QStringLiteral("TypeCycling:Basic:2"));
+    ASSERT_TRUE(spec.isSupported());
+    EXPECT_TRUE(rules::checkAbilityLink(spec.typeCyclingLink()).isEmpty());
+    EXPECT_EQ(spec.typeCyclingLink().param(QStringLiteral("ChangeType")), QStringLiteral("Land.Basic"));
+    EXPECT_TRUE(rules::isTypeCyclingOffer(rules::kTypeCyclingOfferBase));
+    EXPECT_FALSE(rules::isTypeCyclingOffer(1000));
 }
 
 TEST(TriggerModeTable, ChangesZoneAllReadsZonesAndKeepsLimitsManual)
