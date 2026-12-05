@@ -452,13 +452,14 @@ void checkChain(const CardFace &face,
 }
 
 /// Keywords a static may grant while the server can still run the card: the ones combat reads, plus the
-/// plain ones that change nothing it checks. Hexproof, Shroud and a fixed Ward are shown on the card but
+/// plain ones that change nothing it checks. Hexproof, Shroud, a fixed Ward, Flash, Convoke and the plain trigger keywords are shown on the card but
 /// target legality does not read granted keywords yet (KW-S2c), so the server does not enforce them.
 bool isGrantableKeyword(const QString &keyword)
 {
     static const QSet<QString> grantable = {"Flying",       "Reach",   "Trample",       "Deathtouch", "Lifelink",
                                             "First Strike", "Double Strike", "Vigilance", "Menace",  "Haste",
-                                            "Defender",     "Indestructible", "Hexproof", "Shroud"};
+                                            "Defender",     "Indestructible", "Hexproof", "Shroud",
+                                            "Flash",        "Convoke", "Cascade", "Exalted", "Prowess", "Melee"};
     return grantable.contains(keyword) || isFixedWard(keyword);
 }
 
