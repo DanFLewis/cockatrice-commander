@@ -19,6 +19,7 @@ set(servatrice_SOURCES
     src/serversocketinterface.cpp
     src/settingscache.cpp
     src/isl_interface.cpp
+    src/issue_reporter.cpp
     src/signalhandler.cpp
     src/trusted_sources.cpp
     ${VERSION_STRING_CPP}

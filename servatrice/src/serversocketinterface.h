@@ -21,6 +21,7 @@
 #define SERVERSOCKETINTERFACE_H
 
 #include "libcockatrice/protocol/pb/response.pb.h"
+#include "issue_reporter.h"
 #include "libcockatrice/protocol/pb/server_message.pb.h"
 
 #include <QAbstractSocket>
@@ -58,6 +59,7 @@ class Command_DeckShareRemove;
 class Command_DeckShareDownload;
 class Command_DeckHistoryList;
 class Command_DeckSyncCheck;
+class Command_ReportIssue;
 class Command_ReplayList;
 class Command_ReplayDownload;
 class Command_ReplayModifyMatch;
@@ -165,6 +167,10 @@ private:
     bool syncCheckHelper(int userId, qint64 sinceSecs, Response_DeckSyncStatus *status);
     Response::ResponseCode cmdDeckSyncCheck(const Command_DeckSyncCheck &cmd, ResponseContainer &rc);
     Response::ResponseCode cmdDeckHistoryList(const Command_DeckHistoryList &cmd, ResponseContainer &rc);
+    /// Files the report on GitHub without blocking; the response is sent later, so this returns RespNothing.
+    Response::ResponseCode cmdReportIssue(const Command_ReportIssue &cmd, ResponseContainer &rc);
+    QString issueGameContext(int gameId) const;
+    void sendIssueOutcome(int cmdId, const IssueOutcome &outcome);
     Response::ResponseCode cmdDeckDownloadPublic(const Command_DeckDownloadPublic &cmd, ResponseContainer &rc);
     Response::ResponseCode cmdDeckShareCreate(const Command_DeckShareCreate &cmd, ResponseContainer &rc);
     Response::ResponseCode cmdDeckShareList(const Command_DeckShareList &cmd, ResponseContainer &rc);
