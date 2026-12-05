@@ -397,6 +397,9 @@ public:
     void noteEntered(QObject *card);
     /// Remembers an event about @p card (a Server_Card) as it is now, e.g. it became tapped or targeted.
     void noteCardEvent(rules::TriggerSpec::Event kind, QObject *card, int sourceControllerId = -1);
+    /// Remembers that @p card, a Server_Card now in @p playerId's graveyard, was discarded from that player's hand by an
+    /// effect or cycling. Nothing when automation is off. A card moved from hand to graveyard by hand is not noted.
+    void noteDiscard(QObject *card, int playerId);
     /// Remembers an event that happened to a player (drew a card, gained life). Nothing when automation is off.
     void notePlayerEvent(rules::TriggerSpec::Event kind, int playerId);
     void clearEntered()
@@ -414,8 +417,8 @@ public:
     /// Remembers a ChangesZoneAll batch. Cards one command moves from and to the same zone names in several calls
     /// (an effect moving a graveyard one card at a time) are one batch.
     void noteZoneBatch(const TriggerEvent &batch);
-    /// Offers only the ChangesZoneAll batches of the command (what a resolve, an ability or combat damage moved),
-    /// and forgets every other event.
+    /// Offers only the ChangesZoneAll batches and discards of the command (what a resolve, an ability or combat damage
+    /// moved), and forgets every other event.
     void offerZoneBatches(GameEventStorage &ges);
     bool isTurnOrderReversed() const
     {

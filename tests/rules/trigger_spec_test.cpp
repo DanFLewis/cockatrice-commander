@@ -241,11 +241,11 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
     EXPECT_EQ(names, (QSet<QString>{"ChangesZone", "Phase", "Attacks", "AttackersDeclared", "AttackerBlocked",
                                      "AttackerBlockedByCreature", "AttackerUnblocked", "SpellCast", "DamageDone",
                                      "Drawn", "Taps", "LifeGained", "BecomesTarget", "ChangesZoneAll",
-                                     "Cycled", "FinalChapter"}));
+                                     "Cycled", "FinalChapter", "Discarded"}));
     EXPECT_EQ(apis, (QSet<QString>{"ChangesZone", "Phase", "Attacks", "AttackersDeclared", "AttackerBlocked",
                                     "AttackerBlockedByCreature", "AttackerUnblocked", "SpellCast", "DamageDone",
                                     "DamageDoneOnce", "Drawn", "Taps", "LifeGained", "BecomesTarget", "ChangesZoneAll",
-                                    "Cycled", "AbilityResolves", "AbilityTriggered"}));
+                                    "Cycled", "AbilityResolves", "AbilityTriggered", "Discarded"}));
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Entered), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Dies), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Phase), nullptr);
@@ -260,6 +260,7 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::ChapterResolved), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::ChapterTriggered), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::ChangesZoneAll), nullptr);
+    EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Discarded), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Cycled), nullptr);
     EXPECT_EQ(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::None), nullptr);
 }
@@ -313,4 +314,17 @@ TEST(TriggerModeTable, UnknownModeStaysUnsupportedWithTheSameReason)
     EXPECT_FALSE(spec.supported());
     EXPECT_EQ(spec.event, TriggerSpec::Event::None);
     EXPECT_EQ(spec.unsupported, QStringList{"trigger:NoSuchMode"});
+}
+
+TEST(TriggerModeTable, DiscardedReadsCardAndPlayerAndKeepsCauseManual)
+{
+    const TriggerSpec ok = specOf("Mode$ Discarded | ValidPlayer$ You | ValidCard$ Creature.YouOwn | "
+                                  "TriggerZones$ Battlefield | Execute$ X");
+    EXPECT_EQ(ok.event, TriggerSpec::Event::Discarded);
+    EXPECT_EQ(ok.player, TriggerSpec::PlayerFilter::You);
+    EXPECT_TRUE(ok.supported()) << ok.unsupported.join(",").toStdString();
+    EXPECT_TRUE(specOf("Mode$ Discarded | ValidCard$ Card | Execute$ X").supported());
+    EXPECT_FALSE(specOf("Mode$ Discarded | ValidCard$ Card | ValidCause$ Spell | Execute$ X").supported());
+    EXPECT_FALSE(specOf("Mode$ Discarded | ValidPlayer$ Player.Other | ValidCard$ Card | Execute$ X").supported());
+    EXPECT_FALSE(specOf("Mode$ Discarded | ValidCard$ Card | TriggerZones$ Graveyard | Execute$ X").supported());
 }

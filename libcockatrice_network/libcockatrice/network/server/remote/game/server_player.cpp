@@ -1422,6 +1422,13 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
     if (moveCard(ges, hand, {&move}, grave, 0, 0) != Response::RespOk) {
         return Response::RespContextError;
     }
+    {
+        // A cycled card is discarded as a cost; the card is a new object in the graveyard now.
+        Server_Card *gone = grave->getCards().isEmpty() ? nullptr : grave->getCards().last();
+        if (gone && gone->getName() == cardName) {
+            game->noteDiscard(gone, playerId);
+        }
+    }
     game->noteTriggerEvent(cycled);
     int drawn = 0;
     if (check.search) {
