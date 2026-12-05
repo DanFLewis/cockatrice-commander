@@ -1,5 +1,5 @@
 /** @file target_keywords_test.cpp
- *  @brief UnlessCost$ prompts to the paying player (PROMPT-S6).
+ *  @brief Targeting reads Shroud, Hexproof and Ward (TARGET-KW).
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -17,7 +17,6 @@
 #include "server_test_helpers.h"
 
 #include <QList>
-#include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
@@ -325,11 +324,6 @@ protected:
         return result;
     }
 };
-
-int lifeOf(Server_Player *player)
-{
-    return player->getCounters().value(0)->getCount();
-}
 
 /// Puts a Bolt of @p caster on its stack, points it at @p target and resolves it.
 #define CAST_AT(caster, target, out)                                                              Server_Card *out = place(caster, "Test Bolt", ZoneNames::STACK);                              ASSERT_NE(out, nullptr);                                                                      ASSERT_EQ(arrowCmd(caster, out, players[1], target), Response::RespOk)
