@@ -16,6 +16,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/copy_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -28,7 +29,12 @@ QString keyOf(const Server_Card *card)
     return QStringLiteral("c%1").arg(card->getId());
 }
 
-void refuse(Server_Game *game, Server_Player *controller, const Server_Card *card, const QString &reason, GameEventStorage &ges)
+void refuse(Server_Game *game,
+            Server_Player *controller,
+            const Server_Card *card,
+            const QString &reason,
+            GameEventStorage &ges,
+            const QString &what = QStringLiteral("enters as a copy"))
 {
     Q_UNUSED(game);
     Event_GameLogNotice notice;
@@ -36,7 +42,7 @@ void refuse(Server_Game *game, Server_Player *controller, const Server_Card *car
     notice.set_card_id(card->getId());
     notice.set_card_name(card->getName().toStdString());
     notice.set_zone_name(ZoneNames::TABLE);
-    notice.set_reason(QStringLiteral("enters as a copy by hand: %1").arg(reason).toStdString());
+    notice.set_reason(QStringLiteral("%1 by hand: %2").arg(what, reason).toStdString());
     ges.enqueueGameEvent(notice, controller->getPlayerId());
 }
 
@@ -68,6 +74,97 @@ QList<Server_Card *> candidatesFor(Server_Game *game,
     return candidates;
 }
 
+/// "As it enters, choose a type / color" (PROMPT-S4b): asks, or applies a list of one, for @p card. Returns true when a
+/// prompt is now open.
+bool offerEnterChoice(Server_Game *game,
+                      const rules::CardScriptLibrary &library,
+                      const rules::EtbChooseSpec &spec,
+                      Server_Player *controller,
+                      Server_Card *card,
+                      bool asked,
+                      GameEventStorage &ges)
+{
+    const QString what = QStringLiteral("enters with a choice");
+    if (!spec.isReadable()) {
+        refuse(game, controller, card, spec.unsupported.join(QStringLiteral(", ")), ges, what);
+        return false;
+    }
+    const QStringList creatureTypes = library.creatureTypes();
+    const rules::ChooseSpec choose = rules::ChooseSpec::parse(spec.link, &creatureTypes);
+    if (!choose.reasons.isEmpty()) {
+        refuse(game, controller, card, choose.reasons.join(QStringLiteral(", ")), ges, what);
+        return false;
+    }
+    const bool isColor = choose.kind == rules::ChooseSpec::Color;
+    if (choose.options.size() == 1) { // nothing to ask
+        ResolveRecord record;
+        record.noSpell = true;
+        record.spellName = QStringLiteral("Enters with a choice");
+        record.casterPlayerId = controller->getPlayerId();
+        effecthandlers::applyChoice(card, controller, isColor, choose.options.first(), ges, record.steps);
+        game->pushResolveRecord(record);
+        card->setEtbReplacementApplied(true);
+        return false;
+    }
+    if (game->getPendingResolve() || asked) {
+        refuse(game, controller, card, QStringLiteral("another question is waiting for an answer"), ges, what);
+        return false;
+    }
+    PendingResolve pending;
+    pending.promptId = game->newPromptId();
+    pending.casterId = controller->getPlayerId();
+    pending.responderId = controller->getPlayerId();
+    pending.cardId = card->getId();
+    pending.cardName = card->getName();
+    pending.enterCopy = true;
+    pending.enterChoice = true;
+    pending.spec.kind = PromptSpec::PickMode;
+    pending.spec.min = 1;
+    pending.spec.max = 1;
+    pending.spec.text = isColor ? QStringLiteral("Choose a color for %1").arg(card->getName())
+                                : QStringLiteral("Choose a type for %1").arg(card->getName());
+    for (const QString &option : choose.options) {
+        PromptOption o;
+        o.key = option;
+        o.label = option;
+        pending.spec.options.append(o);
+    }
+    pending.deadline = game->promptDeadline();
+    game->openPrompt(pending, ges);
+    return true;
+}
+
+/// Applies the answer to an enters-with-a-choice prompt; the card keeps no choice when the player declined.
+Response::ResponseCode answerEnterChoice(Server_Game *game,
+                                         const rules::CardScriptLibrary *library,
+                                         Server_Player *controller,
+                                         Server_Card *card,
+                                         const rules::CardFace *face,
+                                         const QStringList &keys,
+                                         GameEventStorage &ges)
+{
+    const rules::EtbChooseSpec spec = rules::EtbChooseSpec::parse(*face);
+    const QStringList creatureTypes = library->creatureTypes();
+    const rules::ChooseSpec choose = rules::ChooseSpec::parse(spec.link, &creatureTypes);
+    if (!spec.isReadable() || !choose.reasons.isEmpty() ||
+        (!keys.isEmpty() && !choose.options.contains(keys.first()))) {
+        game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the choice is no longer on offer"), ges);
+        return Response::RespContextError;
+    }
+    game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+    if (!keys.isEmpty()) {
+        ResolveRecord record;
+        record.noSpell = true;
+        record.spellName = QStringLiteral("Enters with a choice");
+        record.casterPlayerId = controller->getPlayerId();
+        effecthandlers::applyChoice(card, controller, choose.kind == rules::ChooseSpec::Color, keys.first(), ges,
+                                    record.steps);
+        game->pushResolveRecord(record);
+    }
+    card->setEtbReplacementApplied(true);
+    return Response::RespOk;
+}
+
 } // namespace
 
 void offerEnterCopies(Server_Game *game, GameEventStorage &ges)
@@ -92,7 +189,15 @@ void offerEnterCopies(Server_Game *game, GameEventStorage &ges)
             continue;
         }
         const rules::EtbCopySpec spec = rules::EtbCopySpec::parse(*face);
-        if (!spec.present || rules::checkSupport(*face).vetoed) {
+        if (!spec.present) {
+            // The other enters replacement the server reads: a creature type or color chosen as it enters.
+            const rules::EtbChooseSpec choose = rules::EtbChooseSpec::parse(*face);
+            if (choose.present && !rules::checkSupport(*face).vetoed) {
+                asked = offerEnterChoice(game, *library, choose, controller, card, asked, ges) || asked;
+            }
+            continue;
+        }
+        if (rules::checkSupport(*face).vetoed) {
             continue;
         }
         if (!spec.isReadable()) {
@@ -153,6 +258,9 @@ Response::ResponseCode answerEnterCopy(Server_Game *game,
     if (!card || !face || controller->getConceded() || !card->getCopyOf().isEmpty() || card->getFaceDown()) {
         game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the card is no longer on the battlefield"), ges);
         return Response::RespContextError;
+    }
+    if (pending.enterChoice) {
+        return answerEnterChoice(game, library, controller, card, face, keys, ges);
     }
     const rules::EtbCopySpec spec = rules::EtbCopySpec::parse(*face);
     Server_Card *chosen = nullptr;

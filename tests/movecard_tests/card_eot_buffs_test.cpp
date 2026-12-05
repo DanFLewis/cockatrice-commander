@@ -539,7 +539,7 @@ TEST_F(EotBuffsTest, SimpleCasesAreSupportedAndVariableOnesAreNot)
                     .contains("param:Pump.Duration"));
     EXPECT_TRUE(reasons("A:SP$ Pump | ValidTgts$ Creature | KW$ Protection from red\n")
                     .contains("pump-param:KW.Protection from red"));
-    EXPECT_TRUE(reasons("A:SP$ Pump | Defined$ Self | NumAtt$ 1\n").contains("param:Pump.Defined"));
+    EXPECT_TRUE(reasons("A:SP$ Pump | Defined$ TriggeredCard | NumAtt$ 1\n").contains("defined:Pump.TriggeredCard"));
     EXPECT_TRUE(reasons("A:SP$ Pump | NumAtt$ 1\n").contains("targets:none"));
 }
 

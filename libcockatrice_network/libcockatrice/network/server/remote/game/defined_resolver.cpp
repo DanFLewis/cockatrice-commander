@@ -1,0 +1,109 @@
+#include "defined_resolver.h"
+
+#include "server_card.h"
+#include "server_cardzone.h"
+#include "server_player.h"
+#include "server_rules_support.h"
+
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/utility/zone_names.h>
+
+using effecthandlers::nameOf;
+
+namespace definedresolver
+{
+
+QString resolveCards(const rules::DefinedSpec &spec,
+                     const EffectPlanContext &ctx,
+                     const QString &zoneName,
+                     QList<EffectTarget> &out)
+{
+    const QString where = zoneName == QLatin1String(ZoneNames::TABLE) ? QStringLiteral("battlefield")
+                                                                      : QStringLiteral("graveyard");
+    // One named card: it must be in the zone the link works on, and not already leaving it.
+    auto add = [&](Server_Card *card) -> QString {
+        Server_CardZone *zone = card ? card->getZone() : nullptr;
+        auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+        if (!card || !zone || !holder || zone->getName() != zoneName) {
+            return QStringLiteral("%1 is not on the %2; resolve it by hand").arg(card ? nameOf(card) : spec.form, where);
+        }
+        if (ctx.isLeaving && ctx.isLeaving(card)) {
+            return QStringLiteral("%1 would leave the %2 before this effect; resolve it by hand").arg(nameOf(card), where);
+        }
+        out.append({nullptr, card, holder});
+        return {};
+    };
+    using Kind = rules::DefinedSpec::Kind;
+    switch (spec.kind) {
+        case Kind::Self:
+            if (!ctx.sourcePermanent) {
+                return QStringLiteral("this effect needs its own card (Defined$ Self); resolve it by hand");
+            }
+            return add(ctx.sourcePermanent);
+        case Kind::Targeted: {
+            QList<EffectTarget> named = ctx.targets;
+            if (named.isEmpty() && (ctx.targetCard || ctx.targetPlayer)) {
+                named.append({ctx.targetPlayer, ctx.targetCard, ctx.targetController});
+            }
+            if (named.isEmpty()) {
+                return QStringLiteral("this effect needs the target of an earlier link, and there is none; resolve it by hand");
+            }
+            for (const EffectTarget &each : named) {
+                if (!each.card) {
+                    return QStringLiteral("this spell targets a player, not a card");
+                }
+                if (const QString reason = add(each.card); !reason.isEmpty()) {
+                    return reason;
+                }
+            }
+            return {};
+        }
+        case Kind::Enchanted:
+        case Kind::Equipped: {
+            Server_Card *host = ctx.sourcePermanent ? ctx.sourcePermanent->getParentCard() : nullptr;
+            if (!host) {
+                return QStringLiteral("%1 is not attached to anything; resolve it by hand")
+                    .arg(ctx.sourcePermanent ? nameOf(ctx.sourcePermanent) : QStringLiteral("this card"));
+            }
+            return add(host);
+        }
+        case Kind::Remembered:
+            if (!ctx.remembered || !ctx.remembered->produced) {
+                return QStringLiteral("this effect reads cards remembered by another resolve, which the server does not "
+                                      "keep; resolve it by hand");
+            }
+            for (Server_Card *card : ctx.remembered->cards) {
+                if (const QString reason = add(card); !reason.isEmpty()) {
+                    return reason;
+                }
+            }
+            return {};
+        case Kind::ValidCards: {
+            if (zoneName != QLatin1String(ZoneNames::TABLE) || !spec.isSupported() || !ctx.library) {
+                return QStringLiteral("Defined$ %1 is not resolved by the server yet").arg(spec.form);
+            }
+            for (Server_Player *player : ctx.players) {
+                Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+                for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                    const rules::Match m = spec.selector.matches(serverrules::factsOf(
+                        *ctx.library, permanent, player == ctx.caster,
+                        ctx.sourcePermanent && permanent == ctx.sourcePermanent));
+                    if (m == rules::Match::Unknown) {
+                        return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                            .arg(nameOf(permanent), spec.form);
+                    }
+                    if (m == rules::Match::Yes && !(ctx.isLeaving && ctx.isLeaving(permanent))) {
+                        out.append({nullptr, permanent, player});
+                    }
+                }
+            }
+            return {};
+        }
+        case Kind::Unsupported:
+            break;
+    }
+    return QStringLiteral("Defined$ %1 is not resolved by the server yet").arg(spec.form);
+}
+
+} // namespace definedresolver
