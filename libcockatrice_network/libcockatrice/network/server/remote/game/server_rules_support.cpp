@@ -330,8 +330,19 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
                 continue;
             }
             for (const rules::ScriptAbility &ability : face->statics) {
-                // A plain AddType$ the server reads (grantedTypesOf feeds factsOf) leaves type tests answerable.
-                if (rules::changesTypes(ability) && !rules::TypeGrant::parse(ability).supported()) {
+                // A plain AddType$ of subtypes only (a land type, Angel) is read by grantedTypesOf, which feeds factsOf,
+                // so it leaves card-type tests (Creature, Land ...) answerable. A card type, or anything else, does not.
+                if (rules::changesTypes(ability)) {
+                    const rules::TypeGrant grant = rules::TypeGrant::parse(ability);
+                    static const QStringList cardTypes = {"Artifact", "Battle", "Creature", "Enchantment", "Instant",
+                                                          "Kindred",  "Land",   "Planeswalker", "Sorcery", "Tribal"};
+                    bool subtypesOnly = grant.supported();
+                    for (const QString &type : grant.types) {
+                        subtypesOnly = subtypesOnly && !cardTypes.contains(type);
+                    }
+                    if (subtypesOnly) {
+                        continue;
+                    }
                     return true;
                 }
             }
