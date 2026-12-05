@@ -74,6 +74,17 @@ void parseTriggers(AnimateSpec &spec, const QString &value, const QMap<QString, 
         refuse(spec, QStringLiteral("grants:Triggers.count"));
         return;
     }
+    // A trigger whose chain holds another Animate is read, not recursed forever.
+    static thread_local int depth = 0;
+    if (depth > 2) {
+        refuse(spec, QStringLiteral("grants:Triggers.depth"));
+        return;
+    }
+    struct DepthGuard
+    {
+        DepthGuard() { ++depth; }
+        ~DepthGuard() { --depth; }
+    } guard;
     CardFace scratch; // checkChain reads only the SVars of the face the trigger came from
     scratch.svars = svars;
     for (const QString &raw : names) {
