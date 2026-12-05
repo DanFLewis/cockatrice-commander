@@ -38,7 +38,7 @@ const QString kAfterCopy = QStringLiteral("afterCopy");
 const QString kNotePrefix = QStringLiteral("Copy of: ");
 
 /// Why @p card can't be copied by the server, or an empty string.
-QString copyBlock(const EffectPlanContext &ctx, const Server_Card *card)
+QString copyBlock(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
     if (!card->getZone() || card->getZone()->getName() != ZoneNames::TABLE) {
         return QStringLiteral("the card to copy is not on the battlefield; copy it by hand");
@@ -49,7 +49,7 @@ QString copyBlock(const EffectPlanContext &ctx, const Server_Card *card)
     if (!card->getTokenScript().isEmpty() || !card->getCopyOf().isEmpty() || !card->getActiveFace().isEmpty()) {
         return QStringLiteral("%1 is a token, a copy or in another face; copy it by hand").arg(nameOf(card));
     }
-    const rules::CardFace *face = serverrules::faceOf(*ctx.library, card);
+    const rules::CardFace *face = serverrules::faceOf(library, card);
     if (!face || !face->copyFaceFrom.isEmpty()) {
         return QStringLiteral("the server has no script for %1; copy it by hand").arg(nameOf(card));
     }
@@ -121,19 +121,7 @@ public:
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
-        const QString beforeNote = card->getAnnotation();
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = controller->getPlayerId();
-        step.cardId = card->getId();
-        step.data.insert(kBeforeCopy, card->getCopyOf());
-        step.data.insert(kBeforeNote, beforeNote);
-        card->setCopyOf(copiedName);
-        controller->setCardAttrHelper(ges, controller->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrAnnotation,
-                                      annotationWithCopy(beforeNote, copiedName));
-        step.data.insert(kAfterCopy, copiedName);
-        undoSteps.append(step);
+        effecthandlers::applyCloneCopy(card, controller, copiedName, ges, undoSteps);
     }
 
 private:
@@ -141,6 +129,37 @@ private:
     Server_Player *controller;
     QString copiedName;
 };
+
+} // namespace
+
+QString effecthandlers::copyBlockReason(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    return copyBlock(library, card);
+}
+
+void effecthandlers::applyCloneCopy(Server_Card *card,
+                                    Server_Player *controller,
+                                    const QString &copiedName,
+                                    GameEventStorage &ges,
+                                    QList<ResolveUndoStep> &undoSteps)
+{
+    const QString beforeNote = card->getAnnotation();
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::Handler;
+    step.handler = kFamily;
+    step.playerId = controller->getPlayerId();
+    step.cardId = card->getId();
+    step.data.insert(kBeforeCopy, card->getCopyOf());
+    step.data.insert(kBeforeNote, beforeNote);
+    card->setCopyOf(copiedName);
+    controller->setCardAttrHelper(ges, controller->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrAnnotation,
+                                  annotationWithCopy(beforeNote, copiedName));
+    step.data.insert(kAfterCopy, copiedName);
+    undoSteps.append(step);
+}
+
+namespace
+{
 
 class CopyHandler : public EffectHandler
 {
@@ -189,12 +208,16 @@ public:
             if (!copied) {
                 return QStringLiteral("the permanent to copy is not on the battlefield; copy it by hand");
             }
-            if (const QString reason = copyBlock(ctx, copied); !reason.isEmpty()) {
+            if (const QString reason = copyBlock(*ctx.library, copied); !reason.isEmpty()) {
                 return reason;
             }
-            if (spec.numCopies > effectsupport::MAX_TOKENS_PER_RESOLVE) {
+            const int already = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
+            if (already + spec.numCopies > effectsupport::MAX_TOKENS_PER_RESOLVE) {
                 return QStringLiteral("this would create more than %1 tokens; create them by hand")
                     .arg(effectsupport::MAX_TOKENS_PER_RESOLVE);
+            }
+            if (ctx.tokensPlanned) {
+                *ctx.tokensPlanned = already + spec.numCopies;
             }
             const rules::CardFace *face = serverrules::faceOf(*ctx.library, copied);
             int p = 0;
@@ -224,7 +247,7 @@ public:
                 for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
                     const rules::CardFacts facts =
                         serverrules::factsOf(*ctx.library, card, player == ctx.caster, card == source);
-                    if (spec.choicesSelector.matches(facts) == rules::Match::Yes && copyBlock(ctx, card).isEmpty()) {
+                    if (spec.choicesSelector.matches(facts) == rules::Match::Yes && copyBlock(*ctx.library, card).isEmpty()) {
                         candidates.append(card);
                     }
                 }
@@ -261,7 +284,7 @@ public:
             if (!copied) {
                 return QStringLiteral("the chosen permanent can no longer be copied; copy by hand");
             }
-        } else if (const QString reason = copyBlock(ctx, copied); !reason.isEmpty()) {
+        } else if (const QString reason = copyBlock(*ctx.library, copied); !reason.isEmpty()) {
             return reason;
         }
         out.effects.append(std::make_shared<CloneEffect>(source, controller, copied->getName()));
@@ -287,6 +310,7 @@ public:
         Server_Player *p = findLivePlayer(game, step.playerId);
         Server_Card *card = p->getZones().value(ZoneNames::TABLE)->getCard(step.cardId);
         card->setCopyOf(step.data.value(kBeforeCopy).toString());
+        card->setEtbReplacementApplied(false); // an enters-as-a-copy taken back is a by-hand case again
         p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrAnnotation,
                              step.data.value(kBeforeNote).toString());
     }

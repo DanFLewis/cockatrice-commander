@@ -13,6 +13,7 @@ message ServerInfo_Prompt {
         PICK_TEXT = 4;
         DIVIDE = 5;       // answer: one amount per option, in order; each >= min, together exactly total
         ORDER_CARDS = 6;
+        UNLESS_PAY = 7;   // options "pay" / "decline", answered by responder_player_id; the effect follows the answer
     }
 
     message Option {
