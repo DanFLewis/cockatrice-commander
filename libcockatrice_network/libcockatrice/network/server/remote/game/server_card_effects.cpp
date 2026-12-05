@@ -46,6 +46,7 @@
 #include <libcockatrice/rules/repeat_each.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/triggers/chapter.h>
 #include <libcockatrice/rules/token_effect.h>
@@ -1938,10 +1939,30 @@ QString CardEffectResolver::resolve(Server_Card *card,
         if (api == QLatin1String("Cleanup")) {
             if (link.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True")) {
                 remembered.cards.clear();
+                remembered.amount.reset();
                 remembered.produced = false;
                 remembered.highestDiscarded = -1;
             }
             continue;
+        }
+        if (link.has(QStringLiteral("ConditionCheckSVar"))) {
+            rules::ConditionCompare cmp; // Forge default: GE 1
+            if (link.has(QStringLiteral("ConditionSVarCompare")) &&
+                !rules::ConditionCompare::parse(link.param(QStringLiteral("ConditionSVarCompare")), cmp)) {
+                return QStringLiteral("this effect has a condition the server can't read; resolve it by hand");
+            }
+            int left = 0;
+            if (!effectsupport::amountOf(link, QStringLiteral("ConditionCheckSVar"), handlerContext, &left)) {
+                return QStringLiteral("this effect's condition can't be counted; resolve it by hand");
+            }
+            int right = cmp.value;
+            if (!cmp.operandSVar.isEmpty() && !effectsupport::evalAmount(cmp.operandSVar, handlerContext, &right)) {
+                return QStringLiteral("this effect's condition can't be counted; resolve it by hand");
+            }
+            if (!cmp.test(left, right)) {
+                ++supportedEffects;
+                continue;
+            }
         }
         if (link.isSpellSelfExile()) {
             if (card->isOfferedTrigger()) {

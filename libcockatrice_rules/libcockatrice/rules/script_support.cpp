@@ -16,6 +16,7 @@
 #include "pt_static.h"
 #include "repeat_each.h"
 #include "replacement_spec.h"
+#include "static_condition.h"
 #include "target_spec.h"
 #include "token_effect.h"
 #include "trigger_mode.h"
@@ -84,7 +85,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
 /// Parameters any ability may carry: chaining and costs. Costs are not paid or checked yet.
 const QSet<QString> &commonParams()
 {
-    static const QSet<QString> params = {"Cost", "SubAbility", "Optional", "OptionalDecider"};
+    static const QSet<QString> params = {"Cost", "SubAbility", "Optional", "OptionalDecider",
+                                         "ConditionCheckSVar", "ConditionSVarCompare"};
     return params;
 }
 
@@ -296,6 +298,29 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         }
         if (key == QLatin1String("OptionalDecider") && value.trimmed() != QLatin1String("You")) {
             reasons.append(QStringLiteral("param:%1.OptionalDecider").arg(ability.api));
+            continue;
+        }
+        if (key == QLatin1String("ConditionCheckSVar")) {
+            const CountExpr expr = svars ? CountExpr::parseAmount(value, *svars) : CountExpr();
+            const bool ok = expr.isSupported() &&
+                            (!expr.usesTriggerLifeAmount() || triggerScope.hasLifeAmount) &&
+                            (!expr.usesTarget() || targetAvailable);
+            if (!ok) {
+                reasons.append(QStringLiteral("param:%1.ConditionCheckSVar").arg(ability.api));
+            }
+            continue;
+        }
+        if (key == QLatin1String("ConditionSVarCompare")) {
+            ConditionCompare cmp;
+            bool ok = ability.has(QStringLiteral("ConditionCheckSVar")) && ConditionCompare::parse(value, cmp);
+            if (ok && !cmp.operandSVar.isEmpty()) {
+                const CountExpr rhs = svars ? CountExpr::parseAmount(cmp.operandSVar, *svars) : CountExpr();
+                ok = rhs.isSupported() && (!rhs.usesTriggerLifeAmount() || triggerScope.hasLifeAmount) &&
+                     (!rhs.usesTarget() || targetAvailable);
+            }
+            if (!ok) {
+                reasons.append(QStringLiteral("param:%1.ConditionSVarCompare").arg(ability.api));
+            }
             continue;
         }
         if (key == QLatin1String("Choices") && ability.api == QLatin1String("ChoosePlayer")) {

@@ -1399,6 +1399,23 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
         if (sum != pending.spec.total) {
             return Response::RespContextError;
         }
+    } else if (pending.spec.kind == PromptSpec::PickAmounts) {
+        // One amount per option, each in [0, option.max], sum in [min, max].
+        if (cmd.amount_size() != pending.spec.options.size()) {
+            return Response::RespContextError;
+        }
+        qint64 sum = 0;
+        for (int i = 0; i < cmd.amount_size(); ++i) {
+            const qint32 amount = cmd.amount(i);
+            if (amount < 0 || amount > pending.spec.options[i].max) {
+                return Response::RespContextError;
+            }
+            sum += amount;
+            keys.append(QString::number(amount));
+        }
+        if (sum < pending.spec.min || sum > pending.spec.max) {
+            return Response::RespContextError;
+        }
     } else {
         for (const quint32 index : cmd.option()) {
             if (index >= quint32(pending.spec.options.size()) || keys.contains(pending.spec.options[index].key)) {
