@@ -506,6 +506,15 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 const rules::ScriptAbility modeLink = rules::ScriptAbility::parse(face.svars.value(key));
                 spec.options.append({key, modeLink.param(QStringLiteral("SpellDescription"), key)});
             }
+            bool readable = !modes.isEmpty();
+            for (const PromptOption &o : spec.options) {
+                readable = readable && rules::ScriptAbility::parse(face.svars.value(o.key)).isValid();
+            }
+            if (!readable) {
+                halted = true;
+                prompts.refusal = QStringLiteral("this spell's modes can't be read; resolve it by hand");
+                return;
+            }
             spec.max = qMin(most, int(spec.options.size()));
             spec.min = qMin(least, spec.max);
             if (!ask(spec, keys)) {

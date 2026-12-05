@@ -23,6 +23,7 @@
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
@@ -138,6 +139,11 @@ const char *kScripts[][2] = {
     {"favor", "Name:Test Favor\nManaCost:W\nTypes:Sorcery\n"
               "A:SP$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent | SubAbility$ DBGive\n"
               "SVar:DBGive:DB$ GainLife | Defined$ ChosenPlayer | LifeAmount$ 5\n"},
+    {"hollow", "Name:Test Hollow
+ManaCost:W
+Types:Sorcery
+A:SP$ Charm | Choices$ DBNowhere
+"},
     {"badfavor", "Name:Test Bad Favor\nManaCost:W\nTypes:Sorcery\n"
                  "A:SP$ GainLife | Defined$ ChosenPlayer | LifeAmount$ 5\n"},
     {"maybe", "Name:Test Maybe\nManaCost:B\nTypes:Instant\n"
@@ -150,7 +156,7 @@ std::string makeDeck()
     for (const char *name : {"Test Insight", "Test Bargain", "Test Purge", "Test Bolt", "Test Bear", "Test Bear",
                              "Test Golem", "Test Sword", "Mystery Card", "Test Smite", "Test Banish", "Test Recall",
                              "Test Bury", "Test Tuck", "Test Jab", "Test Ward Bear", "Test Mantle", "Test Maybe", "Test Boon", "Test Pick", "Test Twin",
-                             "Test Favor", "Test Bad Favor"}) {
+                             "Test Favor", "Test Bad Favor", "Test Hollow"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -1311,6 +1317,33 @@ TEST_F(PromptTest, ChosenPlayerWithoutChoosePlayerIsNotAutomated)
     GameEventStorage ges;
     EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_TRUE(refusalOf(ges).contains("ChosenPlayer"));
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+}
+
+TEST_F(PromptTest, StaleAnswerOnReplanClosesAsStale)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Favor", ZoneNames::STACK);
+    const unsigned id = resolveToPrompt(players[0], spell);
+    ASSERT_NE(id, 0u);
+    ResponseContainer rc(0);
+    GameEventStorage cg;
+    ASSERT_EQ(players[1]->cmdConcede(Command_Concede(), rc, cg), Response::RespOk);
+    GameEventStorage ges;
+    EXPECT_NE(answer(players[0], id, {0}, ges), Response::RespOk); // option 0 was the conceded player
+    EXPECT_EQ(closedCount(ges, Event_PromptClosed::STALE), 1);
+    EXPECT_EQ(closedCount(ges, Event_PromptClosed::ANSWERED), 0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Favor"), 1);
+}
+
+TEST_F(PromptTest, CharmWithUnreadableModesIsRefusedWithoutAPrompt)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Hollow", ZoneNames::STACK);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_FALSE(refusalOf(ges).isEmpty());
     EXPECT_EQ(game->getPendingResolve(), nullptr);
 }
 

@@ -1020,11 +1020,17 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
     Event_GameLogNotice event;
     event.set_card_name(cardName.toStdString());
     if (!reason.isEmpty()) {
+        if (game->getPendingResolve()) {
+            // an earlier answer no longer fits the board
+            game->closePrompt(Event_PromptClosed::STALE, reason, ges);
+            return Response::RespContextError;
+        }
         event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
         event.set_reason(reason.toStdString());
         ges.enqueueGameEvent(event, playerId);
         return Response::RespContextError;
     }
+    game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
     if (cursor.needed.valid) {
         PendingResolve pending;
         pending.promptId = game->newPromptId();
@@ -1082,7 +1088,6 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
         game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the spell is no longer on the stack"), ges);
         return Response::RespContextError;
     }
-    game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
     QList<QStringList> answers = pending.answers;
     answers.append(keys);
     return caster->advanceResolve(card, stack, answers, ges);
