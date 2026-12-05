@@ -2,6 +2,7 @@
 
 #include <QSet>
 
+#include "keyword_grant.h"
 #include "script_support.h"
 
 namespace rules
@@ -77,16 +78,18 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
     // evaluate it. Without an Affected$ any other static can't say which cards it changes, so assume all.
     result.defining = ability.param(QStringLiteral("CharacteristicDefining")).trimmed() == QLatin1String("True");
     // `AffectedDefined$ Self` alone means the same as `Affected$ Card.Self`; any other use is unsupported.
+    // `Enchanted` / `Equipped` mean the card the source is attached to (see continuousAffectedSelector).
     const bool hasDefined = ability.has(QStringLiteral("AffectedDefined"));
-    const bool selfDefined = hasDefined && !ability.has(QStringLiteral("Affected")) &&
-                             ability.param(QStringLiteral("AffectedDefined")).trimmed() == QLatin1String("Self");
-    result.affected = ValidSelector::parse(result.defining ? QStringLiteral("Card.Self")
-                                           : selfDefined   ? QStringLiteral("Card.Self")
+    QStringList definedWhy;
+    const QString definedSelector =
+        hasDefined && !result.defining ? continuousAffectedSelector(ability, definedWhy) : QString();
+    result.affected = ValidSelector::parse(result.defining       ? QStringLiteral("Card.Self")
+                                           : hasDefined          ? definedSelector
                                            : ability.has(QStringLiteral("Affected"))
                                                ? ability.param(QStringLiteral("Affected"))
                                                : QStringLiteral("Card"));
     static const QSet<QString> additiveKeys = {"Affected",    "AffectedDefined", "AddPower",
-                                               "AddToughness", "AffectedZone",   "CheckSVar",
+                                               "AddToughness", "AddKeyword",    "AffectedZone", "CheckSVar",
                                                "SVarCompare",  "IsPresent",       "PresentCompare",
                                                "PresentZone"};
     static const QSet<QString> definingKeys = {"CharacteristicDefining", "EffectZone", "Affected", "SetPower",
@@ -113,7 +116,7 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
         result.kind = Cda;
         return result;
     }
-    if ((hasDefined && !selfDefined) || (!hasDefined && !ability.has(QStringLiteral("Affected")))) {
+    if ((hasDefined && !definedWhy.isEmpty()) || (!hasDefined && !ability.has(QStringLiteral("Affected")))) {
         return result;
     }
     result.condition = StaticCondition::parse(ability);

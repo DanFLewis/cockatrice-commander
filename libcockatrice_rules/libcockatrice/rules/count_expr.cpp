@@ -1,5 +1,6 @@
 #include "count_expr.h"
 
+#include <QRegularExpression>
 #include <QSet>
 #include <cmath>
 
@@ -36,6 +37,10 @@ struct CountExpr::Node
         Domain,
         Ref,
         TargetPower,
+        SourcePower,
+        SourceToughness,
+        YourLife,
+        Compare,
     };
     struct Op
     {
@@ -52,6 +57,10 @@ struct CountExpr::Node
     bool oppHands = false;
     QString counterType; ///< non-empty: add up this counter type (`ALL` for every type) instead of counting cards
     std::shared_ptr<const Node> ref;
+    QString cmpOp;  ///< Compare: EQ NE GE GT LE LT
+    int cmpN = 0;   ///< Compare: what the referenced value is tested against
+    int thenValue = 0;
+    int elseValue = 0;
     QList<Op> ops;
 };
 
@@ -191,6 +200,31 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::TargetPower:
             value = board.targetPower;
             break;
+        case Node::SourcePower:
+            value = board.sourcePower;
+            break;
+        case Node::SourceToughness:
+            value = board.sourceToughness;
+            break;
+        case Node::YourLife:
+            value = board.yourLife;
+            break;
+        case Node::Compare: {
+            const std::optional<int> tested = evaluateNode(*node.ref, board);
+            if (!tested) {
+                break;
+            }
+            const int v = *tested;
+            const QString &op = node.cmpOp;
+            const bool yes = op == QLatin1String("EQ")   ? v == node.cmpN
+                             : op == QLatin1String("NE") ? v != node.cmpN
+                             : op == QLatin1String("GE") ? v >= node.cmpN
+                             : op == QLatin1String("GT") ? v > node.cmpN
+                             : op == QLatin1String("LE") ? v <= node.cmpN
+                                                         : v < node.cmpN;
+            value = yes ? node.thenValue : node.elseValue;
+            break;
+        }
     }
     for (const Node::Op &op : node.ops) {
         if (!value) {
@@ -328,6 +362,41 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     const int space = body.indexOf(QLatin1Char(' '));
     const QString keyword = (space < 0 ? body : body.left(space)).trimmed();
     const QString arg = space < 0 ? QString() : body.mid(space + 1).trimmed();
+    if (keyword == QLatin1String("CardPower") && arg.isEmpty()) {
+        node->kind = Node::SourcePower;
+        return node;
+    }
+    if (keyword == QLatin1String("CardToughness") && arg.isEmpty()) {
+        node->kind = Node::SourceToughness;
+        return node;
+    }
+    if (keyword == QLatin1String("YourLifeTotal") && arg.isEmpty()) {
+        node->kind = Node::YourLife;
+        return node;
+    }
+    if (keyword == QLatin1String("Compare")) {
+        // `Count$Compare Y GE1.5.3`: the SVar (or `X`) on the left, then the test and the two results.
+        static const QRegularExpression form{QStringLiteral("^(\\w+)\\s+(EQ|NE|GE|GT|LE|LT)(-?\\d+)\\.(-?\\d+)\\.(-?\\d+)$")};
+        const QRegularExpressionMatch m = form.match(arg);
+        if (!m.hasMatch()) {
+            reasons.append(QStringLiteral("count:Compare"));
+            return nullptr;
+        }
+        if (!svars.contains(m.captured(1))) {
+            reasons.append(QStringLiteral("svar-missing:") + m.captured(1));
+            return nullptr;
+        }
+        node->ref = parseNode(svars.value(m.captured(1)), svars, depth + 1, reasons);
+        if (!node->ref) {
+            return nullptr;
+        }
+        node->kind = Node::Compare;
+        node->cmpOp = m.captured(2);
+        node->cmpN = m.captured(3).toInt();
+        node->thenValue = m.captured(4).toInt();
+        node->elseValue = m.captured(5).toInt();
+        return node;
+    }
     if (keyword == QLatin1String("NumInAllHands")) {
         node->kind = Node::AllHands;
         return node;
@@ -420,10 +489,29 @@ CountExpr CountExpr::parse(const QString &text, const QMap<QString, QString> &sv
 
 CountExpr CountExpr::parseAmount(const QString &text, const QMap<QString, QString> &svars)
 {
-    const QString trimmed = text.trimmed();
+    QString trimmed = text.trimmed();
+    // `-X` negates, `+X` is `X`. An integer keeps its sign (the caller reads integers itself).
+    bool negate = false;
+    bool ok = false;
+    trimmed.toInt(&ok);
+    if (!ok && (trimmed.startsWith(QLatin1Char('-')) || trimmed.startsWith(QLatin1Char('+')))) {
+        negate = trimmed.startsWith(QLatin1Char('-'));
+        trimmed = trimmed.mid(1).trimmed();
+    }
     const bool inlineExpr = trimmed.startsWith(QLatin1String("Count$")) || trimmed.startsWith(QLatin1String("Targeted$")) ||
                             trimmed.startsWith(QLatin1String("Number$")) || trimmed.startsWith(QLatin1String("SVar$"));
-    return parse(inlineExpr ? trimmed : QStringLiteral("SVar$") + trimmed, svars);
+    CountExpr expr = parse(inlineExpr ? trimmed : QStringLiteral("SVar$") + trimmed, svars);
+    if (negate && expr.root) {
+        auto wrap = std::make_shared<Node>();
+        wrap->kind = Node::Ref;
+        wrap->ref = expr.root;
+        Node::Op times;
+        times.kind = OpKind::Times;
+        times.n = -1;
+        wrap->ops.append(times);
+        expr.root = wrap;
+    }
+    return expr;
 }
 
 namespace

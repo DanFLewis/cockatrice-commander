@@ -462,3 +462,12 @@ Stack zones stay per player: a spell lives in its owner's stack zone and every e
 - Changes only mark the order dirty. `Server_Game::flushRulesState` emits one `Event_StackChanged` (GameEvent extension 2040, the full list, so applying it is idempotent) after the command's own events. `Server_AbstractParticipant::processGameCommand` calls it after every command (including judge-forwarded ones); `removeParticipant` flushes on its own.
 - `Event_GameStateChanged.stack_order` (field 21) carries the same list on join, reconnect and every state refresh.
 - `ResolveRecord.globalStackIndex` remembers the spell's slot so `Command_UndoResolve` puts it back where it was, not on top.
+
+## Exile this, return it transformed (SAGA-DFC)
+
+`effects/zone.cpp` and `effects/zone_handler.cpp` resolve one fixed pair: an untargeted self exile (`Origin$ Battlefield |
+Destination$ Exile | RememberChanged$ True`) whose `SubAbility$` is `Defined$ Remembered | Origin$ Exile | Destination$
+Battlefield | Transformed$ True` (with `GainControl$ True`). That is the last chapter of a double-faced Saga. The card returns
+through the ordinary move with the second face of its script up, as a new object (no lore counters), so the Saga sacrifice
+notice never fires for it. One undo unit. Stays manual: a self exile with any other next link, a card with no back face, a
+back face that needs counters or a host, a card the caster does not own, any other chapter shape.

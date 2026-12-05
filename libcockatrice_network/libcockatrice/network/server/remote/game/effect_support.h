@@ -41,8 +41,12 @@ struct TokenPlan
     int total = 0;
 };
 
-/// Reads a Token link. Returns the reason the server can't create these tokens, or an empty string.
-QString planTokens(const rules::CardScriptLibrary &library, const rules::ScriptAbility &link, TokenPlan &plan);
+/// Reads a Token link. Returns the reason the server can't create these tokens, or an empty string. With @p ctx a
+/// computed `TokenAmount$` (SVar or `Count$...`) is worked out through amountOf; without it only integers are read.
+QString planTokens(const rules::CardScriptLibrary &library,
+                   const rules::ScriptAbility &link,
+                   TokenPlan &plan,
+                   const EffectPlanContext *ctx = nullptr);
 
 /// Reads the integer parameter @p key of @p link (@p fallback when absent). Returns false, with *out set to 0,
 /// when it is not a plain integer. The one place a handler or the resolver reads an amount, so later slices can
@@ -57,13 +61,15 @@ bool amountOf(const rules::ScriptAbility &link,
 /// zones. Returns the reason it can't, or an empty string.
 QString findOwner(Server_Game *game, const Server_Card *permanent, Server_Player *battlefield, Server_Player *&owner);
 
-/// Moves @p cards from @p from to @p to (position @p x) through the ordinary move primitive.
+/// Moves @p cards from @p from to @p to (position @p x) through the ordinary move primitive. A non-empty
+/// @p activeFace is the face the cards enter the battlefield (or stack) showing; it is ignored for other zones.
 void moveCards(GameEventStorage &ges,
                Server_Player *mover,
                Server_CardZone *from,
                const QList<Server_Card *> &cards,
                Server_CardZone *to,
-               int x);
+               int x,
+               const QString &activeFace = QString());
 
 /// The card's state before a resolve moves it, for undo.
 ResolveSnapshotCard snapshotCard(const Server_Card *card,
