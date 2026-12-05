@@ -449,7 +449,6 @@ TEST_F(EffectStaticTest, PreventEffectStopsSpellDamageToMyCreaturesUntilUndone)
     ASSERT_EQ(resolve(players[0], bolt3, ges4), Response::RespOk) << refusalOf(ges4).toStdString();
     EXPECT_EQ(mine->getDamage(), 1);
 }
-
 TEST_F(EffectStaticTest, TwoStaticsBothApplyAndUndoRemovesBoth)
 {
     startGame();

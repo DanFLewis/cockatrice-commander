@@ -38,6 +38,32 @@ constexpr int kEffectTriggerStride = 32; ///< also the cap on triggers one Effec
 /// is judged like a watcher on a battlefield. Any other zone is kept and keeps the trigger manual.
 [[nodiscard]] ScriptAbility effectTriggerLine(const QString &svarValue);
 
+/// DELAY-S1: the SVar a trigger offer reads may be a `DB$ DelayedTrigger` line instead of a `Mode$` trigger line.
+/// effectTriggerLine() then returns the trigger the delayed ability creates (its Mode, Phase, ValidPlayer, Execute...),
+/// without the delayed-only keys. True when @p svarValue is such a line.
+[[nodiscard]] bool isDelayedTriggerLine(const QString &svarValue);
+/// True when @p svarValue is a delayed trigger that carries cards (`RememberObjects$`): its Execute chain reads them
+/// as `Remembered`, so the chain check must treat them as produced.
+[[nodiscard]] bool effectTriggerRemembers(const QString &svarValue);
+
+/// What a `DelayedTrigger` link registers, as far as the server can run it (DELAY-S1): a one-shot trigger of the
+/// link's controller that fires through the trigger offer path at the named phase, carrying the remembered cards.
+struct DelayedTriggerSpec
+{
+    QString svar;            ///< the SVar of the face that holds this link (the trigger line is read from it)
+    QString rememberObjects; ///< `RememberObjects$` (Targeted, ParentTarget, Remembered, RememberedLKI, Self), or empty
+    bool thisTurn = false;   ///< `ThisTurn$ True`: lapses at the end of this turn if it has not fired
+    bool nextTurn = false;   ///< `NextTurn$ True`: does not fire before the next turn
+    bool onlyIfRemembered = false; ///< `ConditionPresent$ Card` on the remembered cards: nothing is registered without them
+    QStringList reasons;     ///< why the link can't be run; empty when it can
+
+    [[nodiscard]] bool supported() const
+    {
+        return reasons.isEmpty();
+    }
+    static DelayedTriggerSpec parse(const ScriptAbility &link, const QMap<QString, QString> &svars);
+};
+
 /// What an `Effect` link adds, as far as the server can run it: one static ability and/or triggers, held until end
 /// of turn or (with triggers, `Duration$ Permanent`: an emblem) for the rest of the game.
 struct EffectStaticSpec

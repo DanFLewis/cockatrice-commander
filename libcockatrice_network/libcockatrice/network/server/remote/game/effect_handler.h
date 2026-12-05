@@ -246,10 +246,12 @@ std::shared_ptr<const EffectHandler> makeGainControlHandler();
 void returnGainedControl(Server_Game &game);
 std::shared_ptr<const EffectHandler> makeFightHandler();
 std::shared_ptr<const EffectHandler> makeEffectStaticHandler();
+std::shared_ptr<const EffectHandler> makeDelayedTriggerHandler();
 std::shared_ptr<const EffectHandler> makeRegenerateHandler();
 std::shared_ptr<const EffectHandler> makePreventDamageHandler();
 std::shared_ptr<const EffectHandler> makeAnimateHandler();
 std::shared_ptr<const EffectHandler> makeCopyHandler();
+std::shared_ptr<const EffectHandler> makeManaHandler();
 } // namespace effecthandlers
 
 #endif

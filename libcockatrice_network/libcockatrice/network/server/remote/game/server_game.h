@@ -486,6 +486,25 @@ public:
         effectStatics.removeOne(entry);
     }
     void pruneEffectStatics();
+    /// DELAY-S1: whether the offer of delayed trigger @p effectId is still on some stack.
+    bool delayedOfferPending(int effectId) const;
+    /// DELAY-S1: the delayed trigger @p id made its offer; it offers nothing more.
+    void markEffectStaticFired(int id)
+    {
+        for (EffectStatic &entry : effectStatics) {
+            if (entry.id == id && entry.delayed) {
+                entry.fired = true;
+            }
+        }
+    }
+    void removeEffectStaticById(int id)
+    {
+        for (int i = effectStatics.size() - 1; i >= 0; --i) {
+            if (effectStatics[i].id == id) {
+                effectStatics.removeAt(i);
+            }
+        }
+    }
     /// Total (power, toughness) the active buffs add to the card, and the keywords they grant it. The keyword list
     /// is what combat math should merge into the card's own keywords.
     void eotDeltaOf(int playerId, int cardId, int &power, int &toughness) const;
