@@ -192,14 +192,100 @@ TEST(ScriptSupport, ReplacementOrNonAdditiveStaticVetoesTheWholeFace)
     EXPECT_FALSE(s.anythingAutomated(face));
 }
 
-TEST(ScriptSupport, TriggersAreNotRunYet)
+namespace
+{
+
+/// A face with one trigger line and an SVar TrigDraw that draws a card.
+FaceSupport supportForTrigger(const QString &trigger, const QString &svar = "DB$ Draw | NumCards$ 1")
 {
     CardFace face;
-    face.triggers.append(ScriptAbility::parse("Mode$ ChangesZone | Destination$ Battlefield | Execute$ TrigDraw"));
-    const FaceSupport s = checkSupport(face);
+    face.triggers.append(ScriptAbility::parse(trigger));
+    face.svars.insert("TrigDraw", svar);
+    return checkSupport(face);
+}
+
+const QString kSelfEtb = "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                         "Execute$ TrigDraw | TriggerDescription$ When this enters, draw a card.";
+
+} // namespace
+
+TEST(ScriptSupport, SelfEntersTriggerWithADrawChainIsSupported)
+{
+    const FaceSupport s = supportForTrigger(kSelfEtb);
     ASSERT_EQ(s.abilities.size(), 1);
-    EXPECT_FALSE(s.abilities[0].supported);
+    EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(", ").toStdString();
     EXPECT_EQ(s.abilities[0].source, "T:0");
+    EXPECT_TRUE(isSelfEntersTrigger(ScriptAbility::parse(kSelfEtb)));
+    CardFace face;
+    face.triggers.append(ScriptAbility::parse(kSelfEtb));
+    face.svars.insert("TrigDraw", "DB$ Draw");
+    EXPECT_TRUE(s.anythingAutomated(face));
+}
+
+TEST(ScriptSupport, OriginMayBeAbsentAndOptionalDeciderYouIsSupported)
+{
+    EXPECT_TRUE(supportForTrigger("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw")
+                    .abilities[0]
+                    .supported);
+    EXPECT_TRUE(supportForTrigger("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | "
+                                  "Execute$ TrigDraw | OptionalDecider$ You | Secondary$ True")
+                    .abilities[0]
+                    .supported);
+}
+
+TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
+{
+    auto reasons = [](const QString &line, const QString &svar = "DB$ Draw | NumCards$ 1") {
+        return supportForTrigger(line, svar).abilities[0].reasons;
+    };
+    EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | Execute$ TrigDraw"), QStringList{"trigger:Attacks"});
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.Other+YouCtrl | "
+                      "Execute$ TrigDraw"),
+              QStringList{"trigger-valid:Creature.Other+YouCtrl"});
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self+kicked | "
+                      "Execute$ TrigDraw"),
+              QStringList{"trigger-valid:Card.Self+kicked"});
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Graveyard | Destination$ Battlefield | ValidCard$ Card.Self | "
+                      "Execute$ TrigDraw"),
+              QStringList{"trigger-zone:Origin.Graveyard"});
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Graveyard | ValidCard$ Card.Self | Execute$ TrigDraw"),
+              QStringList{"trigger-zone:Destination.Graveyard"});
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw | "
+                      "Static$ True"),
+              QStringList{"trigger-param:ChangesZone.Static"});
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw | "
+                      "CheckSVar$ X"),
+              QStringList{"trigger-param:ChangesZone.CheckSVar"});
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw | "
+                      "OptionalDecider$ Opponent"),
+              QStringList{"trigger-param:ChangesZone.OptionalDecider"});
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ Nope"),
+              QStringList{"svar-missing:Nope"});
+    EXPECT_EQ(reasons(kSelfEtb, "DB$ Token | TokenScript$ w_1_1_soldier"), QStringList{"api:Token"});
+    EXPECT_EQ(reasons(kSelfEtb, "DB$ Destroy | ValidTgts$ Creature | SubAbility$ TrigDraw2"),
+              QStringList{"svar-missing:TrigDraw2"});
+}
+
+TEST(ScriptSupport, TriggerChainsAllowOnlyOneTarget)
+{
+    CardFace face;
+    face.triggers.append(ScriptAbility::parse(kSelfEtb));
+    face.svars.insert("TrigDraw", "DB$ Destroy | ValidTgts$ Creature | SubAbility$ DBTwo");
+    face.svars.insert("DBTwo", "DB$ Destroy | ValidTgts$ Artifact");
+    EXPECT_EQ(checkSupport(face).abilities[0].reasons, QStringList{"targets:many"});
+}
+
+TEST(ScriptSupport, VetoingStaticMakesTheTriggerUnsupported)
+{
+    CardFace face;
+    face.triggers.append(ScriptAbility::parse(kSelfEtb));
+    face.svars.insert("TrigDraw", "DB$ Draw");
+    face.replacements.append(ScriptAbility::parse("Event$ Moved | ValidCard$ Card.Self"));
+    const FaceSupport s = checkSupport(face);
+    EXPECT_TRUE(s.vetoed);
+    EXPECT_TRUE(s.abilities[0].reasons.isEmpty());
+    EXPECT_FALSE(s.abilities[0].supported);
+    EXPECT_FALSE(s.anythingAutomated(face));
 }
 
 TEST(ScriptSupport, CleanupNoRegenAndSingleTargetCountsAreSupported)

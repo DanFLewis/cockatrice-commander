@@ -479,6 +479,14 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
 
     Server_Card *card = cardStruct.card;
 
+    // Automated card effects: remember cards that enter this player's own battlefield by their own move, so
+    // the command handler can offer their enters-the-battlefield triggers once the whole move is done.
+    if (game->getAutomateCardEffects() && targetzone->getName() == ZoneNames::TABLE &&
+        startzone->getName() != ZoneNames::TABLE && targetzone->getPlayer() == this && !card->getFaceDown() &&
+        !card->getDestroyOnZoneChange() && !card->isOfferedTrigger()) {
+        game->noteEntered(card);
+    }
+
     if (game->getCommanderRules()) {
         // Casting a commander from the command zone increases its tax. Only displayed, not enforced.
         if (card->isCommander() && startzone->getName() == ZoneNames::COMMAND &&
