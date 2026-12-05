@@ -6,6 +6,7 @@
 
 #include <QHash>
 #include <QList>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 #include <functional>
@@ -50,6 +51,9 @@ struct EffectPlanContext
     Server_Player *caster = nullptr;
     const rules::CardScriptLibrary *library = nullptr;
     Server_Card *spell = nullptr;           ///< the spell or offered trigger being resolved, on the caster's stack
+    /// SVars of the face being resolved, for amounts such as `NumDmg$ X` (effectsupport::amountOf). When null the
+    /// spell's active face is used.
+    const QMap<QString, QString> *svars = nullptr;
     Server_Card *sourcePermanent = nullptr; ///< an offered trigger's source, if it is still on the battlefield
     QList<Server_Player *> players;         ///< the players still in the game
     /// The players a Defined$ value names (You, Player, Opponent, ChosenPlayer...).
@@ -117,6 +121,12 @@ public:
     /// Cards in the other zones named here pass the resolver's target check and the valid-target query with the
     /// same selector (`ValidTgts$`) matching as battlefield cards, and the controller is the zone's player.
     [[nodiscard]] virtual QStringList targetZones() const;
+    /// Whether plan() acts on every entry of EffectPlanContext::targets. A family that doesn't is refused when its
+    /// link has several arrows, because it would act on the first one only.
+    [[nodiscard]] virtual bool multipleTargets() const
+    {
+        return false;
+    }
     /// Answers the valid-target query for @p link of @p spell itself, for targets the generic query can't list.
     /// Returns true when it filled @p out (status included); false leaves the query to the generic code.
     /// @p ctx has no targets, arrows or callbacks: it is built for the query, not a resolve.
@@ -165,6 +175,7 @@ std::shared_ptr<const EffectHandler> makeTapUntapHandler();
 std::shared_ptr<const EffectHandler> makeTapUntapAllHandler();
 std::shared_ptr<const EffectHandler> makeAttachHandler();
 std::shared_ptr<const EffectHandler> makeSetStateHandler();
+std::shared_ptr<const EffectHandler> makeFixedTokensHandler();
 } // namespace effecthandlers
 
 #endif

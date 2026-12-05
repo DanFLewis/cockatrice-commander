@@ -12,6 +12,7 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerPhaseTrigger(*this);
     registerAttacksTrigger(*this);
     registerSpellCastTrigger(*this);
+    registerDamageDoneTrigger(*this);
 }
 
 TriggerModeRegistry &TriggerModeRegistry::instance()

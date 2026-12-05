@@ -59,6 +59,7 @@ void registerTapUntapChecks(EffectRegistry &registry);
 void registerTapUntapAllChecks(EffectRegistry &registry);
 void registerAttachChecks(EffectRegistry &registry);
 void registerSetStateChecks(EffectRegistry &registry);
+void registerFixedTokensChecks(EffectRegistry &registry);
 
 } // namespace rules
 
