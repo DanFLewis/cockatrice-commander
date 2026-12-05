@@ -23,7 +23,7 @@ struct TriggerSpec
         Entered, ///< a card entered the battlefield
         Dies,    ///< a card went from the battlefield to a graveyard
         Phase,   ///< a turn phase or step began
-        Attacks, ///< a creature was declared as an attacker; parsed only, stays manual (see attacks)
+        Attacks, ///< a creature was declared as an attacker (Mode$ Attacks; AttackersDeclared stays manual)
         SpellCast, ///< a spell was cast; parsed only (trigger_spellcast.h), the trigger stays manual behind `trigger:SpellCast`
     };
     enum class PlayerFilter

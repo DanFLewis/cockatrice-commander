@@ -64,7 +64,10 @@ QString annotationFor(const rules::ScriptAbility &trigger, const QString &name, 
 
 } // namespace
 
-void offerTriggers(Server_Game *game, const QList<TriggerEvent> &events, GameEventStorage &ges)
+void offerTriggers(Server_Game *game,
+                   const QList<TriggerEvent> &events,
+                   GameEventStorage &ges,
+                   QList<QPair<int, int>> *createdOut)
 {
     if (events.isEmpty() || !game->getAutomateCardEffects()) {
         return;
@@ -175,6 +178,9 @@ void offerTriggers(Server_Game *game, const QList<TriggerEvent> &events, GameEve
             }
             subjectController = owner->getPlayerId();
             subjectFacts = serverrules::factsOf(*library, subject, true);
+            if (rule->subjectIsAttacker) {
+                subjectFacts.attacking = true; // declared and confirmed: combat state is not visible to factsOf
+            }
         }
         const int count = rule->watchesLeavers ? watchers.size() : tableWatchers;
         for (int w = 0; w < count; ++w) {
@@ -191,6 +197,13 @@ void offerTriggers(Server_Game *game, const QList<TriggerEvent> &events, GameEve
                 context.facts = subjectFacts;
                 context.facts.youControl = subjectController == watcher.controller->getPlayerId();
                 context.facts.isSource = isSource;
+                if (rule->subjectIsAttacker) {
+                    const int watcherId = watcher.controller->getPlayerId();
+                    context.attackedKnown = !event.defenderIsBattle;
+                    context.attackedIsPlaneswalker = event.defenderIsPlaneswalker;
+                    context.attackedYours = event.defenderPlayerId == watcherId;
+                    context.attackAlone = event.attackAlone;
+                }
             }
             for (int i = 0; i < prep.specs.size(); ++i) {
                 const rules::TriggerSpec &spec = prep.specs[i];
@@ -230,6 +243,9 @@ void offerTriggers(Server_Game *game, const QList<TriggerEvent> &events, GameEve
         // A card that left is no longer a permanent to act on; the resolver finds its face by the token's name.
         offer->setOfferedTrigger(c.trigger, watcher.card.data());
         ++created;
+        if (createdOut) {
+            createdOut->append({controller->getPlayerId(), offer->getId()});
+        }
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::TRIGGER_OFFERED);
         notice.set_card_id(offer->getId());

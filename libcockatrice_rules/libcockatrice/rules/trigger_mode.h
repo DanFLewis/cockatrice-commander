@@ -16,7 +16,12 @@ struct TriggerContext
 {
     int phase = -1;                         ///< Phase events: Cockatrice phase number that began
     bool controllerIsTurnPlayer = false;    ///< Phase events: the watcher's controller is the turn player
-    CardFacts facts;                        ///< Entered / Dies events: the moved card as the watcher sees it
+    CardFacts facts;                        ///< Entered / Dies / Attacks events: the card as the watcher sees it
+    // Attacks events: what the attacker attacked, as the watcher's controller sees it.
+    bool attackedKnown = false;             ///< the attacked player or planeswalker is known (a battle is not)
+    bool attackedIsPlaneswalker = false;    ///< a planeswalker, otherwise a player
+    bool attackedYours = false;             ///< the attacked player is the watcher's controller, or controls the planeswalker
+    bool attackAlone = false;               ///< the attacker is the only creature declared
 };
 
 /// How one server event kind is matched against a parsed TriggerSpec of that kind, and how the server gathers the
@@ -27,6 +32,7 @@ struct TriggerEventRule
     /// True when the spec, which already matches `event` and is otherwise supported, also accepts this occurrence.
     bool (*matches)(const TriggerSpec &spec, const TriggerContext &context) = nullptr;
     bool subjectless = false;     ///< no card moved (a phase began): only the context's phase fields are set
+    bool subjectIsAttacker = false; ///< the subject is a declared attacker (live) and the context carries what it attacked
     bool subjectIsLive = false;   ///< the subject is a card still on a battlefield, read when the offer is made
     bool watchesLeavers = false;  ///< cards that left in the same command are watchers too
     QString defaultText;          ///< offer annotation when the T: line has no TriggerDescription$
