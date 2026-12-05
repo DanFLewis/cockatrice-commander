@@ -2,6 +2,7 @@
 #define COCKATRICE_RULES_TRIGGER_SPEC_H
 
 #include "card_script.h"
+#include "trigger_attacks.h"
 #include "trigger_spellcast.h"
 #include "valid_selector.h"
 
@@ -21,6 +22,7 @@ struct TriggerSpec
         Entered, ///< a card entered the battlefield
         Dies,    ///< a card went from the battlefield to a graveyard
         Phase,   ///< a turn phase or step began
+        Attacks, ///< a creature was declared as an attacker; parsed only, stays manual (see attacks)
         SpellCast, ///< a spell was cast; parsed only (trigger_spellcast.h), the trigger stays manual behind `trigger:SpellCast`
     };
     enum class PlayerFilter
@@ -52,6 +54,9 @@ struct TriggerSpec
     ScriptAbility executeAbility; ///< SpellCast triggers: that SVar parsed, set by parseSpellCastTrigger
     QString mode;          ///< the Mode$ value, or "(unparsed)"
     QStringList unsupported;
+    /// Attacks / AttackersDeclared triggers: the parsed shape. Its own `unsupported` reasons are folded into
+    /// `unsupported` next to the `trigger:<Mode>` gate, which keeps the trigger manual.
+    AttacksSpec attacks;
 
     [[nodiscard]] bool supported() const
     {
