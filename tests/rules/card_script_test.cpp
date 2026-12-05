@@ -367,13 +367,41 @@ TEST(ScriptSupport, SingleTargetEffectsAreChecked)
     EXPECT_EQ(s.abilities[2].reasons,
               (QStringList{"zone:ChangeZone.Origin.Graveyard", "zone:ChangeZone.Destination.Battlefield"}));
     EXPECT_EQ(s.abilities[3].reasons, QStringList{"valid:cmcLE3"});
-    EXPECT_EQ(s.abilities[4].reasons, QStringList{"damage:cards-only"});
+    EXPECT_TRUE(s.abilities[4].supported) << s.abilities[4].reasons.join(", ").toStdString();
     EXPECT_EQ(s.abilities[5].reasons, QStringList{"expr:ChangeZone.LibraryPosition"});
     EXPECT_TRUE(s.abilities[6].supported) << s.abilities[6].reasons.join(", ").toStdString();
     EXPECT_EQ(s.abilities[7].reasons, QStringList{"valid:Player"});
     EXPECT_EQ(s.abilities[8].reasons, QStringList{"valid:Creature"});
     EXPECT_TRUE(s.abilities[9].supported) << s.abilities[9].reasons.join(", ").toStdString();
     EXPECT_EQ(s.abilities[10].reasons, QStringList{"expr:DealDamage.NumDmg"}) << "no damage amount";
+}
+
+TEST(ScriptSupport, DamageToCreaturesDamageAllAndDefinedDamage)
+{
+    CardFace face;
+    const char *lines[] = {
+        "SP$ DamageAll | ValidCards$ Creature | NumDmg$ 2",
+        "SP$ DamageAll | ValidCards$ Creature.OppCtrl | ValidPlayers$ Player | NumDmg$ 1 | NoPrevention$ True",
+        "SP$ DamageAll | ValidCards$ Creature | NumDmg$ X",
+        "SP$ DamageAll | ValidCards$ Creature | ValidPlayers$ Player.cmcGE3 | NumDmg$ 1",
+        "SP$ DamageAll | NumDmg$ 1",
+        "SP$ DealDamage | Defined$ You | NumDmg$ 2",
+        "SP$ DealDamage | Defined$ Targeted | NumDmg$ 2",
+        "SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2 | SubAbility$ DBTwo",
+    };
+    for (const char *line : lines) {
+        face.abilities.append(ScriptAbility::parse(line));
+    }
+    face.svars.insert("DBTwo", "DB$ DealDamage | ValidTgts$ Creature | NumDmg$ 1");
+    const FaceSupport s = checkSupport(face);
+    EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(", ").toStdString();
+    EXPECT_TRUE(s.abilities[1].supported) << s.abilities[1].reasons.join(", ").toStdString();
+    EXPECT_TRUE(s.abilities[2].reasons.contains("expr:DamageAll.NumDmg"));
+    EXPECT_FALSE(s.abilities[3].supported);
+    EXPECT_FALSE(s.abilities[4].supported);
+    EXPECT_TRUE(s.abilities[5].supported) << s.abilities[5].reasons.join(", ").toStdString();
+    EXPECT_FALSE(s.abilities[6].supported);
+    EXPECT_EQ(s.abilities[7].reasons, QStringList{"targets:many"});
 }
 
 TEST(ScriptSupport, CheckAbilityLinkEvaluatesSingleLink)
