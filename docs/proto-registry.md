@@ -21,6 +21,7 @@ line there when you reserve one.
 | | 2021 | `Event_ReverseTurn` |
 | | 2022 | `Event_GameLogNotice` |
 | | 2023 | `Event_PlayerOrderChanged` |
+| | 2040 | `Event_StackChanged` |
 | `Event_GameLogNotice.NoticeType` | 1-14 | `UNDO_DRAW_FAILED` through `TRIGGER_OFFERED` |
 | `CardAttribute` | 1-7 | `AttrTapped` through `AttrDoesntUntap` |
 

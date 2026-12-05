@@ -36,6 +36,8 @@ class Server_CardZone
 {
 private:
     Server_AbstractPlayer *player;
+    /// Tells the game about a card entering or leaving this zone when it is a stack (see Server_Game::stackOrder).
+    void notifyStack(const Server_Card *card, bool added);
     QString name;
     bool has_coords; // having coords means this zone has x and y coordinates
     ServerInfo_Zone::ZoneType type;
