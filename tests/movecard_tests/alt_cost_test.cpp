@@ -364,6 +364,8 @@ protected:
     }
 };
 
+} // namespace
+
 #define NEED_SCRIPTS()                                                                                                 \
     if (realScript("f/fierce_guardianship.txt").isEmpty()) {                                                          \
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";                                                                   \
@@ -487,7 +489,6 @@ TEST_F(AltCostTest, KickerStillAddsToTheAlternativeCost)
     Server_Player *p = players[0];
     CAST(spell, "Test Kick", p);
     setPool(p, "g", 1);
-    setPool(p, "c", 1);
     GameEventStorage previewEvents;
     Paid preview = pay(p, spell, previewEvents, Pay{.preview = true, .kicks = 1, .alt = true});
     EXPECT_EQ(preview.response.cost(), "G 1");
