@@ -71,3 +71,83 @@ TEST(TriggerSpec, UnknownTypesAreNotAYes)
     CardFacts token; // an unscripted token: no known types
     EXPECT_EQ(spec.validCard.matches(token), Match::Unknown);
 }
+
+namespace
+{
+TriggerSpec phaseSpec(const QString &extra)
+{
+    return specOf(QStringLiteral("Mode$ Phase | ") + extra + QStringLiteral(" | Execute$ X"));
+}
+} // namespace
+
+TEST(TriggerSpecPhase, StaysManualWithTheSameReason)
+{
+    for (const QString &p : {"Phase$ Upkeep | ValidPlayer$ You", "Phase$ Upkeep | ValidPlayer$ Player",
+                             "Phase$ End of Turn | ValidPlayer$ Opponent", "Phase$ Untap", "Phase$ Cleanup",
+                             "Phase$ Upkeep | IsPresent$ Creature"}) {
+        const TriggerSpec s = phaseSpec(p);
+        EXPECT_FALSE(s.supported()) << p.toStdString();
+        EXPECT_FALSE(s.matches(TriggerSpec::Event::Phase)) << p.toStdString();
+        ASSERT_FALSE(s.unsupported.isEmpty());
+        EXPECT_EQ(s.unsupported.first(), QStringLiteral("trigger:Phase")) << p.toStdString();
+    }
+}
+
+TEST(TriggerSpecPhase, YourUpkeepAndPlayerFilters)
+{
+    const TriggerSpec you = phaseSpec("Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield");
+    EXPECT_TRUE(you.phaseReady);
+    EXPECT_EQ(you.event, TriggerSpec::Event::Phase);
+    EXPECT_EQ(you.phase, 1);
+    EXPECT_EQ(you.player, TriggerSpec::PlayerFilter::You);
+    EXPECT_EQ(you.unsupported, QStringList{"trigger:Phase"});
+    EXPECT_EQ(phaseSpec("Phase$ Upkeep | ValidPlayer$ Player").player, TriggerSpec::PlayerFilter::Any);
+    EXPECT_EQ(phaseSpec("Phase$ Upkeep").player, TriggerSpec::PlayerFilter::Any);
+    const TriggerSpec opp = phaseSpec("Phase$ End of Turn | ValidPlayer$ Opponent");
+    EXPECT_TRUE(opp.phaseReady);
+    EXPECT_EQ(opp.phase, 10);
+    EXPECT_EQ(opp.player, TriggerSpec::PlayerFilter::Opponent);
+}
+
+TEST(TriggerSpecPhase, PhaseNamesMapToNumbers)
+{
+    const QList<QPair<QString, int>> table = {{"Upkeep", 1},      {"Draw", 2},      {"Main1", 3},
+                                              {"BeginCombat", 4}, {"EndCombat", 8}, {"Main2", 9},
+                                              {"End of Turn", 10}};
+    for (const auto &[name, number] : table) {
+        const TriggerSpec s = phaseSpec("Phase$ " + name);
+        EXPECT_EQ(s.phase, number) << name.toStdString();
+        EXPECT_TRUE(s.phaseReady) << name.toStdString();
+    }
+}
+
+TEST(TriggerSpecPhase, UntapAndCleanupAreNotReady)
+{
+    for (const QString &name : {"Untap", "Cleanup"}) {
+        const TriggerSpec s = phaseSpec("Phase$ " + name);
+        EXPECT_EQ(s.phase, -1);
+        EXPECT_FALSE(s.phaseReady);
+        EXPECT_TRUE(s.unsupported.contains("trigger-param:Phase.Phase"));
+    }
+}
+
+TEST(TriggerSpecPhase, OtherParametersAreNotReady)
+{
+    const TriggerSpec present = phaseSpec("Phase$ Upkeep | IsPresent$ Creature.YouCtrl");
+    EXPECT_FALSE(present.phaseReady);
+    EXPECT_TRUE(present.unsupported.contains("trigger-param:Phase.IsPresent"));
+    EXPECT_FALSE(phaseSpec("Phase$ Upkeep | PlayerTurn$ True").phaseReady);
+    EXPECT_FALSE(phaseSpec("Phase$ Upkeep | OpponentTurn$ True").phaseReady);
+    EXPECT_FALSE(phaseSpec("Phase$ Upkeep | TriggerZones$ Graveyard").phaseReady);
+    EXPECT_FALSE(phaseSpec("Phase$ Upkeep | Bogus$ 1").phaseReady);
+    EXPECT_FALSE(phaseSpec("Phase$ Upkeep | ValidPlayer$ Player.Other").phaseReady);
+}
+
+TEST(TriggerSpecPhase, ChangesZoneAndOtherModesUnchanged)
+{
+    const TriggerSpec etb = specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ X");
+    EXPECT_TRUE(etb.supported());
+    EXPECT_FALSE(etb.phaseReady);
+    EXPECT_EQ(etb.phase, -1);
+    EXPECT_EQ(specOf("Mode$ Attacks | ValidCard$ Card.Self").unsupported, QStringList{"trigger:Attacks"});
+}

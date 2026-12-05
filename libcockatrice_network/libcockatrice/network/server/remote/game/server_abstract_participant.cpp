@@ -9,11 +9,16 @@
 #include "libcockatrice/protocol/pb/game_commands.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h"
 #include "server_game.h"
+#include "server_rules_capabilities.h"
 #include "server_response_containers.h"
 #include "serverinfo_user_container.h"
 
 #include <QMutexLocker>
 #include <QString>
+#include <libcockatrice/protocol/pb/command_query_card_support.pb.h>
+#include <libcockatrice/protocol/pb/response_card_support.pb.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/protocol/get_pb_extension.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_change_zone_properties.pb.h>
@@ -176,6 +181,25 @@ Response::ResponseCode Server_AbstractParticipant::cmdQueryValidTargets(const Co
                                                                         GameEventStorage & /*ges*/)
 {
     return Response::RespFunctionNotAllowed;
+}
+
+Response::ResponseCode Server_AbstractParticipant::cmdQueryCardSupport(const Command_QueryCardSupport &cmd,
+                                                                       ResponseContainer &rc)
+{
+    if (!cmd.has_card_name() || cmd.card_name().empty() || cmd.card_name().size() > MAX_TEXT_LENGTH ||
+        cmd.face_name().size() > MAX_TEXT_LENGTH) {
+        return Response::RespInvalidData;
+    }
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    auto *re = new Response_CardSupport;
+    const bool known = serverrules::describeCardSupport(library, QString::fromStdString(cmd.card_name()),
+                                                        QString::fromStdString(cmd.face_name()), *re);
+    if (!known) {
+        delete re;
+        return Response::RespNameNotFound;
+    }
+    rc.setResponseExtension(re);
+    return Response::RespOk;
 }
 
 Response::ResponseCode Server_AbstractParticipant::cmdUndoResolve(const Command_UndoResolve & /*cmd*/,
@@ -695,6 +719,8 @@ Response::ResponseCode Server_AbstractParticipant::dispatchGameCommand(const Gam
         case GameCommand::QUERY_VALID_TARGETS:
             return cmdQueryValidTargets(command.GetExtension(Command_QueryValidTargets::ext), rc, ges);
             break;
+        case GameCommand::QUERY_CARD_SUPPORT:
+            return cmdQueryCardSupport(command.GetExtension(Command_QueryCardSupport::ext), rc);
         case GameCommand::UNDO_RESOLVE:
             return cmdUndoResolve(command.GetExtension(Command_UndoResolve::ext), rc, ges);
             break;
