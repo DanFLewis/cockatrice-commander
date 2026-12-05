@@ -59,6 +59,10 @@ private:
 /// lists the API's own parameters; Cost$, SubAbility$, Optional$ and OptionalDecider$ are always allowed.
 QStringList checkLinkParams(const ScriptAbility &ability, const QSet<QString> &allowed, bool playerChosen);
 
+/// The reasons an untargeted `ChangeZone` out of the caster's own library (a search) can't be automated
+/// (effects/library_search.cpp, SEARCH-S3). Empty when the server can resolve it.
+QStringList checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen);
+
 /// Built-in families, one file each under effects/. Called once by EffectRegistry's constructor.
 void registerTapUntapChecks(EffectRegistry &registry);
 void registerTapUntapAllChecks(EffectRegistry &registry);
@@ -72,6 +76,7 @@ void registerGainControlChecks(EffectRegistry &registry);
 void registerFightChecks(EffectRegistry &registry);
 void registerEffectStaticChecks(EffectRegistry &registry);
 void registerRegenerateChecks(EffectRegistry &registry);
+void registerAnimateChecks(EffectRegistry &registry);
 
 } // namespace rules
 

@@ -21,6 +21,7 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerTapsTrigger(*this);
     registerLifeGainedTrigger(*this);
     registerBecomesTargetTrigger(*this);
+    registerChangesZoneAllTrigger(*this);
 }
 
 TriggerModeRegistry &TriggerModeRegistry::instance()
