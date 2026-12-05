@@ -311,6 +311,8 @@ protected:
     }
 };
 
+} // namespace
+
 TEST_F(DigUntilTest, SupportCheck)
 {
     using rules::checkAbilityLink;
