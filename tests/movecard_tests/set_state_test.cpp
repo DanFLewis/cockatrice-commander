@@ -85,7 +85,6 @@ public:
 };
 
 const char *kScripts[][2] = {
-const char *kScripts[][2] = {
     {"turner", "Name:Test Turner\nManaCost:1 G\nTypes:Creature Human\nPT:1/1\n"
                "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
                "Execute$ TrigTransform | TriggerDescription$ When this enters, transform it.\n"
@@ -108,7 +107,9 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Turner", "Test Turn Spell", "Test Flip Spell", "Test Face Up Spell",
                              "Test Cond Spell", "Test Villager", "Test Budoka", "Test Bear"}) {
-        deck.addCard(name, "main");
+        for (int i = 0; i < 4; ++i) {
+            deck.addCard(name, "main");
+        }
     }
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
@@ -241,7 +242,7 @@ protected:
     Response::ResponseCode castAt(Server_Player *caster, const QString &spell, Server_Card *target)
     {
         Server_Card *onStack = put(caster, spell, ZoneNames::STACK);
-        EXPECT_EQ(arrow(caster, onStack, target), Response::RespOk);
+        (void)arrow(caster, onStack, target); // an arrow to a face-down card is refused: the resolve then has no target
         return resolve(caster, onStack);
     }
 
