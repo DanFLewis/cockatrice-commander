@@ -497,13 +497,20 @@ Response::ResponseCode
 Server_AbstractParticipant::processGameCommand(const GameCommand &command, ResponseContainer &rc, GameEventStorage &ges)
 {
     const auto type = (GameCommand::GameCommandType)getPbExtension(command);
-    Server_Game *const g = game;
-    const Response::ResponseCode result = dispatchGameCommand(command, rc, ges);
-    // Leaving removes this participant and may close the game; removeParticipant recomputes for itself.
-    if (type != GameCommand::LEAVE_GAME && type != GameCommand::KICK_FROM_GAME) {
-        g->recomputeStatics(ges);
+    if (type == GameCommand::LEAVE_GAME || type == GameCommand::KICK_FROM_GAME) {
+        return dispatchGameCommand(command, rc, ges);
     }
-    return result;
+    Server_Game *const g = game;
+    g->clearEntered(); // only cards moved by this command may be offered triggers
+    const Response::ResponseCode response = dispatchGameCommand(command, rc, ges);
+    if (type == GameCommand::MOVE_CARD && response == Response::RespOk) {
+        g->offerTriggers(ges);
+    } else {
+        g->clearEntered(); // resolves, undos and other commands that move cards never offer
+    }
+    // Leaving removes this participant and may close the game; removeParticipant recomputes for itself.
+    g->recomputeStatics(ges);
+    return response;
 }
 
 Response::ResponseCode Server_AbstractParticipant::dispatchGameCommand(const GameCommand &command,
