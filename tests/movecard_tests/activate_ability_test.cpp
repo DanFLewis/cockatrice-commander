@@ -727,7 +727,7 @@ TEST_F(LoyaltyTest, ZeroLoyaltyAdvisory)
 {
     startGame();
     Server_Card *card = walker();
-    card->setCounterByType(QStringLiteral("loyalty"), 2);
+    ASSERT_TRUE(card->setCounterByType(QStringLiteral("loyalty"), 2));
     GameEventStorage ges;
     ASSERT_EQ(activate(card, 2, ges, true), Response::RespOk);
     EXPECT_EQ(loyaltyOf(card), 0);
