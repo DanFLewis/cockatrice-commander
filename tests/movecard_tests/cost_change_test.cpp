@@ -122,19 +122,6 @@ std::string makeDeck(bool withBanner)
     return deck.writeToString_Native().toStdString();
 }
 
-QList<Event_GameLogNotice> noticesOf(const GameEventStorage &ges, Event_GameLogNotice::NoticeType type)
-{
-    QList<Event_GameLogNotice> result;
-    for (const auto *item : ges.getGameEventList()) {
-        const GameEvent &event = item->getGameEvent();
-        if (event.HasExtension(Event_GameLogNotice::ext) &&
-            event.GetExtension(Event_GameLogNotice::ext).notice_type() == type) {
-            result.append(event.GetExtension(Event_GameLogNotice::ext));
-        }
-    }
-    return result;
-}
-
 struct Paid
 {
     Response::ResponseCode code = Response::RespInternalError;
