@@ -41,6 +41,8 @@ struct ResolveSnapshotCard
     bool doesntUntap = false;
     QString color;
     QString pt;
+    QString basePT;         ///< the base automated P/T computes from (Server_Card::getBasePT)
+    bool ptOverride = false; ///< the player set P/T by hand, so the server leaves it alone
     QString annotation;
     QMap<int, int> counters;
     int attachPlayerId = -1;

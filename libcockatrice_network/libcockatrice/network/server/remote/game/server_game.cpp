@@ -29,6 +29,7 @@
 #include "game/server_deck_validation_strategy.h"
 #include "game/server_game_lifecycle_strategy.h"
 #include "game/server_match_result_strategy.h"
+#include "game/server_pt_statics.h"
 #include "libcockatrice/protocol/pb/command_move_card.pb.h"
 #include "libcockatrice/protocol/pb/game_event.pb.h"
 #include "libcockatrice/protocol/pb/game_event_container.pb.h"
@@ -843,6 +844,16 @@ void Server_Game::offerTriggers(GameEventStorage &ges)
     }
 }
 
+void Server_Game::recomputeStatics(GameEventStorage &ges)
+{
+    if (!automateCardEffects || !gameStarted) {
+        return;
+    }
+    if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
+        recomputePtStatics(this, *library, ges);
+    }
+}
+
 void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Event_Leave::LeaveReason reason)
 {
     enteredCards.clear();
@@ -858,6 +869,8 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
         removeArrowsRelatedToPlayer(ges, player);
         unattachCards(ges, player);
         passDesignationsFrom(participant->getPlayerId(), ges);
+        // Their statics stop applying now that they are out of `participants`.
+        recomputeStatics(ges);
     }
 
     Event_Leave event;
