@@ -299,6 +299,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  attacks_triggers_test
+  SOURCES
+  attacks_triggers_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   spell_cast_triggers_test
   SOURCES
   spell_cast_triggers_test.cpp
