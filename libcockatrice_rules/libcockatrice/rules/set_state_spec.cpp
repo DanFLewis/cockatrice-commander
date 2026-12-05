@@ -112,7 +112,8 @@ bool SetStateSpec::parseAbility(const CardFace *, const ScriptAbility &line, Set
         // Enchanted, Equipped and Remembered are read by the server's Defined$ resolver (TARGETS-NONE-2).
         out.target = Other;
         const DefinedSpec named = DefinedSpec::parse(out.defined);
-        if (!named.isSupported() || named.kind == DefinedSpec::ValidCards || named.kind == DefinedSpec::Self) {
+        if (!named.isSupported() || named.kind == DefinedSpec::Self ||
+            !named.reasons(QStringLiteral("SetState"), false).isEmpty()) {
             out.reasons.append(QStringLiteral("defined:") + out.defined);
         }
     }

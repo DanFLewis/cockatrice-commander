@@ -18,11 +18,34 @@ TEST(DefinedSpecTest, ReadsTheCommonForms)
 
 TEST(DefinedSpecTest, UnreadableFormsNameThemselves)
 {
-    for (const char *form : {"TriggeredCard", "You", "ChosenCard", "Imprinted", "Valid A & Valid B"}) {
+    for (const char *form : {"You", "ChosenCard", "Imprinted", "Self & Imprinted", "Self & You"}) {
         const DefinedSpec spec = DefinedSpec::parse(form);
         EXPECT_FALSE(spec.isSupported()) << form;
         EXPECT_EQ(spec.reasons("Pump", true), QStringList{QStringLiteral("defined:Pump.") + form}) << form;
     }
     EXPECT_EQ(DefinedSpec::parse("Valid Creature").reasons("ChangeZone", false),
               QStringList{QStringLiteral("defined:ChangeZone.Valid Creature")});
+}
+
+TEST(DefinedSpecTest, ReadsTriggeredAndCombinedForms)
+{
+    EXPECT_EQ(DefinedSpec::parse("TriggeredCard").kind, DefinedSpec::Triggered);
+    EXPECT_EQ(DefinedSpec::parse("TriggeredCardLKICopy").kind, DefinedSpec::Triggered);
+    EXPECT_TRUE(DefinedSpec::parse("TriggeredCard").usesTriggered());
+    const DefinedSpec both = DefinedSpec::parse("Self & TriggeredCard");
+    EXPECT_EQ(both.kind, DefinedSpec::Combined);
+    ASSERT_EQ(both.parts.size(), 2);
+    EXPECT_EQ(both.parts[0].kind, DefinedSpec::Self);
+    EXPECT_EQ(both.parts[1].kind, DefinedSpec::Triggered);
+    EXPECT_TRUE(both.isSupported());
+    EXPECT_TRUE(both.usesTriggered());
+    EXPECT_FALSE(both.needsTarget());
+    const DefinedSpec three = DefinedSpec::parse("Targeted & Remembered & Self");
+    EXPECT_EQ(three.parts.size(), 3);
+    EXPECT_TRUE(three.needsTarget());
+    EXPECT_TRUE(three.needsRemembered());
+    EXPECT_TRUE(DefinedSpec::parse("Self & Valid Creature.YouCtrl").isSupported());
+    EXPECT_FALSE(DefinedSpec::parse("Self & Valid Creature.YouCtrl").reasons("Fight", false).isEmpty());
+    EXPECT_TRUE(DefinedSpec::parse("Self & Valid Creature.YouCtrl").reasons("Pump", true).isEmpty());
+    EXPECT_FALSE(DefinedSpec::parse("Self & Imprinted").isSupported());
 }

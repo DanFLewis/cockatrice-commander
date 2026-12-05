@@ -83,6 +83,9 @@ struct EffectPlanContext
     /// spell's active face is used.
     const QMap<QString, QString> *svars = nullptr;
     Server_Card *sourcePermanent = nullptr; ///< an offered trigger's source, if it is still on the battlefield
+    /// The permanent whose entering set an offered trigger off (Defined$ TriggeredCard / TriggeredCardLKICopy), or null
+    /// when the resolve isn't such a trigger.
+    Server_Card *triggeredCard = nullptr;
     /// A permanent amounts do not count, because the effect is a replacement that applies as it enters (614.12).
     const Server_Card *excludeFromBoard = nullptr;
     QList<Server_Player *> players;         ///< the players still in the game

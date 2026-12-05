@@ -9,6 +9,8 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
+#include <algorithm>
+
 using effecthandlers::nameOf;
 
 namespace definedresolver
@@ -68,6 +70,29 @@ QString resolveCards(const rules::DefinedSpec &spec,
             }
             return add(host);
         }
+        case Kind::Triggered:
+            if (!ctx.triggeredCard) {
+                return QStringLiteral("this effect needs the permanent that set the trigger off, and there is none; "
+                                      "resolve it by hand");
+            }
+            return add(ctx.triggeredCard);
+        case Kind::Combined:
+            // The union of the parts, in order, each card once. A part that can't be read refuses the whole value.
+            for (const rules::DefinedSpec &part : spec.parts) {
+                QList<EffectTarget> found;
+                if (const QString reason = resolveCards(part, ctx, zoneName, found); !reason.isEmpty()) {
+                    return reason;
+                }
+                for (const EffectTarget &each : found) {
+                    const bool seen = std::any_of(out.cbegin(), out.cend(), [&](const EffectTarget &have) {
+                        return have.card == each.card;
+                    });
+                    if (!seen) {
+                        out.append(each);
+                    }
+                }
+            }
+            return {};
         case Kind::Remembered:
             if (!ctx.remembered || !ctx.remembered->produced) {
                 return QStringLiteral("this effect reads cards remembered by another resolve, which the server does not "
