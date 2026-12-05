@@ -1428,6 +1428,9 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
         }
     }
 
+    if (pending.altCostRequest) {
+        return answerAltCostPay(pending, keys, ges);
+    }
     if (pending.enterCopy) {
         return answerEnterCopy(game, pending, keys, ges); // a card entering as a copy, not a spell on the stack
     }
@@ -2030,28 +2033,96 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
         return Response::RespContextError;
     }
     if (result.outcome == CostPayResult::Paid) {
-        manaHistory.append(result.record);
-        ++manaActionsRecorded;
-        while (manaHistory.size() > MAX_MANA_HISTORY) {
-            manaHistory.removeFirst();
+        recordPayment(spell, result, ges);
+    }
+    if (result.altPick.needed && !cmd.preview() && result.outcome == CostPayResult::NotPaid) {
+        if (game->getPendingResolve()) {
+            re->add_issues("another question is waiting for an answer; answer it, then pay again");
+        } else {
+            PendingResolve pending;
+            pending.promptId = game->newPromptId();
+            pending.casterId = playerId;
+            pending.responderId = playerId;
+            pending.cardId = spell->getId();
+            pending.cardName = result.cardName;
+            pending.spec.kind = result.altPick.players ? PromptSpec::PickMode : PromptSpec::PickCards;
+            pending.spec.min = result.altPick.count;
+            pending.spec.max = result.altPick.count;
+            pending.spec.text = result.altPick.text;
+            for (const CostPayResult::AltPickOption &option : result.altPick.options) {
+                PromptOption o;
+                o.key = QStringLiteral("%1%2").arg(result.altPick.players ? 'p' : 'c').arg(option.id);
+                o.label = option.label;
+                if (!result.altPick.players) {
+                    o.playerId = option.playerId;
+                    o.zoneName = option.zone;
+                    o.cardId = option.id;
+                }
+                pending.spec.options.append(o);
+            }
+            pending.deadline = game->promptDeadline();
+            pending.altCostRequest = std::make_shared<CostPayRequest>(request);
+            game->openPrompt(pending, ges);
         }
-        QString spent = result.spend.spend.toString();
-        if (result.spend.life > 0) {
-            spent += QStringLiteral(", %1 life").arg(result.spend.life);
-        }
-        if (!result.issues.isEmpty()) {
-            spent += QStringLiteral("; ") + result.issues.join(QStringLiteral("; "));
-        }
-        Event_GameLogNotice event;
-        event.set_notice_type(Event_GameLogNotice::COST_PAID);
-        event.set_card_id(spell->getId());
-        event.set_card_name(result.cardName.toStdString());
-        event.set_zone_name(ZoneNames::STACK);
-        event.set_value(result.spend.spend.total());
-        event.set_reason(spent.toStdString());
-        ges.enqueueGameEvent(event, playerId);
     }
     return Response::RespOk;
+}
+
+void Server_Player::recordPayment(Server_Card *spell, const CostPayResult &result, GameEventStorage &ges)
+{
+    manaHistory.append(result.record);
+    ++manaActionsRecorded;
+    while (manaHistory.size() > MAX_MANA_HISTORY) {
+        manaHistory.removeFirst();
+    }
+    QString spent = result.spend.spend.toString();
+    if (result.spend.life > 0) {
+        spent += QStringLiteral(", %1 life").arg(result.spend.life);
+    }
+    if (!result.issues.isEmpty()) {
+        spent += QStringLiteral("; ") + result.issues.join(QStringLiteral("; "));
+    }
+    Event_GameLogNotice event;
+    event.set_notice_type(Event_GameLogNotice::COST_PAID);
+    event.set_card_id(spell->getId());
+    event.set_card_name(result.cardName.toStdString());
+    event.set_zone_name(ZoneNames::STACK);
+    event.set_value(result.spend.spend.total());
+    event.set_reason(spent.toStdString());
+    ges.enqueueGameEvent(event, playerId);
+}
+
+Response::ResponseCode
+Server_Player::answerAltCostPay(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges)
+{
+    Server_CardZone *stack = zones.value(ZoneNames::STACK);
+    Server_Card *spell = stack ? stack->getCard(pending.cardId) : nullptr;
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!spell || conceded || !library || !pending.altCostRequest) {
+        game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the spell is no longer on the stack"), ges);
+        return Response::RespContextError;
+    }
+    CostPayRequest request = *pending.altCostRequest;
+    request.hasAltPicks = true;
+    request.altPicks.clear();
+    for (const QString &key : keys) {
+        request.altPicks.append(key.mid(1).toInt());
+    }
+    game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+    const CostPayResult result = CostPayer(game, this, library).pay(spell, request, manaHistory, &ges);
+    if (result.outcome == CostPayResult::Paid) {
+        recordPayment(spell, result, ges);
+        return Response::RespOk;
+    }
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+    notice.set_card_id(spell->getId());
+    notice.set_card_name(result.cardName.toStdString());
+    notice.set_reason(QStringLiteral("the alternative cost was not paid: %1")
+                          .arg(result.outcome == CostPayResult::Refused ? result.reason : result.issues.join(QStringLiteral("; ")))
+                          .toStdString());
+    ges.enqueueGameEvent(notice, playerId);
+    return Response::RespContextError;
 }
 
 Response::ResponseCode

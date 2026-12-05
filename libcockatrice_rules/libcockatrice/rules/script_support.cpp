@@ -120,7 +120,9 @@ bool takesDefinedCards(const QString &api)
 {
     return api == QLatin1String("Pump") || api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone") ||
            api == QLatin1String("Animate") || api == QLatin1String("Fight") ||
-           api == QLatin1String("GainControl") || api == QLatin1String("SetState");
+           api == QLatin1String("GainControl") || api == QLatin1String("SetState") || api == QLatin1String("Tap") ||
+           api == QLatin1String("Untap") || api == QLatin1String("PutCounter") ||
+           api == QLatin1String("RemoveCounter");
 }
 
 /// `Valid <selector>` forms of Defined$ for the effects that act on any number of permanents.
@@ -336,7 +338,12 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             }
             continue;
         }
-        if (key == QLatin1String("Defined") && allowed.contains(key) && takesDefinedCards(ability.api)) {
+        // The permanent whose entering set a trigger off is read by the counter branch below, not by DefinedSpec.
+        const bool triggeredCounterForm =
+            isCounterApi(ability.api) && ability.api == QLatin1String("PutCounter") && triggerScope.hasTriggeredCard &&
+            (value.trimmed() == QLatin1String("TriggeredCard") || value.trimmed() == QLatin1String("TriggeredCardLKICopy"));
+        if (key == QLatin1String("Defined") && allowed.contains(key) && takesDefinedCards(ability.api) &&
+            !triggeredCounterForm) {
             // DEFINED-S1: the subject is a card the server finds from the form (defined_spec.h).
             reasons.append(DefinedSpec::parse(value).reasons(ability.api, definedAllowsValid(ability.api)));
             if (ability.has(QStringLiteral("ValidTgts")) && ability.api != QLatin1String("Fight")) {

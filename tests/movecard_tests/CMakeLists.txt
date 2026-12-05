@@ -286,6 +286,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  tap_untap_defined_test
+  SOURCES
+  tap_untap_defined_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   fight_test
   SOURCES
   fight_test.cpp
@@ -575,6 +588,19 @@ cockatrice_add_test(
   commander_pairing_notice_test
   SOURCES
   commander_pairing_notice_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  counter_defined_test
+  SOURCES
+  counter_defined_test.cpp
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng

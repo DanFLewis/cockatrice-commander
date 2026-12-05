@@ -4,6 +4,9 @@
 #include <QList>
 #include <QString>
 #include <QStringList>
+#include <memory>
+
+struct CostPayRequest;
 
 /// One choice in a prompt. @c key identifies it independent of its position, so an answer
 /// recorded earlier is checked against what the live board offers when the resolve is planned
@@ -173,6 +176,9 @@ struct PendingResolve
     /// REPL-ETB-TAP: positive when the question is a permanent's "pay N life or enter tapped" replacement (UNLESS_PAY).
     /// casterId is the controller and cardId is the permanent on the battlefield.
     int enterTapUnlessLife = 0;
+    /// ALT-COST-PICK: set when the question is the card or opponent pick of a spell's alternative cost; the request is
+    /// the Command_PayCost that asked, paid again with the answer. casterId is the payer and cardId the spell on the stack.
+    std::shared_ptr<CostPayRequest> altCostRequest;
 };
 
 #endif

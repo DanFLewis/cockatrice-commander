@@ -27,6 +27,7 @@ EffectRegistry::EffectRegistry()
     registerPreventDamageChecks(*this);
     registerAnimateChecks(*this);
     registerCounterPickChecks(*this);
+    registerCounterDefinedChecks(*this);
     registerCopyPermanentChecks(*this);
     registerImmediateTriggerChecks(*this);
     registerPlayChecks(*this);
