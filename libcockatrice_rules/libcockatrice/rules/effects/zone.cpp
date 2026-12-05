@@ -222,9 +222,20 @@ QStringList checkChangeZoneWithSvars(const ScriptAbility &ability, bool playerCh
 }
 QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
+    if (ability.isSpellSelfExile()) {
+        // TGT-NONE: "Exile CARDNAME": the resolving spell goes to exile instead of the graveyard. Counters put on it
+        // (WithCounters*, suspend-like) and any other parameter stay manual.
+        static const QSet<QString> allowed = {"Origin", "Destination"};
+        return checkLinkParams(ability, allowed, playerChosen);
+    }
     if (!ability.has(QStringLiteral("ValidTgts")) && ability.has(QStringLiteral("Defined")) &&
         ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Remembered")) {
         return checkChangeZoneDefined(ability, playerChosen);
+    }
+    if (!ability.has(QStringLiteral("ValidTgts")) &&
+        ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") &&
+        ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library")) {
+        return checkChangeZoneRememberedFromLibrary(ability, playerChosen); // RAMP-SEARCH
     }
     if (!ability.has(QStringLiteral("ValidTgts")) &&
         ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered")) {

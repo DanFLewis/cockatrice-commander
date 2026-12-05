@@ -14,7 +14,9 @@
 #include "hand_size_static.h"
 #include "keyword_grant.h"
 #include "pt_static.h"
+#include "repeat_each.h"
 #include "replacement_spec.h"
+#include "static_condition.h"
 #include "target_spec.h"
 #include "token_effect.h"
 #include "trigger_mode.h"
@@ -72,7 +74,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"ChoosePlayer", {"Defined", "Choices", "ChoiceTitle"}},
         // Prompts, slice S2: the affected player picks the cards to discard from their hand (Mode$ TgtChoose
         // only) or the permanents to sacrifice. Sacrifice needs an explicit SacValid$ (Forge's default is Self).
-        {"Discard", {"Mode", "NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax", "DiscardValid"}},
+        {"Discard", {"Mode", "NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax", "DiscardValid", "RememberDiscarded"}},
         {"Sacrifice", {"SacValid", "Amount", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         // Parameters are judged by TokenEffect::parse; the allowed set here is unused.
         {"Token", {}},
@@ -83,7 +85,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
 /// Parameters any ability may carry: chaining and costs. Costs are not paid or checked yet.
 const QSet<QString> &commonParams()
 {
-    static const QSet<QString> params = {"Cost", "SubAbility", "Optional", "OptionalDecider"};
+    static const QSet<QString> params = {"Cost", "SubAbility", "Optional", "OptionalDecider",
+                                         "ConditionCheckSVar", "ConditionSVarCompare"};
     return params;
 }
 
@@ -116,7 +119,8 @@ bool takesSeveralTargets(const QString &api)
 bool takesDefinedCards(const QString &api)
 {
     return api == QLatin1String("Pump") || api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone") ||
-           api == QLatin1String("Fight") || api == QLatin1String("GainControl") || api == QLatin1String("SetState");
+           api == QLatin1String("Animate") || api == QLatin1String("Fight") ||
+           api == QLatin1String("GainControl") || api == QLatin1String("SetState");
 }
 
 /// `Valid <selector>` forms of Defined$ for the effects that act on any number of permanents.
@@ -134,8 +138,8 @@ const QSet<QString> &supportedDefinedPlayers()
 
 bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
 {
-    if (supportedDefinedPlayers().contains(who)) {
-        return true;
+    if (supportedDefinedPlayers().contains(who) || isRememberedPlayer(who)) {
+        return true; // RepeatEachPlayer: the player a RepeatEach iteration is on (repeat_each.h)
     }
     return (who == QLatin1String("TriggeredPlayer") && scope.hasTriggeredPlayer) ||
            (who == QLatin1String("TriggeredCardController") && scope.hasTriggeredCardController) ||
@@ -153,6 +157,9 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::Drawn:
             scope.hasTriggeredPlayer = true;
             break;
+        case TriggerSpec::Event::SpellCast:
+            scope.hasTriggeredActivator = true;
+            break;
         case TriggerSpec::Event::LifeGained:
         case TriggerSpec::Event::LifeLost:
             scope.hasTriggeredPlayer = true;
@@ -169,11 +176,15 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::AttackerUnblocked:
         case TriggerSpec::Event::Taps:
         case TriggerSpec::Event::Untaps:
+        case TriggerSpec::Event::Blocks:
+        case TriggerSpec::Event::TapsForMana:
+        case TriggerSpec::Event::TurnFaceUp:
         case TriggerSpec::Event::BecomesTarget:
         case TriggerSpec::Event::DamageDone:
             scope.hasTriggeredCardController = true;
             break;
         case TriggerSpec::Event::Dies:
+        case TriggerSpec::Event::Sacrificed:
         case TriggerSpec::Event::ZoneChanged:
             scope.hasTriggeredCardController = true;
             scope.hasTriggeredCardOwner = true;
@@ -290,6 +301,29 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             reasons.append(QStringLiteral("param:%1.OptionalDecider").arg(ability.api));
             continue;
         }
+        if (key == QLatin1String("ConditionCheckSVar")) {
+            const CountExpr expr = svars ? CountExpr::parseAmount(value, *svars) : CountExpr();
+            const bool ok = expr.isSupported() &&
+                            (!expr.usesTriggerLifeAmount() || triggerScope.hasLifeAmount) &&
+                            (!expr.usesTarget() || targetAvailable);
+            if (!ok) {
+                reasons.append(QStringLiteral("param:%1.ConditionCheckSVar").arg(ability.api));
+            }
+            continue;
+        }
+        if (key == QLatin1String("ConditionSVarCompare")) {
+            ConditionCompare cmp;
+            bool ok = ability.has(QStringLiteral("ConditionCheckSVar")) && ConditionCompare::parse(value, cmp);
+            if (ok && !cmp.operandSVar.isEmpty()) {
+                const CountExpr rhs = svars ? CountExpr::parseAmount(cmp.operandSVar, *svars) : CountExpr();
+                ok = rhs.isSupported() && (!rhs.usesTriggerLifeAmount() || triggerScope.hasLifeAmount) &&
+                     (!rhs.usesTarget() || targetAvailable);
+            }
+            if (!ok) {
+                reasons.append(QStringLiteral("param:%1.ConditionSVarCompare").arg(ability.api));
+            }
+            continue;
+        }
         if (key == QLatin1String("Choices") && ability.api == QLatin1String("ChoosePlayer")) {
             if (value.trimmed() != QLatin1String("Player") && value.trimmed() != QLatin1String("Player.Opponent")) {
                 reasons.append(QStringLiteral("valid:ChoosePlayer.") + value.trimmed());
@@ -341,7 +375,8 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             continue;
         }
         if (key == QLatin1String("Mode") && ability.api == QLatin1String("Discard")) {
-            if (value.trimmed() != QLatin1String("TgtChoose")) {
+            // Hand: each affected player discards their whole hand, nothing to choose (wheels).
+            if (value.trimmed() != QLatin1String("TgtChoose") && value.trimmed() != QLatin1String("Hand")) {
                 reasons.append(QStringLiteral("param:Discard.Mode"));
             }
             continue;
@@ -687,6 +722,19 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         }
         return;
     }
+    // ALT-COST: an alternative cost the payer picks in Command_PayCost (alt_cost); one it can read is supported, one it
+    // can't stays manual with the part that is unreadable. The Activated.* forms (Unearth) are not this.
+    if (ability.api == QLatin1String("AlternativeCost") && ability.kind == QLatin1String("Mode") &&
+        ability.param(QStringLiteral("ValidSA")).trimmed().startsWith(QLatin1String("Spell"))) {
+        const AlternativeCostStatic alt = AlternativeCostStatic::parse(ability, face.svars);
+        if (alt.isSupported()) {
+            return;
+        }
+        for (const QString &reason : alt.reasons) {
+            reasons.append(QStringLiteral("static:AlternativeCost:") + reason);
+        }
+        return;
+    }
     if (ability.api != QLatin1String("Continuous")) {
         reasons.append(QStringLiteral("static:") + ability.api);
         return;
@@ -850,6 +898,30 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
         reasons.append(QStringLiteral("svar-missing:") + execute);
         return;
     }
+    if (spec.event == TriggerSpec::Event::TapsForMana && spec.staticMana) {
+        // A triggered mana ability: the mana path adds its mana at once (manaBonuses), so it is judged there, not as a chain.
+        const ScriptAbility effect = ScriptAbility::parse(face.svars.value(execute));
+        if (!effect.isValid() || effect.api != QLatin1String("Mana") || effect.kind == QLatin1String("Mode")) {
+            reasons.append(QStringLiteral("trigger-mana:effect"));
+            return;
+        }
+        const qsizetype index = &trigger - face.triggers.constData();
+        bool found = false;
+        if (index >= 0 && index < face.triggers.size()) {
+            for (const ManaBonus &bonus : manaBonuses(face)) {
+                if (bonus.triggerIndex == index) {
+                    found = true;
+                    for (const QString &why : bonus.unsupported) {
+                        reasons.append(QStringLiteral("trigger-mana:") + why);
+                    }
+                }
+            }
+        }
+        if (!found) {
+            reasons.append(QStringLiteral("trigger-mana:unread"));
+        }
+        return;
+    }
     int targeted = 0;
     bool playerChosen = false;
     ChainFlow flow;
@@ -878,6 +950,10 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen,
     const UnlessSpec unless = UnlessSpec::parse(withUnless);
     if (unless.present && !unless.isSupported()) {
         reasons.append(unless.unsupported);
+        return reasons;
+    }
+    if (unless.present && unless.activator && !triggerScope.hasTriggeredActivator) {
+        reasons.append(QStringLiteral("unless:payer:TriggeredActivator"));
         return reasons;
     }
     // ALT-S3: `Condition$ Kicked` is a gate the server reads from the spell, not a parameter of the effect.
@@ -952,7 +1028,10 @@ bool changesTypes(const ScriptAbility &ability)
 
 bool isIgnoredParam(const QString &key)
 {
-    static const QSet<QString> ignored = {"TgtPrompt", "PrecostDesc", "CostDesc", "IsCurse", "DeckHints"};
+    static const QSet<QString> ignored = {"TgtPrompt", "PrecostDesc", "CostDesc", "IsCurse", "DeckHints",
+                                                  // PW-LOYALTY: marks a loyalty ability; the loyalty cost and the once-per-turn
+                                                  // limit are enforced where the ability is activated and paid
+                                                  "Planeswalker", "Ultimate"};
     return key.startsWith(QLatin1String("AI")) || key.endsWith(QLatin1String("Description")) ||
            key.endsWith(QLatin1String("Desc")) ||
            ignored.contains(key);
@@ -977,7 +1056,7 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
         AttachSpec::Enchant enchant;
         AttachSpec::Equip equip;
         const AltCastSpec alt = AltCastSpec::parse(line);
-        const EtbCounter etb = EtbCounter::parse(line);
+        const EtbCounter etb = EtbCounter::parse(line, face.svars);
         if (AttachSpec::parseEnchant(line, enchant)) {
             entry.recognised = true;
             if (!enchant.isSupported()) {

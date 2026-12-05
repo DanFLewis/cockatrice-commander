@@ -361,8 +361,6 @@ TEST_F(SetStateTest, RefusalsChangeNothing)
     EXPECT_EQ(villager->getActiveFace(), QString());
 }
 
-} // namespace
-
 TEST_F(SetStateTest, ADefinedTargetedTransformTurnsTheEarlierLinksTargetAndUndoRestores)
 {
     startGame();
@@ -372,3 +370,5 @@ TEST_F(SetStateTest, ADefinedTargetedTransformTurnsTheEarlierLinksTargetAndUndoR
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_NE(villager->getActiveFace(), "Test Wolf");
 }
+
+} // namespace

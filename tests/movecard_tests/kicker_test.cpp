@@ -98,13 +98,17 @@ const char *kScripts[][2] = {
     {"buy", "Name:Test Buy\nManaCost:G\nTypes:Sorcery\nK:Buyback:2\nA:SP$ Draw | NumCards$ 1\n"},
     {"cond", "Name:Test Cond\nManaCost:U\nTypes:Sorcery\nK:Kicker:1\nA:SP$ Draw | NumCards$ 1 | SubAbility$ DBMore\nSVar:DBMore:DB$ Draw | NumCards$ 2 | Condition$ Kicked\n"},
     {"sac", "Name:Test Sac\nManaCost:U\nTypes:Sorcery\nK:Kicker:Sac<1/Land>\nA:SP$ Draw | NumCards$ 1\n"},
+    {"kcre", "Name:Test Kicked Creature\nManaCost:G\nTypes:Creature Elf\nPT:1/1\nK:Kicker:1\n"
+             "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self+kicked | Execute$ TrigDraw | TriggerDescription$ When this enters, if it was kicked, draw.\n"
+             "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
+    {"exi", "Name:Test Exile\nManaCost:G\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1 | SubAbility$ DBExile\nSVar:DBExile:DB$ ChangeZone | Origin$ Stack | Destination$ Exile\n\n"},
     {"two", "Name:Test Two\nManaCost:U\nTypes:Sorcery\nK:Kicker:1:G\nA:SP$ Draw | NumCards$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bolt", "Test Many", "Test Buy", "Test Cond", "Test Cond", "Test Cond", "Test Sac", "Test Two"}) {
+    for (const char *name : {"Test Bolt", "Test Many", "Test Buy", "Test Cond", "Test Cond", "Test Cond", "Test Sac", "Test Two", "Test Kicked Creature", "Test Kicked Creature", "Test Exile"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -521,6 +525,27 @@ TEST_F(KickerTest, BuybackReturnsTheSpellToHandAndUndoPutsItBack)
     EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 1);
 }
 
+TEST_F(KickerTest, ASpellThatExilesItselfGoesToExileAndUndoPutsItBack)
+{
+    startGame();
+    Server_Player *p = players[0];
+    CAST(spell, "Test Exile", p);
+    setPool(p, "g", 1);
+    GameEventStorage ges;
+    ASSERT_TRUE(pay(p, spell, ges, Pay{.hasPayment = true, .g = 1}).response.paid());
+    const int graveBefore = zone(p, ZoneNames::GRAVE)->getCards().size();
+    GameEventStorage resolveEvents;
+    ASSERT_EQ(resolve(p, spell, resolveEvents), Response::RespOk);
+    EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCards().size(), graveBefore);
+    EXPECT_EQ(zone(p, ZoneNames::EXILE)->getCards().size(), 1);
+    EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 0);
+
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(p, undo), Response::RespOk);
+    EXPECT_EQ(zone(p, ZoneNames::EXILE)->getCards().size(), 0);
+    EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 1);
+}
+
 TEST_F(KickerTest, WithoutBuybackTheSpellGoesToTheGraveyard)
 {
     startGame();
@@ -547,6 +572,65 @@ TEST_F(KickerTest, TheKickIsForgottenWhenTheSpellLeavesTheStackAndBattlefield)
     EXPECT_EQ(spell->getTimesKicked(), 1);
     move(p, spell, ZoneNames::TABLE, ZoneNames::GRAVE);
     EXPECT_EQ(spell->getTimesKicked(), -1);
+}
+
+/// Moves the spell onto the battlefield as a client's Command_MoveCard would, which is what makes enters offers.
+static void enterByCommand(Server_Player *p, Server_Card *card)
+{
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+    cmd->set_start_player_id(p->getPlayerId());
+    cmd->set_start_zone(ZoneNames::STACK);
+    cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+    cmd->set_target_player_id(p->getPlayerId());
+    cmd->set_target_zone(ZoneNames::TABLE);
+    cmd->set_x(0);
+    cmd->set_y(0);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(p->processGameCommand(command, rc, ges), Response::RespOk);
+}
+
+static int offerCount(Server_Player *player)
+{
+    int n = 0;
+    for (Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
+        n += card->isOfferedTrigger() ? 1 : 0;
+    }
+    return n;
+}
+
+TEST_F(KickerTest, KickedEntersTriggerOffersOnlyForAKickedSpell)
+{
+    startGame();
+    Server_Player *p = players[0];
+    {
+        CAST(spell, "Test Kicked Creature", p);
+        setPool(p, "g", 2);
+        GameEventStorage ges;
+        ASSERT_TRUE(pay(p, spell, ges, Pay{.kicks = 1}).response.paid());
+        enterByCommand(p, spell);
+        EXPECT_EQ(offerCount(p), 1) << "kicked: the trigger is offered";
+    }
+    {
+        Server_Card *plain = put(p, "Test Kicked Creature", ZoneNames::STACK);
+        ASSERT_NE(plain, nullptr);
+        setPool(p, "g", 1);
+        GameEventStorage ges;
+        ASSERT_TRUE(pay(p, plain, ges, Pay{.kicks = 0}).response.paid());
+        enterByCommand(p, plain);
+        EXPECT_EQ(offerCount(p), 1) << "not kicked: no new offer";
+    }
+}
+
+TEST_F(KickerTest, KickedEntersTriggerStaysSilentWhenKickedIsUnknown)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *byHand = put(p, "Test Kicked Creature", ZoneNames::STACK);
+    ASSERT_NE(byHand, nullptr);
+    enterByCommand(p, byHand);
+    EXPECT_EQ(offerCount(p), 0) << "a spell the server never saw paid is not known to be kicked";
 }
 
 } // namespace

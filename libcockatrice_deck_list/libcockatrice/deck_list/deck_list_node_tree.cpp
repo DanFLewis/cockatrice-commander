@@ -177,8 +177,10 @@ void DecklistNodeTree::write(QXmlStreamWriter *xml) const
 void DecklistNodeTree::readZoneElement(QXmlStreamReader *xml)
 {
     QString zoneName = xml->attributes().value("name").toString();
-    InnerDecklistNode *newZone = getZoneObjFromName(zoneName);
-    totalCards += newZone->readElement(xml, MAX_DECK_SIZE - totalCards);
+    // Legacy files kept commanders in a zone named "commander": load them into main, flagged.
+    const bool legacyCommanderZone = zoneName.compare("commander", Qt::CaseInsensitive) == 0;
+    InnerDecklistNode *newZone = getZoneObjFromName(legacyCommanderZone ? DECK_ZONE_MAIN : zoneName);
+    totalCards += newZone->readElement(xml, MAX_DECK_SIZE - totalCards, legacyCommanderZone);
 }
 
 DecklistCardNode *DecklistNodeTree::addCard(const QString &cardName,

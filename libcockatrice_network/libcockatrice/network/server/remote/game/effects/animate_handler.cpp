@@ -9,6 +9,7 @@
 // link and no card name is looked at. Colours, removed types, UntilHostLeavesPlay, abilities and triggers stay
 // manual (rules::AnimateSpec lists them in `unsupported`).
 
+#include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
@@ -17,6 +18,7 @@
 #include "../server_rules_support.h"
 
 #include <libcockatrice/rules/animate_spec.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -74,7 +76,7 @@ public:
         const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
         static const QMap<QString, QString> none;
         const rules::AnimateSpec spec = rules::AnimateSpec::parse(link, svars ? *svars : none);
-        if (!spec.isSupported() || spec.defineTargeted || spec.duration == rules::AnimateSpec::UntilHostLeavesPlay ||
+        if (!spec.isSupported() || spec.duration == rules::AnimateSpec::UntilHostLeavesPlay ||
             !spec.colors.isEmpty() || spec.overwriteColors || spec.removeCardTypes || spec.removeSubTypes ||
             (spec.powerIsExpr && spec.powerExpr.usesTarget()) ||
             (spec.toughnessIsExpr && spec.toughnessExpr.usesTarget()) || spec.hasPower != spec.hasToughness) {
@@ -117,6 +119,19 @@ public:
                 }
                 card = ctx.targetCard;
                 controller = ctx.targetController;
+            } else if (spec.defineTargeted) {
+                // The permanent an earlier link of the chain targeted (a Pump's, say).
+                QList<EffectTarget> named;
+                if (const QString reason = definedresolver::resolveCards(
+                        rules::DefinedSpec::parse(QStringLiteral("Targeted")), ctx, ZoneNames::TABLE, named);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+                if (named.size() != 1) {
+                    return QStringLiteral("this Animate needs one permanent; animate it by hand");
+                }
+                card = named.first().card;
+                controller = named.first().controller;
             } else {
                 card = ctx.sourcePermanent;
                 if (!card || !card->getZone() || card->getZone()->getName() != ZoneNames::TABLE) {
@@ -134,6 +149,14 @@ public:
         buff.addKeywords = spec.keywords;
         buff.addTypes = spec.types + spec.subTypes;
         buff.permanent = spec.duration == rules::AnimateSpec::Permanent;
+        if (!spec.triggers.isEmpty()) {
+            // The triggers are SVars of the face that granted them; the offer is a token of that card.
+            if (!ctx.spell || ctx.spell->getFaceDown() || !ctx.spell->getActiveFace().isEmpty()) {
+                return QStringLiteral("this Animate grants triggers from a card the server can't name; apply it by hand");
+            }
+            buff.addTriggers = spec.triggers;
+            buff.grantProviderId = ctx.spell->getProviderId();
+        }
         if (spec.hasPower) {
             std::optional<int> power = spec.powerIsExpr ? std::nullopt : std::optional<int>(spec.power);
             std::optional<int> toughness = spec.toughnessIsExpr ? std::nullopt : std::optional<int>(spec.toughness);

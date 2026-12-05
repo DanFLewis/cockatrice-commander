@@ -30,6 +30,7 @@ struct ConditionCompare
     QString operandSVar; ///< non-empty when the operand is an SVar name (`GTY`); the caller supplies its value
 
     [[nodiscard]] bool test(int left, int right) const;
+    static bool parse(const QString &text, ConditionCompare &out);
 };
 
 /// What the caller measured for one condition. Anything left empty makes that part Unknown.

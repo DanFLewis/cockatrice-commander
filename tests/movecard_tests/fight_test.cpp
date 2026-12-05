@@ -374,8 +374,6 @@ TEST_F(FightTest, OneTargetIsRefusedNamingTheCount)
     EXPECT_EQ(bear->getDamage(), 0);
 }
 
-} // namespace
-
 TEST_F(FightTest, DefinedTargetedFightsTheEarlierLinksTwoTargets)
 {
     startGame();
@@ -392,3 +390,5 @@ TEST_F(FightTest, DefinedTargetedFightsTheEarlierLinksTwoTargets)
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
     EXPECT_EQ(golem->getDamage(), 0);
 }
+
+} // namespace

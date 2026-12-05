@@ -391,8 +391,6 @@ TEST_F(GainControlTest, UnsupportedShapesStayManual)
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
 }
 
-} // namespace
-
 TEST_F(GainControlTest, ADefinedTargetedStealTakesTheEarlierLinksTargetAndUndoGivesItBack)
 {
     startGame();
@@ -404,3 +402,5 @@ TEST_F(GainControlTest, ADefinedTargetedStealTakesTheEarlierLinksTargetAndUndoGi
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
     EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
 }
+
+} // namespace

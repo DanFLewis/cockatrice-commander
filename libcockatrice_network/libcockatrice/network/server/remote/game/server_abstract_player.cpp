@@ -613,6 +613,10 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         bool faceDown = shouldBeFaceDown(cardStruct, startzone, targetzone);
         // resetState() clears the active face, which only a move between the stack and the battlefield keeps.
         const QString priorActiveFace = card->getActiveFace();
+        // FACES-S: the "On an adventure" mark is the server's and only means something in exile.
+        if (startzone->getName() == ZoneNames::EXILE && card->getAnnotation() == QLatin1String("On an adventure")) {
+            card->setAnnotation(QString());
+        }
 
         if (targetzone->hasCoords()) {
             newX = targetzone->getFreeGridColumn(newX, yCoord, card->getName(), faceDown);
@@ -741,6 +745,13 @@ void Server_AbstractPlayer::onCardBeingMoved(GameEventStorage &ges,
     if (thisCardProperties->tapped()) {
         setCardAttrHelper(ges, targetzone->getPlayer()->getPlayerId(), targetzone->getName(), card->getId(), AttrTapped,
                           "1");
+    }
+
+    // A permanent that arrives on the battlefield (or changes controller) is summoning sick until its controller's
+    // next turn begins. Reported whether or not card effects are automated: it is information, not automation.
+    if (targetzone->getName() == ZoneNames::TABLE && startzone != targetzone && !card->getSummoningSick()) {
+        targetzone->getPlayer()->setCardAttrHelper(ges, targetzone->getPlayer()->getPlayerId(), targetzone->getName(),
+                                                   card->getId(), AttrSummoningSick, "1");
     }
 
     // The face the card is cast or played as. Only the stack and the battlefield show a face; anywhere else the
@@ -1096,6 +1107,8 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
         card->setPtOverride(false);
     }
 
+    // Automated card effects: turning a face-down permanent on a battlefield face up (special action, no stack).
+    const bool turnedUp = !faceDown && zone->getName() == ZoneNames::TABLE && game->getAutomateCardEffects();
     Event_FlipCard event;
     event.set_zone_name(zone->getName().toStdString());
     event.set_card_id(card->getId());
@@ -1114,6 +1127,9 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
     if (!ptString.isEmpty() && !faceDown) {
         setCardAttrHelper(ges, playerId, zone->getName(), card->getId(), AttrPT, ptString);
         card->setBasePT(ptString); // see onCardBeingMoved
+    }
+    if (turnedUp) {
+        game->noteCardEvent(rules::TriggerSpec::Event::TurnFaceUp, card);
     }
 
     return Response::RespOk;
@@ -1258,6 +1274,10 @@ Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
     card->setFaceDown(faceDown);
     zone->insertCard(card, xCoord, yCoord);
     sendCreateTokenEvents(zone, card, xCoord, yCoord, ges);
+    if (zone->getName() == ZoneNames::TABLE) {
+        setCardAttrHelper(ges, zone->getPlayer()->getPlayerId(), zone->getName(), card->getId(), AttrSummoningSick,
+                          "1");
+    }
     return card;
 }
 

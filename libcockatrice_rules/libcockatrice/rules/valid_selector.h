@@ -38,6 +38,10 @@ struct CardFacts
     bool blocking = false;
     bool tokenKnown = false;    ///< isToken is meaningful
     bool isToken = false;
+    /// ALT-S3: `kicked`: the spell was cast with its kicker paid. kickedKnown is false for a card whose cast the server did
+    /// not see paid (manual play), which makes the property unanswerable.
+    bool kickedKnown = false;
+    bool kicked = false;
     bool commanderKnown = false; ///< isCommander is meaningful (the server knows the card's commander flag)
     bool isCommander = false;
     /// The source's chosen type and colour (ChooseType / ChooseColor), for `ChosenType`; sourceChosenKnown is false when
