@@ -408,3 +408,5 @@ TEST_F(PreventDamageTest, ShieldReducesCombatDamageAndLifelinkAndUndoRestores)
     EXPECT_EQ(life(players[0]), 40);
     EXPECT_EQ(game->preventShieldOf(1, wall->getId()), 1);
 }
+
+} // namespace
