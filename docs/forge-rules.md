@@ -106,6 +106,23 @@ cardsfolder.
    `ValidSelector` landed early, for `DestroyAll`'s `ValidCards$`. Tests: tests/rules and
    tests/movecard_tests/card_effects_test.cpp.)*
 4. Prompt protocol (server request, player response, webatrice UI).
+   *(slice S1 done on the server; webatrice UI and the Discard/Sacrifice/Scry slices to come.)*
+   A resolve that needs a choice stops before anything changes and asks. The server re-plans the
+   whole resolve on every answer against the live board (no suspended resolver, no locks), so
+   cancel, timeout, leaving the game and stale answers all change nothing. Protocol:
+   `Event_PromptRequest` (2024; the responder gets the options, everyone else a copy without them),
+   `Event_PromptClosed` (2025; ANSWERED, CANCELLED, TIMEOUT, STALE, SUPERSEDED),
+   `Command_PromptResponse` (1303; option indexes into the listed options, `cancel`), and
+   `pending_prompt` (field 10) on `Event_GameStateChanged` so a rejoining client sees the open
+   question. `RESOLVE_REFUSED` still carries the human reason. One resolve may wait at a time: a new
+   `Command_ResolveCard` from its caster supersedes it, another player's is refused. Each question
+   times out after `game/prompt_timeout_seconds` (default 120) in servatrice.ini. Manual play and
+   `Command_UndoResolve` are never blocked by an open prompt. S1 covers `Optional$ True` /
+   `OptionalDecider$ You` (yes/no), `Charm` (`Choices$`, `CharmNum$`, `MinCharmNum$`; the chosen
+   modes' SVar chains are spliced in, then the one-arrow rule applies) and `ChoosePlayer` with
+   `Defined$ ChosenPlayer`. A choice that depends on an earlier link's outcome can't be asked up
+   front and stays manual. The desktop client ignores prompts, so a resolve waits for the timeout
+   or the caster's cancel. Tests: PromptTest in tests/movecard_tests/card_effects_test.cpp.
 5. `ValidSelector` with single-target Resolve (Destroy, ChangeZone, DealDamage to players), with
    targets from arrows checked at resolve.
    *(done; no protocol change. The target is the one arrow the caster drew from the spell on the
@@ -199,7 +216,8 @@ face is read).
   regeneration) are not seen. Lethal damage from a later toughness drop is only highlighted by
   clients, never acted on. The loyalty rule for planeswalkers and battles is a heuristic: a target with
   zero or several kinds of counter is refused. Regeneration is unsupported (`NoRegen` is ignored).
-- Choices and prompts (see prompt protocol): not built yet.
+- Choices and prompts: Optional, Charm and ChoosePlayer only (step 4, slice S1); Discard, Sacrifice,
+  Scry, Surveil, Dig, ChooseType/Color and divided damage are not built yet.
 - Hidden information: peeks and library searches are unsupported until reviewed.
 - Undo: `Command_UndoResolve` undoes the most recent resolved spell or trigger as a single atomic unit
   (restoring the spell to the stack, reversing draws in library order, reversing life and player

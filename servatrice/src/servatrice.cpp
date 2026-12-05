@@ -1337,6 +1337,11 @@ int Servatrice::getMaxGameInactivityTime() const
     return settingsCache->value("game/max_game_inactivity_time", 120).toInt();
 }
 
+int Servatrice::getPromptTimeoutSeconds() const
+{
+    return settingsCache->value("game/prompt_timeout_seconds", 120).toInt();
+}
+
 int Servatrice::getMaxPlayerInactivityTime() const
 {
     return settingsCache->value("server/max_player_inactivity_time", 60).toInt();
