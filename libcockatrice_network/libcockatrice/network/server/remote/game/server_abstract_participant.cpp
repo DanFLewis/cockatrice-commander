@@ -46,6 +46,7 @@
 #include <libcockatrice/protocol/pb/command_set_player_order.pb.h>
 #include <libcockatrice/protocol/pb/command_set_playmat.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_set_sideboard_lock.pb.h>
 #include <libcockatrice/protocol/pb/command_set_sideboard_plan.pb.h>
@@ -158,6 +159,13 @@ Response::ResponseCode Server_AbstractParticipant::cmdSetDesignation(const Comma
 Response::ResponseCode Server_AbstractParticipant::cmdResolveCard(const Command_ResolveCard & /*cmd*/,
                                                                ResponseContainer & /*rc*/,
                                                                GameEventStorage & /*ges*/)
+{
+    return Response::RespFunctionNotAllowed;
+}
+
+Response::ResponseCode Server_AbstractParticipant::cmdUndoResolve(const Command_UndoResolve & /*cmd*/,
+                                                                  ResponseContainer & /*rc*/,
+                                                                  GameEventStorage & /*ges*/)
 {
     return Response::RespFunctionNotAllowed;
 }
@@ -588,6 +596,9 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &command, Respo
         case GameCommand::RESOLVE_CARD:
             return cmdResolveCard(command.GetExtension(Command_ResolveCard::ext), rc, ges);
             break;
+        case GameCommand::UNDO_RESOLVE:
+            return cmdUndoResolve(command.GetExtension(Command_UndoResolve::ext), rc, ges);
+            break;
         case GameCommand::CHANGE_ZONE_PROPERTIES:
             return cmdChangeZoneProperties(command.GetExtension(Command_ChangeZoneProperties::ext), rc, ges);
             break;
@@ -637,10 +648,16 @@ void Server_AbstractParticipant::setUserInterface(Server_AbstractUserInterface *
     ges.sendToGame(game);
 }
 
-void Server_AbstractParticipant::disconnectClient()
+void Server_AbstractParticipant::disconnectClient(Server_AbstractUserInterface *expectedUi)
 {
-    bool isRegistered = userInfo->user_level() & ServerInfo_User::IsRegistered;
-    if (!isRegistered || isSpectator()) {
+    {
+        QMutexLocker locker(&playerMutex);
+        if (expectedUi != nullptr && userInterface != expectedUi) {
+            // A newer session has already reclaimed this seat; do not detach it.
+            return;
+        }
+    }
+    if (isSpectator()) {
         game->removeParticipant(this, Event_Leave::USER_DISCONNECTED);
     } else {
         setUserInterface(nullptr);

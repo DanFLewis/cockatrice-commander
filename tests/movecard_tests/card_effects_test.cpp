@@ -19,10 +19,15 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -97,6 +102,7 @@ const char *kScripts[][2] = {
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Artifact Creature Golem\nPT:3/3\nK:Indestructible\n"},
+    {"sword", "Name:Test Sword\nManaCost:2\nTypes:Artifact Equipment\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"smite", "Name:Test Smite\nManaCost:1 B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature\n"},
     {"banish", "Name:Test Banish\nManaCost:1 W\nTypes:Instant\n"
@@ -120,8 +126,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Insight", "Test Bargain", "Test Purge", "Test Bolt", "Test Bear", "Test Bear",
-                             "Test Golem", "Mystery Card", "Test Smite", "Test Banish", "Test Recall", "Test Bury",
-                             "Test Tuck", "Test Jab", "Test Ward Bear", "Test Mantle", "Test Maybe"}) {
+                             "Test Golem", "Test Sword", "Mystery Card", "Test Smite", "Test Banish", "Test Recall",
+                             "Test Bury", "Test Tuck", "Test Jab", "Test Ward Bear", "Test Mantle", "Test Maybe"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -313,6 +319,13 @@ protected:
         cmd.set_card_id(card ? card->getId() : 12345);
         ResponseContainer rc(0);
         return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        return player->cmdUndoResolve(cmd, rc, ges);
     }
 };
 
@@ -791,6 +804,236 @@ TEST_F(CardEffectsTest, CardsWithoutAScriptAreRefused)
     GameEventStorage ges;
     EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
     EXPECT_EQ(count(players[0], ZoneNames::STACK), 1);
+}
+
+TEST_F(CardEffectsTest, UndoDrawSpellRestoresLibraryOrderAndReturnsSpellToStack)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Insight", ZoneNames::STACK);
+    const QList<Server_Card *> deckBefore = zone(players[0], ZoneNames::DECK)->getCards();
+    ASSERT_GE(deckBefore.size(), 2);
+    const QString top0 = deckBefore[0]->getName();
+    const QString top1 = deckBefore[1]->getName();
+    const int handBefore = count(players[0], ZoneNames::HAND);
+
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(players[0], spell, resolveGes), Response::RespOk);
+    ASSERT_EQ(count(players[0], ZoneNames::HAND), handBefore + 2);
+    ASSERT_EQ(count(players[0], ZoneNames::STACK), 0);
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), handBefore);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Insight"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Insight"), 0);
+    const QList<Server_Card *> deckAfter = zone(players[0], ZoneNames::DECK)->getCards();
+    ASSERT_GE(deckAfter.size(), 2);
+    EXPECT_EQ(deckAfter[0]->getName(), top0);
+    EXPECT_EQ(deckAfter[1]->getName(), top1);
+    const auto undone = noticesOf(undoGes, Event_GameLogNotice::RESOLVE_UNDONE);
+    ASSERT_EQ(undone.size(), 1);
+    EXPECT_EQ(undone.first().card_name(), "Test Insight");
+}
+
+TEST_F(CardEffectsTest, UndoSubAbilityLifeDrainRestoresAllPlayersLife)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Bargain", ZoneNames::STACK);
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(players[0], spell, resolveGes), Response::RespOk);
+    ASSERT_EQ(life(players[0]), 43);
+    ASSERT_EQ(life(players[1]), 38);
+    ASSERT_EQ(life(players[2]), 38);
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(life(players[0]), 40);
+    EXPECT_EQ(life(players[1]), 40);
+    EXPECT_EQ(life(players[2]), 40);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Bargain"), 1);
+}
+
+TEST_F(CardEffectsTest, UndoDestroyAllRestoresPermanentsCoordsCountersTokensAndAttachments)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *sword = put(players[1], "Test Sword", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(sword, nullptr);
+
+    ResponseContainer rc(0);
+    GameEventStorage setupGes;
+    // Tap the bear, give it +1/+1 counters, and attach the equipment to it.
+    players[1]->setCardAttrHelper(setupGes, players[1]->getPlayerId(), ZoneNames::TABLE, bear->getId(), AttrTapped,
+                                  QStringLiteral("1"));
+    Command_SetCardCounter counterCmd;
+    counterCmd.set_zone(ZoneNames::TABLE);
+    counterCmd.set_card_id(bear->getId());
+    counterCmd.set_counter_id(0);
+    counterCmd.set_counter_value(3);
+    ASSERT_EQ(players[1]->cmdSetCardCounter(counterCmd, rc, setupGes), Response::RespOk);
+
+    Command_AttachCard attachCmd;
+    attachCmd.set_start_zone(ZoneNames::TABLE);
+    attachCmd.set_card_id(sword->getId());
+    attachCmd.set_target_player_id(players[1]->getPlayerId());
+    attachCmd.set_target_zone(ZoneNames::TABLE);
+    attachCmd.set_target_card_id(bear->getId());
+    ASSERT_EQ(players[1]->cmdAttachCard(attachCmd, rc, setupGes), Response::RespOk);
+
+    // Also create a creature token that disappears on zone change.
+    Command_CreateToken tokenCmd;
+    tokenCmd.set_zone(ZoneNames::TABLE);
+    tokenCmd.set_card_name("Soldier");
+    tokenCmd.set_pt("1/1");
+    tokenCmd.set_destroy_on_zone_change(true);
+    tokenCmd.set_x(2);
+    tokenCmd.set_y(1);
+    ASSERT_EQ(players[1]->cmdCreateToken(tokenCmd, rc, setupGes), Response::RespOk);
+    ASSERT_EQ(count(players[1], ZoneNames::TABLE, "Soldier"), 1);
+
+    const int bearY = bear->getY();
+
+    Server_Card *spell = put(players[0], "Test Purge", ZoneNames::STACK);
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(players[0], spell, resolveGes), Response::RespOk);
+    ASSERT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+    ASSERT_EQ(count(players[1], ZoneNames::TABLE, "Soldier"), 0);
+    ASSERT_EQ(sword->getParentCard(), nullptr);
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Purge"), 1);
+    Server_Card *restoredBear = zone(players[1], ZoneNames::TABLE)->getCard(bear->getId());
+    ASSERT_NE(restoredBear, nullptr);
+    EXPECT_EQ(restoredBear->getY(), bearY);
+    EXPECT_TRUE(restoredBear->getTapped());
+    EXPECT_EQ(restoredBear->getCounter(0), 3);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Soldier"), 1);
+    EXPECT_EQ(sword->getParentCard(), restoredBear);
+}
+
+TEST_F(CardEffectsTest, UndoRefusesAtomicallyWhenAffectedCardMoved)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Bargain", ZoneNames::STACK);
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(players[0], spell, resolveGes), Response::RespOk);
+    ASSERT_EQ(life(players[0]), 43);
+
+    // Move the resolved spell from graveyard to exile before trying to undo.
+    CardToMove exileMove;
+    exileMove.set_card_id(spell->getId());
+    GameEventStorage exileGes;
+    ASSERT_EQ(players[0]->moveCard(exileGes, zone(players[0], ZoneNames::GRAVE), {&exileMove},
+                                   zone(players[0], ZoneNames::EXILE), 0, 0),
+              Response::RespOk);
+
+    GameEventStorage undoGes;
+    EXPECT_EQ(undoResolve(players[0], undoGes), Response::RespContextError);
+    // Nothing changed: life totals stay at their post-resolve values.
+    EXPECT_EQ(life(players[0]), 43);
+    EXPECT_EQ(life(players[1]), 38);
+    EXPECT_EQ(noticesOf(undoGes, Event_GameLogNotice::UNDO_RESOLVE_FAILED).size(), 1);
+}
+
+TEST_F(CardEffectsTest, UndoRefusedForNonCasterNonJudgeAndWhenNothingPending)
+{
+    startGame();
+    GameEventStorage emptyGes;
+    EXPECT_EQ(undoResolve(players[0], emptyGes), Response::RespContextError);
+    EXPECT_EQ(noticesOf(emptyGes, Event_GameLogNotice::UNDO_RESOLVE_FAILED).size(), 1);
+
+    Server_Card *spell = put(players[0], "Test Bargain", ZoneNames::STACK);
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(players[0], spell, resolveGes), Response::RespOk);
+
+    GameEventStorage oppGes;
+    EXPECT_EQ(undoResolve(players[1], oppGes), Response::RespFunctionNotAllowed);
+    EXPECT_EQ(noticesOf(oppGes, Event_GameLogNotice::UNDO_RESOLVE_FAILED).size(), 1);
+    EXPECT_EQ(life(players[0]), 43);
+}
+
+TEST_F(CardEffectsTest, UndoDestroyedStolenTargetReturnsToControllersBattlefield)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    steal(players[1], bear, players[0]);
+    ASSERT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+
+    Server_Card *spell = put(players[0], "Test Smite", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(players[0], spell, resolveGes), Response::RespOk) << refusalOf(resolveGes).toStdString();
+    ASSERT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 0);
+    ASSERT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Smite"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    Server_Card *restoredBear = zone(players[0], ZoneNames::TABLE)->getCards().first();
+    EXPECT_TRUE(restoredBear->getAnnotation().startsWith("Owner: B")) << restoredBear->getAnnotation().toStdString();
+}
+
+TEST_F(CardEffectsTest, UndoChangeZoneExileHandAndLibraryRestoresPermanents)
+{
+    startGame();
+    // 1. Exile -> undo
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *banish = put(players[0], "Test Banish", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], banish, bear), Response::RespOk);
+    GameEventStorage ges1;
+    ASSERT_EQ(resolve(players[0], banish, ges1), Response::RespOk);
+    ASSERT_EQ(count(players[1], ZoneNames::EXILE, "Test Bear"), 1);
+    GameEventStorage undo1;
+    ASSERT_EQ(undoResolve(players[0], undo1), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Bear"), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Banish"), 1);
+
+    // 2. Bottom of library -> undo
+    Server_Card *restoredBear = zone(players[1], ZoneNames::TABLE)->getCards().first();
+    Server_Card *bury = put(players[0], "Test Bury", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], bury, restoredBear), Response::RespOk);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], bury, ges2), Response::RespOk);
+    ASSERT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 0);
+    ASSERT_EQ(zone(players[1], ZoneNames::DECK)->getCards().last()->getName(), "Test Bear");
+    GameEventStorage undo2;
+    ASSERT_EQ(undoResolve(players[0], undo2), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Bury"), 1);
+
+    // 3. Top of library -> undo
+    Server_Card *restoredBear2 = zone(players[1], ZoneNames::TABLE)->getCards().first();
+    Server_Card *tuck = put(players[0], "Test Tuck", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], tuck, restoredBear2), Response::RespOk);
+    GameEventStorage ges3;
+    ASSERT_EQ(resolve(players[0], tuck, ges3), Response::RespOk);
+    ASSERT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 0);
+    ASSERT_EQ(zone(players[1], ZoneNames::DECK)->getCards().first()->getName(), "Test Bear");
+    GameEventStorage undo3;
+    ASSERT_EQ(undoResolve(players[0], undo3), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Tuck"), 1);
+}
+
+TEST_F(CardEffectsTest, UndoTargetedDamageRestoresLife)
+{
+    startGame();
+    Server_Card *bolt = put(players[0], "Test Bolt", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], bolt, players[1]), Response::RespOk);
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(players[0], bolt, resolveGes), Response::RespOk);
+    ASSERT_EQ(life(players[1]), 37);
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 40);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Bolt"), 1);
 }
 
 } // namespace
