@@ -20,6 +20,9 @@ namespace rules
  */
 struct EffectCheck
 {
+    /// When set and false for a link, the family doesn't cover that link and the built-in check (and resolver) handles
+    /// it instead. Lets a family take over only part of an API (RemoveCounter with a kind pick).
+    std::function<bool(const ScriptAbility &ability)> applies;
     /// The reasons one link with this API can't be automated, or an empty list when it can. Replaces the
     /// built-in parameter and target checks for the API; checkLinkParams() covers the common parameters.
     std::function<QStringList(const ScriptAbility &ability, bool playerChosen)> check;
@@ -82,6 +85,8 @@ void registerFightChecks(EffectRegistry &registry);
 void registerEffectStaticChecks(EffectRegistry &registry);
 void registerRegenerateChecks(EffectRegistry &registry);
 void registerAnimateChecks(EffectRegistry &registry);
+void registerCounterPickChecks(EffectRegistry &registry);
+void registerCopyPermanentChecks(EffectRegistry &registry);
 
 } // namespace rules
 

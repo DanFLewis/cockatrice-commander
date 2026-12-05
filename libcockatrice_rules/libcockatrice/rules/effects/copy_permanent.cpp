@@ -1,0 +1,83 @@
+// CopyPermanent and Clone: the support side. The resolve side is game/effects/copy_permanent_handler.cpp in the
+// network library. The parsing is rules::CopySpec (COPY-S1a).
+//
+// Supported: `CopyPermanent` of the ability's own permanent (`Defined$ Self`) or of one targeted permanent, making a
+// plain integer number of token copies (optionally tapped); `Clone` that makes the ability's own permanent a copy of
+// one permanent, targeted or picked from `Choices$`. Copies with exceptions (`AddTypes$`, `PumpKeywords$`, `SetPower$`,
+// attacking tokens, other durations), computed counts, `CloneTarget$`, triggered-card sources and CopySpellAbility stay
+// manual. The handler also refuses, per resolve, sources that are face down, tokens, copies or not on the battlefield.
+
+#include "../copy_spec.h"
+#include "../effect_registry.h"
+
+namespace rules
+{
+
+namespace
+{
+
+QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QString> *svars)
+{
+    const QMap<QString, QString> none;
+    CopySpec spec;
+    if (!CopySpec::parse(ability, svars ? *svars : none, spec) || spec.api == CopySpec::Api::CopySpellAbility) {
+        return {QStringLiteral("unparsed")};
+    }
+    QStringList reasons = spec.unsupported;
+    const bool targeted = !spec.validTgts.isEmpty();
+    if (spec.duration != CopySpec::Duration::Permanent) {
+        reasons.append(QStringLiteral("duration:%1").arg(ability.api));
+    }
+    if (targeted && spec.defined != QLatin1String("Targeted") && !spec.defined.isEmpty()) {
+        reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, spec.defined));
+    }
+    if (spec.targetMin > 1 || spec.targetMax > 1) {
+        reasons.append(QStringLiteral("targets:many"));
+    }
+    if (spec.api == CopySpec::Api::CopyPermanent) {
+        if (!targeted && spec.defined != QLatin1String("Self")) {
+            reasons.append(QStringLiteral("defined:CopyPermanent.%1").arg(spec.defined));
+        }
+        if (spec.numCopiesIsExpr || spec.numCopies > 20) {
+            reasons.append(QStringLiteral("expr:CopyPermanent.NumCopies"));
+        }
+        if (spec.attacking) {
+            reasons.append(QStringLiteral("param:CopyPermanent.TokenAttacking"));
+        }
+        if (!spec.pumpKeywords.isEmpty() || !spec.addTypes.isEmpty() || spec.setsPower || spec.setsToughness) {
+            reasons.append(QStringLiteral("copy:exceptions"));
+        }
+    } else {
+        if (!spec.cloneTarget.isEmpty()) {
+            reasons.append(QStringLiteral("param:Clone.CloneTarget"));
+        }
+        if (!spec.addTypes.isEmpty() || spec.setsPower || spec.setsToughness) {
+            reasons.append(QStringLiteral("copy:exceptions"));
+        }
+        if (!targeted && spec.choices.isEmpty()) {
+            reasons.append(QStringLiteral("source:Clone"));
+        }
+        if (!spec.choices.isEmpty() && !spec.choicesSelector.isSupported()) {
+            reasons.append(QStringLiteral("valid:Clone.Choices"));
+        }
+    }
+    reasons.removeDuplicates();
+    return reasons;
+}
+
+} // namespace
+
+void registerCopyPermanentChecks(EffectRegistry &registry)
+{
+    for (const char *api : {"CopyPermanent", "Clone"}) {
+        EffectCheck check;
+        check.check = [](const ScriptAbility &ability, bool playerChosen) {
+            return checkCopy(ability, playerChosen, nullptr);
+        };
+        check.checkWithSvars = checkCopy;
+        check.changesBoard = true;
+        registry.add(QString::fromLatin1(api), check);
+    }
+}
+
+} // namespace rules

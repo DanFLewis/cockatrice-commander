@@ -122,6 +122,12 @@ public:
     /// Cards in the other zones named here pass the resolver's target check and the valid-target query with the
     /// same selector (`ValidTgts$`) matching as battlefield cards, and the controller is the zone's player.
     [[nodiscard]] virtual QStringList targetZones() const;
+    /// Whether this family resolves @p link. A family registered for an API it covers only in part (a RemoveCounter
+    /// with a kind pick) says no for the rest, and the built-in effect resolves those.
+    [[nodiscard]] virtual bool handles(const rules::ScriptAbility &) const
+    {
+        return true;
+    }
     /// Whether plan() acts on every entry of EffectPlanContext::targets. A family that doesn't is refused when its
     /// link has several arrows, because it would act on the first one only.
     [[nodiscard]] virtual bool multipleTargets() const
@@ -191,6 +197,7 @@ std::shared_ptr<const EffectHandler> makeAttachHandler();
 std::shared_ptr<const EffectHandler> makeChooseHandler();
 std::shared_ptr<const EffectHandler> makeLibraryLookHandler();
 std::shared_ptr<const EffectHandler> makeSetStateHandler();
+std::shared_ptr<const EffectHandler> makeCounterPickHandler();
 std::shared_ptr<const EffectHandler> makeZoneHandler();
 std::shared_ptr<const EffectHandler> makeZoneAllHandler();
 std::shared_ptr<const EffectHandler> makeFixedTokensHandler();
@@ -201,6 +208,7 @@ std::shared_ptr<const EffectHandler> makeFightHandler();
 std::shared_ptr<const EffectHandler> makeEffectStaticHandler();
 std::shared_ptr<const EffectHandler> makeRegenerateHandler();
 std::shared_ptr<const EffectHandler> makeAnimateHandler();
+std::shared_ptr<const EffectHandler> makeCopyHandler();
 } // namespace effecthandlers
 
 #endif
