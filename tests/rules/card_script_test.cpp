@@ -1,12 +1,16 @@
 // Fixtures are made-up cards written in Forge's script syntax. Forge's own scripts are GPL-3
 // and are never copied into this repository.
 
+#include <QFile>
+#include <QTemporaryDir>
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/pt_static.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/target_spec.h>
+#include <libcockatrice/rules/token_effect.h>
+#include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 
 using namespace rules;
@@ -45,7 +49,7 @@ const char *kSplit = "Name:Ember\n"
                      "Name:Frost\n"
                      "ManaCost:U\n"
                      "Types:Instant\n"
-                     "A:SP$ Tap | ValidTgts$ Permanent | SpellDescription$ y\n"
+                     "A:SP$ Scry | ScryNum$ 1 | SpellDescription$ y\n"
                      "Oracle:y\n";
 
 } // namespace
@@ -159,7 +163,7 @@ TEST(ScriptSupport, ChainIsJudgedThroughSubAbilities)
 
     const FaceSupport frost = checkSupport(script.faces[1]);
     EXPECT_FALSE(frost.abilities[0].supported);
-    EXPECT_EQ(frost.abilities[0].reasons, QStringList{"api:Tap"});
+    EXPECT_EQ(frost.abilities[0].reasons, QStringList{"api:Scry"});
 }
 
 TEST(ScriptSupport, UnknownParamOrExpressionBlocksTheAbility)
@@ -193,14 +197,123 @@ TEST(ScriptSupport, ReplacementOrNonAdditiveStaticVetoesTheWholeFace)
     EXPECT_FALSE(s.anythingAutomated(face));
 }
 
-TEST(ScriptSupport, TriggersAreNotRunYet)
+namespace
+{
+
+/// A face with one trigger line and an SVar TrigDraw that draws a card.
+FaceSupport supportForTrigger(const QString &trigger, const QString &svar = "DB$ Draw | NumCards$ 1")
 {
     CardFace face;
-    face.triggers.append(ScriptAbility::parse("Mode$ ChangesZone | Destination$ Battlefield | Execute$ TrigDraw"));
-    const FaceSupport s = checkSupport(face);
+    face.triggers.append(ScriptAbility::parse(trigger));
+    face.svars.insert("TrigDraw", svar);
+    return checkSupport(face);
+}
+
+const QString kSelfEtb = "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                         "Execute$ TrigDraw | TriggerDescription$ When this enters, draw a card.";
+
+} // namespace
+
+TEST(ScriptSupport, SelfEntersTriggerWithADrawChainIsSupported)
+{
+    const FaceSupport s = supportForTrigger(kSelfEtb);
     ASSERT_EQ(s.abilities.size(), 1);
-    EXPECT_FALSE(s.abilities[0].supported);
+    EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(", ").toStdString();
     EXPECT_EQ(s.abilities[0].source, "T:0");
+    EXPECT_TRUE(TriggerSpec::parse(ScriptAbility::parse(kSelfEtb)).matches(TriggerSpec::Event::Entered));
+    CardFace face;
+    face.triggers.append(ScriptAbility::parse(kSelfEtb));
+    face.svars.insert("TrigDraw", "DB$ Draw");
+    EXPECT_TRUE(s.anythingAutomated(face));
+}
+
+TEST(ScriptSupport, SelfDiesTriggerIsSupportedAndSpecSaysWhichEvent)
+{
+    const QString dies = "Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
+                         "Execute$ TrigDraw | TriggerDescription$ When this dies, draw a card.";
+    const FaceSupport s = supportForTrigger(dies);
+    ASSERT_EQ(s.abilities.size(), 1);
+    EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(", ").toStdString();
+    const TriggerSpec spec = TriggerSpec::parse(ScriptAbility::parse(dies));
+    EXPECT_TRUE(spec.matches(TriggerSpec::Event::Dies));
+    EXPECT_FALSE(spec.matches(TriggerSpec::Event::Entered));
+    EXPECT_TRUE(spec.selfOnly);
+    EXPECT_TRUE(spec.unsupported.isEmpty());
+    EXPECT_FALSE(TriggerSpec::parse(ScriptAbility::parse(kSelfEtb)).matches(TriggerSpec::Event::Dies));
+    EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse("Mode$ Attacks | ValidCard$ Card.Self")).unsupported,
+              QStringList{"trigger:Attacks"});
+}
+
+TEST(ScriptSupport, OriginMayBeAbsentAndOptionalDeciderYouIsSupported)
+{
+    EXPECT_TRUE(supportForTrigger("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw")
+                    .abilities[0]
+                    .supported);
+    EXPECT_TRUE(supportForTrigger("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | "
+                                  "Execute$ TrigDraw | OptionalDecider$ You | Secondary$ True")
+                    .abilities[0]
+                    .supported);
+}
+
+TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
+{
+    auto reasons = [](const QString &line, const QString &svar = "DB$ Draw | NumCards$ 1") {
+        return supportForTrigger(line, svar).abilities[0].reasons;
+    };
+    EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | Execute$ TrigDraw"), QStringList{"trigger:Attacks"});
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.Other+YouCtrl | "
+                      "Execute$ TrigDraw"),
+              QStringList{"trigger-valid:Creature.Other+YouCtrl"});
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self+kicked | "
+                      "Execute$ TrigDraw"),
+              QStringList{"trigger-valid:Card.Self+kicked"});
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Graveyard | Destination$ Battlefield | ValidCard$ Card.Self | "
+                      "Execute$ TrigDraw"),
+              QStringList{"trigger-zone:Origin.Graveyard"});
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Graveyard | ValidCard$ Card.Self | Execute$ TrigDraw"),
+              QStringList{"trigger-zone:Origin.Any"});
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Exile | ValidCard$ Card.Self | "
+                      "Execute$ TrigDraw"),
+              (QStringList{"trigger-zone:Destination.Exile", "trigger-zone:Origin.Battlefield"}));
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | "
+                      "ValidCard$ Creature.Other+YouCtrl | Execute$ TrigDraw"),
+              QStringList{"trigger-valid:Creature.Other+YouCtrl"});
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw | "
+                      "Static$ True"),
+              QStringList{"trigger-param:ChangesZone.Static"});
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw | "
+                      "CheckSVar$ X"),
+              QStringList{"trigger-param:ChangesZone.CheckSVar"});
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw | "
+                      "OptionalDecider$ Opponent"),
+              QStringList{"trigger-param:ChangesZone.OptionalDecider"});
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ Nope"),
+              QStringList{"svar-missing:Nope"});
+    EXPECT_EQ(reasons(kSelfEtb, "DB$ Dig | DigNum$ 3"), QStringList{"api:Dig"});
+    EXPECT_EQ(reasons(kSelfEtb, "DB$ Destroy | ValidTgts$ Creature | SubAbility$ TrigDraw2"),
+              QStringList{"svar-missing:TrigDraw2"});
+}
+
+TEST(ScriptSupport, TriggerChainsAllowOnlyOneTarget)
+{
+    CardFace face;
+    face.triggers.append(ScriptAbility::parse(kSelfEtb));
+    face.svars.insert("TrigDraw", "DB$ Destroy | ValidTgts$ Creature | SubAbility$ DBTwo");
+    face.svars.insert("DBTwo", "DB$ Destroy | ValidTgts$ Artifact");
+    EXPECT_EQ(checkSupport(face).abilities[0].reasons, QStringList{"targets:many"});
+}
+
+TEST(ScriptSupport, VetoingStaticMakesTheTriggerUnsupported)
+{
+    CardFace face;
+    face.triggers.append(ScriptAbility::parse(kSelfEtb));
+    face.svars.insert("TrigDraw", "DB$ Draw");
+    face.replacements.append(ScriptAbility::parse("Event$ Moved | ValidCard$ Card.Self"));
+    const FaceSupport s = checkSupport(face);
+    EXPECT_TRUE(s.vetoed);
+    EXPECT_TRUE(s.abilities[0].reasons.isEmpty());
+    EXPECT_FALSE(s.abilities[0].supported);
+    EXPECT_FALSE(s.anythingAutomated(face));
 }
 
 TEST(ScriptSupport, CleanupNoRegenAndSingleTargetCountsAreSupported)
@@ -226,6 +339,35 @@ TEST(ScriptSupport, DefinedPlayersAndValidCardsAreChecked)
     EXPECT_TRUE(s.abilities[0].supported);
     EXPECT_EQ(s.abilities[1].reasons, QStringList{"defined:Draw.Player.controlsCreature"});
     EXPECT_EQ(s.abilities[2].reasons, QStringList{"valid:cmcLE3"});
+}
+
+// TakeInitiative and BecomeMonarch without Defined$ default to the caster, as in Forge.
+TEST(ScriptSupport, SimpleEffectsAreChecked)
+{
+    CardFace face;
+    const char *lines[] = {
+        "SP$ Mill | NumCards$ 3 | Defined$ You",
+        "SP$ Mill | NumCards$ 2 | ValidTgts$ Player",
+        "SP$ Mill | NumCards$ X | Defined$ You",
+        "SP$ Mill | NumCards$ 2 | Destination$ Exile",
+        "SP$ BecomeMonarch | Defined$ You",
+        "SP$ TakeInitiative",
+        "SP$ Tap | ValidTgts$ Creature",
+        "SP$ Untap | ValidTgts$ Creature.OppCtrl",
+        "SP$ Tap | ValidTgts$ Player",
+        "SP$ Untap",
+    };
+    for (const char *line : lines) {
+        face.abilities.append(ScriptAbility::parse(QString::fromLatin1(line)));
+    }
+    const FaceSupport s = checkSupport(face);
+    for (int i : {0, 1, 4, 5, 6, 7}) {
+        EXPECT_TRUE(s.abilities[i].supported) << i << ": " << s.abilities[i].reasons.join(", ").toStdString();
+    }
+    EXPECT_EQ(s.abilities[2].reasons, QStringList{"expr:Mill.NumCards"});
+    EXPECT_EQ(s.abilities[3].reasons, QStringList{"param:Mill.Destination"});
+    EXPECT_EQ(s.abilities[8].reasons, QStringList{"valid:Player"});
+    EXPECT_EQ(s.abilities[9].reasons, QStringList{"targets:none"});
 }
 
 TEST(ScriptSupport, SingleTargetEffectsAreChecked)
@@ -254,13 +396,49 @@ TEST(ScriptSupport, SingleTargetEffectsAreChecked)
     EXPECT_EQ(s.abilities[2].reasons,
               (QStringList{"zone:ChangeZone.Origin.Graveyard", "zone:ChangeZone.Destination.Battlefield"}));
     EXPECT_EQ(s.abilities[3].reasons, QStringList{"valid:cmcLE3"});
-    EXPECT_EQ(s.abilities[4].reasons, QStringList{"damage:cards-only"});
+    EXPECT_TRUE(s.abilities[4].supported) << s.abilities[4].reasons.join(", ").toStdString();
     EXPECT_EQ(s.abilities[5].reasons, QStringList{"expr:ChangeZone.LibraryPosition"});
     EXPECT_TRUE(s.abilities[6].supported) << s.abilities[6].reasons.join(", ").toStdString();
     EXPECT_EQ(s.abilities[7].reasons, QStringList{"valid:Player"});
     EXPECT_EQ(s.abilities[8].reasons, QStringList{"valid:Creature"});
     EXPECT_TRUE(s.abilities[9].supported) << s.abilities[9].reasons.join(", ").toStdString();
     EXPECT_EQ(s.abilities[10].reasons, QStringList{"expr:DealDamage.NumDmg"}) << "no damage amount";
+}
+
+TEST(ScriptSupport, DamageToCreaturesDamageAllAndDefinedDamage)
+{
+    CardFace face;
+    const char *lines[] = {
+        "SP$ DamageAll | ValidCards$ Creature | NumDmg$ 2",
+        "SP$ DamageAll | ValidCards$ Creature.OppCtrl | ValidPlayers$ Player | NumDmg$ 1 | NoPrevention$ True",
+        "SP$ DamageAll | ValidCards$ Creature | NumDmg$ X",
+        "SP$ DamageAll | ValidCards$ Creature | ValidPlayers$ Player.cmcGE3 | NumDmg$ 1",
+        "SP$ DamageAll | NumDmg$ 1",
+        "SP$ DealDamage | Defined$ You | NumDmg$ 2",
+        "SP$ DealDamage | Defined$ Targeted | NumDmg$ 2",
+        "SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2 | SubAbility$ DBTwo",
+    };
+    for (const char *line : lines) {
+        face.abilities.append(ScriptAbility::parse(line));
+    }
+    face.svars.insert("DBTwo", "DB$ DealDamage | ValidTgts$ Creature | NumDmg$ 1");
+    const FaceSupport s = checkSupport(face);
+    EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(", ").toStdString();
+    EXPECT_TRUE(s.abilities[1].supported) << s.abilities[1].reasons.join(", ").toStdString();
+    EXPECT_TRUE(s.abilities[2].reasons.contains("expr:DamageAll.NumDmg"));
+    EXPECT_FALSE(s.abilities[3].supported);
+    EXPECT_FALSE(s.abilities[4].supported);
+    EXPECT_TRUE(s.abilities[5].supported) << s.abilities[5].reasons.join(", ").toStdString();
+    EXPECT_FALSE(s.abilities[6].supported);
+    EXPECT_EQ(s.abilities[7].reasons, QStringList{"targets:many"});
+}
+
+TEST(ScriptSupport, CheckAbilityLinkEvaluatesSingleLink)
+{
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ Draw | NumCards$ 1")).isEmpty());
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Scry | ScryNum$ 1")), QStringList{"api:Scry"});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ GainLife | LifeAmount$ X")),
+              QStringList{"expr:GainLife.LifeAmount"});
 }
 
 namespace
@@ -347,6 +525,115 @@ TEST(TargetSpec, SplitsPlayersFromCards)
 
     EXPECT_EQ(TargetSpec::parse("Player.Other").unsupported, QStringList{"Player.Other"});
     EXPECT_EQ(TargetSpec::parse("Creature.cmcLE3").unsupported, QStringList{"cmcLE3"});
+}
+
+namespace
+{
+const char *kSoldier = "Name:Test Soldier Token\nManaCost:no cost\nColors:white\nTypes:Creature Soldier\nPT:1/1\nOracle:\n";
+const char *kRainbow = "Name:Test Rainbow Token\nManaCost:no cost\nColors:red,green\nTypes:Creature Spirit\nPT:2/2\n"
+                       "K:Flying\nK:Haste\nOracle:Quick and high.\n";
+const char *kRock = "Name:Test Rock\nManaCost:no cost\nTypes:Artifact Rock\nOracle:Just a rock.\n";
+const char *kHamlet = "Name:Test Hamlet\nManaCost:no cost\nColors:green\nTypes:Land Forest\nOracle:\n";
+} // namespace
+
+TEST(TokenEffectParse, SingleScriptDefaultsToOneUntapped)
+{
+    const TokenEffect effect = TokenEffect::parse(ScriptAbility::parse("SP$ Token | TokenScript$ w_1_1_test | Cost$ 1 W"));
+    EXPECT_TRUE(effect.unsupported.isEmpty());
+    EXPECT_EQ(effect.scripts, QStringList{"w_1_1_test"});
+    EXPECT_EQ(effect.amount, 1);
+    EXPECT_FALSE(effect.tapped);
+}
+
+TEST(TokenEffectParse, ListAmountAndTapped)
+{
+    const TokenEffect effect = TokenEffect::parse(ScriptAbility::parse(
+        "DB$ Token | TokenScript$ a_1_1_x, b_2_2_y | TokenAmount$ 3 | TokenOwner$ You | TokenTapped$ True | AILogic$ Z"));
+    EXPECT_TRUE(effect.unsupported.isEmpty());
+    EXPECT_EQ(effect.scripts, (QStringList{"a_1_1_x", "b_2_2_y"}));
+    EXPECT_EQ(effect.amount, 3);
+    EXPECT_TRUE(effect.tapped);
+}
+
+TEST(TokenEffectParse, UnsupportedPartsAreNamed)
+{
+    auto reasons = [](const char *text) { return TokenEffect::parse(ScriptAbility::parse(text)).unsupported; };
+    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | RememberTokens$ True"), QStringList{"token-param:RememberTokens"});
+    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenOwner$ Opponent"), QStringList{"token-owner:Opponent"});
+    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenAmount$ X"), QStringList{"expr:Token.TokenAmount"});
+    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenAmount$ 0"), QStringList{"expr:Token.TokenAmount"});
+    EXPECT_EQ(reasons("SP$ Token | TokenAmount$ 2"), QStringList{"token-script:"});
+    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a b!"), QStringList{"token-script:a b!"});
+    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenPower$ 3 | TokenToughness$ 3"),
+              (QStringList{"token-param:TokenPower", "token-param:TokenToughness"}));
+}
+
+TEST(ScriptSupport, TokenSpellIsSupportedAloneAndAfterDraw)
+{
+    CardFace face;
+    face.abilities.append(ScriptAbility::parse("SP$ Token | TokenScript$ w_1_1_test | TokenAmount$ 2"));
+    face.abilities.append(ScriptAbility::parse("SP$ Draw | NumCards$ 1 | SubAbility$ DBToken"));
+    face.abilities.append(ScriptAbility::parse("SP$ Draw | NumCards$ 1 | SubAbility$ DBBad"));
+    face.svars.insert("DBToken", "DB$ Token | TokenScript$ w_1_1_test");
+    face.svars.insert("DBBad", "DB$ Token | TokenScript$ w_1_1_test | TokenAttacking$ True");
+    const FaceSupport s = checkSupport(face);
+    EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(", ").toStdString();
+    EXPECT_TRUE(s.abilities[1].supported) << s.abilities[1].reasons.join(", ").toStdString();
+    EXPECT_EQ(s.abilities[2].reasons, QStringList{"token-param:TokenAttacking"});
+}
+
+TEST(TokenAppearance, ColorsPtAnnotationAndRow)
+{
+    const CardScript soldier = CardScript::parse(kSoldier);
+    TokenAppearance look = tokenAppearance(soldier.faces[0]);
+    EXPECT_EQ(look.name, "Test Soldier Token");
+    EXPECT_EQ(look.color, "w");
+    EXPECT_EQ(look.pt, "1/1");
+    EXPECT_TRUE(look.annotation.isEmpty());
+    EXPECT_EQ(look.row, 2);
+
+    look = tokenAppearance(CardScript::parse(kRainbow).faces[0]);
+    EXPECT_EQ(look.color, "m");
+    EXPECT_EQ(look.annotation, "Flying, Haste\nQuick and high.");
+
+    look = tokenAppearance(CardScript::parse(kRock).faces[0]);
+    EXPECT_TRUE(look.color.isEmpty());
+    EXPECT_TRUE(look.pt.isEmpty());
+    EXPECT_EQ(look.row, 1);
+    EXPECT_EQ(look.annotation, "Just a rock.");
+
+    EXPECT_EQ(tokenAppearance(CardScript::parse(kHamlet).faces[0]).row, 0);
+}
+
+TEST(CardScriptLibrary, FindsTokensByFileNameNotName)
+{
+    CardScriptLibrary library;
+    library.addTokenScript("w_1_1_soldier", kSoldier);
+    library.addTokenScript("W_1_1_Soldier_Alt", kSoldier); // same Name:, different file
+    EXPECT_EQ(library.tokenCount(), 2);
+    ASSERT_TRUE(library.findToken("W_1_1_SOLDIER"));
+    EXPECT_EQ(library.findToken("w_1_1_soldier")->faces[0].name, "Test Soldier Token");
+    EXPECT_TRUE(library.findToken("w_1_1_soldier_alt"));
+    EXPECT_FALSE(library.findToken("Test Soldier Token"));
+    EXPECT_FALSE(library.findToken("nothing"));
+    EXPECT_FALSE(library.find("Test Soldier Token")); // tokens are not cards
+}
+
+TEST(CardScriptLibrary, IndexTokensReadsAFolder)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    for (const char *name : {"x_1_1_one.txt", "y_2_2_two.txt"}) {
+        QFile file(dir.filePath(name));
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+        file.write(kSoldier);
+    }
+    CardScriptLibrary library;
+    EXPECT_EQ(library.indexTokens(dir.path()), 2);
+    EXPECT_TRUE(library.findToken("x_1_1_one"));
+    EXPECT_TRUE(library.findToken("Y_2_2_TWO"));
+    EXPECT_FALSE(library.findToken("z"));
+    EXPECT_EQ(library.indexTokens(dir.filePath("missing")), 0);
 }
 
 TEST(ValidSelector, UnknownPropertyIsUnknownNotIgnored)

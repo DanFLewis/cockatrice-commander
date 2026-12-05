@@ -24,6 +24,13 @@ QList<Server_Player *> livePlayers(Server_Game *game)
 
 const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
+    if (card->isOfferedTrigger()) {
+        return nullptr; // an offer is a prompt, not a permanent: statics and selectors never count it
+    }
+    if (!card->getTokenScript().isEmpty()) {
+        const auto token = library.findToken(card->getTokenScript());
+        return token ? &token->faces[0] : nullptr;
+    }
     const auto lookup = library.find(card->getName());
     if (!lookup) {
         return nullptr;

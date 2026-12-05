@@ -32,6 +32,22 @@ message Event_GameLogNotice {
         RESOLVE_UNDONE = 11;
         // Automated card effects: undo resolve could not be performed; reason says why and nothing changed
         UNDO_RESOLVE_FAILED = 12;
+        // Automated card effects: card_name resolved partially; reason lists the unautomated parts to finish by hand
+        CARD_PARTIALLY_RESOLVED = 13;
+        // Automated card effects: card_name has a trigger waiting; card_id is the token on the controller's stack.
+        // Resolve the token to run it, or move it away to decline.
+        TRIGGER_OFFERED = 14;
+        // Prompts: 15-19 are reserved for the prompt protocol.
+        // Automated card effects: a combat command was refused; reason says why, card_name names the creature,
+        // and nothing changed. (20 and 22 are reserved for combat damage dealt and undone.)
+        COMBAT_REFUSED = 21;
+        // Automated card effects: card_name has marked damage at or above its toughness and was not moved; reason says why
+        LETHAL_DAMAGE = 30;
+        // Automated card effects: a planeswalker or battle (card_name) is at 0 loyalty or defense and was not moved
+        LOYALTY_ZERO = 31;
+        // Automated card effects: a command's trigger offers hit the flood cap; value is how many were left out.
+        // Those triggers were not offered; resolve them by hand.
+        TRIGGER_FLOOD_CAPPED = 35;
     }
 
     extend GameEvent {

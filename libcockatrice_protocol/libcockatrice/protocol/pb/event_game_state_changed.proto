@@ -1,6 +1,9 @@
 syntax = "proto2";
 import "game_event.proto";
+import "serverinfo_combat.proto";
 import "serverinfo_player.proto";
+import "serverinfo_prompt.proto";
+import "event_stack_changed.proto";
 
 // Signals that the game state has changed.
 // If a field is present in this message, it will overwrite the client's game state.
@@ -36,4 +39,14 @@ message Event_GameStateChanged {
     // Automated card effects: name and caster of the most recent undoable resolve, if any
     optional string last_resolve_card_name = 8;
     optional sint32 last_resolve_player_id = 9 [default = -1];
+
+    // Automated card effects: the question a resolve is waiting on, if any (absent = none).
+    // Only the responder (and omniscient participants) get the options.
+    optional ServerInfo_Prompt pending_prompt = 10;
+
+    // Automated card effects: the combat in progress; empty when there is none. Overwrites the client's combat.
+    optional ServerInfo_Combat combat = 20;
+
+    // Game-wide stack order, bottom to top, sent on every state refresh (empty means an empty stack).
+    repeated StackEntry stack_order = 21;
 }
