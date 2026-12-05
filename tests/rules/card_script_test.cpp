@@ -44,7 +44,7 @@ const char *kSplit = "Name:Ember\n"
                      "Name:Frost\n"
                      "ManaCost:U\n"
                      "Types:Instant\n"
-                     "A:SP$ Tap | ValidTgts$ Permanent | SpellDescription$ y\n"
+                     "A:SP$ Scry | ScryNum$ 1 | SpellDescription$ y\n"
                      "Oracle:y\n";
 
 } // namespace
@@ -158,7 +158,7 @@ TEST(ScriptSupport, ChainIsJudgedThroughSubAbilities)
 
     const FaceSupport frost = checkSupport(script.faces[1]);
     EXPECT_FALSE(frost.abilities[0].supported);
-    EXPECT_EQ(frost.abilities[0].reasons, QStringList{"api:Tap"});
+    EXPECT_EQ(frost.abilities[0].reasons, QStringList{"api:Scry"});
 }
 
 TEST(ScriptSupport, UnknownParamOrExpressionBlocksTheAbility)
@@ -225,6 +225,34 @@ TEST(ScriptSupport, DefinedPlayersAndValidCardsAreChecked)
     EXPECT_TRUE(s.abilities[0].supported);
     EXPECT_EQ(s.abilities[1].reasons, QStringList{"defined:Draw.Player.controlsCreature"});
     EXPECT_EQ(s.abilities[2].reasons, QStringList{"valid:cmcLE3"});
+}
+
+TEST(ScriptSupport, SimpleEffectsAreChecked)
+{
+    CardFace face;
+    const char *lines[] = {
+        "SP$ Mill | NumCards$ 3 | Defined$ You",
+        "SP$ Mill | NumCards$ 2 | ValidTgts$ Player",
+        "SP$ Mill | NumCards$ X | Defined$ You",
+        "SP$ Mill | NumCards$ 2 | Destination$ Exile",
+        "SP$ BecomeMonarch | Defined$ You",
+        "SP$ TakeInitiative",
+        "SP$ Tap | ValidTgts$ Creature",
+        "SP$ Untap | ValidTgts$ Creature.OppCtrl",
+        "SP$ Tap | ValidTgts$ Player",
+        "SP$ Untap",
+    };
+    for (const char *line : lines) {
+        face.abilities.append(ScriptAbility::parse(QString::fromLatin1(line)));
+    }
+    const FaceSupport s = checkSupport(face);
+    for (int i : {0, 1, 4, 5, 6, 7}) {
+        EXPECT_TRUE(s.abilities[i].supported) << i << ": " << s.abilities[i].reasons.join(", ").toStdString();
+    }
+    EXPECT_EQ(s.abilities[2].reasons, QStringList{"expr:Mill.NumCards"});
+    EXPECT_EQ(s.abilities[3].reasons, QStringList{"param:Mill.Destination"});
+    EXPECT_EQ(s.abilities[8].reasons, QStringList{"valid:Player"});
+    EXPECT_EQ(s.abilities[9].reasons, QStringList{"targets:none"});
 }
 
 TEST(ScriptSupport, SingleTargetEffectsAreChecked)

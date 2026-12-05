@@ -60,10 +60,18 @@ struct ResolveUndoStep
         Draw,
         Life,
         LeaveBattlefield,
+        Mill,
+        Tap,
+        Designation,
     } kind = Draw;
     int playerId = -1;
     int lifeDelta = 0;
     QList<int> drawnCardIds;
+    QList<int> milledCardIds;   ///< Mill: ids in the graveyard, in the order they were milled (top first)
+    int cardId = -1;            ///< Tap: the permanent on playerId's battlefield
+    bool tappedBefore = false;  ///< Tap: its state before the resolve (it changed to the opposite)
+    int designation = 0;        ///< Designation: a Command_SetDesignation::Designation value
+    int previousHolder = -1;    ///< Designation: who held it before; playerId is the new holder
     QList<ResolveSnapshotCard> leftBattlefield;
     QList<ResolveDetachedAttachment> detachedAttachments;
 };
@@ -85,8 +93,9 @@ struct ResolveRecord
  * can undo a recorded resolve as a single atomic unit.
  *
  * Supported today: spells with exactly one spell ability whose chain uses only Draw, GainLife,
- * LoseLife, DestroyAll, Destroy, ChangeZone (battlefield to graveyard, exile, hand or library),
- * DealDamage to a player and Cleanup, with no choices. At most one link may have a target, which
+ * LoseLife, Mill (fixed count), BecomeMonarch and TakeInitiative (Commander games), Tap and Untap
+ * of the one targeted permanent, DestroyAll, Destroy, ChangeZone (battlefield to graveyard, exile,
+ * hand or library), DealDamage to a player and Cleanup, with no choices. At most one link may have a target, which
  * comes from the one arrow the caster drew from the spell. Everything is checked before anything
  * changes, so a refused resolve (or refused undo) leaves the game as it was. Effects run through
  * the ordinary primitives (draw, set counter, move card), so clients see normal events.
