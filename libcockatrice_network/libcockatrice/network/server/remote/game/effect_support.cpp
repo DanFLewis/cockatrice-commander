@@ -15,6 +15,8 @@
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/count_expr.h>
+#include <optional>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
@@ -50,19 +52,102 @@ QString planTokens(const rules::CardScriptLibrary &library, const rules::ScriptA
     return {};
 }
 
+/// What a count can see from the caster's side, when the effect resolves. Face-down permanents carry no types.
+static rules::BoardView boardFor(const EffectPlanContext &ctx)
+{
+    const rules::CardScriptLibrary &library = *ctx.library;
+    bool typesMutable = false;
+    for (const Server_Player *player : ctx.players) {
+        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            const rules::CardFace *face = card->getFaceDown() ? nullptr : serverrules::faceOf(library, card);
+            for (const rules::ScriptAbility &ability : face ? face->statics : QList<rules::ScriptAbility>()) {
+                typesMutable = typesMutable || rules::changesTypes(ability);
+            }
+        }
+    }
+    const Server_Card *source = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
+    rules::BoardView board;
+    for (const Server_Player *player : ctx.players) {
+        const bool mine = player == ctx.caster;
+        if (const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE)) {
+            for (const Server_Card *card : table->getCards()) {
+                rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == source);
+                if (card->getFaceDown()) {
+                    facts.typesKnown = false;
+                    facts.types.clear();
+                }
+                facts.typesMutable = typesMutable;
+                board.battlefield.append(facts);
+            }
+        }
+        if (const Server_CardZone *grave = player->getZones().value(ZoneNames::GRAVE)) {
+            for (const Server_Card *card : grave->getCards()) {
+                rules::CardFacts facts = serverrules::factsOf(library, card, mine);
+                facts.ownerKnown = true; // a graveyard belongs to its owner
+                facts.youOwn = mine;
+                (mine ? board.yourGraveyard : board.oppGraveyards).append(facts);
+            }
+        }
+        // Only the size of a hand is public, never its cards.
+        const Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
+        const int handSize = hand ? hand->getCards().size() : 0;
+        if (mine) {
+            board.yourHandSize = handSize;
+        } else {
+            board.oppHandSizes.append(handSize);
+        }
+    }
+    if (ctx.targetCard) {
+        const rules::CardFacts target = serverrules::factsOf(library, ctx.targetCard, ctx.targetController == ctx.caster);
+        if (target.powerKnown && !ctx.targetCard->getFaceDown()) {
+            board.targetPower = target.power;
+        }
+    }
+    return board;
+}
+
 bool amountOf(const rules::ScriptAbility &link,
               const QString &key,
-              const EffectPlanContext &,
+              const EffectPlanContext &ctx,
               int *out,
               const QString &fallback)
 {
-    // Integers only for now. A later slice resolves X and SVar amounts here, through the context.
-    bool ok = false;
-    const int value = link.param(key, fallback).trimmed().toInt(&ok);
     if (out) {
-        *out = ok ? value : 0;
+        *out = 0;
     }
-    return ok;
+    const QString text = link.param(key, fallback).trimmed();
+    bool ok = false;
+    const int value = text.toInt(&ok);
+    if (ok) {
+        if (out) {
+            *out = value;
+        }
+        return true;
+    }
+    // X and SVar amounts, `Count$...` and `Targeted$CardPower`: worked out from the board as it is now, and
+    // never again (undo restores the number the step stored). Anything unknown stays manual.
+    const QMap<QString, QString> *svars = ctx.svars;
+    if (!svars && ctx.library && ctx.spell) {
+        if (const rules::CardFace *face = serverrules::faceOf(*ctx.library, ctx.spell)) {
+            svars = &face->svars;
+        }
+    }
+    if (!svars || !ctx.library) {
+        return false;
+    }
+    const rules::CountExpr expr = rules::CountExpr::parseAmount(text, *svars);
+    if (!expr.isSupported()) {
+        return false;
+    }
+    const std::optional<int> computed = expr.evaluate(boardFor(ctx));
+    if (!computed) {
+        return false;
+    }
+    if (out) {
+        *out = *computed;
+    }
+    return true;
 }
 
 /// The card's owner. A card that moved to another player's zone carries an "Owner: name" line in its

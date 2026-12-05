@@ -560,7 +560,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
             return;
         }
         QStringList keys;
-        const QStringList linkCheck = rules::checkAbilityLink(link, playerWasChosen);
+        const QStringList linkCheck = rules::checkAbilityLink(link, playerWasChosen, &face.svars);
         if (link.api == QLatin1String("Charm") && linkCheck.isEmpty()) {
             const QStringList modes = link.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts);
             const int most = link.param(QStringLiteral("CharmNum"), QStringLiteral("1")).toInt();
@@ -659,7 +659,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     QList<rules::ScriptAbility> supportedLinks;
     int supportedTargetedLinks = 0;
     for (const rules::ScriptAbility &link : chain) {
-        const QStringList linkReasons = rules::checkAbilityLink(link, playerWasChosen);
+        const QStringList linkReasons = rules::checkAbilityLink(link, playerWasChosen, &face.svars);
         if (!linkReasons.isEmpty()) {
             skippedWarnings.append(describeSkippedLink(link, linkReasons));
             continue;
@@ -784,6 +784,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     handlerContext.caster = caster;
     handlerContext.library = &library;
     handlerContext.spell = card;
+    handlerContext.svars = &face.svars;
     handlerContext.sourcePermanent = sourcePermanent;
     handlerContext.players = players;
     handlerContext.definedPlayers = definedPlayers;
@@ -857,7 +858,10 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 return reason;
             }
             int drawn = 0;
-            effectsupport::amountOf(link, QStringLiteral("NumCards"), handlerContext, &drawn, QStringLiteral("1"));
+            if (!effectsupport::amountOf(link, QStringLiteral("NumCards"), handlerContext, &drawn,
+                                         QStringLiteral("1"))) {
+                return QStringLiteral("this spell has no draw amount the server can work out; resolve it by hand");
+            }
             steps.append({Step::Draw, definedPlayers(defined), drawn});
             ++supportedEffects;
         } else if (api == QLatin1String("Mill")) {
@@ -895,7 +899,10 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 return reason;
             }
             int amount = 0;
-            effectsupport::amountOf(link, QStringLiteral("LifeAmount"), handlerContext, &amount, QStringLiteral("1"));
+            if (!effectsupport::amountOf(link, QStringLiteral("LifeAmount"), handlerContext, &amount,
+                                         QStringLiteral("1"))) {
+                return QStringLiteral("this spell has no life amount the server can work out; resolve it by hand");
+            }
             for (const Server_Player *p : affected) {
                 if (!p->hasLifeCounter()) {
                     return QStringLiteral("%1 has no life counter").arg(QString::fromStdString(p->getUserInfo()->name()));
@@ -1122,9 +1129,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
             const rules::ValidSelector selector =
                 rules::ValidSelector::parse(valid.isEmpty() ? QStringLiteral("Card") : valid);
             int amount = 0;
-            effectsupport::amountOf(link, discard ? QStringLiteral("NumCards") : QStringLiteral("Amount"),
-                                    handlerContext, &amount, QStringLiteral("1"));
-            if (amount < 0) {
+            if (!effectsupport::amountOf(link, discard ? QStringLiteral("NumCards") : QStringLiteral("Amount"),
+                                         handlerContext, &amount, QStringLiteral("1")) ||
+                amount < 0) {
                 return QStringLiteral("this spell has no amount the server can read");
             }
             const QList<Server_Player *> affected =
@@ -1197,9 +1204,12 @@ QString CardEffectResolver::resolve(Server_Card *card,
             ++supportedEffects;
         } else if ((api == QLatin1String("Pump") && targeted) || (api == QLatin1String("PumpAll") && !targeted)) {
             EndOfTurnBuff proto;
-            effectsupport::amountOf(link, QStringLiteral("NumAtt"), handlerContext, &proto.addPower, QStringLiteral("0"));
-            effectsupport::amountOf(link, QStringLiteral("NumDef"), handlerContext, &proto.addToughness,
-                                    QStringLiteral("0"));
+            if (!effectsupport::amountOf(link, QStringLiteral("NumAtt"), handlerContext, &proto.addPower,
+                                         QStringLiteral("0")) ||
+                !effectsupport::amountOf(link, QStringLiteral("NumDef"), handlerContext, &proto.addToughness,
+                                         QStringLiteral("0"))) {
+                return QStringLiteral("this spell has no power or toughness amount the server can work out; resolve it by hand");
+            }
             proto.addKeywords = rules::pumpKeywords(link.param(QStringLiteral("KW")));
             proto.sourceName = nameOf(card);
             Step step{Step::Pump, {}, 0};

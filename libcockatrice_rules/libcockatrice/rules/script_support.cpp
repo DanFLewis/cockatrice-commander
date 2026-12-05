@@ -2,6 +2,7 @@
 
 #include "alt_cast_spec.h"
 #include "attach_spec.h"
+#include "count_expr.h"
 #include "combat_restriction.h"
 #include "effect_registry.h"
 #include "etb_counter.h"
@@ -106,7 +107,31 @@ bool isCounterApi(const QString &api)
            api == QLatin1String("PutCounterAll");
 }
 
-void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QStringList &reasons, bool playerChosen)
+/// Amount parameters the server can compute from the board when the effect resolves (X SVars, `Count$...`,
+/// `Targeted$CardPower`), not only read as an integer.
+const QSet<QString> &computedAmountParams()
+{
+    static const QSet<QString> params = {"NumCards", "LifeAmount", "NumDmg", "CounterNum", "NumAtt", "NumDef"};
+    return params;
+}
+
+/// True when the non-integer amount @p value of @p key is one the server computes at resolve time.
+bool amountIsComputable(const ScriptAbility &ability, const QString &key, const QString &value,
+                        const QMap<QString, QString> *svars)
+{
+    if (!svars || !computedAmountParams().contains(key)) {
+        return false;
+    }
+    const CountExpr expr = CountExpr::parseAmount(value, *svars);
+    if (!expr.isSupported()) {
+        return false;
+    }
+    // A count of the target needs an arrow to a card, which only a targeted link has.
+    return !expr.usesTarget() || ability.has(QStringLiteral("ValidTgts"));
+}
+
+void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QStringList &reasons, bool playerChosen,
+                 const QMap<QString, QString> *svars = nullptr)
 {
     if (ability.api == QLatin1String("Token")) {
         reasons.append(TokenEffect::parse(ability).unsupported);
@@ -210,7 +235,8 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         }
         if (!allowed.contains(key) && !commonParams().contains(key)) {
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
-        } else if (numericParams().contains(key) && !isInteger(value)) {
+        } else if (numericParams().contains(key) && !isInteger(value) &&
+                   !amountIsComputable(ability, key, value, svars)) {
             reasons.append(QStringLiteral("expr:%1.%2").arg(ability.api, key));
         }
     }
@@ -340,7 +366,7 @@ void checkChain(const CardFace &face,
         reasons.append(QStringLiteral("unparsed"));
         return;
     }
-    reasons.append(checkAbilityLink(ability, playerChosen));
+    reasons.append(checkAbilityLink(ability, playerChosen, &face.svars));
     if (ability.api == QLatin1String("ChoosePlayer")) {
         playerChosen = true;
     }
@@ -542,7 +568,7 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
 
 } // namespace
 
-QStringList checkAbilityLink(const ScriptAbility &ability, bool playerChosen)
+QStringList checkAbilityLink(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     QStringList reasons;
     if (!ability.isValid()) {
@@ -557,7 +583,7 @@ QStringList checkAbilityLink(const ScriptAbility &ability, bool playerChosen)
     if (api == supportedApis().constEnd()) {
         reasons.append(QStringLiteral("api:") + ability.api);
     } else {
-        checkParams(ability, api.value(), reasons, playerChosen);
+        checkParams(ability, api.value(), reasons, playerChosen, svars);
         checkTargets(ability, reasons);
     }
     return reasons;

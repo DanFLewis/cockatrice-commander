@@ -6,6 +6,7 @@
 
 #include <QHash>
 #include <QList>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 #include <functional>
@@ -50,6 +51,9 @@ struct EffectPlanContext
     Server_Player *caster = nullptr;
     const rules::CardScriptLibrary *library = nullptr;
     Server_Card *spell = nullptr;           ///< the spell or offered trigger being resolved, on the caster's stack
+    /// SVars of the face being resolved, for amounts such as `NumDmg$ X` (effectsupport::amountOf). When null the
+    /// spell's active face is used.
+    const QMap<QString, QString> *svars = nullptr;
     Server_Card *sourcePermanent = nullptr; ///< an offered trigger's source, if it is still on the battlefield
     QList<Server_Player *> players;         ///< the players still in the game
     /// The players a Defined$ value names (You, Player, Opponent, ChosenPlayer...).
