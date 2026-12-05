@@ -2,7 +2,7 @@ syntax = "proto2";
 import "game_commands.proto";
 import "serverinfo_combat_assignment.proto";
 
-// Automated card effects: deal the combat damage of the current step (first strike or regular) to players.
+// Automated card effects: deal the combat damage of the current step (first strike or regular) to players and creatures.
 // Only the active player or a judge may send it. With preview, nothing changes and a Response_CombatDamagePlan
 // comes back. With assignments, the server applies those numbers as they are, after checking that the
 // sources and targets are in combat; without them it builds the plan itself and refuses the whole deal
