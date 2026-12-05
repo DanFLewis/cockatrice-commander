@@ -34,6 +34,14 @@ struct CombatRestriction
         IgnoreDefender, ///< CanAttackDefender: `attacker` can attack despite defender
     };
 
+    enum DefenderBit
+    {
+        AnyDefender = 0,               ///< no Target$ filter: applies regardless of what is attacked
+        ControllerPlayer = 1 << 0,     ///< `You`: attacking the static's controller
+        ControllerPlaneswalker = 1 << 1, ///< `Planeswalker.YouCtrl`: attacking a planeswalker the controller controls
+        ControllerPermanent = 1 << 2,  ///< `Permanent.YouCtrl`: attacking any permanent the controller controls
+    };
+
     Kind kind = None;
     /// The creature that attacks (ValidAttacker$, ValidCard$ or ValidCreature$ by mode). Card when absent
     /// on CantBlockBy.
@@ -47,8 +55,9 @@ struct CombatRestriction
     int maxBlockers = 0;
     bool hasMin = false; ///< Min$ present
     bool hasMax = false; ///< Max$ present
-    /// Target$ as written (who or what may be attacked); non-empty makes the restriction unsupported.
+    /// Target$ as written (who or what may be attacked), and the parsed DefenderBit mask when supported.
     QString defender;
+    int defenderMask = AnyDefender;
     /// Why the server can't use it (`param:IsPresent`, `selector:powerGE7`, `cost:...`), for the coverage report.
     QStringList reasons;
 

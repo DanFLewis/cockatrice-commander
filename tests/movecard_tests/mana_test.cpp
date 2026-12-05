@@ -23,6 +23,7 @@
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
@@ -113,6 +114,11 @@ const char *kScripts[][2] = {
                  "SVar:DBDraw:DB$ Draw | NumCards$ 1\n"},
     {"verge", "Name:Test Verge\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ W\n"
               "A:AB$ Mana | Cost$ T | Produced$ U | IsPresent$ Plains.YouCtrl,Island.YouCtrl\n"},
+    {"brass", "Name:Test Brass\nTypes:Land\n"
+              "T:Mode$ Taps | ValidCard$ Card.Self | Execute$ TrigDamage | "
+              "TriggerDescription$ Whenever CARDNAME becomes tapped, it deals 1 damage to you.\n"
+              "SVar:TrigDamage:DB$ DealDamage | Defined$ You | NumDmg$ 1\n"
+              "A:AB$ Mana | Cost$ T | Produced$ Any\n"},
     {"furnace", "Name:Test Furnace\nManaCost:1 R R R\nTypes:Enchantment\n"
                 "R:Event$ DamageDone | ReplaceWith$ DmgTwice | Description$ Double damage.\n"
                 "SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"},
@@ -143,7 +149,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Tundra", "Test Tower", "Test Twins", "Test Ring", "Test Prism", "Test Dual",
                              "Test Elf", "Test Cabal", "Test Vault", "Test Pain", "Test Drawland", "Test Verge",
-                             "Test Furnace", "Test Altar", "Test Gate",
+                             "Test Brass", "Test Furnace", "Test Altar", "Test Gate",
                              "Test Leader", "Test Moon", "Test Urn", "Test Fog", "Test Reflector", "Test Cradle",
                              "Test Crypt", "Test Marsh", "Test Brand", "Test Fount", "Test Bauble", "Test Mill"}) {
         deck.addCard(name, "main");
@@ -996,6 +1002,129 @@ TEST_F(ManaTest, ManaCostIsPaidFromThePoolAndUndoRestoresIt)
     EXPECT_FALSE(fount->getTapped());
     EXPECT_EQ(pool(players[0], "g"), 1);
     EXPECT_EQ(pool(players[0], "x"), 0);
+}
+
+TEST_F(ManaTest, AutoAbilityIndexOffersPainlandAndVergeOptionsWithSecondaryEffects)
+{
+    startGame();
+    Server_Card *pain = put(players[0], "Test Pain");
+
+    // Passing ability_index = -1 on a painland offers {C} (free) alongside {W} and {U} (1 self-damage).
+    GameEventStorage ask;
+    const Tapped choice = tap(players[0], pain, ask, -1);
+    ASSERT_EQ(choice.code, Response::RespOk);
+    EXPECT_TRUE(choice.response.needs_choice());
+    ASSERT_EQ(choice.response.detailed_options_size(), 3);
+    EXPECT_EQ(choice.response.detailed_options(0).ability_index(), 0);
+    EXPECT_EQ(choice.response.detailed_options(0).mana(), "C");
+    EXPECT_EQ(choice.response.detailed_options(0).self_damage(), 0);
+    EXPECT_EQ(choice.response.detailed_options(1).ability_index(), 1);
+    EXPECT_EQ(choice.response.detailed_options(1).mana(), "W");
+    EXPECT_EQ(choice.response.detailed_options(1).self_damage(), 1);
+    EXPECT_EQ(choice.response.detailed_options(2).ability_index(), 1);
+    EXPECT_EQ(choice.response.detailed_options(2).mana(), "U");
+    EXPECT_EQ(choice.response.detailed_options(2).self_damage(), 1);
+    EXPECT_FALSE(pain->getTapped());
+
+    // Picking {W} via its reported ability_index adds {W} and deals 1 damage.
+    const int lifeBefore = players[0]->getLifeTotal();
+    GameEventStorage painTap;
+    ASSERT_EQ(tap(players[0], pain, painTap, choice.response.detailed_options(1).ability_index(), {"W"}).code,
+              Response::RespOk);
+    EXPECT_EQ(pool(players[0], "w"), 1);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore - 1);
+    GameEventStorage undoPain;
+    ASSERT_EQ(undoMana(players[0], undoPain), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore);
+
+    // Test Brand (PayLife<2>) reports life_cost = 2 on every detailed option.
+    Server_Card *brand = put(players[0], "Test Brand");
+    GameEventStorage askBrand;
+    const Tapped brandChoice = tap(players[0], brand, askBrand, -1);
+    ASSERT_EQ(brandChoice.code, Response::RespOk);
+    EXPECT_TRUE(brandChoice.response.needs_choice());
+    ASSERT_GT(brandChoice.response.detailed_options_size(), 0);
+    for (int i = 0; i < brandChoice.response.detailed_options_size(); ++i) {
+        EXPECT_EQ(brandChoice.response.detailed_options(i).life_cost(), 2);
+    }
+
+    // Verge with ability_index = -1 taps immediately for {W} before condition, and prompts {W}/{U} once met.
+    Server_Card *verge = put(players[0], "Test Verge");
+    GameEventStorage v1;
+    const Tapped beforeCond = tap(players[0], verge, v1, -1);
+    ASSERT_EQ(beforeCond.code, Response::RespOk);
+    EXPECT_FALSE(beforeCond.response.needs_choice());
+    EXPECT_EQ(pool(players[0], "w"), 1);
+    GameEventStorage undoV1;
+    ASSERT_EQ(undoMana(players[0], undoV1), Response::RespOk);
+
+    put(players[0], "Test Tundra");
+    GameEventStorage v2;
+    const Tapped afterCond = tap(players[0], verge, v2, -1);
+    ASSERT_EQ(afterCond.code, Response::RespOk);
+    EXPECT_TRUE(afterCond.response.needs_choice());
+    ASSERT_EQ(afterCond.response.detailed_options_size(), 2);
+    EXPECT_EQ(afterCond.response.detailed_options(0).ability_index(), 0);
+    EXPECT_EQ(afterCond.response.detailed_options(0).mana(), "W");
+    EXPECT_EQ(afterCond.response.detailed_options(1).ability_index(), 1);
+    EXPECT_EQ(afterCond.response.detailed_options(1).mana(), "U");
+}
+
+TEST_F(ManaTest, TapForManaOffersSelfTapTriggerAndUndoWithdrawsIt)
+{
+    startGame();
+    Server_Card *brass = put(players[0], "Test Brass");
+
+    // Auto-payer skips a land whose self-tap trigger deals damage to its controller.
+    EXPECT_TRUE(ManaTapper(game, players[0], server.library).sources().isEmpty());
+
+    // Prompting reports trigger_damage = 1 on every option.
+    GameEventStorage ask;
+    const Tapped choice = tap(players[0], brass, ask, -1);
+    ASSERT_EQ(choice.code, Response::RespOk);
+    EXPECT_TRUE(choice.response.needs_choice());
+    ASSERT_EQ(choice.response.detailed_options_size(), 5);
+    for (int i = 0; i < choice.response.detailed_options_size(); ++i) {
+        EXPECT_EQ(choice.response.detailed_options(i).trigger_damage(), 1);
+    }
+
+    // Tapping for G through processGameCommand adds G and offers the self-damage trigger on the stack.
+    auto runCommand = [](Server_Player *p, const GameCommand &cmd, GameEventStorage &ges) {
+        ResponseContainer rc(0);
+        return p->processGameCommand(cmd, rc, ges);
+    };
+    GameCommand tapCmd;
+    auto *tapExt = tapCmd.MutableExtension(Command_TapForMana::ext);
+    tapExt->set_card_id(brass->getId());
+    tapExt->set_ability_index(0);
+    tapExt->add_choice("G");
+    GameEventStorage tapGes;
+    ASSERT_EQ(runCommand(players[0], tapCmd, tapGes), Response::RespOk);
+    EXPECT_TRUE(brass->getTapped());
+    EXPECT_EQ(pool(players[0], "g"), 1);
+    EXPECT_EQ(noticesOf(tapGes, Event_GameLogNotice::TRIGGER_OFFERED).size(), 1);
+    ASSERT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
+
+    // Undoing the mana tap withdraws the offered trigger token, untaps City of Brass, and removes G.
+    GameCommand undoCmd;
+    undoCmd.MutableExtension(Command_UndoMana::ext);
+    GameEventStorage undoGes;
+    ASSERT_EQ(runCommand(players[0], undoCmd, undoGes), Response::RespOk);
+    EXPECT_FALSE(brass->getTapped());
+    EXPECT_EQ(pool(players[0], "g"), 0);
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty());
+
+    // Tapping again and resolving the offered trigger deals 1 damage to the controller.
+    const int lifeBefore = players[0]->getLifeTotal();
+    GameEventStorage tapGes2;
+    ASSERT_EQ(runCommand(players[0], tapCmd, tapGes2), Response::RespOk);
+    ASSERT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
+    Server_Card *triggerToken = zone(players[0], ZoneNames::STACK)->getCards().first();
+    GameCommand resolveCmd;
+    resolveCmd.MutableExtension(Command_ResolveCard::ext)->set_card_id(triggerToken->getId());
+    GameEventStorage resolveGes;
+    ASSERT_EQ(runCommand(players[0], resolveCmd, resolveGes), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore - 1);
 }
 
 } // namespace

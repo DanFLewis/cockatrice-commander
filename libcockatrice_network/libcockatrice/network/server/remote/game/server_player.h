@@ -9,6 +9,8 @@
 #include <QMap>
 #include <qtmetamacros.h>
 
+struct PendingResolve;
+
 class GameEventStorage;
 class ServerInfo_User;
 class Server_AbstractUserInterface;
@@ -26,6 +28,7 @@ private:
     QList<int> lastDrawList;
     /// Mana actions this player can undo, oldest first. Per player, not per game (plan-mana-costs.md decision 10).
     QList<ManaRecord> manaHistory;
+    int manaActionsRecorded = 0;
     static constexpr int MAX_MANA_HISTORY = 20;
 
     // Commander rules bookkeeping. Server_Card objects persist across zone changes, so card pointers
@@ -176,6 +179,16 @@ public:
     cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     Response::ResponseCode
     cmdUndoMana(const Command_UndoMana &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
+    int getManaActionsRecorded() const override
+    {
+        return manaActionsRecorded;
+    }
+    void addOffersToLastMana(const QList<QPair<int, int>> &offers) override
+    {
+        if (!manaHistory.isEmpty()) {
+            manaHistory.last().offeredTokens.append(offers);
+        }
+    }
     Response::ResponseCode
     cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     Response::ResponseCode
@@ -194,6 +207,9 @@ public:
                                           const QList<QStringList> &answers,
                                           GameEventStorage &ges,
                                           const QString &faceName = {});
+    /// PROMPT-AFTER: @p pending (already closed unanswered) listed cards an earlier Draw link would draw. Performs the
+    /// links up to and including that draw as one undoable resolve and leaves the spell on the stack for the rest.
+    void drawThenManual(const PendingResolve &pending, const QString &why, GameEventStorage &ges);
     Response::ResponseCode cmdChangeZoneProperties(const Command_ChangeZoneProperties &cmd,
                                                    ResponseContainer &rc,
                                                    GameEventStorage &ges) override;

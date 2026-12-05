@@ -15,4 +15,17 @@ message Response_TapForMana {
     // Set when the mana carries a restriction the counters cannot keep; it is added as plain mana.
     optional bool restriction_not_tracked = 5;
     optional string reason = 6;
+
+    // One selectable option when needs_choice is true, carrying which mana ability it invokes and
+    // any secondary cost or effect (painland self-damage, life cost, sacrifice, self-tap trigger).
+    message Option {
+        optional sint32 ability_index = 1 [default = 0];
+        optional string mana = 2;
+        optional sint32 amount = 3 [default = 1];
+        optional sint32 self_damage = 4 [default = 0];
+        optional sint32 life_cost = 5 [default = 0];
+        optional bool sacrifices_self = 6 [default = false];
+        optional sint32 trigger_damage = 7 [default = 0];
+    }
+    repeated Option detailed_options = 7;
 }

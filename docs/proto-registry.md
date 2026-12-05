@@ -100,3 +100,4 @@ extendee, so the same number may appear under different extendees.
 - X-PAID (x-paid): message-local only: Command_PayCost field 6 x, Command_ActivateAbility field 7 x, Response_PayCost field 15 x_paid. No global numbers.
 - ALT-S3 (kicker): message-local only: Command_PayCost field 7 kicks, field 8 buyback; Response_PayCost field 16 kicks_paid, field 17 buyback_paid. No global numbers.
 - SICK-STATE (sick-state): CardAttribute AttrSummoningSick = 11; ServerInfo_Card field 26 `summoning_sick`, field 27 `has_haste`. No others.
+- MANA-OPTIONS (painland / multi-ability secondary effects): message-local only: Response_TapForMana field 7 `detailed_options` (`Option` message with `ability_index`, `mana`, `amount`, `self_damage`, `life_cost`, `sacrifices_self`, `trigger_damage`), and `Command_TapForMana.ability_index = -1` for auto-selecting across activatable mana abilities. No global numbers.
