@@ -36,6 +36,7 @@ line there when you reserve one.
 | | 30-31 | `LETHAL_DAMAGE`, `LOYALTY_ZERO` |
 | | 35 | `TRIGGER_FLOOD_CAPPED` |
 | | 43 | `ENTERED_TAPPED` |
+| | 41 | `SPELL_COUNTERED` |
 | `CardAttribute` | 1-8 | `AttrTapped` through `AttrDamage` |
 | | 10 | `AttrActiveFace` |
 | `CardToMove` field | 5 | `active_face` |

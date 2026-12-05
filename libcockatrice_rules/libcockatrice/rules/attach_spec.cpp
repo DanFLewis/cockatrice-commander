@@ -1,7 +1,5 @@
 #include "attach_spec.h"
 
-#include <QRegularExpression>
-
 namespace rules
 {
 
@@ -54,12 +52,12 @@ bool AttachSpec::parseEquip(const QString &keyword, Equip &out)
     }
     // `Equip:<cost>:<valid>:<desc>:<extras>[:reminder[:flavour]]`; extras is `Key$ Value | Key$ Value`.
     out.extras = f.value(4).trimmed();
-    out.trailing = f.mid(qMin(5, f.size()));
+    out.trailing = f.mid(qMin<qsizetype>(5, f.size()));
     for (QString &t : out.trailing) {
         t = t.trimmed();
     }
     for (const QString &pair : out.extras.split(QStringLiteral(" | "), Qt::SkipEmptyParts)) {
-        const int dollar = pair.indexOf(QLatin1Char('$'));
+        const qsizetype dollar = pair.indexOf(QLatin1Char('$'));
         if (dollar < 0) {
             continue;
         }
