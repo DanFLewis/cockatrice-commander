@@ -4,6 +4,7 @@
 #include "server_card_effects.h"
 #include "server_cardzone.h"
 #include "server_game.h"
+#include "server_keyword_statics.h"
 #include "server_player.h"
 #include "server_response_containers.h"
 
@@ -22,8 +23,11 @@
 #include <QMap>
 #include <QRegularExpression>
 
-QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Server_Card *card)
+QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Server_Card *card, bool *unknown)
 {
+    if (unknown) {
+        *unknown = false;
+    }
     if (card->getFaceDown()) {
         return {};
     }
@@ -32,13 +36,25 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
     if (lookup) {
         keywords = lookup.script->faces[qMax(0, lookup.face)].keywords;
     }
-    // Keywords granted until end of turn by Pump and PumpAll.
     const Server_CardZone *zone = card->getZone();
-    if (zone && zone->getPlayer() && zone->getPlayer()->getGame()) {
-        for (const QString &granted : zone->getPlayer()->getGame()->eotKeywordsOf(zone->getPlayer()->getPlayerId(),
-                                                                                 card->getId())) {
+    Server_Game *game = zone && zone->getPlayer() ? zone->getPlayer()->getGame() : nullptr;
+    if (game) {
+        // Keywords granted until end of turn by Pump and PumpAll.
+        for (const QString &granted : game->eotKeywordsOf(zone->getPlayer()->getPlayerId(), card->getId())) {
             if (!keywords.contains(granted)) {
                 keywords.append(granted);
+            }
+        }
+        // Keywords granted by continuous statics on the battlefield, read from the board on every call.
+        if (game->getAutomateCardEffects() && zone->getName() == ZoneNames::TABLE) {
+            const GrantedKeywords granted = grantedKeywordsOf(game, library, card);
+            for (const QString &keyword : granted.keywords) {
+                if (!keywords.contains(keyword)) {
+                    keywords.append(keyword);
+                }
+            }
+            if (unknown) {
+                *unknown = granted.unknown;
             }
         }
     }

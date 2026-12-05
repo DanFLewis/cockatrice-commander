@@ -43,6 +43,7 @@ add_library(
   game/dump_zone_range.cpp
   game/effect_handler.cpp
   game/effect_support.cpp
+  game/effects/attach_handler.cpp
   game/effects/tap_untap_handler.cpp
   game/server_abstract_participant.cpp
   game/server_abstract_player.cpp
