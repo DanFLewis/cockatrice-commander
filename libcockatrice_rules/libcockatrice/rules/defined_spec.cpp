@@ -34,6 +34,10 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         spec.kind = Remembered;
     } else if (v == QLatin1String("TriggeredCard") || v == QLatin1String("TriggeredCardLKICopy")) {
         spec.kind = Triggered;
+    } else if (v == QLatin1String("ChosenCard")) {
+        spec.kind = ChosenCard;
+    } else if (v == QLatin1String("Imprinted")) {
+        spec.kind = Imprinted;
     } else if (v.startsWith(QLatin1String("Valid "))) {
         const QString rest = v.mid(6).trimmed();
         // Combined forms (`A & B`) and zone-scoped forms are not read.

@@ -71,6 +71,13 @@ struct RememberedCards
     /// RAMP-SEARCH: the search that remembered these cards revealed them (`Reveal$ True`), so moving them to the hand
     /// later is announced by name.
     bool revealed = false;
+    /// CHOSEN-STATE: the cards a ChooseCard link of this resolve chose (`Defined$ ChosenCard`); chosenProduced says one
+    /// ran. Without one, `Defined$ ChosenCard` reads the cards kept on the source permanent from an earlier resolve.
+    QList<Server_Card *> chosen;
+    bool chosenProduced = false;
+    /// CHOSEN-STATE: cards an earlier link of this resolve imprints on the source permanent (`Imprint$ True`,
+    /// `ImprintChosen$`); they join the source's imprinted cards once the plan runs, and `Defined$ Imprinted` reads both.
+    QList<Server_Card *> imprinted;
 };
 
 struct EffectPlanContext
@@ -279,6 +286,10 @@ std::shared_ptr<const EffectHandler> makeProliferateHandler();
 std::shared_ptr<const EffectHandler> makeAttachHandler();
 std::shared_ptr<const EffectHandler> makePermanentEntersHandler();
 std::shared_ptr<const EffectHandler> makeChooseHandler();
+/// CHOSEN-STATE: ChooseCard of permanents; its family also undoes the chosen / imprinted cards kept on a permanent.
+std::shared_ptr<const EffectHandler> makeChooseCardHandler();
+/// CHOSEN-STATE: adds @p cards to the cards imprinted on @p source when the plan runs (undone by the ChooseCard family).
+std::shared_ptr<PlannedEffect> makeImprintEffect(Server_Card *source, const QList<Server_Card *> &cards);
 std::shared_ptr<const EffectHandler> makeLibraryLookHandler();
 std::shared_ptr<const EffectHandler> makeDigUntilHandler();
 std::shared_ptr<const EffectHandler> makeSetStateHandler();

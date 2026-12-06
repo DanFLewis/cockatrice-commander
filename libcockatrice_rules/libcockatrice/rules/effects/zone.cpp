@@ -18,18 +18,34 @@ namespace rules
 namespace
 {
 
+/// CHOSEN-STATE: `Imprint$ True`: the moved cards are imprinted on the source permanent. Any other value is refused by
+/// imprintReasons().
+bool imprints(const ScriptAbility &ability)
+{
+    return ability.param(QStringLiteral("Imprint")).trimmed() == QLatin1String("True");
+}
+
+QStringList imprintReasons(const ScriptAbility &ability)
+{
+    if (ability.has(QStringLiteral("Imprint")) && !imprints(ability)) {
+        return {QStringLiteral("param:ChangeZone.Imprint")};
+    }
+    return {};
+}
+
 /// The untargeted hand-origin move: one card of the caster's hand, picked by the caster, to the battlefield or the
 /// library (top or bottom). `Optional$ You` and `Mandatory$` only decide whether the caster may decline.
 QStringList checkChangeZoneFromHand(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"Origin",    "Destination", "LibraryPosition", "ChangeNum",       "ChangeType",
                                           "Mandatory", "Tapped",      "Hidden",          "RememberChanged", "SelectPrompt",
-                                          "ChangeTypeDesc"};
+                                          "ChangeTypeDesc", "Imprint"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     if (ability.param(QStringLiteral("Optional")).trimmed() == QLatin1String("You")) {
         reasons.removeAll(QStringLiteral("param:ChangeZone.Optional"));
     }
     reasons.append(checkChangeNum(ability, svars)); // ZONE-S3: several cards, or an X amount
+    reasons.append(imprintReasons(ability));
     if (ability.has(QStringLiteral("Hidden")) && ability.param(QStringLiteral("Hidden")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:ChangeZone.Hidden"));
     }
@@ -39,7 +55,9 @@ QStringList checkChangeZoneFromHand(const ScriptAbility &ability, bool playerCho
         }
     }
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
-    if (destination != QLatin1String("Battlefield") && destination != QLatin1String("Library")) {
+    // CHOSEN-STATE: exiling a card from the hand is read only when it is imprinted on the source ("Imprint —").
+    const bool imprintExile = destination == QLatin1String("Exile") && imprints(ability);
+    if (destination != QLatin1String("Battlefield") && destination != QLatin1String("Library") && !imprintExile) {
         reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
     }
     const QString tapped = ability.param(QStringLiteral("Tapped"), QStringLiteral("False")).trimmed();
@@ -58,7 +76,7 @@ QStringList checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool play
 {
     static const QSet<QString> allowed = {"Origin",    "Destination", "LibraryPosition", "ChangeNum",       "ChangeType",
                                           "Mandatory", "Tapped",      "Hidden",          "RememberChanged", "SelectPrompt",
-                                          "ChangeTypeDesc"};
+                                          "ChangeTypeDesc", "Imprint"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     if (ability.param(QStringLiteral("Optional")).trimmed() == QLatin1String("You")) {
         reasons.removeAll(QStringLiteral("param:ChangeZone.Optional"));
@@ -67,6 +85,7 @@ QStringList checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool play
         reasons.append(QStringLiteral("targets:none")); // a graveyard card is named by an arrow unless the script says Hidden$
     }
     reasons.append(checkChangeNum(ability, svars));
+    reasons.append(imprintReasons(ability));
     if (ability.has(QStringLiteral("ChangeType"))) {
         for (const QString &part : ValidSelector::parse(ability.param(QStringLiteral("ChangeType"))).unsupported) {
             reasons.append(QStringLiteral("valid:") + part);
@@ -151,13 +170,22 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability, bool playerC
 /// an arrow of its own. The card moves out of the battlefield or a graveyard, as for a targeted move.
 QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"Origin", "Destination", "LibraryPosition", "Defined", "Tapped", "RememberChanged"};
+    static const QSet<QString> allowed = {"Origin", "Destination", "LibraryPosition", "Defined", "Tapped", "RememberChanged",
+                                          "Imprint"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    reasons.append(imprintReasons(ability));
     const QString origin = ability.param(QStringLiteral("Origin"), QStringLiteral("(none)")).trimmed();
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
     static const QSet<QString> fromBattlefield = {"Graveyard", "Exile", "Hand", "Library"};
     static const QSet<QString> fromGraveyard = {"Exile", "Hand", "Library", "Battlefield"};
-    if (origin == QLatin1String("Battlefield")) {
+    static const QSet<QString> fromExile = {"Graveyard", "Hand", "Library", "Battlefield"};
+    // CHOSEN-STATE: the cards imprinted on the source are usually in exile ("return the exiled card").
+    const bool imprinted = ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Imprinted");
+    if (imprinted && origin == QLatin1String("Exile")) {
+        if (!fromExile.contains(destination)) {
+            reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
+        }
+    } else if (origin == QLatin1String("Battlefield")) {
         if (!fromBattlefield.contains(destination)) {
             reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
         }
@@ -259,8 +287,9 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
         return checkChangeZoneFromLibrary(ability, playerChosen, svars);
     }
     static const QSet<QString> allowed = {"ValidTgts", "Origin",    "Destination", "LibraryPosition",
-                                          "TargetMin", "TargetMax", "ChangeNum", "RememberChanged"};
+                                          "TargetMin", "TargetMax", "ChangeNum", "RememberChanged", "Imprint"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    reasons.append(imprintReasons(ability));
     if (!ability.has(QStringLiteral("ValidTgts"))) {
         reasons.append(QStringLiteral("targets:none"));
     } else if (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")), true).players != TargetSpec::None) {

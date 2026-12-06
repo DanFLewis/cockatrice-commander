@@ -168,8 +168,11 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
         facts.typesKnown = true; // a face-down permanent is a 2/2 creature with no other types
         facts.types = {QStringLiteral("Creature")};
         facts.cmcKnown = true; // a face-down permanent has mana value 0
+        facts.colorsKnown = true; // and is colourless
     } else if (const rules::CardFace *face = faceOf(library, card)) {
         facts.typesKnown = true;
+        // CHOSEN-STATE: printed colours, for `ChosenColor`.
+        facts.colorsKnown = rules::faceColors(face->colors, face->manaCost, facts.colors);
         facts.cmcKnown = true;
         facts.cmc = rules::ManaCost::parse(face->manaCost).manaValue();
         facts.keywordsKnown = true;

@@ -5,6 +5,7 @@
 
 #include "../choose_spec.h"
 #include "../effect_registry.h"
+#include "../valid_selector.h"
 
 namespace rules
 {
@@ -153,8 +154,63 @@ EtbChooseSpec EtbChooseSpec::parse(const CardFace &face)
     return out;
 }
 
+ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link)
+{
+    ChooseCardSpec spec;
+    const QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+    if (defined != QLatin1String("You")) {
+        spec.reasons.append(QStringLiteral("choosecard:defined"));
+    }
+    const QString zone = link.param(QStringLiteral("ChoiceZone"), QStringLiteral("Battlefield")).trimmed();
+    if (zone != QLatin1String("Battlefield")) {
+        spec.reasons.append(QStringLiteral("choosecard:zone.") + zone);
+    }
+    spec.choices = link.param(QStringLiteral("Choices")).trimmed();
+    if (spec.choices.isEmpty()) {
+        spec.reasons.append(QStringLiteral("choosecard:no-choices"));
+    } else {
+        for (const QString &part : ValidSelector::parse(spec.choices).unsupported) {
+            spec.reasons.append(QStringLiteral("valid:") + part);
+        }
+    }
+    bool ok = true;
+    if (link.has(QStringLiteral("Amount"))) {
+        spec.amount = link.param(QStringLiteral("Amount")).trimmed().toInt(&ok);
+        if (!ok || spec.amount < 1) {
+            spec.reasons.append(QStringLiteral("choosecard:amount"));
+        }
+    }
+    if (link.has(QStringLiteral("MinAmount"))) {
+        spec.minAmount = link.param(QStringLiteral("MinAmount")).trimmed().toInt(&ok);
+        if (!ok || spec.minAmount < 0 || spec.minAmount > spec.amount) {
+            spec.reasons.append(QStringLiteral("choosecard:amount"));
+        }
+    }
+    spec.mandatory = link.param(QStringLiteral("Mandatory")).trimmed() == QLatin1String("True");
+    spec.rememberChosen = link.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True");
+    spec.imprintChosen = link.param(QStringLiteral("ImprintChosen")).trimmed() == QLatin1String("True");
+    return spec;
+}
+
+namespace
+{
+
+QStringList checkChooseCard(const ScriptAbility &ability, bool playerChosen)
+{
+    static const QSet<QString> keys = {"Defined",   "ChoiceZone",     "Choices",       "Amount", "MinAmount",
+                                       "Mandatory", "ChoiceTitle",    "RememberChosen", "ImprintChosen", "AILogic"};
+    QStringList reasons = checkLinkParams(ability, keys, playerChosen);
+    reasons.append(ChooseCardSpec::parse(ability).reasons);
+    return reasons;
+}
+
+} // namespace
+
 void registerChooseChecks(EffectRegistry &registry)
 {
+    EffectCheck card;
+    card.check = checkChooseCard;
+    registry.add(QStringLiteral("ChooseCard"), card);
     EffectCheck check;
     check.check = checkChoose;
     registry.add(QStringLiteral("ChooseType"), check);

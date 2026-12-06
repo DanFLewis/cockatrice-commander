@@ -11,11 +11,13 @@
 #include "../server_cardzone.h"
 #include "../server_game.h"
 #include "../server_player.h"
+#include "../server_rules_support.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/choose_spec.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -158,6 +160,225 @@ public:
     }
 };
 
+const QString kStateFamily = QStringLiteral("ChosenState");
+const QString kImprint = QStringLiteral("imprint");
+const QString kBefore = QStringLiteral("before");
+
+/// "playerId/zone/cardId" for each card, where it is now: how an undo step finds the cards again.
+QStringList refsOf(const QList<Server_Card *> &cards)
+{
+    QStringList refs;
+    for (const Server_Card *card : cards) {
+        Server_CardZone *zone = card->getZone();
+        auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+        if (holder) {
+            refs.append(QStringLiteral("%1/%2/%3").arg(holder->getPlayerId()).arg(zone->getName()).arg(card->getId()));
+        }
+    }
+    return refs;
+}
+
+QList<Server_Card *> cardsOf(Server_Game *game, const QStringList &refs)
+{
+    QList<Server_Card *> cards;
+    for (const QString &ref : refs) {
+        const QStringList parts = ref.split(QLatin1Char('/'));
+        Server_Player *p = findLivePlayer(game, parts.value(0).toInt());
+        Server_CardZone *zone = p ? p->getZones().value(parts.value(1)) : nullptr;
+        if (Server_Card *card = zone ? zone->getCard(parts.value(2).toInt()) : nullptr) {
+            cards.append(card);
+        }
+    }
+    return cards;
+}
+
+/// CHOSEN-STATE: records the chosen (replacing the old ones) or imprinted (added) cards on @p source, a permanent still
+/// on the battlefield when the plan runs. Undo puts the previous cards back.
+class CardStateEffect : public PlannedEffect
+{
+public:
+    CardStateEffect(Server_Card *_source, bool _imprint, QList<Server_Card *> _cards)
+        : source(_source), imprint(_imprint), cards(std::move(_cards))
+    {
+    }
+
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *zone = source->getZone();
+        auto *controller = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+        if (!controller || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
+            return; // the source left the battlefield: a new object keeps nothing
+        }
+        const QList<Server_Card *> before = imprint ? source->getImprintedCards() : source->getChosenCards();
+        QList<Server_Card *> after = imprint ? before : QList<Server_Card *>();
+        for (Server_Card *card : cards) {
+            if (!after.contains(card)) {
+                after.append(card);
+            }
+        }
+        if (imprint) {
+            source->setImprintedCards(after);
+        } else {
+            source->setChosenCards(after);
+        }
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kStateFamily;
+        step.playerId = controller->getPlayerId();
+        step.cardId = source->getId();
+        step.data.insert(kImprint, imprint);
+        step.data.insert(kBefore, refsOf(before));
+        undoSteps.append(step);
+    }
+
+private:
+    Server_Card *source;
+    bool imprint;
+    QList<Server_Card *> cards;
+};
+
+/// CHOSEN-STATE: ChooseCard of permanents (rules::ChooseCardSpec). The caster picks among the battlefield permanents
+/// matching `Choices$` (nothing is asked when the choice is forced). Later links of the resolve read the cards as
+/// `Defined$ ChosenCard`; they are also kept on the source permanent, as are imprinted ones (`ImprintChosen$`).
+class ChooseCardHandler : public EffectHandler
+{
+public:
+    QString family() const override
+    {
+        return kStateFamily;
+    }
+
+    QStringList apis() const override
+    {
+        return {QStringLiteral("ChooseCard")};
+    }
+
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        const rules::ChooseCardSpec spec = rules::ChooseCardSpec::parse(link);
+        const rules::ValidSelector selector = rules::ValidSelector::parse(spec.choices);
+        if (!spec.reasons.isEmpty() || !selector.isSupported() || !ctx.library || !ctx.caster || !ctx.remembered) {
+            return QStringLiteral("this ChooseCard can't be done by the server; choose by hand");
+        }
+        Server_Card *source = ctx.sourcePermanent;
+        const bool sourceOnTable = source && source->getZone() &&
+                                   source->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+        if (spec.imprintChosen && !sourceOnTable) {
+            return QStringLiteral("the permanent to imprint on is not on the battlefield; choose by hand");
+        }
+        QList<Server_Card *> candidates;
+        for (Server_Player *player : ctx.players) {
+            Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+            for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+                if (ctx.isLeaving && ctx.isLeaving(card)) {
+                    continue;
+                }
+                const bool attachedTo = source && source->getParentCard() == card;
+                const rules::Match m = selector.matches(serverrules::factsOf(
+                    *ctx.library, card, player == ctx.caster, card == source, attachedTo, source));
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 is %2; choose by hand").arg(nameOf(card), spec.choices);
+                }
+                if (m == rules::Match::Yes) {
+                    candidates.append(card);
+                }
+            }
+        }
+        const int most = qMin(spec.amount, int(candidates.size()));
+        const int least = qMin(spec.minAmount >= 0 ? spec.minAmount : (spec.mandatory ? spec.amount : 0), most);
+        QList<Server_Card *> chosen;
+        if (least == most) {
+            chosen = candidates.mid(0, most); // forced: every candidate, or none
+            if (most > 0 && most < int(candidates.size())) {
+                chosen.clear(); // a real choice: ask below
+            }
+        }
+        if (chosen.isEmpty() && most > 0) {
+            PromptSpec prompt;
+            prompt.kind = PromptSpec::PickCards;
+            prompt.min = least;
+            prompt.max = most;
+            const QString title = link.param(QStringLiteral("ChoiceTitle")).trimmed();
+            prompt.text = !title.isEmpty() ? title
+                          : most == 1   ? QStringLiteral("Choose a permanent (%1)").arg(spec.choices)
+                                        : QStringLiteral("Choose up to %1 permanents (%2)").arg(most).arg(spec.choices);
+            for (const Server_Card *card : candidates) {
+                auto *holder = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
+                PromptOption o;
+                o.key = QStringLiteral("%1:%2").arg(holder->getPlayerId()).arg(card->getId());
+                o.label = card->getName();
+                o.playerId = holder->getPlayerId();
+                o.zoneName = ZoneNames::TABLE;
+                o.cardId = card->getId();
+                prompt.options.append(o);
+            }
+            QStringList keys;
+            if (!ctx.ask(prompt, keys)) {
+                return {};
+            }
+            for (const QString &key : keys) {
+                Server_Card *picked = nullptr;
+                for (Server_Card *card : candidates) {
+                    auto *holder = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
+                    if (key == QStringLiteral("%1:%2").arg(holder->getPlayerId()).arg(card->getId())) {
+                        picked = card;
+                    }
+                }
+                if (!picked) {
+                    return QStringLiteral("the chosen permanent is no longer there");
+                }
+                if (!chosen.contains(picked)) {
+                    chosen.append(picked);
+                }
+            }
+            if (chosen.size() < least || chosen.size() > most) {
+                return QStringLiteral("the wrong number of permanents was chosen");
+            }
+        }
+        ctx.remembered->chosen = chosen;
+        ctx.remembered->chosenProduced = true;
+        if (spec.rememberChosen) {
+            for (Server_Card *card : chosen) {
+                if (!ctx.remembered->cards.contains(card)) {
+                    ctx.remembered->cards.append(card);
+                }
+            }
+            ctx.remembered->produced = true;
+        }
+        if (sourceOnTable) {
+            out.effects.append(std::make_shared<CardStateEffect>(source, false, chosen));
+        }
+        if (spec.imprintChosen) {
+            ctx.remembered->imprinted.append(chosen);
+            out.effects.append(std::make_shared<CardStateEffect>(source, true, chosen));
+        }
+        out.counts = false; // a choice alone changes nothing on the board
+        return {};
+    }
+
+    QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
+    {
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+        if (!table || !table->getCard(step.cardId)) {
+            return QStringLiteral("a permanent that chose or imprinted cards is no longer on the battlefield");
+        }
+        return {};
+    }
+
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
+    {
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        Server_Card *source = p->getZones().value(ZoneNames::TABLE)->getCard(step.cardId);
+        const QList<Server_Card *> before = cardsOf(game, step.data.value(kBefore).toStringList());
+        if (step.data.value(kImprint).toBool()) {
+            source->setImprintedCards(before);
+        } else {
+            source->setChosenCards(before);
+        }
+    }
+};
+
 } // namespace
 
 void effecthandlers::applyChoice(Server_Card *card,
@@ -187,4 +408,14 @@ void effecthandlers::applyChoice(Server_Card *card,
 std::shared_ptr<const EffectHandler> effecthandlers::makeChooseHandler()
 {
     return std::make_shared<ChooseHandler>();
+}
+
+std::shared_ptr<const EffectHandler> effecthandlers::makeChooseCardHandler()
+{
+    return std::make_shared<ChooseCardHandler>();
+}
+
+std::shared_ptr<PlannedEffect> effecthandlers::makeImprintEffect(Server_Card *source, const QList<Server_Card *> &cards)
+{
+    return std::make_shared<CardStateEffect>(source, true, cards);
 }

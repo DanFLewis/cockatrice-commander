@@ -25,8 +25,12 @@ namespace rules
  *    battlefield (DEFINED-MORE).
  *  - `A & B`: every card the parts name, in order, without duplicates (DEFINED-MORE).
  *
- * Anything else (`ChosenCard`, `Imprinted`, `You`...: the server keeps no chosen or imprinted card) is unsupported, and the reason names the
- * form, so the ability stays manual.
+ *  - `ChosenCard`: the cards a `ChooseCard` link of the same resolve chose, else the ones the source permanent keeps
+ *    from an earlier resolve (CHOSEN-STATE).
+ *  - `Imprinted`: the cards imprinted on the source permanent (`Imprint$ True` moves, `ImprintChosen$`; CHOSEN-STATE).
+ *
+ * Anything else (`ImprintedController`, `You`...) is unsupported, and the reason names the form, so the ability
+ * stays manual.
  */
 struct DefinedSpec
 {
@@ -40,7 +44,9 @@ struct DefinedSpec
         Remembered,
         ValidCards,
         Triggered, ///< TriggeredCard / TriggeredCardLKICopy: the permanent whose entering set the trigger off
-        Combined   ///< `A & B`: the union of the parts (DEFINED-MORE)
+        Combined,  ///< `A & B`: the union of the parts (DEFINED-MORE)
+        ChosenCard, ///< the cards a ChooseCard chose (CHOSEN-STATE)
+        Imprinted   ///< the cards imprinted on the source permanent (CHOSEN-STATE)
     };
 
     Kind kind = Unsupported;

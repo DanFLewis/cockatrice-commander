@@ -91,6 +91,8 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             isTrue(key, value, spec.gainControl);
         } else if (key == QLatin1String("Transformed") && !spec.all) {
             isTrue(key, value, spec.transformed);
+        } else if (key == QLatin1String("Imprint") && !spec.all) {
+            isTrue(key, value, spec.imprint); // CHOSEN-STATE: the moved cards are imprinted on the source
         } else if (key == QLatin1String("Hidden")) {
             isTrue(key, value, spec.hidden);
         } else if (key == QLatin1String("ChangeType")) {
