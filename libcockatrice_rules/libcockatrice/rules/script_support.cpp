@@ -758,11 +758,14 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
             reasons.append(reason);
         }
     }
-    // A Phase gate (CheckSVar$) is judged from the board: its SVar and any compare operand must be expressions the
+    // The intervening-if gate (CheckSVar$, IsPresent$, ...) is judged from the board: its SVar and any compare operand must be expressions the
     // evaluator reads. What it can't (a this-turn history count) keeps the trigger manual behind this reason.
-    if (spec.event == TriggerSpec::Event::Phase && spec.gate.hasSVarCheck && spec.gate.isSupported() &&
-        !spec.gate.unmeasurable(face.svars).isEmpty() && !reasons.contains(QStringLiteral("trigger-param:Phase.CheckSVar"))) {
-        reasons.append(QStringLiteral("trigger-param:Phase.CheckSVar"));
+    if (spec.gate.conditional && spec.gate.isSupported() && !spec.gate.unmeasurable(face.svars).isEmpty()) {
+        const QString reason = QStringLiteral("trigger-param:") + trigger.api + QLatin1Char('.') +
+                               (spec.gate.hasSVarCheck ? QStringLiteral("CheckSVar") : QStringLiteral("PresentCompare"));
+        if (!reasons.contains(reason)) {
+            reasons.append(reason);
+        }
     }
     // Modes the server can't run yet are left at their own `trigger:<Mode>` gate; the chain is judged only for the rest.
     const TriggerMode *mode = trigger.isValid() ? TriggerModeRegistry::instance().find(trigger.api) : nullptr;
