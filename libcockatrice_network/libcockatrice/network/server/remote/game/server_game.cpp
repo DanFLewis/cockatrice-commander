@@ -1177,6 +1177,7 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
             continue;
         }
         card->setLoyaltyPaidEpoch(-1); // a new permanent: no loyalty ability used yet
+        card->clearActivations(); // a new permanent: no activations counted yet
         // PW-LOYALTY: a planeswalker enters with counters equal to its printed loyalty (an integer `Loyalty:` line).
         if (!face->loyalty.isEmpty() && face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QStringLiteral("Planeswalker"))) {
             bool loyaltyOk = false;

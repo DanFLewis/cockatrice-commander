@@ -129,6 +129,15 @@ private:
     // PW-LOYALTY, server-only: the game's turn epoch when a loyalty cost was last paid for this permanent (-1: never).
     // One loyalty ability per planeswalker per turn is read from it; cleared when it leaves the battlefield.
     int loyaltyPaidEpoch = -1;
+    // ACTIVATION-LIMIT, server-only: activations of each activated ability (by `A:` index) in the turn whose epoch is
+    // activationEpoch. A different game epoch means a new turn, so the counts read as zero.
+    int activationEpoch = -1;
+    QMap<int, int> activationCounts;
+    // On an ability token: its activation was counted against its source and not taken back yet; `resolving` is set
+    // while the resolver runs, so the token leaving the stack then is not a decline.
+    int activationCountedEpoch = -1;
+    bool activationCounted = false;
+    bool resolving = false;
 
 public:
     Server_Card(const CardRef &cardRef, int _id, int _coord_x, int _coord_y, Server_CardZone *_zone = nullptr);
@@ -243,6 +252,50 @@ public:
     void setLoyaltyPaidEpoch(int epoch)
     {
         loyaltyPaidEpoch = epoch;
+    }
+    /// Activations of ability @p abilityIndex during turn @p epoch (0 in any other turn).
+    int getActivationCount(int abilityIndex, int epoch) const
+    {
+        return activationEpoch == epoch ? activationCounts.value(abilityIndex, 0) : 0;
+    }
+    void addActivation(int abilityIndex, int epoch, int delta = 1)
+    {
+        if (activationEpoch != epoch) {
+            activationEpoch = epoch;
+            activationCounts.clear();
+        }
+        const int now = qMax(0, activationCounts.value(abilityIndex, 0) + delta);
+        if (now == 0) {
+            activationCounts.remove(abilityIndex);
+        } else {
+            activationCounts.insert(abilityIndex, now);
+        }
+    }
+    bool isActivationCounted() const
+    {
+        return activationCounted;
+    }
+    int getActivationCountedEpoch() const
+    {
+        return activationCountedEpoch;
+    }
+    void setActivationCounted(bool value, int epoch = -1)
+    {
+        activationCounted = value;
+        activationCountedEpoch = epoch;
+    }
+    bool isResolving() const
+    {
+        return resolving;
+    }
+    void setResolving(bool value)
+    {
+        resolving = value;
+    }
+    void clearActivations()
+    {
+        activationEpoch = -1;
+        activationCounts.clear();
     }
     int getTimesKicked() const
     {

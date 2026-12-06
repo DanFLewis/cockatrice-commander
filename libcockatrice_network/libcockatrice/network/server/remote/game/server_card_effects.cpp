@@ -845,6 +845,21 @@ QString CardEffectResolver::resolve(Server_Card *card,
     if (warningOut) {
         warningOut->clear();
     }
+    // The token leaving the stack while it resolves is not a decline (its activation stays counted).
+    struct ResolvingGuard
+    {
+        QPointer<Server_Card> card;
+        explicit ResolvingGuard(Server_Card *c) : card(c)
+        {
+            c->setResolving(true);
+        }
+        ~ResolvingGuard()
+        {
+            if (card) {
+                card->setResolving(false);
+            }
+        }
+    } resolvingGuard(card);
     if (card->getFaceDown()) {
         return QStringLiteral("face-down spells are resolved by hand");
     }
