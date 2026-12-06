@@ -269,9 +269,18 @@ QString effecthandlers::planLibrarySearch(const rules::ScriptAbility &link,
         return QStringLiteral("the library is unavailable");
     }
     const QString valid = spec.changeType.isEmpty() ? QStringLiteral("Card") : spec.changeType;
-    const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
+    const rules::ValidSelector selector = rules::ValidSelector::parse(valid, true);
     if (!selector.isSupported()) {
         return manual;
+    }
+    // cmcLEX style tests read X from the ability's SVar (xPaid, a sacrificed card's value, a land count, ...).
+    std::optional<int> selectorX;
+    if (selector.usesX()) {
+        int xv = 0;
+        if (!effectsupport::evalAmount(QStringLiteral("X"), ctx, &xv)) {
+            return manual;
+        }
+        selectorX = xv;
     }
     // `X.IsRemembered`: the second half of a split search picks among the cards the first half remembered.
     const bool fromRemembered = valid.contains(QLatin1String("IsRemembered"));
@@ -289,6 +298,7 @@ QString effecthandlers::planLibrarySearch(const rules::ScriptAbility &link,
             continue;
         }
         rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true, false);
+        facts.xValue = selectorX;
         facts.ownerKnown = true; // a library is its owner's
         facts.youOwn = true;
         facts.rememberedKnown = ctx.remembered != nullptr;

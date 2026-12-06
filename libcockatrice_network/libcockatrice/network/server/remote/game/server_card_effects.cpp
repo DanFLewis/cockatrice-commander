@@ -1091,7 +1091,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
             }
             return result;
         }
-        if (defined == QLatin1String("TriggeredPlayer") || defined == QLatin1String("TriggeredCardController")) {
+        // TriggeredActivator: the player who cast the spell (SpellCast's event player) or activated the ability.
+        if (defined == QLatin1String("TriggeredPlayer") || defined == QLatin1String("TriggeredCardController") ||
+            defined == QLatin1String("TriggeredActivator")) {
             if (Server_Player *p = findLivePlayer(game, card->getOfferedEventPlayer())) {
                 result.append(p);
             }
