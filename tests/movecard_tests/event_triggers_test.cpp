@@ -196,15 +196,15 @@ const char *kScripts[][2] = {
     {"sting", "Name:Test Sting\nManaCost:3 R\nTypes:Enchantment\n"
               "T:Mode$ SpellCast | ValidCard$ Creature | ValidActivatingPlayer$ Opponent | TriggerZones$ Battlefield | "
               "Execute$ TrigDmg\nSVar:TrigDmg:DB$ DealDamage | Defined$ TriggeredActivator | NumDmg$ 1\n"},
-    {"panha", "Name:Test Panha\nManaCost:4\nTypes:Artifact\n"
+    {"panha", "Name:Test Panha\nManaCost:4\nTypes:Artifact\n"
               "S:Mode$ Panharmonicon | ValidMode$ ChangesZone,ChangesZoneAll | ValidCard$ Permanent.YouCtrl | "
-              "ValidCause$ Artifact,Creature | Destination$ Battlefield | Description$ doubles ETB\n"},
-    {"etb_creature", "Name:Test Etb Creature\nManaCost:2\nTypes:Artifact\n"
+              "ValidCause$ Artifact,Creature | Destination$ Battlefield | Description$ doubles ETB\n"},
+    {"etb_creature", "Name:Test Etb Creature\nManaCost:2\nTypes:Artifact\n"
                      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | "
-                     "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
-    {"etb_land", "Name:Test Etb Land\nManaCost:2\nTypes:Artifact\n"
+                     "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"etb_land", "Name:Test Etb Land\nManaCost:2\nTypes:Artifact\n"
                  "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Land.YouCtrl | "
-                 "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+                 "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"hurt", "Name:Test Hurt\nManaCost:B\nTypes:Sorcery\nA:SP$ LoseLife | Defined$ Opponent | LifeAmount$ 3\n"},
     {"mill_spell", "Name:Test Mill Spell\nManaCost:U\nTypes:Sorcery\nA:SP$ Mill | Defined$ Opponent | NumCards$ 2\n"},
 };
