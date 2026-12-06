@@ -1,0 +1,216 @@
+{
+  "name": "commander-damage-lethal",
+  "xfail": "server announces commander-damage loss but does not eliminate the player (server_game.cpp loss checks are advisory); needs automatic elimination at 21",
+  "origin": "design-4p-simulator Suite 1 (b): a 10-power commander hits B three times (the second hit passes 21 damage only on the third; 20 is not lethal, 30 is). B must be out after the lethal hit.",
+  "players": 4,
+  "commander": true,
+  "cards": [
+    "Gigantosaurus"
+  ],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {
+      "command": [
+        "Gigantosaurus"
+      ]
+    },
+    "B": {},
+    "C": {},
+    "D": {}
+  },
+  "steps": [
+    {
+      "by": "A",
+      "do": "move",
+      "card": "Gigantosaurus",
+      "from": "command",
+      "to": "battlefield"
+    },
+    {
+      "by": "A",
+      "do": "set_attr",
+      "card": "Gigantosaurus",
+      "attr": "tapped",
+      "value": false
+    },
+    {
+      "by": "A",
+      "do": "set_phase",
+      "phase": "declare_attackers"
+    },
+    {
+      "by": "A",
+      "do": "declare_attacker",
+      "card": "Gigantosaurus",
+      "defender": {
+        "player": "B"
+      }
+    },
+    {
+      "by": "A",
+      "do": "confirm_combat"
+    },
+    {
+      "by": "A",
+      "do": "set_phase",
+      "phase": "declare_blockers"
+    },
+    {
+      "by": "B",
+      "do": "confirm_blockers"
+    },
+    {
+      "by": "A",
+      "do": "set_phase",
+      "phase": "combat_damage"
+    },
+    {
+      "by": "A",
+      "do": "deal_combat_damage",
+      "expect": {
+        "commander_damage": {
+          "B:A:Gigantosaurus": 10
+        },
+        "life": {
+          "B": 30
+        }
+      }
+    },
+    {
+      "by": "A",
+      "do": "next_turn"
+    },
+    {
+      "by": "B",
+      "do": "next_turn"
+    },
+    {
+      "by": "C",
+      "do": "next_turn"
+    },
+    {
+      "by": "D",
+      "do": "next_turn"
+    },
+    {
+      "by": "A",
+      "do": "set_attr",
+      "card": "Gigantosaurus",
+      "attr": "tapped",
+      "value": false
+    },
+    {
+      "by": "A",
+      "do": "set_phase",
+      "phase": "declare_attackers"
+    },
+    {
+      "by": "A",
+      "do": "declare_attacker",
+      "card": "Gigantosaurus",
+      "defender": {
+        "player": "B"
+      }
+    },
+    {
+      "by": "A",
+      "do": "confirm_combat"
+    },
+    {
+      "by": "A",
+      "do": "set_phase",
+      "phase": "declare_blockers"
+    },
+    {
+      "by": "B",
+      "do": "confirm_blockers"
+    },
+    {
+      "by": "A",
+      "do": "set_phase",
+      "phase": "combat_damage"
+    },
+    {
+      "by": "A",
+      "do": "deal_combat_damage",
+      "expect": {
+        "commander_damage": {
+          "B:A:Gigantosaurus": 20
+        },
+        "life": {
+          "B": 20
+        },
+        "conceded": {
+          "B": false
+        }
+      }
+    },
+    {
+      "by": "A",
+      "do": "next_turn"
+    },
+    {
+      "by": "B",
+      "do": "next_turn"
+    },
+    {
+      "by": "C",
+      "do": "next_turn"
+    },
+    {
+      "by": "D",
+      "do": "next_turn"
+    },
+    {
+      "by": "A",
+      "do": "set_attr",
+      "card": "Gigantosaurus",
+      "attr": "tapped",
+      "value": false
+    },
+    {
+      "by": "A",
+      "do": "set_phase",
+      "phase": "declare_attackers"
+    },
+    {
+      "by": "A",
+      "do": "declare_attacker",
+      "card": "Gigantosaurus",
+      "defender": {
+        "player": "B"
+      }
+    },
+    {
+      "by": "A",
+      "do": "confirm_combat"
+    },
+    {
+      "by": "A",
+      "do": "set_phase",
+      "phase": "declare_blockers"
+    },
+    {
+      "by": "B",
+      "do": "confirm_blockers"
+    },
+    {
+      "by": "A",
+      "do": "set_phase",
+      "phase": "combat_damage"
+    },
+    {
+      "by": "A",
+      "do": "deal_combat_damage",
+      "expect": {
+        "commander_damage": {
+          "B:A:Gigantosaurus": 30
+        },
+        "conceded": {
+          "B": true
+        }
+      }
+    }
+  ]
+}

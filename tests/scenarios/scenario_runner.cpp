@@ -36,7 +36,16 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_player.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -149,7 +158,7 @@ const char *zoneOf(const QString &name)
     static const QMap<QString, const char *> zones = {
         {"hand", ZoneNames::HAND},   {"battlefield", ZoneNames::TABLE}, {"table", ZoneNames::TABLE},
         {"stack", ZoneNames::STACK}, {"graveyard", ZoneNames::GRAVE},   {"exile", ZoneNames::EXILE},
-        {"library", ZoneNames::DECK}};
+        {"library", ZoneNames::DECK}, {"command", ZoneNames::COMMAND}};
     return zones.value(name, nullptr);
 }
 
@@ -188,7 +197,8 @@ public:
             return err;
         }
         trace("start");
-        for (int i = 0; i < 2; ++i) {
+        nPlayers = qBound(2, scenario["players"].toInt(2), int(MAX_PLAYERS));
+        for (int i = 0; i < nPlayers; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
             uis[i] = new QuietUserInterface(&server, users[i]);
@@ -224,10 +234,12 @@ private:
     LowestRng testRng;
     ScriptedServer server;
     Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[2];
-    QuietUserInterface *uis[2] = {};
+    static constexpr int MAX_PLAYERS = 4; ///< seats A-D; a scenario with no "players" key seats two
+    int nPlayers = 2;
+    ServerInfo_User users[MAX_PLAYERS];
+    QuietUserInterface *uis[MAX_PLAYERS] = {};
     Server_Game *game = nullptr;
-    Server_Player *players[2] = {};
+    Server_Player *players[MAX_PLAYERS] = {};
     ResponseContainer rc{0};
     QMap<QString, QPair<int, int>> refs; ///< "Name#2" -> (owner index, card id) as placed by setup, for the log only
     Event_PromptRequest lastPrompt;
@@ -295,7 +307,7 @@ private:
                           .gameId = 1,
                           .description = QString(),
                           .password = QString(),
-                          .maxPlayers = 2,
+                          .maxPlayers = nPlayers,
                           .gameTypes = QList<int>(),
                           .onlyBuddies = false,
                           .onlyRegistered = false,
@@ -306,20 +318,20 @@ private:
                           .startingLifeTotal = 40,
                           .shareDecklistsOnLoad = false,
                           .shufflePlayers = false,
-                          .commanderRules = false,
+                          .commanderRules = scenario["commander"].toBool(false),
                           .automateCardEffects = scenario["automate"].toBool(true)};
         game = new Server_Game(config, &room);
-        for (auto *ui : uis) {
-            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        for (int i = 0; i < nPlayers; ++i) {
+            game->addPlayer(uis[i], rc, GameRoleInfo{}, false);
         }
         const auto all = game->getPlayers();
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; i < nPlayers; ++i) {
             players[i] = qobject_cast<Server_Player *>(all.value(i));
             if (!players[i]) {
                 return "could not seat the players";
             }
             Command_DeckSelect cmd;
-            cmd.set_deck(deckFor(i == 0 ? "A" : "B"));
+            cmd.set_deck(deckFor(QString(QChar('A' + i)).toLatin1().constData()));
             GameEventStorage ges;
             if (players[i]->cmdDeckSelect(cmd, rc, ges) != Response::RespOk) {
                 return "deck select refused (a card in setup has no script?)";
@@ -334,7 +346,8 @@ private:
 
     Server_Player *playerOf(const QString &who) const
     {
-        return who == "B" ? players[1] : who == "A" ? players[0] : nullptr;
+        const int i = who.size() == 1 ? who[0].unicode() - 'A' : -1;
+        return i >= 0 && i < nPlayers ? players[i] : nullptr;
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -373,7 +386,8 @@ private:
     QString setup()
     {
         const QJsonObject setup = scenario["setup"].toObject();
-        for (const QString &who : {QString("A"), QString("B")}) {
+        for (int pi = 0; pi < nPlayers; ++pi) {
+            const QString who(QChar('A' + pi));
             Server_Player *player = playerOf(who);
             // Start from an empty hand: everything dealt goes back to the library.
             Server_CardZone *hand = zone(player, ZoneNames::HAND);
@@ -389,7 +403,7 @@ private:
             }
             const QJsonObject mine = setup[who].toObject();
             for (const QString &key : {QString("hand"), QString("graveyard"), QString("exile"), QString("battlefield"),
-                                       QString("stack")}) {
+                                       QString("stack"), QString("command")}) {
                 for (const QJsonValue &v : mine[key].toArray()) {
                     const QString ref = v.isObject() ? v.toObject()["name"].toString() : v.toString();
                     Server_Card *card = place(player, baseName(ref), zoneOf(key));
@@ -399,7 +413,7 @@ private:
                     if (v.isObject() && v.toObject()["tapped"].toBool()) {
                         card->setTapped(true);
                     }
-                    refs[who + ":" + ref] = {player == players[0] ? 0 : 1, card->getId()};
+                    refs[who + ":" + ref] = {pi, card->getId()};
                 }
             }
             // library_top[0] ends up on top: place the list from the back, each to position 0.
@@ -422,8 +436,8 @@ private:
                 }
             }
         }
-        if (setup["active"].toString() == "B") {
-            game->setActivePlayer(players[1]->getPlayerId());
+        if (Server_Player *active = playerOf(setup["active"].toString()); active && active != players[0]) {
+            game->setActivePlayer(active->getPlayerId());
         }
         if (setup.contains("phase")) {
             const int phase = phaseOf(setup["phase"].toString());
@@ -440,16 +454,20 @@ private:
     {
         QList<Server_Card *> out;
         const QString name = baseName(ref);
-        for (int p = 0; p < 2; ++p) {
+        for (int p = 0; p < nPlayers; ++p) {
             if (!owner.isEmpty() && playerOf(owner) != players[p]) {
                 continue;
             }
             for (const char *z : {ZoneNames::TABLE, ZoneNames::STACK, ZoneNames::HAND, ZoneNames::GRAVE,
-                                  ZoneNames::EXILE, ZoneNames::DECK}) {
+                                  ZoneNames::EXILE, ZoneNames::DECK, ZoneNames::COMMAND}) {
                 if (!zoneName.isEmpty() && zoneOf(zoneName) != z) {
                     continue;
                 }
-                for (Server_Card *card : players[p]->getZones().value(z)->getCards()) {
+                const Server_CardZone *cz = players[p]->getZones().value(z, nullptr);
+                if (!cz) {
+                    continue;
+                }
+                for (Server_Card *card : cz->getCards()) {
                     if (card->getName() == name) {
                         out.append(card);
                     }
@@ -474,8 +492,9 @@ private:
     QStringList offerList() const
     {
         QStringList out;
-        for (int p = 0; p < 2; ++p) {
-            for (Server_Card *card : players[p]->getZones().value(ZoneNames::STACK)->getCards()) {
+        for (int p = 0; p < nPlayers; ++p) {
+            const Server_CardZone *stack = players[p]->getZones().value(ZoneNames::STACK, nullptr);
+            for (Server_Card *card : stack ? stack->getCards() : QList<Server_Card *>()) {
                 if (card->isOfferedTrigger()) {
                     out << QString(QChar('A' + p)) + ":" + card->getName();
                 }
@@ -488,11 +507,12 @@ private:
     QString board() const
     {
         QStringList lines;
-        for (int p = 0; p < 2; ++p) {
+        for (int p = 0; p < nPlayers; ++p) {
             for (const char *z : {ZoneNames::TABLE, ZoneNames::HAND, ZoneNames::STACK, ZoneNames::GRAVE,
-                                  ZoneNames::EXILE}) {
+                                  ZoneNames::EXILE, ZoneNames::COMMAND}) {
                 QStringList names;
-                for (const Server_Card *card : players[p]->getZones().value(z)->getCards()) {
+                const Server_CardZone *cz = players[p]->getZones().value(z, nullptr);
+                for (const Server_Card *card : cz ? cz->getCards() : QList<Server_Card *>()) {
                     names << card->getName() + (card->getTapped() ? "(T)" : "") +
                                  (card->isOfferedTrigger() ? "(offer)" : "");
                 }
@@ -507,7 +527,8 @@ private:
 
     int life(int p) const
     {
-        return players[p]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
+        const Server_Counter *c = players[p]->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr);
+        return c ? c->getCount() : 0;
     }
 
     // ----- steps ---------------------------------------------------------------------------------------------------
@@ -658,6 +679,68 @@ private:
             for (const QJsonValue &v : s["options"].toArray()) {
                 cmd->add_option(unsigned(v.toInt()));
             }
+        } else if (verb == "next_phase" || verb == "set_phase") {
+            const int phase = verb == "set_phase" ? phaseOf(s["phase"].toString()) : game->getActivePhase() + 1;
+            if (phase < 0) {
+                return "unknown phase " + s["phase"].toString();
+            }
+            command.MutableExtension(Command_SetActivePhase::ext)->set_phase(unsigned(phase));
+        } else if (verb == "next_turn") {
+            command.MutableExtension(Command_NextTurn::ext);
+        } else if (verb == "concede") {
+            command.MutableExtension(Command_Concede::ext);
+        } else if (verb == "pay_cost") {
+            Server_Card *card = find(s, "card", by, s["from"].toString("stack"));
+            if (!card) {
+                return "no card " + s["card"].toString() + " to pay for";
+            }
+            auto *cmd = command.MutableExtension(Command_PayCost::ext);
+            cmd->set_card_id(card->getId());
+            cmd->set_preview(s["preview"].toBool(false));
+            for (const QJsonValue &v : s["sources"].toArray()) {
+                Server_Card *src = find({{"card", v.toObject()["card"].toString()}}, "card", by, "battlefield");
+                if (!src) {
+                    return "no mana source " + v.toObject()["card"].toString();
+                }
+                auto *source = cmd->add_sources();
+                source->set_card_id(src->getId());
+                source->set_ability_index(v.toObject()["index"].toInt(0));
+                for (const QJsonValue &c : v.toObject()["choice"].toArray()) {
+                    source->add_choice(c.toString().toStdString());
+                }
+            }
+        } else if (verb == "declare_blocker") {
+            Server_Card *card = find(s, "card", by, "battlefield");
+            Server_Player *attackerOwner = playerOf(s["attacker_owner"].toString());
+            Server_Card *attacker =
+                attackerOwner ? find({{"card", s["attacker"].toString()}, {"owner", s["attacker_owner"].toString()}},
+                                     "card", by, "battlefield")
+                              : nullptr;
+            if (!card || !attacker) {
+                return "no blocker or attacker";
+            }
+            auto *cmd = command.MutableExtension(Command_DeclareBlocker::ext);
+            cmd->set_card_id(card->getId());
+            cmd->set_attacker_player_id(attackerOwner->getPlayerId());
+            cmd->set_attacker_card_id(attacker->getId());
+            cmd->set_remove(s["remove"].toBool(false));
+        } else if (verb == "confirm_blockers") {
+            auto *cmd = command.MutableExtension(Command_ConfirmCombat::ext);
+            cmd->set_step(Command_ConfirmCombat::BLOCKERS);
+            cmd->set_unconfirm(false);
+        } else if (verb == "deal_combat_damage") {
+            // No assignments: the server's own plan applies, as the "Deal damage" button sends it.
+            command.MutableExtension(Command_DealCombatDamage::ext)->set_preview(false);
+        } else if (verb == "undo") {
+            if (s["what"].toString("resolve") == "mana") {
+                command.MutableExtension(Command_UndoMana::ext);
+            } else {
+                command.MutableExtension(Command_UndoResolve::ext);
+            }
+        } else if (verb == "assert_reconnect_parity") {
+            const QString err = reconnectParity();
+            log << QString("step %1: assert_reconnect_parity -> %2").arg(number).arg(err.isEmpty() ? "ok" : err);
+            return err;
         } else {
             return "unknown verb " + verb;
         }
@@ -675,6 +758,44 @@ private:
             log << "  offers: " + offers.join(", ");
         }
         return expect(s["expect"].toObject(), code);
+    }
+
+    /// What a (re)joining seat is sent: every seat's view must be reproducible, and no seat may see another seat's
+    /// hand or library names.
+    QString reconnectParity()
+    {
+        for (int viewer = 0; viewer < nPlayers; ++viewer) {
+            QStringList first;
+            for (int round = 0; round < 2; ++round) {
+                QStringList dump;
+                for (int p = 0; p < nPlayers; ++p) {
+                    ServerInfo_Player info;
+                    players[p]->getInfo(&info, players[viewer], false, false);
+                    dump << QString::fromLatin1(QByteArray::fromStdString(info.SerializeAsString()).toHex());
+                    if (p == viewer) {
+                        continue;
+                    }
+                    for (const auto &z : info.zone_list()) {
+                        if (z.name() != ZoneNames::HAND && z.name() != ZoneNames::DECK) {
+                            continue;
+                        }
+                        for (const auto &c : z.card_list()) {
+                            if (!c.name().empty()) {
+                                return QString("seat %1 sees %2's %3 card '%4'")
+                                    .arg(QChar('A' + viewer), QChar('A' + p), QString::fromStdString(z.name()),
+                                         QString::fromStdString(c.name()));
+                            }
+                        }
+                    }
+                }
+                if (round == 0) {
+                    first = dump;
+                } else if (first != dump) {
+                    return QString("seat %1's snapshot is not reproducible").arg(QChar('A' + viewer));
+                }
+            }
+        }
+        return {};
     }
 
     // ----- assertions ----------------------------------------------------------------------------------------------
@@ -755,6 +876,30 @@ private:
                 return QString("offers are [%1], expected [%2]").arg(offerList().join(", "), want.join(", "));
             }
         }
+        if (e.contains("offer_order")) {
+            // Controllers of the offered triggers in the game-wide stack order, bottom first.
+            QStringList want;
+            for (const QJsonValue &v : e["offer_order"].toArray()) {
+                want << v.toString();
+            }
+            QStringList have;
+            for (const auto &ref : game->getStackOrder()) {
+                for (int p = 0; p < nPlayers; ++p) {
+                    if (players[p]->getPlayerId() != ref.playerId) {
+                        continue;
+                    }
+                    const Server_CardZone *stack = players[p]->getZones().value(ZoneNames::STACK, nullptr);
+                    for (const Server_Card *card : stack ? stack->getCards() : QList<Server_Card *>()) {
+                        if (card->getId() == ref.cardId && card->isOfferedTrigger()) {
+                            have << QString(QChar('A' + p));
+                        }
+                    }
+                }
+            }
+            if (have != want) {
+                return QString("offer order is [%1], expected [%2]").arg(have.join(", "), want.join(", "));
+            }
+        }
         if (e.contains("prompt")) {
             const QJsonObject p = e["prompt"].toObject();
             if (!lastPrompt.has_prompt()) {
@@ -774,9 +919,48 @@ private:
                 return QString("prompt max is %1").arg(prompt.max());
             }
         }
+        const QJsonObject taxExp = e["tax"].toObject(); // {"A:Name": n}: commander tax counter
+        for (auto it = taxExp.begin(); it != taxExp.end(); ++it) {
+            Server_Card *c = find({{"card", it.key().mid(2)}}, "card", it.key().left(1), "command");
+            if (!c) {
+                c = find({{"card", it.key().mid(2)}}, "card", it.key().left(1));
+            }
+            Server_Player *owner = playerOf(it.key().left(1));
+            const Server_Counter *tax = c && owner ? owner->getCounters().value(owner->getCommanderTaxCounterId(c), nullptr) : nullptr;
+            if (!tax || tax->getCount() != it.value().toInt()) {
+                return QString("tax %1 is %2, expected %3").arg(it.key()).arg(tax ? tax->getCount() : -1).arg(it.value().toInt());
+            }
+        }
+        const QJsonObject cdExp = e["commander_damage"].toObject(); // {"B:Name": n}: B's counter for A's commander
+        for (auto it = cdExp.begin(); it != cdExp.end(); ++it) {
+            const QStringList parts = it.key().split(':'); // victim:ownerOfCommander:commander
+            Server_Player *victim = parts.size() == 3 ? playerOf(parts[0]) : nullptr;
+            Server_Card *c = parts.size() == 3 ? find({{"card", parts[2]}}, "card", parts[1]) : nullptr;
+            const Server_Counter *ctr =
+                victim && c ? victim->getCounters().value(victim->getCommanderDamageCounterId(c), nullptr) : nullptr;
+            if (!ctr || ctr->getCount() != it.value().toInt()) {
+                return QString("commander damage %1 is %2, expected %3").arg(it.key()).arg(ctr ? ctr->getCount() : -1).arg(it.value().toInt());
+            }
+        }
+        const QJsonObject concededExp = e["conceded"].toObject(); // {"C": true}: eliminated from the game
+        for (auto it = concededExp.begin(); it != concededExp.end(); ++it) {
+            Server_Player *p = playerOf(it.key());
+            if (!p || p->getConceded() != it.value().toBool()) {
+                return QString("%1 conceded is %2, expected %3").arg(it.key()).arg(p && p->getConceded()).arg(it.value().toBool());
+            }
+        }
+        if (e.contains("active")) {
+            const Server_Player *p = playerOf(e["active"].toString());
+            if (!p || game->getActivePlayer() != p->getPlayerId()) {
+                return QString("the active player is not %1").arg(e["active"].toString());
+            }
+        }
+        if (e.contains("phase") && game->getActivePhase() != phaseOf(e["phase"].toString())) {
+            return QString("the phase is %1, expected %2").arg(game->getActivePhase()).arg(e["phase"].toString());
+        }
         const QJsonObject lifeExp = e["life"].toObject();
         for (auto it = lifeExp.begin(); it != lifeExp.end(); ++it) {
-            const int p = it.key() == "B" ? 1 : 0;
+            const int p = it.key().isEmpty() ? 0 : qBound(0, it.key()[0].unicode() - 'A', nPlayers - 1);
             if (life(p) != it.value().toInt()) {
                 return QString("%1's life is %2, expected %3").arg(it.key()).arg(life(p)).arg(it.value().toInt());
             }
