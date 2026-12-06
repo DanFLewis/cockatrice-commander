@@ -149,6 +149,7 @@ Server_Game::Server_Game(const GameConfig &config, Server_Room *_room)
 
 Server_Game::~Server_Game()
 {
+    flushGaps(QStringLiteral("shutdown")); // a live game still reports what it could not automate
     room->gamesLock.lockForWrite();
     gameMutex.lock();
 
@@ -794,6 +795,14 @@ void Server_Game::reseatPlayers(const QList<Server_AbstractParticipant *> &order
     sendGameEventContainer(prepareGameEvent(event, -1));
 }
 
+void Server_Game::flushGaps(const QString &reason)
+{
+    if (!automateCardEffects || !gapRecorderPtr || gapRecorderPtr->empty()) {
+        return;
+    }
+    gapRecorderPtr->flush(room && room->getServer() ? room->getServer()->getGapSink() : nullptr, reason);
+}
+
 void Server_Game::stopGameIfFinished()
 {
     QMutexLocker locker(&gameMutex);
@@ -811,6 +820,7 @@ void Server_Game::stopGameIfFinished()
         return;
     }
 
+    flushGaps(QStringLiteral("ended"));
     gameStarted = false;
     monarchId = -1;
     initiativeId = -1;

@@ -14,6 +14,10 @@
 #include <QtGlobal>
 #include <qtmetamacros.h>
 
+namespace gaplog
+{
+class GapSink;
+}
 class Server_DatabaseInterface;
 class Server_Room;
 class Server_ProtocolHandler;
@@ -198,6 +202,11 @@ public:
     }
     /// Forge card scripts for games that automate card effects (docs/forge-rules.md), or null when
     /// no cardsfolder is configured. Such games are refused without one.
+    /// GAP-LOG: where a finished game's record of unautomated places goes, or null when recording is off.
+    virtual gaplog::GapSink *getGapSink() const
+    {
+        return nullptr;
+    }
     virtual const rules::CardScriptLibrary *getCardScriptLibrary() const
     {
         return nullptr;

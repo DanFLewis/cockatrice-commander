@@ -1,6 +1,7 @@
 #include "server_abilities.h"
 
 #include "server_card.h"
+#include "server_gap_recorder.h"
 #include "server_game.h"
 #include "server_cardzone.h"
 #include "server_player.h"
@@ -102,8 +103,68 @@ AbilityRefusal checkAbility(const rules::CardFace &face, int abilityIndex)
     return r;
 }
 
+namespace
+{
+/// GAP-LOG: the structured reasons (checkSupport codes) an ability the server won't run was refused for.
+void recordActivationGap(Server_Player *player,
+                         const rules::CardScriptLibrary &library,
+                         Server_Card *source,
+                         int abilityIndex,
+                         const AbilityActivation &result)
+{
+    if (result.reason.isEmpty() || !result.unsupported || !player || !source) {
+        return;
+    }
+    Server_Game *game = player->getGame();
+    const QString ability = QStringLiteral("A:%1").arg(abilityIndex);
+    const serverrules::FaceChoice choice = serverrules::chooseFace(library, source);
+    if (choice) {
+        const rules::CardFace &face = choice.script->faces[choice.face];
+        if (abilityIndex >= 0 && abilityIndex < face.abilities.size()) {
+            const QString api = face.abilities[abilityIndex].api;
+            if (api == QLatin1String("Mana") || api == QLatin1String("ManaReflected")) {
+                return; // a mana ability is tapped for mana; not a gap
+            }
+            const rules::FaceSupport support = rules::checkSupport(face);
+            QStringList reasons = support.vetoReasons;
+            for (const rules::AbilitySupport &a : support.abilities) {
+                if (a.source == ability && !a.supported) {
+                    reasons += a.reasons;
+                }
+            }
+            if (!reasons.isEmpty()) {
+                gaplog::recordGaps(game, reasons, source->getName(), ability, api, QStringLiteral("activate"));
+                return;
+            }
+        }
+    }
+    gaplog::recordGap(game, QStringLiteral("refused:activate"), source->getName(), ability, {}, result.reason,
+                      QStringLiteral("activate"));
+}
+} // namespace
+
+AbilityActivation activateAbilityImpl(Server_Player *player,
+                                      const rules::CardScriptLibrary &library,
+                                      Server_Card *source,
+                                      int abilityIndex,
+                                      GameEventStorage &ges);
+
 AbilityActivation activateAbility(Server_Player *player,
                                   const rules::CardScriptLibrary &library,
+                                  Server_Card *source,
+                                  int abilityIndex,
+                                  GameEventStorage &ges)
+{
+    // GAP-LOG: every refusal of Command_ActivateAbility passes through here.
+    gaplog::GapScope scope(player ? player->getGame() : nullptr, source ? source->getName() : QString(),
+                           QStringLiteral("A:%1").arg(abilityIndex));
+    const AbilityActivation result = activateAbilityImpl(player, library, source, abilityIndex, ges);
+    recordActivationGap(player, library, source, abilityIndex, result);
+    return result;
+}
+
+AbilityActivation activateAbilityImpl(Server_Player *player,
+                                      const rules::CardScriptLibrary &library,
                                   Server_Card *source,
                                   int abilityIndex,
                                   GameEventStorage &ges)
