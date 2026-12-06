@@ -80,20 +80,20 @@ if(WITH_ORACLE OR WITH_CLIENT)
     libcockatrice_card
     libcockatrice_models
   )
-endif()
 
-# ------------------------
-# Load Benchmark (manual, not run in CI)
-# ------------------------
-cockatrice_add_manual_test(
-  NAME
-  load_benchmark
-  SOURCES
-  ${VERSION_STRING_CPP}
-  load_benchmark.cpp
-  mocks.cpp
-  LIBS
-  libcockatrice_card
-  libcockatrice_models
-  MANUAL
-)
+  # ------------------------
+  # Load Benchmark (manual, not run in CI; needs the client card database model)
+  # ------------------------
+  cockatrice_add_manual_test(
+    NAME
+    load_benchmark
+    SOURCES
+    ${VERSION_STRING_CPP}
+    load_benchmark.cpp
+    mocks.cpp
+    LIBS
+    libcockatrice_card
+    libcockatrice_models
+    MANUAL
+  )
+endif()
