@@ -1,0 +1,30 @@
+#ifndef COCKATRICE_RULES_STATICS_STATIC_CHECKS_H
+#define COCKATRICE_RULES_STATICS_STATIC_CHECKS_H
+
+#include "../card_script.h"
+
+#include <QStringList>
+
+namespace rules
+{
+namespace statics
+{
+
+// Internal to libcockatrice_rules: one function per static mode, called in order by checkStatic
+// (script_support.cpp). Each returns true when it recognised the static (its reasons, if any, are
+// appended and the remaining checks are skipped) and false when the static is not its mode.
+
+bool checkCombatRestriction(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
+bool checkHandSize(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
+bool checkUntapOther(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
+bool checkPanharmonicon(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
+bool checkCostModifier(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
+bool checkAlternativeCost(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
+
+/// Mode$ Continuous (the fall-through): appends every reason the static stays manual.
+void checkContinuous(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
+
+} // namespace statics
+} // namespace rules
+
+#endif
