@@ -17,6 +17,7 @@
 
 #include <QList>
 #include <QString>
+#include <QFile>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
@@ -102,6 +103,11 @@ const char *kScripts[][2] = {
     {"red", "Name:Test Red\nManaCost:R\nTypes:Creature Goblin\nPT:1/1\n"},
     {"blue", "Name:Test Blue\nManaCost:1 U\nTypes:Creature Merfolk\nPT:1/1\n"},
     {"rock", "Name:Test Rock\nManaCost:3\nTypes:Artifact\n"},
+    // The shape of Faeburrow Elder (see ColorsAmongRealCardTest for the real script).
+    {"faeburrow", "Name:Test Faeburrow\nManaCost:1 G W\nTypes:Creature Treefolk Druid\nPT:0/0\n"
+                  "S:Mode$ Continuous | AffectedDefined$ Self | AddPower$ X | AddToughness$ X\n"
+                  "SVar:X:Count$Valid Permanent.YouCtrl$Colors\n"
+                  "A:AB$ Mana | Cost$ T | Produced$ Special EachColorAmong_Valid Permanent.YouCtrl\n"},
     {"exiled", "Name:Test Exiled\nManaCost:2\nTypes:Artifact\n"
                "A:AB$ Mana | Cost$ T | Produced$ Special EachColorAmong_ExiledWith\n"},
 };
@@ -109,7 +115,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bloom", "Test Elder", "Test Red", "Test Blue", "Test Rock", "Test Exiled"}) {
+    for (const char *name : {"Test Bloom", "Test Elder", "Test Red", "Test Blue", "Test Rock", "Test Exiled", "Test Faeburrow"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -200,6 +206,14 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+    }
+
+    /// The card's P/T after the statics are recomputed, as they are after every client command.
+    QString ptOf(const Server_Card *card)
+    {
+        GameEventStorage ges;
+        game->recomputeStatics(ges);
+        return card->getPT();
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -356,3 +370,68 @@ TEST_F(ManaTest, UnsupportedSpecialFormStaysManual)
     EXPECT_FALSE(exiled->getTapped());
 }
 } // namespace
+
+/// COLORS-AMONG: `Count$Valid <sel>$Colors` (how many colours the matching permanents have) feeds a P/T static, and the
+/// tap adds exactly those colours with no choice to make (the client must not offer a wheel of all five).
+TEST_F(ManaTest, ColorsAmongPermanentsFeedsThePtStaticAndTheTapAddsOnlyThoseColours)
+{
+    startGame();
+    Server_Card *elder = put(players[0], "Test Faeburrow"); // green and white
+    EXPECT_EQ(ptOf(elder), "2/2");
+    put(players[1], "Test Blue"); // not mine: the opponent's colours do not count
+    Server_Card *red = put(players[0], "Test Red");
+    EXPECT_EQ(ptOf(elder), "3/3");
+    put(players[0], "Test Rock"); // colourless: no change
+    EXPECT_EQ(ptOf(elder), "3/3");
+    GameEventStorage ges;
+    const Tapped tapped = tap(players[0], elder, ges);
+    EXPECT_EQ(tapped.code, Response::RespOk);
+    EXPECT_FALSE(tapped.response.needs_choice());
+    EXPECT_EQ(tapped.response.options_size(), 0);
+    EXPECT_EQ(pool(players[0], "g"), 1);
+    EXPECT_EQ(pool(players[0], "w"), 1);
+    EXPECT_EQ(pool(players[0], "r"), 1);
+    EXPECT_EQ(totalPool(players[0]), 3);
+    (void)red;
+}
+
+TEST_F(ManaTest, ColorsAmongCountDropsWhenThePermanentLeaves)
+{
+    startGame();
+    Server_Card *elder = put(players[0], "Test Faeburrow");
+    Server_Card *blue = put(players[0], "Test Blue");
+    EXPECT_EQ(ptOf(elder), "3/3");
+    GameEventStorage ges;
+    CardToMove move;
+    move.set_card_id(blue->getId());
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE),
+                                   0, 0),
+              Response::RespOk);
+    EXPECT_EQ(ptOf(elder), "2/2");
+}
+
+/// The real Faeburrow Elder script, read from the Forge cardsfolder.
+TEST_F(ManaTest, RealFaeburrowElderScript)
+{
+    const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+    QFile f(folder + "/f/faeburrow_elder.txt");
+    if (folder.isEmpty() || !f.open(QIODevice::ReadOnly)) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    QString text = QString::fromUtf8(f.readAll());
+    text.replace("Name:Faeburrow Elder", "Name:Test Faeburrow");
+    server.library.addScript("f/real_faeburrow.txt", text);
+    startGame();
+    Server_Card *elder = put(players[0], "Test Faeburrow");
+    EXPECT_EQ(ptOf(elder), "2/2");
+    put(players[0], "Test Blue");
+    EXPECT_EQ(ptOf(elder), "3/3");
+    GameEventStorage ges;
+    const Tapped tapped = tap(players[0], elder, ges);
+    EXPECT_EQ(tapped.code, Response::RespOk);
+    EXPECT_FALSE(tapped.response.needs_choice());
+    EXPECT_EQ(pool(players[0], "g"), 1);
+    EXPECT_EQ(pool(players[0], "w"), 1);
+    EXPECT_EQ(pool(players[0], "u"), 1);
+    EXPECT_EQ(totalPool(players[0]), 3);
+}
