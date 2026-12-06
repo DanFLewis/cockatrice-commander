@@ -45,4 +45,8 @@ message Event_MoveCard {
     // The provider id of the card in case it was not known yet.
     // Extends the name to supply a specific printing of that type of card.
     optional string new_card_provider_id = 12;
+
+    // FREEFORM: the card's freeform battlefield position after the move (see CardToMove.free_x), when it has one.
+    optional sint32 free_x = 20 [default = -1];
+    optional sint32 free_y = 21 [default = -1];
 }

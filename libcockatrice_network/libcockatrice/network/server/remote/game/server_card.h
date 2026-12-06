@@ -68,6 +68,7 @@ private:
     Server_CardZone *zone;
     int id;
     int coord_x, coord_y;
+    int freeX = -1, freeY = -1;
     CardRef cardRef;
     QMap<int, int> counters;
     QMap<int, QString> counterTypes; ///< names of the counters set by name, by id (unnamed ones are absent)
@@ -366,6 +367,24 @@ public:
     {
         coord_x = x;
         coord_y = y;
+    }
+    /// FREEFORM: battlefield position in thousandths of the battlefield's size, or -1/-1 for the grid position.
+    void setFreePosition(int x, int y)
+    {
+        freeX = x;
+        freeY = y;
+    }
+    [[nodiscard]] bool hasFreePosition() const
+    {
+        return freeX >= 0 && freeY >= 0;
+    }
+    [[nodiscard]] int getFreeX() const
+    {
+        return freeX;
+    }
+    [[nodiscard]] int getFreeY() const
+    {
+        return freeY;
     }
     void setCardRef(const CardRef &_cardRef)
     {

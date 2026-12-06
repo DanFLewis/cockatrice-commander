@@ -89,4 +89,9 @@ message ServerInfo_Card {
     optional bool ability_token = 28;
     optional sint32 ability_source_id = 29;
     optional sint32 ability_index = 30;
+
+    // FREEFORM: freeform battlefield position in thousandths of the battlefield's width and height; absent when
+    // the card has none and shows at its grid position (x, y).
+    optional sint32 free_x = 40 [default = -1];
+    optional sint32 free_y = 41 [default = -1];
 }

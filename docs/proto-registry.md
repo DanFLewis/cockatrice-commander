@@ -74,6 +74,7 @@ line there when you reserve one.
 | `CardAttribute` | 1-8 | `AttrTapped` through `AttrDamage` |
 | | 10 | `AttrActiveFace` |
 | `CardToMove` field | 5 | `active_face` |
+| | 10, 11 | `free_x`, `free_y` (FREEFORM) |
 | `ServerInfo_Card` fields | 18 | `damage` |
 | | 21 | `active_face` |
 | | 22 | `eot_buffs` |
@@ -83,6 +84,8 @@ line there when you reserve one.
 | | 28 | `ability_token` |
 | | 29 | `ability_source_id` |
 | | 30 | `ability_index` |
+| | 40, 41 | `free_x`, `free_y` (FREEFORM) |
+| `Event_MoveCard` fields | 20, 21 | `free_x`, `free_y` (FREEFORM) |
 | `Event_GameStateChanged` field | 30 | `phase_stops` |
 | | 31 | `effect_statics` |
 | `Command_ResolveCard` field | 2 | `face_name` |
