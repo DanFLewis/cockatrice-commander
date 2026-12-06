@@ -1,0 +1,5 @@
+Name:Sim Green Scout
+ManaCost:1 G
+Types:Creature Sim Scout
+PT:2/1
+Oracle:

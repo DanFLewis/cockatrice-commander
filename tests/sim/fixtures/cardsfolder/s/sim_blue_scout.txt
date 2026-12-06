@@ -1,0 +1,5 @@
+Name:Sim Blue Scout
+ManaCost:1 U
+Types:Creature Sim Scout
+PT:2/1
+Oracle:
