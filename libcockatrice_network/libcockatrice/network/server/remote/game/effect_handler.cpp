@@ -1,5 +1,6 @@
 #include "effect_handler.h"
 
+#include "effects/choice_handlers.h"
 #include "server_card.h"
 #include "server_game.h"
 #include "server_player.h"
@@ -56,6 +57,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeChangeTargetsHandler());
     add(effecthandlers::makeImmediateTriggerHandler());
     add(effecthandlers::makePlayHandler());
+    add(effecthandlers::makePeekRevealHandler());
 }
 
 EffectHandlerRegistry &EffectHandlerRegistry::instance()
