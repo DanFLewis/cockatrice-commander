@@ -1303,6 +1303,9 @@ QList<Server_Card *> altPickCards(Server_Game *game,
     }
     const QList<Server_Player *> players = serverrules::livePlayers(game);
     for (Server_Card *card : zone->getCards()) {
+        if (!fromHand && !serverrules::exists(card)) {
+            continue; // PHASING: a phased-out permanent can't be sacrificed
+        }
         rules::CardFacts facts = serverrules::factsOf(library, card, true);
         facts.ownerKnown = fromHand;
         facts.youOwn = true;
