@@ -15,7 +15,9 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
 #include <QList>
+#include <QProcessEnvironment>
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
@@ -117,21 +119,10 @@ const char *kScripts[][2] = {
     {"tax", "Name:Test Tax\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttackUnless | ValidCard$ Creature | Cost$ 2\n"},
     {"reach", "Name:Test Reach\nManaCost:1 G\nTypes:Enchantment\nS:Mode$ CanAttackDefender | ValidCard$ Creature.YouCtrl\n"},
     {"cond", "Name:Test Cond\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature | IsPresent$ Creature.YouCtrl\n"},
-    {"condx", "Name:Test Condx
-ManaCost:1 W
-Types:Enchantment
-S:Mode$ CantAttack | ValidCard$ Creature | IsPresent2$ Creature.YouCtrl
-"},
-    {"swamphold", "Name:Test Swamphold
-ManaCost:1 W
-Types:Enchantment
-S:Mode$ CantAttack | ValidCard$ Creature | UnlessDefender$ controlsForest
-"},
-    {"turnwall", "Name:Test Turnwall
-ManaCost:1 W
-Types:Enchantment
-S:Mode$ CantBlockBy | ValidAttacker$ Creature.YouCtrl | ValidBlocker$ Creature.OppCtrl | Condition$ PlayerTurn
-"},
+    {"condx", "Name:Test Condx\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature | IsPresent2$ Creature.YouCtrl\n"},
+    {"swamphold", "Name:Test Swamphold\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature | UnlessDefender$ controlsForest\n"},
+    {"turnwall", "Name:Test Turnwall\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantBlockBy | ValidAttacker$ Creature.YouCtrl | ValidBlocker$ Creature.OppCtrl | Condition$ PlayerTurn\n"},
+    {"wall", "Name:Test Wall\nManaCost:1\nTypes:Creature Wall\nPT:0/4\nK:Defender\n"},
     {"gift", "Name:Test Gift\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | Condition$ Blessing\n"},
     {"prison", "Name:Test Prison\nManaCost:2 W\nTypes:Enchantment\nS:Mode$ CantAttackUnless | ValidCard$ Creature | Target$ You | Cost$ 2\n"},
     {"annex", "Name:Test Annex\nManaCost:3 W\nTypes:Enchantment\nS:Mode$ CantAttackUnless | ValidCard$ Creature | Target$ You,Planeswalker.YouCtrl | Cost$ 2\n"},
@@ -157,7 +148,7 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
     }
     for (const char *name : {"Test Moat", "Test Fog Bank", "Test Veil", "Test Horde", "Test Rage", "Test Tax",
-                              "Test Reach", "Test Cond", "Test Gift", "Test Prison", "Test Annex", "Test Archon",
+                              "Test Wall", "Test Wall", "Test Condx", "Test Swamphold", "Test Turnwall", "Armored Galleon", "Test Reach", "Test Cond", "Test Gift", "Test Prison", "Test Annex", "Test Archon",
                               "Test Walker", "Test Tower", "Test Global Library", "Test Small Hand", "Test Shrink", "Test Muse", "Test Self Rock", "Test Gated Muse"}) {
         deck.addCard(name, "main");
     }
@@ -711,4 +702,71 @@ TEST_F(RestrictionTest, CombinedModeAutomationOffIsSilent)
     Server_Card *mine = put(players[0], "Test Bear");
     put(players[1], "Test Stasis");
     EXPECT_TRUE(issues({attack(mine, 0, 1)}).isEmpty());
+}
+
+namespace
+{
+/// Adds the real Forge script at @p file (relative to FORGE_CARDSFOLDER) to @p library; false when unset.
+bool addReal(rules::CardScriptLibrary &library, const QString &key, const QString &file)
+{
+    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    QFile f(folder + "/" + file);
+    if (folder.isEmpty() || !f.open(QIODevice::ReadOnly)) {
+        return false;
+    }
+    library.addScript(key, QString::fromUtf8(f.readAll()));
+    return true;
+}
+} // namespace
+
+TEST_F(RestrictionTest, RealUnlessDefenderCardFollowsTheDefendersIsland)
+{
+    if (!addReal(server.library, "galleon", "a/armored_galleon.txt")) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    Server_Card *galleon = put(players[0], "Armored Galleon");
+    ASSERT_NE(galleon, nullptr);
+    EXPECT_EQ(issues({attack(galleon, 0, 1)}).size(), 1);
+    EXPECT_EQ(issues({attack(galleon, 0, 1)})[0].reason, "Armored Galleon can't attack because of Armored Galleon");
+}
+
+TEST_F(RestrictionTest, RealUnlessDefenderCardAutomationOffIsSilent)
+{
+    if (!addReal(server.library, "galleon", "a/armored_galleon.txt")) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame(false);
+    Server_Card *galleon = put(players[0], "Armored Galleon");
+    EXPECT_TRUE(issues({attack(galleon, 0, 1)}).isEmpty());
+}
+
+TEST_F(RestrictionTest, CanAttackDefenderLetsADefenderDeclare)
+{
+    startGame();
+    Server_Card *wall = put(players[0], "Test Wall");
+    game->setActivePhase(5);
+    Command_DeclareAttacker cmd;
+    cmd.set_card_id(wall->getId());
+    cmd.set_defender_player_id(1);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    EXPECT_NE(players[0]->cmdDeclareAttacker(cmd, rc, ges), Response::RespOk); // defender: refused
+    Server_Card *reach = put(players[0], "Test Reach");
+    ASSERT_NE(reach, nullptr);
+    ResponseContainer rc2(0);
+    GameEventStorage ges2;
+    EXPECT_EQ(players[0]->cmdDeclareAttacker(cmd, rc2, ges2), Response::RespOk);
+    // Undo: the static leaving the battlefield restores the refusal.
+    CardToMove move;
+    move.set_card_id(reach->getId());
+    GameEventStorage ges3;
+    ASSERT_EQ(players[0]->moveCard(ges3, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    Server_Card *wall2 = put(players[0], "Test Wall");
+    ASSERT_NE(wall2, nullptr);
+    cmd.set_card_id(wall2->getId());
+    ResponseContainer rc3(0);
+    GameEventStorage ges4;
+    EXPECT_NE(players[0]->cmdDeclareAttacker(cmd, rc3, ges4), Response::RespOk);
 }

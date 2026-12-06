@@ -164,13 +164,14 @@ TEST(CombatRestriction, CantAttackUnlessXCostIsUnsupported)
     EXPECT_FALSE(r.isSupported());
 }
 
-TEST(CombatRestriction, PropagandaStyleIsUnsupported)
+TEST(CombatRestriction, PropagandaStyleWithConditionIsSupported)
 {
     const CombatRestriction r = parse("Mode$ CantAttackUnless | IsPresent$ Card.Self+untapped | ValidCard$ Creature | "
                                       "Target$ You,Planeswalker.YouCtrl | Cost$ 1 | Description$ x");
     EXPECT_EQ(r.kind, CombatRestriction::AttackCost);
     EXPECT_EQ(r.defender, "You,Planeswalker.YouCtrl");
-    EXPECT_FALSE(r.isSupported());
+    EXPECT_TRUE(r.isSupported());
+    EXPECT_TRUE(r.condition.hasPresence);
 }
 
 TEST(CombatRestriction, MinMaxBlockerMax)
@@ -183,12 +184,12 @@ TEST(CombatRestriction, MinMaxBlockerMax)
     EXPECT_TRUE(r.isSupported());
 }
 
-TEST(CombatRestriction, MinMaxBlockerWithPresenceIsUnsupported)
+TEST(CombatRestriction, MinMaxBlockerWithPresenceIsSupported)
 {
     const CombatRestriction r = parse("Mode$ MinMaxBlocker | ValidCard$ Card.Self | Max$ 1 | IsPresent$ Permanent.YouOwn | "
                                       "PresentZone$ Graveyard | PresentCompare$ GE8 | Secondary$ True | Description$ Descend 8");
-    EXPECT_FALSE(r.isSupported());
-    EXPECT_TRUE(r.reasons.contains("param:PresentZone"));
+    EXPECT_TRUE(r.isSupported());
+    EXPECT_EQ(r.condition.presentZone, QString("Graveyard"));
 }
 
 TEST(CombatRestriction, MinMaxBlockerNeedsACount)
@@ -202,7 +203,8 @@ TEST(CombatRestriction, CanAttackDefender)
     EXPECT_EQ(r.kind, CombatRestriction::IgnoreDefender);
     EXPECT_TRUE(r.isSupported());
     const CombatRestriction conditional = parse("Mode$ CanAttackDefender | ValidCard$ Card.Self | CheckSVar$ X | Description$ x");
-    EXPECT_FALSE(conditional.isSupported());
+    EXPECT_TRUE(conditional.isSupported());
+    EXPECT_TRUE(conditional.condition.hasSVarCheck);
 }
 
 TEST(CombatRestriction, OtherLinesAreNone)

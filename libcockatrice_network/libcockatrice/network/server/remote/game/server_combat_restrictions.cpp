@@ -416,3 +416,50 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
     }
     return ctx.issues;
 }
+
+bool combatIgnoresDefender(Server_Game *game,
+                           const rules::CardScriptLibrary &library,
+                           const Server_Card *attacker,
+                           int attackerPlayerId)
+{
+    if (!game->getAutomateCardEffects()) {
+        return false;
+    }
+    Context ctx{game, library, {}, 0};
+    const QList<Server_Player *> livePlayers = serverrules::livePlayers(game);
+    std::optional<bool> typesMutable;
+    for (Server_Player *controller : livePlayers) {
+        const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+        if (!table) {
+            continue;
+        }
+        for (const Server_Card *source : table->getCards()) {
+            const rules::CardFace *face = source->getFaceDown() ? nullptr : serverrules::faceOf(library, source);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &ability : face->statics) {
+                const rules::CombatRestriction restriction = rules::CombatRestriction::parse(ability);
+                if (restriction.kind != rules::CombatRestriction::IgnoreDefender || !restriction.isSupported() ||
+                    !restriction.condition.unmeasurable(face->svars).isEmpty()) {
+                    continue;
+                }
+                if (restriction.condition.conditional) {
+                    if (!typesMutable) {
+                        typesMutable = serverrules::anyTypeChangingStatic(livePlayers, library);
+                    }
+                    const rules::BoardView board =
+                        serverrules::buildBoard(livePlayers, library, controller, source, *typesMutable);
+                    if (restriction.condition.evaluate(restriction.condition.measure(board, face->svars)) !=
+                        rules::Match::Yes) {
+                        continue;
+                    }
+                }
+                if (matches(ctx, restriction.attacker, attacker, source, attackerPlayerId, controller->getPlayerId())) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
