@@ -1362,7 +1362,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
             playerWasChosen = true;
         } else {
             bool run = true;
-            if (linkCheck.isEmpty() && link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True")) {
+            // LKI-PAID: an Optional$ Sacrifice with SacValid$ asks its own "up to Amount" pick instead.
+            if (linkCheck.isEmpty() && link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") &&
+                !(link.api == QLatin1String("Sacrifice") && link.has(QStringLiteral("SacValid")))) {
                 PromptSpec spec;
                 spec.kind = PromptSpec::Confirm;
                 const bool forTargetCtrl =
