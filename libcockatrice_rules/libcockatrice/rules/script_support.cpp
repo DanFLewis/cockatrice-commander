@@ -381,6 +381,10 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             }
             continue;
         }
+        if (key == QLatin1String("Defined") && ability.api == QLatin1String("Sacrifice") &&
+            !ability.has(QStringLiteral("SacValid")) && value.trimmed() == QLatin1String("Self")) {
+            continue; // no SacValid$: the Defined card (Self) is what is sacrificed
+        }
         if (key == QLatin1String("Defined") && allowed.contains(key) &&
             !playerSupported(value.trimmed())) {
             reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
@@ -394,7 +398,10 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         }
         if (key == QLatin1String("Mode") && ability.api == QLatin1String("Discard")) {
             // Hand: each affected player discards their whole hand, nothing to choose (wheels).
-            if (value.trimmed() != QLatin1String("TgtChoose") && value.trimmed() != QLatin1String("Hand")) {
+            // Random: the server's RNG picks. RevealYouChoose/LookYouChoose/YouChoose: the controller picks.
+            static const QSet<QString> modes = {"TgtChoose",       "Hand",      "Random",
+                                                "RevealYouChoose", "LookYouChoose", "YouChoose"};
+            if (!modes.contains(value.trimmed())) {
                 reasons.append(QStringLiteral("param:Discard.Mode"));
             }
             continue;
@@ -508,7 +515,10 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
             }
         }
     }
-    if (api == QLatin1String("Sacrifice") && !ability.has(QStringLiteral("SacValid"))) {
+    // No SacValid$ sacrifices the Defined card, which only Self (the default) is read as: the source itself.
+    if (api == QLatin1String("Sacrifice") && !ability.has(QStringLiteral("SacValid")) &&
+        (ability.has(QStringLiteral("ValidTgts")) ||
+         (ability.has(QStringLiteral("Defined")) && ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self")))) {
         reasons.append(QStringLiteral("param:Sacrifice.SacValid-missing"));
     }
     if (api == QLatin1String("Discard") && !ability.has(QStringLiteral("Mode"))) {

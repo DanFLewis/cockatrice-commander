@@ -15,6 +15,7 @@
 #include "server_game.h"
 #include "server_mana.h"
 #include "server_player.h"
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include "server_response_containers.h"
 #include "server_rules_support.h"
@@ -2870,7 +2871,16 @@ QString CardEffectResolver::resolve(Server_Card *card,
             // candidates than the amount there is nothing to choose and nothing is asked.
             const bool discard = api == QLatin1String("Discard");
             const QString validKey = discard ? QStringLiteral("DiscardValid") : QStringLiteral("SacValid");
-            const QString valid = link.param(validKey).trimmed();
+            // Sacrifice with no SacValid$ is Forge's default Self: the controller sacrifices the source.
+            const bool sacSelf = !discard && !link.has(validKey);
+            const QString valid = sacSelf ? QStringLiteral("Card.Self") : link.param(validKey).trimmed();
+            const QString discardMode = discard ? link.param(QStringLiteral("Mode")).trimmed() : QString();
+            // Random: the server picks (never the client). RevealYouChoose/LookYouChoose/YouChoose: the effect's
+            // controller picks from the affected player's hand instead of that player.
+            const bool randomPick = discardMode == QLatin1String("Random");
+            const bool casterChooses = discardMode == QLatin1String("RevealYouChoose") ||
+                                       discardMode == QLatin1String("LookYouChoose") ||
+                                       discardMode == QLatin1String("YouChoose");
             // Mode$ Hand: the whole hand goes, nobody chooses; NumCards$ is not read.
             const bool wholeHand = discard && link.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Hand");
             const rules::ValidSelector selector =
@@ -2883,7 +2893,8 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 return QStringLiteral("this spell has no amount the server can read");
             }
             const QList<Server_Player *> affected =
-                targeted ? QList<Server_Player *>{target.player} : definedPlayers(defined);
+                sacSelf ? QList<Server_Player *>{caster}
+                        : (targeted ? QList<Server_Player *>{target.player} : definedPlayers(defined));
             for (Server_Player *p : affected) {
                 Server_CardZone *zone = p->getZones().value(discard ? ZoneNames::HAND : ZoneNames::TABLE);
                 QList<Server_Card *> candidates;
@@ -2910,10 +2921,17 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     chosen = candidates;
                 } else if (amount == 0) {
                     chosen.clear();
+                } else if (candidates.size() > amount && randomPick) {
+                    // Partial Fisher-Yates on the server's RNG: the first `amount` of the shuffled candidates.
+                    chosen = candidates;
+                    for (int i = 0; i < amount; ++i) {
+                        chosen.swapItemsAt(i, int(rng->rand(i, chosen.size() - 1)));
+                    }
+                    chosen = chosen.mid(0, amount);
                 } else if (candidates.size() > amount) {
                     PromptSpec spec;
                     spec.kind = PromptSpec::PickCards;
-                    spec.responderId = p->getPlayerId();
+                    spec.responderId = casterChooses ? caster->getPlayerId() : p->getPlayerId();
                     spec.min = amount;
                     spec.max = amount;
                     spec.text = discard ? QStringLiteral("Discard %1 card(s)").arg(amount)

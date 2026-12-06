@@ -193,7 +193,7 @@ const char *kScripts[][2] = {
     {"cull", "Name:Test Cull\nManaCost:B\nTypes:Sorcery\n"
              "A:SP$ Discard | Defined$ Player.Opponent | NumCards$ 1 | Mode$ TgtChoose | DiscardValid$ Card.Creature\n"},
     {"churner", "Name:Test Churner\nManaCost:B\nTypes:Sorcery\n"
-                "A:SP$ Discard | Defined$ You | NumCards$ 1 | Mode$ Random\n"},
+                "A:SP$ Discard | Defined$ You | NumCards$ 1 | Mode$ RevealDiscardAll\n"},
     {"edict", "Name:Test Edict\nManaCost:1 B\nTypes:Sorcery\n"
               "A:SP$ Sacrifice | Defined$ Player.Opponent | SacValid$ Creature\n"},
     {"mandate", "Name:Test Mandate\nManaCost:2 B\nTypes:Sorcery\n"
