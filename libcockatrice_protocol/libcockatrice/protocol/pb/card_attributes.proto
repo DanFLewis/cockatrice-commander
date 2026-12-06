@@ -14,4 +14,7 @@ enum CardAttribute {
     // "1" when the creature has not been under its controller's control since the start of their most recent turn
     // (rule 302.6, haste ignored); sent when a card arrives on the battlefield and cleared at the controller's turn start
     AttrSummoningSick = 11;
+    // PHASING: "1" when the permanent is phased out (treated as though it does not exist). Set by the controller by hand
+    // or by a Phases effect; cleared when it phases in at its controller's untap step or when it leaves the battlefield
+    AttrPhasedOut = 12;
 }

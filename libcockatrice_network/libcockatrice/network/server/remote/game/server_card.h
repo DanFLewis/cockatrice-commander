@@ -121,6 +121,11 @@ struct CardRulesState
     int activationCountedEpoch = -1;
     bool activationCounted = false;
     bool resolving = false;
+    /// PHASING: the permanent is phased out (treated as though it does not exist) and whether it phased out indirectly,
+    /// with the permanent it is attached to. Z: any move off the battlefield; R: phased_out; U: no, kept live (an undo
+    /// never changes whether a permanent exists; the Phases handler's own undo clears what it set).
+    bool phasedOut = false;
+    bool phasedOutIndirectly = false;
 
     /// What Server_Card::resetState() does to the rules fields: a new object as far as the rules are concerned.
     /// @p keepAnnotations keeps the chosen type and colour (a move onto the stack keeps them).
@@ -278,6 +283,16 @@ public:
     bool getSummoningSick() const
     {
         return rules.summoningSick;
+    }
+    /// PHASING: true while the permanent is phased out. Rules code asks serverrules::exists(card) instead.
+    bool getPhasedOut() const
+    {
+        return rules.phasedOut;
+    }
+    /// PHASING: phased out because the permanent it is attached to did; it phases in with that permanent only.
+    bool getPhasedOutIndirectly() const
+    {
+        return rules.phasedOut && rules.phasedOutIndirectly;
     }
     bool getDoesntUntap() const
     {
@@ -677,6 +692,11 @@ public:
     void setSummoningSick(bool sick)
     {
         rules.summoningSick = sick;
+    }
+    void setPhasedOut(bool out, bool indirectly = false)
+    {
+        rules.phasedOut = out;
+        rules.phasedOutIndirectly = out && indirectly;
     }
     void setDoesntUntap(bool _doesntUntap)
     {

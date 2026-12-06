@@ -66,6 +66,7 @@
 #include "server_abstractuserinterface.h"
 #include "server_arrow.h"
 #include "server_card.h"
+#include "server_phasing.h"
 #include "server_cardzone.h"
 #include "server_mutators.h"
 #include "server_player.h"
@@ -2054,9 +2055,25 @@ void Server_Game::setActivePlayer(int _activePlayer)
         ges.sendToGame(this);
     }
 
+    phaseInActivePlayer();
     holdUntapRestricted();
     setActivePhase(0);
     untapForOtherPlayerStatics();
+}
+
+void Server_Game::phaseInActivePlayer()
+{
+    if (!automateCardEffects || !gameStarted) {
+        return;
+    }
+    // PHASING: the active player's phased-out permanents phase in before they untap (CR 502.1).
+    auto *player = qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr));
+    if (!player || player->getConceded()) {
+        return;
+    }
+    GameEventStorage ges;
+    phasing::phaseInForPlayer(this, player, ges);
+    ges.sendToGame(this);
 }
 
 void Server_Game::holdUntapRestricted()
@@ -2121,7 +2138,7 @@ void Server_Game::untapForOtherPlayerStatics()
             continue;
         }
         for (const Server_Card *holder : sourceTable->getCards()) {
-            if (holder->getFaceDown() || holder->isOfferedTrigger()) {
+            if (holder->getFaceDown() || holder->isOfferedTrigger() || !serverrules::exists(holder)) {
                 continue;
             }
             const rules::CardFace *face = serverrules::faceOf(*library, holder);
@@ -2139,7 +2156,8 @@ void Server_Game::untapForOtherPlayerStatics()
                         continue;
                     }
                     for (Server_Card *card : table->getCards()) {
-                        if (!card->getTapped() || card->getFaceDown() || card->isOfferedTrigger()) {
+                        if (!card->getTapped() || card->getFaceDown() || card->isOfferedTrigger() ||
+                            !serverrules::exists(card)) {
                             continue;
                         }
                         const rules::CardFacts facts = serverrules::factsOf(

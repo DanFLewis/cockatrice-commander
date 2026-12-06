@@ -31,6 +31,17 @@ namespace serverrules
 /// Players still in the game: everyone who has not conceded.
 QList<Server_Player *> livePlayers(Server_Game *game);
 
+/// PHASING: false for a phased-out permanent, which the rules treat as though it does not exist. True for every other
+/// card, in any zone. Automation code tests this on a card it reaches by an arrow, a stored id or a pointer, and
+/// enumerates the battlefield through permanentsOf.
+bool exists(const Server_Card *card);
+
+/// PHASING: the permanents on @p player's battlefield that exist (phased-out ones left out).
+QList<Server_Card *> permanentsOf(const Server_Player *player);
+
+/// PHASING: every card physically on @p player's battlefield, phased out or not. For protocol and manual-play code.
+QList<Server_Card *> tableCardsOf(const Server_Player *player);
+
 /// A script and the index of the face of it that a card is showing; face is -1 when that is ambiguous.
 struct FaceChoice
 {
