@@ -129,13 +129,16 @@ const char *kScripts[][2] = {
             "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ 1 W | UnlessPayer$ You\n"},
     {"hard", "Name:Test Hard\nManaCost:1\nTypes:Sorcery\n"
              "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ PayLife<2> | UnlessPayer$ You\n"},
+    {"leak", "Name:Test Leak\nManaCost:1 U\nTypes:Instant\n"
+             "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ 3\n"},
+    {"insight", "Name:Test Insight\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Tithe", "Test Toll", "Test Tax", "Test Hard"}) {
+    for (const char *name : {"Test Tithe", "Test Toll", "Test Tax", "Test Hard", "Test Leak", "Test Insight"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -298,6 +301,28 @@ protected:
         return send(player, command);
     }
 
+    Response::ResponseCode stackArrowCmd(Server_Player *from, Server_Card *source, Server_Player *to, Server_Card *target)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_CreateArrow::ext);
+        cmd->set_start_player_id(from->getPlayerId());
+        cmd->set_start_zone(ZoneNames::STACK);
+        cmd->set_start_card_id(source->getId());
+        cmd->set_target_player_id(to->getPlayerId());
+        cmd->set_target_zone(ZoneNames::STACK);
+        cmd->set_target_card_id(target->getId());
+        return send(from, command);
+    }
+
+    static int countIn(Server_Player *player, const char *zoneName, const QString &name)
+    {
+        int n = 0;
+        for (const Server_Card *card : zone(player, zoneName)->getCards()) {
+            n += card->getName() == name ? 1 : 0;
+        }
+        return n;
+    }
+
     Response::ResponseCode lifeCmd(Server_Player *player, int delta)
     {
         GameCommand command;
@@ -350,7 +375,11 @@ TEST(UnlessSpecTest, ParsesWhatTheServerCanAsk)
     EXPECT_EQ(spec.payer, UnlessSpec::Payer::You);
     EXPECT_TRUE(spec.switched);
     EXPECT_FALSE(parse("DB$ GainLife").present);
-    EXPECT_FALSE(parse("DB$ Counter | UnlessCost$ 2").present) << "counter-unless stays on its own path";
+    spec = parse("DB$ Counter | UnlessCost$ 2");
+    EXPECT_TRUE(spec.isSupported());
+    EXPECT_EQ(spec.payer, UnlessSpec::Payer::Targeted) << "a counterspell's payer is the countered spell's controller";
+    EXPECT_EQ(parse("DB$ Counter | UnlessCost$ 2 | UnlessPayer$ You").payer, UnlessSpec::Payer::You);
+    EXPECT_EQ(parse("DB$ Tap | UnlessCost$ 1 | UnlessPayer$ TargetedController").payer, UnlessSpec::Payer::Targeted);
     EXPECT_EQ(parse("DB$ GainLife | UnlessCost$ PayLife<2>").unsupported, QStringList{QStringLiteral("unless:cost:PayLife<2>")});
     EXPECT_EQ(parse("DB$ GainLife | UnlessCost$ X").unsupported, QStringList{QStringLiteral("unless:cost:X")});
     EXPECT_EQ(parse("DB$ GainLife | UnlessCost$ 2 | UnlessPayer$ Targeted").unsupported,
@@ -373,8 +402,13 @@ TEST(UnlessSpecTest, SupportCheckJudgesTheEffectWithoutIt)
               QStringList{QStringLiteral("unless:cost:Discard<1/Card>")});
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ GainLife | LifeAmount$ X | UnlessCost$ 2"))
                     .contains(QStringLiteral("expr:GainLife.LifeAmount")));
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ Counter | UnlessCost$ 2 | TargetType$ Spell"))
-                    .contains(QStringLiteral("param:Counter.UnlessCost")));
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Counter | UnlessCost$ 2 | TargetType$ Spell | ValidTgts$ Card")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Counter | UnlessCost$ 2 | Defined$ TriggeredSourceSA")),
+              QStringList{QStringLiteral("unless:payer:TargetedController")})
+        << "the payer is read from the link's own target only";
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Counter | UnlessCost$ X | TargetType$ Spell | ValidTgts$ Card")),
+              QStringList{QStringLiteral("unless:cost:X")});
 }
 
 TEST_F(UnlessPaysTest, OpponentDeclinesAndTheEffectHappens)
@@ -526,6 +560,73 @@ TEST_F(UnlessPaysTest, UnsupportedCostStaysManual)
     ASSERT_NE(resolveCmd(players[0], spell), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(UnlessPaysTest, CounterUnlessTheSpellsControllerDeclines)
+{
+    startGame();
+    Server_Card *victim = place(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *leak = place(players[0], "Test Leak", ZoneNames::STACK);
+    ASSERT_NE(victim, nullptr);
+    ASSERT_NE(leak, nullptr);
+    ASSERT_EQ(stackArrowCmd(players[0], leak, players[1], victim), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], leak), Response::RespOk);
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    EXPECT_EQ(pending->spec.kind, PromptSpec::UnlessPay);
+    EXPECT_EQ(pending->responderId, players[1]->getPlayerId()) << "the countered spell's controller answers";
+    EXPECT_EQ(countIn(players[1], ZoneNames::STACK, "Test Insight"), 1) << "nothing happens before the answer";
+
+    Command_PromptResponse decline;
+    decline.set_prompt_id(pending->promptId);
+    decline.add_option(1);
+    GameEventStorage ges;
+    ResponseContainer rc2(0);
+    ASSERT_EQ(players[1]->cmdPromptResponse(decline, rc2, ges), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(countIn(players[1], ZoneNames::STACK, "Test Insight"), 0);
+    EXPECT_EQ(countIn(players[1], ZoneNames::GRAVE, "Test Insight"), 1) << "declined: countered";
+    EXPECT_EQ(countIn(players[0], ZoneNames::GRAVE, "Test Leak"), 1);
+}
+
+TEST_F(UnlessPaysTest, CounterUnlessPayingSpendsTheManaAndKeepsTheSpell)
+{
+    startGame();
+    Server_Card *victim = place(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *leak = place(players[0], "Test Leak", ZoneNames::STACK);
+    ASSERT_EQ(stackArrowCmd(players[0], leak, players[1], victim), Response::RespOk);
+    const int green = ManaTapper::counterIdFor(players[1], QLatin1Char('G'));
+    ASSERT_GE(green, 0);
+    EXPECT_TRUE(players[1]->getCounters().value(green)->setCount(4));
+
+    ASSERT_EQ(resolveCmd(players[0], leak), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    Command_PromptResponse pay;
+    pay.set_prompt_id(game->getPendingResolve()->promptId);
+    pay.add_option(0);
+    GameEventStorage ges;
+    ResponseContainer rc2(0);
+    ASSERT_EQ(players[1]->cmdPromptResponse(pay, rc2, ges), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(countIn(players[1], ZoneNames::STACK, "Test Insight"), 1) << "paid: not countered";
+    EXPECT_EQ(players[1]->getCounters().value(green)->getCount(), 1);
+    EXPECT_EQ(countIn(players[0], ZoneNames::GRAVE, "Test Leak"), 1) << "the counterspell still resolves";
+
+    Command_UndoResolve undo;
+    GameEventStorage undoGes;
+    EXPECT_EQ(players[0]->cmdUndoResolve(undo, rc2, undoGes), Response::RespOk);
+    EXPECT_EQ(players[1]->getCounters().value(green)->getCount(), 4) << "one undo unit: the mana comes back";
+}
+
+TEST_F(UnlessPaysTest, CounterUnlessWithoutAutomationAsksNothing)
+{
+    startGame(false);
+    Server_Card *victim = place(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *leak = place(players[0], "Test Leak", ZoneNames::STACK);
+    ASSERT_EQ(stackArrowCmd(players[0], leak, players[1], victim), Response::RespOk);
+    resolveCmd(players[0], leak);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(countIn(players[1], ZoneNames::STACK, "Test Insight"), 1);
 }
 
 } // namespace
