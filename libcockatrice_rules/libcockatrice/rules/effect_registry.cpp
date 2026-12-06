@@ -31,6 +31,7 @@ EffectRegistry::EffectRegistry()
     registerCounterDefinedChecks(*this);
     registerCopyPermanentChecks(*this);
     registerCopySpellChecks(*this);
+    registerChangeTargetsChecks(*this);
     registerImmediateTriggerChecks(*this);
     registerPlayChecks(*this);
     registerRepeatEachChecks(*this);

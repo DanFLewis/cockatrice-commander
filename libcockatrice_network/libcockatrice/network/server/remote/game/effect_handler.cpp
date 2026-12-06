@@ -50,6 +50,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeCounterPickHandler());
     add(effecthandlers::makeCopyHandler());
     add(effecthandlers::makeCopySpellHandler());
+    add(effecthandlers::makeChangeTargetsHandler());
     add(effecthandlers::makeImmediateTriggerHandler());
     add(effecthandlers::makePlayHandler());
 }

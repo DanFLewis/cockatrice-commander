@@ -321,6 +321,8 @@ std::shared_ptr<const EffectHandler> makeAnimateHandler();
 std::shared_ptr<const EffectHandler> makeCopyHandler();
 /// COPY-SPELL (effects/copy_spell_handler.cpp): CopySpellAbility.
 std::shared_ptr<const EffectHandler> makeCopySpellHandler();
+/// CHANGE-TARGETS (effects/change_targets_handler.cpp): ChangeTargets.
+std::shared_ptr<const EffectHandler> makeChangeTargetsHandler();
 std::shared_ptr<const EffectHandler> makeManaHandler();
 std::shared_ptr<const EffectHandler> makeImmediateTriggerHandler();
 std::shared_ptr<const EffectHandler> makePlayHandler();
