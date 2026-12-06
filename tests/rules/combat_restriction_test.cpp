@@ -32,21 +32,22 @@ TEST(CombatRestriction, CantBlockByUnconditional)
     EXPECT_EQ(r.blocker.matches(creature()), Match::Yes);
 }
 
-TEST(CombatRestriction, CantBlockByWithPresenceConditionIsUnsupported)
+TEST(CombatRestriction, CantBlockByWithPresenceConditionIsSupported)
 {
     const CombatRestriction r = parse("Mode$ CantBlockBy | ValidAttacker$ Card.EnchantedBy | IsPresent$ Gate.YouCtrl | "
                                       "Description$ Enchanted creature can't be blocked as long as you control a Gate.");
     EXPECT_EQ(r.kind, CombatRestriction::CantBeBlocked);
-    EXPECT_FALSE(r.isSupported());
-    EXPECT_TRUE(r.reasons.contains("param:IsPresent"));
+    EXPECT_TRUE(r.isSupported());
+    EXPECT_TRUE(r.condition.conditional);
+    EXPECT_TRUE(r.condition.hasPresence);
 }
 
-TEST(CombatRestriction, CantBlockByCheckSVarIsUnsupported)
+TEST(CombatRestriction, CantBlockByCheckSVarIsSupported)
 {
     const CombatRestriction r = parse("Mode$ CantBlockBy | ValidAttacker$ Card.Self | CheckSVar$ JoinedParty | "
                                       "Description$ CARDNAME can't be blocked if you had another Cleric enter.");
-    EXPECT_FALSE(r.isSupported());
-    EXPECT_TRUE(r.reasons.contains("param:CheckSVar"));
+    EXPECT_TRUE(r.isSupported());
+    EXPECT_TRUE(r.condition.hasSVarCheck);
 }
 
 TEST(CombatRestriction, CantBlockByUnsupportedSelector)
@@ -100,12 +101,36 @@ TEST(CombatRestriction, CantBlockSelf)
     EXPECT_EQ(r.blocker.matches(creature()), Match::No);
 }
 
-TEST(CombatRestriction, CantBlockWithConditionIsUnsupported)
+TEST(CombatRestriction, CantBlockWithNamedConditionIsSupported)
 {
     const CombatRestriction r = parse("Mode$ CantBlock | ValidCard$ Card.Self | Condition$ Threshold | Secondary$ True | Description$ x");
     EXPECT_EQ(r.kind, CombatRestriction::CantBlock);
+    EXPECT_TRUE(r.isSupported());
+    EXPECT_EQ(r.condition.named, QString("Threshold"));
+}
+
+TEST(CombatRestriction, UnknownConditionStaysUnsupported)
+{
+    const CombatRestriction r = parse("Mode$ CantBlock | ValidCard$ Card.Self | Condition$ Blessing");
     EXPECT_FALSE(r.isSupported());
     EXPECT_TRUE(r.reasons.contains("param:Condition"));
+    EXPECT_FALSE(parse("Mode$ CantAttack | ValidCard$ Creature | IsPresent2$ Creature").isSupported());
+}
+
+TEST(CombatRestriction, UnlessDefenderParses)
+{
+    const CombatRestriction r = parse("Mode$ CantAttack | ValidCard$ Card.Self | UnlessDefender$ controlsIsland");
+    EXPECT_TRUE(r.isSupported());
+    ASSERT_EQ(r.unlessDefender.size(), 1);
+    EXPECT_EQ(r.unlessDefender[0].test, CombatRestriction::DefenderTest::Controls);
+    const CombatRestriction n = parse("Mode$ CantAttack | ValidCard$ Card.Self | UnlessDefender$ !controlsCreature.untapped+powerGE3");
+    EXPECT_TRUE(n.isSupported());
+    EXPECT_TRUE(n.unlessDefender[0].negate);
+    for (const char *text : {"isMonarch", "IsPoisoned", "hasFewerCreaturesInPlayThanYou", "hasFewerLandsInPlayThanYou"}) {
+        EXPECT_TRUE(parse((QByteArray("Mode$ CantAttack | ValidCard$ Card.Self | UnlessDefender$ ") + text).constData()).isSupported()) << text;
+    }
+    const CombatRestriction bad = parse("Mode$ CantAttack | ValidCard$ Card.Self | UnlessDefender$ HasCardsInGraveyard_Card_GE7");
+    EXPECT_FALSE(bad.isSupported());
 }
 
 TEST(CombatRestriction, MustAttackUsesValidCreature)
@@ -243,10 +268,11 @@ TEST(CombatRestriction, CombinedWithUnknownModeIsUnsupported)
     EXPECT_TRUE(r.reasons.contains("mode:Frobnicate"));
 }
 
-TEST(CombatRestriction, CombinedWithConditionStaysUnsupported)
+TEST(CombatRestriction, CombinedWithConditionIsSupported)
 {
-    const CombatRestriction r = parse("Mode$ CantAttack,CantBlock | ValidCard$ Card.Self | CheckSVar$ X");
-    EXPECT_FALSE(r.isSupported());
+    const CombatRestriction r = parse("Mode$ CantAttack,CantBlock | ValidCard$ Card.Self | CheckSVar$ X | SVarCompare$ GE2");
+    EXPECT_TRUE(r.isSupported());
+    EXPECT_TRUE(r.condition.hasSVarCheck);
 }
 
 // HIDDEN-KW: `AddHiddenKeyword$ CARDNAME can't block.` on a Continuous static is a CantBlock restriction.

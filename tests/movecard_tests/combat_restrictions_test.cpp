@@ -117,6 +117,21 @@ const char *kScripts[][2] = {
     {"tax", "Name:Test Tax\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttackUnless | ValidCard$ Creature | Cost$ 2\n"},
     {"reach", "Name:Test Reach\nManaCost:1 G\nTypes:Enchantment\nS:Mode$ CanAttackDefender | ValidCard$ Creature.YouCtrl\n"},
     {"cond", "Name:Test Cond\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature | IsPresent$ Creature.YouCtrl\n"},
+    {"condx", "Name:Test Condx
+ManaCost:1 W
+Types:Enchantment
+S:Mode$ CantAttack | ValidCard$ Creature | IsPresent2$ Creature.YouCtrl
+"},
+    {"swamphold", "Name:Test Swamphold
+ManaCost:1 W
+Types:Enchantment
+S:Mode$ CantAttack | ValidCard$ Creature | UnlessDefender$ controlsForest
+"},
+    {"turnwall", "Name:Test Turnwall
+ManaCost:1 W
+Types:Enchantment
+S:Mode$ CantBlockBy | ValidAttacker$ Creature.YouCtrl | ValidBlocker$ Creature.OppCtrl | Condition$ PlayerTurn
+"},
     {"gift", "Name:Test Gift\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | Condition$ Blessing\n"},
     {"prison", "Name:Test Prison\nManaCost:2 W\nTypes:Enchantment\nS:Mode$ CantAttackUnless | ValidCard$ Creature | Target$ You | Cost$ 2\n"},
     {"annex", "Name:Test Annex\nManaCost:3 W\nTypes:Enchantment\nS:Mode$ CantAttackUnless | ValidCard$ Creature | Target$ You,Planeswalker.YouCtrl | Cost$ 2\n"},
@@ -380,11 +395,50 @@ TEST_F(RestrictionTest, IgnoreDefenderProducesNothing)
     EXPECT_TRUE(issues({attack(bear, 0, 1)}).isEmpty());
 }
 
-TEST_F(RestrictionTest, ConditionalStaticIsShownAsManual)
+TEST_F(RestrictionTest, PresenceConditionGatesTheRestriction)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
     Server_Card *cond = put(players[1], "Test Cond");
+    // IsPresent$ Creature.YouCtrl: P1 controls no creature, so the static is off.
+    EXPECT_TRUE(issues({attack(bear, 0, 1)}).isEmpty());
+    put(players[1], "Test Bear");
+    const auto result = issues({attack(bear, 0, 1)});
+    ASSERT_EQ(result.size(), 1);
+    EXPECT_EQ(result[0].cardId, bear->getId());
+    EXPECT_TRUE(result[0].reason.contains("can't attack because of Test Cond"));
+    Q_UNUSED(cond);
+}
+
+TEST_F(RestrictionTest, NamedConditionGatesCantBlockBy)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *blocker = put(players[1], "Test Bear");
+    put(players[0], "Test Turnwall");
+    // It is P0's turn (the controller's): the static applies.
+    const auto result = issues({attack(bear, 0, 1, {{1, blocker}})}, true);
+    ASSERT_EQ(result.size(), 1);
+    EXPECT_TRUE(result[0].reason.contains("can't block Test Bear because of Test Turnwall"));
+}
+
+TEST_F(RestrictionTest, UnlessDefenderLetsAttackersPastADefenderWithTheLand)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    put(players[1], "Test Swamphold");
+    const auto blocked = issues({attack(bear, 0, 1)});
+    ASSERT_EQ(blocked.size(), 1);
+    EXPECT_TRUE(blocked[0].reason.contains("can't attack because of Test Swamphold"));
+    put(players[1], "Forest");
+    EXPECT_TRUE(issues({attack(bear, 0, 1)}).isEmpty());
+}
+
+TEST_F(RestrictionTest, ConditionalStaticIsShownAsManual)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *cond = put(players[1], "Test Condx");
     const auto result = issues({attack(bear, 0, 1)});
     ASSERT_EQ(result.size(), 1); // never applied as a CantAttack on the bear, only flagged for the table
     EXPECT_EQ(result[0].cardId, cond->getId());

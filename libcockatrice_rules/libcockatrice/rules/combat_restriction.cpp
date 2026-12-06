@@ -159,11 +159,56 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
         return result;
     }
 
+    // The gate: CheckSVar/IsPresent/Condition ... the server evaluates it at declare time.
+    result.condition = StaticCondition::parseParams(ability);
+    if (result.condition.conditional) {
+        result.reasons.append(result.condition.reasons);
+        allowed |= {"IsPresent", "PresentCompare", "PresentZone", "CheckSVar", "SVarCompare", "Condition"};
+    }
+    if (result.kind == CantAttack) {
+        allowed.insert(QStringLiteral("UnlessDefender"));
+    }
     for (const auto &[key, value] : ability.params) {
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || allowed.contains(key)) {
             continue;
         }
+        if (result.condition.conditional && result.condition.reasons.contains(QStringLiteral("param:") + key)) {
+            continue; // already named by the condition
+        }
         result.reasons.append(QStringLiteral("param:") + key);
+    }
+    if (ability.has(QStringLiteral("UnlessDefender")) && result.kind == CantAttack) {
+        const QStringList parts = ability.param(QStringLiteral("UnlessDefender")).split(QLatin1Char(','), Qt::SkipEmptyParts);
+        if (parts.isEmpty()) {
+            result.reasons.append(QStringLiteral("unless:"));
+        }
+        for (const QString &rawPart : parts) {
+            DefenderTest test;
+            QString part = rawPart.trimmed();
+            if (part.startsWith(QLatin1Char('!'))) {
+                test.negate = true;
+                part = part.mid(1);
+            }
+            if (part == QLatin1String("isMonarch")) {
+                test.test = DefenderTest::Monarch;
+            } else if (part == QLatin1String("IsPoisoned")) {
+                test.test = DefenderTest::Poisoned;
+            } else if (part == QLatin1String("hasFewerCreaturesInPlayThanYou")) {
+                test.test = DefenderTest::FewerCreatures;
+            } else if (part == QLatin1String("hasFewerLandsInPlayThanYou")) {
+                test.test = DefenderTest::FewerLands;
+            } else if (part.startsWith(QLatin1String("controls")) && part.size() > 8) {
+                test.test = DefenderTest::Controls;
+                test.selector = ValidSelector::parse(part.mid(8));
+                if (!test.selector.unsupported.isEmpty()) {
+                    result.reasons.append(QStringLiteral("unless:") + part);
+                }
+            } else {
+                result.reasons.append(QStringLiteral("unless:") + part);
+                continue;
+            }
+            result.unlessDefender.append(test);
+        }
     }
     // A static from the command zone (an emblem or effect) is as active as one on the battlefield.
     const QString zone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
