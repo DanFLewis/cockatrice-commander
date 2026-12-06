@@ -1,0 +1,98 @@
+name: Server Tests
+
+# Fast gate for the server rules work: a headless build (servatrice, the rules libraries and
+# every test target that does not need the desktop client or Oracle) and a ctest run. No Qt
+# GUI client, no Oracle, no CodeQL, no packaging.
+
+permissions:
+  contents: read
+
+on:
+  pull_request:
+    branches:
+      - commander-rules
+  push:
+    branches:
+      - commander-rules
+
+concurrency:
+  group: "${{ github.workflow }} @ ${{ github.event.pull_request.number || github.ref }}"
+  cancel-in-progress: true
+
+jobs:
+  server-tests:
+    name: Headless server tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 600M
+      CCACHE_COMPRESS: "1"
+
+    steps:
+      - name: "Checkout"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: "Install dependencies"
+        shell: bash
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ccache \
+            cmake \
+            g++ \
+            libgl-dev \
+            libgtest-dev \
+            liblzma-dev \
+            libmariadb-dev-compat \
+            libprotobuf-dev \
+            libssl-dev \
+            ninja-build \
+            protobuf-compiler \
+            qt6-base-dev \
+            qt6-tools-dev \
+            qt6-tools-dev-tools \
+            qt6-l10n-tools \
+            qt6-websockets-dev \
+            zlib1g-dev
+
+      - name: "Restore ccache"
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-server-tests-${{ runner.os }}-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'vcpkg.json') }}-${{ github.sha }}
+          restore-keys: |
+            ccache-server-tests-${{ runner.os }}-${{ hashFiles('**/CMakeLists.txt', 'cmake/**', 'vcpkg.json') }}-
+            ccache-server-tests-${{ runner.os }}-
+
+      - name: "Configure"
+        shell: bash
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DWITH_CLIENT=OFF -DWITH_ORACLE=OFF -DWITH_SERVER=ON -DTEST=ON \
+            -DWARNING_AS_ERROR=OFF -DUSE_CCACHE=ON
+
+      - name: "Build server, rules libraries and tests"
+        shell: bash
+        run: |
+          # "all" under this configuration is servatrice plus every test target that does not
+          # need the client or Oracle: the rules tests, the movecard_tests suite and, once it
+          # exists, scenario_runner.
+          cmake --build build
+          ccache -s || true
+
+      - name: "Build scenario_runner (if the target exists)"
+        shell: bash
+        run: |
+          if cmake --build build --target help | grep -q '^scenario_runner'; then
+            cmake --build build --target scenario_runner
+          else
+            echo "scenario_runner target not present on this branch, skipping"
+          fi
+
+      - name: "Run tests"
+        shell: bash
+        run: ctest --test-dir build --output-on-failure -LE bench -j "$(nproc)"
