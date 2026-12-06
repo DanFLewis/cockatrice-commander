@@ -1066,6 +1066,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
         return result;
     };
 
+    triggerScope.hasGift = !card->isOfferedAbility() && !card->isOfferedTrigger() && rules::hasGiftKeyword(face);
     QStringList skippedWarnings;
     if (support.vetoed && !typeCyclingOffer && !wardOffer) {
         skippedWarnings.append(support.vetoReasons);
@@ -1104,6 +1105,24 @@ QString CardEffectResolver::resolve(Server_Card *card,
         if (!rawLink.isValid()) {
             halted = true;
             prompts.refusal = QStringLiteral("this spell's effect chain can't be read; resolve it by hand");
+            return;
+        }
+        // GIFT: `ConditionPresent$ Card.Self+PromisedGift` runs (EQ1) or skips (EQ0) the link by the recorded promise.
+        if (const rules::GiftGate giftGate = rules::giftGateOf(rawLink); giftGate != rules::GiftGate::None) {
+            const bool promised = card->getGiftPromisedTo() >= 0;
+            if (giftGate == rules::GiftGate::Unreadable || card->getGiftPromisedTo() == -2) {
+                halted = true;
+                prompts.refusal = QStringLiteral("whether the gift was promised isn't known (gift:unknown); resolve it by hand");
+                return;
+            }
+            if (promised != (giftGate == rules::GiftGate::IfPromised)) {
+                const QString skippedSub = rawLink.param(QStringLiteral("SubAbility"));
+                if (!skippedSub.isEmpty() && face.svars.contains(skippedSub)) {
+                    self(self, rules::ScriptAbility::parse(face.svars.value(skippedSub)), depth + 1);
+                }
+                return;
+            }
+            self(self, rules::withoutGiftGate(rawLink), depth);
             return;
         }
         // ALT-S3: `Condition$ Kicked` runs the link only when the server recorded a kick; an unknown count is manual.
@@ -1592,6 +1611,19 @@ QString CardEffectResolver::resolve(Server_Card *card,
         }
     }
     if (!(wardOffer && choiceResolvedToNoOp)) {
+        // GIFT: the promise CostPayer recorded as the spell was cast. The gift happens first, to the promised opponent,
+        // and the spell's own links read the answer through their gift gates (rules::giftGateOf).
+        if (!card->isOfferedAbility() && !card->isOfferedTrigger() && rules::hasGiftKeyword(face)) {
+            if (card->getGiftPromisedTo() == -2) {
+                return QStringLiteral("whether the gift was promised isn't known (gift:unknown); resolve it by hand");
+            }
+            if (card->getGiftPromisedTo() >= 0) {
+                if (!findLivePlayer(game, card->getGiftPromisedTo())) {
+                    return QStringLiteral("the player the gift was promised to has left; resolve it by hand");
+                }
+                expand(expand, rules::ScriptAbility::parse(face.svars.value(QStringLiteral("GiftAbility"))), 0);
+            }
+        }
         expand(expand, firstLink, 0);
     }
     if (halted) {
@@ -2777,6 +2809,12 @@ QString CardEffectResolver::resolve(Server_Card *card,
             }
             tokensPlanned = tokenPlan.total;
             Server_Player *tokenOwner = caster;
+            if (tokenPlan.ownerIsPromised) {
+                tokenOwner = findLivePlayer(game, card->getGiftPromisedTo());
+                if (!tokenOwner) {
+                    return QStringLiteral("the player the gift was promised to is gone; resolve it by hand");
+                }
+            }
             if (tokenPlan.ownerIsTargetedController) {
                 if (!targetedController) {
                     return QStringLiteral("this effect needs a targeted permanent or spell's controller");

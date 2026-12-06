@@ -124,6 +124,9 @@ struct CardRulesState
     /// ALT-S3, server-only: times CostPayer charged the kicker (-1: unknown) and whether it charged Buyback. Z, R, U
     /// as xPaid.
     int timesKicked = -1;
+    /// GIFT, server-only: who the caster promised the gift to when CostPayer asked (-2: unknown, a manual cast; -1: no
+    /// gift; otherwise the opponent's player id). Z, R, U as timesKicked; copied by a copied spell (707.10).
+    int giftPromisedTo = -2;
     bool buybackPaid = false;
     /// COST-PAID-LKI, server-only, on an ability token: the permanents its cost sacrificed and the cards it discarded,
     /// as they were when the cost was paid (`Sacrificed$CardPower`, `Discarded$CardManaCost`). Empty/unset: the server
@@ -410,6 +413,14 @@ public:
     {
         rules.paidSacrificed = std::move(sacrificed);
         rules.paidDiscarded = std::move(discarded);
+    }
+    int getGiftPromisedTo() const
+    {
+        return rules.giftPromisedTo;
+    }
+    void setGiftPromisedTo(int playerId)
+    {
+        rules.giftPromisedTo = playerId;
     }
     void setKickerPaid(int kicks, bool buyback)
     {
