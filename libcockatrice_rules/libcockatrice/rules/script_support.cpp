@@ -1,5 +1,7 @@
 #include "script_support.h"
 
+#include "statics/static_checks.h"
+
 #include "mana_ability.h"
 
 #include "alt_cast_spec.h"
@@ -722,220 +724,22 @@ void checkChain(const CardFace &face,
                triggerScope);
 }
 
-/// Keywords a static may grant while the server can still run the card: the ones combat reads, plus the
-/// plain ones that change nothing it checks. Hexproof, Shroud, a fixed Ward, Flash, Convoke and the plain trigger keywords are shown on the card but
-/// target legality does not read granted keywords yet (KW-S2c), so the server does not enforce them.
-bool isGrantableKeyword(const QString &keyword)
-{
-    static const QSet<QString> grantable = {"Flying",       "Reach",   "Trample",       "Deathtouch", "Lifelink",
-                                            "First Strike", "Double Strike", "Vigilance", "Menace",  "Haste",
-                                            "Defender",     "Indestructible", "Hexproof", "Shroud",
-                                            "Flash",        "Convoke", "Cascade", "Exalted", "Prowess", "Melee"};
-    return grantable.contains(keyword) || isFixedWard(keyword);
-}
-
 void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList &reasons)
 {
     if (!ability.isValid()) {
         reasons.append(QStringLiteral("unparsed"));
         return;
     }
-    // A combat restriction the server reports as advisory issues (CR-S2): supported ones don't veto the card.
-    // Conditional and unknown Target$ ones are unsupported and fall through to the veto below.
-    if (const CombatRestriction combat = CombatRestriction::parse(ability); combat.isSupported()) {
-        // COMBAT-RESTRICT-2: the combat part is applied; the other modes of a combined Mode$ stay manual.
-        for (const QString &mode : combat.manualModes) {
-            reasons.append(QStringLiteral("static:mode.") + mode);
-        }
-        return;
-    }
-    // Hand-size continuous statics (SetMaxHandSize$ / RaiseMaxHandSize$): applied during cleanup.
-    if (HandSizeStatic::parse(ability).isSupported()) {
-        return;
-    }
-    // UntapOtherPlayer: the server untaps the matching permanents when another player's turn begins.
-    if (ability.api == QLatin1String("UntapOtherPlayer")) {
-        for (const QString &reason : UntapOtherStatic::parse(ability).reasons) {
-            reasons.append(QStringLiteral("static:UntapOtherPlayer:") + reason);
-        }
-        return;
-    }
-    // Panharmonicon: the server offers a matching "enters" trigger one more time (offerTriggers).
-    if (PanharmoniconStatic::parse(ability).isSupported()) {
-        return;
-    }
-    // COST-S1: ReduceCost / RaiseCost are priced by the server when it plans a payment (CostPayer); one it can
-    // read is supported, one it can't stays manual with the part that is unreadable.
-    if (CostModifier::isCostModifier(ability)) {
-        const CostModifier mod = CostModifier::parse(ability, face.svars);
-        QStringList why = mod.reasons;
-        if (mod.activator == CostModifier::Activator::Other) {
-            why.append(QStringLiteral("activator:") + mod.activatorText);
-        }
-        if (mod.applies == CostModifier::Applies::Spell && !mod.validSpell.isEmpty()) {
-            why.append(QStringLiteral("validSpell:") + mod.validSpell);
-        }
-        why.removeDuplicates();
-        if (why.isEmpty()) {
-            return;
-        }
-        for (const QString &reason : why) {
-            reasons.append(QStringLiteral("static:") + ability.api + QLatin1Char(':') + reason);
-        }
-        return;
-    }
-    // ALT-COST: an alternative cost the payer picks in Command_PayCost (alt_cost); one it can read is supported, one it
-    // can't stays manual with the part that is unreadable. The Activated.* forms (Unearth) are not this.
-    if (ability.api == QLatin1String("AlternativeCost") && ability.kind == QLatin1String("Mode") &&
-        ability.param(QStringLiteral("ValidSA")).trimmed().startsWith(QLatin1String("Spell"))) {
-        const AlternativeCostStatic alt = AlternativeCostStatic::parse(ability, face.svars);
-        if (alt.isSupported()) {
-            return;
-        }
-        for (const QString &reason : alt.reasons) {
-            reasons.append(QStringLiteral("static:AlternativeCost:") + reason);
-        }
+    if (statics::checkCombatRestriction(face, ability, reasons) || statics::checkHandSize(face, ability, reasons) ||
+        statics::checkUntapOther(face, ability, reasons) || statics::checkPanharmonicon(face, ability, reasons) ||
+        statics::checkCostModifier(face, ability, reasons) || statics::checkAlternativeCost(face, ability, reasons)) {
         return;
     }
     if (ability.api != QLatin1String("Continuous")) {
         reasons.append(QStringLiteral("static:") + ability.api);
         return;
     }
-    // Additive P/T, and a card's own characteristic-defining P/T: anything else in a continuous effect
-    // (keywords, types, setting base P/T for other cards, conditions) is a different layer or needs
-    // state the server does not have yet.
-    const PtStatic pt = PtStatic::parse(ability, face.svars);
-    const bool cda = pt.kind == PtStatic::Cda;
-    // A pure keyword grant (no P/T in the same line) the server evaluates from the board each call.
-    const KeywordGrant grant = KeywordGrant::parse(ability, face.svars);
-    // A keyword grant may share its line with additive P/T ("gets +1/+1 and has flying"); PtStatic judges that half.
-    bool grantOk = grant.supported() && (pt.kind == PtStatic::None ||
-                                         (pt.kind == PtStatic::Additive && !pt.defining && pt.reasons.isEmpty()));
-    for (const QString &keyword : grant.keywords) {
-        if (!isGrantableKeyword(keyword)) {
-            grantOk = false;
-            if (grant.supported()) {
-                reasons.append(QStringLiteral("keyword:") + keyword);
-            }
-        }
-    }
-    if (grant.present && !grant.supported()) {
-        for (const QString &why : grant.unsupported) {
-            if (!why.startsWith(QLatin1String("valid:"))) { // the Affected$ loop below reports those
-                reasons.append(why);
-            }
-        }
-    }
-    static const QSet<QString> allowed = {"Affected", "AffectedZone", "AddPower", "AddToughness"};
-    // The generic AffectedDefined / AddKeyword reasons only stand when nothing more specific explains the refusal:
-    // a readable AffectedDefined or a keyword grant that fails for another key is that key's problem.
-    const qsizetype reasonsBefore = reasons.size();
-    bool genericAffectedDefined = false;
-    bool genericAddKeyword = false;
-    bool genericAddType = false;
-    const TypeGrant typeGrant = TypeGrant::parse(ability);
-    static const QSet<QString> cdaKeys = {"CharacteristicDefining", "EffectZone", "SetPower", "SetToughness"};
-    for (const auto &[key, value] : ability.params) {
-        if (isIgnoredParam(key)) {
-            continue;
-        }
-        if (key == QLatin1String("Affected")) {
-            if (pt.defining && value.trimmed() != QLatin1String("Card.Self")) {
-                reasons.append(QStringLiteral("cda:param.Affected"));
-            }
-            for (const QString &part : ValidSelector::parse(value).unsupported) {
-                reasons.append(QStringLiteral("valid:") + part);
-            }
-        } else if (grantOk && (key == QLatin1String("AddKeyword") || key == QLatin1String("AffectedDefined") ||
-                               key == QLatin1String("EffectZone"))) {
-            continue; // KeywordGrant has checked these
-        } else if (key == QLatin1String("AffectedDefined")) {
-            // Self, Enchanted, Equipped or AttachedBy Self (PtStatic reads them) on a static that adds to P/T.
-            if (pt.kind != PtStatic::Additive || pt.defining) {
-                QStringList why;
-                continuousAffectedSelector(ability, why);
-                reasons.append(why);
-                genericAffectedDefined = why.isEmpty();
-            }
-        } else if (key == QLatin1String("AddType")) {
-            // A plain type grant the server reads (grantedTypesOf), alone or beside P/T and keywords.
-            if (!typeGrant.present) {
-                continue; // a static on another zone: judged by AffectedZone above
-            }
-            if (!typeGrant.supported() || pt.defining) {
-                bool named = false;
-                for (const QString &why : typeGrant.unsupported) {
-                    if (why.startsWith(QLatin1String("type:")) || why.startsWith(QLatin1String("valid:")) ||
-                        why.startsWith(QLatin1String("affected:"))) {
-                        reasons.append(why);
-                        named = true;
-                    }
-                }
-                genericAddType = !named;
-            }
-        } else if (key == QLatin1String("Condition") && !pt.defining &&
-                   (grantOk || (pt.kind == PtStatic::Additive && pt.condition.isSupported()))) {
-            continue; // a named condition the server measures from the board (StaticCondition)
-        } else if (key == QLatin1String("AddAbility")) {
-            // The server does not run abilities a static grants: name the granted ability's kind.
-            const QString name = ability.param(QStringLiteral("AddAbility")).trimmed();
-            const ScriptAbility granted = ScriptAbility::parse(face.svars.value(name));
-            reasons.append(QStringLiteral("static-param:Continuous.AddAbility") +
-                           (granted.isValid() ? QStringLiteral(".") + granted.api : QString()));
-        } else if (key == QLatin1String("AddKeyword")) {
-            genericAddKeyword = true; // a refused grant: grant.unsupported or the other keys say why
-        } else if (key == QLatin1String("AffectedZone")) {
-            if (value.trimmed() != QLatin1String("Battlefield")) {
-                reasons.append(QStringLiteral("zone:Continuous.AffectedZone.") + value.trimmed());
-            }
-        } else if (pt.defining && key == QLatin1String("EffectZone")) {
-            if (value.trimmed() != QLatin1String("All") && value.trimmed() != QLatin1String("Battlefield")) {
-                reasons.append(QStringLiteral("zone:Continuous.EffectZone.") + value.trimmed());
-            }
-        } else if (pt.defining && (key == QLatin1String("AddPower") || key == QLatin1String("AddToughness"))) {
-            reasons.append(QStringLiteral("cda:param.") + key); // a defining static can't also add
-        } else if (pt.defining && cdaKeys.contains(key)) {
-            continue; // judged below, by whether the amounts parse
-        } else if ((key == QLatin1String("CheckSVar") || key == QLatin1String("SVarCompare") ||
-                    key == QLatin1String("IsPresent") || key == QLatin1String("PresentCompare") ||
-                    key == QLatin1String("PresentZone")) &&
-                   !pt.defining && (grantOk || (pt.kind == PtStatic::Additive && pt.condition.isSupported()))) {
-            continue; // the server measures this gate from the board (StaticCondition)
-        } else if (!allowed.contains(key)) {
-            reasons.append(pt.defining ? QStringLiteral("cda:param.") + key
-                                       : QStringLiteral("static-param:Continuous.") + key);
-        }
-    }
-    reasons.append(pt.reasons);
-    if (reasons.size() == reasonsBefore) {
-        if (genericAffectedDefined) {
-            reasons.append(QStringLiteral("static-param:Continuous.AffectedDefined"));
-        }
-        if (genericAddKeyword) {
-            reasons.append(QStringLiteral("static-param:Continuous.AddKeyword"));
-        }
-        if (genericAddType) {
-            reasons.append(QStringLiteral("static-param:Continuous.AddType"));
-        }
-    }
-    // A P/T static with no Affected$ can't say which cards it changes, unless it defines its own card.
-    if (pt.kind != PtStatic::None && !pt.defining && !ability.has(QStringLiteral("Affected")) &&
-        !ability.has(QStringLiteral("AffectedDefined"))) {
-        reasons.append(QStringLiteral("static:Continuous.no-Affected"));
-    }
-    if (cda) {
-        // The side a characteristic-defining static leaves alone comes from PT:, which must be a number.
-        QString powerSide;
-        QString toughnessSide;
-        int unused = 0;
-        const bool split = splitPT(face.pt, powerSide, toughnessSide);
-        if (!pt.setsPower && !(split && parsePTSide(powerSide, unused))) {
-            reasons.append(QStringLiteral("cda:no-base.power"));
-        }
-        if (!pt.setsToughness && !(split && parsePTSide(toughnessSide, unused))) {
-            reasons.append(QStringLiteral("cda:no-base.toughness"));
-        }
-    }
+    statics::checkContinuous(face, ability, reasons);
 }
 
 /// A trigger the server can offer: an ETB or dies trigger on its own card or a watcher (see TriggerSpec) whose Execute$ chain the resolver
