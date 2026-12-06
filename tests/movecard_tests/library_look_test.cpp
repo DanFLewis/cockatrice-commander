@@ -16,6 +16,7 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
@@ -97,13 +98,14 @@ const char *kScripts[][2] = {
     {"digexile", "Name:Test Dig Exile\nManaCost:R\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 3 | ChangeNum$ All | DestinationZone$ Exile | RememberChanged$ True | SubAbility$ DBBack\n"
                  "SVar:DBBack:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Hand | SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     {"digfield", "Name:Test Dig Field\nManaCost:G\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | DestinationZone$ Battlefield | DestinationZone2$ Graveyard | Reveal$ True\nSVar:X:Count$ValidHand Card.YouCtrl\n"},
+    {"digx", "Name:Test Dig X\nManaCost:G\nTypes:Sorcery\nA:SP$ Dig | DigNum$ X | ChangeNum$ 1 | NoReveal$ True\nSVar:X:Number$3/Plus.1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Scry", "Test Scry Three", "Test Opt", "Test Surveil", "Test Sleight", "Test Dig Exile", "Test Dig Field"}) {
+    for (const char *name : {"Test Scry", "Test Scry Three", "Test Opt", "Test Surveil", "Test Sleight", "Test Dig Exile", "Test Dig Field", "Test Dig X"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -523,3 +525,61 @@ TEST_F(LibraryLookTest, DigPutsThePickOntoTheBattlefieldTheRestInTheGraveyardAnd
 }
 
 } // namespace
+
+TEST_F(LibraryLookTest, DigNumFromAnExpressionLooksAtThatManyCardsAndUndoes)
+{
+    using rules::checkAbilityLink;
+    const QMap<QString, QString> svars{{"X", "Count$xPaid"}, {"Y", "Count$ValidHand Card.YouCtrl"}};
+    EXPECT_EQ(checkAbilityLink(rules::ScriptAbility::parse("SP$ Dig | DigNum$ Y | ChangeNum$ 1 | NoReveal$ True"), false, &svars),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(rules::ScriptAbility::parse("SP$ Dig | DigNum$ X | ChangeNum$ 1 | NoReveal$ True"), false, &svars),
+              QStringList{});
+    // Without the SVars (or with a form the server can't read) the amount stays manual.
+    EXPECT_TRUE(checkAbilityLink(rules::ScriptAbility::parse("SP$ Dig | DigNum$ Y | ChangeNum$ 1 | NoReveal$ True"))
+                    .contains(QStringLiteral("expr:Dig.DigNum")));
+    const QMap<QString, QString> unknown{{"Z", "Count$Intensity"}};
+    EXPECT_TRUE(checkAbilityLink(rules::ScriptAbility::parse("SP$ Dig | DigNum$ Z | ChangeNum$ 1 | NoReveal$ True"), false, &unknown)
+                    .contains(QStringLiteral("expr:Dig.DigNum")));
+
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Dig X");
+    const int handSize = 4; // X is Number$3/Plus.1
+    const QList<int> before = library(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest pick = requestOf(ges);
+    EXPECT_EQ(pick.prompt().options_size(), handSize);
+    GameEventStorage second;
+    ASSERT_EQ(answer(players[0], pick.prompt().prompt_id(), {0}, second), Response::RespOk);
+    {
+        const Event_PromptRequest order = requestOf(second);
+        ASSERT_EQ(order.prompt().options_size(), handSize - 1);
+        GameEventStorage done;
+        ASSERT_EQ(answer(players[0], order.prompt().prompt_id(), {2, 1, 0}, done), Response::RespOk);
+        EXPECT_EQ(library(players[0]).size(), before.size() - 1);
+        GameEventStorage undone;
+        EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+        EXPECT_EQ(library(players[0]), before);
+    }
+}
+
+TEST_F(LibraryLookTest, RealDigScriptsReadTheirNumberFromTheBoardWhenTheCardsFolderIsSet)
+{
+    const QByteArray folder = qgetenv("FORGE_CARDSFOLDER");
+    if (folder.isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER is not set";
+    }
+    for (const char *path : {"c/cream_of_the_crop.txt", "a/animists_awakening.txt", "g/garruks_harbinger.txt"}) {
+        QFile file(QString::fromLocal8Bit(folder) + QLatin1Char('/') + QLatin1String(path));
+        ASSERT_TRUE(file.open(QIODevice::ReadOnly)) << path;
+        server.library.addScript(QString::fromLatin1(path), QString::fromUtf8(file.readAll()));
+    }
+    for (const char *name : {"Cream of the Crop", "Animist's Awakening", "Garruk's Harbinger"}) {
+        const auto script = server.library.find(QString::fromLatin1(name)).script;
+        ASSERT_NE(script, nullptr) << name;
+        const rules::FaceSupport support = rules::checkSupport(script->faces.first());
+        for (const rules::AbilitySupport &ab : support.abilities) {
+            EXPECT_FALSE(ab.reasons.contains(QStringLiteral("expr:Dig.DigNum"))) << name << ": " << ab.reasons.join(", ").toStdString();
+        }
+    }
+}
