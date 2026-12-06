@@ -564,6 +564,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     if (head.startsWith(QLatin1String("Count$Sacrificed$")) || head.startsWith(QLatin1String("Count$Discarded$"))) {
         return parseHead(head.mid(6), svars, depth, reasons); // written with the Count$ prefix: the same list read
     }
+    if (head.startsWith(QLatin1String("RememberedLKI$"))) {
+        // REANIMATE-LKI: the remembered list holds plan-time (last-known) values
+        return parseHead(QStringLiteral("Remembered$") + head.mid(14), svars, depth, reasons);
+    }
     if (head.startsWith(QLatin1String("Remembered$")) || head.startsWith(QLatin1String("Targeted$")) ||
         head.startsWith(QLatin1String("Sacrificed$")) || head.startsWith(QLatin1String("Discarded$"))) {
         // `Remembered$CardPower`, `Targeted$CardManaCost`, `Remembered$Valid Card.nonLand`: one value summed over the
