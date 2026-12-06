@@ -66,6 +66,11 @@ QStringList checkLinkParams(const ScriptAbility &ability, const QSet<QString> &a
 /// Why a trigger line (the value of an SVar a `Triggers$` list names, or a `T:` line) can't be offered and run on
 /// @p face, whose `svars` hold its Execute$ chain. Empty when it can. Used by the Effect-with-triggers check (FX-S3).
 QStringList checkTriggerLine(const CardFace &face, const ScriptAbility &trigger, bool remembers = false);
+/// Why an ability line (an `AB$` / `SP$` / `DB$` SVar, with its SubAbility$ chain read from @p face's SVars) can't be run
+/// as written, with no trigger or target context. Empty when it can (GRANTED-ABILITIES S1).
+QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability);
+/// Why a static line can't be run on @p face (the reasons `checkStatic` gives for an `S:` line).
+QStringList checkStaticLine(const CardFace &face, const ScriptAbility &ability);
 /// The reasons an untargeted `ChangeZone` out of the caster's own library (a search) can't be automated
 /// (effects/library_search.cpp, SEARCH-S3). Empty when the server can resolve it.
 QStringList checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen,

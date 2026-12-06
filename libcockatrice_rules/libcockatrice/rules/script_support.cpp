@@ -891,6 +891,23 @@ QStringList checkTriggerLine(const CardFace &face, const ScriptAbility &trigger,
     return reasons;
 }
 
+QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability)
+{
+    QStringList reasons;
+    int targeted = 0;
+    bool playerChosen = false;
+    ChainFlow flow;
+    checkChain(face, ability, reasons, targeted, playerChosen, flow);
+    return reasons;
+}
+
+QStringList checkStaticLine(const CardFace &face, const ScriptAbility &ability)
+{
+    QStringList reasons;
+    checkStatic(face, ability, reasons);
+    return reasons;
+}
+
 QStringList checkLinkParams(const ScriptAbility &ability, const QSet<QString> &allowed, bool playerChosen,
                             const QMap<QString, QString> *svars)
 {
