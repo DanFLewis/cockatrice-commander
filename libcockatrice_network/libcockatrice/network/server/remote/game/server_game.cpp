@@ -104,6 +104,7 @@
 #include <libcockatrice/protocol/pb/event_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/event_set_active_player.pb.h>
 #include <libcockatrice/protocol/pb/game_replay.pb.h>
+#include <libcockatrice/protocol/pb/event_roll_die.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/parsed_specs.h>
@@ -614,6 +615,23 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
     sendGameStateToPlayers();
 
     activePlayer = -1;
+    rolledFirstPlayer = -1;
+    if (commanderRules && players.size() > 1) {
+        QList<int> seated;
+        for (int id : seatOrder) {
+            if (players.contains(id)) {
+                seated.append(id);
+            }
+        }
+        for (int id : players.keys()) {
+            if (!seated.contains(id)) {
+                seated.append(id);
+            }
+        }
+        GameEventStorage ges;
+        rolledFirstPlayer = rollForFirstPlayer(seated, ges);
+        ges.sendToGame(this);
+    }
     monarchId = -1;
     initiativeId = -1;
     pendingDesignations.clear();
@@ -2525,7 +2543,11 @@ void Server_Game::nextTurn()
     int listPos = -1;
     if (activePlayer != -1) {
         listPos = keys.indexOf(activePlayer);
+    } else if (keys.contains(rolledFirstPlayer)) {
+        // Step from the seat before the roll-off winner so the loop below lands on them.
+        listPos = keys.indexOf(rolledFirstPlayer) + (turnOrderReversed ? 1 : -1);
     }
+    rolledFirstPlayer = -1;
     do {
         if (turnOrderReversed) {
             --listPos;
@@ -2541,6 +2563,31 @@ void Server_Game::nextTurn()
     } while (players.value(keys[listPos])->getConceded());
 
     setActivePlayer(keys[listPos]);
+}
+
+int Server_Game::rollForFirstPlayer(const QList<int> &seatedIds, GameEventStorage &ges)
+{
+    QList<int> contenders = seatedIds;
+    for (int round = 0; contenders.size() > 1 && round < MAX_FIRST_PLAYER_ROLLS; ++round) {
+        int best = 0;
+        QList<int> leaders;
+        for (int id : contenders) {
+            const int roll = static_cast<int>(rng->rand(1, 20));
+            Event_RollDie event;
+            event.set_sides(20);
+            event.set_value(roll);
+            event.add_values(roll);
+            ges.enqueueGameEvent(event, id);
+            if (roll > best) {
+                best = roll;
+                leaders = {id};
+            } else if (roll == best) {
+                leaders.append(id);
+            }
+        }
+        contenders = leaders;
+    }
+    return contenders.value(0, -1);
 }
 
 void Server_Game::stackCardAdded(int playerId, int cardId)

@@ -112,6 +112,8 @@ private:
     int maxPlayers;
     QList<int> gameTypes;
     int activePlayer, activePhase;
+    /// Winner of the start-of-game d20 roll-off; the first nextTurn() starts with them, then it is cleared.
+    int rolledFirstPlayer = -1;
     bool onlyBuddies, onlyRegistered;
     bool spectatorsAllowed;
     bool spectatorsNeedPassword;
@@ -664,6 +666,11 @@ public:
     qint64 generateArrowId();
     void removeArrows(int newPhase, bool force = false);
     void nextTurn();
+    /// Commander rules: every player rolls a d20 at game start, ties among the highest reroll, and the
+    /// winner takes the first turn (#145). Each roll is an ordinary Event_RollDie under the roller's id.
+    /// Returns the winner's id; after MAX_FIRST_PLAYER_ROLLS tied rounds the earliest seat of the tie wins.
+    int rollForFirstPlayer(const QList<int> &seatedIds, GameEventStorage &ges);
+    static constexpr int MAX_FIRST_PLAYER_ROLLS = 20;
     int getSecondsElapsed() const
     {
         return secondsElapsed;
