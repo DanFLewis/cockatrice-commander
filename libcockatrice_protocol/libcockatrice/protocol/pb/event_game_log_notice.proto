@@ -166,6 +166,9 @@ message Event_GameLogNotice {
         // Automated card effects (PHASING): permanents phased in at the active player's untap step; card_name is the first,
         // value is how many more phased in with it.
         PHASED_IN = 71;
+        // Automated card effects (CAST-RESTRICT): a spell was cast that a static says can't be cast (CantBeCast). card_id /
+        // card_name is the spell; reason says which static and why. Advisory only: the spell stays on the stack.
+        CAST_RESTRICTED = 72;
     }
 
     extend GameEvent {

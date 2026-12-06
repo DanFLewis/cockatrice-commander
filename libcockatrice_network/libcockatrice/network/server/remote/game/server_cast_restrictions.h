@@ -1,0 +1,48 @@
+#ifndef SERVER_CAST_RESTRICTIONS_H
+#define SERVER_CAST_RESTRICTIONS_H
+
+#include <QString>
+
+class Server_Game;
+class Server_Card;
+
+namespace rules
+{
+class CardScriptLibrary;
+struct ScriptAbility;
+} // namespace rules
+
+/**
+ * CAST-RESTRICT: the `CantBeCast`, `CantBeActivated` and `CastWithFlash` statics (rules::CastRestrictionStatic) read
+ * from the live board on every call. Nothing is stored, so there is nothing to clear on a zone change, undo or
+ * reconnect. Every answer is empty/false with automation off, and a static whose condition or selector can't be
+ * answered restricts nothing.
+ */
+namespace serverrules
+{
+
+/// Why @p activatorId may not activate an ability of @p source (an activated ability; @p ability is null for a mana
+/// ability reached through Command_TapForMana); empty when nothing forbids it.
+QString activationRefusal(Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          int activatorId,
+                          const Server_Card *source,
+                          const rules::ScriptAbility *ability);
+
+/// Whether a `CastWithFlash` static lets @p activatorId activate this ability at instant speed (loyalty abilities).
+bool activationHasFlash(Server_Game *game,
+                        const rules::CardScriptLibrary &library,
+                        int activatorId,
+                        const Server_Card *source);
+
+/// Why the spell @p spell, just cast by @p casterId from @p originZone (a ZoneNames value), breaks a `CantBeCast` static;
+/// empty when none does. @p priorCasts is how many spells the caster cast earlier this turn (-1 when unknown).
+QString castRestriction(Server_Game *game,
+                        const rules::CardScriptLibrary &library,
+                        int casterId,
+                        const Server_Card *spell,
+                        const QString &originZone);
+
+} // namespace serverrules
+
+#endif

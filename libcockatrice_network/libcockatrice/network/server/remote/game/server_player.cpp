@@ -16,6 +16,7 @@
 #include "libcockatrice/utility/playmat_params.h"
 #include "server_abilities.h"
 #include "server_card.h"
+#include "server_cast_restrictions.h"
 #include "server_cardzone.h"
 #include "server_counter.h"
 #include "effect_support.h"
@@ -683,6 +684,16 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                 event.providerId = card->getProviderId();
                 event.controllerId = getPlayerId();
                 event.turnPlayerId = game->getActivePlayer();
+                if (const QString why = serverrules::castRestriction(game, *library, getPlayerId(), card, startzone->getName());
+                    !why.isEmpty()) {
+                    // CAST-RESTRICT: advisory (manual play always works); the spell stays on the stack.
+                    Event_GameLogNotice notice;
+                    notice.set_notice_type(Event_GameLogNotice::CAST_RESTRICTED);
+                    notice.set_card_id(card->getId());
+                    notice.set_card_name(card->getName().toStdString());
+                    notice.set_reason(why.toStdString());
+                    ges.enqueueGameEvent(notice, playerId);
+                }
                 event.spell = serverrules::spellFactsOf(*library, card, true);
                 event.eventCmc = event.spell.card.cmcKnown ? event.spell.card.cmc : -1;
                 event.castHistory = game->recordSpellCast(getPlayerId(), event.spell);
@@ -1844,6 +1855,16 @@ Server_Player::cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &r
         return Response::RespNameNotFound;
     }
 
+    if (const QString forbidden = serverrules::activationRefusal(game, *library, playerId, card, nullptr);
+        !forbidden.isEmpty()) {
+        // CAST-RESTRICT: CantBeActivated reaches mana abilities too (ValidSA$ Activated).
+        Event_GameLogNotice refusal;
+        refusal.set_card_name(card->getFaceDown() ? std::string() : card->getName().toStdString());
+        refusal.set_notice_type(Event_GameLogNotice::MANA_REFUSED);
+        refusal.set_reason(forbidden.toStdString());
+        ges.enqueueGameEvent(refusal, playerId);
+        return Response::RespContextError;
+    }
     QStringList choice;
     for (const std::string &pick : cmd.choice()) {
         choice << QString::fromStdString(pick);

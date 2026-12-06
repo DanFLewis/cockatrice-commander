@@ -1,0 +1,28 @@
+#include "static_checks.h"
+
+#include "../cast_restriction.h"
+
+namespace rules
+{
+namespace statics
+{
+
+/// CantBeCast / CantBeActivated / CastWithFlash (CAST-RESTRICT). A combined `CantAttack,CantBlock,CantBeActivated`
+/// is judged by checkCombatRestriction, which drops its CantBeActivated part when this parse reads it.
+bool checkCastRestriction(const CardFace &, const ScriptAbility &ability, QStringList &reasons)
+{
+    if (ability.api.contains(QLatin1Char(','))) {
+        return false;
+    }
+    const CastRestrictionStatic spec = CastRestrictionStatic::parse(ability);
+    if (!spec.present()) {
+        return false;
+    }
+    for (const QString &reason : spec.reasons) {
+        reasons.append(QStringLiteral("static:") + ability.api + QLatin1Char(':') + reason);
+    }
+    return true;
+}
+
+} // namespace statics
+} // namespace rules
