@@ -452,40 +452,6 @@ TEST_F(CommanderRulesTest, UnflaggedDeckStillFallsBackToBannerCard)
     EXPECT_EQ(zone(playerA, ZoneNames::COMMAND)->getCards().first()->getName(), COMMANDER_A);
 }
 
-TEST_F(CommanderRulesTest, HighestD20RollTakesTheFirstTurn)
-{
-    D20Rng d20Rng;
-    d20Rng.d20 = {7, 15, 12}; // A, B, C in seat order
-    rng = &d20Rng;
-    startGame(true, 3);
-
-    EXPECT_EQ(game->getActivePlayer(), playerB->getPlayerId());
-    const QList<QPair<int, int>> expected = {
-        {playerA->getPlayerId(), 7}, {playerB->getPlayerId(), 15}, {playerC->getPlayerId(), 12}};
-    EXPECT_EQ(uiA->rolls, expected);
-    rng = &testRng;
-}
-
-TEST_F(CommanderRulesTest, TiedHighestRollsRollAgain)
-{
-    D20Rng d20Rng;
-    d20Rng.d20 = {18, 3, 18, 9, 16}; // A and C tie on 18; C wins the reroll
-    rng = &d20Rng;
-    startGame(true, 3);
-
-    EXPECT_EQ(game->getActivePlayer(), playerC->getPlayerId());
-    ASSERT_EQ(uiB->rolls.size(), 5);
-    EXPECT_EQ(uiB->rolls.at(3), qMakePair(playerA->getPlayerId(), 9));
-    EXPECT_EQ(uiB->rolls.at(4), qMakePair(playerC->getPlayerId(), 16));
-    rng = &testRng;
-}
-
-TEST_F(CommanderRulesTest, NoRollOffWithoutCommanderRules)
-{
-    startGame(false);
-    EXPECT_TRUE(uiA->rolls.isEmpty());
-}
-
 TEST_F(CommanderRulesTest, CardMovedIntoCommandZoneBecomesPartner)
 {
     startGame(true);
@@ -911,6 +877,40 @@ TEST_F(CommanderRulesTest, ActiveMonarchConcedingClearsBeforeAssigningNextPlayer
     ASSERT_GE(uiB->monarchChanges.size(), 2);
     EXPECT_EQ(uiB->monarchChanges[0], (QPair<int, bool>{active->getPlayerId(), false}));
     EXPECT_EQ(uiB->monarchChanges[1], (QPair<int, bool>{game->getActivePlayer(), true}));
+}
+
+TEST_F(CommanderRulesTest, HighestD20RollTakesTheFirstTurn)
+{
+    D20Rng d20Rng;
+    d20Rng.d20 = {7, 15, 12}; // A, B, C in seat order
+    rng = &d20Rng;
+    startGame(true, 3);
+
+    EXPECT_EQ(game->getActivePlayer(), playerB->getPlayerId());
+    const QList<QPair<int, int>> expected = {
+        {playerA->getPlayerId(), 7}, {playerB->getPlayerId(), 15}, {playerC->getPlayerId(), 12}};
+    EXPECT_EQ(uiA->rolls, expected);
+    rng = &testRng;
+}
+
+TEST_F(CommanderRulesTest, TiedHighestRollsRollAgain)
+{
+    D20Rng d20Rng;
+    d20Rng.d20 = {18, 3, 18, 9, 16}; // A and C tie on 18; C wins the reroll
+    rng = &d20Rng;
+    startGame(true, 3);
+
+    EXPECT_EQ(game->getActivePlayer(), playerC->getPlayerId());
+    ASSERT_EQ(uiB->rolls.size(), 5);
+    EXPECT_EQ(uiB->rolls.at(3), qMakePair(playerA->getPlayerId(), 9));
+    EXPECT_EQ(uiB->rolls.at(4), qMakePair(playerC->getPlayerId(), 16));
+    rng = &testRng;
+}
+
+TEST_F(CommanderRulesTest, NoRollOffWithoutCommanderRules)
+{
+    startGame(false);
+    EXPECT_TRUE(uiA->rolls.isEmpty());
 }
 
 } // namespace
