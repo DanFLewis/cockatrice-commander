@@ -1,0 +1,20 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(tools/claude/check.sh:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(gh pr view:*)"
+    ],
+    "deny": [
+      "Read(./build/**)",
+      "Read(./build-*/**)",
+      "Read(./vcpkg/**)",
+      "Read(./external/**)",
+      "Read(./cockatrice/cockatrice_en@source.ts)",
+      "Read(./cockatrice/resources/**)",
+      "Read(./cockatrice/themes/**)"
+    ]
+  }
+}
