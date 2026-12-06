@@ -1042,9 +1042,11 @@ void withdrawOffers(Server_Game *game, const QList<QPair<int, int>> &offers, Gam
         if (!card || !card->isOfferedTrigger()) {
             continue; // resolved or declined already
         }
+        const int offerId = card->getId();
         CardToMove move;
-        move.set_card_id(card->getId());
+        move.set_card_id(offerId);
         mutators::moveCard(owner, ges, stack, {&move}, owner->getZones().value(ZoneNames::GRAVE), 0, 0);
+        owner->releaseOfferId(offerId);
     }
 }
 
