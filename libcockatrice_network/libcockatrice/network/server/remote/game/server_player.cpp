@@ -1722,14 +1722,17 @@ Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseCo
     if (cmd.unearth()) {
         return unearthFromGrave(cmd, ges);
     }
-    if (cmd.zone() != ZoneNames::TABLE) {
+    // ACTIVATION-ZONE: abilities that say ActivationZone$ run from hand, graveyard or exile too; activateAbility
+    // refuses any zone the script does not name.
+    if (cmd.zone() != ZoneNames::TABLE && cmd.zone() != ZoneNames::HAND && cmd.zone() != ZoneNames::GRAVE &&
+        cmd.zone() != ZoneNames::EXILE) {
         return Response::RespFunctionNotAllowed;
     }
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
     if (!library) {
         return Response::RespFunctionNotAllowed;
     }
-    Server_CardZone *table = zones.value(ZoneNames::TABLE);
+    Server_CardZone *table = zones.value(QString::fromStdString(cmd.zone()));
     Server_Card *card = table ? table->getCard(cmd.card_id()) : nullptr;
     if (!card) {
         return Response::RespNameNotFound;

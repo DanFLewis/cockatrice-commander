@@ -195,6 +195,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  activation_zone_test
+  SOURCES
+  activation_zone_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   cycling_test
   SOURCES
   cycling_test.cpp
