@@ -96,4 +96,33 @@ EtbCounter EtbCounter::parse(const QString &keyword, const QMap<QString, QString
     return result;
 }
 
+EtbDevour EtbDevour::parse(const QString &keyword)
+{
+    EtbDevour result;
+    const QStringList parts = keyword.split(QLatin1Char(':'));
+    if (parts.value(0).trimmed() != QLatin1String("Devour")) {
+        return result;
+    }
+    bool ok = false;
+    const int n = parts.value(1).trimmed().toInt(&ok);
+    if (!ok || n <= 0) {
+        result.unsupported.append(QStringLiteral("keyword:Devour.count"));
+        return result;
+    }
+    QString type = parts.size() > 2 ? parts.value(2).trimmed() : QString();
+    if (type.isEmpty()) {
+        type = QStringLiteral("Creature");
+    } else {
+        for (const QChar ch : type) {
+            if (!ch.isLetter()) {
+                result.unsupported.append(QStringLiteral("keyword:Devour.type"));
+                return result;
+            }
+        }
+    }
+    result.perCreature = n;
+    result.selector = type + QStringLiteral(".YouCtrl+Other");
+    return result;
+}
+
 } // namespace rules

@@ -1,5 +1,6 @@
 #include "server_sba.h"
 #include <libcockatrice/rules/copy_spec.h>
+#include <libcockatrice/rules/etb_counter.h>
 
 #include "server_card.h"
 #include "server_cardzone.h"
@@ -291,6 +292,11 @@ QString ptUntrustedReason(const rules::CardScriptLibrary &library, const Server_
         for (const QString &prefix : unmodelledPtKeywords()) {
             if (lower.startsWith(prefix)) {
                 if (etbCopyDone && lower.startsWith(QLatin1String("etbreplacement:copy"))) {
+                    continue;
+                }
+                // DEVOUR: a readable keyword the server asked about (answered, declined or nothing to sacrifice).
+                if (card->getEtbReplacementApplied() && lower.startsWith(QLatin1String("devour")) &&
+                    rules::EtbDevour::parse(keyword).isValid()) {
                     continue;
                 }
                 return QStringLiteral("it has an ability the server does not apply (%1)").arg(keyword.section(QLatin1Char(':'), 0, 0));
