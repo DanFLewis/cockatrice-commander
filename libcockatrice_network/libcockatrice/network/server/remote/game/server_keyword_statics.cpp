@@ -39,7 +39,8 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
             continue;
         }
         for (const Server_Card *source : table->getCards()) {
-            const rules::CardFace *face = source->getFaceDown() ? nullptr : serverrules::faceOf(library, source);
+            const rules::CardFace *face =
+                (source->getFaceDown() || !serverrules::exists(source)) ? nullptr : serverrules::faceOf(library, source);
             if (face) {
                 holders.append({player, source, face, face->statics});
             }

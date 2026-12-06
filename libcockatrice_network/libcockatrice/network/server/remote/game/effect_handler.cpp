@@ -28,6 +28,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeMultiplyCounterHandler());
     add(effecthandlers::makeShuffleHandler());
     add(effecthandlers::makeTapUntapAllHandler());
+    add(effecthandlers::makePhasesHandler());
     add(effecthandlers::makeManaHandler());
     add(effecthandlers::makeProliferateHandler());
     add(effecthandlers::makeAmassHandler());

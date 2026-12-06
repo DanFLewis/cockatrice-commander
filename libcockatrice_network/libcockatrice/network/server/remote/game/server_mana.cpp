@@ -507,6 +507,9 @@ void ManaTapper::apply(const ManaTapResult &checked, GameEventStorage &ges) cons
 
 ManaTapResult ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &choice) const
 {
+    if (!serverrules::exists(card)) {
+        return refused(QStringLiteral("%1 is phased out").arg(card->getName())); // PHASING
+    }
     if (card->getFaceDown()) {
         return refused(QStringLiteral("face-down permanents are tapped for mana by hand"), true);
     }
