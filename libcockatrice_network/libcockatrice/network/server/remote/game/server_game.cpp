@@ -449,20 +449,10 @@ QList<Server_AbstractParticipant *> Server_Game::getParticipantsInSeatOrder() co
     return ordered;
 }
 
-Event_GameStateChanged Server_Game::createGameStateChangedEvent(Server_AbstractParticipant *recipient,
-                                                                bool omniscient,
-                                                                bool withUserInfo) const
+void Server_Game::fillRulesGameState(Event_GameStateChanged &event,
+                                     const Server_AbstractParticipant *recipient,
+                                     bool omniscient) const
 {
-    Event_GameStateChanged event;
-
-    event.set_seconds_elapsed(secondsElapsed);
-    if (gameStarted) {
-        event.set_game_started(true);
-        event.set_active_player_id(activePlayer >= 0 ? activePlayer : 0);
-        event.set_active_phase(activePhase >= 0 ? activePhase : 0);
-    } else {
-        event.set_game_started(false);
-    }
     event.set_turn_order_reversed(turnOrderReversed);
     for (const StackRef &ref : stackOrder) {
         StackEntry *entry = event.add_stack_order();
@@ -479,6 +469,23 @@ Event_GameStateChanged Server_Game::createGameStateChangedEvent(Server_AbstractP
                    omniscient || (recipient && recipient->getPlayerId() == pendingResolve->responderId));
     }
     combatState.fillInfo(event.mutable_combat());
+}
+
+Event_GameStateChanged Server_Game::createGameStateChangedEvent(Server_AbstractParticipant *recipient,
+                                                                bool omniscient,
+                                                                bool withUserInfo) const
+{
+    Event_GameStateChanged event;
+
+    event.set_seconds_elapsed(secondsElapsed);
+    if (gameStarted) {
+        event.set_game_started(true);
+        event.set_active_player_id(activePlayer >= 0 ? activePlayer : 0);
+        event.set_active_phase(activePhase >= 0 ? activePhase : 0);
+    } else {
+        event.set_game_started(false);
+    }
+    fillRulesGameState(event, recipient, omniscient);
     if (recipient && getPhaseStops(recipient->getPlayerId()) != 0) {
         event.set_phase_stops(getPhaseStops(recipient->getPlayerId()));
     }
@@ -1194,8 +1201,7 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
         if (!face) {
             continue;
         }
-        card->setLoyaltyPaidEpoch(-1); // a new permanent: no loyalty ability used yet
-        card->clearActivations(); // a new permanent: no activations counted yet
+        card->resetOnEnterBattlefield(); // a new permanent: no loyalty ability used, no activations counted
         // PW-LOYALTY: a planeswalker enters with counters equal to its printed loyalty (an integer `Loyalty:` line).
         if (!face->loyalty.isEmpty() && face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QStringLiteral("Planeswalker"))) {
             bool loyaltyOk = false;
@@ -2743,24 +2749,9 @@ void Server_Game::createGameJoinedEvent(Server_AbstractParticipant *joiningParti
     event2.set_game_started(gameStarted);
     event2.set_active_player_id(activePlayer);
     event2.set_active_phase(activePhase);
-    event2.set_turn_order_reversed(turnOrderReversed);
-    for (const StackRef &ref : stackOrder) {
-        StackEntry *entry = event2.add_stack_order();
-        entry->set_player_id(ref.playerId);
-        entry->set_card_id(ref.cardId);
-    }
-    if (hasResolveHistory()) {
-        const ResolveRecord &last = lastResolveRecord();
-        event2.set_last_resolve_card_name(last.spellName.toStdString());
-        event2.set_last_resolve_player_id(last.casterPlayerId);
-    }
-    combatState.fillInfo(event2.mutable_combat());
 
     bool omniscient = (joiningParticipant->isSpectator() && spectatorsSeeEverything) || joiningParticipant->isJudge();
-    if (pendingResolve) {
-        fillPrompt(event2.mutable_pending_prompt(), *pendingResolve,
-                   omniscient || joiningParticipant->getPlayerId() == pendingResolve->responderId);
-    }
+    fillRulesGameState(event2, joiningParticipant, omniscient);
     for (auto *participant : getParticipantsInSeatOrder()) {
         participant->getInfo(event2.add_player_list(), joiningParticipant, omniscient, true);
     }

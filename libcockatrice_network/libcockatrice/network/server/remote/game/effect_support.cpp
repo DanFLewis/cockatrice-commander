@@ -394,7 +394,7 @@ ResolveSnapshotCard snapshotCard(const Server_Card *card,
             }
         }
     }
-    snap.copyOf = card->getCopyOf();
+    snap.rules = card->snapshotRules();
     snap.name = card->getName();
     snap.activeFace = card->getActiveFace();
     snap.providerId = card->getProviderId();
@@ -537,9 +537,7 @@ Server_Card *recreateToken(Server_Player *owner,
     for (Server_Card *c : zone->getCards()) {
         if (!beforeIds.contains(c->getId())) {
             c->setTokenScript(snap.tokenScript);
-            if (!snap.copyOf.isEmpty()) {
-                c->setCopyOf(snap.copyOf);
-            }
+            c->restoreRules(snap.rules);
             if (snap.offeredTrigger >= 0 || snap.offeredAbility >= 0) {
                 Server_Card *source = markSource;
                 if (snap.offeredAbility >= 0) {

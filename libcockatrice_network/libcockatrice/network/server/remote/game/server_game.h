@@ -212,6 +212,10 @@ private:
     QScopedPointer<Server_MatchResultStrategy> matchResultStrategy;
 
     friend class StackOrderTest_StateEventsCarryTheOrder_Test;
+    /// The rules part of a game state event, shared by the state broadcast and the join/reconnect snapshot: turn
+    /// direction, stack order, last resolve, the pending prompt (its choices only for the responder or an omniscient
+    /// recipient) and combat.
+    void fillRulesGameState(Event_GameStateChanged &event, const Server_AbstractParticipant *recipient, bool omniscient) const;
     Event_GameStateChanged
     createGameStateChangedEvent(Server_AbstractParticipant *recipient, bool omniscient, bool withUserInfo) const;
     QList<Server_AbstractParticipant *> getParticipantsInSeatOrder() const;

@@ -666,9 +666,7 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                 taxOwed = tax->getCount();
             }
         }
-        card->setCastInfo(startzone->getName(), taxOwed);
-        card->setXPaid(-1); // a new cast: X is paid again
-        card->setKickerPaid(-1, false);
+        card->setCastInfo(startzone->getName(), taxOwed); // X and the kicker were reset by resetOnZoneChange
         // Automated card effects: a card cast from its owner's hand or command zone may set off "whenever a spell is
         // cast" triggers; they are offered once the command is done. A face-down cast, and anything a script does not
         // describe, offers nothing that names it.
@@ -690,15 +688,6 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                 game->noteTriggerEvent(event);
             }
         }
-    } else if (targetzone->getName() != ZoneNames::STACK) {
-        card->setCastInfo(QString(), 0);
-    }
-    if (targetzone->getName() != ZoneNames::TABLE && targetzone->getName() != ZoneNames::STACK) {
-        card->setXPaid(-1); // the X it was cast with is only read while it is on the stack or the battlefield
-        card->setKickerPaid(-1, false);
-    }
-    if (targetzone->getName() != ZoneNames::TABLE) {
-        card->setUnearthed(false);
     }
 
     if (game->getCommanderRules()) {

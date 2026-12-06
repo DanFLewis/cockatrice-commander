@@ -78,19 +78,119 @@ void Server_Card::resetState(bool keepAnnotations)
     setPtOverride(false);
     if (!keepAnnotations) {
         setAnnotation(QString());
-        setChosenType(QString());
-        setChosenColor(QString());
+    }
+    setDoesntUntap(false);
+    rules.resetPermanent(keepAnnotations);
+}
+
+void CardRulesState::resetPermanent(bool keepAnnotations)
+{
+    if (!keepAnnotations) {
+        chosenType.clear();
+        chosenColor.clear();
     }
     chosenCards.clear(); // CHOSEN-STATE: a new object as far as the rules are concerned
     imprintedCards.clear();
-    setDoesntUntap(false);
-    setSummoningSick(false);
+    summoningSick = false;
     damage = 0;
-    setActiveFace(QString());
+    activeFace.clear();
     copyOf.clear();
     etbReplacementApplied = false;
     etbCountersApplied = false;
     monstrous = false;
+}
+
+void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &toZone)
+{
+    const bool toStack = toZone == ZoneNames::STACK;
+    const bool toTable = toZone == ZoneNames::TABLE;
+    // A card put on a stack from elsewhere is a new cast: X and the kicker are paid again. (The cast info itself is
+    // set by Server_Player once the commander tax is known; any other destination clears it.)
+    if (toStack && fromZone != ZoneNames::STACK) {
+        xPaid = -1;
+        timesKicked = -1;
+        buybackPaid = false;
+    } else if (!toStack) {
+        castFromZone.clear();
+        castTaxOwed = 0;
+    }
+    if (!toTable && !toStack) {
+        xPaid = -1; // the X it was cast with is only read while it is on the stack or the battlefield
+        timesKicked = -1;
+        buybackPaid = false;
+    }
+    if (!toTable) {
+        unearthed = false;
+    }
+    // ACTIVATION-LIMIT: the caller has already handed the count back to the source (if it was owed).
+    if (activationCounted && !resolving && fromZone == ZoneNames::STACK && !toStack) {
+        activationCounted = false;
+        activationCountedEpoch = -1;
+    }
+}
+
+void CardRulesState::resetOnEnterBattlefield()
+{
+    loyaltyPaidEpoch = -1; // a new permanent: no loyalty ability used yet
+    clearActivations();    // a new permanent: no activations counted yet
+}
+
+void CardRulesState::clearActivations()
+{
+    activationEpoch = -1;
+    activationCounts.clear();
+}
+
+QString CardRulesState::chosenSummary() const
+{
+    QStringList parts;
+    for (const QString &part : {chosenType, chosenColor}) {
+        if (!part.isEmpty()) {
+            parts.append(part);
+        }
+    }
+    return parts.join(QStringLiteral(", "));
+}
+
+void CardRulesState::fillInfo(ServerInfo_Card *info, bool faceDown, bool onBattlefield) const
+{
+    if (const QString chosen = chosenSummary(); !chosen.isEmpty()) {
+        info->set_chosen(chosen.toStdString());
+    }
+    if (!copyOf.isEmpty()) {
+        info->set_copy_of(copyOf.toStdString());
+    }
+    if (summoningSick && onBattlefield) {
+        info->set_summoning_sick(true);
+    }
+    if (damage > 0) {
+        info->set_damage(damage);
+    }
+    if (!faceDown && !activeFace.isEmpty()) {
+        info->set_active_face(activeFace.toStdString());
+    }
+}
+
+void CardRulesState::restore(const CardRulesState &snap)
+{
+    if (!snap.copyOf.isEmpty()) {
+        copyOf = snap.copyOf;
+    }
+}
+
+void Server_Card::resetOnZoneChange(const QString &fromZone, const QString &toZone, bool resetsCard)
+{
+    const QString priorActiveFace = rules.activeFace;
+    if (resetsCard) {
+        resetState(toZone == ZoneNames::STACK);
+    }
+    rules.resetOnZoneChange(fromZone, toZone);
+    // A face is only shown on the stack and the battlefield, and survives a move between them.
+    const bool faceSurvives = (fromZone == ZoneNames::STACK || fromZone == ZoneNames::TABLE) &&
+                              (toZone == ZoneNames::STACK || toZone == ZoneNames::TABLE);
+    if (faceSurvives) {
+        rules.activeFace = priorActiveFace;
+    }
 }
 
 namespace
@@ -118,27 +218,27 @@ QList<QPointer<Server_ArrowTarget>> pointers(const QList<Server_Card *> &cards)
 
 QList<Server_Card *> Server_Card::getChosenCards() const
 {
-    return liveCards(chosenCards);
+    return liveCards(rules.chosenCards);
 }
 
 QList<Server_Card *> Server_Card::getImprintedCards() const
 {
-    return liveCards(imprintedCards);
+    return liveCards(rules.imprintedCards);
 }
 
 void Server_Card::setChosenCards(const QList<Server_Card *> &cards)
 {
-    chosenCards = pointers(cards);
+    rules.chosenCards = pointers(cards);
 }
 
 void Server_Card::setImprintedCards(const QList<Server_Card *> &cards)
 {
-    imprintedCards = pointers(cards);
+    rules.imprintedCards = pointers(cards);
 }
 
 void Server_Card::setDamage(int _damage)
 {
-    damage = qBound(0, _damage, MAX_COUNTER_VALUE);
+    rules.damage = qBound(0, _damage, MAX_COUNTER_VALUE);
 }
 
 QString Server_Card::setAttribute(CardAttribute attribute, const QString &avalue, bool allCards)
@@ -187,9 +287,9 @@ QString Server_Card::setAttribute(CardAttribute attribute, const QString &avalue
             const int parsed = avalue.toInt(&ok);
             setDamage(ok ? parsed : 0);
             if (event) {
-                event->set_attr_value(QString::number(damage).toStdString());
+                event->set_attr_value(QString::number(rules.damage).toStdString());
             }
-            return QString::number(damage);
+            return QString::number(rules.damage);
         }
         case AttrSummoningSick:
             setSummoningSick(avalue == "1");
@@ -408,12 +508,6 @@ void Server_Card::getInfo(ServerInfo_Card *info)
     if (!annotation.isEmpty()) {
         info->set_annotation(annotation.toStdString());
     }
-    if (const QString chosen = chosenSummary(); !chosen.isEmpty()) {
-        info->set_chosen(chosen.toStdString());
-    }
-    if (!copyOf.isEmpty()) {
-        info->set_copy_of(copyOf.toStdString());
-    }
     if (isOfferedTrigger()) {
         info->set_ability_token(true);
         if (const Server_Card *source = getOfferedTriggerSource()) {
@@ -429,15 +523,7 @@ void Server_Card::getInfo(ServerInfo_Card *info)
     if (doesntUntap) {
         info->set_doesnt_untap(true);
     }
-    if (summoningSick && zone && zone->getName() == ZoneNames::TABLE) {
-        info->set_summoning_sick(true);
-    }
-    if (damage > 0) {
-        info->set_damage(damage);
-    }
-    if (!facedown && !activeFace.isEmpty()) {
-        info->set_active_face(activeFace.toStdString());
-    }
+    rules.fillInfo(info, facedown, zone && zone->getName() == ZoneNames::TABLE);
 
     QMapIterator<int, int> cardCounterIterator(counters);
     while (cardCounterIterator.hasNext()) {
