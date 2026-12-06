@@ -159,6 +159,8 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
                     facts.types.clear();
                 }
                 facts.typesMutable = typesMutable;
+                facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
+                facts.controlledByTarget = ctx.targetPlayer == player;
                 board.battlefield.append(facts);
             }
         }
