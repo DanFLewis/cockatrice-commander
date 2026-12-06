@@ -1,0 +1,5 @@
+Name:Sim Black Brute
+ManaCost:2 B B
+Types:Creature Sim Brute
+PT:4/3
+Oracle:
