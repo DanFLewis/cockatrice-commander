@@ -660,13 +660,14 @@ TEST_F(PhaseTriggersTest, HighestOpponentLifeLostGatesTheOffer)
     ASSERT_EQ(phase(players[0], 9), Response::RespOk);
     ASSERT_EQ(phase(players[0], 10), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty()); // nobody lost life
-    ASSERT_EQ(phase(players[0], 9), Response::RespOk);
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
+    ASSERT_EQ(nextTurn(players[1]), Response::RespOk);
+    ASSERT_EQ(nextTurn(players[2]), Response::RespOk);
     Command_IncCounter cmd;
     cmd.set_counter_id(Server_Player::LIFE_COUNTER_ID);
     cmd.set_delta(-2);
     GameEventStorage ges;
     ASSERT_EQ(players[1]->cmdIncCounter(cmd, rc, ges), Response::RespOk);
-    ASSERT_EQ(phase(players[0], 9), Response::RespOk);
     ASSERT_EQ(phase(players[0], 10), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 1);
 }
