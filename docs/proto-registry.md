@@ -122,3 +122,4 @@ extendee, so the same number may appear under different extendees.
 - PHASING (phasing, 2026-12-06): CardAttribute AttrPhasedOut = 12; ServerInfo_Card field 42 `phased_out`; NoticeType 70 `PHASED_OUT`, 71 `PHASED_IN`. No others.
 - FREEFORM-PROP (freeform-prop, 2026-12-06): GameCommand ext 1362 `Command_SetFreeformBattlefield` (SET_FREEFORM_BATTLEFIELD); ServerInfo_PlayerProperties field 14 `freeform_battlefield`. No others.
 - GRANTED-ABILITIES-S2 (branch granted-abilities-s2, 2026-12-06): message-local only: Command_TapForMana field 4 `ability_key`; Response_TapForMana field 8 `ability_key`, Response_TapForMana.Option field 8 `ability_key`. No global numbers.
+- I009-STACK (i009-stack, 2026-12-06): NoticeType 68 `SPELL_LEFT_STACK`. No others.
