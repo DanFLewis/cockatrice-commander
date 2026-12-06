@@ -89,6 +89,7 @@ void registerTapUntapAllChecks(EffectRegistry &registry);
 void registerProliferateChecks(EffectRegistry &registry);
 void registerAttachChecks(EffectRegistry &registry);
 void registerChooseChecks(EffectRegistry &registry);
+void registerExploreChecks(EffectRegistry &registry);
 void registerLibraryLookChecks(EffectRegistry &registry);
 void registerDigUntilChecks(EffectRegistry &registry);
 void registerSetStateChecks(EffectRegistry &registry);

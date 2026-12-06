@@ -17,6 +17,7 @@ set(HEADERS libcockatrice/rules/alt_cast_spec.h libcockatrice/rules/animate_spec
 add_library(
   libcockatrice_rules STATIC ${HEADERS} libcockatrice/rules/alt_cast_spec.cpp libcockatrice/rules/animate_spec.cpp
                              libcockatrice/rules/attach_spec.cpp libcockatrice/rules/card_script.cpp
+                             libcockatrice/rules/effects/explore.cpp
                              libcockatrice/rules/card_script_library.cpp libcockatrice/rules/combat_restriction.cpp libcockatrice/rules/static_condition.cpp
                              libcockatrice/rules/commander_pairing.cpp libcockatrice/rules/cost.cpp
                              libcockatrice/rules/cost_modifier.cpp libcockatrice/rules/count_expr.cpp libcockatrice/rules/defined_spec.cpp
