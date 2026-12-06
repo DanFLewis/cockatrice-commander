@@ -1828,6 +1828,7 @@ void Server_Game::registerTurnHooks()
     turnHooks.addTurnEnded([](Server_Game &game) { game.exileUnearthed(); });
     turnHooks.addTurnEnded([](Server_Game &game) { game.clearEotBuffsAtTurnEnd(); });
     turnHooks.addTurnEnded([](Server_Game &game) { game.clearEffectStaticsAtTurnEnd(); });
+    turnHooks.addTurnEnded([](Server_Game &game) { game.clearUntilNextTurnAtTurnStart(); });
     turnHooks.addTurnEnded([](Server_Game &game) { effecthandlers::returnGainedControl(game); });
     turnHooks.addPhaseBegan([](Server_Game &game, int, int toPhase) {
         if (toPhase >= END_PHASE) {
@@ -1889,7 +1890,7 @@ void Server_Game::clearEotBuffsAtTurnEnd()
     // ANIM-S2: a permanent animation stays until its permanent leaves the battlefield.
     const auto dropExpired = [this]() {
         const int before = eotBuffs.size();
-        eotBuffs.erase(std::remove_if(eotBuffs.begin(), eotBuffs.end(), [](const EndOfTurnBuff &b) { return !b.permanent; }),
+        eotBuffs.erase(std::remove_if(eotBuffs.begin(), eotBuffs.end(), [](const EndOfTurnBuff &b) { return !b.permanent && b.untilControllerId < 0; }),
                        eotBuffs.end());
         return before - int(eotBuffs.size());
     };
@@ -1928,7 +1929,7 @@ void Server_Game::clearEffectStaticsAtTurnEnd()
             }
             continue;
         }
-        if (!effectStatics[i].permanent) { // emblems stay for the rest of the game
+        if (!effectStatics[i].permanent && !effectStatics[i].untilNextTurn) { // emblems stay for the rest of the game
             effectStatics.removeAt(i);
             ++expired;
         }
@@ -1946,6 +1947,35 @@ void Server_Game::clearEffectStaticsAtTurnEnd()
         applyAdvisorySbas(ges);
         ges.sendToGame(this);
     }
+}
+
+void Server_Game::clearUntilNextTurnAtTurnStart()
+{
+    // DURATIONS: `UntilYourNextTurn` ends at its controller's next untap. Turn-ended hooks run with activePlayer already
+    // set to the player whose turn begins, so what that player made for "until your next turn" lapses now.
+    int expired = 0;
+    for (int i = effectStatics.size() - 1; i >= 0; --i) {
+        if (effectStatics[i].untilNextTurn && effectStatics[i].controllerId == activePlayer) {
+            effectStatics.removeAt(i);
+            ++expired;
+        }
+    }
+    const int before = eotBuffs.size();
+    eotBuffs.erase(std::remove_if(eotBuffs.begin(), eotBuffs.end(),
+                                  [this](const EndOfTurnBuff &b) { return b.untilControllerId == activePlayer; }),
+                   eotBuffs.end());
+    expired += before - int(eotBuffs.size());
+    if (expired == 0 || !automateCardEffects || !gameStarted) {
+        return;
+    }
+    GameEventStorage ges;
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::EFFECT_STATICS_ENDED);
+    notice.set_value(expired);
+    ges.enqueueGameEvent(notice, -1);
+    recomputeStatics(ges);
+    applyAdvisorySbas(ges);
+    ges.sendToGame(this);
 }
 
 void Server_Game::setActivePlayer(int _activePlayer)
