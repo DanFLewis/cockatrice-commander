@@ -354,7 +354,7 @@ const char *kScripts[][2] = {
     {"shroudbear", "Name:Test Shroud Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Shroud\n"},
     {"probear", "Name:Test Pro Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Protection from red\n"},
     {"warded", "Name:Test Warded Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Ward:2\n"},
-    {"cheap", "Name:Test Cheap Smite\nManaCost:B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature.Green\n"},
+    {"cheap", "Name:Test Cheap Smite\nManaCost:B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature.ThisTurnEntered\n"},
     {"modal", "Name:Test Modal\nManaCost:1 R\nTypes:Instant\n"
               "A:SP$ Destroy | ValidTgts$ Creature\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 1\n"},
     {"twice", "Name:Test Twice\nManaCost:1 R\nTypes:Instant\n"
@@ -6196,6 +6196,77 @@ TEST_F(ValakutTest, ALandFaceOnTheStackStillResolvesTheCastFront)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_TRUE(requestOf(ges).has_prompt());
     EXPECT_EQ(count(players[0], ZoneNames::TABLE), 0);
+}
+
+/// DESTROYALL-COLOR: real Forge mass-destroy scripts with colour selectors, registered under the deck's scriptless
+/// "Mystery Card". Test Bear is green (mana cost 1 G); Test Golem is colourless and indestructible.
+class ColorMassTest : public CardEffectsTest
+{
+protected:
+    bool loadReal(const QString &file, const QString &name)
+    {
+        const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+        QFile f(folder + "/" + file);
+        if (folder.isEmpty() || !f.open(QIODevice::ReadOnly)) {
+            return false;
+        }
+        QString text = QString::fromUtf8(f.readAll());
+        text.replace("Name:" + name, "Name:Mystery Card");
+        server.library.addScript("c/color_mass.txt", text);
+        return true;
+    }
+};
+
+TEST_F(ColorMassTest, PositiveColorSelectorDestroysOnlyThatColourAndUndoRestores)
+{
+    if (!loadReal("p/perish.txt", "Perish")) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Golem", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Mystery Card", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Golem"), 1);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 0);
+}
+
+TEST_F(ColorMassTest, ColourOfAnotherColourSpared)
+{
+    if (!loadReal("c/cleanse.txt", "Cleanse")) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Mystery Card", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Mystery Card"), 1);
+}
+
+TEST_F(ColorMassTest, NonColorSelectorDestroysEverythingElse)
+{
+    if (!loadReal("m/mass_calcify.txt", "Mass Calcify")) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Mystery Card", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
 }
 
 } // namespace
