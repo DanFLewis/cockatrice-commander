@@ -29,6 +29,7 @@ line there when you reserve one.
 | | 1352 | `Command_PayCost` |
 | | 1313 | `Command_DealCombatDamage` |
 | | 1360 | `Command_SetPhaseStops` |
+| | 1362 | `Command_SetFreeformBattlefield` |
 | `extend Response` | 1300 | `Response_ValidTargets` |
 | | 1305 | `Response_CardSupport` |
 | | 1310 | `Response_TapForMana` (`TAP_FOR_MANA`) |
@@ -119,3 +120,4 @@ extendee, so the same number may appear under different extendees.
 - PLAY-PERMISSION (play-permission, 2026-12-06): NoticeType 66 `LAND_PLAY_LIMIT`; ServerInfo_PlayerProperties field 13 `play_state`. Message-local: new serverinfo_play_state.proto (ServerInfo_PlayPermission fields 1-6, ServerInfo_PlayState fields 1-3). No others.
 - IMPULSE (impulse, 2026-12-06): no new numbers. ServerInfo_PlayPermission.Duration value 4 `UNTIL_END_OF_YOUR_NEXT_TURN`.
 - PHASING (phasing, 2026-12-06): CardAttribute AttrPhasedOut = 12; ServerInfo_Card field 42 `phased_out`; NoticeType 70 `PHASED_OUT`, 71 `PHASED_IN`. No others.
+- FREEFORM-PROP (freeform-prop, 2026-12-06): GameCommand ext 1362 `Command_SetFreeformBattlefield` (SET_FREEFORM_BATTLEFIELD); ServerInfo_PlayerProperties field 14 `freeform_battlefield`. No others.
