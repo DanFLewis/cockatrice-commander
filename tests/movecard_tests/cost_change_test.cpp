@@ -443,8 +443,8 @@ TEST_F(CostChangeTest, AbilityOwnReduceCostCountsTheBoardAndIsShown)
     Paid planned = pay(p, stack.last(), preview, Pay{.preview = true});
     ASSERT_EQ(planned.code, Response::RespOk);
     EXPECT_FALSE(planned.hasIssueContaining("may be changed"));
-    EXPECT_EQ(planned.response.base_cost(), "3U");
-    EXPECT_EQ(planned.response.cost(), "2U");
+    EXPECT_EQ(planned.response.base_cost(), "3 U Discard<1/CARDNAME>");
+    EXPECT_EQ(planned.response.cost(), "2 U Discard<1/CARDNAME>");
     EXPECT_EQ(planned.response.adjustments_size(), 1);
 }
 
@@ -487,7 +487,7 @@ TEST_F(CostChangeTest, RealChannelLandReducedPerLegendaryCreature)
     GameEventStorage preview;
     Paid planned = pay(p, stack.last(), preview, Pay{.preview = true});
     ASSERT_EQ(planned.code, Response::RespOk);
-    EXPECT_EQ(planned.response.cost(), "2U");
+    EXPECT_EQ(planned.response.cost(), "2 U Discard<1/CARDNAME>");
 }
 
 TEST_F(CostChangeTest, SpellStaticsDoNotPriceAbilities)
