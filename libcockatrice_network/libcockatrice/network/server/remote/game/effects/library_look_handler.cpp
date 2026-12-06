@@ -14,6 +14,7 @@
 #include "../server_rules_support.h"
 
 #include <QHash>
+#include <QSet>
 #include <QVariant>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -365,12 +366,13 @@ public:
             }
             // The option's card id is the card's place in the library, since the prompt looks cards up in the
             // hidden library by position; the key is the card's id, which stays valid for the stored answers.
+            QSet<const Server_Card *> uncheckedCards; // set by the dig before its pick
             auto options = [&](const QList<Server_Card *> &cards) {
                 QList<PromptOption> list;
                 for (const Server_Card *c : cards) {
                     PromptOption o;
                     o.key = keyOf(c);
-                    o.label = c->getName();
+                    o.label = uncheckedCards.contains(c) ? effectsupport::uncheckedLabel(c->getName()) : c->getName();
                     o.playerId = p->getPlayerId();
                     o.zoneName = ZoneNames::DECK;
                     o.cardId = positionById.value(c->getId());
@@ -401,16 +403,16 @@ public:
             if (isDig) {
                 // Only cards that match ChangeValid$ can be taken; without it every looked card can.
                 QList<Server_Card *> eligible;
+                QSet<const Server_Card *> unchecked; // offered by hand, marked; never taken for the player
                 for (Server_Card *c : looked) {
                     rules::CardFacts facts = serverrules::factsOf(*ctx.library, c, true, false);
                     facts.ownerKnown = true; // a library is its owner's
                     facts.youOwn = true;
                     const rules::Match m = selector.matches(facts);
                     if (m == rules::Match::Unknown) {
-                        return QStringLiteral("a card in the library can't be checked against %1; resolve it by hand")
-                            .arg(changeValid);
-                    }
-                    if (m == rules::Match::Yes) {
+                        unchecked.insert(c); // the player is looking at it anyway; the label says it wasn't checked
+                        eligible.append(c);
+                    } else if (m == rules::Match::Yes) {
                         eligible.append(c);
                     }
                 }
@@ -431,14 +433,17 @@ public:
                     }
                 }
                 const int take = qMin(change, int(eligible.size()));
-                const int least = (optional || takeAny) ? 0 : take;
+                const int least = (optional || takeAny) ? 0 : qMin(take, int(eligible.size() - unchecked.size()));
+                uncheckedCards = unchecked;
                 if (take == 0) {
                     // nothing to take
-                } else if (least == eligible.size()) {
+                } else if (unchecked.isEmpty() && least == eligible.size()) {
                     chosen = eligible; // nothing to choose
                 } else if (!pick(QStringLiteral("Look at the top %1 cards: choose %2 to put into your %3")
-                                     .arg(n).arg(take == 1 ? QStringLiteral("a card") : QStringLiteral("up to %1 cards").arg(take),
-                                                 pickedName),
+                                         .arg(n)
+                                         .arg(take == 1 ? QStringLiteral("a card") : QStringLiteral("up to %1 cards").arg(take),
+                                              pickedName) +
+                                     effectsupport::uncheckedNote(int(unchecked.size())),
                                  least, take, eligible, chosen)) {
                     return {};
                 }

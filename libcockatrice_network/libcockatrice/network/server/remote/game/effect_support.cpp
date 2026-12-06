@@ -958,4 +958,24 @@ void withdrawOffers(Server_Game *game, const QList<QPair<int, int>> &offers, Gam
     }
 }
 
+bool tooManyUnchecked(int unchecked, int considered)
+{
+    return unchecked > 0 && unchecked * 4 > considered;
+}
+
+QString uncheckedLabel(const QString &name)
+{
+    return QStringLiteral("%1 (not checked)").arg(name);
+}
+
+QString uncheckedNote(int unchecked)
+{
+    if (unchecked <= 0) {
+        return {};
+    }
+    return unchecked == 1 ? QStringLiteral(" (1 card the server can't check is listed as \"not checked\"; choose it only if it fits)")
+                          : QStringLiteral(" (%1 cards the server can't check are listed as \"not checked\"; choose them only if they fit)")
+                                .arg(unchecked);
+}
+
 } // namespace effectsupport

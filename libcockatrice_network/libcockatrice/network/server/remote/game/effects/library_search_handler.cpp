@@ -27,6 +27,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/link_condition.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <QSet>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/rules/zone_move_spec.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -290,6 +291,8 @@ QString effecthandlers::planLibrarySearch(const rules::ScriptAbility &link,
     }
     // Nothing names a library card in a message the table sees: a refusal reaches everyone.
     QList<Server_Card *> candidates;
+    QSet<const Server_Card *> unchecked; // candidates the server couldn't check: offered by hand, marked
+    int considered = 0;
     for (Server_Card *card : deck->getCards()) {
         if (ctx.remembered && ctx.remembered->movedFromLibrary.contains(card)) {
             continue; // an earlier link of this plan already takes it
@@ -304,21 +307,29 @@ QString effecthandlers::planLibrarySearch(const rules::ScriptAbility &link,
         facts.rememberedKnown = ctx.remembered != nullptr;
         facts.isRemembered = ctx.remembered && ctx.remembered->cards.contains(card);
         const rules::Match m = selector.matches(facts);
+        ++considered;
         if (m == rules::Match::Unknown) {
-            return QStringLiteral("a card in the library can't be checked against %1; search by hand").arg(valid);
-        }
-        if (m == rules::Match::Yes) {
+            unchecked.insert(card);
+            candidates.append(card);
+        } else if (m == rules::Match::Yes) {
             candidates.append(card);
         }
+    }
+    if (effectsupport::tooManyUnchecked(int(unchecked.size()), considered)) {
+        return QStringLiteral("%1 of %2 cards in the library can't be checked against %3; search by hand")
+            .arg(unchecked.size())
+            .arg(considered)
+            .arg(valid);
     }
     if (candidates.size() > kMaxSearchOptions) {
         return QStringLiteral("more than %1 cards match; search by hand").arg(kMaxSearchOptions);
     }
     // Picking among known, remembered cards with `Mandatory$ True`: the player must take as many as the link allows.
+    // Unchecked cards are never taken on the player's behalf.
     const bool mustTake = fromRemembered && link.param(QStringLiteral("Mandatory")).trimmed() == QLatin1String("True");
-    const int required = mustTake ? qMin(wanted, int(candidates.size())) : 0;
+    const int required = mustTake ? qMin(wanted, int(candidates.size() - unchecked.size())) : 0;
     QList<Server_Card *> chosenCards;
-    if (!candidates.isEmpty() && required == candidates.size()) {
+    if (!candidates.isEmpty() && unchecked.isEmpty() && required == candidates.size()) {
         chosenCards = candidates; // nothing to choose: they all go
     } else if (!candidates.isEmpty()) {
         PromptSpec prompt;
@@ -336,11 +347,12 @@ QString effecthandlers::planLibrarySearch(const rules::ScriptAbility &link,
                                                                                 : QStringLiteral("to put into exile");
         prompt.text = QStringLiteral("Search your library: choose %1 %2%3")
                           .arg(wanted == 1 ? QStringLiteral("a card") : QStringLiteral("up to %1 cards").arg(wanted), where,
-                               required > 0 ? QString() : QStringLiteral(", or none"));
+                               required > 0 ? QString() : QStringLiteral(", or none")) +
+                      effectsupport::uncheckedNote(int(unchecked.size()));
         for (const Server_Card *card : candidates) {
             PromptOption o;
             o.key = QStringLiteral("c%1").arg(card->getId());
-            o.label = card->getName();
+            o.label = unchecked.contains(card) ? effectsupport::uncheckedLabel(card->getName()) : card->getName();
             o.playerId = searcher->getPlayerId();
             o.zoneName = ZoneNames::DECK;
             o.cardId = positionOf(deck, card->getId());

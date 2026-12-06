@@ -1883,3 +1883,64 @@ TEST(ScriptSupport, ContinuousLayersAddTypeConditionAddAbility)
     face.statics.append(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ Ping"));
     EXPECT_TRUE(checkSupport(face).vetoReasons.contains("static-param:Continuous.AddAbility.Damage"));
 }
+
+// LIB-UNKNOWN: the deck-file names that didn't reach a script.
+TEST(CardScriptLibrary, JoinedNameOfATwoFacedCardIsItsFrontFace)
+{
+    CardScriptLibrary library;
+    library.addScript("adventure", "Name:Test Knight\nManaCost:1 G\nTypes:Creature Human Knight\nPT:2/2\n"
+                                   "AlternateMode:Adventure\nALTERNATE\nName:Test Errand\nManaCost:G\nTypes:Sorcery Adventure\n");
+    library.addScript("omen", "Name:Test Dragon\nManaCost:4 U\nTypes:Creature Dragon\nPT:5/5\n"
+                              "AlternateMode:Omen\nALTERNATE\nName:Test Coil\nManaCost:1 U\nTypes:Instant Omen\n");
+    for (const char *name : {"Test Knight // Test Errand", "test dragon // test coil"}) {
+        const auto lookup = library.find(name);
+        ASSERT_TRUE(lookup) << name;
+        EXPECT_EQ(lookup.face, 0) << name; // the front face, not the joined split form
+        EXPECT_TRUE(lookup.script->faces[0].types.startsWith("Creature")) << name;
+    }
+}
+
+TEST(CardScriptLibrary, JoinedNameUsesCopyFaceFromForAnUnnamedBackFace)
+{
+    CardScriptLibrary library;
+    library.addScript("spell", "Name:Test Return\nManaCost:3 W W\nTypes:Sorcery\n");
+    library.addScript("prepare", "Name:Test Fox\nManaCost:2 W\nTypes:Creature Fox\nPT:2/3\nAlternateMode:Prepare\n"
+                                 "\nALTERNATE\n\nCopyFaceFrom:Test Return\n");
+    const auto lookup = library.find("Test Fox // Test Return");
+    ASSERT_TRUE(lookup);
+    EXPECT_EQ(lookup.face, 0);
+    EXPECT_EQ(lookup.script->faces[0].name, "Test Fox");
+    // The copied card keeps its own script.
+    const auto own = library.find("Test Return");
+    ASSERT_TRUE(own);
+    EXPECT_EQ(own.script->faces[0].name, "Test Return");
+}
+
+TEST(CardScriptLibrary, JoinedNameNeverReplacesASplitCardOrAnotherCard)
+{
+    CardScriptLibrary library;
+    library.addScript("split", "Name:Test Left\nManaCost:R\nTypes:Instant\nAlternateMode:Split\nALTERNATE\n"
+                               "Name:Test Right\nManaCost:G\nTypes:Instant\n");
+    EXPECT_EQ(library.find("Test Left // Test Right").face, -1);
+    library.addScript("named", "Name:Test Front // Test Back\nManaCost:1\nTypes:Artifact\n");
+    library.addScript("dfc", "Name:Test Front\nManaCost:2\nTypes:Artifact\nAlternateMode:DoubleFaced\nALTERNATE\n"
+                             "Name:Test Back\nTypes:Land\n");
+    const auto lookup = library.find("Test Front // Test Back");
+    ASSERT_TRUE(lookup);
+    EXPECT_EQ(lookup.script->faces[0].manaCost, "1");
+}
+
+TEST(CardScriptLibrary, FoldedNamesFindAccentsQuotesAndSlashSpacing)
+{
+    CardScriptLibrary library;
+    library.addScript("accent", QString::fromUtf8("Name:Test Lim-D\u00fbl's Hoard\nManaCost:2 B\nTypes:Enchantment\n"));
+    library.addScript("plain", "Name:Test Cloud's Edge\nManaCost:1\nTypes:Artifact\n");
+    library.addScript("split", "Name:Test Up\nManaCost:R\nTypes:Instant\nAlternateMode:Split\nALTERNATE\n"
+                               "Name:Test Down\nManaCost:G\nTypes:Instant\n");
+    EXPECT_TRUE(library.find("Test Lim-Dul's Hoard"));
+    EXPECT_TRUE(library.find(QString::fromUtf8("test lim-d\u00fbl\u2019s hoard")));
+    EXPECT_TRUE(library.find(QString::fromUtf8("Test Cloud\u2019s Edge")));
+    EXPECT_TRUE(library.find("Test Up//Test Down"));
+    EXPECT_FALSE(library.find("Test Clouds Edge"));
+    EXPECT_EQ(CardScriptLibrary::foldName(QString::fromUtf8("  \u00c6ther  Vial ")), QString::fromUtf8("aether vial"));
+}
