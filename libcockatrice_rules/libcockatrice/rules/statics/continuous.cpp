@@ -82,6 +82,11 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             if (pt.defining && value.trimmed() != QLatin1String("Card.Self")) {
                 reasons.append(QStringLiteral("cda:param.Affected"));
             }
+            // A player word names the player a land-play static changes; it is not a card selector.
+            if (ability.has(QStringLiteral("AdjustLandPlays")) &&
+                ValidSelector::parsePlayerWord(value) != ValidSelector::PlayerWord::None) {
+                continue;
+            }
             for (const QString &part : ValidSelector::parse(value).unsupported) {
                 reasons.append(QStringLiteral("valid:") + part);
             }

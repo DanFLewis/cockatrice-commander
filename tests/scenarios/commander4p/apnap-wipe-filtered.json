@@ -1,0 +1,106 @@
+{
+  "name": "apnap-wipe-filtered",
+  "origin": "DESTROYALL-DIES: a DestroyAll with a Valid filter (creatures you do not control) offers dies triggers only for the creatures it destroys, turn order from the caster; the caster's own creature offers none.",
+  "players": 4,
+  "commander": true,
+  "cards": [
+    "Plague Wind",
+    "Zulaport Cutthroat"
+  ],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {
+      "hand": [
+        "Plague Wind"
+      ],
+      "battlefield": [
+        "Zulaport Cutthroat"
+      ]
+    },
+    "B": {
+      "battlefield": [
+        "Zulaport Cutthroat"
+      ]
+    },
+    "C": {
+      "battlefield": [
+        "Zulaport Cutthroat"
+      ]
+    },
+    "D": {
+      "battlefield": [
+        "Zulaport Cutthroat"
+      ]
+    }
+  },
+  "steps": [
+    {
+      "by": "A",
+      "do": "move",
+      "card": "Plague Wind",
+      "from": "hand",
+      "to": "stack",
+      "expect": {
+        "zones": {
+          "A.stack": [
+            "Plague Wind"
+          ]
+        }
+      }
+    },
+    {
+      "by": "A",
+      "do": "resolve",
+      "card": "Plague Wind",
+      "expect": {
+        "zones": {
+          "A.battlefield": [
+            "Zulaport Cutthroat"
+          ],
+          "B.battlefield": [],
+          "C.battlefield": [],
+          "D.battlefield": []
+        },
+        "offers": [
+          {
+            "owner": "B",
+            "source": "Zulaport Cutthroat"
+          },
+          {
+            "owner": "C",
+            "source": "Zulaport Cutthroat"
+          },
+          {
+            "owner": "D",
+            "source": "Zulaport Cutthroat"
+          }
+        ],
+        "offer_order": [
+          "B",
+          "C",
+          "D"
+        ]
+      }
+    },
+    {
+      "by": "B",
+      "do": "resolve_offer",
+      "source": "Zulaport Cutthroat"
+    },
+    {
+      "by": "C",
+      "do": "resolve_offer",
+      "source": "Zulaport Cutthroat"
+    },
+    {
+      "by": "D",
+      "do": "resolve_offer",
+      "source": "Zulaport Cutthroat"
+    },
+    {
+      "by": "A",
+      "do": "assert_reconnect_parity"
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+#include <gtest/gtest.h>
+#include <libcockatrice/rules/player_spec.h>
+#include <libcockatrice/rules/repeat_each.h>
+
+using rules::PlayerSpec;
+using Kind = PlayerSpec::Kind;
+
+TEST(PlayerSpecTest, ReadsEveryFormTheResolverKnows)
+{
+    EXPECT_EQ(PlayerSpec::parse("You").kind, Kind::You);
+    EXPECT_EQ(PlayerSpec::parse(" Player ").kind, Kind::Each);
+    EXPECT_EQ(PlayerSpec::parse("Opponent").kind, Kind::Opponents);
+    EXPECT_EQ(PlayerSpec::parse("Player.Opponent").kind, Kind::Opponents);
+    EXPECT_EQ(PlayerSpec::parse("ChosenPlayer").kind, Kind::ChosenPlayer);
+    EXPECT_EQ(PlayerSpec::parse("TargetedController").kind, Kind::TargetedController);
+    EXPECT_EQ(PlayerSpec::parse("TriggeredPlayer").kind, Kind::TriggeredPlayer);
+    EXPECT_EQ(PlayerSpec::parse("TriggeredActivator").kind, Kind::TriggeredActivator);
+    EXPECT_EQ(PlayerSpec::parse("TriggeredCardController").kind, Kind::TriggeredCardController);
+    EXPECT_EQ(PlayerSpec::parse("TriggeredCardOwner").kind, Kind::TriggeredCardOwner);
+    EXPECT_EQ(PlayerSpec::parse("TriggeredDefendingPlayer").kind, Kind::TriggeredDefendingPlayer);
+    EXPECT_EQ(PlayerSpec::parse("TriggeredAttackerController").kind, Kind::TriggeredAttackerController);
+}
+
+TEST(PlayerSpecTest, RememberedPlayerCarriesTheIterationId)
+{
+    const PlayerSpec spec = PlayerSpec::parse(QStringLiteral("%1:2").arg(rules::kRememberedPlayer));
+    EXPECT_EQ(spec.kind, Kind::RememberedPlayer);
+    EXPECT_EQ(spec.rememberedId, 2);
+}
+
+TEST(PlayerSpecTest, UnknownFormsAreUnsupportedAndKeepTheirName)
+{
+    for (const char *form : {"Player.Other", "Targeted", "TargetedOwner", "Targeted & You", "", "Opponents", "you"}) {
+        const PlayerSpec spec = PlayerSpec::parse(form);
+        EXPECT_EQ(spec.kind, Kind::Unsupported) << form;
+        EXPECT_EQ(spec.form, QString(form)) << form;
+    }
+}
+
+TEST(PlayerSpecTest, OnlyTheTriggeredKindsReadTheOffer)
+{
+    EXPECT_TRUE(PlayerSpec::parse("TriggeredActivator").usesTriggered());
+    EXPECT_TRUE(PlayerSpec::parse("TriggeredCardOwner").usesTriggered());
+    EXPECT_FALSE(PlayerSpec::parse("You").usesTriggered());
+    EXPECT_FALSE(PlayerSpec::parse("ChosenPlayer").usesTriggered());
+}

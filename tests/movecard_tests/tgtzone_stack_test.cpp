@@ -1,0 +1,513 @@
+/** @file tgtzone_stack_test.cpp
+ *  @brief Tests for ChangeZone with `Origin$ Stack` / `TgtZone$ Stack` (I-009): a spell leaves a stack without
+ *         resolving or being countered, alone or mixed with a battlefield target, with undo. Reprieve and Sink into
+ *         Stupor are the Forge scripts' own text; the rest are made-up cards.
+ *  @ingroup Tests
+ */
+
+#include "game/game_config.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+class LowestRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+};
+
+const char *kScripts[][2] = {
+    // The Forge scripts' own text (Sink into Stupor is its front face).
+    {"reprieve", "Name:Reprieve\nManaCost:1 W\nTypes:Instant\n"
+                 "A:SP$ ChangeZone | ValidTgts$ Card.inZoneStack | TgtZone$ Stack | Origin$ Stack | Destination$ Hand | SubAbility$ DBDraw\n"
+                 "SVar:DBDraw:DB$ Draw\n"},
+    {"sink", "Name:Sink into Stupor\nManaCost:1 U U\nTypes:Instant\n"
+             "A:SP$ ChangeZone | ValidTgts$ Permanent.nonLand+OppCtrl,Card.inZoneStack+OppCtrl | TgtZone$ Stack,Battlefield | Origin$ Battlefield,Stack | Destination$ Hand\n"},
+    // Made-up shapes for the other destinations.
+    {"banish", "Name:Test Banish\nManaCost:U\nTypes:Instant\n"
+               "A:SP$ ChangeZone | TargetType$ Spell | ValidTgts$ Card | TgtZone$ Stack | Origin$ Stack | Destination$ Exile | RememberChanged$ True\n"},
+    {"tuck", "Name:Test Tuck\nManaCost:U\nTypes:Instant\n"
+             "A:SP$ ChangeZone | ValidTgts$ Card.inZoneStack | TgtZone$ Stack | Origin$ Stack | Destination$ Library | LibraryPosition$ -1\n"},
+    {"topdeck", "Name:Test Topdeck\nManaCost:U\nTypes:Instant\n"
+                "A:SP$ ChangeZone | ValidTgts$ Card.inZoneStack | TgtZone$ Stack | Origin$ Stack | Destination$ Library | LibraryPosition$ 0\n"},
+    {"second", "Name:Test Second\nManaCost:U\nTypes:Instant\n"
+               "A:SP$ ChangeZone | ValidTgts$ Card.inZoneStack | TgtZone$ Stack | Origin$ Stack | Destination$ Library | LibraryPosition$ 1\n"},
+    {"insight", "Name:Test Insight\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 2\n"},
+    {"decay", "Name:Test Decay\nManaCost:B G\nTypes:Instant\nK:CantBeCountered\nA:SP$ Draw | NumCards$ 1\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"waste", "Name:Test Waste\nTypes:Land\n"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    for (const char *name : {"Reprieve", "Sink into Stupor", "Test Banish", "Test Tuck", "Test Topdeck", "Test Second",
+                             "Test Insight", "Test Insight", "Test Decay", "Test Waste", "Sink into Stupor"}) {
+        deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 60; ++i) {
+        deck.addCard("Test Bear", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+QList<Event_GameLogNotice> noticesOf(const GameEventStorage &ges, Event_GameLogNotice::NoticeType type)
+{
+    QList<Event_GameLogNotice> result;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext) &&
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() == type) {
+            result.append(event.GetExtension(Event_GameLogNotice::ext));
+        }
+    }
+    return result;
+}
+
+QString refusalOf(const GameEventStorage &ges)
+{
+    const auto refused = noticesOf(ges, Event_GameLogNotice::RESOLVE_REFUSED);
+    return refused.isEmpty() ? QString() : QString::fromStdString(refused.first().reason());
+}
+
+class TgtZoneStackTest : public ::testing::Test
+{
+protected:
+    LowestRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[3];
+    QuietUserInterface *uis[3] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[3] = {};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &script : kScripts) {
+            server.library.addScript(script[0], script[1]);
+        }
+        for (int i = 0; i < 3; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame(bool automate = true)
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 3,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = automate};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 3; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    static Server_CardZone *zone(Server_Player *player, const char *name)
+    {
+        return player->getZones().value(name, nullptr);
+    }
+
+    static int count(Server_Player *player, const char *zoneName, const QString &cardName = {})
+    {
+        int n = 0;
+        for (const Server_Card *card : zone(player, zoneName)->getCards()) {
+            n += cardName.isEmpty() || card->getName() == cardName ? 1 : 0;
+        }
+        return n;
+    }
+
+    /// Moves the first card called @p name from the library to @p to and returns it.
+    static Server_Card *put(Server_Player *player, const QString &name, const char *to)
+    {
+        for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
+            const QList<Server_Card *> cards = zone(player, from)->getCards();
+            for (int i = 0; i < cards.size(); ++i) {
+                Server_Card *card = cards[i];
+                if (card->getName() == name) {
+                    // Leaving a hidden zone gives the card a new id, so find it by what's new.
+                    const QList<Server_Card *> before = zone(player, to)->getCards();
+                    CardToMove move;
+                    // A hidden zone (the library) addresses cards by position.
+                    move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : card->getId());
+                    GameEventStorage ges;
+                    EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
+                              Response::RespOk);
+                    for (Server_Card *moved : zone(player, to)->getCards()) {
+                        if (!before.contains(moved)) {
+                            return moved;
+                        }
+                    }
+                    ADD_FAILURE() << name.toStdString() << " did not arrive";
+                    return nullptr;
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    static Response::ResponseCode arrow(Server_Player *player, const Server_Card *spell, const Server_Card *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(spell->getZone()->getPlayer()->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(target->getZone()->getName().toStdString());
+        cmd.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(card->getId());
+        ResponseContainer rc(0);
+        return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode query(Server_Player *player, const Server_Card *card, Response_ValidTargets &out)
+    {
+        Command_QueryValidTargets cmd;
+        cmd.set_card_id(card->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const auto code = player->cmdQueryValidTargets(cmd, rc, ges);
+        if (code == Response::RespOk) {
+            const auto *re = dynamic_cast<const Response_ValidTargets *>(rc.getResponseExtension());
+            EXPECT_NE(re, nullptr);
+            if (re) {
+                out = *re;
+            }
+        }
+        return code;
+    }
+
+    static bool hasCard(const google::protobuf::RepeatedPtrField<Response_ValidTargets::CardRef> &refs,
+                        const Server_Player *owner,
+                        const Server_Card *card)
+    {
+        for (const auto &ref : refs) {
+            if (ref.player_id() == owner->getPlayerId() && ref.card_id() == card->getId()) {
+                return true;
+            }
+        }
+        return false;
+    }
+};
+
+TEST_F(TgtZoneStackTest, SupportCheck)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    for (const char *automated : {
+             "SP$ ChangeZone | ValidTgts$ Card.inZoneStack | TgtZone$ Stack | Origin$ Stack | Destination$ Hand | SubAbility$ DBDraw",
+             "DB$ ChangeZone | ValidTgts$ Card.YouDontCtrl | TargetType$ Spell | TgtZone$ Stack | Origin$ Stack | Destination$ Hand",
+             "DB$ ChangeZone | TargetType$ Spell | ValidTgts$ Card | TgtZone$ Stack | Origin$ Stack | Destination$ Exile | RememberChanged$ True",
+             "SP$ ChangeZone | ValidTgts$ Permanent.nonLand+OppCtrl,Card.inZoneStack+OppCtrl | TgtZone$ Stack,Battlefield | Origin$ Battlefield,Stack | Destination$ Hand",
+             "SP$ ChangeZone | ValidTgts$ Card.inZoneStack | TgtZone$ Stack | Origin$ Stack | Destination$ Library | LibraryPosition$ -1",
+         }) {
+        EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(automated)), QStringList{}) << automated;
+    }
+    for (const char *manual : {
+             // abilities, other destinations, library position N, unmatched zone lists and several targets stay manual
+             "SP$ ChangeZone | TargetType$ Spell,Activated | ValidTgts$ Card | TgtZone$ Stack | Origin$ Stack | Destination$ Hand",
+             "SP$ ChangeZone | TargetType$ Spell | ValidTgts$ Card | TgtZone$ Battlefield | Origin$ Battlefield | Destination$ Hand",
+             "SP$ ChangeZone | ValidTgts$ Card.inZoneStack | TgtZone$ Stack | Origin$ Stack | Destination$ Graveyard",
+             "SP$ ChangeZone | ValidTgts$ Card.inZoneStack | TgtZone$ Stack | Origin$ Stack | Destination$ Library | LibraryPosition$ 1",
+             "SP$ ChangeZone | ValidTgts$ Card.inZoneStack | TgtZone$ Stack | Origin$ Battlefield | Destination$ Hand",
+             "SP$ ChangeZone | ValidTgts$ Card.inZoneStack | TgtZone$ Stack | Origin$ Stack,Graveyard | Destination$ Hand",
+             "SP$ ChangeZone | ValidTgts$ Card.inZoneStack | TgtZone$ Stack | Origin$ Stack | Destination$ Hand | TargetMax$ MaxTgts",
+         }) {
+        EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(manual)).isEmpty()) << manual;
+    }
+}
+
+TEST_F(TgtZoneStackTest, ReprieveReturnsAnUncounterableSpellToItsOwnersHandThenDraws)
+{
+    startGame();
+    Server_Card *victim = put(players[1], "Test Decay", ZoneNames::STACK); // can't be countered; it still moves
+    Server_Card *reprieve = put(players[0], "Reprieve", ZoneNames::STACK);
+    const int handBefore = count(players[0], ZoneNames::HAND);
+    const int victimSlot = game->globalStackIndexOf(1, victim->getId());
+    ASSERT_EQ(arrow(players[0], reprieve, victim), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], reprieve, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::STACK), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::HAND, "Test Decay"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Reprieve"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), handBefore + 1) << "the Draw link ran";
+    const auto left = noticesOf(ges, Event_GameLogNotice::SPELL_LEFT_STACK);
+    ASSERT_EQ(left.size(), 1);
+    EXPECT_EQ(left.first().card_name(), "Test Decay");
+    EXPECT_EQ(left.first().zone_name(), ZoneNames::HAND);
+    EXPECT_TRUE(noticesOf(ges, Event_GameLogNotice::SPELL_COUNTERED).isEmpty()) << "not a counter";
+
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::HAND, "Test Decay"), 0);
+    ASSERT_EQ(count(players[1], ZoneNames::STACK, "Test Decay"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), handBefore);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Reprieve"), 1);
+    const Server_Card *restored = zone(players[1], ZoneNames::STACK)->getCards().first();
+    EXPECT_EQ(game->globalStackIndexOf(1, restored->getId()), victimSlot);
+}
+
+TEST_F(TgtZoneStackTest, ReprieveRefusesABattlefieldPermanent)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *reprieve = put(players[0], "Reprieve", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], reprieve, bear), Response::RespOk);
+    GameEventStorage ges;
+    resolve(players[0], reprieve, ges);
+    EXPECT_FALSE(refusalOf(ges).isEmpty());
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Reprieve"), 1);
+}
+
+TEST_F(TgtZoneStackTest, ExileRemembersAndUndoRestores)
+{
+    startGame();
+    Server_Card *victim = put(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *banish = put(players[0], "Test Banish", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], banish, victim), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], banish, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Insight"), 1);
+    ASSERT_EQ(noticesOf(ges, Event_GameLogNotice::SPELL_LEFT_STACK).size(), 1);
+    EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::SPELL_LEFT_STACK).first().zone_name(), ZoneNames::EXILE);
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::STACK, "Test Insight"), 1);
+}
+
+TEST_F(TgtZoneStackTest, LibraryTopAndBottomAndUndo)
+{
+    startGame();
+    for (const char *tucker : {"Test Tuck", "Test Topdeck"}) {
+        const bool bottom = QString(tucker) == QLatin1String("Test Tuck");
+        Server_Card *victim = put(players[1], "Test Insight", ZoneNames::STACK);
+        Server_Card *spell = put(players[0], tucker, ZoneNames::STACK);
+        const int librarySize = count(players[1], ZoneNames::DECK);
+        ASSERT_EQ(arrow(players[0], spell, victim), Response::RespOk);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+        ASSERT_EQ(count(players[1], ZoneNames::DECK), librarySize + 1);
+        const QList<Server_Card *> deck = zone(players[1], ZoneNames::DECK)->getCards();
+        EXPECT_EQ(deck.at(bottom ? deck.size() - 1 : 0)->getName(), "Test Insight") << tucker;
+        GameEventStorage undo;
+        ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk) << tucker;
+        EXPECT_EQ(count(players[1], ZoneNames::DECK), librarySize);
+        ASSERT_EQ(count(players[1], ZoneNames::STACK, "Test Insight"), 1) << tucker;
+        // clear the stack for the next round
+        CardToMove move;
+        move.set_card_id(zone(players[1], ZoneNames::STACK)->getCards().first()->getId());
+        GameEventStorage clear;
+        players[1]->moveCard(clear, zone(players[1], ZoneNames::STACK), {&move}, zone(players[1], ZoneNames::GRAVE), 0, 0);
+        move.set_card_id(zone(players[0], ZoneNames::STACK)->getCards().first()->getId());
+        players[0]->moveCard(clear, zone(players[0], ZoneNames::STACK), {&move}, zone(players[0], ZoneNames::GRAVE), 0, 0);
+    }
+}
+
+TEST_F(TgtZoneStackTest, LibraryPositionNStaysManual)
+{
+    startGame();
+    Server_Card *victim = put(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *spell = put(players[0], "Test Second", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, victim), Response::RespOk);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    EXPECT_FALSE(refusalOf(ges).isEmpty());
+    EXPECT_EQ(count(players[1], ZoneNames::STACK, "Test Insight"), 1);
+}
+
+TEST_F(TgtZoneStackTest, SinkIntoStuporListsOpponentSpellsAndNonlandPermanentsOnly)
+{
+    startGame();
+    Server_Card *oppSpell = put(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *ownSpell = put(players[0], "Test Decay", ZoneNames::STACK);
+    Server_Card *oppBear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *oppLand = put(players[1], "Test Waste", ZoneNames::TABLE);
+    Server_Card *ownBear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *sink = put(players[0], "Sink into Stupor", ZoneNames::STACK);
+    Response_ValidTargets all;
+    ASSERT_EQ(query(players[0], sink, all), Response::RespOk);
+    EXPECT_EQ(all.status(), Response_ValidTargets::OK);
+    EXPECT_TRUE(hasCard(all.legal_cards(), players[1], oppSpell));
+    EXPECT_TRUE(hasCard(all.legal_cards(), players[1], oppBear));
+    EXPECT_FALSE(hasCard(all.legal_cards(), players[1], oppLand)) << "a land";
+    EXPECT_FALSE(hasCard(all.legal_cards(), players[0], ownSpell)) << "my own spell";
+    EXPECT_FALSE(hasCard(all.legal_cards(), players[0], ownBear)) << "my own permanent";
+    EXPECT_FALSE(hasCard(all.legal_cards(), players[0], sink)) << "not itself";
+    for (const auto &ref : all.legal_cards()) {
+        if (ref.card_id() == oppSpell->getId() && ref.player_id() == players[1]->getPlayerId()) {
+            EXPECT_EQ(ref.zone(), "stack");
+        }
+    }
+    // the spell target goes to the hand, then the permanent target does the same
+    ASSERT_EQ(arrow(players[0], sink, oppSpell), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], sink, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::HAND, "Test Insight"), 1);
+    Server_Card *sink2 = put(players[0], "Sink into Stupor", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], sink2, oppBear), Response::RespOk);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], sink2, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::HAND, "Test Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 0);
+}
+
+TEST_F(TgtZoneStackTest, SinkIntoStuporRefusesALandAndAnOwnSpell)
+{
+    startGame();
+    Server_Card *oppLand = put(players[1], "Test Waste", ZoneNames::TABLE);
+    Server_Card *ownSpell = put(players[0], "Test Decay", ZoneNames::STACK);
+    Server_Card *sink = put(players[0], "Sink into Stupor", ZoneNames::STACK);
+    for (Server_Card *target : {oppLand, ownSpell}) {
+        ASSERT_EQ(arrow(players[0], sink, target), Response::RespOk);
+        GameEventStorage ges;
+        resolve(players[0], sink, ges);
+        EXPECT_FALSE(refusalOf(ges).isEmpty()) << target->getName().toStdString();
+        EXPECT_EQ(count(players[0], ZoneNames::STACK, "Sink into Stupor"), 1);
+        EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Decay"), 1);
+    }
+}
+
+TEST_F(TgtZoneStackTest, NothingResolvesWhenTheGameDoesNotAutomate)
+{
+    startGame(false);
+    Server_Card *victim = put(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *reprieve = put(players[0], "Reprieve", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], reprieve, victim), Response::RespOk);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], reprieve, ges), Response::RespFunctionNotAllowed);
+    EXPECT_EQ(count(players[1], ZoneNames::STACK, "Test Insight"), 1);
+    // by hand it still works: drag the spell from the stack to its owner's hand
+    CardToMove move;
+    move.set_card_id(victim->getId());
+    GameEventStorage manual;
+    EXPECT_EQ(players[1]->moveCard(manual, zone(players[1], ZoneNames::STACK), {&move}, zone(players[1], ZoneNames::HAND), 0, 0),
+              Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::HAND, "Test Insight"), 1);
+}
+
+} // namespace

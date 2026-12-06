@@ -44,12 +44,14 @@ struct ManaRecord
         int cardId = -1;
         int slot = 0;
         QString name;
+        bool discarded = false; ///< COST-PAID-LKI: discarded to the graveyard (undone from there), not exiled
     };
     QList<AltExiled> altExiled;
     QList<ResolveUndoStep> altLeft;
     int altLifePlayer = -1;
     int altLifeAmount = 0;
     bool kickRecorded = false; ///< PayCost: the payment set the spell's kick count or Buyback; undoing it clears them
+    bool paidRecorded = false; ///< PayCost (COST-PAID-LKI): the payment set the ability token's paid-card facts; undoing clears them
     bool xRecorded = false; ///< PayCost: the payment set the spell's xPaid; undoing it clears it
     /// PayCost (PW-LOYALTY): the payment moved the loyalty counters of permanent `loyaltySourceId` by `loyaltyDelta`
     /// (from `loyaltyBefore`) and used its turn's loyalty activation (`loyaltyPrevEpoch` is what it held before).

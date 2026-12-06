@@ -626,6 +626,39 @@ TEST(ScriptSupport, TriggerScopeGatesDamageAmountAndTriggeredCardProps)
     EXPECT_EQ(amount.evaluate(board), 3);
 }
 
+TEST(ScriptSupport, TriggerCountDamageAmountNeedsADamageDoneTrigger)
+{
+    const CountExpr expr = CountExpr::parseAmount("X", {{"X", "TriggerCount$DamageAmount"}});
+    ASSERT_TRUE(expr.isSupported());
+    EXPECT_TRUE(expr.usesTriggerDamageAmount());
+    EXPECT_FALSE(expr.usesTriggerLifeAmount());
+    BoardView board;
+    EXPECT_EQ(expr.evaluate(board), std::nullopt);
+    board.triggerDamageAmount = 3;
+    EXPECT_EQ(expr.evaluate(board), 3);
+
+    CardFace dealt;
+    dealt.triggers.append(ScriptAbility::parse("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | "
+                                               "CombatDamage$ True | TriggerZones$ Battlefield | Execute$ TrigToken"));
+    dealt.svars.insert("TrigToken", "DB$ Token | TokenAmount$ X | TokenScript$ w_1_1_soldier | TokenOwner$ You");
+    dealt.svars.insert("X", "TriggerCount$DamageAmount");
+    EXPECT_TRUE(checkSupport(dealt).abilities[0].supported) << checkSupport(dealt).abilities[0].reasons.join(",").toStdString();
+
+    // DamageDoneOnce batches several sources and its total is not recorded: stays manual.
+    CardFace once;
+    once.triggers.append(ScriptAbility::parse("Mode$ DamageDoneOnce | ValidSource$ Card.Self | ValidTarget$ Player | "
+                                              "CombatDamage$ True | TriggerZones$ Battlefield | Execute$ TrigToken"));
+    once.svars = dealt.svars;
+    EXPECT_FALSE(checkSupport(once).abilities[0].supported);
+
+    // Outside a DamageDone trigger the amount is unknown.
+    CardFace untap;
+    untap.triggers.append(
+        ScriptAbility::parse("Mode$ Untaps | ValidCard$ Card | TriggerZones$ Battlefield | Execute$ TrigToken"));
+    untap.svars = dealt.svars;
+    EXPECT_FALSE(checkSupport(untap).abilities[0].supported);
+}
+
 TEST(ScriptSupport, TriggerChainsMayHaveSeveralTargetedLinks)
 {
     CardFace face;

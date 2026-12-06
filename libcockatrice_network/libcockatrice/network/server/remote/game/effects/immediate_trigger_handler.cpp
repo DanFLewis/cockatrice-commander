@@ -54,6 +54,19 @@ bool compareCount(const QString &cmp, int count, bool &out)
     return true;
 }
 
+/// The player fields of @p event; the card pointers and amounts of the original trigger are not the reflexive one's.
+TriggerEventRecord playersOf(const TriggerEventRecord &event)
+{
+    TriggerEventRecord players;
+    players.player = event.player;
+    players.owner = event.owner;
+    players.activator = event.activator;
+    players.cardController = event.cardController;
+    players.defendingPlayer = event.defendingPlayer;
+    players.attackerController = event.attackerController;
+    return players;
+}
+
 class ImmediateTriggerEffect : public PlannedEffect
 {
 public:
@@ -63,12 +76,12 @@ public:
                            QString _activeFace,
                            Server_Card *_sourcePermanent,
                            QString _executeSvar,
-                           int _eventPlayer,
+                           TriggerEventRecord _eventPlayers,
                            int _eventCmc,
                            QString _annotation)
         : caster(_caster), name(std::move(_name)), providerId(std::move(_providerId)),
           activeFace(std::move(_activeFace)), sourcePermanent(_sourcePermanent),
-          executeSvar(std::move(_executeSvar)), eventPlayer(_eventPlayer), eventCmc(_eventCmc),
+          executeSvar(std::move(_executeSvar)), eventPlayers(std::move(_eventPlayers)), eventCmc(_eventCmc),
           annotation(std::move(_annotation))
     {
     }
@@ -86,8 +99,10 @@ public:
             offer->setActiveFace(activeFace);
         }
         offer->setOfferedTriggerSvar(executeSvar);
-        offer->setOfferedEventPlayer(eventPlayer);
-        offer->setOfferedEventCmc(eventCmc);
+        // The reflexive trigger sees the same players as the trigger that made it (S2: one field per Triggered* name).
+        TriggerEventRecord record = eventPlayers;
+        record.cmc = eventCmc;
+        offer->setOfferedEvent(record);
 
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::TRIGGER_OFFERED);
@@ -110,7 +125,7 @@ private:
     QString activeFace;
     QPointer<Server_ArrowTarget> sourcePermanent;
     QString executeSvar;
-    int eventPlayer;
+    TriggerEventRecord eventPlayers; ///< only the player fields are kept (see playersOf)
     int eventCmc;
     QString annotation;
 };
@@ -206,7 +221,7 @@ public:
 
         out.effects.append(std::make_shared<ImmediateTriggerEffect>(
             ctx.caster, sourceName, ctx.spell->getProviderId(), ctx.spell->getActiveFace(), ctx.sourcePermanent,
-            execute, ctx.spell->getOfferedEventPlayer(), eventCmc, annotation));
+            execute, playersOf(ctx.spell->getOfferedEvent()), eventCmc, annotation));
         return {};
     }
 

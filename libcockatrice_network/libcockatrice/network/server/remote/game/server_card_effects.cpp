@@ -6,6 +6,7 @@
 #include "defined_resolver.h"
 #include "effect_handler.h"
 #include "effect_support.h"
+#include "effects/token_replace.h"
 #include "effects/resolve_arms.h"
 #include "server_arrow.h"
 #include "server_card.h"
@@ -47,6 +48,7 @@
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/branch_spec.h>
+#include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/repeat_each.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
@@ -1039,47 +1041,21 @@ QString CardEffectResolver::resolve(Server_Card *card,
     const QList<Server_Player *> players = livePlayers(game);
     Server_Player *chosenPlayer = nullptr;
     Server_Player *targetedController = nullptr;
+    // PLAYER-SUBJECTS S1: definedresolver::resolvePlayers does the reading; this shim hands it the planning state. A
+    // form it refuses acts on nobody and is reported once planning reaches the next link (definedRefusal).
+    QString definedRefusal;
     auto definedPlayers = [&](const QString &defined) {
+        EffectPlanContext playersContext;
+        playersContext.game = game;
+        playersContext.caster = caster;
+        playersContext.spell = card;
+        playersContext.players = players;
+        playersContext.chosenPlayer = chosenPlayer;
+        playersContext.targetedController = targetedController;
         QList<Server_Player *> result;
-        if (defined == QLatin1String("ChosenPlayer")) {
-            if (chosenPlayer) {
-                result.append(chosenPlayer);
-            }
-            return result;
-        }
-        if (rules::isRememberedPlayer(defined)) {
-            // REPEAT-EACH: the player this iteration of a RepeatEach is on.
-            if (Server_Player *p = findLivePlayer(game, rules::rememberedPlayerId(defined))) {
-                result.append(p);
-            }
-            return result;
-        }
-        if (defined == QLatin1String("TargetedController")) {
-            if (targetedController && !targetedController->getConceded()) {
-                result.append(targetedController);
-            }
-            return result;
-        }
-        // TriggeredActivator: the player who cast the spell (SpellCast's event player) or activated the ability.
-        if (defined == QLatin1String("TriggeredPlayer") || defined == QLatin1String("TriggeredCardController") ||
-            defined == QLatin1String("TriggeredActivator")) {
-            if (Server_Player *p = findLivePlayer(game, card->getOfferedEventPlayer())) {
-                result.append(p);
-            }
-            return result;
-        }
-        if (defined == QLatin1String("TriggeredCardOwner")) {
-            if (Server_Player *p = findLivePlayer(game, card->getOfferedEventOwner())) {
-                result.append(p);
-            }
-            return result;
-        }
-        for (Server_Player *p : players) {
-            const bool you = p == caster;
-            if (defined == QLatin1String("Player") || (defined == QLatin1String("You") && you) ||
-                (defined != QLatin1String("You") && defined != QLatin1String("Player") && !you)) {
-                result.append(p);
-            }
+        const QString refusal = definedresolver::resolvePlayers(rules::PlayerSpec::parse(defined), playersContext, result);
+        if (!refusal.isEmpty() && definedRefusal.isEmpty()) {
+            definedRefusal = refusal;
         }
         return result;
     };
@@ -1362,7 +1338,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
             playerWasChosen = true;
         } else {
             bool run = true;
-            if (linkCheck.isEmpty() && link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True")) {
+            // LKI-PAID: an Optional$ Sacrifice with SacValid$ asks its own "up to Amount" pick instead.
+            if (linkCheck.isEmpty() && link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") &&
+                !(link.api == QLatin1String("Sacrifice") && link.has(QStringLiteral("SacValid")))) {
                 PromptSpec spec;
                 spec.kind = PromptSpec::Confirm;
                 const bool forTargetCtrl =
@@ -2110,6 +2088,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
         if (fizzled) {
             break; // every target was illegal: the spell does nothing
         }
+        if (!definedRefusal.isEmpty()) {
+            return definedRefusal;
+        }
         const rules::ScriptAbility &link = supportedLinks.at(linkIndex);
         const QString api = link.api;
         if (link.has(QStringLiteral("ValidTgts")) && !wardOffer) {
@@ -2727,6 +2708,13 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 }
                 tokenOwner = targetedController;
             }
+            // DOUBLE-TOKEN: replacement effects that change how many tokens are created under tokenOwner's control.
+            if (const QString reason =
+                    effectsupport::applyTokenReplacements(library, handlerContext.players, tokenOwner, tokenPlan);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            tokensPlanned = tokenPlan.total;
             for (const auto &made : tokenPlan.tokens) {
                 for (int n = 0; n < made.second; ++n) {
                     plannedTokenFacts.append(effectsupport::plannedTokenFacts(library, made.first, tokenOwner == caster,
@@ -2860,6 +2848,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
         }
     }
 
+    if (!definedRefusal.isEmpty()) {
+        return definedRefusal;
+    }
     if (supportedEffects == 0 && !choiceResolvedToNoOp && !fizzled) {
         if (!firstUnmodelledReason.isEmpty()) {
             return firstUnmodelledReason;

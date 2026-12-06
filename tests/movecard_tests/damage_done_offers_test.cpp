@@ -142,6 +142,12 @@ const char *kScripts[][2] = {
     {"odd", "Name:Test Odd Scout\nManaCost:G\nTypes:Creature Elf\nPT:2/2\n"
             "T:Mode$ DamageDone | ValidSource$ Card.Self | Bogus$ True | CombatDamage$ True | Execute$ TrigLife\n"
             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"biter", "Name:Test Biter\nManaCost:2 G\nTypes:Creature Beast\nPT:3/3\n"
+              "T:Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | CombatDamage$ True | "
+              "Execute$ TrigToken | TriggerDescription$ Whenever CARDNAME deals combat damage to a player, create that "
+              "many tokens.\n"
+              "SVar:TrigToken:DB$ Token | TokenAmount$ X | TokenScript$ g_1_1_saproling | TokenOwner$ You\n"
+              "SVar:X:TriggerCount$DamageAmount\n"},
     {"ogre", "Name:Test Ogre\nManaCost:4 G\nTypes:Creature Ogre\nPT:4/4\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -151,7 +157,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Scout", "Test Brawler", "Test Guard Dog", "Test Watcher", "Test Pack Banner",
-                             "Test Lightning Rod", "Test Zap", "Test Odd Scout", "Test Ogre", "Test Bear"}) {
+                             "Test Lightning Rod", "Test Zap", "Test Odd Scout", "Test Ogre", "Test Bear", "Test Biter"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 3; ++i) {
@@ -183,6 +189,7 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
+        server.library.addTokenScript("g_1_1_saproling", "Name:Saproling Token\nManaCost:no cost\nColors:green\nTypes:Creature Saproling\nPT:1/1\nOracle:\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -261,7 +268,8 @@ protected:
                         // The server only knows P/T from the client's card database; tests set it.
                         static const QMap<QString, QString> pts = {{"Test Bear", "2/2"},      {"Test Scout", "2/2"},
                                                                    {"Test Brawler", "2/2"},   {"Test Odd Scout", "2/2"},
-                                                                   {"Test Guard Dog", "1/4"}, {"Test Ogre", "4/4"}};
+                                                                   {"Test Guard Dog", "1/4"}, {"Test Ogre", "4/4"},
+                                                                   {"Test Biter", "3/3"}};
                         card->setPT(pts.value(name));
                         return card;
                     }
@@ -388,6 +396,30 @@ TEST_F(DamageDoneOffersTest, SelfTriggerIsOfferedForCombatDamageToAPlayer)
     EXPECT_EQ(mine[0]->getName(), "Test Scout");
     EXPECT_EQ(mine[0]->getOfferedTriggerSource(), scout);
     EXPECT_TRUE(offers(players[1]).isEmpty());
+}
+
+TEST_F(DamageDoneOffersTest, DamageAmountTokensMatchTheCombatDamageDealt)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    attack("Test Biter");
+    toDamage();
+    ASSERT_EQ(deal(), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 37);
+    const QList<Server_Card *> mine = offers(players[0]);
+    ASSERT_EQ(mine.size(), 1);
+    EXPECT_EQ(mine[0]->getOfferedEventAmount(), 3);
+    const int before = zone(players[0], ZoneNames::TABLE)->getCards().size();
+    Command_ResolveCard cmd;
+    cmd.set_card_id(mine[0]->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    int saprolings = 0;
+    for (const Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        saprolings += card->getName() == "Saproling Token" ? 1 : 0;
+    }
+    EXPECT_EQ(saprolings, 3);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), before + 3);
 }
 
 TEST_F(DamageDoneOffersTest, UndoingTheDealRemovesItsOffers)

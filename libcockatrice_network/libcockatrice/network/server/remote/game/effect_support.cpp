@@ -201,6 +201,11 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
     if (ctx.spell && ctx.spell->getTimesKicked() >= 0) {
         board.timesKicked = ctx.spell->getTimesKicked(); // recorded by CostPayer; a manual cast leaves it unknown
     }
+    if (ctx.spell) {
+        // COST-PAID-LKI: what the ability's cost sacrificed or discarded, recorded by CostPayer; unset for a manual payment.
+        board.paidSacrificed = ctx.spell->getPaidSacrificed();
+        board.paidDiscarded = ctx.spell->getPaidDiscarded();
+    }
     if (ctx.spell && ctx.spell->getOfferedEventCmc() >= 0) {
         board.triggerRememberedCmc = ctx.spell->getOfferedEventCmc();
     }
@@ -395,8 +400,7 @@ ResolveSnapshotCard snapshotCard(const Server_Card *card,
     if (card->isOfferedTrigger()) {
         snap.offeredTrigger = card->getOfferedTrigger();
         snap.offeredTriggerSvar = card->getOfferedTriggerSvar();
-        snap.offeredEventPlayer = card->getOfferedEventPlayer();
-        snap.offeredEventCmc = card->getOfferedEventCmc();
+        snap.offeredEvent = card->getOfferedEvent();
         snap.offeredAbility = card->getOfferedAbility();
         if (const Server_Card *source = card->getOfferedTriggerSource()) {
             snap.offeredTriggerSourceId = source->getId();
@@ -559,8 +563,7 @@ Server_Card *recreateToken(Server_Player *owner,
                 } else {
                     c->setOfferedTrigger(snap.offeredTrigger, source);
                     c->setOfferedTriggerSvar(snap.offeredTriggerSvar);
-                    c->setOfferedEventPlayer(snap.offeredEventPlayer);
-                    c->setOfferedEventCmc(snap.offeredEventCmc);
+                    c->setOfferedEvent(snap.offeredEvent);
                 }
             }
             return c;

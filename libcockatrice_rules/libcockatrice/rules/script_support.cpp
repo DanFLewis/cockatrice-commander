@@ -17,6 +17,7 @@
 #include "untap_other_static.h"
 #include "panharmonicon_static.h"
 #include "keyword_grant.h"
+#include "player_spec.h"
 #include "pt_static.h"
 #include "repeat_each.h"
 #include "replacement_spec.h"
@@ -80,7 +81,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // Prompts, slice S2: the affected player picks the cards to discard from their hand (Mode$ TgtChoose
         // only) or the permanents to sacrifice. Sacrifice needs an explicit SacValid$ (Forge's default is Self).
         {"Discard", {"Mode", "NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax", "DiscardValid", "RememberDiscarded"}},
-        {"Sacrifice", {"SacValid", "Amount", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
+        // RememberSacrificed (LKI-PAID): the sacrificed cards stay remembered for the later links of the resolve.
+        {"Sacrifice", {"SacValid", "Amount", "Defined", "ValidTgts", "TargetMin", "TargetMax", "RememberSacrificed"}},
         // Parameters are judged by TokenEffect::parse; the allowed set here is unused.
         {"Token", {}},
     };
@@ -148,10 +150,23 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
     if (supportedDefinedPlayers().contains(who) || isRememberedPlayer(who)) {
         return true; // RepeatEachPlayer: the player a RepeatEach iteration is on (repeat_each.h)
     }
-    return (who == QLatin1String("TriggeredPlayer") && scope.hasTriggeredPlayer) ||
-           (who == QLatin1String("TriggeredActivator") && scope.hasTriggeredActivator) ||
-           (who == QLatin1String("TriggeredCardController") && scope.hasTriggeredCardController) ||
-           (who == QLatin1String("TriggeredCardOwner") && scope.hasTriggeredCardOwner);
+    // PLAYER-SUBJECTS S2: each Triggered* form is available only where the trigger mode fills its own record field.
+    switch (PlayerSpec::parse(who).kind) {
+        case PlayerSpec::Kind::TriggeredPlayer:
+            return scope.hasTriggeredPlayer;
+        case PlayerSpec::Kind::TriggeredActivator:
+            return scope.hasTriggeredActivator;
+        case PlayerSpec::Kind::TriggeredCardController:
+            return scope.hasTriggeredCardController;
+        case PlayerSpec::Kind::TriggeredCardOwner:
+            return scope.hasTriggeredCardOwner;
+        case PlayerSpec::Kind::TriggeredDefendingPlayer:
+            return scope.hasTriggeredDefendingPlayer;
+        case PlayerSpec::Kind::TriggeredAttackerController:
+            return scope.hasTriggeredAttackerController;
+        default:
+            return false;
+    }
 }
 
 /// TRIG-CTX-b: every trigger value the expression reads is one the trigger's event fills.
@@ -190,10 +205,20 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::AttackerBlocked:
         case TriggerSpec::Event::AttackerBlockedByCreature:
         case TriggerSpec::Event::AttackerUnblocked:
+            scope.hasTriggeredDefendingPlayer = true;
+            scope.hasTriggeredAttackerController = true;
+            scope.hasTriggeredCardController = true;
+            break;
+        case TriggerSpec::Event::Blocks:
+            scope.hasTriggeredAttackerController = true;
+            scope.hasTriggeredCardController = true;
+            break;
+        case TriggerSpec::Event::TapsForMana:
+            scope.hasTriggeredActivator = true; // the player who tapped it
+            scope.hasTriggeredCardController = true;
+            break;
         case TriggerSpec::Event::Taps:
         case TriggerSpec::Event::Untaps:
-        case TriggerSpec::Event::Blocks:
-        case TriggerSpec::Event::TapsForMana:
         case TriggerSpec::Event::TurnFaceUp:
         case TriggerSpec::Event::BecomeMonstrous:
         case TriggerSpec::Event::BecomesTarget:
@@ -211,6 +236,16 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             break;
         default:
             break;
+    }
+    return scope;
+}
+
+TriggerScope triggerScopeForSpec(const TriggerSpec &spec)
+{
+    TriggerScope scope = triggerScopeForEvent(spec.event);
+    // DamageDoneOnce batches the damage of several sources and its total is not recorded: it stays manual.
+    if (spec.event == TriggerSpec::Event::DamageDone && spec.damageDone.once) {
+        scope.hasDamageAmount = false;
     }
     return scope;
 }
@@ -317,6 +352,11 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             if (key != QLatin1String("TargetUnique") && value.trimmed() != QLatin1String("True")) {
                 reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             }
+            continue;
+        }
+        if ((key == QLatin1String("RememberSacrificed") || key == QLatin1String("RememberDiscarded")) &&
+            allowed.contains(key) && value.trimmed() != QLatin1String("True")) {
+            reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             continue;
         }
         if (key == QLatin1String("Optional") && value.trimmed() != QLatin1String("True")) {
@@ -742,6 +782,7 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         return;
     }
     if (statics::checkCombatRestriction(face, ability, reasons) || statics::checkHandSize(face, ability, reasons) ||
+        statics::checkLandPlays(face, ability, reasons) ||
         statics::checkUntapOther(face, ability, reasons) || statics::checkPanharmonicon(face, ability, reasons) ||
         statics::checkCostModifier(face, ability, reasons) || statics::checkAlternativeCost(face, ability, reasons) ||
         statics::checkMayPlay(face, ability, reasons)) {
@@ -819,14 +860,19 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
     flow.remembers = remembers; // a delayed trigger carries cards its chain reads as Remembered
     flow.insideSpellCast = spec.event == TriggerSpec::Event::SpellCast;
     checkChain(face, ScriptAbility::parse(face.svars.value(execute)), reasons, targeted, playerChosen, flow, 0,
-               triggerScopeForEvent(spec.event));
+               triggerScopeForSpec(spec));
 }
 
 } // namespace
 
+TriggerScope triggerScopeFor(TriggerSpec::Event event)
+{
+    return triggerScopeForEvent(event);
+}
+
 TriggerScope triggerScopeFor(const ScriptAbility &trigger)
 {
-    return triggerScopeForEvent(TriggerSpec::parse(trigger).event);
+    return triggerScopeForSpec(TriggerSpec::parse(trigger));
 }
 
 QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen, const QMap<QString, QString> *svars,
@@ -1028,6 +1074,10 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
         } else if (const EtbChooseSpec choose = EtbChooseSpec::parseLine(line, face); choose.present) {
             entry.recognised = true;
             prefixed(choose.unsupported);
+        } else if (entry.family == QLatin1String("Devour")) {
+            entry.recognised = true;
+            const EtbDevour devour = EtbDevour::parse(line);
+            prefixed(devour.unsupported);
         } else if (entry.family == QLatin1String("etbCounter")) {
             entry.recognised = true;
             prefixed(etb.unsupported);

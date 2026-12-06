@@ -64,6 +64,12 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                                discardMode == QLatin1String("LookYouChoose") ||
                                discardMode == QLatin1String("YouChoose");
     // Mode$ Hand: the whole hand goes, nobody chooses; NumCards$ is not read.
+    // LKI-PAID: an Optional$ Sacrifice with its own SacValid$ is a pick of up to Amount cards (min 0), asked here
+    // rather than as the resolver's yes/no, so declining still lets RememberSacrificed$ remember "nothing".
+    const bool optionalPick = !discard && link.has(validKey) &&
+                              link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
+    const bool rememberSacrificed =
+        !discard && link.param(QStringLiteral("RememberSacrificed")).trimmed() == QLatin1String("True");
     const bool wholeHand = discard && link.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Hand");
     const rules::ValidSelector selector =
         rules::ValidSelector::parse(valid.isEmpty() ? QStringLiteral("Card") : valid);
@@ -110,12 +116,13 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                 chosen.swapItemsAt(i, int(rng->rand(i, chosen.size() - 1)));
             }
             chosen = chosen.mid(0, amount);
-        } else if (candidates.size() > amount) {
+        } else if (candidates.size() > amount || (optionalPick && !candidates.isEmpty())) {
             PromptSpec spec;
             spec.kind = PromptSpec::PickCards;
             spec.responderId = casterChooses ? caster->getPlayerId() : p->getPlayerId();
-            spec.min = amount;
-            spec.max = amount;
+            // Forge: an Optional$ Sacrifice is "up to Amount" (min 0), not a yes/no before an exact pick.
+            spec.min = optionalPick ? 0 : amount;
+            spec.max = qMin(amount, int(candidates.size()));
             spec.text = discard ? QStringLiteral("Discard %1 card(s)").arg(amount)
                                 : QStringLiteral("Sacrifice %1 permanent(s)").arg(amount);
             for (Server_Card *c : candidates) {
@@ -154,6 +161,17 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
             // Windfall: the count of the largest discard this link makes, for a later Draw's amount.
             remembered.highestDiscarded = qMax(remembered.highestDiscarded, int(chosen.size()));
         }
+        // LKI-PAID: RememberDiscarded$ remembers the discarded cards for the later links of this resolve. The cards
+        // are held by pointer and read at plan time, before the discard step runs, so the facts they give a later
+        // count are the ones they had in the hand.
+        if (discard && link.param(QStringLiteral("RememberDiscarded")).trimmed() == QLatin1String("True")) {
+            remembered.produced = true;
+            for (Server_Card *c : chosen) {
+                if (!remembered.cards.contains(c)) {
+                    remembered.cards.append(c);
+                }
+            }
+        }
         if (discard) {
             if (!chosen.isEmpty()) {
                 Step step{Step::Discard, {p}, 0};
@@ -163,10 +181,16 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         } else {
             Step step{Step::LeaveBattlefield, {}, 0};
             step.sacrificed = true;
+            if (rememberSacrificed) {
+                remembered.produced = true; // even a pick of nothing: Remembered$Amount is then 0
+            }
             for (Server_Card *c : chosen) {
                 const QString reason = leave(c, p, step);
                 if (!reason.isEmpty()) {
                     return reason;
+                }
+                if (rememberSacrificed && !remembered.cards.contains(c)) {
+                    remembered.cards.append(c);
                 }
             }
             if (!step.cards.isEmpty()) {

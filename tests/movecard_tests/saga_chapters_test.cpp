@@ -654,6 +654,25 @@ TEST_F(SagaChaptersTest, TheMainPhaseAddsALoreCounterOnlyToSagasWithChaptersLeft
     EXPECT_TRUE(offers(players[1]).isEmpty());
 }
 
+TEST_F(SagaChaptersTest, TheMainPhaseAddsALoreCounterToASagaWhoseCountersWereAllRemoved)
+{
+    startGame();
+    Server_Card *saga = enter(players[0], "Test Saga");
+    ASSERT_NE(saga, nullptr);
+    for (Server_Card *token : offers(players[0])) {
+        zone(players[0], ZoneNames::STACK)->removeCard(token);
+    }
+    // Another card's ability removes the counter (webatrice#195): 0 lore, the counter entry gone.
+    ASSERT_EQ(setLore(players[0], saga, 0), Response::RespOk);
+    ASSERT_EQ(lore(saga), 0);
+    ASSERT_TRUE(offers(players[0]).isEmpty());
+
+    // 714.3b: the precombat main phase adds one whatever the count was; 714.2b: chapter I triggers again.
+    ASSERT_EQ(phase(players[0], 3), Response::RespOk);
+    EXPECT_EQ(lore(saga), 1);
+    EXPECT_EQ(indexes(players[0]), (QList<int>{rules::kChapterOfferBase}));
+}
+
 TEST_F(SagaChaptersTest, ReadAheadSagasAreOfferedAChapterChoiceOnEntryNotALoreCounter)
 {
     startGame();

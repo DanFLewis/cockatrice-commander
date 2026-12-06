@@ -71,6 +71,8 @@ QString zoneNameFor(rules::ZoneMoveSpec::Zone zone)
             return ZoneNames::DECK;
         case Zone::Exile:
             return ZoneNames::EXILE;
+        case Zone::Stack:
+            return ZoneNames::STACK;
         default:
             return {};
     }
@@ -346,6 +348,100 @@ private:
     Server_Player *taker;
 };
 
+/// I-009: the zones (ZoneNames) a targeted link picks its target in when it names the stack (`TgtZone$ Stack`, or
+/// `Origin$ Battlefield,Stack`), or an empty list for every other link.
+QStringList stackLinkZones(const rules::ScriptAbility &link)
+{
+    const QString written = link.has(QStringLiteral("TgtZone")) ? link.param(QStringLiteral("TgtZone"))
+                                                                : link.param(QStringLiteral("Origin"));
+    QStringList zones;
+    bool sawStack = false;
+    for (const QString &part : written.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString name = part.trimmed();
+        if (name == QLatin1String("Stack")) {
+            sawStack = true;
+            zones.append(ZoneNames::STACK);
+        } else if (name == QLatin1String("Battlefield")) {
+            zones.append(ZoneNames::TABLE);
+        } else if (name == QLatin1String("Graveyard")) {
+            zones.append(ZoneNames::GRAVE);
+        }
+    }
+    return sawStack ? zones : QStringList();
+}
+
+/// I-009: the alternatives of a `ValidTgts$` list that apply to a stack object. When the link also names the
+/// battlefield (@p mixed) and some alternative says `inZoneStack`, only those do (the others are for permanents);
+/// otherwise every alternative applies. A spell is not a permanent, so `Permanent.nonLand` never picks it.
+QString stackAlternatives(const QString &valid, bool mixed)
+{
+    QStringList stackOnly;
+    for (const QString &alternative : valid.split(QLatin1Char(','))) {
+        if (alternative.contains(QLatin1String("inZoneStack"))) {
+            stackOnly.append(alternative.trimmed());
+        }
+    }
+    return mixed && !stackOnly.isEmpty() ? stackOnly.join(QLatin1Char(',')) : valid;
+}
+
+/// I-009: whether @p card on a stack is a spell this resolve may move: not an activated-ability or trigger token,
+/// and not the spell that is resolving.
+bool stackTargetOk(const EffectPlanContext &ctx, const Server_Card *card, const Server_Card *resolving)
+{
+    Q_UNUSED(ctx);
+    return card != resolving && !card->isOfferedTrigger() && !card->isOfferedAbility();
+}
+
+/// I-009: a spell leaves the stack without resolving and without being countered (so "can't be countered" does not
+/// apply). Records the same undo step a counterspell does (CounterSpell), which puts it back in its stack slot with
+/// its full state; a token (a copy) is rebuilt.
+class LeaveStackEffect : public PlannedEffect
+{
+public:
+    LeaveStackEffect(Server_Game *_game, Server_Card *_card, Server_Player *_holder, QString _destination, int _x)
+        : game(_game), card(_card), holder(_holder), destination(std::move(_destination)), x(_x)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *stack = holder->getZones().value(ZoneNames::STACK);
+        Server_CardZone *to = holder->getZones().value(destination);
+        if (!stack || !to || stack->getCard(card->getId()) != card) {
+            return; // the spell left the stack before this link: nothing to move
+        }
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::CounterSpell;
+        undoStep.playerId = holder->getPlayerId();
+        undoStep.countered = snapshotCard(card, holder->getPlayerId(), holder->getPlayerId(), destination, x);
+        undoStep.counteredStackIndex = qMax(0, int(stack->getCards().indexOf(card)));
+        undoStep.counteredGlobalIndex = game->globalStackIndexOf(holder->getPlayerId(), card->getId());
+        const int movedId = card->getId();
+        const QString name = nameOf(card);
+        moveCards(ges, holder, stack, {card}, to, x);
+        // A token or a card put into the library gets a new id; a card in a visible zone keeps its own.
+        if (!undoStep.countered.wasToken && destination != QLatin1String(ZoneNames::DECK)) {
+            undoStep.countered.movedCardId = movedId;
+        }
+        undoSteps.append(undoStep);
+
+        Event_GameLogNotice notice;
+        notice.set_notice_type(Event_GameLogNotice::SPELL_LEFT_STACK);
+        notice.set_card_id(movedId);
+        notice.set_card_name(name.toStdString());
+        notice.set_zone_name(destination.toStdString());
+        notice.set_reason(holder->getPlayerName().toStdString());
+        ges.enqueueGameEvent(notice, holder->getPlayerId());
+    }
+
+private:
+    Server_Game *game;
+    Server_Card *card;
+    Server_Player *holder;
+    QString destination;
+    int x;
+};
+
 class ZoneHandler : public EffectHandler
 {
 public:
@@ -366,6 +462,13 @@ public:
         return {ZoneNames::TABLE, ZoneNames::GRAVE};
     }
 
+    /// I-009: a link that names the stack picks its target on a stack (and on the battlefield when it says so too).
+    QStringList targetZonesFor(const rules::ScriptAbility &link) const override
+    {
+        const QStringList stackZones = stackLinkZones(link);
+        return stackZones.isEmpty() ? targetZones() : stackZones;
+    }
+
     bool multipleTargets() const override
     {
         return true;
@@ -376,12 +479,13 @@ public:
                       const Server_Card *spell,
                       Response_ValidTargets &out) const override
     {
+        const QStringList stackZones = stackLinkZones(link);
         const QString origin = originZone(link);
         const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
         const bool allowX = ctx.svars && ctx.svars->contains(QStringLiteral("X")) &&
                             rules::CountExpr::parseAmount(QStringLiteral("X"), *ctx.svars).isSupported();
         const rules::TargetSpec spec = rules::TargetSpec::parse(valid, allowX);
-        if (origin.isEmpty() || !spec.isSupported() || !spec.hasCards) {
+        if ((origin.isEmpty() && stackZones.isEmpty()) || !spec.isSupported() || !spec.hasCards) {
             return false; // the generic query reports why
         }
         std::optional<int> xValue;
@@ -391,48 +495,55 @@ public:
                 xValue = xVal;
             }
         }
+        const rules::TargetSpec stackSpec =
+            stackZones.isEmpty() ? spec : rules::TargetSpec::parse(stackAlternatives(valid, stackZones.contains(ZoneNames::TABLE)), allowX);
         out.set_status(Response_ValidTargets::OK);
-        for (Server_Player *player : ctx.players) {
-            Server_CardZone *zone = player->getZones().value(origin);
-            for (const Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
-                if (card == spell) {
-                    continue;
-                }
-                rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, player == ctx.caster, false);
-                if (origin == QLatin1String(ZoneNames::GRAVE)) {
-                    facts.ownerKnown = true; // a graveyard is its owner's
-                    facts.youOwn = player == ctx.caster;
-                }
-                facts.xValue = xValue;
-                const rules::Match m = spec.cards.matches(facts);
-                if (m == rules::Match::No) {
-                    continue;
-                }
-                bool legal = m == rules::Match::Yes;
-                bool blocked = false;
-                if (origin == QLatin1String(ZoneNames::TABLE)) {
-                    // Shroud, Hexproof (and Hexproof from a quality), printed or granted; protection is unknown.
-                    QString ignored;
-                    const Server_Player *controller = player;
-                    switch (targetKeywordVerdict(*ctx.library, card, controller, ctx.caster, spell, ignored)) {
-                        case TargetKeywordVerdict::Blocked:
-                            blocked = true;
-                            break;
-                        case TargetKeywordVerdict::Unknown:
-                            legal = false; // can't tell: listed as unknown
-                            break;
-                        case TargetKeywordVerdict::Allowed:
-                            break;
+        for (const QString &zoneName : stackZones.isEmpty() ? QStringList{origin} : stackZones) {
+            for (Server_Player *player : ctx.players) {
+                Server_CardZone *zone = player->getZones().value(zoneName);
+                for (const Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+                    if (card == spell) {
+                        continue;
                     }
-                }
-                if (blocked) {
-                    continue;
-                }
-                Response_ValidTargets::CardRef *ref = legal ? out.add_legal_cards() : out.add_unknown_cards();
-                ref->set_player_id(player->getPlayerId());
-                ref->set_card_id(card->getId());
-                if (origin != QLatin1String(ZoneNames::TABLE)) {
-                    ref->set_zone(origin.toStdString());
+                    if (zoneName == QLatin1String(ZoneNames::STACK) && !stackTargetOk(ctx, card, spell)) {
+                        continue; // an ability, or the resolving spell itself
+                    }
+                    rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, player == ctx.caster, false);
+                    if (zoneName != QLatin1String(ZoneNames::TABLE)) {
+                        facts.ownerKnown = true; // a graveyard is its owner's
+                        facts.youOwn = player == ctx.caster;
+                    }
+                    facts.xValue = xValue;
+                    const rules::Match m = (zoneName == QLatin1String(ZoneNames::STACK) ? stackSpec : spec).cards.matches(facts);
+                    if (m == rules::Match::No) {
+                        continue;
+                    }
+                    bool legal = m == rules::Match::Yes;
+                    bool blocked = false;
+                    if (zoneName == QLatin1String(ZoneNames::TABLE)) {
+                        // Shroud, Hexproof (and Hexproof from a quality), printed or granted; protection is unknown.
+                        QString ignored;
+                        const Server_Player *controller = player;
+                        switch (targetKeywordVerdict(*ctx.library, card, controller, ctx.caster, spell, ignored)) {
+                            case TargetKeywordVerdict::Blocked:
+                                blocked = true;
+                                break;
+                            case TargetKeywordVerdict::Unknown:
+                                legal = false; // can't tell: listed as unknown
+                                break;
+                            case TargetKeywordVerdict::Allowed:
+                                break;
+                        }
+                    }
+                    if (blocked) {
+                        continue;
+                    }
+                    Response_ValidTargets::CardRef *ref = legal ? out.add_legal_cards() : out.add_unknown_cards();
+                    ref->set_player_id(player->getPlayerId());
+                    ref->set_card_id(card->getId());
+                    if (zoneName != QLatin1String(ZoneNames::TABLE)) {
+                        ref->set_zone(zoneName.toStdString());
+                    }
                 }
             }
         }
@@ -464,7 +575,13 @@ public:
              spec.origins.first() == rules::ZoneMoveSpec::Zone::Library)) {
             unsupported.removeAll(QStringLiteral("expr:ChangeZone.ChangeNum"));
         }
-        if (!unsupported.isEmpty() || spec.origins.size() != 1 || !spec.hasDestination) {
+        // I-009: a targeted link naming the stack takes a spell off it (alone, or with the battlefield).
+        const bool stackLink = ctx.targeted && spec.origins.contains(rules::ZoneMoveSpec::Zone::Stack);
+        if (stackLink) {
+            unsupported.removeAll(QStringLiteral("zone-param:TargetType")); // the support check allows `Spell` only
+        }
+        if (!unsupported.isEmpty() || (spec.origins.size() != 1 && !stackLink) || !spec.hasDestination ||
+            (stackLink && (spec.gainControl || spec.transformed || spec.imprint))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
         const QString origin = zoneNameFor(spec.origins.first());
@@ -578,7 +695,13 @@ public:
                 ctx.remembered->cards.append(each.card); // remembered once the move is planned (it may still be refused)
                 ctx.remembered->produced = true;
             }
-            if (origin == QLatin1String(ZoneNames::TABLE)) {
+            if (stackLink && each.card->getZone() && each.card->getZone()->getName() == QLatin1String(ZoneNames::STACK)) {
+                if (const QString reason = planFromStack(link, ctx, each.card, each.controller, destination, x, out);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+            } else if (origin == QLatin1String(ZoneNames::TABLE) ||
+                       (stackLink && spec.origins.contains(rules::ZoneMoveSpec::Zone::Battlefield))) {
                 if (const QString reason = planFromBattlefield(ctx, each.card, each.controller, destination, x, out);
                     !reason.isEmpty()) {
                     return reason;
@@ -712,6 +835,58 @@ private:
         ctx.remembered->cards.append(card);
         ctx.remembered->produced = true;
         return planFromBattlefield(ctx, card, controller, QString(ZoneNames::EXILE), 0, out);
+    }
+
+    /// I-009: one spell on a stack, moved off it without resolving. Refused (by hand) for what the server can't judge:
+    /// an ability token, the resolving spell, a face-down spell, a flashback spell (it would be exiled instead), a
+    /// commander (it may go to the command zone instead), a replacement that changes where it goes, and a spell the
+    /// selector doesn't pick. "Can't be countered" does not apply: this is not a counter.
+    static QString planFromStack(const rules::ScriptAbility &link,
+                                 const EffectPlanContext &ctx,
+                                 Server_Card *card,
+                                 Server_Player *holder,
+                                 const QString &destination,
+                                 int x,
+                                 EffectPlan &out)
+    {
+        if (!holder || holder->getConceded()) {
+            return QStringLiteral("the controller of %1 has left the game; resolve it by hand").arg(nameOf(card));
+        }
+        if (card == ctx.spell) {
+            return QStringLiteral("%1 can't move itself off the stack that way; resolve it by hand").arg(nameOf(card));
+        }
+        if (!stackTargetOk(ctx, card, ctx.spell)) {
+            return QStringLiteral("%1 is an ability, not a spell").arg(nameOf(card));
+        }
+        if (card->getFaceDown()) {
+            return QStringLiteral("%1 is face down; resolve it by hand").arg(nameOf(card));
+        }
+        const QStringList zones = stackLinkZones(link);
+        const rules::TargetSpec stackSpec = rules::TargetSpec::parse(
+            stackAlternatives(link.param(QStringLiteral("ValidTgts")).trimmed(), zones.contains(ZoneNames::TABLE)), false);
+        rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, holder == ctx.caster, false);
+        facts.ownerKnown = true;
+        facts.youOwn = holder == ctx.caster;
+        if (!stackSpec.isSupported() || stackSpec.cards.matches(facts) != rules::Match::Yes) {
+            return QStringLiteral("%1 is not a legal target (%2); resolve it by hand")
+                .arg(nameOf(card), link.param(QStringLiteral("ValidTgts")).trimmed());
+        }
+        if (card->getCastFromZone() == QLatin1String(ZoneNames::GRAVE)) {
+            return QStringLiteral("%1 was cast from the graveyard (it would be exiled); resolve it by hand")
+                .arg(nameOf(card));
+        }
+        if (card->isCommander() && destination != QLatin1String(ZoneNames::EXILE)) {
+            return QStringLiteral("%1 is a commander and may go to the command zone; resolve it by hand")
+                .arg(nameOf(card));
+        }
+        const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
+            *ctx.library, ctx.players, card, holder, holder, QStringLiteral("Stack"), forgeZone(destination));
+        if (verdict.blocker || verdict.redirector) {
+            return QStringLiteral("%1 changes where cards go; resolve it by hand")
+                .arg(nameOf(verdict.blocker ? verdict.blocker : verdict.redirector));
+        }
+        out.effects.append(std::make_shared<LeaveStackEffect>(ctx.game, card, holder, destination, x));
+        return {};
     }
 
     static QString planFromBattlefield(const EffectPlanContext &ctx,
