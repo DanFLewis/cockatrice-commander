@@ -236,6 +236,51 @@ QString reflectedOptions(const rules::ManaAbility &ability,
     return ordered;
 }
 
+/// MANA-EACHCOLOR: one letter per colour among the permanents matching the ability's selector, in WUBRG order.
+/// @p known is false when a permanent's colours or match can't be told, so the answer would be a guess.
+QString eachColorLetters(const rules::ManaAbility &ability,
+                         Server_Player *player,
+                         Server_Game *game,
+                         const rules::CardScriptLibrary &library,
+                         bool &known)
+{
+    known = true;
+    QStringList names;
+    for (Server_Player *other : serverrules::livePlayers(game)) {
+        const Server_CardZone *table = other->getZones().value(ZoneNames::TABLE, nullptr);
+        if (!table) {
+            continue;
+        }
+        for (const Server_Card *card : table->getCards()) {
+            const rules::CardFacts facts = serverrules::factsOf(library, card, other == player, false);
+            const rules::Match match = ability.eachColorValid.matches(facts);
+            if (match == rules::Match::Unknown) {
+                known = false;
+                continue;
+            }
+            if (match != rules::Match::Yes) {
+                continue;
+            }
+            if (card->getFaceDown()) {
+                continue; // a face-down permanent is colourless
+            }
+            if (!facts.colorsKnown) {
+                known = false;
+                continue;
+            }
+            names += facts.colors;
+        }
+    }
+    QString letters;
+    const QList<QPair<QString, QChar>> order = {{"White", 'W'}, {"Blue", 'U'}, {"Black", 'B'}, {"Red", 'R'}, {"Green", 'G'}};
+    for (const auto &c : order) {
+        if (names.contains(c.first)) {
+            letters.append(c.second);
+        }
+    }
+    return letters;
+}
+
 /// What a counted ability adds right now (nullopt: the count can't be known). Plain abilities add their own amount.
 std::optional<int> amountOf(const rules::ManaAbility &ability,
                             const Server_Card *card,
@@ -560,6 +605,14 @@ ManaTapResult ManaTapper::check(Server_Card *card, int abilityIndex, const QStri
     } else {
         options = optionsOf(ability, player, library);
     }
+    QString eachColor;
+    if (ability.eachColor) {
+        bool known = true;
+        eachColor = eachColorLetters(ability, player, game, library, known);
+        if (!known) {
+            return refused(QStringLiteral("the colours among those permanents are not known; tap it by hand"), true);
+        }
+    }
     if (ability.commanderIdentity && options.isEmpty()) {
         return refused(QStringLiteral("no commander colour identity to produce mana of"), true);
     }
@@ -576,6 +629,9 @@ ManaTapResult ManaTapper::check(Server_Card *card, int abilityIndex, const QStri
 
     QString produced =
         ability.counted && !ability.fixed.isEmpty() ? QString(qMax(0, amount), ability.fixed.at(0)) : ability.fixed;
+    if (ability.eachColor) {
+        produced = eachColor;
+    }
     if (ability.choose && amount > 0) {
         QStringList picks;
         if (options.size() == 1) {
@@ -805,6 +861,13 @@ QList<ManaSource> ManaTapper::sources() const
                 if (!known) {
                     continue;
                 }
+            } else if (ability.eachColor) {
+                bool known = true;
+                options = eachColorLetters(ability, player, game, library, known);
+                if (!known) {
+                    continue;
+                }
+                source.amount = options.size();
             } else {
                 options = ability.choose ? optionsOf(ability, player, library) : ability.fixed;
                 if (ability.counted && !ability.choose && !options.isEmpty()) {
