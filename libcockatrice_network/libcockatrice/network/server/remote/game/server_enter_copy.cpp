@@ -199,7 +199,8 @@ QList<Server_Card *> devourCandidates(const rules::CardScriptLibrary &library,
     const rules::ValidSelector selector = rules::ValidSelector::parse(devour.selector);
     const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
     for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-        if (card == entering || card->isOfferedTrigger()) {
+        // PHASING: phased-out permanents can't be devoured.
+        if (card == entering || card->isOfferedTrigger() || !serverrules::exists(card)) {
             continue;
         }
         const rules::CardFacts facts = serverrules::factsOf(library, card, true, false);
