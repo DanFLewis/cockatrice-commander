@@ -16,6 +16,7 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
 #include <QList>
 #include <QString>
 #include <gtest/gtest.h>
@@ -6112,6 +6113,89 @@ TEST_F(NamedCountersTest, UndoKeepsDynamicCounterIdsStable)
     EXPECT_EQ(restored->getCounter(gold), 4);
     EXPECT_EQ(restored->getCounterType(gold), "gold");
     EXPECT_EQ(restored->getCounters().size(), 1);
+}
+
+/// VALAKUT-PROMPT: Valakut Awakening (sorcery-like front // land back), read from the real Forge script, cast from hand.
+class ValakutTest : public PromptTest
+{
+protected:
+    /// Registers the real script under the name of a scriptless deck card ("Mystery Card"), so the deck stays unchanged.
+    bool loadValakut()
+    {
+        const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+        QFile f(folder + "/v/valakut_awakening_valakut_stoneforge.txt");
+        if (folder.isEmpty() || !f.open(QIODevice::ReadOnly)) {
+            return false;
+        }
+        QString text = QString::fromUtf8(f.readAll());
+        text.replace("Name:Valakut Awakening", "Name:Mystery Card");
+        server.library.addScript("v/valakut.txt", text);
+        return true;
+    }
+};
+
+TEST_F(ValakutTest, PutsPickedCardsOnTheBottomThenDrawsOneMore)
+{
+    if (!loadValakut()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    dealForests(3);
+    Server_Card *spell = put(players[0], "Mystery Card", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int hand = count(players[0], ZoneNames::HAND);
+    const int deck = count(players[0], ZoneNames::DECK);
+    ASSERT_EQ(hand, 3);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(refusalOf(ges), QString());
+    const Event_PromptRequest request = requestOf(ges);
+    ASSERT_TRUE(request.has_prompt()) << "no prompt; spell zone: " << spell->getZone()->getName().toStdString();
+    EXPECT_EQ(request.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    EXPECT_EQ(request.prompt().options_size(), 3);
+    EXPECT_EQ(request.prompt().max(), 3);
+    GameEventStorage ges2;
+    ASSERT_EQ(answer(players[0], request.prompt().prompt_id(), {0, 1}, ges2), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand - 2 + 3); // two to the bottom, then 2 + 1 draws
+    EXPECT_EQ(count(players[0], ZoneNames::DECK), deck + 2 - 3);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Mystery Card"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE), 0);
+}
+
+TEST_F(ValakutTest, PickingNothingDrawsOne)
+{
+    if (!loadValakut()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    dealForests(3);
+    Server_Card *spell = put(players[0], "Mystery Card", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int hand = count(players[0], ZoneNames::HAND);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest request = requestOf(ges);
+    ASSERT_TRUE(request.has_prompt());
+    GameEventStorage ges2;
+    ASSERT_EQ(answer(players[0], request.prompt().prompt_id(), {}, ges2), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand + 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Mystery Card"), 1);
+}
+
+TEST_F(ValakutTest, ALandFaceOnTheStackStillResolvesTheCastFront)
+{
+    if (!loadValakut()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    dealForests(3);
+    Server_Card *spell = put(players[0], "Mystery Card", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    spell->setActiveFace("Valakut Stoneforge"); // a land is never cast: the spell on the stack is the front face
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_TRUE(requestOf(ges).has_prompt());
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE), 0);
 }
 
 } // namespace
