@@ -39,6 +39,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  freeform_position_test
+  SOURCES
+  freeform_position_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   commander_rules_test
   SOURCES
   commander_rules_test.cpp
@@ -1096,19 +1109,6 @@ cockatrice_add_test(
   copy_spell_test
   SOURCES
   copy_spell_test.cpp
-  LIBS
-  libcockatrice_network_server_remote
-  libcockatrice_rng
-  libcockatrice_server_dev
-  LABELS
-  server
-)
-
-cockatrice_add_test(
-  NAME
-  freeform_position_test
-  SOURCES
-  freeform_position_test.cpp
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng
