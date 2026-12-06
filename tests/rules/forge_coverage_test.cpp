@@ -175,6 +175,11 @@ TEST(ForgeCoverage, Report)
                         ++rRedirects;
                         hasSupportedR = true;
                         break;
+                    case ReplacementSpec::UntapPrevention:
+                    case ReplacementSpec::DamagePrevention:
+                        ++rDoesntUntap;
+                        hasSupportedR = true;
+                        break;
                     case ReplacementSpec::CounterAmountLine:
                         ++rCounterAmounts;
                         hasSupportedR = true;
