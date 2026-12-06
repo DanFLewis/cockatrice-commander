@@ -49,6 +49,10 @@ struct ManaAbility
     bool reflected = false;
     bool reflectType = false; ///< `ColorOrType$ Type`: colourless counts
     ValidSelector reflectValid;
+    /// MANA-EACHCOLOR: `Produced$ Special EachColorAmong_Valid <sel>`: one mana of each colour among the permanents
+    /// matching `eachColorValid`, read from the board at tap time (colourless does not count).
+    bool eachColor = false;
+    ValidSelector eachColorValid;
 
     [[nodiscard]] bool isSupported() const
     {

@@ -69,6 +69,16 @@ void parseProduced(const ScriptAbility &ability, const QMap<QString, QString> &s
     } else if (tokens == QStringList{QStringLiteral("Any")}) {
         out.choose = true;
         out.options = kColors;
+    } else if (tokens.size() >= 3 && tokens.first() == QLatin1String("Special") &&
+               tokens.at(1) == QLatin1String("EachColorAmong_Valid")) {
+        out.eachColor = true;
+        out.eachColorValid = ValidSelector::parse(tokens.mid(2).join(QLatin1Char(' ')));
+        for (const QString &part : out.eachColorValid.unsupported) {
+            out.unsupported << QStringLiteral("valid:") + part;
+        }
+        if (out.counted || amount != 1) {
+            out.unsupported << QStringLiteral("produced:%1 x%2").arg(produced).arg(amount);
+        }
     } else if (allSymbols(tokens)) {
         if (out.counted && tokens.size() > 1) {
             out.unsupported << QStringLiteral("produced:%1 counted").arg(produced);
