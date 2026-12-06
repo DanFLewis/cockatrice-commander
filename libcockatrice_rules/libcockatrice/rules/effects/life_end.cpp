@@ -1,0 +1,68 @@
+// LosesGame, WinsGame, SetLife and Poison: the support side. The resolve side is game/effects/life_end_handler.cpp in
+// the network library.
+//
+// All four act on players: `Defined$` (You when absent) or a player `ValidTgts$`. LosesGame and WinsGame never end the
+// game themselves; the handler only posts a notice and offers a concede. SetLife needs `LifeAmount$` and Poison `Num$`,
+// each an integer or an amount the server works out when the effect resolves.
+
+#include "../count_expr.h"
+#include "../effect_registry.h"
+#include "../target_spec.h"
+
+namespace rules
+{
+
+namespace
+{
+
+QStringList checkLifeEnd(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+{
+    QSet<QString> allowed = {"Defined", "ValidTgts", "TargetMin", "TargetMax"};
+    QString amountKey;
+    if (ability.api == QLatin1String("SetLife")) {
+        amountKey = QStringLiteral("LifeAmount");
+        allowed.insert(amountKey);
+    } else if (ability.api == QLatin1String("Poison")) {
+        amountKey = QStringLiteral("Num");
+        allowed.insert(amountKey);
+    }
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    if (ability.has(QStringLiteral("ValidTgts"))) {
+        const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        if (spec.players == TargetSpec::None || !spec.cardTerms.isEmpty()) {
+            reasons.append(QStringLiteral("valid:%1").arg(ability.param(QStringLiteral("ValidTgts"))));
+        }
+    }
+    if (!amountKey.isEmpty()) {
+        const QString text = ability.param(amountKey).trimmed();
+        bool integer = false;
+        text.toInt(&integer);
+        // LifeAmount$ is judged by checkLinkParams; Num$ is not a built-in amount key, so it is judged here.
+        if (amountKey == QLatin1String("Num")) {
+            if (text.isEmpty() || (!integer && !(svars && CountExpr::parseAmount(text, *svars).isSupported() &&
+                                                !CountExpr::parseAmount(text, *svars).usesTarget()))) {
+                reasons.append(QStringLiteral("expr:%1.%2").arg(ability.api, amountKey));
+            }
+        } else if (text.isEmpty()) {
+            reasons.append(QStringLiteral("expr:%1.%2").arg(ability.api, amountKey));
+        }
+    }
+    return reasons;
+}
+
+} // namespace
+
+void registerLifeEndChecks(EffectRegistry &registry)
+{
+    EffectCheck check;
+    check.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkLifeEnd(ability, playerChosen, nullptr);
+    };
+    check.checkWithSvars = checkLifeEnd;
+    check.changesBoard = false;
+    for (const char *api : {"LosesGame", "WinsGame", "SetLife", "Poison"}) {
+        registry.add(QString::fromLatin1(api), check);
+    }
+}
+
+} // namespace rules

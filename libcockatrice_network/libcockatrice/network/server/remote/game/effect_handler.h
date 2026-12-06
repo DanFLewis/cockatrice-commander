@@ -330,6 +330,8 @@ std::shared_ptr<const EffectHandler> makeChangeTargetsHandler();
 std::shared_ptr<const EffectHandler> makeManaHandler();
 std::shared_ptr<const EffectHandler> makeImmediateTriggerHandler();
 std::shared_ptr<const EffectHandler> makePlayHandler();
+/// LIFE-END (effects/life_end_handler.cpp): LosesGame, WinsGame, SetLife and Poison.
+std::shared_ptr<const EffectHandler> makeLifeEndHandler();
 } // namespace effecthandlers
 
 #endif
