@@ -173,9 +173,18 @@ void CardRulesState::fillInfo(ServerInfo_Card *info, bool faceDown, bool onBattl
 
 void CardRulesState::restore(const CardRulesState &snap)
 {
-    if (!snap.copyOf.isEmpty()) {
-        copyOf = snap.copyOf;
-    }
+    // Kept live: the three fields restoreCardState compares against the snapshot and re-sends as attribute events
+    // (restoring them silently here would make it see "no change" and clients would never hear), and `resolving`,
+    // which belongs to the resolver running right now, not to the card's history.
+    const QString liveActiveFace = activeFace;
+    const bool liveSummoningSick = summoningSick;
+    const int liveDamage = damage;
+    const bool liveResolving = resolving;
+    *this = snap;
+    activeFace = liveActiveFace;
+    summoningSick = liveSummoningSick;
+    damage = liveDamage;
+    resolving = liveResolving;
 }
 
 void Server_Card::resetOnZoneChange(const QString &fromZone, const QString &toZone, bool resetsCard)
