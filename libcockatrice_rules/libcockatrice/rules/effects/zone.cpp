@@ -129,7 +129,9 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability, bool playerC
     reasons.removeAll(QStringLiteral("defined:ChangeZone.Remembered")); // read here
     const QString origin = ability.param(QStringLiteral("Origin"), QStringLiteral("(none)")).trimmed();
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
-    static const QSet<QString> origins = {"Graveyard", "Exile"};
+    // BLINK: `Origin$ All` (a flicker's return link): the card is wherever the earlier link left it. The resolver finds it
+    // in exile or a graveyard when the move runs; a card that isn't in either is skipped.
+    static const QSet<QString> origins = {"Graveyard", "Exile", "All"};
     static const QSet<QString> destinations = {"Battlefield", "Hand", "Graveyard", "Exile", "Library"};
     if (!origins.contains(origin)) {
         reasons.append(QStringLiteral("zone:ChangeZone.Origin.") + origin);
@@ -149,8 +151,11 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability, bool playerC
         (!transformed || origin != QLatin1String("Exile") || destination != QLatin1String("Battlefield"))) {
         reasons.append(QStringLiteral("param:ChangeZone.Transformed"));
     }
+    // BLINK: `GainControl$ True` on a move to the battlefield puts the card under the caster's control ("return it under
+    // your control"); with Transformed$ the card must also be the caster's own (the resolver checks).
     if (ability.has(QStringLiteral("GainControl")) &&
-        (!transformed || ability.param(QStringLiteral("GainControl")).trimmed() != QLatin1String("True"))) {
+        (ability.param(QStringLiteral("GainControl")).trimmed() != QLatin1String("True") ||
+         destination != QLatin1String("Battlefield"))) {
         reasons.append(QStringLiteral("param:ChangeZone.GainControl"));
     }
     return reasons;
@@ -277,9 +282,22 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
         return checkChangeZoneFromLibrary(ability, playerChosen, svars);
     }
     static const QSet<QString> allowed = {"ValidTgts", "Origin",    "Destination", "LibraryPosition",
-                                          "TargetMin", "TargetMax", "ChangeNum", "RememberChanged", "Imprint", "TgtZone"};
+                                          "TargetMin", "TargetMax", "ChangeNum", "RememberChanged", "Imprint", "TgtZone",
+                                          "RememberTargets", "GainControl"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     reasons.append(imprintReasons(ability));
+    // BLINK: `RememberTargets$ True` remembers the targeted cards for the later links of the resolve (a flicker's
+    // return); `GainControl$ True` puts a card from a graveyard onto the battlefield under the caster's control.
+    if (ability.has(QStringLiteral("RememberTargets")) &&
+        ability.param(QStringLiteral("RememberTargets")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:ChangeZone.RememberTargets"));
+    }
+    if (ability.has(QStringLiteral("GainControl")) &&
+        (ability.param(QStringLiteral("GainControl")).trimmed() != QLatin1String("True") ||
+         ability.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Graveyard") ||
+         ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield"))) {
+        reasons.append(QStringLiteral("param:ChangeZone.GainControl"));
+    }
     // TGTZONE: `TgtZone$` names the zone the target is chosen in. It is the origin zone for the zones the targeting
     // path lists (battlefield, graveyard); anything else (Stack) stays manual.
     if (ability.has(QStringLiteral("TgtZone")) &&
