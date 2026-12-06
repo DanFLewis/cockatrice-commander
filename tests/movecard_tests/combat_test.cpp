@@ -112,13 +112,19 @@ const char *kScripts[][2] = {
     {"shade", "Name:Test Shade\nManaCost:2 B\nTypes:Creature Shade\nPT:1/1\nK:Shadow\n"},
     {"fog", "Name:Test Fog Bank\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantBlock | ValidCard$ Creature.Other\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"tapper", "Name:Test Tapper\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+               "T:Mode$ Taps | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+               "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"vigtapper", "Name:Test Vigil Tapper\nManaCost:1 W\nTypes:Creature Knight\nPT:2/2\nK:Vigilance\n"
+                  "T:Mode$ Taps | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                  "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Bear", "Test Wall", "Test Knight", "Test Walker", "Test Flyer", "Test Spider", "Test Ogre", "Test Shade",
-                              "Test Fog Bank"}) {
+                              "Test Fog Bank", "Test Tapper", "Test Vigil Tapper"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -482,6 +488,57 @@ TEST_F(CombatTest, ConfirmTapsAllButVigilanceAndUnconfirmUntaps)
     EXPECT_FALSE(bear->getTapped());
     EXPECT_FALSE(game->getCombat().getAttackersConfirmed());
     EXPECT_EQ(attackCount(), 2);
+}
+
+/// Offered "becomes tapped" triggers on @p player's stack, by source name.
+static int tapOffersOf(Server_Player *player, const QString &name)
+{
+    int count = 0;
+    for (const Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
+        count += card->isOfferedTrigger() && card->getName() == name ? 1 : 0;
+    }
+    return count;
+}
+
+TEST_F(CombatTest, ConfirmingAttackersOffersTapsTriggersOfThoseThatTapped)
+{
+    startGame();
+    Server_Card *tapper = put(players[0], "Test Tapper");
+    Server_Card *vigilant = put(players[0], "Test Vigil Tapper");
+    game->setActivePhase(kDeclareAttackers);
+    declareOk(tapper);
+    declareOk(vigilant);
+    EXPECT_EQ(tapOffersOf(players[0], "Test Tapper"), 0) << "declaring alone taps nothing";
+
+    GameEventStorage ges;
+    ASSERT_EQ(confirm(players[0], ges), Response::RespOk);
+    EXPECT_TRUE(tapper->getTapped());
+    EXPECT_FALSE(vigilant->getTapped());
+    EXPECT_EQ(tapOffersOf(players[0], "Test Tapper"), 1) << "it tapped to attack";
+    EXPECT_EQ(tapOffersOf(players[0], "Test Vigil Tapper"), 0) << "vigilance: it never tapped";
+}
+
+TEST_F(CombatTest, AnAttackerTappedBeforeConfirmingDoesNotTriggerAgain)
+{
+    startGame();
+    Server_Card *tapper = put(players[0], "Test Tapper");
+    game->setActivePhase(kDeclareAttackers);
+    declareOk(tapper);
+    GameCommand command;
+    auto *tap = command.MutableExtension(Command_SetCardAttr::ext);
+    tap->set_zone(ZoneNames::TABLE);
+    tap->set_card_id(tapper->getId());
+    tap->set_attribute(AttrTapped);
+    tap->set_attr_value("1");
+    ResponseContainer rc(0);
+    GameEventStorage byHand;
+    ASSERT_EQ(players[0]->processGameCommand(command, rc, byHand), Response::RespOk);
+    ASSERT_TRUE(tapper->getTapped());
+    EXPECT_EQ(tapOffersOf(players[0], "Test Tapper"), 1) << "tapping by hand offers it once";
+
+    GameEventStorage ges;
+    ASSERT_EQ(confirm(players[0], ges), Response::RespOk);
+    EXPECT_EQ(tapOffersOf(players[0], "Test Tapper"), 1) << "already tapped: confirming taps nothing";
 }
 
 TEST_F(CombatTest, OnlyTheActivePlayerConfirms)

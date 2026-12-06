@@ -291,6 +291,8 @@ bool enterPermanentSpell(Server_Game *game,
 std::shared_ptr<const EffectHandler> makeTapUntapHandler();
 std::shared_ptr<const EffectHandler> makeTapUntapAllHandler();
 std::shared_ptr<const EffectHandler> makeProliferateHandler();
+/// Explore (CR 701.44, effects/explore_handler.cpp).
+std::shared_ptr<const EffectHandler> makeExploreHandler();
 std::shared_ptr<const EffectHandler> makeAttachHandler();
 std::shared_ptr<const EffectHandler> makePermanentEntersHandler();
 std::shared_ptr<const EffectHandler> makeChooseHandler();

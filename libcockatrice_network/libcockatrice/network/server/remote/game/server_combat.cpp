@@ -760,10 +760,13 @@ static void withdrawBlockOffers(Server_Game *game, GameEventStorage &ges)
 
 /// Mode$ Attacks triggers: one event per declared attacker, offered once the attackers are confirmed. Offers only;
 /// attackers noted any other way (tapping by hand) are not in the combat state and offer nothing.
-static void offerAttackTriggers(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges)
+static void offerAttackTriggers(Server_Game *game,
+                                const rules::CardScriptLibrary &library,
+                                GameEventStorage &ges,
+                                const QList<TriggerEvent> &tapEvents)
 {
     CombatState &state = game->getCombat();
-    QList<TriggerEvent> events;
+    QList<TriggerEvent> events = tapEvents; // attackers that tapped as they were declared (Mode$ Taps)
     for (const CombatAttack &attack : state.getAttacks()) {
         if (attack.enteredAttacking) {
             continue; // never declared as an attacker: no "whenever attacks" trigger
@@ -915,16 +918,20 @@ QString confirmCombat(Server_Game *game,
         return QStringLiteral("attackers are confirmed in the declare attackers step");
     }
     // Attackers tap as they are declared, except those with vigilance (and those already tapped).
+    game->clearTriggerEvents();
     for (const CombatAttack &attack : state.getAttacks()) {
-        const Server_Card *card = table ? table->getCard(attack.attackerCardId) : nullptr;
+        Server_Card *card = table ? table->getCard(attack.attackerCardId) : nullptr;
         if (!card || card->getTapped() || hasKeyword(library, card, QStringLiteral("Vigilance"))) {
             continue;
         }
         state.addTappedByDeclare(playerId, attack.attackerCardId);
         setAttr(ges, player, attack.attackerCardId, AttrTapped, "1");
+        if (card->getTapped() && !card->getFaceDown() && !card->isOfferedTrigger()) {
+            game->noteCardEvent(rules::TriggerSpec::Event::Taps, card); // it became tapped: "whenever ~ becomes tapped"
+        }
     }
     state.setAttackersConfirmed(true);
-    offerAttackTriggers(game, library, ges);
+    offerAttackTriggers(game, library, ges, game->takeTriggerEvents());
     refreshIssues(game, library);
     sendChanged(game, ges);
     return {};
