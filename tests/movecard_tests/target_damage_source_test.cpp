@@ -91,47 +91,18 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"bear", "Name:Test Bear
-ManaCost:1 G
-Types:Creature Bear
-PT:2/2
-"},
-    {"golem", "Name:Test Golem
-ManaCost:4
-Types:Creature Golem
-PT:4/4
-"},
-    {"snake", "Name:Test Snake
-ManaCost:1 G
-Types:Creature Snake
-PT:1/1
-K:Deathtouch
-"},
-    {"wolf", "Name:Test Wolf
-ManaCost:1 G
-Types:Creature Wolf
-PT:3/3
-"},
-    {"bite", "Name:Test Bite
-ManaCost:G
-Types:Instant
-"
-        "A:SP$ TargetOnly | ValidTgts$ Creature.YouCtrl+untapped | SubAbility$ DBDmg
-"
-        "SVar:DBDmg:DB$ DealDamage | ValidTgts$ Creature.YouDontCtrl | NumDmg$ X | DamageSource$ ParentTarget
-"
-        "SVar:X:ParentTargeted$CardPower
-"},
-    {"growbite", "Name:Test Growbite
-ManaCost:G
-Types:Instant
-"
-        "A:SP$ PutCounter | ValidTgts$ Creature.YouCtrl | CounterType$ P1P1 | SubAbility$ DBDmg
-"
-        "SVar:DBDmg:DB$ DealDamage | ValidTgts$ Creature.YouDontCtrl | NumDmg$ X | DamageSource$ ParentTarget
-"
-        "SVar:X:ParentTargeted$CardPower
-"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
+    {"snake", "Name:Test Snake\nManaCost:1 G\nTypes:Creature Snake\nPT:1/1\nK:Deathtouch\n"},
+    {"wolf", "Name:Test Wolf\nManaCost:1 G\nTypes:Creature Wolf\nPT:3/3\n"},
+    {"bite", "Name:Test Bite\nManaCost:G\nTypes:Instant\n"
+        "A:SP$ TargetOnly | ValidTgts$ Creature.YouCtrl+untapped | SubAbility$ DBDmg\n"
+        "SVar:DBDmg:DB$ DealDamage | ValidTgts$ Creature.YouDontCtrl | NumDmg$ X | DamageSource$ ParentTarget\n"
+        "SVar:X:ParentTargeted$CardPower\n"},
+    {"growbite", "Name:Test Growbite\nManaCost:G\nTypes:Instant\n"
+        "A:SP$ PutCounter | ValidTgts$ Creature.YouCtrl | CounterType$ P1P1 | SubAbility$ DBDmg\n"
+        "SVar:DBDmg:DB$ DealDamage | ValidTgts$ Creature.YouDontCtrl | NumDmg$ X | DamageSource$ ParentTarget\n"
+        "SVar:X:ParentTargeted$CardPower\n"},
 };
 
 /// Real Forge scripts (FORGE_CARDSFOLDER), by file; the tests skip when it is unset.
