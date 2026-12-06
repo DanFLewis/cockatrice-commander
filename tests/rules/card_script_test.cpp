@@ -691,7 +691,7 @@ TEST(ScriptSupport, CleanupNoRegenAndSingleTargetCountsAreSupported)
     const FaceSupport s = checkSupport(face);
     EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(", ").toStdString();
     EXPECT_TRUE(s.abilities[1].supported) << s.abilities[1].reasons.join(", ").toStdString();
-    EXPECT_EQ(s.abilities[2].reasons, QStringList{"targets:many"});
+    EXPECT_EQ(s.abilities[2].reasons, QStringList{"expr:Destroy.TargetMax"});
 }
 
 TEST(ScriptSupport, DefinedPlayersAndValidCardsAreChecked)
