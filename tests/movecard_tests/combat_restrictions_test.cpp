@@ -579,7 +579,7 @@ TEST_F(RestrictionTest, UntapOtherPlayerParsesAndRefusesGates)
     EXPECT_FALSE(UntapOtherStatic::parse(rules::ScriptAbility::parse(
                      QStringLiteral("Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl | EffectZone$ Command"))).isSupported());
     EXPECT_FALSE(UntapOtherStatic::parse(rules::ScriptAbility::parse(
-                     QStringLiteral("Mode$ UntapOtherPlayer | ValidCard$ Creature.Green+YouCtrl"))).isSupported());
+                     QStringLiteral("Mode$ UntapOtherPlayer | ValidCard$ Creature.ThisTurnEntered+YouCtrl"))).isSupported());
 }
 
 TEST_F(RestrictionTest, UntapOtherPlayerUntapsDuringOthersTurnOnly)

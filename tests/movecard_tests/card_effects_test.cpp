@@ -354,7 +354,7 @@ const char *kScripts[][2] = {
     {"shroudbear", "Name:Test Shroud Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Shroud\n"},
     {"probear", "Name:Test Pro Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Protection from red\n"},
     {"warded", "Name:Test Warded Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Ward:2\n"},
-    {"cheap", "Name:Test Cheap Smite\nManaCost:B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature.Green\n"},
+    {"cheap", "Name:Test Cheap Smite\nManaCost:B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature.ThisTurnEntered\n"},
     {"modal", "Name:Test Modal\nManaCost:1 R\nTypes:Instant\n"
               "A:SP$ Destroy | ValidTgts$ Creature\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 1\n"},
     {"twice", "Name:Test Twice\nManaCost:1 R\nTypes:Instant\n"
@@ -421,6 +421,8 @@ const char *kScripts[][2] = {
     {"offer", "Name:Test Offer\nManaCost:U\nTypes:Instant\n"
               "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card.nonCreature | SubAbility$ DBToken\n"
               "SVar:DBToken:DB$ Token | TokenAmount$ 2 | TokenScript$ c_a_rock_test | TokenOwner$ TargetedController\n"},
+    {"hulk", "Name:Test Hulk\nManaCost:5\nTypes:Creature Human\nPT:6/6\n"},
+    {"elfling", "Name:Test Elfling\nManaCost:1 G\nTypes:Creature Elf\nPT:3/3\n"},
 };
 
 std::string makeDeck()
@@ -451,7 +453,7 @@ std::string makeDeck()
                              "Test Mind Rot", "Test Rummage", "Test Loot", "Test Sneer", "Test Cull", "Test Churner",
                              "Test Edict", "Test Mandate", "Test Counterspell", "Test Negate", "Test Denial",
                              "Test Lapse", "Test Decay", "Test Sequester", "Test Volley", "Test Lash", "Test Siphon",
-                             "Test Plowshares", "Test Offer"}) {
+                             "Test Plowshares", "Test Offer", "Test Hulk", "Test Elfling"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -6198,4 +6200,112 @@ TEST_F(ValakutTest, ALandFaceOnTheStackStillResolvesTheCastFront)
     EXPECT_EQ(count(players[0], ZoneNames::TABLE), 0);
 }
 
+/// DESTROYALL-COLOR: real Forge mass-destroy scripts with colour selectors, registered under the deck's scriptless
+/// "Mystery Card". Test Bear is green (mana cost 1 G); Test Golem is colourless and indestructible.
+class ColorMassTest : public CardEffectsTest
+{
+protected:
+    bool loadReal(const QString &file, const QString &name)
+    {
+        const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+        QFile f(folder + "/" + file);
+        if (folder.isEmpty() || !f.open(QIODevice::ReadOnly)) {
+            return false;
+        }
+        QString text = QString::fromUtf8(f.readAll());
+        text.replace("Name:" + name, "Name:Mystery Card");
+        server.library.addScript("c/color_mass.txt", text);
+        return true;
+    }
+};
+
+TEST_F(ColorMassTest, PositiveColorSelectorDestroysOnlyThatColourAndUndoRestores)
+{
+    if (!loadReal("p/perish.txt", "Perish")) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Golem", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Mystery Card", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Golem"), 1);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 0);
+}
+
+TEST_F(ColorMassTest, ColourOfAnotherColourSpared)
+{
+    if (!loadReal("c/cleanse.txt", "Cleanse")) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Mystery Card", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Mystery Card"), 1);
+}
+
+TEST_F(ColorMassTest, NonColorSelectorDestroysEverythingElse)
+{
+    if (!loadReal("m/mass_calcify.txt", "Mass Calcify")) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Mystery Card", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+}
+
 } // namespace
+
+/// EXPR-GREATEST-POWER: the real script of a charm whose draw mode counts the greatest power among non-Human creatures
+/// you control, registered under the name of a scriptless deck card.
+TEST_F(PromptTest, RealGreatestPowerNonHumanCharmDrawsThatMany)
+{
+    const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+    QFile f(folder + "/r/return_of_the_wildspeaker.txt");
+    if (folder.isEmpty() || !f.open(QIODevice::ReadOnly)) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    QString text = QString::fromUtf8(f.readAll());
+    text.replace("Name:Return of the Wildspeaker", "Name:Mystery Card");
+    server.library.addScript("r/real_wildspeaker.txt", text);
+    startGame();
+    // The client sets a permanent's P/T when it enters, so do the same here.
+    put(players[0], "Test Hulk", ZoneNames::TABLE)->setPT("6/6");    // Human: excluded
+    put(players[0], "Test Elfling", ZoneNames::TABLE)->setPT("3/3");
+    put(players[0], "Test Bear", ZoneNames::TABLE)->setPT("2/2");
+    put(players[1], "Test Titan", ZoneNames::TABLE)->setPT("4/4"); // the opponent's does not count
+    Server_Card *spell = put(players[0], "Mystery Card", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int hand = count(players[0], ZoneNames::HAND);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(refusalOf(ges), QString());
+    const Event_PromptRequest request = requestOf(ges);
+    ASSERT_TRUE(request.has_prompt());
+    EXPECT_EQ(request.prompt().kind(), ServerInfo_Prompt::PICK_MODE);
+    GameEventStorage ges2;
+    const Response::ResponseCode answered = answer(players[0], request.prompt().prompt_id(), {0}, ges2);
+    EXPECT_EQ(refusalOf(ges2), QString());
+    ASSERT_EQ(answered, Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand + 3);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand);
+}
