@@ -297,7 +297,7 @@ bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementS
     }
     static const QSet<QString> lineKeys = {"Event", "ActiveZones", "ValidToken", "EffectOnly", "ReplaceWith",
                                            "Description", "Secondary"};
-    if (!onlyKeys(r, lineKeys) || r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield") ) {
+    if (!onlyKeys(r, lineKeys) || r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield")) {
         return false;
     }
     const QString effectOnly = r.param(QStringLiteral("EffectOnly")).trimmed();
