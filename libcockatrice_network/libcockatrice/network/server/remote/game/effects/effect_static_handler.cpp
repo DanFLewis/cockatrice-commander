@@ -8,6 +8,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_effect_statics.h"
+#include "../server_play_permissions.h"
 #include "../server_game.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
@@ -15,6 +16,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/play_permission_static.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace
@@ -37,6 +39,35 @@ EffectStatic entryOf(const ResolveUndoStep &step)
     return entry; // the remembered set is not part of an entry's identity: the id is
 }
 
+/// IMPULSE: how a play permission (a stored grant) is carried in an undo step: "player,cardPlayer,zone,card,srcPlayer,srcCard".
+QString grantKey(const serverrules::PlayPermission &g)
+{
+    return QStringLiteral("%1,%2,%3,%4,%5,%6")
+        .arg(g.playerId).arg(g.cardPlayerId).arg(g.zone).arg(g.cardId).arg(g.sourcePlayerId).arg(g.sourceCardId);
+}
+
+serverrules::PlayPermission grantOfKey(const QString &key)
+{
+    const QStringList p = key.split(QLatin1Char(','));
+    serverrules::PlayPermission g;
+    if (p.size() == 6) {
+        g.playerId = p[0].toInt();
+        g.cardPlayerId = p[1].toInt();
+        g.zone = p[2];
+        g.cardId = p[3].toInt();
+        g.sourcePlayerId = p[4].toInt();
+        g.sourceCardId = p[5].toInt();
+    }
+    return g;
+}
+
+/// What a MayPlay static of an Effect grants: the permission's own spec, and how long it lasts.
+struct MayPlayGrant
+{
+    rules::PlayPermissionStatic spec;
+    serverrules::PlayDuration duration = serverrules::PlayDuration::ThisTurn;
+};
+
 class EffectStaticEffect : public PlannedEffect
 {
 public:
@@ -51,6 +82,13 @@ public:
     {
     }
 
+    /// IMPULSE: the `MayPlay$` statics of the link; each becomes a stored play permission on the remembered cards.
+    void setMayPlay(const rules::CardScriptLibrary *_library, const QList<MayPlayGrant> &_mayPlay)
+    {
+        library = _library;
+        mayPlay = _mayPlay;
+    }
+
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
         for (const Server_Card *card : cards) {
@@ -60,7 +98,16 @@ public:
             }
             entry.remembered.append({card, card->getId(), zone->getName()});
         }
-        entry.id = game->addEffectStatic(entry);
+        QStringList grantKeys;
+        if (library) {
+            for (const serverrules::PlayPermission &g : grantsFor()) {
+                game->getPlayBook().add(g);
+                grantKeys.append(grantKey(g));
+            }
+        }
+        if (!entry.statics.isEmpty() || !entry.triggers.isEmpty() || !entry.replacements.isEmpty()) {
+            entry.id = game->addEffectStatic(entry);
+        }
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
         undoStep.handler = kFamily;
@@ -73,14 +120,58 @@ public:
         undoStep.data.insert(QStringLiteral("triggers"), entry.triggers.join(QLatin1Char(',')));
         undoStep.data.insert(QStringLiteral("permanent"), entry.permanent);
         undoStep.data.insert(QStringLiteral("untilNextTurn"), entry.untilNextTurn);
+        undoStep.data.insert(QStringLiteral("grants"), grantKeys.join(QLatin1Char(';')));
         undoSteps.append(undoStep);
     }
 
 private:
+    /// A permission for each remembered card still in the zone a MayPlay static names and that its selector accepts.
+    QList<serverrules::PlayPermission> grantsFor() const
+    {
+        QList<serverrules::PlayPermission> out;
+        const Server_Card *source = serverrules::findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId);
+        for (const RememberedObject &object : entry.remembered) {
+            const Server_Card *card = serverrules::findCardByObject(game, object.card);
+            const Server_CardZone *zone = card ? card->getZone() : nullptr;
+            if (!zone || card->getFaceDown()) {
+                continue;
+            }
+            const int owner = zone->getPlayer()->getPlayerId();
+            for (const MayPlayGrant &m : mayPlay) {
+                const QString wanted = m.spec.zone == QLatin1String("Graveyard") ? QString(ZoneNames::GRAVE) : QString(ZoneNames::EXILE);
+                if (zone->getName() != wanted) {
+                    continue;
+                }
+                rules::CardFacts facts = serverrules::factsOf(*library, card, owner == entry.controllerId, false, false, source);
+                facts.ownerKnown = true; // in these zones "YouCtrl" and "YouOwn" both mean the owner
+                facts.youOwn = owner == entry.controllerId;
+                facts.rememberedKnown = true;
+                facts.isRemembered = true;
+                if (m.spec.affected.matches(facts) != rules::Match::Yes) {
+                    continue;
+                }
+                serverrules::PlayPermission g;
+                g.playerId = entry.controllerId;
+                g.cardPlayerId = owner;
+                g.zone = zone->getName();
+                g.cardId = card->getId();
+                g.sourcePlayerId = entry.sourcePlayerId;
+                g.sourceCardId = -1; // outlives its source card (a spell goes to the graveyard): the card's zone is the limit
+                g.sourceZone = QString();
+                g.duration = m.duration;
+                g.epoch = game->getTurnHistoryEpoch();
+                out.append(g);
+            }
+        }
+        return out;
+    }
+
     Server_Game *game;
     EffectStatic entry;
     QList<Server_Card *> cards;
     QString watchedZone;
+    const rules::CardScriptLibrary *library = nullptr;
+    QList<MayPlayGrant> mayPlay;
 };
 
 class EffectStaticHandler : public EffectHandler
@@ -129,11 +220,26 @@ public:
         entry.controllerId = ctx.caster->getPlayerId();
         entry.sourcePlayerId = source->getZone()->getPlayer()->getPlayerId();
         entry.sourceCardId = source->getId();
-        entry.statics = spec.statics;
+        QList<MayPlayGrant> mayPlay; // IMPULSE: these are permissions, not statics the computes read
+        for (const QString &name : spec.statics) {
+            if (!spec.mayPlay.contains(name)) {
+                entry.statics.append(name);
+                continue;
+            }
+            MayPlayGrant grant;
+            grant.spec = rules::PlayPermissionStatic::parse(rules::ScriptAbility::parse(svars->value(name)));
+            grant.duration = spec.untilEndOfNextTurn ? serverrules::PlayDuration::UntilEndOfYourNextTurn
+                             : spec.untilNextTurn    ? serverrules::PlayDuration::UntilYourNextTurn
+                             : spec.permanent        ? serverrules::PlayDuration::WhileSource
+                                                     : serverrules::PlayDuration::ThisTurn;
+            mayPlay.append(grant);
+        }
         entry.replacements = spec.replacements;
         entry.triggers = spec.triggers;
-        entry.permanent = spec.permanent;
-        entry.untilNextTurn = spec.untilNextTurn;
+        // A permission-only effect keeps no entry of its own, so the lapse flags belong to the stored grants.
+        const bool permissionsOnly = entry.statics.isEmpty() && spec.triggers.isEmpty() && spec.replacements.isEmpty();
+        entry.permanent = spec.permanent && !permissionsOnly;
+        entry.untilNextTurn = spec.untilNextTurn && !permissionsOnly;
         if (spec.rememberObjects.isEmpty()) {
             out.effects.append(std::make_shared<EffectStaticEffect>(ctx.game, entry));
             return {};
@@ -173,7 +279,9 @@ public:
         } else if (moved == QLatin1String("Graveyard")) {
             zone = ZoneNames::GRAVE;
         }
-        out.effects.append(std::make_shared<EffectStaticEffect>(ctx.game, entry, cards, zone));
+        auto effect = std::make_shared<EffectStaticEffect>(ctx.game, entry, cards, zone);
+        effect->setMayPlay(ctx.library, mayPlay);
+        out.effects.append(effect);
         return {};
     }
 
@@ -185,6 +293,10 @@ public:
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
         game->removeEffectStatic(entryOf(step));
+        const QStringList grants = step.data.value(QStringLiteral("grants")).toString().split(QLatin1Char(';'), Qt::SkipEmptyParts);
+        for (const QString &key : grants) {
+            game->getPlayBook().remove(grantOfKey(key)); // IMPULSE: the permissions this effect gave
+        }
     }
 };
 

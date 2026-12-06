@@ -155,7 +155,13 @@ void pruneGrants(Server_Game *game, QList<PlayPermission> &grants, int &lastEpoc
     const bool turnBegan = epoch != lastEpoch;
     lastEpoch = epoch;
     QList<PlayPermission> kept;
-    for (const PlayPermission &g : grants) {
+    for (PlayPermission g : grants) {
+        if (g.duration == PlayDuration::UntilEndOfYourNextTurn && turnBegan && g.epoch != epoch) {
+            if (g.started) {
+                continue; // the permitted player's turn that began after the grant has ended
+            }
+            g.started = game->getActivePlayer() == g.playerId;
+        }
         if (g.duration == PlayDuration::ThisTurn && g.epoch != epoch) {
             continue;
         }
@@ -193,6 +199,17 @@ ServerInfo_PlayState stateOf(Server_Game *game, const rules::CardScriptLibrary &
     return state;
 }
 } // namespace
+
+void PlayPermissionBook::remove(const PlayPermission &grant)
+{
+    for (int i = grants.size() - 1; i >= 0; --i) {
+        const PlayPermission &g = grants[i];
+        if (g.playerId == grant.playerId && g.cardPlayerId == grant.cardPlayerId && g.zone == grant.zone &&
+            g.cardId == grant.cardId && g.sourcePlayerId == grant.sourcePlayerId && g.sourceCardId == grant.sourceCardId) {
+            grants.removeAt(i);
+        }
+    }
+}
 
 void PlayPermissionBook::add(const PlayPermission &grant)
 {

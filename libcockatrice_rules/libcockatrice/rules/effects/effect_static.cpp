@@ -10,6 +10,7 @@
 #include "../combat_restriction.h"
 #include "../effect_registry.h"
 #include "../keyword_grant.h"
+#include "../play_permission_static.h"
 #include "../pt_static.h"
 #include "../replacement_spec.h"
 #include "../script_support.h"
@@ -285,6 +286,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         spec.permanent = true; // an emblem: the statics, triggers and replacements stay for the rest of the game
     } else if (duration == QLatin1String("UntilYourNextTurn")) {
         spec.untilNextTurn = true; // lapses when its controller's next turn begins (their untap)
+    } else if (duration == QLatin1String("UntilTheEndOfYourNextTurn") || duration == QLatin1String("UntilEndOfYourNextTurn")) {
+        spec.untilEndOfNextTurn = true; // IMPULSE: only a play permission can end this late; checked with the statics below
     } else if (!endOfTurnDuration(duration)) {
         spec.reasons.append(QStringLiteral("duration:") + duration);
     }
@@ -319,6 +322,21 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         spec.abilities.append(ability);
         if (svars.value(name).contains(QLatin1String("IsRemembered")) && spec.rememberObjects.isEmpty()) {
             spec.reasons.append(QStringLiteral("static:remembered")); // reads a remembering this link never made
+        }
+        // IMPULSE: `MayPlay$ True` on the remembered cards (impulse draw). Advisory: it becomes a stored play permission.
+        const PlayPermissionStatic permission = PlayPermissionStatic::parse(ability);
+        if (permission.present) {
+            for (const QString &reason : permission.reasons) {
+                spec.reasons.append(QStringLiteral("static:MayPlay:") + reason); // price, limit and condition variants stay manual
+            }
+            if (permission.zone == QLatin1String("Library")) {
+                spec.reasons.append(QStringLiteral("static:MayPlay:effect-library"));
+            }
+            if (spec.rememberObjects.isEmpty() || !ability.param(QStringLiteral("Affected")).contains(QLatin1String("IsRemembered"))) {
+                spec.reasons.append(QStringLiteral("static:MayPlay:not-remembered")); // only the remembered cards are granted
+            }
+            spec.mayPlay.append(name);
+            continue;
         }
         bool usable = false;
         bool anyReason = false;
@@ -356,6 +374,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         if (!usable && !anyReason) {
             spec.reasons.append(QStringLiteral("static:mode.") + ability.api);
         }
+    }
+    if (spec.untilEndOfNextTurn && spec.mayPlay.size() != spec.statics.size()) {
+        spec.reasons.append(QStringLiteral("duration:UntilTheEndOfYourNextTurn")); // no other static runs that long
     }
     spec.reasons.removeDuplicates();
     return spec;

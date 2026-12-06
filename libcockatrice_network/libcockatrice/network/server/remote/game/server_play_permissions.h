@@ -36,6 +36,7 @@ enum class PlayDuration
     ThisTurn = 1,          ///< ends when the turn it was granted in ends
     UntilYourNextTurn = 2, ///< ends when the permitted player's next turn begins
     WhileSource = 3,       ///< lasts while the source card stays where it was
+    UntilEndOfYourNextTurn = 4, ///< ends when the permitted player's next turn ends (IMPULSE)
 };
 
 /// One permission, derived or stored.
@@ -50,6 +51,7 @@ struct PlayPermission
     QString sourceZone;      ///< zone the source must stay in for WhileSource (ZoneNames::TABLE for a static)
     PlayDuration duration = PlayDuration::WhileSource;
     int epoch = 0;           ///< Server_Game::getTurnHistoryEpoch() when granted (stored grants)
+    bool started = false;    ///< UntilEndOfYourNextTurn: the permitted player's next turn has begun
 };
 
 /// Stored grants. One per game, owned by Server_Game. Not serialized itself: clients get the derived list.
@@ -59,6 +61,8 @@ public:
     /// Adds a grant (the caller sets epoch from the game). Duplicates of the same player+card+source are replaced.
     void add(const PlayPermission &grant);
     /// Snapshot and restore, for an effect's undo: restore() puts back exactly what snapshot() returned.
+    /// Removes the grants equal to @p grant by player, card and source (an effect's undo takes back what it added).
+    void remove(const PlayPermission &grant);
     [[nodiscard]] QList<PlayPermission> snapshot() const
     {
         return grants;
