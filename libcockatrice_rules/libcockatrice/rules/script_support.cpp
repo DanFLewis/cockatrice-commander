@@ -152,6 +152,8 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
     }
     // PLAYER-SUBJECTS S2: each Triggered* form is available only where the trigger mode fills its own record field.
     switch (PlayerSpec::parse(who).kind) {
+        case PlayerSpec::Kind::Promised:
+            return scope.hasGift;
         case PlayerSpec::Kind::TriggeredPlayer:
             return scope.hasTriggeredPlayer;
         case PlayerSpec::Kind::TriggeredActivator:
@@ -311,6 +313,9 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         reasons.append(token.unsupported);
         if (token.ownerIsTargetedController && !hasTarget) {
             reasons.append(QStringLiteral("token-owner:TargetedController"));
+        }
+        if (token.ownerIsPromised && !triggerScope.hasGift) {
+            reasons.append(QStringLiteral("token-owner:Promised"));
         }
         if (!token.amountExpr.isEmpty() && svars &&
             !triggerValuesAvailable(CountExpr::parseAmount(token.amountExpr, *svars), triggerScope)) {
@@ -918,7 +923,14 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen,
     }
     // ALT-S3: `Condition$ Kicked` is a gate the server reads from the spell, not a parameter of the effect.
     const ScriptAbility gated = unless.present ? UnlessSpec::stripped(withUnless) : withUnless;
-    const ScriptAbility ability = hasKickedCondition(gated) ? withoutKickedCondition(gated) : gated;
+    // GIFT: `ConditionPresent$ Card.Self+PromisedGift` is a gate the server reads from the resolve's gift answer.
+    const GiftGate giftGate = giftGateOf(gated);
+    if (giftGate == GiftGate::Unreadable || (giftGate != GiftGate::None && !triggerScope.hasGift)) {
+        reasons.append(QStringLiteral("gift:condition"));
+        return reasons;
+    }
+    const ScriptAbility ungifted = giftGate != GiftGate::None ? withoutGiftGate(gated) : gated;
+    const ScriptAbility ability = hasKickedCondition(ungifted) ? withoutKickedCondition(ungifted) : ungifted;
     // DEFINED-MORE: the triggering card exists only where the trigger's event hands one over.
     QStringList triggeredReasons;
     if (takesDefinedCards(ability.api) && ability.has(QStringLiteral("Defined"))) {
@@ -1152,11 +1164,28 @@ FaceSupport checkSupport(const CardFace &face)
         int targeted = 0;
         bool playerChosen = false;
         ChainFlow flow;
+        // GIFT: a spell with `K:Gift` reads the promised player, the gift gate and Count$PromisedGift; its GiftAbility
+        // chain runs first when the gift is promised, so it is judged with the spell.
+        TriggerScope giftScope;
+        const bool gifted = a.kind == QLatin1String("SP") && hasGiftKeyword(face);
+        giftScope.hasGift = gifted;
         if (a.kind == QLatin1String("AB") &&
             (a.api == QLatin1String("Mana") || a.api == QLatin1String("ManaReflected"))) {
             entry.reasons = manaAbilityReasons(face, i); // the mana path (MANA-S8), not the effect resolver
         } else {
-            checkChain(face, a, entry.reasons, targeted, playerChosen, flow);
+            checkChain(face, a, entry.reasons, targeted, playerChosen, flow, 0, giftScope);
+            if (gifted) {
+                int giftTargeted = 0;
+                bool giftChosen = false;
+                ChainFlow giftFlow;
+                QStringList giftReasons;
+                checkChain(face, ScriptAbility::parse(face.svars.value(QStringLiteral("GiftAbility"))), giftReasons,
+                           giftTargeted, giftChosen, giftFlow, 0, giftScope);
+                if (giftTargeted > 0) {
+                    giftReasons.append(QStringLiteral("gift:targets"));
+                }
+                entry.reasons.append(giftReasons);
+            }
             entry.reasons.append(ActivationRestriction::parse(a).reasons);
         }
         entry.supported = entry.reasons.isEmpty() && !result.vetoed;
