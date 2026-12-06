@@ -725,9 +725,20 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &original, Resp
         // Step auto-advance, once this command's offers and prompts are in place so "nothing waits" is accurate.
         const bool handDraw = type == GameCommand::DRAW_CARDS && g->getActivePlayer() == getPlayerId();
         const bool combatConfirmed = type == GameCommand::CONFIRM_COMBAT;
+        // A hand draw that a waiting trigger held back is finished by whoever resolves or declines what waits (the
+        // move that declines an offered trigger counts too), as long as the draw step is still the current step.
+        constexpr int drawPhase = 2;
+        Server_AbstractParticipant *const active = g->getParticipants().value(g->getActivePlayer(), nullptr);
+        const bool drawHopPending = !handDraw && active && active->pendingDrawHopEpoch == g->getTurnHistoryEpoch() &&
+                                    g->getActivePhase() == drawPhase;
         if (handDraw || combatConfirmed || type == GameCommand::DEAL_COMBAT_DAMAGE ||
-            type == GameCommand::RESOLVE_CARD || type == GameCommand::PROMPT_RESPONSE) {
-            g->autoPassSteps(ges, handDraw, combatConfirmed);
+            type == GameCommand::RESOLVE_CARD || type == GameCommand::PROMPT_RESPONSE ||
+            (drawHopPending && type == GameCommand::MOVE_CARD)) {
+            g->autoPassSteps(ges, handDraw || drawHopPending, combatConfirmed);
+        }
+        if (active && (handDraw || drawHopPending || active->pendingDrawHopEpoch >= 0)) {
+            const bool stillWaiting = g->getActivePhase() == drawPhase && g->getActivePlayer() >= 0;
+            active->pendingDrawHopEpoch = (stillWaiting && (handDraw || drawHopPending)) ? g->getTurnHistoryEpoch() : -1;
         }
     }
     return response;

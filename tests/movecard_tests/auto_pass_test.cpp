@@ -402,6 +402,56 @@ TEST_F(AutoPassCommands, DrawStepStaysWhileATriggerWaits)
     EXPECT_EQ(phase(), kDraw);
 }
 
+TEST_F(AutoPassCommands, DrawStepAdvancesOnceTheDrawTriggerIsResolved)
+{
+    startGame();
+    put(players[0], "Test Clock");
+    game->setActivePhase(kDraw);
+    ASSERT_TRUE(game->stepsWaitOnPlayer());
+    ASSERT_EQ(drawByHand(players[0]), Response::RespOk);
+    ASSERT_EQ(phase(), kDraw);
+    const Server_Card *offered = nullptr;
+    for (const Server_Card *c : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (c->isOfferedTrigger()) {
+            offered = c;
+        }
+    }
+    ASSERT_NE(offered, nullptr);
+    GameCommand command;
+    command.MutableExtension(Command_ResolveCard::ext)->set_card_id(offered->getId());
+    ASSERT_EQ(run(players[0], command), Response::RespOk);
+    ASSERT_FALSE(game->stepsWaitOnPlayer());
+    EXPECT_EQ(phase(), kMain1);
+}
+
+TEST_F(AutoPassCommands, DrawStepAdvancesOnceTheDrawTriggerIsDeclined)
+{
+    startGame();
+    put(players[0], "Test Clock");
+    game->setActivePhase(kDraw);
+    ASSERT_EQ(drawByHand(players[0]), Response::RespOk);
+    ASSERT_EQ(phase(), kDraw);
+    const Server_Card *offered = nullptr;
+    for (const Server_Card *c : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (c->isOfferedTrigger()) {
+            offered = c;
+        }
+    }
+    ASSERT_NE(offered, nullptr);
+    GameCommand command;
+    auto *move = command.MutableExtension(Command_MoveCard::ext);
+    move->set_start_player_id(0);
+    move->set_start_zone(ZoneNames::STACK);
+    move->set_target_player_id(0);
+    move->set_target_zone(ZoneNames::GRAVE);
+    move->set_x(0);
+    move->set_y(0);
+    move->mutable_cards_to_move()->add_card()->set_card_id(offered->getId());
+    ASSERT_EQ(run(players[0], command), Response::RespOk);
+    ASSERT_FALSE(game->stepsWaitOnPlayer());
+    EXPECT_EQ(phase(), kMain1);
+}
+
 TEST_F(AutoPassCommands, OnlyTheActivePlayersDrawLeavesTheDrawStep)
 {
     startGame();
