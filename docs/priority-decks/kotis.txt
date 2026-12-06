@@ -1,5 +1,6 @@
 # name: Kotis
 # commander: Kotis, the Fangkeeper
+# tier: seed
 1 Kotis, the Fangkeeper
 1 Abrupt Decay
 1 Alpha Authority

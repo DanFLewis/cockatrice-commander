@@ -1,5 +1,6 @@
 # name: [Primer] Skemfar's Blade - Lathril EDH
 # commander: Lathril, Blade of the Elves
+# tier: seed
 1 Lathril, Blade of the Elves
 1 Agadeem's Awakening
 1 Allosaurus Shepherd

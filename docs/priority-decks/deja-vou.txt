@@ -1,30 +1,7 @@
 # name: Deja V-ou
-# commander: Aminatou, the Fateshifter / Builder's Talent / Clever Impersonator / Conjurer's Closet / Cyclonic Rift / Delney, Streetwise Lookout / Exsanguinate / Fear of Infinity / Hopeless Nightmare / Into the Flood Maw / Miscast / Mulldrifter / Negate / Nowhere to Run / Phelia, Exuberant Shepherd / Quantum Riddler / Skyclave Apparition / Soulherder / Sunpearl Kirin / Swords to Plowshares / Talisman of Dominance / Teferi's Protection / Tithing Blade / Virus Beetle / Y'shtola Rhul
+# commander: Aminatou, the Fateshifter
+# tier: seed
 1 Aminatou, the Fateshifter
-1 Builder's Talent
-1 Clever Impersonator
-1 Conjurer's Closet
-1 Cyclonic Rift
-1 Delney, Streetwise Lookout
-1 Exsanguinate
-1 Fear of Infinity
-1 Hopeless Nightmare
-1 Into the Flood Maw
-1 Miscast
-1 Mulldrifter
-1 Negate
-1 Nowhere to Run
-1 Phelia, Exuberant Shepherd
-1 Quantum Riddler
-1 Skyclave Apparition
-1 Soulherder
-1 Sunpearl Kirin
-1 Swords to Plowshares
-1 Talisman of Dominance
-1 Teferi's Protection
-1 Tithing Blade
-1 Virus Beetle
-1 Y'shtola Rhul
 1 Altar of the Brood
 1 An Offer You Can't Refuse
 1 Anticausal Vestige

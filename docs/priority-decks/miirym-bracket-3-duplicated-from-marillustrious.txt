@@ -1,5 +1,6 @@
 # name: Miirym Bracket 3 (duplicated from marillustrious)
 # commander: Miirym, Sentinel Wyrm
+# tier: seed
 1 Miirym, Sentinel Wyrm
 1 Ancient Bronze Dragon
 1 Ancient Copper Dragon

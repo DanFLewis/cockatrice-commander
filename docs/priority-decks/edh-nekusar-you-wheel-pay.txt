@@ -1,5 +1,6 @@
 # name: EDH - Nekusar, You wheel pay
 # commander: Nekusar, the Mindrazer
+# tier: seed
 1 Nekusar, the Mindrazer
 1 An Offer You Can't Refuse
 1 Arcane Denial

@@ -14,6 +14,7 @@ One deck per file, `docs/priority-decks/<slug>.txt`:
 # url: https://archidekt.com/decks/...
 # submitted_by: @username
 # issue: DanFLewis/cockatrice-commander#310
+# tier: seed
 1 Brago, King Eternal
 1 Sol Ring
 1 Panharmonicon
@@ -22,6 +23,11 @@ One deck per file, `docs/priority-decks/<slug>.txt`:
 - `# name:` and `# commander:` are required. Partners / backgrounds: separate with ` / ` or ` + `.
 - `# url:`, `# submitted_by:`, `# issue:` are optional. `# votes: N` is added by the sync script when the same deck is
   submitted again; the audit counts that deck N times. Unknown or repeated headers are ignored.
+- `# tier: seed` marks the maintainer's own decks (all 53 files that were here first). A file without it is a
+  submission, the default. The sync script and the converter never write it (the converter only with `--seed`).
+  The audit ranks lexicographically: the votes-weighted count from submitted decks first, seed decks only break
+  ties, so any blocker found in a submitted deck outranks every blocker found only in seed decks. Reports show the
+  submitted and seed counts in separate columns. If a submission duplicates a seed deck, it counts as submitted.
 - Then `N Card Name` lines (`1x` also parses). Include the commander(s). Split and double-faced cards use `Front // Back`.
   Basic lands are skipped by the audit.
 
@@ -36,7 +42,12 @@ audit counts such a pair once; the converter refuses to write a duplicate.
 - Open an issue with the "Priority deck" form (label `deck-priority`): name, commander(s), optional URL, plain-text list.
 - Or send a pull request adding a `.txt` file in the format above.
 - From a Cockatrice `.cod` deck: `python scripts/cod_to_priority_deck.py my.cod [--url URL] [--submitted-by @me]`
-  (the `side` zone is read as the commander).
+  (add `--seed` for the maintainer's own decks). The commander is the deck's `<bannerCard>` if it is in the `side`
+  zone (plus a second side card only if it pairs legally: Partner, Partner with, Friends forever, Choose a
+  Background, Doctor's companion); otherwise the side cards that are legal commanders (legendary creature, or "can be
+  your commander"), looked up in the Forge cardsfolder (`FORGE_CARDSFOLDER` or `--cardsfolder`). If neither settles
+  it the script warns and leaves `# commander:` empty to fix by hand. Other side-zone cards (sideboard, maybe-board)
+  are dropped: they are not in the deck.
 
 ## Running the audit
 

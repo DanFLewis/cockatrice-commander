@@ -1,5 +1,6 @@
 # name: It's All Greek to Me
 # commander: Kynaios and Tiro of Meletis
+# tier: seed
 1 Kynaios and Tiro of Meletis
 1 Aboleth Spawn
 1 An Offer You Can't Refuse

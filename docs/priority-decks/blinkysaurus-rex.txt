@@ -1,5 +1,6 @@
 # name: Blinkysaurus Rex 🦖✨️
 # commander: Pantlaza, Sun-Favored
+# tier: seed
 1 Pantlaza, Sun-Favored
 1 Akroma's Will
 1 Apex Altisaur
