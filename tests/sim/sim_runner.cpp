@@ -542,6 +542,7 @@ private:
     {
         QStringList lines;
         QStringList order;    ///< library positions
+        QStringList triggerLines; ///< lines with trigger-offer ids replaced by their source (xfail redo-trigger-id only)
     };
 
     /// Protobuf text format flattened to one "path.field: value" line per scalar, so a diff names the field.
@@ -567,6 +568,7 @@ private:
     Dump dumpState() const
     {
         Dump d;
+        QSet<int> tokIds;
         for (int p = 0; p < SEATS; ++p) {
             if (players[p]->getConceded()) {
                 d.lines << QString("%1: conceded").arg(seatName(p));
@@ -584,22 +586,35 @@ private:
                     }
                     QString label = QString::number(card->getId());
                     d.lines << QString("%1.%2#%3 %4").arg(seatName(p), zname, label, QString::fromStdString(info.ShortDebugString()));
+                    if (info.ability_token()) {
+                        tokIds.insert(card->getId());
+                        label = QString("tok%1.%2").arg(info.ability_source_id()).arg(info.ability_index());
+                        info.clear_id();
+                    }
+                    d.triggerLines << QString("%1.%2#%3 %4").arg(seatName(p), zname, label, QString::fromStdString(info.ShortDebugString()));
                 }
             }
             for (auto *counter : players[p]->getCounters()) {
                 d.lines << QString("%1.counter#%2 = %3").arg(seatName(p)).arg(counter->getId()).arg(counter->getCount());
+                d.triggerLines << d.lines.last();
             }
         }
         Event_GameStateChanged snap = SimGameAccess::snapshot(game, players[viewerSeat()], true);
         for (ServerInfo_Player &sp : *snap.mutable_player_list()) {
             sp.clear_zone_list();
-            d.lines << flatten(QString("player %1 ").arg(sp.properties().player_id()), QString::fromStdString(sp.DebugString()));
+            const QStringList f = flatten(QString("player %1 ").arg(sp.properties().player_id()), QString::fromStdString(sp.DebugString()));
+            d.lines << f;
+            d.triggerLines << f;
         }
         snap.clear_player_list();
         snap.clear_seconds_elapsed();
         snap.clear_local_player_id();
         for (const QString &t : flatten("game ", QString::fromStdString(snap.DebugString()))) {
             d.lines << t;
+            const int at = t.indexOf("card_id: ");
+            if (at < 0 || !tokIds.contains(t.mid(at + 9).toInt())) {
+                d.triggerLines << t;
+            }
         }
         return d;
     }
@@ -624,9 +639,24 @@ private:
     }
 
     /// Empty when the two dumps agree; library order only counts when @p compareOrder.
+    mutable bool lastTriggerIdOnly = false; ///< the last mismatch differed only in trigger-offer card ids
+    mutable bool lastPtOnly = false;        ///< the last mismatch differed only in a card's pt field
     QString compareDumps(const Dump &want, const Dump &got, bool compareOrder) const
     {
         QString diff = diffLines(want.lines, got.lines);
+        lastTriggerIdOnly = lastPtOnly = false;
+        if (!diff.isEmpty() && !(compareOrder && want.order != got.order)) {
+            lastTriggerIdOnly = diffLines(want.triggerLines, got.triggerLines).isEmpty();
+            static const QRegularExpression pt(" pt: \"[^\"]*\"");
+            QStringList a = want.lines, b = got.lines;
+            for (QString &l : a) {
+                l.remove(pt);
+            }
+            for (QString &l : b) {
+                l.remove(pt);
+            }
+            lastPtOnly = diffLines(a, b).isEmpty();
+        }
         if (compareOrder && want.order != got.order) {
             diff += (diff.isEmpty() ? "" : "\n") + QString("  library order differs");
         }
@@ -638,13 +668,18 @@ private:
     struct Xfail
     {
         const char *kind;     ///< probe kind prefix, e.g. "undo-resolve"
-        const char *contains; ///< text every mismatch of this bug has in its diff
+        const char *contains; ///< text every mismatch of this bug has in its diff (unused when @c shape is set)
+        int shape;            ///< 0 = text match, 1 = only trigger-offer ids differ, 2 = only a pt field differs
         const char *note;
         bool keepProbing;     ///< the leftover state is harmless, so later probes stay valid
     };
     static const QList<Xfail> &knownXfails()
     {
         static const QList<Xfail> list = {
+            {"redo-resolve", "", 1,
+             "XFAIL redo-trigger-id: redoing a resolve gives its trigger a new card id instead of the one the undone resolve made", true},
+            {"refused-undo-changed-state", "", 2,
+             "XFAIL refused-undo-combat-pt: a refused undo after combat damage leaves a creature's pt changed (3/1 became 1/1)", false},
         };
         return list;
     }
@@ -668,8 +703,9 @@ private:
             return;
         }
         for (const Xfail &x : knownXfails()) {
-            if (kind == QString::fromLatin1(x.kind) && diff.contains(QString::fromLatin1(x.contains))) {
-                noteXfailOnce(kind + ":" + QString::fromLatin1(x.contains), QString::fromLatin1(x.note));
+            const bool match = x.shape == 1 ? lastTriggerIdOnly : x.shape == 2 ? lastPtOnly : diff.contains(QString::fromLatin1(x.contains));
+            if (kind == QString::fromLatin1(x.kind) && match) {
+                noteXfailOnce(kind + ":" + QString::fromLatin1(x.note).section(' ', 1, 1), QString::fromLatin1(x.note));
                 if (!x.keepProbing) {
                     probesDisabled = true; // the state may have diverged from a clean run
                 }
