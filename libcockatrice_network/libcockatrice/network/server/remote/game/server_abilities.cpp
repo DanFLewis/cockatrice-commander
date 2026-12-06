@@ -27,6 +27,26 @@ QString annotationFor(const rules::ScriptAbility &ability, const QString &name)
     return text.left(MAX_TEXT_LENGTH);
 }
 
+/// Whether an ability that says ActivationZone$ (a comma list of Forge zone names; Battlefield when absent) can be
+/// activated while its card is in @p zoneName.
+bool activationZoneAllows(const rules::ScriptAbility &ability, const QString &zoneName)
+{
+    const QString value = ability.param(QStringLiteral("ActivationZone")).trimmed();
+    if (value.isEmpty()) {
+        return zoneName == QLatin1String(ZoneNames::TABLE);
+    }
+    for (const QString &part : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString forge = part.trimmed();
+        if ((forge == QLatin1String("Battlefield") && zoneName == QLatin1String(ZoneNames::TABLE)) ||
+            (forge == QLatin1String("Hand") && zoneName == QLatin1String(ZoneNames::HAND)) ||
+            (forge == QLatin1String("Graveyard") && zoneName == QLatin1String(ZoneNames::GRAVE)) ||
+            (forge == QLatin1String("Exile") && zoneName == QLatin1String(ZoneNames::EXILE))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 AbilityActivation refused(AbilityActivation result, const QString &reason, bool unsupported)
 {
     result.reason = reason;
@@ -107,6 +127,17 @@ AbilityActivation activateAbility(Server_Player *player,
     }
     rules::ScriptAbility ability;
     rules::AttachSpec::activatedAbility(face, abilityIndex, ability);
+    const QString sourceZone = source->getZone() ? source->getZone()->getName() : QString();
+    if (!activationZoneAllows(ability, sourceZone)) {
+        // Manual play still works; this only keeps an ability from being put on the stack from a zone it cannot use.
+        return refused(result,
+                       QStringLiteral("%1 can only be activated from %2")
+                           .arg(source->getName(),
+                                ability.param(QStringLiteral("ActivationZone")).trimmed().isEmpty()
+                                    ? QStringLiteral("the battlefield")
+                                    : ability.param(QStringLiteral("ActivationZone")).trimmed().toLower()),
+                       false);
+    }
     const bool loyaltyAbility =
         ability.param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
     if (loyaltyAbility && source->getLoyaltyPaidEpoch() == player->getGame()->getTurnEpoch()) {
