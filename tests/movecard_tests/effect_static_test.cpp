@@ -12,6 +12,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_play_permissions.h"
 #include "game/server_player.h"
 #include "game/server_combat_restrictions.h"
 #include "game/server_keyword_statics.h"
@@ -20,6 +21,9 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QDir>
+#include <QFile>
+#include <QProcessEnvironment>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
@@ -124,9 +128,33 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
+/// IMPULSE: the real Forge scripts the tests read (FORGE_CARDSFOLDER); the tests skip when the folder is not set.
+const char *kForgeCards[][2] = {
+    {"a/act_on_impulse.txt", "Act on Impulse"},
+    {"r/reckless_impulse.txt", "Reckless Impulse"},
+    {"j/jeskas_will.txt", "Jeska's Will"},
+    {"e/escape_to_the_wilds.txt", "Escape to the Wilds"},
+    {"e/embrace_the_unknown.txt", "Embrace the Unknown"},
+};
+
+bool loadForgeScript(rules::CardScriptLibrary &library, const char *relative)
+{
+    const QString folder = QProcessEnvironment::systemEnvironment().value(QStringLiteral("FORGE_CARDSFOLDER"));
+    QFile file(QDir(folder).filePath(QString::fromLatin1(relative)));
+    if (folder.isEmpty() || !file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        return false;
+    }
+    library.addScript(QString::fromLatin1(relative), QString::fromUtf8(file.readAll()));
+    return true;
+}
+
 std::string makeDeck()
 {
     DeckList deck;
+    for (const auto &forge : kForgeCards) {
+        deck.addCard(forge[1], "main");
+        deck.addCard(forge[1], "main");
+    }
     for (const char *name : {"Test Rally", "Test Rally", "Test Rally", "Test Bond", "Test Bond", "Test Charter", "Test Vow", "Test Seal", "Test Odd", "Test Smoke", "Test Junk", "Test Gust", "Test Boon", "Test Gift", "Test Pall", "Test Twin", "Test Hush", "Test Spark", "Test Spark", "Test Spark", "Test Spark", "Test Spark", "Test Spark"}) {
         deck.addCard(name, "main");
     }
@@ -146,12 +174,22 @@ protected:
     QuietUserInterface *uis[2] = {};
     Server_Game *game = nullptr;
     Server_Player *players[2] = {};
+    bool forgeLoaded = false;
+
+    QList<serverrules::PlayPermission> permissions(int playerId)
+    {
+        return serverrules::playPermissionsOf(game, server.library, playerId);
+    }
 
     void SetUp() override
     {
         rng = &testRng;
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
+        }
+        forgeLoaded = true;
+        for (const auto &forge : kForgeCards) {
+            forgeLoaded = loadForgeScript(server.library, forge[0]) && forgeLoaded;
         }
         for (int i = 0; i < 2; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -719,6 +757,106 @@ TEST_F(EffectStaticTest, EndsWhenItsControllerLeaves)
     players[0]->setConceded(true);
     game->recomputeStatics(ges);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(EffectStaticTest, MayPlaySupportCheckReadsRealForgeCards)
+{
+    if (!forgeLoaded) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER is not set";
+    }
+    using rules::EffectStaticSpec;
+    using rules::ScriptAbility;
+    auto parse = [&](const char *card, const char *link) {
+        const auto script = server.library.find(QString::fromUtf8(card)).script;
+        EXPECT_NE(script, nullptr) << card;
+        const rules::CardFace *face = &script->faces[0];
+        return EffectStaticSpec::parse(ScriptAbility::parse(face->svars.value(QString::fromLatin1(link))), face->svars);
+    };
+    const EffectStaticSpec act = parse("Act on Impulse", "DBEffect");
+    EXPECT_TRUE(act.supported()) << act.reasons.join(",").toStdString();
+    EXPECT_EQ(act.mayPlay, QStringList{"Play"});
+    EXPECT_FALSE(act.untilEndOfNextTurn);
+    const EffectStaticSpec reckless = parse("Reckless Impulse", "DBEffect");
+    EXPECT_TRUE(reckless.supported()) << reckless.reasons.join(",").toStdString();
+    EXPECT_TRUE(reckless.untilEndOfNextTurn);
+    const EffectStaticSpec jeska = parse("Jeska's Will", "DBEffect");
+    EXPECT_TRUE(jeska.supported()) << jeska.reasons.join(",").toStdString();
+    // Escape to the Wilds: the permission runs; its sister effect (an extra land play) does not, and says why.
+    EXPECT_TRUE(parse("Escape to the Wilds", "DBEffect").supported());
+    EXPECT_FALSE(parse("Escape to the Wilds", "DBEffect2").supported());
+    // Price and limit variants and an unremembered selector stay manual with their own reason.
+    const QMap<QString, QString> svars = {
+        {"Free", "Mode$ Continuous | MayPlay$ True | MayPlayWithoutManaCost$ True | Affected$ Card.IsRemembered | AffectedZone$ Exile"},
+        {"Alt", "Mode$ Continuous | MayPlay$ True | MayPlayAltManaCost$ 1 | Affected$ Card.IsRemembered | AffectedZone$ Exile"},
+        {"All", "Mode$ Continuous | MayPlay$ True | Affected$ Card.YouOwn | AffectedZone$ Graveyard"},
+    };
+    auto link = [&](const char *name) {
+        return EffectStaticSpec::parse(
+            ScriptAbility::parse(QStringLiteral("DB$ Effect | RememberObjects$ Remembered | StaticAbilities$ %1").arg(name)), svars);
+    };
+    EXPECT_TRUE(link("Free").reasons.contains("static:MayPlay:mayplay:without-mana-cost"));
+    EXPECT_TRUE(link("Alt").reasons.contains("static:MayPlay:mayplay:alt-cost"));
+    EXPECT_TRUE(link("All").reasons.contains("static:MayPlay:not-remembered"));
+}
+
+TEST_F(EffectStaticTest, ImpulseThisTurnGrantsAdvisoryPermissionsThatEndWithTheTurnAndUndoTakesBack)
+{
+    if (!forgeLoaded) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER is not set";
+    }
+    startGame();
+    const int me = players[0]->getPlayerId();
+    Server_Card *spell = put(players[0], "Act on Impulse", ZoneNames::STACK);
+    const int libraryBefore = players[0]->getZones().value(ZoneNames::DECK)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::DECK)->getCards().size(), libraryBefore - 3);
+    const auto granted = permissions(me);
+    ASSERT_EQ(granted.size(), 3);
+    for (const auto &p : granted) {
+        EXPECT_EQ(p.zone, QString(ZoneNames::EXILE));
+        EXPECT_EQ(p.duration, serverrules::PlayDuration::ThisTurn);
+    }
+    EXPECT_TRUE(permissions(players[1]->getPlayerId()).isEmpty());
+    EXPECT_TRUE(game->getEffectStatics().isEmpty()); // permission-only: no entry the computes read
+
+    // Advisory: a card leaving the zone loses its permission, nothing blocks the move itself.
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(permissions(me).isEmpty());
+    EXPECT_TRUE(game->getPlayBook().all().isEmpty());
+
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Act on Impulse", ZoneNames::STACK), ges2), Response::RespOk);
+    EXPECT_EQ(permissions(me).size(), 3);
+    game->setActivePlayer(1); // the turn ends
+    EXPECT_TRUE(permissions(me).isEmpty());
+}
+
+TEST_F(EffectStaticTest, ImpulseUntilEndOfYourNextTurnLastsThroughThatTurn)
+{
+    if (!forgeLoaded) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER is not set";
+    }
+    startGame();
+    const int me = players[0]->getPlayerId();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Embrace the Unknown", ZoneNames::STACK), ges), Response::RespOk)
+        << refusalOf(ges).toStdString();
+    ASSERT_EQ(permissions(me).size(), 2);
+    EXPECT_EQ(permissions(me)[0].duration, serverrules::PlayDuration::UntilEndOfYourNextTurn);
+    game->setActivePlayer(1); // this turn ends: still there
+    EXPECT_EQ(permissions(me).size(), 2);
+    game->setActivePlayer(0); // your next turn begins: still there
+    EXPECT_EQ(permissions(me).size(), 2);
+    // A card that leaves exile takes only its own permission.
+    Server_CardZone *exile = players[0]->getZones().value(ZoneNames::EXILE);
+    CardToMove move;
+    move.set_card_id(permissions(me)[0].cardId);
+    GameEventStorage moveGes;
+    ASSERT_EQ(players[0]->moveCard(moveGes, exile, {&move}, players[0]->getZones().value(ZoneNames::GRAVE), 0, 0), Response::RespOk);
+    EXPECT_EQ(permissions(me).size(), 1);
+    game->setActivePlayer(1); // your next turn ends
+    EXPECT_TRUE(permissions(me).isEmpty());
 }
 
 } // namespace

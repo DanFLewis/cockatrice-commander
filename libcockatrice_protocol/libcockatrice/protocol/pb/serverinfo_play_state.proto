@@ -10,6 +10,8 @@ message ServerInfo_PlayPermission {
         UNTIL_YOUR_NEXT_TURN = 2;
         // For as long as the source card stays where it is (a static ability).
         WHILE_SOURCE = 3;
+        // Until the end of the permitted player's next turn (impulse draw: "until the end of your next turn").
+        UNTIL_END_OF_YOUR_NEXT_TURN = 4;
     }
 
     // The player whose zone holds the card, and the zone name (graveyard, rfg, deck).

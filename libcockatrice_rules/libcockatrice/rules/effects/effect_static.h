@@ -79,6 +79,12 @@ struct EffectStaticSpec
     QStringList triggers;  ///< the SVars `Triggers$` names, each a `Mode$` trigger line the server can offer
     bool permanent = false; ///< `Duration$ Permanent`: lasts for the rest of the game
     bool untilNextTurn = false; ///< `Duration$ UntilYourNextTurn`: lapses when its controller's next turn begins
+    /// IMPULSE: `Duration$ UntilTheEndOfYourNextTurn`, read only for an Effect whose statics are all play permissions:
+    /// the permission lapses when its controller's next turn ends.
+    bool untilEndOfNextTurn = false;
+    /// IMPULSE: the `MayPlay$` statics among @ref statics. They are not run as statics: each becomes a stored play
+    /// permission (advisory) on the remembered cards, in the server's PlayPermissionBook.
+    QStringList mayPlay;
     /// FX-S4: `RememberObjects$` (Targeted, Self, Remembered or RememberedCard), the cards the effect's statics read as
     /// `IsRemembered`. Empty when the link remembers nothing.
     QString rememberObjects;
