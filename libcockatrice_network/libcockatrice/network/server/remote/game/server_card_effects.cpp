@@ -6,6 +6,7 @@
 #include "defined_resolver.h"
 #include "effect_handler.h"
 #include "effect_support.h"
+#include "effects/token_replace.h"
 #include "effects/resolve_arms.h"
 #include "server_arrow.h"
 #include "server_card.h"
@@ -2707,6 +2708,13 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 }
                 tokenOwner = targetedController;
             }
+            // DOUBLE-TOKEN: replacement effects that change how many tokens are created under tokenOwner's control.
+            if (const QString reason =
+                    effectsupport::applyTokenReplacements(library, handlerContext.players, tokenOwner, tokenPlan);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            tokensPlanned = tokenPlan.total;
             for (const auto &made : tokenPlan.tokens) {
                 for (int n = 0; n < made.second; ++n) {
                     plannedTokenFacts.append(effectsupport::plannedTokenFacts(library, made.first, tokenOwner == caster,
