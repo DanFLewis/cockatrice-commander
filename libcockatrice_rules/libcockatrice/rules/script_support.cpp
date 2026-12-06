@@ -13,6 +13,7 @@
 #include "etb_counter.h"
 #include "hand_size_static.h"
 #include "untap_other_static.h"
+#include "panharmonicon_static.h"
 #include "keyword_grant.h"
 #include "pt_static.h"
 #include "repeat_each.h"
@@ -728,6 +729,10 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         for (const QString &reason : UntapOtherStatic::parse(ability).reasons) {
             reasons.append(QStringLiteral("static:UntapOtherPlayer:") + reason);
         }
+        return;
+    }
+    // Panharmonicon: the server offers a matching "enters" trigger one more time (offerTriggers).
+    if (PanharmoniconStatic::parse(ability).isSupported()) {
         return;
     }
     // COST-S1: ReduceCost / RaiseCost are priced by the server when it plans a payment (CostPayer); one it can
