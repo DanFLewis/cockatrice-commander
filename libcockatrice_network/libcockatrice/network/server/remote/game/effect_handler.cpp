@@ -58,6 +58,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeImmediateTriggerHandler());
     add(effecthandlers::makePlayHandler());
     add(effecthandlers::makePeekRevealHandler());
+    add(effecthandlers::makeLifeEndHandler());
 }
 
 EffectHandlerRegistry &EffectHandlerRegistry::instance()

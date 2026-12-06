@@ -151,6 +151,9 @@ message Event_GameLogNotice {
         // Automated card effects (ALT-COST-ADVERTISE): the player paid the alternative cost of the spell card_id
         // (card_name) on the stack instead of its mana cost; reason is the cost paid as written. Sent with COST_PAID.
         ALT_COST_PAID = 64;
+        // Automated card effects (LIFE-END): a LosesGame or WinsGame effect named the sender; card_name is its source and
+        // reason is "loses" or "wins". Nothing ends: the player is only offered a concede, which they may decline.
+        GAME_END_EFFECT = 65;
     }
 
     extend GameEvent {

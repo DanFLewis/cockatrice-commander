@@ -115,3 +115,4 @@ extendee, so the same number may appear under different extendees.
 - PICK-AMOUNTS (per-option bounded amount prompt, e.g. MoveCounter CounterNum$ Any): message-local only: ServerInfo_Prompt.Kind PICK_AMOUNTS = 8, ServerInfo_Prompt.Option field 8 `max` (reuses `Command_PromptResponse.amount` and `ServerInfo_Prompt.Option.suggested`). No global numbers.
 - ALT-COST-PICK (alt-cost-pick): no new numbers. Reuses ServerInfo_Prompt.Kind PICK_CARDS = 2 / PICK_MODE = 3 and Command_PayCost.alt_cost = 9 (the pick is asked with a prompt, not a new field).
 - ALT-COST-ADVERTISE (alt-cost-advertise): NoticeType 64 `ALT_COST_PAID`. Message-local Response_CardSupport field 6 `alt_costs`, nested Response_CardSupport.AltCost fields 1-5 (index, text, cost, automated, reason).
+- LIFE-END (life-end): NoticeType 65 `GAME_END_EFFECT`. No others.
