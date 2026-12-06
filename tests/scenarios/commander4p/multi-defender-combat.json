@@ -1,0 +1,119 @@
+{
+  "name": "multi-defender-combat",
+  "origin": "design-4p-simulator Suite 1 (b): one attacker each at B, C and D; only the commander's damage counts as commander damage, and only against the player it hit.",
+  "players": 4,
+  "commander": true,
+  "cards": [
+    "Gigantosaurus",
+    "Grizzly Bears"
+  ],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {
+      "command": [
+        "Gigantosaurus"
+      ],
+      "battlefield": [
+        "Grizzly Bears",
+        "Grizzly Bears#2"
+      ]
+    },
+    "B": {},
+    "C": {},
+    "D": {}
+  },
+  "steps": [
+    {
+      "by": "A",
+      "do": "move",
+      "card": "Gigantosaurus",
+      "from": "command",
+      "to": "battlefield"
+    },
+    {
+      "by": "A",
+      "do": "set_phase",
+      "phase": "declare_attackers",
+      "expect": {
+        "phase": "declare_attackers"
+      }
+    },
+    {
+      "by": "A",
+      "do": "declare_attacker",
+      "card": "Gigantosaurus",
+      "defender": {
+        "player": "B"
+      }
+    },
+    {
+      "by": "A",
+      "do": "declare_attacker",
+      "card": "Grizzly Bears",
+      "defender": {
+        "player": "C"
+      }
+    },
+    {
+      "by": "A",
+      "do": "declare_attacker",
+      "card": "Grizzly Bears#2",
+      "defender": {
+        "player": "D"
+      }
+    },
+    {
+      "by": "A",
+      "do": "confirm_combat"
+    },
+    {
+      "by": "A",
+      "do": "set_phase",
+      "phase": "declare_blockers",
+      "expect": {
+        "phase": "declare_blockers"
+      }
+    },
+    {
+      "by": "B",
+      "do": "confirm_blockers"
+    },
+    {
+      "by": "C",
+      "do": "confirm_blockers"
+    },
+    {
+      "by": "D",
+      "do": "confirm_blockers"
+    },
+    {
+      "by": "A",
+      "do": "set_phase",
+      "phase": "combat_damage",
+      "expect": {
+        "phase": "combat_damage"
+      }
+    },
+    {
+      "by": "A",
+      "do": "deal_combat_damage",
+      "expect": {
+        "life": {
+          "A": 40,
+          "B": 30,
+          "C": 38,
+          "D": 38
+        },
+        "commander_damage": {
+          "B:A:Gigantosaurus": 10,
+          "C:A:Gigantosaurus": 0
+        }
+      }
+    },
+    {
+      "by": "A",
+      "do": "assert_reconnect_parity"
+    }
+  ]
+}

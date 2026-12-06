@@ -1,0 +1,123 @@
+{
+  "name": "apnap-wipe",
+  "origin": "design-4p-simulator Suite 1 (a): a wrath with a dies trigger on every seat; offered triggers go on the stack active player first, then turn order, and each resolves for its own controller.",
+  "players": 4,
+  "commander": true,
+  "cards": [
+    "Wrath of God",
+    "Zulaport Cutthroat"
+  ],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {
+      "hand": [
+        "Wrath of God"
+      ],
+      "battlefield": [
+        "Zulaport Cutthroat"
+      ]
+    },
+    "B": {
+      "battlefield": [
+        "Zulaport Cutthroat"
+      ]
+    },
+    "C": {
+      "battlefield": [
+        "Zulaport Cutthroat"
+      ]
+    },
+    "D": {
+      "battlefield": [
+        "Zulaport Cutthroat"
+      ]
+    }
+  },
+  "steps": [
+    {
+      "by": "A",
+      "do": "move",
+      "card": "Wrath of God",
+      "from": "hand",
+      "to": "stack",
+      "expect": {
+        "zones": {
+          "A.stack": [
+            "Wrath of God"
+          ]
+        }
+      }
+    },
+    {
+      "by": "A",
+      "do": "resolve",
+      "card": "Wrath of God",
+      "expect": {
+        "zones": {
+          "A.battlefield": [],
+          "B.battlefield": [],
+          "C.battlefield": [],
+          "D.battlefield": []
+        },
+        "offers": [
+          {
+            "owner": "A",
+            "source": "Zulaport Cutthroat"
+          },
+          {
+            "owner": "B",
+            "source": "Zulaport Cutthroat"
+          },
+          {
+            "owner": "C",
+            "source": "Zulaport Cutthroat"
+          },
+          {
+            "owner": "D",
+            "source": "Zulaport Cutthroat"
+          }
+        ],
+        "offer_order": [
+          "A",
+          "B",
+          "C",
+          "D"
+        ]
+      }
+    },
+    {
+      "by": "A",
+      "do": "resolve_offer",
+      "source": "Zulaport Cutthroat"
+    },
+    {
+      "by": "B",
+      "do": "resolve_offer",
+      "source": "Zulaport Cutthroat"
+    },
+    {
+      "by": "C",
+      "do": "resolve_offer",
+      "source": "Zulaport Cutthroat"
+    },
+    {
+      "by": "D",
+      "do": "resolve_offer",
+      "source": "Zulaport Cutthroat"
+    },
+    {
+      "by": "A",
+      "do": "assert_reconnect_parity",
+      "expect": {
+        "life": {
+          "A": 38,
+          "B": 38,
+          "C": 38,
+          "D": 38
+        }
+      }
+    }
+  ],
+  "xfail": "DestroyAll (Wrath of God) resolving offers no dies triggers for the creatures it destroys (a manual battlefield->graveyard move of the same creature does offer them); needs wipe-resolution to feed the trigger-offer pass in APNAP order"
+}
