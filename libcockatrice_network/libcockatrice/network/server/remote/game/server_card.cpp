@@ -106,6 +106,9 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
 {
     const bool toStack = toZone == ZoneNames::STACK;
     const bool toTable = toZone == ZoneNames::TABLE;
+    if (fromZone != toZone) {
+        ++zoneChanges; // a new object (rule 400.7)
+    }
     // A card put on a stack from elsewhere is a new cast: X and the kicker are paid again. (The cast info itself is
     // set by Server_Player once the commander tax is known; any other destination clears it.)
     if (toStack && fromZone != ZoneNames::STACK) {

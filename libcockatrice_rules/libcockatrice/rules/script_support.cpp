@@ -226,6 +226,10 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::Taps:
         case TriggerSpec::Event::Untaps:
         case TriggerSpec::Event::TurnFaceUp:
+            scope.hasTriggeredCard = true; // the subject is the permanent itself (noteCardEvent), still checked as the same object
+            scope.hasTriggeredCardFacts = true;
+            scope.hasTriggeredCardController = true;
+            break;
         case TriggerSpec::Event::BecomeMonstrous:
             scope.hasTriggeredCardFacts = true;
             scope.hasTriggeredCardController = true;
@@ -311,6 +315,9 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         reasons.append(token.unsupported);
         if (token.ownerIsTargetedController && !hasTarget) {
             reasons.append(QStringLiteral("token-owner:TargetedController"));
+        }
+        if (token.ownerIsTriggeredCardController && !triggerScope.hasTriggeredCardController) {
+            reasons.append(QStringLiteral("token-owner:TriggeredCardController"));
         }
         if (!token.amountExpr.isEmpty() && svars &&
             !triggerValuesAvailable(CountExpr::parseAmount(token.amountExpr, *svars), triggerScope)) {
