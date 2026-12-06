@@ -40,6 +40,13 @@ FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card
     for (const QString &name : {faceName, card->getActiveFace()}) {
         if (!name.isEmpty()) {
             if (const int index = lookup.script->faceIndex(name); index >= 0) {
+                // A land is played, never cast: on the stack a land face is a stale or wrong face, so the spell is
+                // the card's front face (a modal card's land back must not make the spell resolve as a permanent).
+                const Server_CardZone *zone = card->getZone();
+                if (zone && zone->getName() == ZoneNames::STACK && lookup.script->faces[index].types.split(' ').contains("Land") &&
+                    lookup.script->faces.size() > 1) {
+                    continue;
+                }
                 return {lookup.script, index};
             }
         }
