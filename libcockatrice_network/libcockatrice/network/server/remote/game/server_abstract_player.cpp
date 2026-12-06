@@ -8,6 +8,7 @@
 #include "game/server_combat.h"
 #include "libcockatrice/protocol/pb/card_attributes.pb.h"
 #include "libcockatrice/protocol/pb/color.pb.h"
+#include "libcockatrice/protocol/pb/command_set_freeform_battlefield.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_arrow.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_card.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_cardcounter.pb.h"
@@ -17,6 +18,7 @@
 #include "libcockatrice/utility/playmat_params.h"
 #include "server_arrow.h"
 #include "server_card.h"
+#include "server_phasing.h"
 #include "server_cardzone.h"
 #include "server_game.h"
 #include "server_move_card_struct.h"
@@ -879,11 +881,34 @@ Response::ResponseCode Server_AbstractPlayer::setCardAttrHelper(GameEventStorage
         return Response::RespInvalidCommand; // would reveal the face of every face-down card in the zone
     }
 
+    // PHASING: only a permanent on a battlefield phases, one at a time; the cards attached to it follow it.
+    if (attribute == AttrPhasedOut) {
+        Server_Card *card = unzonedCard == nullptr ? zone->getCard(cardId) : unzonedCard;
+        if (cardId == -1 || zone->getName() != ZoneNames::TABLE) {
+            return Response::RespInvalidCommand;
+        }
+        if (!card) {
+            return Response::RespNameNotFound;
+        }
+        phasing::setByHand(ges, card, attrValue == QLatin1String("1"));
+        return Response::RespOk;
+    }
+
     QString result;
+    QList<Server_Card *> keptTapped; // PHASING: phased-out cards an untap-all left tapped
     if (cardId == -1) {
         QListIterator<Server_Card *> CardIterator(zone->getCards());
         while (CardIterator.hasNext()) {
-            result = CardIterator.next()->setAttribute(attribute, attrValue, true);
+            Server_Card *each = CardIterator.next();
+            // A phased-out permanent does not untap (automated games; by hand the player decides).
+            if (attribute == AttrTapped && attrValue != QLatin1String("1") && game->getAutomateCardEffects() &&
+                each->getPhasedOut()) {
+                if (each->getTapped()) {
+                    keptTapped.append(each);
+                }
+                continue;
+            }
+            result = each->setAttribute(attribute, attrValue, true);
             if (result.isNull()) {
                 return Response::RespInvalidCommand;
             }
@@ -910,6 +935,14 @@ Response::ResponseCode Server_AbstractPlayer::setCardAttrHelper(GameEventStorage
     event.set_attribute(attribute);
     event.set_attr_value(result.toStdString());
     ges.enqueueGameEvent(event, targetPlayerId);
+    for (const Server_Card *kept : keptTapped) { // tell clients the untap-all skipped these
+        Event_SetCardAttr keptEvent;
+        keptEvent.set_zone_name(zone->getName().toStdString());
+        keptEvent.set_card_id(kept->getId());
+        keptEvent.set_attribute(AttrTapped);
+        keptEvent.set_attr_value("1");
+        ges.enqueueGameEvent(keptEvent, targetPlayerId);
+    }
 
     // Taking a declared attacker off attacking by hand takes it out of combat.
     if (attribute == AttrAttacking && attrValue != "1" && game->getCombat().isActive()) {
@@ -991,6 +1024,26 @@ Response::ResponseCode Server_AbstractPlayer::cmdUnconcede(const Command_Unconce
 
     game->sendGameStateToPlayers();
 
+    return Response::RespOk;
+}
+
+Response::ResponseCode Server_AbstractPlayer::cmdSetFreeformBattlefield(const Command_SetFreeformBattlefield &cmd,
+                                                                        ResponseContainer & /*rc*/,
+                                                                        GameEventStorage &ges)
+{
+    // A display preference: refused for a judge acting on someone else's behalf, allowed with automation off,
+    // at any time (lobby or in game), and never part of undo.
+    if (ges.getForcedByJudge() != -1) {
+        return Response::RespFunctionNotAllowed;
+    }
+    if (freeformBattlefield == cmd.enabled()) {
+        return Response::RespOk;
+    }
+    freeformBattlefield = cmd.enabled();
+
+    Event_PlayerPropertiesChanged event;
+    event.mutable_player_properties()->set_freeform_battlefield(freeformBattlefield);
+    ges.enqueueGameEvent(event, playerId);
     return Response::RespOk;
 }
 
@@ -2132,6 +2185,7 @@ void Server_AbstractPlayer::getPlayerProperties(ServerInfo_PlayerProperties &res
 {
     result.set_conceded(conceded);
     result.set_sideboard_locked(sideboardLocked);
+    result.set_freeform_battlefield(freeformBattlefield);
     result.set_ready_start(readyStart);
     if (deck) {
         result.set_deck_hash(deck->getDeckHash().toStdString());

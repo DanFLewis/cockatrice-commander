@@ -76,6 +76,10 @@ public:
     {
         forcedByJudge = playerId;
     }
+    [[nodiscard]] int getForcedByJudge() const
+    {
+        return forcedByJudge;
+    }
     void setOverwriteOwnership(bool shouldOverwriteOwnership)
     {
         overwriteOwnership = shouldOverwriteOwnership;

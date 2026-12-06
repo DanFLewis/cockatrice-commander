@@ -1,0 +1,76 @@
+#ifndef COCKATRICE_SERVER_GRANTED_ABILITIES_H
+#define COCKATRICE_SERVER_GRANTED_ABILITIES_H
+
+#include <QList>
+#include <QString>
+#include <functional>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/rules/static_condition.h>
+#include <libcockatrice/rules/valid_selector.h>
+#include <optional>
+
+class Server_Card;
+class Server_Game;
+class Server_Player;
+
+namespace rules
+{
+class CardScriptLibrary;
+}
+
+namespace serverrules
+{
+struct EffectStaticSource;
+}
+
+/// One `S:` line some live source holds: a face-up permanent's static, or a running Effect's (FX-S1).
+struct ContinuousStatic
+{
+    const Server_Player *player = nullptr; ///< the source's controller
+    const Server_Card *source = nullptr;
+    const rules::CardFace *face = nullptr; ///< the source's face: its SVars hold what the line names
+    const rules::ScriptAbility *ability = nullptr;
+    const serverrules::EffectStaticSource *effect = nullptr; ///< FX-S4: what `IsRemembered` reads
+};
+
+/**
+ * The one walk behind every "what does a continuous static give this card" reader (keywords, granted abilities):
+ * visits each static of every face-up permanent, then of each running Effect, in seat order, then card id, then
+ * script order. Nothing is cached across calls. The visitor judges the line with gate() and affects().
+ */
+class ContinuousWalk
+{
+public:
+    ContinuousWalk(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
+
+    /// Whether the line's condition holds now; Unknown when the board can't decide it.
+    rules::Match gate(const ContinuousStatic &line, const rules::StaticCondition &condition);
+    /// Whether the walked card is one of the line's affected cards.
+    rules::Match affects(const ContinuousStatic &line, const rules::ValidSelector &affected) const;
+
+    void forEach(const std::function<void(const ContinuousStatic &)> &visit);
+
+private:
+    Server_Game *game;
+    const rules::CardScriptLibrary &library;
+    const Server_Card *card;
+    std::optional<bool> typesMutable; ///< only worked out when a gated grant needs a board
+    QList<Server_Player *> players;
+};
+
+/// A granted `AB$ Mana` line a static gives a permanent right now.
+struct GrantedManaSet
+{
+    QList<rules::GrantedManaLine> lines;
+    bool unknown = false; ///< a grant or selector could not be evaluated; the list may be incomplete
+};
+
+/**
+ * Mana abilities granted to @p card by `AddAbility$` statics on the live board (GRANTED-ABILITIES S2). Derived on every
+ * call, never stored: the key `G:<grantorCardId>:<SVar>` lives exactly as long as the grant. Only grants
+ * `AbilityGrant::manaOnly` accepts are read. Face-down permanents neither grant nor receive.
+ */
+GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
+
+#endif

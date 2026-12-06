@@ -2,6 +2,7 @@
 
 #include "effect_registry.h"
 #include "keyword_grant.h"
+#include "mana_ability.h"
 #include "script_support.h"
 
 #include <QSet>
@@ -114,6 +115,15 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
         }
     }
     result.unsupported.removeDuplicates();
+    result.manaOnly = result.present && !result.abilities.isEmpty() && result.triggers.isEmpty() &&
+                      result.statics.isEmpty() && result.addSvars.isEmpty();
+    for (const QString &name : result.abilities) {
+        if (!result.manaOnly) {
+            break;
+        }
+        result.manaOnly = parseGrantedMana(grantorFace, ScriptAbility::parse(grantorFace.svars.value(name)), name)
+                              .unsupported.isEmpty();
+    }
     return result;
 }
 

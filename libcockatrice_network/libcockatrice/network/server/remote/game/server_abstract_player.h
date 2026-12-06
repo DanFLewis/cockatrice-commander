@@ -62,6 +62,7 @@ protected:
     bool conceded;
     DeckList *deck;
     bool sideboardLocked;
+    bool freeformBattlefield = false;
     QMap<QString, Server_CardZone *> zones;
     bool readyStart;
     int nextCardId;
@@ -86,6 +87,10 @@ public:
     bool getSideboardLocked() const
     {
         return sideboardLocked;
+    }
+    bool getFreeformBattlefield() const
+    {
+        return freeformBattlefield;
     }
     bool getReadyStart() const
     {
@@ -193,6 +198,9 @@ public:
     cmdConcede(const Command_Concede &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     virtual Response::ResponseCode
     cmdUnconcede(const Command_Unconcede &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
+    Response::ResponseCode cmdSetFreeformBattlefield(const Command_SetFreeformBattlefield &cmd,
+                                                     ResponseContainer &rc,
+                                                     GameEventStorage &ges) override;
     virtual Response::ResponseCode
     cmdReadyStart(const Command_ReadyStart &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     virtual Response::ResponseCode

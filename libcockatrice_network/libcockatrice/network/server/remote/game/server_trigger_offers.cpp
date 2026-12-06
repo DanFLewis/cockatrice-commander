@@ -182,7 +182,7 @@ void offerTriggers(Server_Game *game,
             continue;
         }
         for (Server_Card *card : table->getCards()) {
-            if (!card->getFaceDown() && !card->isOfferedTrigger()) {
+            if (!card->getFaceDown() && !card->isOfferedTrigger() && serverrules::exists(card)) {
                 watchers.append({card, -1, card->getName(), card->getProviderId(), card->getActiveFace(), player});
             }
         }

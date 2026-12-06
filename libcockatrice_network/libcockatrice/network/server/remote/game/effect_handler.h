@@ -291,6 +291,7 @@ bool enterPermanentSpell(Server_Game *game,
 /// Built-in families, one file each under effects/.
 std::shared_ptr<const EffectHandler> makeTapUntapHandler();
 std::shared_ptr<const EffectHandler> makeTapUntapAllHandler();
+std::shared_ptr<const EffectHandler> makePhasesHandler();
 std::shared_ptr<const EffectHandler> makeProliferateHandler();
 std::shared_ptr<const EffectHandler> makeAmassHandler();
 std::shared_ptr<const EffectHandler> makeProtectionHandler();

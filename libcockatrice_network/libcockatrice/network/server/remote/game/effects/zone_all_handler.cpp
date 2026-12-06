@@ -273,6 +273,9 @@ public:
         for (Server_Player *p : ctx.players) {
             Server_CardZone *zone = p->getZones().value(fromBattlefield ? ZoneNames::TABLE : ZoneNames::GRAVE);
             for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+                if (!serverrules::exists(card)) {
+                    continue; // PHASING: it does not exist
+                }
                 rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, p == ctx.caster,
                                                               ctx.sourcePermanent && card == ctx.sourcePermanent);
                 if (!fromBattlefield) {

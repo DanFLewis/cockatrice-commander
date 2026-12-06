@@ -157,6 +157,12 @@ message Event_GameLogNotice {
         // Automated card effects (PLAY-PERMISSION): the player has now played more lands this turn than they may; value is
         // the number played and card_id / card_name the land. Advisory only: the land stays where the player put it.
         LAND_PLAY_LIMIT = 66;
+        // Automated card effects (PHASING): a Phases effect phased out card_name; value is how many more permanents phased out
+        // with it (0 for one); reason is empty. Nothing left the battlefield.
+        PHASED_OUT = 70;
+        // Automated card effects (PHASING): permanents phased in at the active player's untap step; card_name is the first,
+        // value is how many more phased in with it.
+        PHASED_IN = 71;
     }
 
     extend GameEvent {
