@@ -1,0 +1,50 @@
+#include "player_spec.h"
+
+#include "repeat_each.h"
+
+namespace rules
+{
+
+PlayerSpec PlayerSpec::parse(const QString &value)
+{
+    PlayerSpec spec;
+    spec.form = value.trimmed();
+    const QString &f = spec.form;
+    using K = Kind;
+    if (isRememberedPlayer(f)) {
+        spec.kind = K::RememberedPlayer;
+        spec.rememberedId = rememberedPlayerId(f);
+    } else if (f == QLatin1String("You")) {
+        spec.kind = K::You;
+    } else if (f == QLatin1String("Player")) {
+        spec.kind = K::Each;
+    } else if (f == QLatin1String("Opponent") || f == QLatin1String("Player.Opponent")) {
+        spec.kind = K::Opponents;
+    } else if (f == QLatin1String("ChosenPlayer")) {
+        spec.kind = K::ChosenPlayer;
+    } else if (f == QLatin1String("TargetedController")) {
+        spec.kind = K::TargetedController;
+    } else if (f == QLatin1String("TriggeredPlayer")) {
+        spec.kind = K::TriggeredPlayer;
+    } else if (f == QLatin1String("TriggeredActivator")) {
+        spec.kind = K::TriggeredActivator;
+    } else if (f == QLatin1String("TriggeredCardController")) {
+        spec.kind = K::TriggeredCardController;
+    } else if (f == QLatin1String("TriggeredCardOwner")) {
+        spec.kind = K::TriggeredCardOwner;
+    } else if (f == QLatin1String("TriggeredDefendingPlayer")) {
+        spec.kind = K::TriggeredDefendingPlayer;
+    } else if (f == QLatin1String("TriggeredAttackerController")) {
+        spec.kind = K::TriggeredAttackerController;
+    }
+    return spec;
+}
+
+bool PlayerSpec::usesTriggered() const
+{
+    return kind == Kind::TriggeredPlayer || kind == Kind::TriggeredActivator ||
+           kind == Kind::TriggeredCardController || kind == Kind::TriggeredCardOwner ||
+           kind == Kind::TriggeredDefendingPlayer || kind == Kind::TriggeredAttackerController;
+}
+
+} // namespace rules

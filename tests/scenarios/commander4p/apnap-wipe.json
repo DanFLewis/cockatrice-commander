@@ -118,6 +118,5 @@
         }
       }
     }
-  ],
-  "xfail": "DestroyAll (Wrath of God) resolving offers no dies triggers for the creatures it destroys (a manual battlefield->graveyard move of the same creature does offer them); needs wipe-resolution to feed the trigger-offer pass in APNAP order"
+  ]
 }

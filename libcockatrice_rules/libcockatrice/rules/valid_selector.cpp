@@ -225,13 +225,29 @@ bool faceColors(const QString &colorsLine, const QString &manaCost, QStringList 
     return true;
 }
 
+ValidSelector::PlayerWord ValidSelector::parsePlayerWord(const QString &text)
+{
+    const QString word = text.trimmed();
+    if (word == QLatin1String("You")) {
+        return PlayerWord::You;
+    }
+    if (word == QLatin1String("Player")) {
+        return PlayerWord::Player;
+    }
+    if (word == QLatin1String("Opponent")) {
+        return PlayerWord::Opponent;
+    }
+    return PlayerWord::None;
+}
+
 ValidSelector ValidSelector::parse(const QString &text, bool allowX)
 {
     static const QSet<QString> props = {"YouCtrl", "OppCtrl", "YouDontCtrl", "Other",
                                         "Self",    "tapped",  "untapped", "EquippedBy",
                                         "EnchantedBy", "AttachedBy", "YouOwn", "OppOwn", "attacking", "blocking",
                                         "nonToken", "!token", "token", "kicked",
-                                        "IsCommander", "IsNotCommander", "ChosenType", "ChosenColor", "IsRemembered", "!IsRemembered", "StrictlyOther"};
+                                        "IsCommander", "IsNotCommander", "ChosenType", "ChosenColor", "IsRemembered", "!IsRemembered", "StrictlyOther",
+                                        "inZoneStack"};
     ValidSelector selector;
     for (const QString &alternative : text.trimmed().split(QLatin1Char(','))) {
         const QString part = alternative.trimmed();
@@ -284,6 +300,8 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
             m = !card.ownerKnown ? Match::Unknown : card.youOwn ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("Other") || prop == QLatin1String("StrictlyOther")) {
             m = card.isSource ? Match::No : Match::Yes;
+        } else if (prop == QLatin1String("inZoneStack")) {
+            m = card.onStackZone ? Match::Yes : Match::No; // I-009
         } else if (prop == QLatin1String("Self")) {
             m = card.isSource ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("EquippedBy") || prop == QLatin1String("EnchantedBy") ||

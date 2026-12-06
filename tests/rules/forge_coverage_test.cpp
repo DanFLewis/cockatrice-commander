@@ -180,6 +180,7 @@ TEST(ForgeCoverage, Report)
                         ++rDoesntUntap;
                         hasSupportedR = true;
                         break;
+                    case ReplacementSpec::TokenAmountLine:
                     case ReplacementSpec::CounterAmountLine:
                         ++rCounterAmounts;
                         hasSupportedR = true;

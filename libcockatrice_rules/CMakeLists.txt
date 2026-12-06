@@ -3,9 +3,9 @@ set(HEADERS libcockatrice/rules/alt_cast_spec.h libcockatrice/rules/animate_spec
             libcockatrice/rules/card_script_library.h libcockatrice/rules/combat_restriction.h libcockatrice/rules/static_condition.h
             libcockatrice/rules/commander_pairing.h libcockatrice/rules/cost.h libcockatrice/rules/cost_modifier.h
             libcockatrice/rules/control_spec.h libcockatrice/rules/copy_spec.h libcockatrice/rules/cost_payment.h
-            libcockatrice/rules/count_expr.h libcockatrice/rules/defined_spec.h libcockatrice/rules/effect_registry.h libcockatrice/rules/effects/effect_static.h
+            libcockatrice/rules/count_expr.h libcockatrice/rules/defined_spec.h libcockatrice/rules/player_spec.h libcockatrice/rules/effect_registry.h libcockatrice/rules/effects/effect_static.h
             libcockatrice/rules/etb_counter.h
-            libcockatrice/rules/flow_spec.h libcockatrice/rules/hand_size_static.h libcockatrice/rules/play_permission_static.h libcockatrice/rules/untap_other_static.h libcockatrice/rules/panharmonicon_static.h libcockatrice/rules/keyword_grant.h libcockatrice/rules/ability_grant.h
+            libcockatrice/rules/flow_spec.h libcockatrice/rules/hand_size_static.h libcockatrice/rules/land_play_static.h libcockatrice/rules/play_permission_static.h libcockatrice/rules/untap_other_static.h libcockatrice/rules/panharmonicon_static.h libcockatrice/rules/keyword_grant.h libcockatrice/rules/ability_grant.h
             libcockatrice/rules/mana_ability.h libcockatrice/rules/pt_static.h libcockatrice/rules/parsed_specs.h libcockatrice/rules/branch_spec.h libcockatrice/rules/repeat_each.h libcockatrice/rules/replacement_spec.h libcockatrice/rules/saga_spec.h
             libcockatrice/rules/script_support.h libcockatrice/rules/statics/static_checks.h libcockatrice/rules/set_state_spec.h libcockatrice/rules/target_spec.h libcockatrice/rules/token_effect.h
             libcockatrice/rules/trigger_attacks.h libcockatrice/rules/trigger_mode.h libcockatrice/rules/trigger_spec.h libcockatrice/rules/trigger_spellcast.h
@@ -21,7 +21,7 @@ add_library(
                              libcockatrice/rules/card_script_library.cpp libcockatrice/rules/combat_restriction.cpp libcockatrice/rules/static_condition.cpp
                              libcockatrice/rules/commander_pairing.cpp libcockatrice/rules/cost.cpp
                              libcockatrice/rules/effects/multiply_counter.cpp
-                             libcockatrice/rules/cost_modifier.cpp libcockatrice/rules/count_expr.cpp libcockatrice/rules/defined_spec.cpp
+                             libcockatrice/rules/cost_modifier.cpp libcockatrice/rules/count_expr.cpp libcockatrice/rules/defined_spec.cpp libcockatrice/rules/player_spec.cpp
                              libcockatrice/rules/control_spec.cpp libcockatrice/rules/copy_spec.cpp
                              libcockatrice/rules/effects/amass.cpp libcockatrice/rules/effects/protection.cpp
                              libcockatrice/rules/cost_payment.cpp
@@ -30,13 +30,13 @@ add_library(
                              libcockatrice/rules/effects/target_only.cpp libcockatrice/rules/effects/tap_untap.cpp libcockatrice/rules/effects/tap_untap_all.cpp libcockatrice/rules/effects/phases.cpp libcockatrice/rules/effects/proliferate.cpp
                              libcockatrice/rules/effects/mana.cpp libcockatrice/rules/effects/zone.cpp libcockatrice/rules/effects/zone_all.cpp
                              libcockatrice/rules/effects/change_targets.cpp
-                             libcockatrice/rules/etb_counter.cpp libcockatrice/rules/flow_spec.cpp libcockatrice/rules/hand_size_static.cpp libcockatrice/rules/play_permission_static.cpp libcockatrice/rules/untap_other_static.cpp libcockatrice/rules/panharmonicon_static.cpp libcockatrice/rules/keyword_grant.cpp libcockatrice/rules/ability_grant.cpp
+                             libcockatrice/rules/etb_counter.cpp libcockatrice/rules/flow_spec.cpp libcockatrice/rules/hand_size_static.cpp libcockatrice/rules/land_play_static.cpp libcockatrice/rules/play_permission_static.cpp libcockatrice/rules/untap_other_static.cpp libcockatrice/rules/panharmonicon_static.cpp libcockatrice/rules/keyword_grant.cpp libcockatrice/rules/ability_grant.cpp
                              libcockatrice/rules/mana_ability.cpp libcockatrice/rules/pt_static.cpp
                              libcockatrice/rules/effects/peek_reveal.cpp
                              libcockatrice/rules/effects/life_end.cpp
                              libcockatrice/rules/parsed_specs.cpp libcockatrice/rules/branch_spec.cpp libcockatrice/rules/repeat_each.cpp libcockatrice/rules/replacement_spec.cpp libcockatrice/rules/saga_spec.cpp
                              libcockatrice/rules/script_support.cpp
-                             libcockatrice/rules/statics/alt_cost.cpp libcockatrice/rules/statics/combat.cpp libcockatrice/rules/statics/continuous.cpp libcockatrice/rules/statics/cost_mod.cpp libcockatrice/rules/statics/hand_size.cpp libcockatrice/rules/statics/may_play.cpp libcockatrice/rules/statics/panharmonicon.cpp libcockatrice/rules/statics/untap_other.cpp
+                             libcockatrice/rules/statics/alt_cost.cpp libcockatrice/rules/statics/combat.cpp libcockatrice/rules/statics/continuous.cpp libcockatrice/rules/statics/cost_mod.cpp libcockatrice/rules/statics/hand_size.cpp libcockatrice/rules/statics/land_play.cpp libcockatrice/rules/statics/may_play.cpp libcockatrice/rules/statics/panharmonicon.cpp libcockatrice/rules/statics/untap_other.cpp
                              libcockatrice/rules/set_state_spec.cpp libcockatrice/rules/target_spec.cpp
                              libcockatrice/rules/token_effect.cpp libcockatrice/rules/trigger_attacks.cpp
                              libcockatrice/rules/trigger_mode.cpp libcockatrice/rules/trigger_spec.cpp libcockatrice/rules/trigger_spellcast.cpp

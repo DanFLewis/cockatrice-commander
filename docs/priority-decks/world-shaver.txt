@@ -1,66 +1,7 @@
 # name: World Shaver
-# commander: Arcane Signet / Augur of Autumn / Baloth Prime / Binding the Old Gods / Cabaretti Courtyard / Canyon Slough / Centaur Vinecrasher / Cinder Glade / Escape Tunnel / Escape to the Wilds / Eumidian Hatchery / Eumidian Wastewaker / Evolving Wilds / Fabled Passage / Festering Thicket / Forest / Formless Genesis / Gaze of Granite / God-Eternal Bontu / Groundskeeper / Hammer of Purphoros / Harrow / Hearthhull, the Worldseed / Horizon Explorer / Karplusan Forest / Llanowar Wastes / Loamcrafter Faun / Maestros Theater / Mazirek, Kraul Death Priest / Moraug, Fury of Akoum / Mountain Valley / Multani, Yavimaya's Avatar / Myriad Landscape / Night's Whisper / Pest Infestation / Planetary Annihilation / Putrefy / Riveteers Overlook / Rocky Tar Pit / Roiling Regrowth / Satyr Wayfinder / Scouring Swarm / Sheltered Thicket / Skyshroud Claim / Smoldering Marsh / Soul of Windgrace / Sprouting Goblin / Sulfurous Springs / Szarel, Genesis Shepherd / Tear Asunder / Terramorphic Expanse / Tireless Tracker / Titania, Protector of Argoth / Twilight Mire / Uurg, Spawn of Turg / Vernal Fen / Viridescent Bog / Wastes / Windgrace's Judgment / World Breaker / Worldsoul's Rage
-1 Arcane Signet
-1 Augur of Autumn
-1 Baloth Prime
-1 Binding the Old Gods
-1 Cabaretti Courtyard
-1 Canyon Slough
-1 Centaur Vinecrasher
-1 Cinder Glade
-1 Escape Tunnel
-1 Escape to the Wilds
-1 Eumidian Hatchery
-1 Eumidian Wastewaker
-1 Evolving Wilds
-1 Fabled Passage
-1 Festering Thicket
-3 Forest
-1 Formless Genesis
-1 Gaze of Granite
-1 God-Eternal Bontu
-1 Groundskeeper
-1 Hammer of Purphoros
-1 Harrow
+# commander: Hearthhull, the Worldseed
+# tier: seed
 1 Hearthhull, the Worldseed
-1 Horizon Explorer
-1 Karplusan Forest
-1 Llanowar Wastes
-1 Loamcrafter Faun
-1 Maestros Theater
-1 Mazirek, Kraul Death Priest
-1 Moraug, Fury of Akoum
-1 Mountain Valley
-1 Multani, Yavimaya's Avatar
-1 Myriad Landscape
-1 Night's Whisper
-1 Pest Infestation
-1 Planetary Annihilation
-1 Putrefy
-1 Riveteers Overlook
-1 Rocky Tar Pit
-1 Roiling Regrowth
-1 Satyr Wayfinder
-1 Scouring Swarm
-1 Sheltered Thicket
-1 Skyshroud Claim
-1 Smoldering Marsh
-1 Soul of Windgrace
-1 Sprouting Goblin
-1 Sulfurous Springs
-1 Szarel, Genesis Shepherd
-1 Tear Asunder
-1 Terramorphic Expanse
-1 Tireless Tracker
-1 Titania, Protector of Argoth
-1 Twilight Mire
-1 Uurg, Spawn of Turg
-1 Vernal Fen
-1 Viridescent Bog
-1 Wastes
-1 Windgrace's Judgment
-1 World Breaker
-1 Worldsoul's Rage
 1 Aftermath Analyst
 1 Ancient Greenwarden
 1 Arid Mesa
@@ -95,6 +36,7 @@
 1 Exploration Broodship
 1 Farseek
 1 Fell the Profane
+1 Forest
 1 Golgari Rot Farm
 1 Gruul Turf
 1 Horn of Greed

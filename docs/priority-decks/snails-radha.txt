@@ -1,5 +1,6 @@
 # name: Snail's Radha
 # commander: Radha, Heir to Keld
+# tier: seed
 1 Radha, Heir to Keld
 1 Annoyed Altisaur
 1 Aurora Phoenix

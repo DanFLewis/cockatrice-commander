@@ -15,6 +15,7 @@ namespace statics
 // appended and the remaining checks are skipped) and false when the static is not its mode.
 
 bool checkCombatRestriction(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
+bool checkLandPlays(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
 bool checkHandSize(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
 bool checkUntapOther(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
 bool checkPanharmonicon(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);

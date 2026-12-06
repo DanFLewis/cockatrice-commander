@@ -13,6 +13,8 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_play_permissions.h"
+#include <libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_play_state.pb.h>
 #include "game/server_player.h"
 #include "game/server_combat_restrictions.h"
 #include "game/server_keyword_statics.h"
@@ -37,6 +39,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/land_play_static.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -135,6 +138,11 @@ const char *kForgeCards[][2] = {
     {"j/jeskas_will.txt", "Jeska's Will"},
     {"e/escape_to_the_wilds.txt", "Escape to the Wilds"},
     {"e/embrace_the_unknown.txt", "Embrace the Unknown"},
+    {"e/exploration.txt", "Exploration"},
+    {"a/azusa_lost_but_seeking.txt", "Azusa, Lost but Seeking"},
+    {"d/dryad_of_the_ilysian_grove.txt", "Dryad of the Ilysian Grove"},
+    {"r/rites_of_flourishing.txt", "Rites of Flourishing"},
+    {"f/fastbond.txt", "Fastbond"},
 };
 
 bool loadForgeScript(rules::CardScriptLibrary &library, const char *relative)
@@ -860,3 +868,75 @@ TEST_F(EffectStaticTest, ImpulseUntilEndOfYourNextTurnLastsThroughThatTurn)
 }
 
 } // namespace
+
+TEST(LandPlayStaticParser, ReadsPlayerWordsAmountsAndKeepsOtherLinesManual)
+{
+    using rules::LandPlayStatic;
+    using rules::ScriptAbility;
+    using W = rules::ValidSelector::PlayerWord;
+    auto parse = [](const char *text) { return LandPlayStatic::parse(ScriptAbility::parse(QString::fromLatin1(text))); };
+    const LandPlayStatic you = parse("Mode$ Continuous | Affected$ You | AdjustLandPlays$ 2 | Description$ Two more.");
+    EXPECT_TRUE(you.isSupported());
+    EXPECT_EQ(you.extra, 2);
+    EXPECT_TRUE(you.affects(true));
+    EXPECT_FALSE(you.affects(false));
+    EXPECT_EQ(parse("Mode$ Continuous | Affected$ Player | AdjustLandPlays$ 1").target, W::Player);
+    EXPECT_TRUE(parse("Mode$ Continuous | Affected$ Player | AdjustLandPlays$ 1").affects(false));
+    EXPECT_TRUE(parse("Mode$ Continuous | Affected$ Opponent | AdjustLandPlays$ 1").affects(false));
+    EXPECT_FALSE(parse("Mode$ Continuous | Affected$ Opponent | AdjustLandPlays$ 1").affects(true));
+    EXPECT_TRUE(parse("Mode$ Continuous | Affected$ You | AdjustLandPlays$ Unlimited").unlimited);
+    EXPECT_FALSE(parse("Mode$ Continuous | Affected$ You | AdjustLandPlays$ Z").isSupported());
+    EXPECT_FALSE(parse("Mode$ Continuous | Affected$ Player.NotedForGreenAnchor | AdjustLandPlays$ 1").isSupported());
+    EXPECT_FALSE(parse("Mode$ Continuous | Affected$ You | AdjustLandPlays$ 1 | IsPresent$ Elf.YouCtrl+Other").isSupported());
+    EXPECT_FALSE(parse("Mode$ Continuous | Affected$ You | EffectZone$ Command | AdjustLandPlays$ 1").isSupported());
+    EXPECT_FALSE(parse("Mode$ Continuous | Affected$ Land.YouCtrl | AddType$ Forest").present);
+}
+
+TEST_F(EffectStaticTest, LandPlayStaticsRaiseTheReportedLimitFromRealForgeCards)
+{
+    if (!forgeLoaded) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER is not set";
+    }
+    // The reason codes are gone for the named cards.
+    for (const char *name : {"Exploration", "Azusa, Lost but Seeking", "Fastbond", "Rites of Flourishing"}) {
+        const auto script = server.library.find(QString::fromUtf8(name)).script;
+        ASSERT_NE(script, nullptr) << name;
+        const rules::FaceSupport support = rules::checkSupport(script->faces[0]);
+        EXPECT_FALSE(support.vetoedByStatic) << name << ": " << support.vetoReasons.join(",").toStdString();
+    }
+    startGame();
+    const int me = players[0]->getPlayerId();
+    const int them = players[1]->getPlayerId();
+    EXPECT_EQ(serverrules::maxLandPlays(game, me), 1);
+
+    Server_Card *exploration = put(players[0], "Exploration", ZoneNames::TABLE);
+    EXPECT_EQ(serverrules::maxLandPlays(game, me), 2);
+    EXPECT_EQ(serverrules::maxLandPlays(game, them), 1); // "You" is the controller only
+    put(players[0], "Azusa, Lost but Seeking", ZoneNames::TABLE);
+    EXPECT_EQ(serverrules::maxLandPlays(game, me), 4);
+    put(players[0], "Dryad of the Ilysian Grove", ZoneNames::TABLE);
+    EXPECT_EQ(serverrules::maxLandPlays(game, me), 5);
+
+    ServerInfo_PlayerProperties props;
+    players[0]->getProperties(props, false);
+    EXPECT_EQ(props.play_state().max_land_plays(), 5);
+
+    put(players[1], "Rites of Flourishing", ZoneNames::TABLE); // "Player": both
+    EXPECT_EQ(serverrules::maxLandPlays(game, me), 6);
+    EXPECT_EQ(serverrules::maxLandPlays(game, them), 2);
+
+    // The source leaving takes its plays with it (nothing is stored, so undo and removal agree).
+    Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
+    CardToMove move;
+    move.set_card_id(exploration->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, table, {&move}, players[0]->getZones().value(ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    EXPECT_EQ(serverrules::maxLandPlays(game, me), 5);
+
+    put(players[0], "Fastbond", ZoneNames::TABLE);
+    EXPECT_EQ(serverrules::maxLandPlays(game, me), serverrules::kUnlimitedLandPlays);
+    players[0]->getProperties(props, false);
+    EXPECT_EQ(props.play_state().max_land_plays(), -1);
+    EXPECT_EQ(serverrules::maxLandPlays(game, them), 2);
+}

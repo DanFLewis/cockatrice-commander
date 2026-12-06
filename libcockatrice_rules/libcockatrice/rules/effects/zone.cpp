@@ -283,9 +283,16 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
     }
     static const QSet<QString> allowed = {"ValidTgts", "Origin",    "Destination", "LibraryPosition",
                                           "TargetMin", "TargetMax", "ChangeNum", "RememberChanged", "Imprint", "TgtZone",
-                                          "RememberTargets", "GainControl"};
+                                          "RememberTargets", "GainControl", "RememberLKI",
+                                          "TargetType"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     reasons.append(imprintReasons(ability));
+    // REANIMATE-LKI: `RememberLKI$ True` remembers the moved cards like RememberTargets; the later links read the
+    // values they had before the move (the plan-time snapshot).
+    if (ability.has(QStringLiteral("RememberLKI")) &&
+        ability.param(QStringLiteral("RememberLKI")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:ChangeZone.RememberLKI"));
+    }
     // BLINK: `RememberTargets$ True` remembers the targeted cards for the later links of the resolve (a flicker's
     // return); `GainControl$ True` puts a card from a graveyard onto the battlefield under the caster's control.
     if (ability.has(QStringLiteral("RememberTargets")) &&
@@ -299,10 +306,26 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
         reasons.append(QStringLiteral("param:ChangeZone.GainControl"));
     }
     // TGTZONE: `TgtZone$` names the zone the target is chosen in. It is the origin zone for the zones the targeting
-    // path lists (battlefield, graveyard); anything else (Stack) stays manual.
-    if (ability.has(QStringLiteral("TgtZone")) &&
-        ability.param(QStringLiteral("TgtZone")).trimmed() != ability.param(QStringLiteral("Origin")).trimmed()) {
+    // path lists (battlefield, graveyard). I-009: `Origin$ Stack` (alone, or with the battlefield: `TgtZone$
+    // Stack,Battlefield` / `Origin$ Battlefield,Stack`) takes a spell off the stack; the two lists must name the same set.
+    auto zoneSet = [](const QString &text) {
+        QStringList parts;
+        for (const QString &part : text.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            parts.append(part.trimmed());
+        }
+        parts.sort();
+        return parts;
+    };
+    const QStringList originSet = zoneSet(ability.param(QStringLiteral("Origin")));
+    const bool fromStack = originSet.contains(QStringLiteral("Stack"));
+    if (ability.has(QStringLiteral("TgtZone")) && zoneSet(ability.param(QStringLiteral("TgtZone"))) != originSet) {
         reasons.append(QStringLiteral("targets:ChangeZone.TgtZone"));
+    }
+    if (ability.has(QStringLiteral("TargetType"))) {
+        // A spell only: moving an ability off the stack is not resolved.
+        if (!fromStack || ability.param(QStringLiteral("TargetType")).trimmed() != QLatin1String("Spell")) {
+            reasons.append(QStringLiteral("targets:ChangeZone.TargetType"));
+        }
     }
     if (!ability.has(QStringLiteral("ValidTgts"))) {
         reasons.append(QStringLiteral("targets:none"));
@@ -320,7 +343,23 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
     static const QSet<QString> fromBattlefield = {"Graveyard", "Exile", "Hand", "Library"};
     static const QSet<QString> fromGraveyard = {"Exile", "Hand", "Library", "Battlefield"};
-    if (origin == QLatin1String("Battlefield")) {
+    static const QSet<QString> fromStackTo = {"Exile", "Hand", "Library"};
+    if (fromStack) {
+        // I-009: the stack alone or with the battlefield. The card goes to the hand, exile or the top or bottom of the library.
+        for (const QString &part : originSet) {
+            if (part != QLatin1String("Stack") && part != QLatin1String("Battlefield")) {
+                reasons.append(QStringLiteral("zone:ChangeZone.Origin.") + part);
+            }
+        }
+        if (!fromStackTo.contains(destination)) {
+            reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
+        }
+        bool ok = false;
+        const int position = ability.param(QStringLiteral("LibraryPosition")).trimmed().toInt(&ok);
+        if (ability.has(QStringLiteral("LibraryPosition")) && (!ok || position > 0)) {
+            reasons.append(QStringLiteral("zone:ChangeZone.LibraryPosition"));
+        }
+    } else if (origin == QLatin1String("Battlefield")) {
         if (!fromBattlefield.contains(destination)) {
             reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
         }

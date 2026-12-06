@@ -7,6 +7,7 @@
 
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 #include <algorithm>
@@ -158,6 +159,75 @@ QString resolveCards(const rules::DefinedSpec &spec,
             break;
     }
     return QStringLiteral("Defined$ %1 is not resolved by the server yet").arg(spec.form);
+}
+
+QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &ctx, QList<Server_Player *> &out)
+{
+    using Kind = rules::PlayerSpec::Kind;
+    auto one = [&](Server_Player *p) {
+        if (p && !p->getConceded()) {
+            out.append(p);
+        }
+    };
+    auto byId = [&](int id) { one(effecthandlers::findLivePlayer(ctx.game, id)); };
+    // Triggered*: the offer token's record; resolve reads the token, so nothing here is stored.
+    const Server_Card *offer = ctx.spell;
+    switch (spec.kind) {
+        case Kind::ChosenPlayer:
+            one(ctx.chosenPlayer);
+            return {};
+        case Kind::RememberedPlayer:
+            byId(spec.rememberedId);
+            return {};
+        case Kind::TargetedController:
+            one(ctx.targetedController);
+            return {};
+        // PLAYER-SUBJECTS S2: each name reads its own record field. A mode that doesn't fill it leaves -1, and the
+        // support check (TriggerScope) keeps such a script manual, so an unfilled field names nobody here.
+        case Kind::TriggeredPlayer:
+            if (offer) {
+                byId(offer->getOfferedEvent().player);
+            }
+            return {};
+        case Kind::TriggeredActivator:
+            if (offer) {
+                byId(offer->getOfferedEvent().activator);
+            }
+            return {};
+        case Kind::TriggeredCardController:
+            if (offer) {
+                byId(offer->getOfferedEvent().cardController);
+            }
+            return {};
+        case Kind::TriggeredCardOwner:
+            if (offer) {
+                byId(offer->getOfferedEvent().owner);
+            }
+            return {};
+        case Kind::TriggeredDefendingPlayer:
+            if (offer) {
+                byId(offer->getOfferedEvent().defendingPlayer);
+            }
+            return {};
+        case Kind::TriggeredAttackerController:
+            if (offer) {
+                byId(offer->getOfferedEvent().attackerController);
+            }
+            return {};
+        case Kind::You:
+        case Kind::Each:
+        case Kind::Opponents:
+            for (Server_Player *p : ctx.players) {
+                const bool you = p == ctx.caster;
+                if (spec.kind == Kind::Each || (spec.kind == Kind::You) == you) {
+                    out.append(p);
+                }
+            }
+            return {};
+        case Kind::Unsupported:
+            break;
+    }
+    return QStringLiteral("Defined$ %1 names players the server does not read; resolve it by hand").arg(spec.form);
 }
 
 } // namespace definedresolver

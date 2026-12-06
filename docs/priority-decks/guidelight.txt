@@ -1,5 +1,6 @@
 # name: Guidelight
 # commander: Mendicant Core, Guidelight
+# tier: seed
 1 Mendicant Core, Guidelight
 1 Academy Ruins
 1 Adarkar Wastes

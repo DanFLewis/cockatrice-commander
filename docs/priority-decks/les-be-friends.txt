@@ -1,56 +1,7 @@
 # name: Les be friends ❤️💚
-# commander: Ancient Bronze Dragon / Ardent Elementalist / Ashroot Animist / Bard Class / Birgi, God of Storytelling / Chandra, Acolyte of Flame / Chandra, Fire of Kaladesh / Chandra, Torch of Defiance / Conclave Sledge-Captain / Cultivate / Devoted Druid / Dragonborn Champion / Escape to the Wilds / Evolution Sage / Faithless Looting / Fertilid / Forbidden Friendship / Frontier Siege / Fyndhorn Elves / Giggling Skitterspike / Gleeful Arsonist / Halana and Alena, Partners / Herald of Ilharg / Hunger of the Howlpack / Hunter's Insight / Hydra Omnivore / Inscription of Abundance / Jugan Defends the Temple / Krosan Grip / Llanowar Elves / Masked Vandal / Master Chef / Nissa, Vastwood Seer / Nissa, Vital Force / Nissa, Voice of Zendikar / Nissa, Who Shakes the World / Nylea, God of the Hunt / Oath of Chandra / Oath of Nissa / Return of the Wildspeaker / Return to Nature / Sakura-Tribe Elder / Savage Ventmaw / Selvala, Heart of the Wilds / Somberwald Sage / Sunbird's Invocation / Thrill of Possibility / Unexpected Windfall / Wilderness Reclamation / Woodfall Primus / Zendikar Resurgent
-1 Ancient Bronze Dragon
-1 Ardent Elementalist
-1 Ashroot Animist
-1 Bard Class
-1 Birgi, God of Storytelling
-1 Chandra, Acolyte of Flame
-1 Chandra, Fire of Kaladesh
-1 Chandra, Torch of Defiance
-1 Conclave Sledge-Captain
-1 Cultivate
-1 Devoted Druid
-1 Dragonborn Champion
-1 Escape to the Wilds
-1 Evolution Sage
-1 Faithless Looting
-1 Fertilid
-1 Forbidden Friendship
-1 Frontier Siege
-1 Fyndhorn Elves
-1 Giggling Skitterspike
-1 Gleeful Arsonist
+# commander: Halana and Alena, Partners
+# tier: seed
 1 Halana and Alena, Partners
-1 Herald of Ilharg
-1 Hunger of the Howlpack
-1 Hunter's Insight
-1 Hydra Omnivore
-1 Inscription of Abundance
-1 Jugan Defends the Temple
-1 Krosan Grip
-1 Llanowar Elves
-1 Masked Vandal
-1 Master Chef
-1 Nissa, Vastwood Seer
-1 Nissa, Vital Force
-1 Nissa, Voice of Zendikar
-1 Nissa, Who Shakes the World
-1 Nylea, God of the Hunt
-1 Oath of Chandra
-1 Oath of Nissa
-1 Return of the Wildspeaker
-1 Return to Nature
-1 Sakura-Tribe Elder
-1 Savage Ventmaw
-1 Selvala, Heart of the Wilds
-1 Somberwald Sage
-1 Sunbird's Invocation
-1 Thrill of Possibility
-1 Unexpected Windfall
-1 Wilderness Reclamation
-1 Woodfall Primus
-1 Zendikar Resurgent
 1 All Will Be One
 1 Arcane Signet
 1 Arwen, Weaver of Hope

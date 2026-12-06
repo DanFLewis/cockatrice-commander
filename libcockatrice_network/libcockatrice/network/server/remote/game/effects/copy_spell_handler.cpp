@@ -105,12 +105,7 @@ public:
                                                         true, ges, false, original->getColor(), original->getPT(), mark);
             if (original->isOfferedTrigger()) {
                 copy->setOfferedTriggerSvar(original->getOfferedTriggerSvar());
-                copy->setOfferedEventPlayer(original->getOfferedEventPlayer());
-                copy->setOfferedEventCmc(original->getOfferedEventCmc());
-                copy->setOfferedEventOwner(original->getOfferedEventOwner());
-                copy->setOfferedEventAmount(original->getOfferedEventAmount());
-                copy->setOfferedEventCard(original->getOfferedEventCard());
-                copy->setOfferedEventSpell(original->getOfferedEventSpell());
+                copy->setOfferedEvent(original->getOfferedEvent()); // the whole record, every Triggered* field
             }
             // A copy copies the choices made for the original: X and kicker (707.10).
             copy->setXPaid(original->getXPaid());

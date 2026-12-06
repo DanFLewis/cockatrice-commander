@@ -1,5 +1,6 @@
 # name: [Primer] Triple Threat - Ghyrson Starn EDH
 # commander: Ghyrson Starn, Kelermorph
+# tier: seed
 1 Ghyrson Starn, Kelermorph
 1 An Offer You Can't Refuse
 1 Arcane Signet

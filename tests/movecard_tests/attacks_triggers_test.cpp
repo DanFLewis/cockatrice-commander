@@ -146,6 +146,9 @@ const char *kScripts[][2] = {
     {"odd", "Name:Test Odd Scout\nManaCost:G\nTypes:Creature Elf\nPT:1/1\n"
             "T:Mode$ Attacks | ValidCard$ Card.Self | Bogus$ True | Execute$ TrigLife\n"
             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"pinger", "Name:Test Pinger\nManaCost:2\nTypes:Artifact\n"
+               "T:Mode$ Attacks | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigDmg\n"
+               "SVar:TrigDmg:DB$ DealDamage | Defined$ TriggeredDefendingPlayer | NumDmg$ 3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"walker", "Name:Test Walker\nManaCost:2 U\nTypes:Planeswalker Jace\nLoyalty:3\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -155,7 +158,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Scout", "Test Herald", "Test Lone Wolf", "Test Walker Hunter", "Test Guard Post",
-                             "Test Banner", "Test Odd Scout", "Test Swarm Leader", "Test Bear", "Test Walker"}) {
+                             "Test Banner", "Test Odd Scout", "Test Swarm Leader", "Test Bear", "Test Walker", "Test Pinger"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 3; ++i) {
@@ -451,6 +454,30 @@ TEST_F(AttacksTriggersTest, AResolvedOfferIsNotTouchedByUnconfirming)
     ASSERT_TRUE(offers(players[0]).isEmpty());
     ASSERT_EQ(confirm(players[0], true), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+// PLAYER-SUBJECTS S2: Defined$ TriggeredDefendingPlayer is the attacked player, and undo of the resolve keeps the record.
+TEST_F(AttacksTriggersTest, TriggeredDefendingPlayerTakesTheDamageForTheAttackedPlayerOnly)
+{
+    startGame();
+    place(players[0], "Test Pinger", ZoneNames::TABLE);
+    game->setActivePhase(kDeclareAttackers);
+    attacker("Test Bear", 2);
+    ASSERT_EQ(confirm(players[0]), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    Server_Card *offer = offers(players[0]).first();
+    EXPECT_EQ(offer->getOfferedEvent().defendingPlayer, players[2]->getPlayerId());
+    EXPECT_EQ(offer->getOfferedEvent().attackerController, players[0]->getPlayerId());
+    const int attacked = players[2]->getLifeTotal();
+    const int other = players[1]->getLifeTotal();
+    const int mine = players[0]->getLifeTotal();
+    Command_ResolveCard cmd;
+    cmd.set_card_id(offer->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(players[2]->getLifeTotal(), attacked - 3);
+    EXPECT_EQ(players[1]->getLifeTotal(), other);
+    EXPECT_EQ(players[0]->getLifeTotal(), mine);
 }
 
 TEST_F(AttacksTriggersTest, UnsupportedTriggersOfferNothing)

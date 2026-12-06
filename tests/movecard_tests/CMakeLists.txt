@@ -416,6 +416,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  tgtzone_stack_test
+  SOURCES
+  tgtzone_stack_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   zone_all_test
   SOURCES
   zone_all_test.cpp
@@ -780,6 +793,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  lki_paid_test
+  SOURCES
+  lki_paid_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   wheels_test
   SOURCES
   wheels_test.cpp
@@ -1053,6 +1079,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  devour_test
+  SOURCES
+  devour_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   etb_counters_test
   SOURCES
   etb_counters_test.cpp
@@ -1247,3 +1286,28 @@ cockatrice_add_test(
   server
 )
 
+cockatrice_add_test(
+  NAME
+  cost_paid_lki_test
+  SOURCES
+  cost_paid_lki_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  double_token_test
+  SOURCES
+  double_token_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)

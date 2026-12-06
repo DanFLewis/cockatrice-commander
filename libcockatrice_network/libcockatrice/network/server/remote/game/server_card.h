@@ -28,6 +28,8 @@
 #include <QPointer>
 #include <QString>
 #include <QtGlobal>
+#include <optional>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/card_ref.h>
 #include <qtmetamacros.h>
 
@@ -56,6 +58,15 @@ struct TriggerEventRecord
     QPointer<Server_ArrowTarget> card;
     /// The spell a SpellCast trigger is about (Defined$ TriggeredSpellAbility), while it is on a stack. A Server_Card.
     QPointer<Server_ArrowTarget> spell;
+    // PLAYER-SUBJECTS S2: one field per Triggered* player name, so each reads only what its trigger mode supplies.
+    /// Who cast the spell (SpellCast) or tapped the permanent for mana (TapsForMana): Defined$ TriggeredActivator.
+    int activator = -1;
+    /// The controller of the triggering card (Defined$ TriggeredCardController).
+    int cardController = -1;
+    /// The player an attacker is attacking, or the controller of the planeswalker it attacks (Defined$ TriggeredDefendingPlayer).
+    int defendingPlayer = -1;
+    /// The controller of the attacking creature (Defined$ TriggeredAttackerController).
+    int attackerController = -1;
 
     [[nodiscard]] Server_Card *cardPtr() const;
     [[nodiscard]] Server_Card *spellPtr() const;
@@ -107,6 +118,12 @@ struct CardRulesState
     /// as xPaid.
     int timesKicked = -1;
     bool buybackPaid = false;
+    /// COST-PAID-LKI, server-only, on an ability token: the permanents its cost sacrificed and the cards it discarded,
+    /// as they were when the cost was paid (`Sacrificed$CardPower`, `Discarded$CardManaCost`). Empty/unset: the server
+    /// did not pay that part. Z: same as xPaid (a new stack entry, or a move to any zone but the stack and the
+    /// battlefield); R: no (server-only, nothing the client shows); U: yes (undoing the PayCost clears them).
+    std::optional<QList<rules::CardFacts>> paidSacrificed;
+    std::optional<QList<rules::CardFacts>> paidDiscarded;
     /// PW-LOYALTY, server-only: the game's turn epoch when a loyalty cost was last paid (-1: never). Z: when the
     /// permanent enters the battlefield (resetOnEnterBattlefield, automated games only); R: no; U: yes.
     int loyaltyPaidEpoch = -1;
@@ -373,6 +390,19 @@ public:
     bool isBuybackPaid() const
     {
         return rules.buybackPaid;
+    }
+    const std::optional<QList<rules::CardFacts>> &getPaidSacrificed() const
+    {
+        return rules.paidSacrificed;
+    }
+    const std::optional<QList<rules::CardFacts>> &getPaidDiscarded() const
+    {
+        return rules.paidDiscarded;
+    }
+    void setPaidCards(std::optional<QList<rules::CardFacts>> sacrificed, std::optional<QList<rules::CardFacts>> discarded)
+    {
+        rules.paidSacrificed = std::move(sacrificed);
+        rules.paidDiscarded = std::move(discarded);
     }
     void setKickerPaid(int kicks, bool buyback)
     {
