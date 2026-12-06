@@ -167,11 +167,13 @@ Match notType(Match m)
     return m == Match::Yes ? Match::No : m == Match::No ? Match::Yes : Match::Unknown;
 }
 
-/// `nonBlack` style colour exclusions and `MultiColor` (two or more colours).
+/// Colour properties: a colour (`White`), its exclusion (`nonBlack`), `Colorless` and `MultiColor`.
 bool isColorProp(const QString &prop)
 {
     static const QSet<QString> names = {"White", "Blue", "Black", "Red", "Green"};
-    return prop == QLatin1String("MultiColor") || (prop.startsWith(QLatin1String("non")) && names.contains(prop.mid(3)));
+    static const QSet<QString> words = {"MultiColor", "Colorless"};
+    return words.contains(prop) || names.contains(prop) ||
+           (prop.startsWith(QLatin1String("non")) && names.contains(prop.mid(3)));
 }
 
 Match colorPropMatch(const QString &prop, const CardFacts &card)
@@ -179,10 +181,17 @@ Match colorPropMatch(const QString &prop, const CardFacts &card)
     if (!card.colorsKnown) {
         return Match::Unknown;
     }
+    const int count = card.colors.size();
     if (prop == QLatin1String("MultiColor")) {
-        return card.colors.size() >= 2 ? Match::Yes : Match::No;
+        return count >= 2 ? Match::Yes : Match::No;
     }
-    return card.colors.contains(prop.mid(3), Qt::CaseInsensitive) ? Match::No : Match::Yes;
+    if (prop == QLatin1String("Colorless")) {
+        return count == 0 ? Match::Yes : Match::No;
+    }
+    if (prop.startsWith(QLatin1String("non"))) {
+        return card.colors.contains(prop.mid(3), Qt::CaseInsensitive) ? Match::No : Match::Yes;
+    }
+    return card.colors.contains(prop, Qt::CaseInsensitive) ? Match::Yes : Match::No;
 }
 
 } // namespace
