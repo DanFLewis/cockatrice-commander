@@ -557,7 +557,11 @@ Server_Card *recreateToken(Server_Player *owner,
                              snap.offeredAbility >= 0 ? -1 : snap.offeredTrigger});
     }
     ResponseContainer rc(0);
+    // Back under the id and on the slot it had.
+    owner->setNextTokenId(snap.cardId);
+    Server_CardZone::ExactPlacementScope exact(zone);
     const Response::ResponseCode created = owner->cmdCreateToken(cmd, rc, ges);
+    owner->setNextTokenId(-1);
     owner->setNextTokenMark(AbilityTokenMark());
     if (created != Response::RespOk) {
         return nullptr;

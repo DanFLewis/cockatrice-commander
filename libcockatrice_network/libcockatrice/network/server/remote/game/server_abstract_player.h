@@ -67,6 +67,7 @@ protected:
     bool readyStart;
     int nextCardId;
     AbilityTokenMark nextTokenMark;
+    int nextTokenId = -1;
 
     void revealTopCardIfNeeded(Server_CardZone *zone, GameEventStorage &ges);
 
@@ -125,6 +126,13 @@ public:
     void setNextTokenMark(const AbilityTokenMark &mark)
     {
         nextTokenMark = mark;
+    }
+
+    /// The next token createTokenCard makes gets @p id when no card of this player has it (an undo giving a token the
+    /// id it had), otherwise a new one. Consumed by that token.
+    void setNextTokenId(int id)
+    {
+        nextTokenId = id;
     }
 
     /// Creates a token in @p zone and sends the events for it. Returns the token. Color and P/T are ignored
