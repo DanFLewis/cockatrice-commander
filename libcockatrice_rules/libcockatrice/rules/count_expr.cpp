@@ -62,6 +62,8 @@ struct CountExpr::Node
         HistoryEntered,       ///< Count$ThisTurnEntered_<To>[_from_<From>]_<Valid>
         HistoryCast,          ///< Count$ThisTurnCast_<Valid>
         HistorySacrificed,    ///< PlayerCount*$SacrificedThisTurn <Valid>
+        HighestOppControlled, ///< PlayerCountOpponents$HighestValid <Valid>: most matching permanents one opponent controls
+        HighestOppLifeLost,   ///< PlayerCount*Opponents$HighestLifeLostThisTurn
     };
     struct Op
     {
@@ -178,6 +180,29 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
         return std::nullopt;
     }
     return node.colors ? static_cast<int>(colorsSeen.size()) : total;
+}
+
+/// The most permanents matching the selector that any one opponent controls, "you" being that opponent.
+std::optional<int> highestOppControlled(const Node &node, const BoardView &board)
+{
+    if (board.allOpponentIds.isEmpty() || board.battlefieldControllers.size() != board.battlefield.size()) {
+        return std::nullopt;
+    }
+    int best = 0;
+    for (int opp : board.allOpponentIds) {
+        int count = 0;
+        for (int i = 0; i < board.battlefield.size(); ++i) {
+            CardFacts card = board.battlefield[i];
+            card.youControl = board.battlefieldControllers[i] == opp;
+            const Match m = node.selector.matches(card);
+            if (m == Match::Unknown) {
+                return std::nullopt;
+            }
+            count += m == Match::Yes ? 1 : 0;
+        }
+        best = qMax(best, count);
+    }
+    return best;
 }
 
 std::optional<int> countDomain(const BoardView &board)
@@ -308,6 +333,18 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::PlayerCount:
             value = board.playerCount;
+            break;
+        case Node::HighestOppControlled:
+            value = highestOppControlled(node, board);
+            break;
+        case Node::HighestOppLifeLost:
+            if (board.turnHistory && !board.opponentIds.isEmpty()) {
+                int best = 0;
+                for (int id : board.opponentIds) {
+                    best = qMax(best, board.turnHistory->lifeLost.value(id, 0));
+                }
+                value = best;
+            }
             break;
         case Node::HighestDiscarded:
             value = board.highestDiscarded;
@@ -591,6 +628,24 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         }
         reasons.append(QStringLiteral("count:%1$%2").arg(node->listName, prop.section(QLatin1Char('.'), 0, 0)));
         return nullptr;
+    }
+    if (head.startsWith(QLatin1String("PlayerCountOpponents$HighestValid ")) ||
+        head.startsWith(QLatin1String("PlayerCountRegisteredOpponents$HighestValid "))) {
+        // The selector names permanents (no zone word): the battlefield is where Forge looks.
+        const QString selText = head.section(QLatin1Char(' '), 1).trimmed();
+        if (selText.isEmpty() || !parseCountSelector(selText, false, *node, reasons)) {
+            if (reasons.isEmpty()) {
+                reasons.append(QStringLiteral("count:PlayerCountOpponents$HighestValid"));
+            }
+            return nullptr;
+        }
+        node->kind = Node::HighestOppControlled;
+        return node;
+    }
+    if (head == QLatin1String("PlayerCountOpponents$HighestLifeLostThisTurn") ||
+        head == QLatin1String("PlayerCountRegisteredOpponents$HighestLifeLostThisTurn")) {
+        node->kind = Node::HighestOppLifeLost;
+        return node;
     }
     if (head == QLatin1String("PlayerCountOpponents$Amount")) {
         node->kind = Node::OpponentCount;

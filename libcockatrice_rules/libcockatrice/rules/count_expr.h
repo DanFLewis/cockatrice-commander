@@ -79,6 +79,10 @@ struct BoardView
     std::shared_ptr<const TurnHistory> turnHistory;
     int viewerId = -1;
     QList<int> opponentIds;
+    /// Every opponent's player id whether or not the game keeps history, and the controller of each `battlefield` card
+    /// (same index), for `PlayerCountOpponents$HighestValid <sel>`; empty when the server did not fill them.
+    QList<int> allOpponentIds;
+    QList<int> battlefieldControllers;
     int yourHandSize = 0;
     QList<int> oppHandSizes; ///< one entry per opponent; hand contents are hidden, only sizes are known
 };

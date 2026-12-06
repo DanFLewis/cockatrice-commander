@@ -16,7 +16,9 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
 #include <QList>
+#include <QProcessEnvironment>
 #include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
@@ -158,6 +160,14 @@ const char *kScripts[][2] = {
                "T:Mode$ Phase | Phase$ End of Turn | ValidPlayer$ You | TriggerZones$ Battlefield | CheckSVar$ X | "
                "SVarCompare$ GE1 | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"
                "SVar:X:Count$Morbid.1.0\n"},
+    {"tax", "Name:Test Tax\nManaCost:W\nTypes:Enchantment\n"
+            "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigLife | "
+            "CheckSVar$ Y | SVarCompare$ GTX\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"
+            "SVar:X:Count$Valid Land.YouCtrl\nSVar:Y:PlayerCountOpponents$HighestValid Land.YouCtrl\n"},
+    {"quest", "Name:Test Quest\nManaCost:B\nTypes:Enchantment\n"
+              "T:Mode$ Phase | Phase$ End of Turn | TriggerZones$ Battlefield | Execute$ TrigLife | CheckSVar$ X | "
+              "SVarCompare$ GE2\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"
+              "SVar:X:PlayerCountRegisteredOpponents$HighestLifeLostThisTurn\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -165,7 +175,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bell", "Test Bell", "Test Clock", "Test Watchman", "Test Herald", "Test Odd",
-                             "Test Sweeper", "Test Swarm Bell", "Test Gated", "Test Landgate", "Test History", "Test Bear", "Test Morbid"}) {
+                             "Test Sweeper", "Test Swarm Bell", "Test Gated", "Test Landgate", "Test History", "Test Bear", "Test Morbid", "Test Tax", "Test Quest"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -607,6 +617,79 @@ TEST_F(PhaseTriggersTest, MorbidGateOpensOnlyAfterACreatureDied)
               Response::RespOk);
     ASSERT_EQ(phase(players[0], 10), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(PhaseTriggersTest, HighestOpponentLandCountGatesTheOffer)
+{
+    startGame();
+    put(players[0], "Test Tax");
+    put(players[0], "Forest");
+    put(players[1], "Forest");
+    ASSERT_EQ(phase(players[0], 1), Response::RespOk); // equal lands: no trigger, no offer
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    EXPECT_EQ(noticeCount(Event_GameLogNotice::TRIGGER_OFFERED), 0);
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
+    ASSERT_EQ(nextTurn(players[1]), Response::RespOk);
+    ASSERT_EQ(nextTurn(players[2]), Response::RespOk);
+    put(players[2], "Forest"); // the second opponent now controls more than you
+    put(players[2], "Forest");
+    ASSERT_EQ(phase(players[0], 1), Response::RespOk);
+    const QList<Server_Card *> tokens = offers(players[0]);
+    ASSERT_EQ(tokens.size(), 1);
+    // The count is read again on resolution: that opponent's lands leave, so nothing happens.
+    while (!zone(players[2], ZoneNames::TABLE)->getCards().isEmpty()) {
+        CardToMove move;
+        move.set_card_id(zone(players[2], ZoneNames::TABLE)->getCards().first()->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(players[2]->moveCard(ges, zone(players[2], ZoneNames::TABLE), {&move}, zone(players[2], ZoneNames::GRAVE),
+                                       0, 0),
+                  Response::RespOk);
+    }
+    const int life = players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
+    Command_ResolveCard cmd;
+    cmd.set_card_id(tokens[0]->getId());
+    GameEventStorage ges;
+    players[0]->cmdResolveCard(cmd, rc, ges);
+    EXPECT_EQ(players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount(), life);
+}
+
+TEST_F(PhaseTriggersTest, HighestOpponentLifeLostGatesTheOffer)
+{
+    startGame();
+    put(players[0], "Test Quest");
+    ASSERT_EQ(phase(players[0], 9), Response::RespOk);
+    ASSERT_EQ(phase(players[0], 10), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()); // nobody lost life
+    ASSERT_EQ(phase(players[0], 9), Response::RespOk);
+    Command_IncCounter cmd;
+    cmd.set_counter_id(Server_Player::LIFE_COUNTER_ID);
+    cmd.set_delta(-2);
+    GameEventStorage ges;
+    ASSERT_EQ(players[1]->cmdIncCounter(cmd, rc, ges), Response::RespOk);
+    ASSERT_EQ(phase(players[0], 9), Response::RespOk);
+    ASSERT_EQ(phase(players[0], 10), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(PhaseTriggersTest, RealCardPhaseGatesAreSupported)
+{
+    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    if (folder.isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    for (const char *file : {"l/land_tax.txt", "b/bloodchief_ascension.txt", "d/defense_of_the_heart.txt"}) {
+        QFile f(folder + "/" + file);
+        ASSERT_TRUE(f.open(QIODevice::ReadOnly)) << file;
+        server.library.addScript(file, QString::fromUtf8(f.readAll()));
+    }
+    for (const char *name : {"Land Tax", "Bloodchief Ascension", "Defense of the Heart"}) {
+        const auto found = server.library.find(name);
+        ASSERT_TRUE(found) << name;
+        const rules::FaceSupport support = rules::checkSupport(found.script->faces[found.face]);
+        for (const rules::AbilitySupport &a : support.abilities) {
+            EXPECT_FALSE(a.reasons.contains(QStringLiteral("trigger-param:Phase.CheckSVar"))) << name;
+        }
+    }
 }
 
 TEST_F(PhaseTriggersTest, CheckSVarOffersNothingWithoutTheFlag)
