@@ -391,6 +391,11 @@ store_replays=true
 ; docs/forge-rules.md for how to get them. Leave empty to refuse such games.
 forge_cardsfolder=
 
+; Folder where the server writes one JSON file per finished game (and per live game at shutdown) listing the
+; places card automation fell back to manual because the rules engine does not implement them. Only games with
+; "Automate card effects" produce one. Default: a "gaps" folder beside this file. Set it empty to turn it off.
+;gaps_dir=
+
 ; Folder of Forge token scripts (forge-gui/res/tokenscripts), read the same way. Spells that create tokens
 ; are resolved only when the token script is found here. Default: the "tokenscripts" folder next to
 ; forge_cardsfolder. Add it to a sparse checkout with: git sparse-checkout add forge-gui/res/tokenscripts

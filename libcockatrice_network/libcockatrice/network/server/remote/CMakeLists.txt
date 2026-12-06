@@ -120,6 +120,7 @@ add_library(
   game/server_etb_counters.cpp
   game/server_mutators.cpp
   game/server_saga.cpp
+  game/server_gap_recorder.cpp
   game/server_trigger_offers.cpp
   server.cpp
   server_abstractuserinterface.cpp

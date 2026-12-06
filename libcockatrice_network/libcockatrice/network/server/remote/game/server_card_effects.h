@@ -248,6 +248,15 @@ public:
                     PromptCursor *cursor = nullptr,
                     const QString &faceName = {});
 
+    /// resolve() without the GAP-LOG bookkeeping; call resolve().
+    QString resolveImpl(Server_Card *card,
+                        Server_CardZone *stack,
+                        GameEventStorage &ges,
+                        ResolveRecord *recordOut,
+                        QString *warningOut,
+                        PromptCursor *cursor,
+                        const QString &faceName);
+
     /// Fills @p out with the battlefield cards and players (for a counterspell, the stack cards, zone "stack") the spell @p spell (on the caster's stack
     /// or in their hand) could legally target, using the same checks as resolve(). Changes nothing.
     void validTargets(const Server_Card *spell, Response_ValidTargets &out) const;

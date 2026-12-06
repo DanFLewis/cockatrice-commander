@@ -38,6 +38,7 @@
 #include <QDateTime>
 #include <QDebug>
 #include <QDir>
+#include <QFileInfo>
 #include <QFile>
 #include <QIODevice>
 #include <QLoggingCategory>
@@ -351,6 +352,18 @@ bool Servatrice::initServer()
             cardScripts = std::move(library);
         } else {
             qWarning() << "game/forge_cardsfolder has no card scripts, card effects stay manual:" << cardsFolder;
+        }
+    }
+
+    // GAP-LOG: a record of what the rules engine could not automate, one JSON file per game with automation on.
+    // On by default in a `gaps` folder beside servatrice.ini; an explicitly empty game/gaps_dir turns it off.
+    {
+        QString gapsDir = settingsCache->contains("game/gaps_dir")
+                              ? settingsCache->value("game/gaps_dir").toString().trimmed()
+                              : QFileInfo(settingsCache->fileName()).absoluteDir().filePath(QStringLiteral("gaps"));
+        if (!gapsDir.isEmpty()) {
+            gapSink = std::make_unique<gaplog::FileGapSink>(gapsDir);
+            qDebug() << "Gap records go to" << gapsDir;
         }
     }
 
