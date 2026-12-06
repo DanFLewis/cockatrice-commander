@@ -127,5 +127,41 @@ class ProcessTests(unittest.TestCase):
             self.assertEqual(os.listdir(d), ["brago-flicker.txt"])
 
 
+class WebatriceTests(unittest.TestCase):
+    BODY = ("# name: Partners
+# commander: Thrasios, Triton Hero + Tymna the Weaver
+"
+            "1 Thrasios, Triton Hero
+1 Tymna the Weaver
+1 Sol Ring
+
+"
+            "> 1 Fake Card in notes
+> see https://example.com/notes
+")
+
+    def test_partners_and_blockquotes(self):
+        p = s.parse_issue_body(self.BODY)
+        self.assertEqual(s.split_commanders(p["commander"]),
+                         ["Thrasios, Triton Hero", "Tymna the Weaver"])
+        self.assertEqual(s.parse_decklist(p["decklist"]),
+                         [(1, "Thrasios, Triton Hero"), (1, "Tymna the Weaver"), (1, "Sol Ring")])
+        self.assertEqual(p["url"], "")
+
+    def test_unlabeled_title_candidate(self):
+        self.assertTrue(s.is_candidate({"title": "Priority deck: Partners", "labels": []}))
+        self.assertTrue(s.is_candidate({"title": "x", "labels": [{"name": "deck-priority"}]}))
+        self.assertFalse(s.is_candidate({"title": "Bug", "labels": []}))
+
+    def test_unlabeled_processed_and_label_dry_run(self):
+        with tempfile.TemporaryDirectory() as d:
+            i = issue(9, self.BODY, title="Priority deck: Partners")
+            i["labels"] = []
+            r = s.process_issue(i, d, {})
+            self.assertEqual(r["action"], "add")
+            self.assertIn("# commander: Thrasios, Triton Hero + Tymna the Weaver", r["text"])
+            self.assertNotIn("Fake Card", r["text"])
+
+
 if __name__ == "__main__":
     unittest.main()

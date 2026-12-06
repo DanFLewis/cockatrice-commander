@@ -56,7 +56,7 @@ def parse_decklist(text):
     order = []
     for raw in text.splitlines():
         line = raw.strip().strip("`")
-        if not line or line.startswith(("#", "//", "```")):
+        if not line or line.startswith((">", "#", "//", "```")):
             continue
         low = line.rstrip(":").casefold()
         if low in ("sideboard", "maybeboard", "sb", "considering"):
@@ -121,6 +121,8 @@ def parse_issue_body(body):
             return out
     # Webatrice format: "# key: value" header comments then card lines.
     lines = []
+    body = "
+".join(l for l in body.splitlines() if not l.lstrip().startswith(">"))
     for line in body.splitlines():
         m = re.match(r"^\s*#\s*(\w+)\s*:\s*(.*?)\s*$", line)
         if m and m.group(1).lower() in HEADER_KEYS:
@@ -278,12 +280,37 @@ def process_issue(issue, out_dir, existing, fetcher=fetch_archidekt, repo=REPO):
                        "priority audit. Thanks!" % (slug, sum(n for n, _ in cards))}
 
 
-def gh_list_issues(repo):
+TITLE_PREFIX = "priority deck:"
+
+
+def has_label(issue):
+    return any((l.get("name") if isinstance(l, dict) else l) == LABEL for l in issue.get("labels") or [])
+
+
+def is_candidate(issue):
+    """Labeled, or titled "Priority deck: ..." (GitHub drops labels= for non-triagers)."""
+    return has_label(issue) or issue.get("title", "").strip().casefold().startswith(TITLE_PREFIX)
+
+
+def _gh_list(repo, *extra):
     out = subprocess.run(
-        ["gh", "issue", "list", "-R", repo, "--label", LABEL, "--state", "open", "--limit", "200",
-         "--json", "number,title,body,author,url,labels"],
+        ["gh", "issue", "list", "-R", repo, "--state", "open", "--limit", "200",
+         "--json", "number,title,body,author,url,labels", *extra],
         check=True, capture_output=True, text=True, encoding="utf-8").stdout
     return json.loads(out)
+
+
+def gh_list_issues(repo):
+    seen = {}
+    for extra in (("--label", LABEL), ("--search", 'in:title "Priority deck:"')):
+        for i in _gh_list(repo, *extra):
+            if is_candidate(i):
+                seen[i["number"]] = i
+    return list(seen.values())
+
+
+def gh_add_label(repo, num):
+    subprocess.run(["gh", "issue", "edit", str(num), "-R", repo, "--add-label", LABEL], check=True)
 
 
 def gh_comment(repo, num, body, close):
@@ -309,6 +336,12 @@ def main(argv=None, issues=None):
     wrote = 0
     for issue in sorted(issues, key=lambda i: i["number"]):
         r = process_issue(issue, out_dir, existing, repo=a.repo)
+        if not has_label(issue):
+            if a.comment:
+                gh_add_label(a.repo, issue["number"])
+                print("  added label %s" % LABEL)
+            else:
+                print("  would add label %s to #%d" % (LABEL, issue["number"]))
         print("#%d [%s] %s" % (issue["number"], r["action"], r.get("path") or r.get("reason", "")))
         if r.get("text"):
             if a.apply:
