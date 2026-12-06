@@ -355,7 +355,7 @@ TEST(ReplacementSpec, ClassifiesEventKindsAndSelfOnly)
         ReplacementSpec::parse(face, ScriptAbility::parse("Event$ DamageDone | ValidTarget$ Player | Prevent$ True"));
     EXPECT_EQ(damage.events, int(ReplacementSpec::DamageEvent));
     EXPECT_FALSE(damage.selfOnly);
-    EXPECT_EQ(damage.reason(), QStringLiteral("replacement:DamageDone.Prevent"));
+    EXPECT_EQ(damage.kind, ReplacementSpec::DamagePrevention); // REPL-UNTAP-PREVENT: a permanent's own shield is applied
 
     EXPECT_TRUE(ReplacementSpec::parse(face, ScriptAbility::parse("Event$ Moved | ValidCard$ Card.Self+kicked"))
                     .selfOnly);
@@ -1640,7 +1640,8 @@ TEST(ReplacementClassTest, SelfEnterStateLinesAreSupportedAndOthersAreNot)
     EXPECT_EQ(ReplacementSpec::parse(untap, untap.replacements[0]).kind, ReplacementSpec::SelfDoesntUntap);
     CardFace others = face("Event$ Untap | ActiveZones$ Battlefield | ValidCard$ Creature.EnchantedBy | "
                            "ValidStepTurnToController$ You | Layer$ CantHappen", {});
-    EXPECT_TRUE(checkSupport(others).vetoed);
+    EXPECT_FALSE(checkSupport(others).vetoed); // REPL-UNTAP-PREVENT: an aura's untap line is applied
+    EXPECT_EQ(ReplacementSpec::parse(others, others.replacements[0]).kind, ReplacementSpec::UntapPrevention);
 }
 
 TEST(PanharmoniconStaticTest, ReadsOnlyTheEnteringForm)

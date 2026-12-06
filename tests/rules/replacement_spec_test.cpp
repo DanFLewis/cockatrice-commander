@@ -192,8 +192,8 @@ TEST(ReplacementRedirect, OtherLinesHaveNoRedirect)
 
     const ReplacementSpec damage = parse(face("Event$ DamageDone | ValidTarget$ Card.Self | Prevent$ True"));
     EXPECT_FALSE(damage.redirect.present);
-    expectStillManual(damage);
-    EXPECT_EQ(damage.reason(), "replacement:DamageDone.Prevent");
+    EXPECT_EQ(damage.kind, ReplacementSpec::DamagePrevention); // REPL-UNTAP-PREVENT: applied, not manual
+    EXPECT_TRUE(damage.isApplied());
 
     const ReplacementSpec noBody = parse(face(kSelf));
     EXPECT_FALSE(noBody.redirect.present);
@@ -370,4 +370,53 @@ TEST(ReplacementCounterAmount, UnreadableLinesStayManual)
                           "ReplaceCount$CounterNum/Twice")
                   .kind,
               ReplacementSpec::Unsupported);
+}
+
+TEST(ReplacementUntapPrevent, UntapLinesOnPermanents)
+{
+    const ReplacementSpec aura = parse(face("Event$ Untap | ActiveZones$ Battlefield | ValidCard$ Creature.EnchantedBy | "
+                                            "ValidStepTurnToController$ You | Layer$ CantHappen | Description$ x"));
+    EXPECT_EQ(aura.kind, ReplacementSpec::UntapPrevention);
+    EXPECT_TRUE(aura.isApplied());
+    CardFacts enchanted;
+    enchanted.typesKnown = true;
+    enchanted.types = {"Creature"};
+    EXPECT_EQ(aura.untapBlock.validCard.matches(enchanted), Match::No);
+    enchanted.sourceAttachedTo = true;
+    EXPECT_EQ(aura.untapBlock.validCard.matches(enchanted), Match::Yes);
+
+    // The plain self line keeps its own kind.
+    EXPECT_EQ(parse(face("Event$ Untap | ValidCard$ Card.Self | ValidStepTurnToController$ You | Layer$ CantHappen")).kind,
+              ReplacementSpec::SelfDoesntUntap);
+    // A line that replaces the untap with something else, an unreadable selector or the Command zone stays manual.
+    EXPECT_EQ(parse(face("Event$ Untap | ActiveZones$ Battlefield | ValidCard$ Permanent.counters_GE1_WIND | "
+                         "ValidStepTurnToController$ You | ReplaceWith$ RepRemoveCounter"))
+                  .kind,
+              ReplacementSpec::Unsupported);
+    EXPECT_EQ(parse(face("Event$ Untap | ActiveZones$ Command | ValidCard$ Permanent.ChosenCtrl | "
+                         "ValidStepTurnToController$ You | Layer$ CantHappen"))
+                  .kind,
+              ReplacementSpec::Unsupported);
+}
+
+TEST(ReplacementUntapPrevent, DamagePreventionOnPermanents)
+{
+    const ReplacementSpec desert = parse(face("Event$ DamageDone | Prevent$ True | ValidSource$ Desert | ValidTarget$ Creature.Self"));
+    EXPECT_EQ(desert.kind, ReplacementSpec::DamagePrevention);
+    EXPECT_TRUE(desert.prevention.permanentSupported());
+    EXPECT_FALSE(desert.prevention.supported()); // `Self` is meaningless for an Effect's line
+
+    const ReplacementSpec you = parse(face("Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ You | IsCombat$ False"));
+    EXPECT_EQ(you.kind, ReplacementSpec::DamagePrevention);
+    EXPECT_TRUE(you.prevention.nonCombatOnly);
+    EXPECT_TRUE(you.prevention.targetYou);
+
+    // Conditional or unreadable shields stay manual.
+    for (const char *line : {"Event$ DamageDone | Prevent$ True | ValidTarget$ Card.Self | PlayerTurn$ True",
+                             "Event$ DamageDone | Prevent$ True | ValidTarget$ Creature.Self | IsPresent$ Artifact.Creature+YouCtrl+attacking",
+                             "Event$ DamageDone | Prevent$ True | ValidSource$ Creature.blockedBySource | ValidTarget$ Creature.Self",
+                             "Event$ DamageDone | ActiveZones$ Command | Prevent$ True | ValidTarget$ Creature.YouCtrl"}) {
+        const ReplacementSpec s = parse(face(line));
+        EXPECT_EQ(s.kind, ReplacementSpec::Unsupported) << line;
+    }
 }

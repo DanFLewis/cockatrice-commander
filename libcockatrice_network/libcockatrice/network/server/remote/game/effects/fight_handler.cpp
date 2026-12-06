@@ -144,7 +144,7 @@ public:
             return QStringLiteral("a creature can't fight itself; resolve it by hand");
         }
         if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                *ctx.library, ctx.players, rules::ReplacementSpec::DamageEvent)) {
+                *ctx.library, ctx.players, rules::ReplacementSpec::DamageEvent, nullptr, {}, {}, true)) {
             return QStringLiteral("%1 changes how damage is dealt; resolve it by hand").arg(nameOf(replacer));
         }
         for (const FightEffect::Fighter &fighter : fighters) {

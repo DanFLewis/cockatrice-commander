@@ -2003,6 +2003,7 @@ void Server_Game::setActivePlayer(int _activePlayer)
 
     removeArrows(0, true);
 
+    releaseUntapHolds();
     activePlayer = _activePlayer;
     // Rule 302.6: what the new active player controls now has been under their control since their turn began.
     if (Server_AbstractPlayer *active = getPlayers().value(activePlayer, nullptr)) {
@@ -2054,8 +2055,50 @@ void Server_Game::setActivePlayer(int _activePlayer)
         ges.sendToGame(this);
     }
 
+    holdUntapRestricted();
     setActivePhase(0);
     untapForOtherPlayerStatics();
+}
+
+void Server_Game::holdUntapRestricted()
+{
+    if (!automateCardEffects || !gameStarted) {
+        return;
+    }
+    const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return;
+    }
+    GameEventStorage ges;
+    for (const auto &[ownerId, cardId] : effectsupport::untapRestrictedCards(this, *library, activePlayer)) {
+        Server_AbstractPlayer *owner = getPlayers().value(ownerId, nullptr);
+        Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+        Server_Card *card = table ? table->getCard(cardId) : nullptr;
+        if (!card || card->getDoesntUntap()) {
+            continue;
+        }
+        owner->setCardAttrHelper(ges, ownerId, ZoneNames::TABLE, cardId, AttrDoesntUntap, QStringLiteral("1"));
+        untapHolds.append({ownerId, cardId});
+    }
+    ges.sendToGame(this);
+}
+
+void Server_Game::releaseUntapHolds()
+{
+    if (untapHolds.isEmpty()) {
+        return;
+    }
+    GameEventStorage ges;
+    for (const auto &[ownerId, cardId] : untapHolds) {
+        Server_AbstractPlayer *owner = getPlayers().value(ownerId, nullptr);
+        Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+        Server_Card *card = table ? table->getCard(cardId) : nullptr;
+        if (card && card->getDoesntUntap()) {
+            owner->setCardAttrHelper(ges, ownerId, ZoneNames::TABLE, cardId, AttrDoesntUntap, QStringLiteral("0"));
+        }
+    }
+    untapHolds.clear();
+    ges.sendToGame(this);
 }
 
 void Server_Game::untapForOtherPlayerStatics()
@@ -2142,6 +2185,9 @@ void Server_Game::setActivePhase(int newPhase)
     }
     const int previousPhase = activePhase;
     activePhase = newPhase;
+    if (previousPhase == 0 && newPhase != 0) {
+        releaseUntapHolds(); // REPL-UNTAP: the untap step is over
+    }
 
     Event_SetActivePhase event;
     event.set_phase(activePhase);

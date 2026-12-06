@@ -113,12 +113,15 @@ QString forgeZone(const QString &zone);
 /// in @p events (rules::ReplacementSpec::EventKind bits). Lines that only concern their own card
 /// (`Card.Self`) count only when that card is @p affected. Moved lines count only when @p origin and
 /// @p destination (Forge zone names, empty = any) match their Origin$ / Destination$. Inert lines never block.
+/// A permanent's supported `Prevent$ True` line (DamagePrevention) blocks too unless @p appliesPrevention: callers that
+/// pass it run the damage through effectPreventsDamage.
 const Server_Card *blockingReplacer(const rules::CardScriptLibrary &library,
                                     const QList<Server_Player *> &players,
                                     int events,
                                     const Server_Card *affected = nullptr,
                                     const QString &origin = {},
-                                    const QString &destination = {});
+                                    const QString &destination = {},
+                                    bool appliesPrevention = false);
 
 /// COUNTER-REPLACE: how many counters of @p counterType really land when @p count are put on @p target (a permanent
 /// @p targetController controls) by an effect the server automates, after every face-up battlefield line the layer
@@ -172,7 +175,9 @@ int usePreventShields(Server_Game *game,
 /// FX-PREVENT: true when a resolved Effect's `Prevent$ True` DamageDone line stops the damage of @p amount that
 /// @p source (controlled by @p sourceControllerId; null for unknown) would deal to @p victim, or to @p victimCard on
 /// its battlefield; @p effectName gets the name of the card whose effect did it. Nothing is changed on the board, so
-/// there is no undo step. Manual damage never calls this.
+/// there is no undo step. Manual damage never calls this. Also reads the face-up permanents' own supported `Prevent$ True`
+/// lines (rules::ReplacementSpec::DamagePrevention), with the permanent carrying the line as `Self` and `EnchantedBy`'s host.
+/// @p nonCombatOnly lines (`IsCombat$ False`) skip combat damage.
 bool effectPreventsDamage(Server_Game *game,
                           const rules::CardScriptLibrary &library,
                           const Server_Card *source,
@@ -182,6 +187,11 @@ bool effectPreventsDamage(Server_Game *game,
                           int amount,
                           bool combat,
                           QString *effectName);
+
+/// REPL-UNTAP: the tapped permanents (player id, card id) of @p activePlayerId that a face-up permanent's supported
+/// `Event$ Untap | Layer$ CantHappen` line (rules::ReplacementSpec::UntapPrevention) keeps from untapping in that
+/// player's untap step. Empty with card effects off.
+QList<std::pair<int, int>> untapRestrictedCards(Server_Game *game, const rules::CardScriptLibrary &library, int activePlayerId);
 
 /// The DAMAGE_PREVENTED notice for damage an effect stopped (effectPreventsDamage), sent to @p noticePlayerId's view.
 void noticeEffectPrevented(GameEventStorage &ges, int noticePlayerId, const Server_Card *victimCard, int amount, const QString &effectName);

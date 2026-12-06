@@ -40,6 +40,13 @@ struct ReplacementSpec
         /// whose `counterAmount` is supported (Hardened Scales, Doubling Season style). The server applies it to every
         /// counter placement it automates (an effect's PutCounter, enters-with counters, Adapt/Monstrosity, starting loyalty).
         CounterAmountLine,
+        /// `Event$ Untap | ValidCard$ <selector> | ValidStepTurnToController$ You | Layer$ CantHappen` on a permanent
+        /// (Containment Protocol, Bind the Monster style "enchanted creature doesn't untap during its controller's untap
+        /// step"). The server holds the matching tapped permanents of the active player through their untap step.
+        UntapPrevention,
+        /// `Event$ DamageDone | Prevent$ True` on a permanent whose filters the selector code reads (`prevention.permanentSupported()`).
+        /// The server applies it to the damage it automates (combat, effect damage, fights).
+        DamagePrevention,
     };
 
     /// Events an automated resolve can cause, as a bit set (see events).
@@ -156,6 +163,7 @@ struct ReplacementSpec
     {
         bool present = false;      ///< `Event$ DamageDone | Prevent$ True` with no ReplaceWith
         bool combatOnly = false;   ///< `IsCombat$ True`
+        bool nonCombatOnly = false; ///< `IsCombat$ False`
         bool anySource = true;     ///< no ValidSource$
         ValidSelector source;      ///< ValidSource$ (a card)
         bool anyTarget = true;     ///< no ValidTarget$
@@ -164,12 +172,25 @@ struct ReplacementSpec
         bool targetOpponent = false; ///< `Opponent`
         bool hasTargetCard = false;
         ValidSelector targetCard;  ///< the card alternatives of ValidTarget$
-        QStringList reasons;       ///< why the server can't apply it; empty when supported
+        QStringList reasons;       ///< why the server can't apply it as an Effect's line; empty when supported
+        /// A permanent's own line (`ActiveZones$ Battlefield` or none): `Self`, `EnchantedBy` and `YouCtrl` read against
+        /// the permanent carrying it. Conditional lines (PlayerTurn$, IsPresent$, CheckSVar$, ValidCause$) are not.
+        QStringList permanentReasons;
         [[nodiscard]] bool supported() const
         {
             return present && reasons.isEmpty();
         }
+        [[nodiscard]] bool permanentSupported() const
+        {
+            return present && permanentReasons.isEmpty();
+        }
     } prevention;
+
+    /// `Event$ Untap` on a permanent: which permanents (read against the card carrying the line) don't untap.
+    struct UntapBlock
+    {
+        ValidSelector validCard;
+    } untapBlock;
 
     /// False when a Moved line names zones that this move (Forge zone names; empty = unspecified)
     /// can't match. Other events always match.
@@ -184,7 +205,8 @@ struct ReplacementSpec
     /// True for the kinds the server applies itself (they do not keep the face manual).
     [[nodiscard]] bool isApplied() const
     {
-        return kind == SelfEntersTapped || kind == SelfDoesntUntap || kind == GraveyardRedirect || kind == CounterAmountLine;
+        return kind == SelfEntersTapped || kind == SelfDoesntUntap || kind == GraveyardRedirect || kind == CounterAmountLine ||
+               kind == UntapPrevention || kind == DamagePrevention;
     }
     [[nodiscard]] QString reason() const
     {

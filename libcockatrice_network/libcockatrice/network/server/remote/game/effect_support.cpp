@@ -591,7 +591,8 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                                 const Server_Card *affected,
                                 const QString &origin,
                                 const QString &destination,
-                                bool redirectsBlock)
+                                bool redirectsBlock,
+                                bool appliesPrevention = false)
 {
     for (Server_Player *p : players) {
         Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
@@ -600,6 +601,7 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
             for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
                 const bool blocks = spec.kind == rules::ReplacementSpec::Unsupported ||
+                                    (!appliesPrevention && spec.kind == rules::ReplacementSpec::DamagePrevention) ||
                                     (redirectsBlock && spec.kind == rules::ReplacementSpec::GraveyardRedirect);
                 if (blocks && (spec.events & events) && (!spec.selfOnly || permanent == affected) &&
                     spec.matchesMove(origin, destination)) {
@@ -614,7 +616,8 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
             for (const rules::ScriptAbility &r : source.lines) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*source.face, r);
                 // FX-PREVENT: an effect's supported prevention line is applied by effectPreventsDamage, so it never blocks.
-                const bool blocks = (spec.kind == rules::ReplacementSpec::Unsupported && !spec.prevention.supported()) ||
+                const bool blocks = ((spec.kind == rules::ReplacementSpec::Unsupported || spec.kind == rules::ReplacementSpec::DamagePrevention) &&
+                                     !spec.prevention.supported()) ||
                                     (redirectsBlock && spec.kind == rules::ReplacementSpec::GraveyardRedirect);
                 if (blocks && (spec.events & events) && !spec.selfOnly && spec.matchesMove(origin, destination)) {
                     return source.card;
@@ -636,9 +639,10 @@ const Server_Card *blockingReplacer(const rules::CardScriptLibrary &library,
                                     int events,
                                     const Server_Card *affected,
                                     const QString &origin,
-                                    const QString &destination)
+                                    const QString &destination,
+                                    bool appliesPrevention)
 {
-    return firstBlocker(library, players, events, affected, origin, destination, true);
+    return firstBlocker(library, players, events, affected, origin, destination, true, appliesPrevention);
 }
 
 int replacedCounterCount(const rules::CardScriptLibrary &library,
@@ -854,40 +858,48 @@ bool effectPreventsDamage(Server_Game *game,
     if (amount <= 0 || !victim || !game->getAutomateCardEffects()) {
         return false;
     }
+    // One line against this damage. @p holder is the permanent carrying the line (null for an Effect's line, which is
+    // not on the battlefield and so is nobody's `Self`); @p holderId its controller.
+    const auto lineHits = [&](const rules::ReplacementSpec::Prevention &p, const Server_Card *holder, int holderId) {
+        if (combat ? p.nonCombatOnly : p.combatOnly) {
+            return false;
+        }
+        if (!p.anySource) {
+            if (!source) {
+                return false;
+            }
+            rules::CardFacts facts = serverrules::factsOf(library, source, sourceControllerId == holderId, holder && source == holder,
+                                                          holder && holder->getParentCard() == source);
+            if (combat) {
+                facts.attacking = source->getAttacking();
+            }
+            if (p.source.matches(facts) != rules::Match::Yes) {
+                return false;
+            }
+        }
+        if (!p.anyTarget) {
+            bool hit = false;
+            const bool mine = victim->getPlayerId() == holderId;
+            if (victimCard) {
+                if (p.hasTargetCard) {
+                    hit = p.targetCard.matches(serverrules::factsOf(library, victimCard, mine, holder && victimCard == holder,
+                                                                    holder && holder->getParentCard() == victimCard)) ==
+                          rules::Match::Yes;
+                }
+            } else {
+                hit = p.targetPlayer || (p.targetYou && mine) || (p.targetOpponent && !mine);
+            }
+            if (!hit) {
+                return false;
+            }
+        }
+        return true;
+    };
     for (const serverrules::EffectReplacementSource &entry : serverrules::effectReplacementSources(game, library)) {
         for (const rules::ScriptAbility &line : entry.lines) {
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*entry.face, line);
-            const rules::ReplacementSpec::Prevention &p = spec.prevention;
-            if (!p.supported() || (p.combatOnly && !combat)) {
+            if (!spec.prevention.supported() || !lineHits(spec.prevention, nullptr, entry.controller->getPlayerId())) {
                 continue;
-            }
-            const int holder = entry.controller->getPlayerId();
-            if (!p.anySource) {
-                if (!source) {
-                    continue;
-                }
-                rules::CardFacts facts = serverrules::factsOf(library, source, sourceControllerId == holder, false);
-                if (combat) {
-                    facts.attacking = source->getAttacking();
-                }
-                if (p.source.matches(facts) != rules::Match::Yes) {
-                    continue;
-                }
-            }
-            if (!p.anyTarget) {
-                bool hit = false;
-                if (victimCard) {
-                    if (p.hasTargetCard) {
-                        hit = p.targetCard.matches(serverrules::factsOf(library, victimCard, victim->getPlayerId() == holder,
-                                                                        false)) == rules::Match::Yes;
-                    }
-                } else {
-                    const bool mine = victim->getPlayerId() == holder;
-                    hit = p.targetPlayer || (p.targetYou && mine) || (p.targetOpponent && !mine);
-                }
-                if (!hit) {
-                    continue;
-                }
             }
             if (effectName) {
                 *effectName = entry.card->getName();
@@ -895,7 +907,64 @@ bool effectPreventsDamage(Server_Game *game,
             return true;
         }
     }
+    // A face-up permanent's own supported `Prevent$ True` line.
+    for (Server_AbstractPlayer *each : game->getPlayers()) {
+        auto *holderPlayer = qobject_cast<Server_Player *>(each);
+        Server_CardZone *table = (holderPlayer && !holderPlayer->getConceded()) ? holderPlayer->getZones().value(ZoneNames::TABLE) : nullptr;
+        for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+            const rules::CardFace *face = (holder->getFaceDown() || holder->isOfferedTrigger()) ? nullptr : faceOf(library, holder);
+            for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
+                if (spec.kind != rules::ReplacementSpec::DamagePrevention ||
+                    !lineHits(spec.prevention, holder, holderPlayer->getPlayerId())) {
+                    continue;
+                }
+                if (effectName) {
+                    *effectName = holder->getName();
+                }
+                return true;
+            }
+        }
+    }
     return false;
+}
+
+QList<std::pair<int, int>> untapRestrictedCards(Server_Game *game, const rules::CardScriptLibrary &library, int activePlayerId)
+{
+    QList<std::pair<int, int>> out;
+    if (!game->getAutomateCardEffects()) {
+        return out;
+    }
+    auto *active = qobject_cast<Server_Player *>(game->getPlayers().value(activePlayerId, nullptr));
+    Server_CardZone *activeTable = (active && !active->getConceded()) ? active->getZones().value(ZoneNames::TABLE) : nullptr;
+    if (!activeTable) {
+        return out;
+    }
+    for (Server_AbstractPlayer *each : game->getPlayers()) {
+        auto *holderPlayer = qobject_cast<Server_Player *>(each);
+        Server_CardZone *table = (holderPlayer && !holderPlayer->getConceded()) ? holderPlayer->getZones().value(ZoneNames::TABLE) : nullptr;
+        for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+            const rules::CardFace *face = (holder->getFaceDown() || holder->isOfferedTrigger()) ? nullptr : faceOf(library, holder);
+            for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
+                if (spec.kind != rules::ReplacementSpec::UntapPrevention) {
+                    continue;
+                }
+                for (const Server_Card *card : activeTable->getCards()) {
+                    if (!card->getTapped() || card->getFaceDown() || card->isOfferedTrigger()) {
+                        continue;
+                    }
+                    const rules::CardFacts facts = serverrules::factsOf(library, card, holderPlayer == active, card == holder,
+                                                                        holder->getParentCard() == card);
+                    const std::pair<int, int> entry{activePlayerId, card->getId()};
+                    if (spec.untapBlock.validCard.matches(facts) == rules::Match::Yes && !out.contains(entry)) {
+                        out.append(entry);
+                    }
+                }
+            }
+        }
+    }
+    return out;
 }
 
 TriggerEvent damageEvent(const rules::CardScriptLibrary &library,
