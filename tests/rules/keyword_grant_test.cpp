@@ -1,6 +1,8 @@
 // Lines below are real `S:` lines from Forge's cardsfolder (card named in each comment); the cards are not copied.
 
+#include <QFile>
 #include <gtest/gtest.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/mana_ability.h>
@@ -236,4 +238,49 @@ TEST(KeywordGrant, NamedConditionAndAddTypeShareTheLine)
         "AddKeyword$ Flying | AddType$ Angel")));
     EXPECT_TRUE(types.supported());
     EXPECT_EQ(types.types, QStringList{"Angel"});
+}
+
+namespace
+{
+/// Reads a real script from FORGE_CARDSFOLDER (by file name under its letter folder); false when unavailable.
+bool realFace(const char *file, CardFace &face)
+{
+    const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+    if (folder.isEmpty()) {
+        return false;
+    }
+    const QString name = QString::fromLatin1(file);
+    QFile f(folder + QLatin1Char('/') + name.at(0) + QLatin1Char('/') + name);
+    if (!f.open(QIODevice::ReadOnly)) {
+        return false;
+    }
+    const CardScript script = CardScript::parse(QString::fromUtf8(f.readAll()));
+    if (script.faces.isEmpty()) {
+        return false;
+    }
+    face = script.faces.first();
+    return true;
+}
+} // namespace
+
+TEST(KeywordGrantRealCards, DisplayedKeywordGrantsAreNoLongerRefused)
+{
+    for (const char *file : {"rhythm_of_the_wild.txt", "cybermen_squadron.txt"}) {
+        CardFace face;
+        if (!realFace(file, face)) {
+            GTEST_SKIP() << "set FORGE_CARDSFOLDER to a Forge cardsfolder";
+        }
+        const FaceSupport support = checkSupport(face);
+        EXPECT_FALSE(support.vetoReasons.contains(QStringLiteral("static-param:Continuous.AddKeyword"))) << file;
+        EXPECT_FALSE(support.vetoReasons.join(QLatin1Char(',')).contains(QStringLiteral("keyword:"))) << file;
+    }
+}
+
+TEST(KeywordGrantRealCards, ProtectionFromAComputedQualityStaysRefused)
+{
+    CardFace face;
+    if (!realFace("commanders_plate.txt", face)) {
+        GTEST_SKIP() << "set FORGE_CARDSFOLDER to a Forge cardsfolder";
+    }
+    EXPECT_TRUE(checkSupport(face).vetoed);
 }
