@@ -1,5 +1,6 @@
 // Amount expressions the server evaluates at resolve time. SVars below are made up in Forge's syntax.
 
+#include <QFile>
 #include <QMap>
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -219,4 +220,78 @@ TEST(ExprEval, SacrificedThisTurnScopesSelectorsAndTruncation)
     EXPECT_FALSE(bad.isSupported());
     EXPECT_FALSE(bad.usesSacrificedThisTurn());
     EXPECT_EQ(bad.evaluate(board), std::nullopt);
+}
+
+namespace
+{
+CardFacts creature(const QStringList &types, int power, bool mine, bool targetOwns = false, bool targetKnown = false)
+{
+    CardFacts f;
+    f.youControl = mine;
+    f.typesKnown = true;
+    f.types = types;
+    f.powerKnown = true;
+    f.power = power;
+    f.targetPlayerKnown = targetKnown;
+    f.controlledByTarget = targetOwns;
+    return f;
+}
+} // namespace
+
+TEST(ExprEval, GreatestPowerAmongNonSubtypeCreatures)
+{
+    BoardView board;
+    board.battlefield = {creature({"Creature", "Human"}, 6, true), creature({"Creature", "Elf"}, 3, true),
+                         creature({"Creature", "Bear"}, 2, true), creature({"Creature", "Giant"}, 9, false)};
+    const QMap<QString, QString> svars = {{"X", "Count$Valid Creature.YouCtrl+nonHuman$GreatestCardPower"}};
+    EXPECT_EQ(eval("X", svars, board), 3);
+    board.battlefield = {creature({"Creature", "Human"}, 6, true)};
+    EXPECT_EQ(eval("X", svars, board), 0); // nothing matches
+    CardFacts unsure = creature({"Creature"}, 4, true);
+    unsure.typesKnown = false;
+    board.battlefield.append(unsure);
+    EXPECT_EQ(eval("X", svars, board), std::nullopt); // can't judge the types: stays manual
+}
+
+TEST(ExprEval, GreatestPowerAmongTargetedPlayersCreatures)
+{
+    const QMap<QString, QString> svars = {{"Z", "Count$Valid Creature.TargetedPlayerCtrl$GreatestCardPower"}};
+    BoardView board;
+    board.battlefield = {creature({"Creature"}, 5, false, true, true), creature({"Creature"}, 2, false, true, true),
+                         creature({"Creature"}, 8, true, false, true)};
+    EXPECT_EQ(eval("Z", svars, board), 5);
+    board.battlefield = {creature({"Creature"}, 5, false, true, false)}; // no player target
+    EXPECT_EQ(eval("Z", svars, board), std::nullopt);
+}
+
+/// The real scripts read from the Forge cardsfolder: their greatest-power SVars parse and evaluate.
+TEST(ExprEval, RealScriptGreatestPowerSVars)
+{
+    const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+    if (folder.isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    const auto svarsOf = [&](const QString &file) {
+        QMap<QString, QString> svars;
+        QFile f(folder + "/" + file);
+        if (f.open(QIODevice::ReadOnly)) {
+            for (const QString &line : QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'))) {
+                if (line.startsWith("SVar:")) {
+                    const QString rest = line.mid(5);
+                    const int colon = rest.indexOf(':');
+                    svars.insert(rest.left(colon), rest.mid(colon + 1).trimmed());
+                }
+            }
+        }
+        return svars;
+    };
+    BoardView board;
+    board.battlefield = {creature({"Creature", "Human"}, 6, true, false, true), creature({"Creature", "Elf"}, 3, true, false, true),
+                         creature({"Creature", "Bear"}, 7, false, true, true)};
+    const QMap<QString, QString> wild = svarsOf("r/return_of_the_wildspeaker.txt");
+    ASSERT_TRUE(wild.contains("X"));
+    EXPECT_EQ(eval("X", wild, board), 3);
+    const QMap<QString, QString> abundance = svarsOf("i/inscription_of_abundance.txt");
+    ASSERT_TRUE(abundance.contains("Z"));
+    EXPECT_EQ(eval("Z", abundance, board), 7);
 }
