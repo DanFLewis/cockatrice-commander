@@ -292,8 +292,8 @@ bool amountIsComputable(const ScriptAbility &ability, const QString &key, const 
     return !expr.usesTarget() || hasTarget || ability.has(QStringLiteral("ValidTgts"));
 }
 
-/// A `TargetMax$` that is not an integer: an amount expression the server evaluates at resolve (`X`, `Count$...`).
-bool targetMaxIsComputable(const ScriptAbility &ability, const QString &value, const QMap<QString, QString> *svars)
+/// A `TargetMax$` or `TargetMin$` that is not an integer: an amount expression the server evaluates at resolve (`X`, `Count$...`).
+bool targetBoundIsComputable(const ScriptAbility &ability, const QString &value, const QMap<QString, QString> *svars)
 {
     if (!svars || !ability.has(QStringLiteral("ValidTgts"))) {
         return false;
@@ -339,12 +339,20 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         if ((key == QLatin1String("TargetMax") && value.trimmed() != QLatin1String("1")) ||
             (key == QLatin1String("TargetMin") && value.trimmed() != QLatin1String("0") &&
              value.trimmed() != QLatin1String("1"))) {
-            // Several arrows are read for the effects that act on each target. TargetMax may also be an amount the
-            // server works out when the spell resolves (`X`, `Count$...`); anything else stays manual (targets:many).
-            bool countOk = takesSeveralTargets(ability.api) && isInteger(value) && value.trimmed().toInt() >= 1;
-            if (takesSeveralTargets(ability.api) && key == QLatin1String("TargetMax") && !isInteger(value)) {
-                countOk = targetMaxIsComputable(ability, value, svars);
+            // Several arrows are read for the effects that act on each target. Either bound may also be an amount
+            // the server works out when the spell resolves (`X`, `Count$...`): a bound it can't count is an
+            // expression the audit names; anything else stays manual (targets:many).
+            if (!takesSeveralTargets(ability.api)) {
+                reasons.append(QStringLiteral("targets:many"));
+                continue;
             }
+            if (!isInteger(value)) {
+                if (!targetBoundIsComputable(ability, value, svars)) {
+                    reasons.append(QStringLiteral("expr:%1.%2").arg(ability.api, key));
+                }
+                continue;
+            }
+            bool countOk = value.trimmed().toInt() >= (key == QLatin1String("TargetMax") ? 1 : 0);
             const QString maxText = ability.has(QStringLiteral("TargetMax")) ? ability.param(QStringLiteral("TargetMax")).trimmed()
                                                                              : QStringLiteral("1");
             if (countOk && isInteger(maxText) && ability.param(QStringLiteral("TargetMin")).trimmed().toInt() > maxText.toInt()) {

@@ -403,6 +403,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  targets_many_test
+  SOURCES
+  targets_many_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   divided_damage_test
   SOURCES
   divided_damage_test.cpp
@@ -796,6 +809,19 @@ cockatrice_add_test(
   sac_discard_mode_test
   SOURCES
   sac_discard_mode_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  draw_numcards_test
+  SOURCES
+  draw_numcards_test.cpp
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng
