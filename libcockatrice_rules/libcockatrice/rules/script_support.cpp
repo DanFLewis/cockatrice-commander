@@ -80,7 +80,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // Prompts, slice S2: the affected player picks the cards to discard from their hand (Mode$ TgtChoose
         // only) or the permanents to sacrifice. Sacrifice needs an explicit SacValid$ (Forge's default is Self).
         {"Discard", {"Mode", "NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax", "DiscardValid", "RememberDiscarded"}},
-        {"Sacrifice", {"SacValid", "Amount", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
+        // RememberSacrificed (LKI-PAID): the sacrificed cards stay remembered for the later links of the resolve.
+        {"Sacrifice", {"SacValid", "Amount", "Defined", "ValidTgts", "TargetMin", "TargetMax", "RememberSacrificed"}},
         // Parameters are judged by TokenEffect::parse; the allowed set here is unused.
         {"Token", {}},
     };
@@ -317,6 +318,11 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             if (key != QLatin1String("TargetUnique") && value.trimmed() != QLatin1String("True")) {
                 reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             }
+            continue;
+        }
+        if ((key == QLatin1String("RememberSacrificed") || key == QLatin1String("RememberDiscarded")) &&
+            allowed.contains(key) && value.trimmed() != QLatin1String("True")) {
+            reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             continue;
         }
         if (key == QLatin1String("Optional") && value.trimmed() != QLatin1String("True")) {
