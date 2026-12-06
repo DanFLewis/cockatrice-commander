@@ -1,5 +1,6 @@
 # name: Musashi's Mosh Pit [Primer]
 # commander: Isshin, Two Heavens as One
+# tier: seed
 1 Isshin, Two Heavens as One
 1 Adeline, Resplendent Cathar
 1 Ainok Strike Leader

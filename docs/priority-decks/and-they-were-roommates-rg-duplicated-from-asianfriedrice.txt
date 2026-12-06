@@ -1,9 +1,7 @@
 # name: And They Were Roommates RG (duplicated from asianfriedrice)
-# commander: Evolving Wilds / Forgotten Cave / Halana and Alena, Partners / Highland Forest
-1 Evolving Wilds
-1 Forgotten Cave
+# commander: Halana and Alena, Partners
+# tier: seed
 1 Halana and Alena, Partners
-1 Highland Forest
 1 Arcane Signet
 1 Ardent Elementalist
 1 Bala Ged Recovery

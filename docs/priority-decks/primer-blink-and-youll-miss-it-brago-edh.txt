@@ -1,5 +1,6 @@
 # name: [Primer] Blink and You'll Miss It - Brago EDH
 # commander: Brago, King Eternal
+# tier: seed
 1 Brago, King Eternal
 1 Academy Ruins
 1 Adarkar Wastes

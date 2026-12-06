@@ -1,5 +1,6 @@
 # name: [Primer] Hollow Earth Hunters - Hakbal EDH
 # commander: Hakbal of the Surging Soul
+# tier: seed
 1 Hakbal of the Surging Soul
 1 An Offer You Can't Refuse
 1 Arcane Signet

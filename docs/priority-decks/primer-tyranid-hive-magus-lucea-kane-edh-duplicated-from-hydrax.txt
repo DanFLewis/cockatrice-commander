@@ -1,5 +1,6 @@
 # name: [Primer] Tyranid Hive - Magus Lucea Kane EDH (duplicated from Hydrax)
 # commander: Magus Lucea Kane
+# tier: seed
 1 Magus Lucea Kane
 1 Aberrant
 1 An Offer You Can't Refuse

@@ -1,5 +1,6 @@
 # name: Cleopatra
 # commander: Cleopatra, Exiled Pharaoh
+# tier: seed
 1 Cleopatra, Exiled Pharaoh
 1 Arwen, Weaver of Hope
 1 Barad-dûr

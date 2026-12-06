@@ -1,10 +1,7 @@
 # name: Lord Windgrace EDH (4)
-# commander: Dryad of the Ilysian Grove / Lord Windgrace / Night of Souls' Betrayal / Prismatic Vista / Valakut, the Molten Pinnacle
-1 Dryad of the Ilysian Grove
+# commander: Lord Windgrace
+# tier: seed
 1 Lord Windgrace
-1 Night of Souls' Betrayal
-1 Prismatic Vista
-1 Valakut, the Molten Pinnacle
 1 Abrupt Decay
 1 Ancient Tomb
 1 Arid Mesa

@@ -1,5 +1,6 @@
 # name: Yarus
 # commander: Yarus, Roar of the Old Gods
+# tier: seed
 1 Yarus, Roar of the Old Gods
 1 Abrade
 1 Ainok Survivalist

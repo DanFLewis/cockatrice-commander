@@ -2,11 +2,21 @@
 """Convert Cockatrice .cod decks (or a plain `N Card Name` list) to docs/priority-decks/<slug>.txt.
 
 Usage:
-  cod_to_priority_deck.py DECK.cod [DECK2.cod ...] [-o DIR] [--url URL] [--submitted-by @user] [--issue REPO#N]
+  cod_to_priority_deck.py DECK.cod [DECK2.cod ...] [-o DIR] [--url URL] [--submitted-by @user] [--issue REPO#N] [--seed]
   cod_to_priority_deck.py --hash FILE.txt ...
 
 Stdlib only. A deck whose dedup hash already exists in the output directory is skipped.
-The commander is the .cod `side` zone (Cockatrice's commander zone); it is also written as a card line.
+Commander detection: the .cod `side` zone holds the commander but some decks also keep sideboard / maybe-board cards
+there, so it is not taken wholesale.
+  1. The deck's <bannerCard>, if it is in the side zone, is the commander. One more side card is added only if it
+     pairs legally with it (Partner, Partner with X, Friends forever and other Partner variants, Choose a Background,
+     Doctor's companion).
+  2. Otherwise the side cards that are legal commanders (legendary creature, or text saying it can be your commander)
+     are used, with the same pairing rule.
+  3. If neither settles it, a warning is printed and the `# commander:` header is left empty for manual fixing.
+Card facts come from the Forge cardsfolder (env FORGE_CARDSFOLDER or --cardsfolder). Side cards that are not
+commanders are dropped: a sideboard card is not in the deck.
+Decks are submissions by default; `--seed` writes `# tier: seed` (the maintainer's own decks, ranked below submissions).
 """
 import argparse
 import hashlib
@@ -66,15 +76,92 @@ def read_cod(path):
     root = ET.parse(path).getroot()
     name = (root.findtext("deckname") or os.path.splitext(os.path.basename(path))[0]).strip()
     main, side = {}, {}
+    banner = (root.findtext("bannerCard") or "").strip()
     for z in root.findall("zone"):
         target = side if z.get("name") == "side" else main
         for c in z.findall("card"):
             target[c.get("name")] = target.get(c.get("name"), 0) + int(c.get("number", "1"))
-    return name, main, side
+    return name, main, side, banner
 
 
-def render(name, commanders, cards, url=None, submitted_by=None, issue=None):
+def forge_path(folder, name):
+    """Path of a card script in a Forge cardsfolder (front face name; Forge drops punctuation, maps spaces to _)."""
+    front = name.split("//")[0].strip().lower()
+    base = re.sub(r"[^a-z0-9_]", "", front.replace(" ", "_").replace("-", "_"))
+    return os.path.join(folder, base[:1], base + ".txt")
+
+
+def card_info(folder, name):
+    """Facts about a card from its Forge script, or None if it cannot be found.
+
+    Keys: legal (can be a commander), partner ('generic', a variant like 'Friends forever', or None),
+    partner_with (folded names), background (is one), choose_background, doctor, companion (Doctor's companion).
+    """
+    if not folder:
+        return None
+    try:
+        with open(forge_path(folder, name), encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        return None
+    face = re.split(r"(?m)^ALTERNATE\s*$", text)[0]
+    types = re.search(r"(?m)^Types:(.*)$", face)
+    types = types.group(1) if types else ""
+    info = {"legal": ("Legendary" in types and "Creature" in types) or "can be your commander" in face,
+            "partner": None, "partner_with": [], "background": "Background" in types,
+            "choose_background": False, "doctor": "Time Lord Doctor" in types, "companion": False}
+    for k in re.findall(r"(?m)^K:(.*)$", face):
+        if k == "Partner":
+            info["partner"] = "generic"
+        elif k.startswith("Partner with:"):
+            info["partner_with"].append(fold(k.split(":")[1]))
+        elif k.startswith("Partner:"):
+            info["partner"] = k.split(":", 1)[1]
+        elif k == "Choose a Background":
+            info["choose_background"] = True
+        elif k == "Doctor's companion":
+            info["companion"] = True
+    return info
+
+
+def pairs(a, b, ia, ib):
+    """Can cards a and b be commanders together? ia / ib are card_info dicts (None = unknown = no)."""
+    if not ia or not ib:
+        return False
+    if ia["partner"] and ia["partner"] == ib["partner"]:
+        return True
+    if fold(b) in ia["partner_with"] or fold(a) in ib["partner_with"]:
+        return True
+    if (ia["choose_background"] and ib["background"]) or (ib["choose_background"] and ia["background"]):
+        return True
+    return (ia["companion"] and ib["doctor"]) or (ib["companion"] and ia["doctor"])
+
+
+def pick_commanders(side, banner, info_of):
+    """Returns (commanders, warning). `info_of(name)` -> card_info dict or None. Empty list = undecided."""
+    side = list(side)
+    banner = next((n for n in side if banner and fold(n) == fold(banner)), None)
+    if banner:
+        mates = [n for n in side if n != banner and pairs(banner, n, info_of(banner), info_of(n))]
+        if len(mates) > 1:
+            return [banner], "banner card %s pairs with several side cards (%s); took the banner alone" % (
+                banner, ", ".join(mates))
+        return [banner] + mates, None
+    legal = [n for n in side if (info_of(n) or {}).get("legal")]
+    if len(legal) == 1:
+        return legal, None
+    if len(legal) == 2 and pairs(legal[0], legal[1], info_of(legal[0]), info_of(legal[1])):
+        return legal, None
+    if len(side) == 1:
+        return side, None  # a lone side card is the commander even if the card script is unavailable
+    return [], "cannot tell the commander from %d side cards (no banner card in the side zone, %d legal)" % (
+        len(side), len(legal))
+
+
+def render(name, commanders, cards, url=None, submitted_by=None, issue=None, seed=False):
     out = ["# name: " + name, "# commander: " + " / ".join(commanders)]
+    if seed:
+        out.append("# tier: seed")
     if url:
         out.append("# url: " + url)
     if submitted_by:
@@ -104,6 +191,8 @@ def main():
     ap.add_argument("--url")
     ap.add_argument("--submitted-by")
     ap.add_argument("--issue")
+    ap.add_argument("--seed", action="store_true", help="write `# tier: seed` (default: a submission, no tier header)")
+    ap.add_argument("--cardsfolder", default=os.environ.get("FORGE_CARDSFOLDER", ""))
     ap.add_argument("--hash", action="store_true", help="print the dedup hash of each .txt file and exit")
     a = ap.parse_args()
     if a.hash:
@@ -114,10 +203,16 @@ def main():
     seen = existing_hashes(a.out)
     os.makedirs(a.out, exist_ok=True)
     for p in a.files:
-        name, cards, side = read_cod(p)
-        commanders = sorted(side)
-        for n, c in side.items():
-            cards[n] = cards.get(n, 0) + c
+        name, cards, side, banner = read_cod(p)
+        commanders, warning = pick_commanders(sorted(side), banner, lambda n: card_info(a.cardsfolder, n))
+        if warning:
+            print("WARNING %s: %s" % (p, warning), file=sys.stderr)
+        if commanders:
+            for n in commanders:
+                cards[n] = cards.get(n, 0) + side[n]
+        else:
+            for n, c in side.items():  # undecided: keep everything for the manual fix
+                cards[n] = cards.get(n, 0) + c
         h = deck_hash(commanders, cards)
         if h in seen:
             print("skip %s: duplicate of %s" % (p, seen[h]))
@@ -125,7 +220,7 @@ def main():
         slug = slugify(os.path.splitext(os.path.basename(p))[0])
         dest = os.path.join(a.out, slug + ".txt")
         with open(dest, "w", encoding="utf-8", newline="\n") as f:
-            f.write(render(name, commanders, cards, a.url, a.submitted_by, a.issue))
+            f.write(render(name, commanders, cards, a.url, a.submitted_by, a.issue, a.seed))
         seen[h] = slug + ".txt"
         print("wrote", dest)
     return 0

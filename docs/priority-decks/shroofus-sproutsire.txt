@@ -1,38 +1,7 @@
 # name: Shroofus Sproutsire
-# commander: Arcane Signet / Bear Umbra / Boar Umbra / Cavern of Souls / Crop Rotation / Dryad Arbor / Elvish Spirit Guide / Gemstone Caverns / Giant Growth / Green Sun's Zenith / Groundswell / Hunter's Insight / Invigorate / Lion Umbra / Lotus Petal / Might of Old Krosa / Mox Amber / Muraganda Petroglyphs / Obelisk of Urd / Overprotect / Preposterous Proportions / Primal Bellow / Raised by Giants / Rancor / Return of the Wildspeaker / Shroofus Sproutsire / Song of Freyalise / Utopia Sprawl / Veil of Summer / Verdant Embrace / Vines of Vastwood / Wild Growth / Worldly Tutor
-1 Arcane Signet
-1 Bear Umbra
-1 Boar Umbra
-1 Cavern of Souls
-1 Crop Rotation
-1 Dryad Arbor
-1 Elvish Spirit Guide
-1 Gemstone Caverns
-1 Giant Growth
-1 Green Sun's Zenith
-1 Groundswell
-1 Hunter's Insight
-1 Invigorate
-1 Lion Umbra
-1 Lotus Petal
-1 Might of Old Krosa
-1 Mox Amber
-1 Muraganda Petroglyphs
-1 Obelisk of Urd
-1 Overprotect
-1 Preposterous Proportions
-1 Primal Bellow
-1 Raised by Giants
-1 Rancor
-1 Return of the Wildspeaker
+# commander: Shroofus Sproutsire
+# tier: seed
 1 Shroofus Sproutsire
-1 Song of Freyalise
-1 Utopia Sprawl
-1 Veil of Summer
-1 Verdant Embrace
-1 Vines of Vastwood
-1 Wild Growth
-1 Worldly Tutor
 1 Alpha Status
 1 Ancient Tomb
 1 Arbor Elf
