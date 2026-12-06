@@ -8,6 +8,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/etb_counter.h>
 #include <libcockatrice/rules/hand_size_static.h>
+#include <libcockatrice/rules/panharmonicon_static.h>
 #include <libcockatrice/rules/pt_static.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
@@ -1636,6 +1637,28 @@ TEST(ReplacementClassTest, SelfEnterStateLinesAreSupportedAndOthersAreNot)
     CardFace others = face("Event$ Untap | ActiveZones$ Battlefield | ValidCard$ Creature.EnchantedBy | "
                            "ValidStepTurnToController$ You | Layer$ CantHappen", {});
     EXPECT_TRUE(checkSupport(others).vetoed);
+}
+
+TEST(PanharmoniconStaticTest, ReadsOnlyTheEnteringForm)
+{
+    const PanharmoniconStatic st = PanharmoniconStatic::parse(ScriptAbility::parse(
+        "Mode$ Panharmonicon | ValidMode$ ChangesZone,ChangesZoneAll | ValidCard$ Permanent.YouCtrl | "
+        "ValidCause$ Artifact,Creature | Destination$ Battlefield | Description$ x"));
+    EXPECT_TRUE(st.isSupported());
+    // Other modes, a leaving form and conditions stay manual.
+    for (const char *line : {"Mode$ Panharmonicon | ValidMode$ Attacks | ValidCard$ Permanent.YouCtrl | ValidCause$ Creature",
+                             "Mode$ Panharmonicon | ValidMode$ ChangesZone | ValidCard$ Permanent.YouCtrl | ValidCause$ Creature | "
+                             "Origin$ Battlefield | Destination$ Graveyard",
+                             "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl",
+                             "Mode$ Panharmonicon | ValidMode$ ChangesZone | ValidCard$ Permanent.YouCtrl | ValidCause$ Land | "
+                             "Destination$ Battlefield | Condition$ EnduringStory"}) {
+        EXPECT_FALSE(PanharmoniconStatic::parse(ScriptAbility::parse(line)).isSupported()) << line;
+    }
+    const CardScript panha = CardScript::parse(
+        "Name:Test Panha\nManaCost:4\nTypes:Artifact\n"
+        "S:Mode$ Panharmonicon | ValidMode$ ChangesZone,ChangesZoneAll | ValidCard$ Permanent.YouCtrl | "
+        "ValidCause$ Artifact,Creature | Destination$ Battlefield | Description$ x\n");
+    EXPECT_FALSE(checkSupport(panha.faces[0]).vetoed);
 }
 
 TEST(HandSizeStaticTest, ParsesSupportedAndRejectsUnsupported)

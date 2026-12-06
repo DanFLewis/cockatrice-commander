@@ -196,6 +196,15 @@ const char *kScripts[][2] = {
     {"sting", "Name:Test Sting\nManaCost:3 R\nTypes:Enchantment\n"
               "T:Mode$ SpellCast | ValidCard$ Creature | ValidActivatingPlayer$ Opponent | TriggerZones$ Battlefield | "
               "Execute$ TrigDmg\nSVar:TrigDmg:DB$ DealDamage | Defined$ TriggeredActivator | NumDmg$ 1\n"},
+    {"panha", "Name:Test Panha\nManaCost:4\nTypes:Artifact\n"
+              "S:Mode$ Panharmonicon | ValidMode$ ChangesZone,ChangesZoneAll | ValidCard$ Permanent.YouCtrl | "
+              "ValidCause$ Artifact,Creature | Destination$ Battlefield | Description$ doubles ETB\n"},
+    {"etb_creature", "Name:Test Etb Creature\nManaCost:2\nTypes:Artifact\n"
+                     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | "
+                     "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"etb_land", "Name:Test Etb Land\nManaCost:2\nTypes:Artifact\n"
+                 "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Land.YouCtrl | "
+                 "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"hurt", "Name:Test Hurt\nManaCost:B\nTypes:Sorcery\nA:SP$ LoseLife | Defined$ Opponent | LifeAmount$ 3\n"},
     {"mill_spell", "Name:Test Mill Spell\nManaCost:U\nTypes:Sorcery\nA:SP$ Mill | Defined$ Opponent | NumCards$ 2\n"},
 };
@@ -209,7 +218,7 @@ std::string makeDeck()
                              "Test Zall Draw Any", "Test Zall Draw Land", "Test Zall Exile", "Test Bear",
                              "Test Untap Mill", "Test Life Lost Mill", "Test Life Lost Your Turn", "Test Magecraft",
                              "Test Mill Watcher", "Test Leave Gy", "Test Leave Table", "Test Grave Effect",
-                             "Test Hurt", "Test Mill Spell", "Test Sting"}) {
+                             "Test Hurt", "Test Mill Spell", "Test Sting", "Test Panha", "Test Etb Creature", "Test Etb Land", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -764,6 +773,54 @@ TEST_F(EventTriggersTest, ZoneChangedOffersForMillLeaveGyLeaveTableAndEffectTrig
     ASSERT_EQ(resolveCmd(players[0], millSpell), Response::RespOk);
     EXPECT_GE(offers(players[0]).size(), offersBeforeMill + 4)
         << "2 cards milled per opponent (2 opponents) -> at least 4 Grave Effect offers";
+}
+
+TEST_F(EventTriggersTest, PanharmoniconOffersAnEntersTriggerOneExtraTime)
+{
+    startGame();
+    place(players[0], "Test Etb Creature", ZoneNames::TABLE);
+    place(players[0], "Test Etb Land", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {bear}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "no doubler: one offer";
+
+    // Panharmonicon enters (an artifact): the creature trigger is still single at that moment only for cards that
+    // entered before it; the bear that enters next triggers twice.
+    Server_Card *panha = place(players[0], "Test Panha", ZoneNames::HAND);
+    const int before = offers(players[0]).size();
+    ASSERT_EQ(moveCmd(players[0], {panha}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), before) << "an artifact enters but no trigger watches it";
+
+    Server_Card *bear2 = place(players[0], "Test Bear", ZoneNames::HAND);
+    const int beforeDouble = offers(players[0]).size();
+    ASSERT_EQ(moveCmd(players[0], {bear2}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), beforeDouble + 2) << "a creature entering triggers the watcher an extra time";
+
+    // A land is not an artifact or creature: its trigger is not doubled.
+    Server_Card *forest = place(players[0], "Forest", ZoneNames::HAND);
+    const int beforeLand = offers(players[0]).size();
+    ASSERT_EQ(moveCmd(players[0], {forest}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), beforeLand + 1);
+}
+
+TEST_F(EventTriggersTest, PanharmoniconOnlyCoversItsControllersPermanents)
+{
+    startGame();
+    place(players[1], "Test Panha", ZoneNames::TABLE); // the opponent's doubler
+    place(players[0], "Test Etb Creature", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {bear}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(EventTriggersTest, PanharmoniconDoublesNothingWithAutomationOff)
+{
+    startGame(false);
+    place(players[0], "Test Panha", ZoneNames::TABLE);
+    place(players[0], "Test Etb Creature", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {bear}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 
 } // namespace

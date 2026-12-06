@@ -20,6 +20,7 @@
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/panharmonicon_static.h>
 #include <libcockatrice/rules/trigger_mode.h>
 #include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -212,6 +213,25 @@ void offerTriggers(Server_Game *game,
         watchers.append(watcher);
     }
     const int tableWatchers = watchers.size();
+    // Panharmonicon statics on face-up permanents: a trigger of a permanent they cover, caused by a matching card
+    // entering, is offered one more time per static.
+    struct Doubler
+    {
+        Server_Card *card;
+        Server_Player *controller;
+        rules::PanharmoniconStatic spec;
+    };
+    QList<Doubler> doublers;
+    for (int w = 0; w < tableWatchers; ++w) {
+        const Watcher &watcher = watchers[w];
+        const Prepared &prep = prepare(watcher.name, watcher.activeFace);
+        for (const rules::ScriptAbility &ability : prep.face ? prep.face->statics : QList<rules::ScriptAbility>()) {
+            const rules::PanharmoniconStatic st = rules::PanharmoniconStatic::parse(ability);
+            if (st.isSupported() && watcher.card) {
+                doublers.append({watcher.card.data(), watcher.controller, st});
+            }
+        }
+    }
     for (int e = 0; e < events.size(); ++e) {
         const TriggerEvent &event = events[e];
         const rules::TriggerEventRule *rule = rules::TriggerModeRegistry::instance().ruleFor(event.kind);
@@ -419,6 +439,23 @@ void offerTriggers(Server_Game *game,
                         offeredOnce.insert(key);
                     }
                     candidates.append({e, w, i, rankOf(watcher.controller->getPlayerId())});
+                    // Panharmonicon: the entering card caused this ability to trigger, so it triggers once more.
+                    if (event.kind == rules::TriggerSpec::Event::Entered && watcher.card && !watcher.granted &&
+                        watcher.effectId < 0) {
+                        const rules::CardFacts watcherFacts = serverrules::factsOf(*library, watcher.card.data(), true);
+                        for (const Doubler &doubler : doublers) {
+                            rules::CardFacts watched = watcherFacts;
+                            watched.youControl = watcher.controller == doubler.controller;
+                            watched.isSource = watcher.card.data() == doubler.card;
+                            rules::CardFacts cause = subjectFacts;
+                            cause.youControl = subjectController == doubler.controller->getPlayerId();
+                            cause.isSource = subject == doubler.card;
+                            if (doubler.spec.validCard.matches(watched) == rules::Match::Yes &&
+                                doubler.spec.validCause.matches(cause) == rules::Match::Yes) {
+                                candidates.append({e, w, i, rankOf(watcher.controller->getPlayerId())});
+                            }
+                        }
+                    }
                 }
             }
         }
