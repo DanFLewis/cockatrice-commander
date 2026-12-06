@@ -71,6 +71,9 @@ struct BoardView
     /// The most cards any one player discarded in an earlier `RememberDiscarded$ True` Discard of this resolve
     /// (`PlayerCountPlayers$HighestValid... Card.IsRemembered+YouOwn`); unset when none ran, so the amount stays manual.
     std::optional<int> highestDiscarded;
+    /// The most cards any one player has in their graveyard (`PlayerCountPlayers$HighestValidGraveyard Card.YouOwn`);
+    /// unset when the server didn't fill it.
+    std::optional<int> highestGraveyard;
     /// The hand size of the effect's targeted player (`TargetedPlayer$CardsInHand`); unset without a player target.
     std::optional<int> targetPlayerHand;
     /// What happened this turn (`Count$LifeYouGainedThisTurn`, `Count$Morbid`, `Count$ThisTurnEntered_...`, ...), seen

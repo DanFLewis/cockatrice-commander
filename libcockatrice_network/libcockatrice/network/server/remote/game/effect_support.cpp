@@ -171,6 +171,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
                 facts.youOwn = mine;
                 (mine ? board.yourGraveyard : board.oppGraveyards).append(facts);
             }
+            board.highestGraveyard = std::max(board.highestGraveyard.value_or(0), static_cast<int>(grave->getCards().size()));
         }
         // Only the size of a hand is public, never its cards.
         const Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
