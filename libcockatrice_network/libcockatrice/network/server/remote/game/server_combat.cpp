@@ -43,9 +43,9 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
         return {};
     }
     QStringList keywords;
-    const auto lookup = library.find(card->getName());
-    if (lookup) {
-        keywords = lookup.script->faces[qMax(0, lookup.face)].keywords;
+    // The face the card is showing (a modal card played as its back face has the back face's keywords).
+    if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card); chosen.script) {
+        keywords = chosen.script->faces[qMax(0, chosen.face)].keywords;
     }
     const Server_CardZone *zone = card->getZone();
     Server_Game *game = zone && zone->getPlayer() ? zone->getPlayer()->getGame() : nullptr;
@@ -266,14 +266,14 @@ void CombatState::fillInfo(ServerInfo_Combat *info) const
 namespace
 {
 
-/// The card's script face, or nullptr for cards without one (most tokens).
+/// The script face the card is showing: its active face (a modal card played as its back face), else the front.
 const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
-    const auto lookup = library.find(card->getName());
-    if (!lookup) {
+    const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card);
+    if (!chosen.script) {
         return nullptr;
     }
-    return &lookup.script->faces[qMax(0, lookup.face)];
+    return &chosen.script->faces[qMax(0, chosen.face)];
 }
 
 /// Fills @p types with the card's type words and returns true, or returns false when they are unknown
