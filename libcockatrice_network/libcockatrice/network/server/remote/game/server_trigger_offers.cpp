@@ -80,6 +80,32 @@ QString annotationFor(const rules::ScriptAbility &trigger, const QString &name, 
     return text.left(MAX_TEXT_LENGTH);
 }
 
+/// TRIG-CTX: the record an ordinary trigger offer carries about @p event (see TriggerEventRecord).
+TriggerEventRecord eventRecordFor(const TriggerEvent &event)
+{
+    TriggerEventRecord record;
+    record.player = event.controllerId;
+    record.cmc = event.eventCmc;
+    record.owner = event.ownerId;
+    record.amount = event.eventAmount;
+    if (event.kind == rules::TriggerSpec::Event::Entered) {
+        record.card = qobject_cast<Server_Card *>(event.subject.data()); // Defined$ TriggeredCard
+    }
+    if (event.kind == rules::TriggerSpec::Event::SpellCast) {
+        record.spell = qobject_cast<Server_Card *>(event.subject.data()); // Defined$ TriggeredSpellAbility
+    }
+    return record;
+}
+
+/// The record a Ward offer carries: the targeting spell and its controller (who pays or has it countered).
+TriggerEventRecord wardEventRecordFor(const TriggerEvent &event)
+{
+    TriggerEventRecord record;
+    record.player = event.sourceControllerId;
+    record.card = qobject_cast<Server_Card *>(event.sourceCard.data());
+    return record;
+}
+
 } // namespace
 
 void offerTriggers(Server_Game *game,
@@ -520,8 +546,7 @@ void offerTriggers(Server_Game *game,
                                                              QString(), QString(),
                                                              AbilityTokenMark{watcher.card.data(), -1,
                                                                               rules::kWardOfferBase + c.ward});
-            offer->setOfferedEventPlayer(event.sourceControllerId);
-            offer->setOfferedEventCard(qobject_cast<Server_Card *>(event.sourceCard.data()));
+            offer->setOfferedEvent(wardEventRecordFor(event));
             ++created;
             if (createdOut) {
                 createdOut->append({controller->getPlayerId(), offer->getId()});
@@ -558,16 +583,7 @@ void offerTriggers(Server_Game *game,
         if (granted) {
             offer->setOfferedTriggerSvar(grantSvar);
         }
-        offer->setOfferedEventPlayer(event.controllerId);
-        offer->setOfferedEventCmc(event.eventCmc);
-        offer->setOfferedEventOwner(event.ownerId);
-        offer->setOfferedEventAmount(event.eventAmount);
-        if (event.kind == rules::TriggerSpec::Event::Entered) {
-            offer->setOfferedEventCard(qobject_cast<Server_Card *>(event.subject.data())); // Defined$ TriggeredCard
-        }
-        if (event.kind == rules::TriggerSpec::Event::SpellCast) {
-            offer->setOfferedEventSpell(qobject_cast<Server_Card *>(event.subject.data())); // Defined$ TriggeredSpellAbility
-        }
+        offer->setOfferedEvent(eventRecordFor(event));
         ++created;
         if (fromEffect) {
             game->markEffectStaticFired(watcher.effectId); // a delayed trigger fires once (an ordinary effect trigger ignores this)
