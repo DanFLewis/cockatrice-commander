@@ -672,17 +672,18 @@ max_title_length=200
 max_body_length=20000
 
 
-[priority_decks]
+[submissions]
 
-; Lets logged-in players submit a Commander deck they play, so the rules work follows
-; what people actually run. Each accepted deck is written here as one text file in the
-; docs/priority-decks format. Empty turns the feature off and the command is refused.
-; The server never touches git: scripts/push_priority_submissions.sh moves these files
-; into a clone of the repository and pushes them (see docs/priority-decks/README.md).
-; Default: empty (off)
-submissions_path=
+; Players can send the server Commander decks they play and issue reports. The server keeps them in a
+; queue of files (one JSON file per item); it needs no database change. An admin tool on another machine
+; logs in as a server admin, pulls the pending items and acknowledges the ones it has handled (they move
+; to a handled/ subdirectory). The queue is ON by default, in a "submissions" directory next to this
+; config file. Keep that directory on persistent storage (for Docker, a volume).
+; Set queue_path to an empty value to turn the feature off; the commands are then refused.
+; Default: a "submissions" directory beside servatrice.ini
+;queue_path=/path/to/submissions
 
-; How many decks one user may submit per day. The count is kept in memory, so a
-; server restart resets it. A value of 0 disables the limit.
+; How many items one account may submit per day, counted separately for decks and reports. The count is
+; kept in memory, so a server restart resets it. A value of 0 disables the limit.
 ; Default: 5
 max_per_day=5

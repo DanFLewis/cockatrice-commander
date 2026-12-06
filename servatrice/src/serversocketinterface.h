@@ -61,6 +61,9 @@ class Command_DeckHistoryList;
 class Command_DeckSyncCheck;
 class Command_ReportIssue;
 class Command_SubmitPriorityDeck;
+class Command_SubmitIssueReport;
+class Command_ListSubmissions;
+class Command_AckSubmissions;
 class Command_ReplayList;
 class Command_ReplayDownload;
 class Command_ReplayModifyMatch;
@@ -171,6 +174,10 @@ private:
     /// Files the report on GitHub without blocking; the response is sent later, so this returns RespNothing.
     Response::ResponseCode cmdReportIssue(const Command_ReportIssue &cmd, ResponseContainer &rc);
     Response::ResponseCode cmdSubmitPriorityDeck(const Command_SubmitPriorityDeck &cmd, ResponseContainer &rc);
+    Response::ResponseCode cmdSubmitIssueReport(const Command_SubmitIssueReport &cmd, ResponseContainer &rc);
+    /// Admin only (checked by the admin command container).
+    Response::ResponseCode cmdListSubmissions(const Command_ListSubmissions &cmd, ResponseContainer &rc);
+    Response::ResponseCode cmdAckSubmissions(const Command_AckSubmissions &cmd, ResponseContainer &rc);
     QString issueGameContext(int gameId) const;
     void sendIssueOutcome(int cmdId, const IssueOutcome &outcome);
     Response::ResponseCode cmdDeckDownloadPublic(const Command_DeckDownloadPublic &cmd, ResponseContainer &rc);

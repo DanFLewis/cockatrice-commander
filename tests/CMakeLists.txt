@@ -286,11 +286,11 @@ cockatrice_add_test(
 )
 cockatrice_add_test(
   NAME
-  priority_deck_submitter_test
+  submission_queue_test
   SOURCES
-  ${CMAKE_SOURCE_DIR}/servatrice/src/priority_deck_submitter.cpp
+  ${CMAKE_SOURCE_DIR}/servatrice/src/submission_queue.cpp
   ${CMAKE_SOURCE_DIR}/servatrice/src/ratelimiter.cpp
-  priority_deck_submitter_test.cpp
+  submission_queue_test.cpp
   INCLUDE_DIRS
   ${CMAKE_SOURCE_DIR}/servatrice/src
   LABELS
