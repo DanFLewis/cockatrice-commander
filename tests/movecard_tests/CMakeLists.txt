@@ -780,6 +780,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  lki_paid_test
+  SOURCES
+  lki_paid_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   wheels_test
   SOURCES
   wheels_test.cpp
