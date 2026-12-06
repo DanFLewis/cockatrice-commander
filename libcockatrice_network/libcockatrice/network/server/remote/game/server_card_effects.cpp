@@ -20,6 +20,7 @@
 #include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include "server_response_containers.h"
 #include "server_rules_support.h"
+#include "server_mutators.h"
 
 #include <QHash>
 #include <QMap>
@@ -237,10 +238,10 @@ void regenerateCard(Server_Game *game,
         }
     }
     if (!card->getTapped()) {
-        controller->setCardAttrHelper(ges, playerId, ZoneNames::TABLE, card->getId(), AttrTapped, QStringLiteral("1"));
+        mutators::setCardTapped(controller, ges, card->getId(), true, false);
     }
     if (card->getDamage() > 0) {
-        controller->setCardAttrHelper(ges, playerId, ZoneNames::TABLE, card->getId(), AttrDamage, QStringLiteral("0"));
+        mutators::setCardDamage(controller, ges, card->getId(), 0);
     }
     record.steps.append(undoStep);
     Event_GameLogNotice notice;
@@ -3003,9 +3004,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
         switch (step.kind) {
             case Step::Damage: {
                 const int before = step.card->getDamage();
-                step.controller->setCardAttrHelper(ges, step.controller->getPlayerId(), ZoneNames::TABLE,
-                                                   step.card->getId(), AttrDamage,
-                                                   QString::number(before + step.amount));
+                mutators::setCardDamage(step.controller, ges, step.card->getId(), before + step.amount);
                 const int delta = step.card->getDamage() - before;
                 dealt[step.card] += delta;
                 if (delta > 0 && step.dealsDamage) {
@@ -3105,7 +3104,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
             case Step::Life:
                 for (Server_Player *p : step.players) {
                     const int before = p->getLifeTotal();
-                    p->changeLife(step.amount, ges);
+                    mutators::changeLife(p, ges, step.amount);
                     const int delta = p->getLifeTotal() - before;
                     if (delta < 0 && step.dealsDamage) {
                         noteDamage(p, nullptr);
@@ -3134,7 +3133,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
                         const int topId = deck->getCards().at(0)->getId();
                         CardToMove top;
                         top.set_card_id(0); // the library is addressed by position, not card id
-                        if (p->moveCard(ges, deck, {&top}, grave, 0, 0) != Response::RespOk) {
+                        if (mutators::moveCard(p, ges, deck, {&top}, grave, 0, 0) != Response::RespOk) {
                             break; // record only the cards that actually moved
                         }
                         undoStep.milledCardIds.append(topId);
@@ -3188,8 +3187,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
                                                                     look.pt);
                         token->setTokenScript(name);
                         if (step.tapped) {
-                            owner->setCardAttrHelper(ges, owner->getPlayerId(), ZoneNames::TABLE, token->getId(),
-                                                     AttrTapped, QStringLiteral("1"));
+                            mutators::setCardTapped(owner, ges, token->getId(), true, false);
                         }
                         undoStep.createdTokenIds.append(token->getId());
                         if (step.attackIn) {
@@ -3405,7 +3403,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
         } else {
             CardToMove spellMove;
             spellMove.set_card_id(card->getId());
-            caster->moveCard(ges, stack, {&spellMove}, caster->getZones().value(ZoneNames::GRAVE), 0, 0);
+            mutators::moveCard(caster, ges, stack, {&spellMove}, caster->getZones().value(ZoneNames::GRAVE), 0, 0);
         }
     }
 
@@ -3971,7 +3969,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         spellReturn.set_card_id(spellNowId);
         spellReturn.set_face_down(record.spellSnapshot.faceDown);
         const int stackPos = qMin(record.originalStackIndex, casterStack->getCards().size());
-        caster->moveCard(ges, casterGrave, {&spellReturn}, casterStack, stackPos, 0, false);
+        mutators::moveCard(caster, ges, casterGrave, {&spellReturn}, casterStack, stackPos, 0, false);
         restoreCardState(caster, ZoneNames::STACK, casterStack->getCard(record.spellCardId), record.spellSnapshot, ges);
         game->setStackSlot(caster->getPlayerId(), record.spellCardId, record.globalStackIndex);
     }
@@ -4004,7 +4002,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                         ret.set_card_id(snap.movedCardId);
                     }
                     ret.set_face_down(snap.faceDown);
-                    holder->moveCard(ges, destZone, {&ret},  holderStack,
+                    mutators::moveCard(holder, ges, destZone, {&ret},  holderStack,
                                      qMin(step.counteredStackIndex, int(holderStack->getCards().size())), 0, false);
                     for (Server_Card *c : holderStack->getCards()) {
                         if (!beforeIds.contains(c->getId())) {
@@ -4039,7 +4037,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 break;
             case ResolveUndoStep::Life: {
                 Server_Player *p = findLivePlayer(game, step.playerId);
-                p->changeLife(-step.lifeDelta, ges);
+                mutators::changeLife(p, ges, -step.lifeDelta);
                 break;
             }
             case ResolveUndoStep::Mill: {
@@ -4050,7 +4048,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 for (int k = step.milledCardIds.size() - 1; k >= 0; --k) {
                     CardToMove ret;
                     ret.set_card_id(step.milledCardIds.at(k));
-                    p->moveCard(ges, grave, {&ret}, deck, 0, 0, false);
+                    mutators::moveCard(p, ges, grave, {&ret}, deck, 0, 0, false);
                 }
                 break;
             }
@@ -4109,7 +4107,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                     const int cardId = step.drawnCardIds.at(k);
                     CardToMove ret;
                     ret.set_card_id(cardId);
-                    p->moveCard(ges, hand, {&ret}, deck, 0, 0, false, false);
+                    mutators::moveCard(p, ges, hand, {&ret}, deck, 0, 0, false, false);
                     p->forgetDrawnCard(cardId);
                 }
                 break;
@@ -4443,7 +4441,7 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
             if (!snap.pt.isEmpty()) {
                 ret.set_pt((snap.basePT.isEmpty() ? snap.pt : snap.basePT).toStdString());
             }
-            owner->moveCard(ges, destZone, {&ret}, controllerTable, snap.x, snap.y, false);
+            mutators::moveCard(owner, ges, destZone, {&ret}, controllerTable, snap.x, snap.y, false);
             for (Server_Card *c : controllerTable->getCards()) {
                 if (!beforeIds.contains(c->getId())) {
                     restored = c;
@@ -4515,7 +4513,6 @@ void creaturedamage::undoDamageStep(Server_Game *game, const ResolveUndoStep &st
     Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
     const Server_Card *c = table ? table->getCard(step.cardId) : nullptr;
     if (c && c->getDamage() > 0) {
-        p->setCardAttrHelper(ges, p->getPlayerId(), ZoneNames::TABLE, step.cardId, AttrDamage,
-                             QString::number(qMax(0, c->getDamage() - step.delta)));
+        mutators::setCardDamage(p, ges, step.cardId, qMax(0, c->getDamage() - step.delta));
     }
 }
