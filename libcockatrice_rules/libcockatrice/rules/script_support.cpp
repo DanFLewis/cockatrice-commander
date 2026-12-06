@@ -115,7 +115,7 @@ bool takesSeveralTargets(const QString &api)
     return api == QLatin1String("DealDamage") || api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone") ||
            api == QLatin1String("Fight") || api == QLatin1String("TargetOnly") || api == QLatin1String("Pump") || api == QLatin1String("Tap") ||
            api == QLatin1String("Untap") || api == QLatin1String("PutCounter") ||
-           api == QLatin1String("RemoveCounter");
+           api == QLatin1String("MultiplyCounter") || api == QLatin1String("RemoveCounter");
 }
 
 /// The effects whose `Defined$` names cards (DefinedSpec) rather than players.
@@ -125,7 +125,7 @@ bool takesDefinedCards(const QString &api)
            api == QLatin1String("Animate") || api == QLatin1String("Fight") ||
            api == QLatin1String("GainControl") || api == QLatin1String("SetState") || api == QLatin1String("Tap") ||
            api == QLatin1String("Untap") || api == QLatin1String("PutCounter") ||
-           api == QLatin1String("RemoveCounter");
+           api == QLatin1String("MultiplyCounter") || api == QLatin1String("RemoveCounter");
 }
 
 /// `Valid <selector>` forms of Defined$ for the effects that act on any number of permanents.

@@ -104,6 +104,7 @@ void registerRegenerateChecks(EffectRegistry &registry);
 void registerPreventDamageChecks(EffectRegistry &registry);
 void registerAnimateChecks(EffectRegistry &registry);
 void registerCounterDefinedChecks(EffectRegistry &registry);
+void registerMultiplyCounterChecks(EffectRegistry &registry);
 void registerCounterPickChecks(EffectRegistry &registry);
 void registerCopyPermanentChecks(EffectRegistry &registry);
 void registerCopySpellChecks(EffectRegistry &registry);

@@ -20,6 +20,7 @@ add_library(
                              libcockatrice/rules/effects/explore.cpp
                              libcockatrice/rules/card_script_library.cpp libcockatrice/rules/combat_restriction.cpp libcockatrice/rules/static_condition.cpp
                              libcockatrice/rules/commander_pairing.cpp libcockatrice/rules/cost.cpp
+                             libcockatrice/rules/effects/multiply_counter.cpp
                              libcockatrice/rules/cost_modifier.cpp libcockatrice/rules/count_expr.cpp libcockatrice/rules/defined_spec.cpp
                              libcockatrice/rules/control_spec.cpp libcockatrice/rules/copy_spec.cpp
                              libcockatrice/rules/cost_payment.cpp
