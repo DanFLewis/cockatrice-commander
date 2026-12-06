@@ -375,6 +375,10 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
                      : QStringLiteral("%1 is not in the zone this spell targets").arg(nameOf(card));
         return Legality::Illegal;
     }
+    if (onBattlefield && !serverrules::exists(card)) {
+        reason = QStringLiteral("%1 is phased out").arg(nameOf(card)); // PHASING: it can't be targeted
+        return Legality::Illegal;
+    }
     controller = dynamic_cast<Server_Player *>(zone->getPlayer());
     if (!controller || controller->getConceded()) {
         reason = QStringLiteral("the controller of %1 has left the game; resolve it by hand").arg(nameOf(card));
@@ -1162,6 +1166,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     for (Server_Player *p : players) {
                         const Server_CardZone *zone = p->getZones().value(plan.zone);
                         for (Server_Card *each : zone ? zone->getCards() : QList<Server_Card *>()) {
+                            if (!serverrules::exists(each)) {
+                                continue; // PHASING
+                            }
                             const rules::Match m = selector.matches(
                                 factsOf(library, each, p == caster, sourcePermanent && each == sourcePermanent));
                             if (m == rules::Match::Unknown) {
@@ -2323,6 +2330,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
             for (Server_Player *p : players) {
                 Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
                 for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                    if (!serverrules::exists(permanent)) {
+                        continue; // PHASING
+                    }
                     const rules::Match m = selector.matches(
                         factsOf(library, permanent, p == caster, sourcePermanent && permanent == sourcePermanent));
                     if (m == rules::Match::Unknown) {
@@ -2478,6 +2488,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     for (Server_Player *p : players) {
                         Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
                         for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                            if (!serverrules::exists(permanent)) {
+                                continue; // PHASING
+                            }
                             const rules::Match m = selector.matches(factsOf(
                                 library, permanent, p == caster, sourcePermanent && permanent == sourcePermanent));
                             if (m == rules::Match::Unknown) {
@@ -2633,6 +2646,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 for (Server_Player *p : players) {
                     Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
                     for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                        if (!serverrules::exists(permanent)) {
+                            continue; // PHASING
+                        }
                         const rules::Match m = selector.matches(
                             factsOf(library, permanent, p == caster, sourcePermanent && permanent == sourcePermanent));
                         if (m == rules::Match::Unknown) {
@@ -2748,6 +2764,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
                             {QStringLiteral("p"), QString::fromStdString(rememberedPlayer->getUserInfo()->name())});
                         if (Server_CardZone *theirTable = rememberedPlayer->getZones().value(ZoneNames::TABLE)) {
                             for (Server_Card *c : theirTable->getCards()) {
+                                if (!serverrules::exists(c)) {
+                                    continue; // PHASING
+                                }
                                 const rules::CardFacts facts = serverrules::factsOf(library, c, false);
                                 if (facts.typesKnown && facts.types.contains(QStringLiteral("Planeswalker"))) {
                                     spec.options.append({QStringLiteral("c%1").arg(c->getId()), c->getName()});

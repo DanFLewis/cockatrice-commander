@@ -98,6 +98,8 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     etbReplacementApplied = false;
     etbCountersApplied = false;
     monstrous = false;
+    phasedOut = false;
+    phasedOutIndirectly = false;
 }
 
 void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &toZone)
@@ -121,6 +123,8 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     }
     if (!toTable) {
         unearthed = false;
+        phasedOut = false; // PHASING: leaving the battlefield ends it
+        phasedOutIndirectly = false;
     }
     // ACTIVATION-LIMIT: the caller has already handed the count back to the source (if it was owed).
     if (activationCounted && !resolving && fromZone == ZoneNames::STACK && !toStack) {
@@ -166,6 +170,9 @@ void CardRulesState::fillInfo(ServerInfo_Card *info, bool faceDown, bool onBattl
     if (damage > 0) {
         info->set_damage(damage);
     }
+    if (phasedOut && onBattlefield) {
+        info->set_phased_out(true);
+    }
     if (!faceDown && !activeFace.isEmpty()) {
         info->set_active_face(activeFace.toStdString());
     }
@@ -180,7 +187,11 @@ void CardRulesState::restore(const CardRulesState &snap)
     const bool liveSummoningSick = summoningSick;
     const int liveDamage = damage;
     const bool liveResolving = resolving;
+    const bool livePhasedOut = phasedOut; // an undo never changes whether a permanent exists
+    const bool livePhasedOutIndirectly = phasedOutIndirectly;
     *this = snap;
+    phasedOut = livePhasedOut;
+    phasedOutIndirectly = livePhasedOutIndirectly;
     activeFace = liveActiveFace;
     summoningSick = liveSummoningSick;
     damage = liveDamage;
@@ -302,6 +313,9 @@ QString Server_Card::setAttribute(CardAttribute attribute, const QString &avalue
         }
         case AttrSummoningSick:
             setSummoningSick(avalue == "1");
+            break;
+        case AttrPhasedOut:
+            setPhasedOut(avalue == "1"); // the attached cards follow in Server_AbstractPlayer::setCardAttrHelper
             break;
         case AttrActiveFace:
             if (avalue.size() > MAX_NAME_LENGTH) {

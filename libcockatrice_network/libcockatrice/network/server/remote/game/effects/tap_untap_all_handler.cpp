@@ -121,6 +121,9 @@ public:
         for (Server_Player *p : ctx.players) {
             Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
             for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                if (!serverrules::exists(permanent)) {
+                    continue; // PHASING: it does not exist
+                }
                 if (permanent->getFaceDown()) {
                     continue; // a face-down permanent never matches
                 }
