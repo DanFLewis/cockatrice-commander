@@ -36,12 +36,13 @@ bool activationHasFlash(Server_Game *game,
                         const Server_Card *source);
 
 /// Why the spell @p spell, just cast by @p casterId from @p originZone (a ZoneNames value), breaks a `CantBeCast` static;
-/// empty when none does. @p priorCasts is how many spells the caster cast earlier this turn (-1 when unknown).
+/// empty when none does. @p alreadyCounted: the spell is already in the turn's cast history (the pay-cost step). @p priorCasts is how many spells the caster cast earlier this turn (-1 when unknown).
 QString castRestriction(Server_Game *game,
                         const rules::CardScriptLibrary &library,
                         int casterId,
                         const Server_Card *spell,
-                        const QString &originZone);
+                        const QString &originZone,
+                        bool alreadyCounted = false);
 
 } // namespace serverrules
 

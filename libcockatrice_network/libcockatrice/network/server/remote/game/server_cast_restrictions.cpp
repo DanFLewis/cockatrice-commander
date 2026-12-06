@@ -158,7 +158,8 @@ QString castRestriction(Server_Game *game,
                         const rules::CardScriptLibrary &library,
                         int casterId,
                         const Server_Card *spell,
-                        const QString &originZone)
+                        const QString &originZone,
+                        bool alreadyCounted)
 {
     if (!game->getAutomateCardEffects()) {
         return {};
@@ -181,7 +182,11 @@ QString castRestriction(Server_Game *game,
                 for (const rules::TurnCast &cast : history->casts) {
                     priorCasts += cast.casterId == casterId ? 1 : 0;
                 }
+                if (alreadyCounted && priorCasts > 0) {
+                    --priorCasts;
+                }
             }
+
             if (priorCasts < p.spec.numLimit) {
                 return false;
             }

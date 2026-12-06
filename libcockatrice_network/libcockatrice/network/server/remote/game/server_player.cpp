@@ -2025,6 +2025,21 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
     }
 
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (library && !cmd.preview() && !spell->getCastFromZone().isEmpty()) {
+        // CAST-RESTRICT: the automated cast step refuses a spell a CantBeCast static forbids; the move to the stack
+        // itself is never refused (it only posts CAST_RESTRICTED), so manual play still works.
+        if (const QString why = serverrules::castRestriction(game, *library, getPlayerId(), spell,
+                                                             spell->getCastFromZone(), true);
+            !why.isEmpty()) {
+            Event_GameLogNotice refusal;
+            refusal.set_notice_type(Event_GameLogNotice::CAST_RESTRICTED);
+            refusal.set_card_id(spell->getId());
+            refusal.set_card_name(spell->getName().toStdString());
+            refusal.set_reason(why.toStdString());
+            ges.enqueueGameEvent(refusal, playerId);
+            return Response::RespContextError;
+        }
+    }
     const CostPayResult result = CostPayer(game, this, library).pay(spell, request, manaHistory, &ges);
 
     auto *re = new Response_PayCost;

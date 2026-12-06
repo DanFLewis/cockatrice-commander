@@ -53,6 +53,10 @@
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include "game/server_cast_restrictions.h"
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <QFile>
+#include <libcockatrice/rules/effect_registry.h>
+#include <QProcessEnvironment>
 #include <libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_play_state.pb.h>
 #include <libcockatrice/rules/play_permission_static.h>
@@ -299,7 +303,7 @@ int castNotices(const QuietUserInterface *ui)
 QStringList reasonsOf(const char *line)
 {
     rules::CardFace face;
-    return rules::checkStaticLine(face, rules::ScriptAbility::parse(QString::fromLatin1(line)));
+    return rules::checkStaticLine(face, rules::ScriptAbility::parse(QString::fromLatin1(line).mid(2)));
 }
 
 TEST(CastRestrictParser, ReadsTheThreeModesAndKeepsUnreadableLinesManual)
@@ -331,6 +335,37 @@ TEST_F(CastRestrictTest, SecondSpellUnderACastLimitPostsAnAdvisoryAndStaysOnTheS
     EXPECT_EQ(play(p, ZoneNames::HAND, second, ZoneNames::STACK), Response::RespOk); // never refused
     EXPECT_EQ(castNotices(ui), 1);
     EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 2);
+    // The automated cast step (pay cost) is refused for the second spell, and allowed for the first.
+    Command_PayCost pay;
+    pay.set_card_id(second->getId());
+    GameEventStorage ges;
+    EXPECT_EQ(p->cmdPayCost(pay, rc, ges), Response::RespContextError);
+    // Undo-like: the first spell leaves the stack, so the second is the only cast left and may be paid for.
+    EXPECT_EQ(play(p, ZoneNames::STACK, first, ZoneNames::GRAVE), Response::RespOk);
+}
+
+/// Real Forge scripts, when FORGE_CARDSFOLDER is set: the parse reasons of three real static lines are empty.
+TEST(CastRestrictRealCards, RealScriptsParseWithoutReasons)
+{
+    const QString root = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    if (root.isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    for (const char *rel : {"r/rule_of_law.txt", "c/collector_ouphe.txt", "s/stony_silence.txt"}) {
+        QFile file(root + QStringLiteral("/forge-gui/res/cardsfolder/") + QString::fromLatin1(rel));
+        if (!file.open(QIODevice::ReadOnly)) {
+            file.setFileName(root + QStringLiteral("/") + QString::fromLatin1(rel));
+            ASSERT_TRUE(file.open(QIODevice::ReadOnly)) << rel;
+        }
+        int checked = 0;
+        for (const QByteArray &line : file.readAll().split(char(10))) {
+            if (line.startsWith("S:Mode$ CantBeCast") || line.startsWith("S:Mode$ CantBeActivated")) {
+                EXPECT_TRUE(reasonsOf(line.trimmed().constData()).isEmpty()) << rel;
+                ++checked;
+            }
+        }
+        EXPECT_GT(checked, 0) << rel;
+    }
 }
 
 TEST_F(CastRestrictTest, AutomationOffAdvisesNothing)
