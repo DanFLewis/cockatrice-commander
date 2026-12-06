@@ -1,0 +1,26 @@
+syntax = "proto2";
+import "response.proto";
+
+message Response_SubmitPriorityDeck {
+    extend Response {
+        optional Response_SubmitPriorityDeck ext = 1110;
+    }
+    enum Status {
+        // The deck was stored; it reaches git on the host's next push run.
+        OK = 0;
+        // The feature is off ([priority_decks] submissions_path is empty).
+        NOT_CONFIGURED = 1;
+        // The user already sent the daily maximum; retry_after_seconds is set.
+        RATE_LIMITED = 2;
+        // A required field is missing or a limit was exceeded; message says which.
+        INVALID = 3;
+        // The server could not write the file.
+        FAILED = 4;
+    }
+    optional Status status = 1;
+    optional uint32 retry_after_seconds = 2;
+    // Short human-readable explanation for every status except OK.
+    optional string message = 3;
+    // Number of card lines stored, set on OK.
+    optional uint32 card_lines = 4;
+}

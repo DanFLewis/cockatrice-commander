@@ -91,6 +91,8 @@
 #include <libcockatrice/protocol/pb/command_deck_history_list.pb.h>
 #include <libcockatrice/protocol/pb/command_report_issue.pb.h>
 #include <libcockatrice/protocol/pb/response_report_issue.pb.h>
+#include <libcockatrice/protocol/pb/command_submit_priority_deck.pb.h>
+#include <libcockatrice/protocol/pb/response_submit_priority_deck.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_list.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_list_other_user.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_new_dir.pb.h>
@@ -387,6 +389,8 @@ Response::ResponseCode AbstractServerSocketInterface::processExtendedSessionComm
             return cmdDeckHistoryList(cmd.GetExtension(Command_DeckHistoryList::ext), rc);
         case SessionCommand::REPORT_ISSUE:
             return cmdReportIssue(cmd.GetExtension(Command_ReportIssue::ext), rc);
+        case SessionCommand::SUBMIT_PRIORITY_DECK:
+            return cmdSubmitPriorityDeck(cmd.GetExtension(Command_SubmitPriorityDeck::ext), rc);
         case SessionCommand::REPLAY_LIST:
             return cmdReplayList(cmd.GetExtension(Command_ReplayList::ext), rc);
         case SessionCommand::REPLAY_DOWNLOAD:
@@ -989,6 +993,60 @@ void AbstractServerSocketInterface::sendIssueOutcome(int cmdId, const IssueOutco
     ResponseContainer rc(cmdId);
     rc.setResponseExtension(re);
     sendResponseContainer(rc, code);
+}
+
+Response::ResponseCode AbstractServerSocketInterface::cmdSubmitPriorityDeck(const Command_SubmitPriorityDeck &cmd,
+                                                                            ResponseContainer &rc)
+{
+    // Guests (and anyone not logged in with a password-backed account) are refused.
+    if (authState != PasswordRight) {
+        return Response::RespFunctionNotAllowed;
+    }
+    PriorityDeckSubmitter *submitter = servatrice->getPriorityDeckSubmitter();
+    if (!submitter) {
+        return Response::RespInternalError;
+    }
+
+    PriorityDeckInput input;
+    input.deckName = QString::fromStdString(cmd.deck_name());
+    input.commander = QString::fromStdString(cmd.commander());
+    input.url = QString::fromStdString(cmd.url());
+    input.notes = QString::fromStdString(cmd.notes());
+    input.decklist = QString::fromStdString(cmd.decklist());
+    input.userName = QString::fromStdString(userInfo->name());
+    const PriorityDeckOutcome outcome = submitter->submit(input);
+
+    using Status = PriorityDeckOutcome::Status;
+    auto *re = new Response_SubmitPriorityDeck;
+    Response::ResponseCode code = Response::RespOk;
+    switch (outcome.status) {
+        case Status::Ok:
+            re->set_status(Response_SubmitPriorityDeck::OK);
+            re->set_card_lines(static_cast<uint32_t>(outcome.cardLines));
+            break;
+        case Status::NotConfigured:
+            re->set_status(Response_SubmitPriorityDeck::NOT_CONFIGURED);
+            code = Response::RespFunctionNotAllowed;
+            break;
+        case Status::RateLimited:
+            re->set_status(Response_SubmitPriorityDeck::RATE_LIMITED);
+            re->set_retry_after_seconds(static_cast<uint32_t>(outcome.retryAfterSeconds));
+            code = Response::RespTooManyRequests;
+            break;
+        case Status::Invalid:
+            re->set_status(Response_SubmitPriorityDeck::INVALID);
+            code = Response::RespInvalidData;
+            break;
+        case Status::Failed:
+            re->set_status(Response_SubmitPriorityDeck::FAILED);
+            code = Response::RespInternalError;
+            break;
+    }
+    if (outcome.status != Status::Ok) {
+        re->set_message(outcome.message.toStdString());
+    }
+    rc.setResponseExtension(re);
+    return code;
 }
 
 Response::ResponseCode AbstractServerSocketInterface::cmdDeckDownloadPublic(const Command_DeckDownloadPublic &cmd,
