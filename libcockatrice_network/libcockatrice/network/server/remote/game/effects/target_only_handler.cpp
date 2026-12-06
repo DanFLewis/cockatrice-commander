@@ -8,6 +8,7 @@
 #include "../server_card.h"
 
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/utility/zone_names.h>
 
 namespace
 {
@@ -25,6 +26,15 @@ public:
     QStringList apis() const override
     {
         return {QStringLiteral("TargetOnly")};
+    }
+
+    /// TGTZONE: `TgtZone$ Graveyard` picks the target in any player's graveyard instead of on a battlefield.
+    QStringList targetZonesFor(const rules::ScriptAbility &link) const override
+    {
+        if (link.param(QStringLiteral("TgtZone")).trimmed() == QLatin1String("Graveyard")) {
+            return {QString::fromLatin1(ZoneNames::GRAVE)};
+        }
+        return targetZones();
     }
 
     bool multipleTargets() const override

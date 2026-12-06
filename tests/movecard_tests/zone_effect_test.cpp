@@ -96,6 +96,10 @@ const char *kReanimate = "Name:Test Reanimate\nManaCost:1 B\nTypes:Sorcery\n"
                          "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature\n";
 const char *kHate = "Name:Test Hate\nManaCost:B\nTypes:Instant\n"
                     "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Card\n";
+const char *kHateZone = "Name:Test Hate Zone\nManaCost:B\nTypes:Instant\n"
+                        "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Card | TgtZone$ Graveyard\n";
+const char *kBounceZone = "Name:Test Bounce Zone\nManaCost:U\nTypes:Instant\n"
+                          "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Hand | ValidTgts$ Creature | TgtZone$ Battlefield\n";
 const char *kBounce = "Name:Test Bounce\nManaCost:U\nTypes:Instant\n"
                       "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Hand | ValidTgts$ Creature\n";
 const char *kCheat = "Name:Test Cheat\nManaCost:3 R\nTypes:Sorcery\n"
@@ -145,7 +149,7 @@ const char *kAuraCard = "Name:Test Aura\nManaCost:1 W\nTypes:Enchantment Aura\nK
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Raise", "Test Reanimate", "Test Hate", "Test Bounce", "Test Aura", "Test Slow", "Test Cheat", "Test Flicker", "Test Millexile", "Test Orphan", "Test Top", "Test Bottom", "Test Drop", "Test Grave Two", "Test Grave Forced", "Test Grave X", "Test Pick Bounce", "Test Pick Forced", "Test Bear", "Test Bear"}) {
+    for (const char *name : {"Test Raise", "Test Reanimate", "Test Hate", "Test Hate Zone", "Test Bounce Zone", "Test Bounce", "Test Aura", "Test Slow", "Test Cheat", "Test Flicker", "Test Millexile", "Test Orphan", "Test Top", "Test Bottom", "Test Drop", "Test Grave Two", "Test Grave Forced", "Test Grave X", "Test Pick Bounce", "Test Pick Forced", "Test Bear", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -171,6 +175,8 @@ protected:
         server.library.addScript("raise", kRaise);
         server.library.addScript("reanimate", kReanimate);
         server.library.addScript("hate", kHate);
+        server.library.addScript("hatezone", kHateZone);
+        server.library.addScript("bouncezone", kBounceZone);
         server.library.addScript("bounce", kBounce);
         server.library.addScript("cheat", kCheat);
         server.library.addScript("top", kTop);
@@ -461,6 +467,76 @@ TEST_F(ZoneEffectTest, BattlefieldOriginStillBouncesAndGraveyardIsNotListedForIt
     ASSERT_EQ(arrow(players[0], bounce, onTable), Response::RespOk);
     ASSERT_EQ(resolve(players[0], bounce), Response::RespOk);
     EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), 1);
+}
+
+TEST_F(ZoneEffectTest, TgtZoneMatchingOriginIsAutomated)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Card | TgtZone$ Graveyard")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "DB$ ChangeZone | Origin$ Battlefield | Destination$ Hand | ValidTgts$ Creature | TgtZone$ Battlefield")),
+              QStringList{});
+    // A target in a zone the targeting path doesn't list (the stack), or one that differs from the origin, stays manual.
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(
+                     "DB$ ChangeZone | Origin$ Stack | Destination$ Hand | ValidTgts$ Card | TgtZone$ Stack")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(
+                     "DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Card | TgtZone$ Graveyard")).isEmpty());
+}
+
+TEST_F(ZoneEffectTest, TgtZoneGraveyardListsAnyPlayersGraveyardAndExilesTheTarget)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *theirs = put(players[2], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *onTable = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Hate Zone", ZoneNames::STACK);
+    Response_ValidTargets out;
+    ASSERT_EQ(queryTargets(players[0], spell, out), Response::RespOk);
+    QSet<int> ids;
+    for (int i = 0; i < out.legal_cards_size(); ++i) {
+        ids.insert(out.legal_cards(i).card_id());
+    }
+    EXPECT_EQ(out.legal_cards_size(), 2);
+    EXPECT_TRUE(ids.contains(mine->getId()));
+    EXPECT_TRUE(ids.contains(theirs->getId()));
+    (void)onTable; // a battlefield card is not listed
+    ASSERT_EQ(arrow(players[0], spell, theirs), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(zone(players[2], ZoneNames::EXILE)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[2], ZoneNames::GRAVE)->getCards().size(), 0);
+}
+
+TEST_F(ZoneEffectTest, TgtZoneGraveyardTargetThatLeftIsIllegalOnResolve)
+{
+    startGame();
+    Server_Card *bear = put(players[2], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *spell = put(players[0], "Test Hate Zone", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    // The target leaves the graveyard before the spell resolves: the arrow goes with it, nothing is exiled.
+    Server_CardZone *grave = players[2]->getZones().value(ZoneNames::GRAVE);
+    Server_CardZone *hand = players[2]->getZones().value(ZoneNames::HAND);
+    CardToMove move;
+    move.set_card_id(bear->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[2]->moveCard(ges, grave, {&move}, hand, 0, 0), Response::RespOk);
+    resolve(players[0], spell);
+    EXPECT_EQ(zone(players[2], ZoneNames::EXILE)->getCards().size(), 0);
+    EXPECT_EQ(zone(players[2], ZoneNames::HAND)->getCards().size() > 0, true);
+}
+
+TEST_F(ZoneEffectTest, TgtZoneBattlefieldBouncesAsBefore)
+{
+    startGame();
+    Server_Card *onTable = put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *spell = put(players[0], "Test Bounce Zone", ZoneNames::STACK);
+    Response_ValidTargets out;
+    ASSERT_EQ(queryTargets(players[0], spell, out), Response::RespOk);
+    ASSERT_EQ(out.legal_cards_size(), 1);
+    EXPECT_EQ(out.legal_cards(0).card_id(), onTable->getId());
 }
 
 TEST_F(ZoneEffectTest, HandOriginSupportCheck)

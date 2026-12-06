@@ -9,20 +9,26 @@ namespace
 {
 
 /// `TargetOnly` chooses targets and does nothing else: the links after it read them as `Defined$ Targeted` /
-/// `ParentTarget` or act on their own arrows. It is automated when it is a plain targeted link; a target in another
-/// zone (`TgtZone$`, `Origin$`) stays manual, because the targeting path only lists battlefield cards for it.
+/// `ParentTarget` or act on their own arrows. It is automated when it is a plain targeted link; a target in the graveyard
+/// (`TgtZone$ Graveyard`) is listed and checked in that zone; other zones and `Origin$` stay manual.
 QStringList checkTargetOnly(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "TargetUnique",
                                           "TargetsWithSameController", "TargetsWithDifferentControllers",
-                                          "RememberTargets"};
+                                          "RememberTargets", "TgtZone"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     if (!ability.has(QStringLiteral("ValidTgts"))) {
         reasons.append(QStringLiteral("targets:none"));
     }
-    for (const QString &key : {QStringLiteral("TgtZone"), QStringLiteral("Origin")}) {
-        if (ability.has(key)) {
-            reasons.append(QStringLiteral("targets:TargetOnly.") + key);
+    if (ability.has(QStringLiteral("Origin"))) {
+        reasons.append(QStringLiteral("targets:TargetOnly.Origin"));
+    }
+    // TGTZONE: the target is chosen on a battlefield (the default) or in any player's graveyard; Stack, Exile and the
+    // other zones stay manual.
+    if (ability.has(QStringLiteral("TgtZone"))) {
+        const QString zone = ability.param(QStringLiteral("TgtZone")).trimmed();
+        if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Graveyard")) {
+            reasons.append(QStringLiteral("targets:TargetOnly.TgtZone"));
         }
     }
     const QString remember = ability.param(QStringLiteral("RememberTargets")).trimmed();

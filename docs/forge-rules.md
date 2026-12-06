@@ -114,7 +114,9 @@ cardsfolder.
   - `TargetOnly` (`effects/target_only.cpp`, `effects/target_only_handler.cpp`) is the targets-only family: the link
     plans nothing and counts as no supported effect, but its `ValidTgts$` arrows are read and rechecked like any targeted
     link's, and stay in the plan context for the links after it (`Defined$ Targeted`/`ParentTarget`), so the chain is
-    one resolve and one undo. `TgtZone$`/`Origin$` (a target outside the battlefield) stay manual.
+    one resolve and one undo. `TgtZone$ Graveyard` picks the target in any player's graveyard (an `EffectHandler::targetZonesFor`
+    list without the battlefield excludes it); `Origin$` and other `TgtZone$` zones (Stack) stay manual. A `ChangeZone` takes
+    `TgtZone$` when it equals its `Origin$`.
   - `checkAbilityLink()` and `CardEffectResolver::resolve()`/`undo()` consult the registries first and fall
     back to the built-in code. Tap/Untap (`effects/tap_untap.cpp`, `effects/tap_untap_handler.cpp`) is the
     worked example; `tests/movecard_tests/effect_handler_test.cpp` registers a fake family. What a handler sees

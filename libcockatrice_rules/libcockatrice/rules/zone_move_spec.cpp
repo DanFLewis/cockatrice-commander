@@ -53,6 +53,7 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         QStringLiteral("TgtPrompt"),  QStringLiteral("TargetMin"),       QStringLiteral("TargetMax"),
         QStringLiteral("Mandatory"),  QStringLiteral("ChangeTypeDesc"),
         QStringLiteral("IsCurse"),    QStringLiteral("SelectPrompt"),
+        QStringLiteral("TgtZone"), // checked against Origin by the support check
     };
 
     auto isTrue = [&](const QString &key, const QString &value, bool &out) {
