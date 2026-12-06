@@ -128,7 +128,7 @@ const char *kScripts[][2] = {
 
 /// Real Forge scripts (FORGE_CARDSFOLDER, by file); the tests skip when it is unset.
 const char *kRealFiles[] = {"v/visions_of_beyond.txt", "f/freyalise_llanowars_fury.txt", "r/regal_force.txt",
-                            "g/greater_good.txt", "d/disciple_of_freyalise.txt", "r/return_of_the_wildspeaker.txt",
+                            "g/greater_good.txt", "d/disciple_of_freyalise_garden_of_freyalise.txt", "r/return_of_the_wildspeaker.txt",
                             "h/hunters_insight.txt"};
 const char *kRealNames[] = {"Visions of Beyond", "Freyalise, Llanowar's Fury", "Regal Force", "Greater Good",
                             "Disciple of Freyalise", "Return of the Wildspeaker", "Hunter's Insight"};
@@ -368,6 +368,8 @@ int count(Server_Player *p, const char *zoneName, const QString &name)
     }
     return n;
 }
+
+} // namespace
 
 TEST_F(DrawNumCardsTest, RealScriptsNoLongerReportDrawNumCards)
 {
