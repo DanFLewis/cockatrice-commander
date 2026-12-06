@@ -2,6 +2,7 @@
 #define COCKATRICE_RULES_SCRIPT_SUPPORT_H
 
 #include "card_script.h"
+#include "trigger_spec.h"
 
 #include <QList>
 #include <QString>
@@ -69,6 +70,8 @@ struct TriggerScope
     bool hasTriggeredCardController = false; ///< Defined$ TriggeredCardController
     bool hasTriggeredCardOwner = false;      ///< Defined$ TriggeredCardOwner
     bool hasTriggeredCard = false;           ///< Defined$ TriggeredCard / TriggeredCardLKICopy: the permanent that entered, still on a battlefield
+    bool hasTriggeredDefendingPlayer = false;   ///< Defined$ TriggeredDefendingPlayer: the attacked player
+    bool hasTriggeredAttackerController = false; ///< Defined$ TriggeredAttackerController: the attacker's controller
     bool hasTriggeredActivator = false;      ///< UnlessPayer$ TriggeredActivator: the player who cast the spell
     bool hasLifeAmount = false;              ///< TriggerCount$LifeAmount
     bool hasDamageAmount = false;            ///< TriggerCount$DamageAmount
@@ -76,6 +79,8 @@ struct TriggerScope
 
 /// Which triggered players and counts @p trigger supplies to its Execute$ chain.
 TriggerScope triggerScopeFor(const ScriptAbility &trigger);
+/// The same for a parsed trigger event kind (the server fills the TriggerEventRecord fields this says exist).
+TriggerScope triggerScopeFor(TriggerSpec::Event event);
 
 /// Checks one ability link in isolation (without following SubAbility$). Returns the unsupported
 /// reasons for this link, or an empty list when the link can be automated.
