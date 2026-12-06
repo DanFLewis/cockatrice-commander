@@ -70,7 +70,7 @@ TEST(ValidSelectorKeyword, WithAndWithout)
 TEST(ValidSelectorKeyword, CounterFormsStayUnsupported)
 {
     EXPECT_FALSE(ValidSelector::parse("Creature.withCounterP1P1").isSupported());
-    EXPECT_FALSE(ValidSelector::parse("Creature.cmcEQ3").isSupported());
+    EXPECT_FALSE(ValidSelector::parse("Creature.cmcNE3").isSupported());
 }
 
 TEST(ValidSelectorState, AttackingBlockingTokenTapped)
@@ -153,4 +153,40 @@ TEST(ValidSelectorNumeric, DynamicXThreshold)
     EXPECT_EQ(powSel.matches(bear), Match::Yes);
     bear.xValue = 4;
     EXPECT_EQ(powSel.matches(bear), Match::No);
+}
+
+TEST(ValidSelectorOther, StrictlyOtherExcludesSource)
+{
+    CardFacts c = creature(1, 1, 1);
+    c.isSource = true;
+    EXPECT_EQ(test("Creature.StrictlyOther", c), Match::No);
+    c.isSource = false;
+    EXPECT_EQ(test("Creature.StrictlyOther", c), Match::Yes);
+}
+
+TEST(ValidSelectorColor, NonColorAndMultiColor)
+{
+    CardFacts c = creature(1, 1, 1);
+    EXPECT_EQ(test("Creature.nonBlack", c), Match::Unknown);
+    c.colorsKnown = true;
+    c.colors = {"Black"};
+    EXPECT_EQ(test("Creature.nonBlack", c), Match::No);
+    EXPECT_EQ(test("Creature.nonRed", c), Match::Yes);
+    EXPECT_EQ(test("Creature.MultiColor", c), Match::No);
+    c.colors = {"Black", "Red"};
+    EXPECT_EQ(test("Creature.MultiColor", c), Match::Yes);
+    EXPECT_FALSE(ValidSelector::parse("Creature.nonPurple").isSupported());
+}
+
+TEST(ValidSelectorNumeric, EqualsX)
+{
+    CardFacts c = creature(1, 1, 3);
+    const ValidSelector s = ValidSelector::parse("Creature.cmcEQX", true);
+    EXPECT_TRUE(s.isSupported());
+    EXPECT_EQ(s.matches(c), Match::Unknown);
+    c.xValue = 3;
+    EXPECT_EQ(s.matches(c), Match::Yes);
+    c.xValue = 2;
+    EXPECT_EQ(s.matches(c), Match::No);
+    EXPECT_EQ(test("Creature.cmcEQ3", c), Match::Yes);
 }
