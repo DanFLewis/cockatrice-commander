@@ -1,0 +1,74 @@
+# name: [Primer] Scorched Earth - Ojer Axonil EDH
+# commander: Ojer Axonil, Deepest Might
+1 Ojer Axonil, Deepest Might
+1 Agate Instigator
+1 Arcane Signet
+1 Blasphemous Act
+1 Blisterspit Gremlin
+1 Bolt Bend
+1 Brimstone Trebuchet
+1 Burning Earth
+1 Castle Embereth
+1 Champion's Helm
+1 Chandra's Incinerator
+1 Chaos Warp
+1 Commander's Plate
+1 Coruscation Mage
+1 Darksteel Plate
+1 Deflecting Swat
+1 Draconic Destiny
+1 Dragon Mantle
+1 Eidolon of the Great Revel
+1 Fellwar Stone
+1 Fiery Confluence
+1 Fire Diamond
+1 Firebrand Archer
+1 General Kreat, the Boltbringer
+1 Gleeful Arsonist
+1 Hammer of Nazahn
+1 Hazoret's Monument
+1 Heraldic Banner
+1 Impact Tremors
+1 Jeska's Will
+1 Kessig Flamebreather
+1 Lightning Greaves
+1 Lightning-Rig Crew
+1 Lobber Crew
+1 Manabarbs
+1 Mind Stone
+1 Mithril Coat
+1 Molten Gatekeeper
+29 Mountain
+1 Neheb, the Eternal
+1 Nykthos, Shrine to Nyx
+1 Purphoros, God of the Forge
+1 Pyrohemia
+1 Rampaging Ferocidon
+1 Razorkin Needlehead
+1 Roiling Vortex
+1 Ruby Medallion
+1 Sabotender
+1 Shatterskull Smashing
+1 Sokenzan, Crucible of Defiance
+1 Sol Ring
+1 Spear Spewer
+1 Spellshock
+1 Spikefield Hazard
+1 Sulfuric Vortex
+1 Swiftfoot Boots
+1 Tavern Brawler
+1 The Irencrag
+1 Thermo-Alchemist
+1 Thundering Raiju
+1 Tyrite Sanctum
+1 Unruly Catapult
+1 Untimely Malfunction
+1 Valakut Exploration
+1 Valakut, the Molten Pinnacle
+1 Vandalblast
+1 Virtue of Courage // Embereth Blaze
+1 Volcanic Spray
+1 War Room
+1 Weftstalker Ardent
+1 Witty Roastmaster
+1 Zo-Zu the Punisher

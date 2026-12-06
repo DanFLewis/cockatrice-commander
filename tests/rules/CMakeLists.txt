@@ -27,3 +27,4 @@ cockatrice_add_test(NAME animate_spec_test SOURCES animate_spec_test.cpp LIBS li
 cockatrice_add_test(NAME saga_spec_test SOURCES saga_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME expr_eval_test SOURCES expr_eval_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME defined_spec_test SOURCES defined_spec_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME deck_audit_driver SOURCES deck_audit_driver.cpp LIBS libcockatrice_rules)

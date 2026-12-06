@@ -1,0 +1,89 @@
+# name: [Primer] The Rot Garden - Meren EDH
+# commander: Meren of Clan Nel Toth
+1 Meren of Clan Nel Toth
+1 Accursed Marauder
+1 Activated Sleeper
+1 Agadeem's Awakening
+1 Altar of Dementia
+1 Ashnod's Altar
+1 Assassin's Trophy
+1 Attrition
+1 Beast Within
+1 Birds of Paradise
+1 Birthing Pod
+1 Birthing Ritual
+1 Blooming Marsh
+1 Braids, Arisen Nightmare
+1 Cankerbloom
+1 Carrion Feeder
+1 Cavalier of Night
+1 Chord of Calling
+1 Command Tower
+1 Dauthi Voidwalker
+1 Deathcap Glade
+1 Demon's Disciple
+1 Disciple of Freyalise
+1 Elves of Deep Shadow
+1 Elvish Mystic
+1 Endurance
+1 Eternal Witness
+1 Evolutionary Leap
+1 Farseek
+1 Fell the Profane
+1 Fiend Artisan
+1 Fleshbag Marauder
+8 Forest
+1 Fyndhorn Elves
+1 Gift of Doom
+1 Grave Pact
+1 Grim Haruspex
+1 Haywire Mite
+1 High Market
+1 Insidious Fungus
+1 Journey to Eternity
+1 Llanowar Elves
+1 Llanowar Wastes
+1 Merciless Executioner
+1 Mikaeus, the Unhallowed
+1 Mithril Coat
+1 Morbid Opportunist
+1 Mosswood Dreadknight // Dread Whispers
+1 Natural Order
+1 Nature's Lore
+1 Necroblossom Snarl
+1 Nurturing Peatland
+1 Overgrown Tomb
+1 Phyrexian Altar
+1 Phyrexian Delver
+1 Phyrexian Tower
+1 Plaguecrafter
+1 Protean Hulk
+1 Rampant Growth
+1 Reanimate
+1 Sakura-Tribe Elder
+1 Scorn-Blade Berserker
+1 Sephiroth, Fabled SOLDIER
+1 Sol Ring
+1 Spore Frog
+1 Sutina, Speaker of the Tajuru
+7 Swamp
+1 Sylvan Safekeeper
+1 Tear Asunder
+1 Three Visits
+1 Toxic Deluge
+1 Twilight Mire
+1 Underground Mortuary
+1 Undergrowth Stadium
+1 Urborg, Tomb of Yawgmoth
+1 Verdant Catacombs
+1 Vernal Fen
+1 Viscera Seer
+1 Walking Ballista
+1 Warren Soultrader
+1 Wastewood Verge
+1 Woodland Cemetery
+1 Wurmcoil Engine
+1 Yahenni, Undying Partisan
+1 Yavimaya, Cradle of Growth
+1 Yawgmoth, Thran Physician
+1 Zulaport Cutthroat
