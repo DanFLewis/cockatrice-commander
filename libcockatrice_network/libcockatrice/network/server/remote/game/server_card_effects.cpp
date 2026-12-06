@@ -9,6 +9,8 @@
 #include "effects/token_replace.h"
 #include "effects/resolve_arms.h"
 #include "server_arrow.h"
+#include <libcockatrice/protocol/pb/event_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_arrow.pb.h>
 #include "server_card.h"
 #include "server_combat.h"
 #include "server_keyword_statics.h"
@@ -1978,8 +1980,17 @@ QString CardEffectResolver::resolve(Server_Card *card,
     };
     // Damage: creatures are marked (and, below, destroyed when it is lethal), planeswalkers and battles lose
     // their one loyalty or defense counter. Nothing in the chain moves the damaged cards before the end.
-    auto damageRefusal = [&]() {
-        for (const QString &keyword : face.keywords) {
+    // @p source: the permanent a link's DamageSource$ names, whose own keywords change the damage (null: the spell/ability).
+    auto damageRefusal = [&](const Server_Card *source = nullptr, bool sourceMine = true) {
+        QStringList sourceKeywords = face.keywords;
+        if (source) {
+            const rules::CardFacts facts = serverrules::factsOf(library, source, sourceMine, false);
+            if (!facts.keywordsKnown) {
+                return QStringLiteral("can't tell what %1 does when it deals damage; resolve it by hand").arg(nameOf(source));
+            }
+            sourceKeywords = facts.keywords;
+        }
+        for (const QString &keyword : sourceKeywords) {
             const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
             for (const QString &banned : {QStringLiteral("Lifelink"), QStringLiteral("Infect"),
                                           QStringLiteral("Wither"), QStringLiteral("Deathtouch")}) {
@@ -2490,7 +2501,35 @@ QString CardEffectResolver::resolve(Server_Card *card,
             steps.append(step);
             ++supportedEffects;
         } else if (api == QLatin1String("DealDamage") || api == QLatin1String("DamageAll")) {
-            const QString refusal = damageRefusal();
+            // DAMAGE-SOURCE: the permanent that set an Entered trigger off deals the damage instead of the ability's
+            // source. It is read live, so it must still be on a battlefield (a source that left would need last-known
+            // information the server doesn't keep, so that stays manual).
+            effectDamageSource = card->isOfferedTrigger() ? sourcePermanent : card;
+            effectDamageSourceController = caster->getPlayerId();
+            if (effectDamageSource && effectDamageSource != card) {
+                auto *ownerZonePlayer = effectDamageSource->getZone() ? effectDamageSource->getZone()->getPlayer() : nullptr;
+                effectDamageSourceController = ownerZonePlayer ? ownerZonePlayer->getPlayerId() : -1;
+            }
+            const Server_Card *namedSource = nullptr;
+            bool namedSourceMine = true;
+            if (const QString from = link.param(QStringLiteral("DamageSource")).trimmed();
+                from == QLatin1String("TriggeredCard") || from == QLatin1String("TriggeredCardLKICopy")) {
+                Server_Card *entered = handlerContext.triggeredCard;
+                Server_CardZone *enteredZone = entered ? entered->getZone() : nullptr;
+                auto *enteredController = enteredZone ? qobject_cast<Server_Player *>(enteredZone->getPlayer()) : nullptr;
+                if (!enteredController || enteredZone->getName() != QLatin1String(ZoneNames::TABLE) ||
+                    !serverrules::exists(entered)) {
+                    return QStringLiteral("the permanent that entered is no longer on a battlefield; deal the damage by hand");
+                }
+                effectDamageSource = entered;
+                effectDamageSourceController = enteredController->getPlayerId();
+                namedSource = entered;
+                namedSourceMine = enteredController == caster;
+            } else if (!from.isEmpty() && from != QLatin1String("Self") && from != QLatin1String("EffectSource") &&
+                       from != QLatin1String("OriginalHost")) {
+                return QStringLiteral("damage from %1 is not read by the server; resolve it by hand").arg(from);
+            }
+            const QString refusal = damageRefusal(namedSource, namedSourceMine);
             if (!refusal.isEmpty()) {
                 return refusal;
             }
@@ -3045,6 +3084,26 @@ QString CardEffectResolver::resolve(Server_Card *card,
     record.originalStackIndex = qMax(0, stack->getCards().indexOf(card));
     record.globalStackIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
     record.spellSnapshot = snapshotCard(card, caster->getPlayerId(), caster->getPlayerId(), ZoneNames::GRAVE, 0);
+    record.tableSlots = undoslots::capture(game);
+    for (const Server_Arrow *arrow : arrowsFrom(caster, card)) {
+        ResolveArrowSnapshot arrowSnap;
+        arrowSnap.id = arrow->getId();
+        arrowSnap.arrowColor = arrow->getColor();
+        arrowSnap.phaseCreated = arrow->getPhaseCreated();
+        arrowSnap.phaseDeleted = arrow->getPhaseDeleted();
+        if (const auto *targetCard = qobject_cast<const Server_Card *>(arrow->getTargetItem())) {
+            if (targetCard->getZone() && targetCard->getZone()->getPlayer()) {
+                arrowSnap.targetPlayerId = targetCard->getZone()->getPlayer()->getPlayerId();
+                arrowSnap.targetZone = targetCard->getZone()->getName();
+                arrowSnap.targetCardId = targetCard->getId();
+            }
+        } else if (const auto *targetPlayer = qobject_cast<const Server_Player *>(arrow->getTargetItem())) {
+            arrowSnap.targetPlayerId = targetPlayer->getPlayerId();
+        }
+        if (arrowSnap.targetPlayerId >= 0) {
+            record.spellArrows.append(arrowSnap);
+        }
+    }
     if (spellVerdict.redirector || flashbackExile || adventureExile || buybackToHand || spellToExile) {
         record.spellZone = spellVerdict.zone;
     }
@@ -3837,6 +3896,71 @@ void remapRestoredIds(ResolveUndoStep &step, const QHash<CardIdKey, int> &remap)
 }
 } // namespace
 
+QList<ResolveTableSlot> undoslots::capture(Server_Game *game)
+{
+    QList<ResolveTableSlot> tableSlots;
+    for (Server_AbstractPlayer *p : game->getPlayers()) {
+        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+        if (!table) {
+            continue;
+        }
+        for (const Server_Card *c : table->getCards()) {
+            tableSlots.append({p->getPlayerId(), c->getId(), c->getX(), c->getY()});
+        }
+    }
+    return tableSlots;
+}
+
+void undoslots::restore(Server_Game *game, const QList<ResolveTableSlot> &tableSlots, GameEventStorage &ges)
+{
+    QList<ResolveTableSlot> pending;
+    for (const ResolveTableSlot &slot : tableSlots) {
+        Server_Player *p = findLivePlayer(game, slot.playerId);
+        Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+        const Server_Card *c = table ? table->getCard(slot.cardId) : nullptr;
+        if (c && (c->getX() != slot.x || c->getY() != slot.y)) {
+            pending.append(slot);
+        }
+    }
+    // A card moves once its slot is free. A ring of cards that swapped places is broken by parking one of them on a
+    // far slot first.
+    int parked = 0;
+    const int parkLimit = int(pending.size());
+    for (bool moved = true; !pending.isEmpty();) {
+        if (!moved) {
+            if (parked++ >= parkLimit) {
+                break;
+            }
+            const ResolveTableSlot stuck = pending.first();
+            Server_Player *p = findLivePlayer(game, stuck.playerId);
+            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+            Server_CardZone::ExactPlacementScope exact(table);
+            table->moveCardInRow(ges, table->getCard(stuck.cardId), 3000 + 3 * parked, stuck.y);
+        }
+        moved = false;
+        for (int i = 0; i < pending.size(); ++i) {
+            const ResolveTableSlot slot = pending.at(i);
+            Server_Player *p = findLivePlayer(game, slot.playerId);
+            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+            bool taken = false;
+            for (const Server_Card *other : table->getCards()) {
+                taken = taken || (other->getId() != slot.cardId && other->getX() == slot.x && other->getY() == slot.y);
+            }
+            if (taken) {
+                continue;
+            }
+            Server_Card *card = table->getCard(slot.cardId);
+            {
+                Server_CardZone::ExactPlacementScope exact(table);
+                table->moveCardInRow(ges, card, slot.x, slot.y);
+            }
+            pending.removeAt(i);
+            moved = true;
+            break;
+        }
+    }
+}
+
 QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record, GameEventStorage &ges)
 {
     // Phase 1: check every precondition before mutating anything.
@@ -4025,6 +4149,8 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
 
     // Phase 2: apply exact inverse operations in reverse order. The offers this resolve made go first.
     effectsupport::withdrawOffers(game, record.offeredTokens, ges);
+    Server_Card *spellBack = nullptr; // the spell once it is back on the stack
+    QMap<QPair<int, int>, int> leftIds; // (controller, id) of a permanent that left -> the id it has again
     if (record.noSpell) {
         // a state-based action: no spell to put back
     } else if (record.spellPlaced) {
@@ -4032,6 +4158,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     } else if (record.spellWasToken) {
         Server_Card *restoredSpell = recreateToken(caster, ZoneNames::STACK, record.spellSnapshot, ges);
         restoreCardState(caster, ZoneNames::STACK, restoredSpell, record.spellSnapshot, ges);
+        spellBack = restoredSpell;
         if (restoredSpell != nullptr) {
             game->setStackSlot(caster->getPlayerId(), restoredSpell->getId(), record.globalStackIndex);
         }
@@ -4042,6 +4169,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         const int stackPos = qMin(record.originalStackIndex, casterStack->getCards().size());
         mutators::moveCard(caster, ges, casterGrave, {&spellReturn}, casterStack, stackPos, 0, false);
         restoreCardState(caster, ZoneNames::STACK, casterStack->getCard(record.spellCardId), record.spellSnapshot, ges);
+        spellBack = casterStack->getCard(record.spellCardId);
         game->setStackSlot(caster->getPlayerId(), record.spellCardId, record.globalStackIndex);
     }
 
@@ -4050,9 +4178,13 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         ResolveUndoStep step = record.steps.at(i);
         remapRestoredIds(step, restoredIds);
         switch (step.kind) {
-            case ResolveUndoStep::LeaveBattlefield:
-                creaturedamage::undoLeaveStep(game, step, ges);
+            case ResolveUndoStep::LeaveBattlefield: {
+                const QMap<QPair<int, int>, int> ids = creaturedamage::undoLeaveStep(game, step, ges);
+                for (auto it = ids.cbegin(); it != ids.cend(); ++it) {
+                    leftIds.insert(it.key(), it.value());
+                }
                 break;
+            }
             case ResolveUndoStep::CounterSpell: {
                 const ResolveSnapshotCard &snap = step.countered;
                 Server_Player *holder = findLivePlayer(game, snap.playerId);
@@ -4183,6 +4315,42 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 }
                 break;
             }
+        }
+    }
+
+    undoslots::restore(game, record.tableSlots, ges);
+
+    // The spell is back on the stack with the targets it had: draw its arrows again (this only restores them, so
+    // nothing is noted as a new target).
+    if (spellBack && spellBack->getZone() == casterStack) {
+        for (const ResolveArrowSnapshot &arrowSnap : record.spellArrows) {
+            Server_Player *targetPlayer = findLivePlayer(game, arrowSnap.targetPlayerId);
+            if (!targetPlayer) {
+                continue;
+            }
+            Server_ArrowTarget *targetItem = targetPlayer;
+            int targetCardId = arrowSnap.targetCardId;
+            if (!arrowSnap.targetZone.isEmpty()) {
+                if (arrowSnap.targetZone == QLatin1String(ZoneNames::TABLE)) {
+                    targetCardId = leftIds.value({arrowSnap.targetPlayerId, targetCardId}, targetCardId);
+                }
+                Server_CardZone *targetZone = targetPlayer->getZones().value(arrowSnap.targetZone);
+                targetItem = targetZone ? targetZone->getCard(targetCardId) : nullptr;
+            }
+            if (!targetItem) {
+                continue; // the target is gone
+            }
+            int arrowId = arrowSnap.id;
+            if (arrowId < 0 || caster->getArrows().contains(arrowId)) {
+                arrowId = game->generateArrowId();
+            }
+            auto *arrow = new Server_Arrow(arrowId, spellBack, targetItem, arrowSnap.arrowColor, arrowSnap.phaseCreated,
+                                           arrowSnap.phaseDeleted);
+            caster->addArrow(arrow);
+            Event_CreateArrow event;
+            ServerInfo_Arrow *arrowInfo = event.mutable_arrow_info();
+            arrow->getInfo(arrowInfo);
+            ges.enqueueGameEvent(event, caster->getPlayerId());
         }
     }
 
@@ -4512,7 +4680,11 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
             if (!snap.pt.isEmpty()) {
                 ret.set_pt((snap.basePT.isEmpty() ? snap.pt : snap.basePT).toStdString());
             }
-            mutators::moveCard(owner, ges, destZone, {&ret}, controllerTable, snap.x, snap.y, false);
+            {
+                // Back on the slot it had, not the first free slot of its column.
+                Server_CardZone::ExactPlacementScope exact(controllerTable);
+                mutators::moveCard(owner, ges, destZone, {&ret}, controllerTable, snap.x, snap.y, false);
+            }
             for (Server_Card *c : controllerTable->getCards()) {
                 if (!beforeIds.contains(c->getId())) {
                     restored = c;
