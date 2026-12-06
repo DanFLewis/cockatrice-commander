@@ -395,7 +395,7 @@ ResolveSnapshotCard snapshotCard(const Server_Card *card,
             }
         }
     }
-    snap.copyOf = card->getCopyOf();
+    snap.rules = card->snapshotRules();
     snap.name = card->getName();
     snap.activeFace = card->getActiveFace();
     snap.providerId = card->getProviderId();
@@ -436,6 +436,9 @@ void restoreCardState(Server_Player *owner,
     }
     const int ownerId = owner->getPlayerId();
     const int cardId = card->getId();
+    // The whole rules state (monstrous, chosen type/colour/cards, imprinted cards, ETB flags...) except the fields
+    // re-sent below as attribute events. Clients see the chosen/copy summary through the annotation re-sent below.
+    card->restoreRules(snap.rules);
     if (zoneName == ZoneNames::TABLE) {
         // Entering the battlefield made the P/T the card was sent with its base; put the real base back.
         card->setBasePT(snap.basePT);
@@ -538,9 +541,7 @@ Server_Card *recreateToken(Server_Player *owner,
     for (Server_Card *c : zone->getCards()) {
         if (!beforeIds.contains(c->getId())) {
             c->setTokenScript(snap.tokenScript);
-            if (!snap.copyOf.isEmpty()) {
-                c->setCopyOf(snap.copyOf);
-            }
+            c->restoreRules(snap.rules);
             if (snap.offeredTrigger >= 0 || snap.offeredAbility >= 0) {
                 Server_Card *source = markSource;
                 if (snap.offeredAbility >= 0) {

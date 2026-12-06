@@ -61,6 +61,91 @@ struct TriggerEventRecord
     [[nodiscard]] Server_Card *spellPtr() const;
 };
 
+/// Per-card rules state: everything the rules engine tracks on a Server_Card beyond its board attributes (tapped,
+/// counters, P/T, annotation...). Server-only except what fillInfo() sends. Grouped so that clearing on a zone
+/// change, serialising for a client and capturing for undo each have one place (docs/forge-rules.md, "Card state
+/// lifecycle"). The lifecycle of every field is listed in its comment: Z = cleared on zone change, R = reaches a
+/// reconnecting client (fillInfo), U = restored by undo (restore).
+struct CardRulesState
+{
+    /// Name of the face showing when it is not the front face (a split half, an MDFC back, a transformed side).
+    /// Empty is the front face or a single-faced card; cardRef.name never changes. Z: on leaving the stack and the
+    /// battlefield; R: active_face (face-up cards); U: no, kept live (restoreCardState re-sends it as an attribute event).
+    QString activeFace;
+    /// Not continuously controlled since its controller's turn began (rule 302.6). Z: any reset; R: summoning_sick
+    /// on the battlefield; U: no, kept live (restoreCardState re-sends it as an attribute event).
+    bool summoningSick = false;
+    /// Damage marked this turn. Z: any reset; R: damage; U: no, kept live (restoreCardState re-sends it as an attribute event).
+    int damage = 0;
+    /// Name of the card this permanent is a copy of (COPY-S1b), empty when it is not a copy. Z: any reset;
+    /// R: copy_of; U: yes.
+    QString copyOf;
+    /// ETB-COPY: the server dealt with this card's "enters as a copy" replacement. Z: any reset; R: no; U: yes.
+    bool etbReplacementApplied = false;
+    /// The card's `etbCounter` keywords were applied for this entry. Z: any reset; R: no; U: yes.
+    bool etbCountersApplied = false;
+    /// A Monstrosity effect resolved on this permanent. Z: any reset; R: no; U: yes.
+    bool monstrous = false;
+    /// The type and colour chosen for this permanent by ChooseType / ChooseColor (statics read them as `ChosenType` /
+    /// `ChosenColor`). Z: any reset except onto the stack; R: chosen (summary); U: yes.
+    QString chosenType;
+    QString chosenColor;
+    /// CHOSEN-STATE: the cards a ChooseCard of this permanent chose and the cards imprinted on it. Objects, not ids.
+    /// Z: any reset; R: no; U: yes.
+    QList<QPointer<Server_ArrowTarget>> chosenCards;
+    QList<QPointer<Server_ArrowTarget>> imprintedCards;
+    /// Automated payment, server-only: the zone a card was put on a stack from and the commander tax it owed then.
+    /// Z: on any move to a zone other than the stack; R: no; U: yes.
+    QString castFromZone;
+    int castTaxOwed = 0;
+    /// ALT-S2, server-only: the permanent came back with Unearth. Z: on any move off the battlefield; R: no; U: yes.
+    bool unearthed = false;
+    /// X-PAID, server-only: the X CostPayer charged (-1: none). Z: on a move onto a stack from elsewhere and on a move
+    /// to any zone other than the stack and the battlefield; R: no; U: yes.
+    int xPaid = -1;
+    /// ALT-S3, server-only: times CostPayer charged the kicker (-1: unknown) and whether it charged Buyback. Z, R, U
+    /// as xPaid.
+    int timesKicked = -1;
+    bool buybackPaid = false;
+    /// PW-LOYALTY, server-only: the game's turn epoch when a loyalty cost was last paid (-1: never). Z: when the
+    /// permanent enters the battlefield (resetOnEnterBattlefield, automated games only); R: no; U: yes.
+    int loyaltyPaidEpoch = -1;
+    /// ACTIVATION-LIMIT, server-only: activations of each activated ability (by `A:` index) in the turn whose epoch is
+    /// activationEpoch. Z: when the permanent enters the battlefield (automated games only); R: no; U: yes.
+    int activationEpoch = -1;
+    QMap<int, int> activationCounts;
+    /// On an ability token: its activation was counted against its source and not taken back yet; `resolving` is set
+    /// while the resolver runs, so the token leaving the stack then is not a decline. Z: activationCounted on leaving
+    /// the stack (not while resolving); R: no; U: yes.
+    /// `resolving` is transient and never touched by a zone change; U: no, kept live (it belongs to the resolver running now, not to the card's history).
+    int activationCountedEpoch = -1;
+    bool activationCounted = false;
+    bool resolving = false;
+
+    /// What Server_Card::resetState() does to the rules fields: a new object as far as the rules are concerned.
+    /// @p keepAnnotations keeps the chosen type and colour (a move onto the stack keeps them).
+    void resetPermanent(bool keepAnnotations);
+    /// The zone-dependent clearing for a move from @p fromZone to @p toZone (names from ZoneNames).
+    void resetOnZoneChange(const QString &fromZone, const QString &toZone);
+    /// A permanent entering the battlefield under the rules engine: no loyalty ability used, no activations counted.
+    void resetOnEnterBattlefield();
+    /// Zeroes the activation counts for every turn.
+    void clearActivations();
+    /// Fills the rules part of a client's view of a card. @p faceDown hides the face; @p onBattlefield gates summoning
+    /// sickness.
+    void fillInfo(ServerInfo_Card *info, bool faceDown, bool onBattlefield) const;
+    /// What undo captures: a copy of the whole state.
+    [[nodiscard]] CardRulesState snapshot() const
+    {
+        return *this;
+    }
+    /// Puts back the whole snapshot except what the U notes mark "kept live": activeFace, summoningSick and damage
+    /// (restoreCardState compares them with its snapshot and re-sends them as attribute events) and `resolving`.
+    void restore(const CardRulesState &snap);
+    /// The chosen type and colour joined for display ("Elf, Red"); empty when nothing is chosen.
+    [[nodiscard]] QString chosenSummary() const;
+};
+
 class Server_Card : public Server_ArrowTarget
 {
     Q_OBJECT
@@ -85,28 +170,6 @@ private:
     bool destroyOnZoneChange;
     QString tokenScript; ///< Token script file name this card was made from (server-only); empty otherwise.
     bool doesntUntap;
-    bool summoningSick = false; ///< not continuously controlled since its controller's turn began (rule 302.6)
-    int damage = 0;
-    // Name of the face showing when it is not the front face (a split half, an MDFC back, a transformed side).
-    // Empty is the front face or a single-faced card. cardRef.name never changes. Cleared by resetState().
-    QString activeFace;
-    // The type and colour chosen for this permanent by ChooseType / ChooseColor (server/rules: statics read them as
-    // `ChosenType` / `ChosenColor`). Cleared with the annotation, which also shows them as a "Chosen:" line.
-    // Name of the card this permanent is a copy of (COPY-S1b), empty when it is not a copy. faceOf reads that card's
-    // script instead of the card's own name. Cleared by resetState().
-    QString copyOf;
-    // ETB-COPY: the server dealt with this card's "enters as a copy" replacement (applied it, or the player declined,
-    // or there was nothing to copy), so its printed 0/0 is not a surprise. Cleared by resetState().
-    bool etbReplacementApplied = false;
-    bool etbCountersApplied = false; ///< the card's `etbCounter` keywords were applied for this entry
-    bool monstrous = false;          ///< a Monstrosity effect resolved on this permanent (cleared by resetState())
-    QString chosenType;
-    QString chosenColor;
-    // CHOSEN-STATE: the cards a ChooseCard of this permanent chose and the cards imprinted on it (`Imprint$ True`,
-    // `ImprintChosen$`), read as `Defined$ ChosenCard` / `Defined$ Imprinted`. Objects, not ids: a card keeps its object
-    // across zone changes. Tracking state only, cleared by resetState() when this permanent leaves the battlefield.
-    QList<QPointer<Server_ArrowTarget>> chosenCards;
-    QList<QPointer<Server_ArrowTarget>> imprintedCards;
     // Commander format: set when the card is designated a commander. Survives zone changes
     // (unlike counters/PT/annotation, which resetState() clears) because the object persists.
     bool commander;
@@ -126,34 +189,9 @@ private:
     // An ability token (Command_ActivateAbility): the index of the `A:` line on the source face, or -1. It
     // shares offeredTriggerSource with a trigger offer, and a token is one or the other.
     int offeredAbility = -1;
-    // Automated payment (plan-mana-costs.md decision 9), server-only: the zone a card was put on a stack from and
-    // the commander tax it owed then. Set by Server_Player::onCardBeingMoved on a move onto a stack, cleared on
-    // any move off it. CostPayer reads it; nothing else is derived from it.
-    QString castFromZone;
-    int castTaxOwed = 0;
-    // ALT-S2, server-only: the permanent came back with Unearth and is exiled at the end step or if it would leave.
-    // Cleared on any move off the battlefield.
-    bool unearthed = false;
-    // X-PAID, server-only: the X CostPayer charged for this spell or ability token (Count$xPaid), or -1 when the
-    // server didn't charge one. Set on a paid cast, cleared when it is undone, when the card goes onto a stack
-    // and when it leaves the stack and the battlefield.
-    int xPaid = -1;
-    // ALT-S3, server-only: how many times CostPayer charged this spell's kicker (-1: unknown, the payment was by hand
-    // or sent no count) and whether it charged Buyback. Cleared like xPaid.
-    int timesKicked = -1;
-    bool buybackPaid = false;
-    // PW-LOYALTY, server-only: the game's turn epoch when a loyalty cost was last paid for this permanent (-1: never).
-    // One loyalty ability per planeswalker per turn is read from it; cleared when it leaves the battlefield.
-    int loyaltyPaidEpoch = -1;
-    // ACTIVATION-LIMIT, server-only: activations of each activated ability (by `A:` index) in the turn whose epoch is
-    // activationEpoch. A different game epoch means a new turn, so the counts read as zero.
-    int activationEpoch = -1;
-    QMap<int, int> activationCounts;
-    // On an ability token: its activation was counted against its source and not taken back yet; `resolving` is set
-    // while the resolver runs, so the token leaving the stack then is not a decline.
-    int activationCountedEpoch = -1;
-    bool activationCounted = false;
-    bool resolving = false;
+    /// The per-card rules state (see CardRulesState): everything the rules engine tracks on a card beyond its
+    /// board attributes.
+    CardRulesState rules;
 
 public:
     Server_Card(const CardRef &cardRef, int _id, int _coord_x, int _coord_y, Server_CardZone *_zone = nullptr);
@@ -234,11 +272,11 @@ public:
     }
     int getDamage() const
     {
-        return damage;
+        return rules.damage;
     }
     bool getSummoningSick() const
     {
-        return summoningSick;
+        return rules.summoningSick;
     }
     bool getDoesntUntap() const
     {
@@ -250,97 +288,96 @@ public:
     }
     void setCastInfo(const QString &fromZone, int taxOwed)
     {
-        castFromZone = fromZone;
-        castTaxOwed = taxOwed;
+        rules.castFromZone = fromZone;
+        rules.castTaxOwed = taxOwed;
     }
     int getXPaid() const
     {
-        return xPaid;
+        return rules.xPaid;
     }
     void setXPaid(int value)
     {
-        xPaid = value;
+        rules.xPaid = value;
     }
     int getLoyaltyPaidEpoch() const
     {
-        return loyaltyPaidEpoch;
+        return rules.loyaltyPaidEpoch;
     }
     void setLoyaltyPaidEpoch(int epoch)
     {
-        loyaltyPaidEpoch = epoch;
+        rules.loyaltyPaidEpoch = epoch;
     }
     /// Activations of ability @p abilityIndex during turn @p epoch (0 in any other turn).
     int getActivationCount(int abilityIndex, int epoch) const
     {
-        return activationEpoch == epoch ? activationCounts.value(abilityIndex, 0) : 0;
+        return rules.activationEpoch == epoch ? rules.activationCounts.value(abilityIndex, 0) : 0;
     }
     void addActivation(int abilityIndex, int epoch, int delta = 1)
     {
-        if (activationEpoch != epoch) {
-            activationEpoch = epoch;
-            activationCounts.clear();
+        if (rules.activationEpoch != epoch) {
+            rules.activationEpoch = epoch;
+            rules.activationCounts.clear();
         }
-        const int now = qMax(0, activationCounts.value(abilityIndex, 0) + delta);
+        const int now = qMax(0, rules.activationCounts.value(abilityIndex, 0) + delta);
         if (now == 0) {
-            activationCounts.remove(abilityIndex);
+            rules.activationCounts.remove(abilityIndex);
         } else {
-            activationCounts.insert(abilityIndex, now);
+            rules.activationCounts.insert(abilityIndex, now);
         }
     }
     bool isActivationCounted() const
     {
-        return activationCounted;
+        return rules.activationCounted;
     }
     int getActivationCountedEpoch() const
     {
-        return activationCountedEpoch;
+        return rules.activationCountedEpoch;
     }
     void setActivationCounted(bool value, int epoch = -1)
     {
-        activationCounted = value;
-        activationCountedEpoch = epoch;
+        rules.activationCounted = value;
+        rules.activationCountedEpoch = epoch;
     }
     bool isResolving() const
     {
-        return resolving;
+        return rules.resolving;
     }
     void setResolving(bool value)
     {
-        resolving = value;
+        rules.resolving = value;
     }
     void clearActivations()
     {
-        activationEpoch = -1;
-        activationCounts.clear();
+        rules.clearActivations();
     }
     int getTimesKicked() const
     {
-        return timesKicked;
+        return rules.timesKicked;
     }
     bool isBuybackPaid() const
     {
-        return buybackPaid;
+        return rules.buybackPaid;
     }
     void setKickerPaid(int kicks, bool buyback)
     {
-        timesKicked = kicks;
-        buybackPaid = buyback;
+        rules.timesKicked = kicks;
+        rules.buybackPaid = buyback;
     }
     bool isUnearthed() const
     {
-        return unearthed;
+        return rules.unearthed;
     }
     void setUnearthed(bool value)
     {
-        unearthed = value;
+        rules.unearthed = value;
     }
     const QString &getCastFromZone() const
     {
-        return castFromZone;
+        return rules.castFromZone;
     }
     int getCastTaxOwed() const
     {
-        return castTaxOwed;
+        return rules.castTaxOwed;
     }
     bool isCommander() const
     {
@@ -461,19 +498,19 @@ public:
     }
     const QString &getChosenType() const
     {
-        return chosenType;
+        return rules.chosenType;
     }
     const QString &getChosenColor() const
     {
-        return chosenColor;
+        return rules.chosenColor;
     }
     void setChosenType(const QString &value)
     {
-        chosenType = value;
+        rules.chosenType = value;
     }
     void setChosenColor(const QString &value)
     {
-        chosenColor = value;
+        rules.chosenColor = value;
     }
     /// CHOSEN-STATE: the chosen / imprinted cards that still exist, in the order they were added.
     QList<Server_Card *> getChosenCards() const;
@@ -483,45 +520,39 @@ public:
     /// "Elf, Red": what ServerInfo_Card.chosen and the annotation's "Chosen:" line say; empty when nothing is chosen.
     QString chosenSummary() const
     {
-        QStringList parts;
-        for (const QString &part : {chosenType, chosenColor}) {
-            if (!part.isEmpty()) {
-                parts.append(part);
-            }
-        }
-        return parts.join(QStringLiteral(", "));
+        return rules.chosenSummary();
     }
     const QString &getCopyOf() const
     {
-        return copyOf;
+        return rules.copyOf;
     }
     void setCopyOf(const QString &value)
     {
-        copyOf = value;
+        rules.copyOf = value;
     }
     bool getEtbReplacementApplied() const
     {
-        return etbReplacementApplied;
+        return rules.etbReplacementApplied;
     }
     bool isMonstrous() const
     {
-        return monstrous;
+        return rules.monstrous;
     }
     void setMonstrous(bool value)
     {
-        monstrous = value;
+        rules.monstrous = value;
     }
     bool getEtbCountersApplied() const
     {
-        return etbCountersApplied;
+        return rules.etbCountersApplied;
     }
     void setEtbCountersApplied(bool value)
     {
-        etbCountersApplied = value;
+        rules.etbCountersApplied = value;
     }
     void setEtbReplacementApplied(bool value)
     {
-        etbReplacementApplied = value;
+        rules.etbReplacementApplied = value;
     }
     const QString &getTokenScript() const
     {
@@ -636,15 +667,15 @@ public:
     }
     const QString &getActiveFace() const
     {
-        return activeFace;
+        return rules.activeFace;
     }
     void setActiveFace(const QString &_activeFace)
     {
-        activeFace = _activeFace;
+        rules.activeFace = _activeFace;
     }
     void setSummoningSick(bool sick)
     {
-        summoningSick = sick;
+        rules.summoningSick = sick;
     }
     void setDoesntUntap(bool _doesntUntap)
     {
@@ -687,6 +718,25 @@ public:
         return oldStashedCard;
     }
 
+    /// The one place a card's per-card state is cleared when it moves from @p fromZone to @p toZone (names from
+    /// ZoneNames). @p resetsCard is true when the move wipes the board attributes too (resetState(); any target zone
+    /// without coordinates). The rules fields follow CardRulesState::resetOnZoneChange; the face survives a move
+    /// between the stack and the battlefield.
+    void resetOnZoneChange(const QString &fromZone, const QString &toZone, bool resetsCard);
+    /// A permanent entering the battlefield under the rules engine (see CardRulesState::resetOnEnterBattlefield).
+    void resetOnEnterBattlefield()
+    {
+        rules.resetOnEnterBattlefield();
+    }
+    /// What undo captures of the rules state, and putting back what it restores silently.
+    [[nodiscard]] CardRulesState snapshotRules() const
+    {
+        return rules.snapshot();
+    }
+    void restoreRules(const CardRulesState &snap)
+    {
+        rules.restore(snap);
+    }
     void resetState(bool keepAnnotations = false);
     QString setAttribute(CardAttribute attribute, const QString &avalue, bool allCards);
     QString setAttribute(CardAttribute attribute, const QString &avalue, Event_SetCardAttr *event = nullptr);

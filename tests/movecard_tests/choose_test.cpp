@@ -143,6 +143,9 @@ const char *kScripts[][2] = {
                "A:AB$ ChooseCard | Cost$ T | Choices$ Creature.YouCtrl | Mandatory$ True | SubAbility$ DBDestroy\n"
                "SVar:DBDestroy:DB$ Destroy | Defined$ ChosenCard\n"
                "A:AB$ ChooseCard | Cost$ T | Defined$ You | Choices$ Creature | ChoiceZone$ Hand\n"},
+    {"bouncer", "Name:Test Bouncer\nManaCost:2\nTypes:Artifact\n"
+                "A:AB$ ChooseCard | Cost$ T | Choices$ Creature.YouCtrl | Mandatory$ True | SubAbility$ DBBounce\n"
+                "SVar:DBBounce:DB$ ChangeZone | Origin$ Battlefield | Destination$ Hand | Defined$ ChosenCard\n"},
     {"banner", "Name:Test Banner\nManaCost:2\nTypes:Artifact\n"
                "A:AB$ ChooseColor | Cost$ T | Defined$ You\n"
                "S:Mode$ Continuous | Affected$ Creature.ChosenColor+YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
@@ -153,7 +156,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Test Cave", "Test Elf", "Test Bear", "Test Adaptive", "Test Hue", "Test Solo", "Test Fancy", "Test Player",
-          "Test Goblin", "Test Mox", "Test Picker", "Test Banner"}) {
+          "Test Goblin", "Test Mox", "Test Picker", "Test Bouncer", "Test Banner"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -722,6 +725,47 @@ protected:
         EXPECT_TRUE(reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty())
             << reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).toStdString();
     }
+
+    /// A monstrous creature with a chosen type and colour, chosen and imprinted cards leaves the battlefield through
+    /// @p removerName's ability and comes back with undo: all of it must survive.
+    void checkUndoRestoresRules(const QString &removerName)
+    {
+        startGame();
+        Server_Card *bear = put(players[0], QStringLiteral("Test Bear"));
+        Server_Card *elf = put(players[0], QStringLiteral("Test Elf"));
+        Server_Card *remover = put(players[0], removerName);
+        ASSERT_TRUE(bear && elf && remover);
+        bear->setMonstrous(true);
+        bear->setChosenType(QStringLiteral("Bear"));
+        bear->setChosenColor(QStringLiteral("Green"));
+        bear->setChosenCards({elf});
+        bear->setImprintedCards({elf});
+        bear->setEtbCountersApplied(true);
+        const int bearId = bear->getId();
+
+        runPicking(remover, 0, bear);
+        EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(bearId), nullptr); // it left the battlefield
+
+        ASSERT_EQ(undoResolve(), Response::RespOk);
+        Server_Card *back = nullptr;
+        for (Server_Card *c : zone(players[0], ZoneNames::TABLE)->getCards()) {
+            if (c->getName() == QStringLiteral("Test Bear")) {
+                back = c;
+            }
+        }
+        ASSERT_NE(back, nullptr);
+        EXPECT_TRUE(back->isMonstrous());
+        EXPECT_EQ(back->getChosenType(), QStringLiteral("Bear"));
+        EXPECT_EQ(back->getChosenColor(), QStringLiteral("Green"));
+        ASSERT_EQ(back->getImprintedCards().size(), 1);
+        EXPECT_EQ(back->getImprintedCards().first(), elf);
+        ASSERT_EQ(back->getChosenCards().size(), 1);
+        EXPECT_EQ(back->getChosenCards().first(), elf);
+        EXPECT_TRUE(back->getEtbCountersApplied());
+        ServerInfo_Card info;
+        back->getInfo(&info);
+        EXPECT_EQ(info.chosen(), "Bear, Green");
+    }
 };
 
 TEST_F(ChosenStateTest, RulesReadTheNewForms)
@@ -815,6 +859,17 @@ TEST_F(ChosenStateTest, ChosenCardIsReadByTheNextLinkAndUndone)
     ASSERT_EQ(undoResolve(), Response::RespOk);
     EXPECT_TRUE(picker->getChosenCards().isEmpty());
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 3);
+}
+
+// CARD-STATE-LIFECYCLE: undo puts the whole rules state back, not only the copy.
+TEST_F(ChosenStateTest, UndoRestoresTheFullRulesStateAfterDestroy)
+{
+    checkUndoRestoresRules(QStringLiteral("Test Picker"));
+}
+
+TEST_F(ChosenStateTest, UndoRestoresTheFullRulesStateAfterBounce)
+{
+    checkUndoRestoresRules(QStringLiteral("Test Bouncer"));
 }
 
 TEST_F(ChosenStateTest, ChooseCardFromHandStaysManual)
