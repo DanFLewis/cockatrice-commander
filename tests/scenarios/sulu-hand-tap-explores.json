@@ -1,0 +1,17 @@
+{
+  "name": "sulu-hand-tap-explores",
+  "origin": "Resolving Sulu's Taps offer explores: a land on top goes to hand. Needs the Explore handler from TAPS-TRIGGER.",
+  "automate": true,
+  "cards": ["Lieutenant Hikaru Sulu"],
+  "setup": {
+    "active": "A", "phase": "main1",
+    "A": { "battlefield": ["Lieutenant Hikaru Sulu"], "library_top": ["Forest"] },
+    "B": {}
+  },
+  "steps": [
+    { "by": "A", "ui": "board:tap", "do": "set_attr", "card": "Lieutenant Hikaru Sulu", "attr": "tapped", "value": true,
+      "expect": { "offers": [{ "owner": "A", "source": "Lieutenant Hikaru Sulu" }] } },
+    { "by": "A", "ui": "stack:Resolve", "do": "resolve_offer", "source": "Lieutenant Hikaru Sulu",
+      "expect": { "zones": { "A.hand": ["Forest"] }, "offers": [] } }
+  ]
+}

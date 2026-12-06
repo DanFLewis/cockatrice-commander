@@ -1,0 +1,19 @@
+{
+  "name": "sulu-attack-tap-explores",
+  "origin": "Attacking taps Sulu, the offer resolves and explores (land on top goes to hand). Both halves of TAPS-TRIGGER.",
+  "automate": true,
+  "cards": ["Lieutenant Hikaru Sulu"],
+  "setup": {
+    "active": "A", "phase": "declare_attackers",
+    "A": { "battlefield": ["Lieutenant Hikaru Sulu"], "library_top": ["Forest"] },
+    "B": {}
+  },
+  "steps": [
+    { "by": "A", "ui": "board:declare-attacker", "do": "declare_attacker", "card": "Lieutenant Hikaru Sulu",
+      "defender": { "player": "B" } },
+    { "by": "A", "ui": "combat-bar:Confirm", "do": "confirm_combat",
+      "expect": { "offers": [{ "owner": "A", "source": "Lieutenant Hikaru Sulu" }] } },
+    { "by": "A", "ui": "stack:Resolve", "do": "resolve_offer", "source": "Lieutenant Hikaru Sulu",
+      "expect": { "zones": { "A.hand": ["Forest"] } } }
+  ]
+}
