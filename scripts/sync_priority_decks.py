@@ -121,8 +121,7 @@ def parse_issue_body(body):
             return out
     # Webatrice format: "# key: value" header comments then card lines.
     lines = []
-    body = "
-".join(l for l in body.splitlines() if not l.lstrip().startswith(">"))
+    body = chr(10).join(l for l in body.splitlines() if not l.lstrip().startswith(">"))
     for line in body.splitlines():
         m = re.match(r"^\s*#\s*(\w+)\s*:\s*(.*?)\s*$", line)
         if m and m.group(1).lower() in HEADER_KEYS:

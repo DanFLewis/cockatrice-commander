@@ -128,17 +128,11 @@ class ProcessTests(unittest.TestCase):
 
 
 class WebatriceTests(unittest.TestCase):
-    BODY = ("# name: Partners
-# commander: Thrasios, Triton Hero + Tymna the Weaver
-"
-            "1 Thrasios, Triton Hero
-1 Tymna the Weaver
-1 Sol Ring
-
-"
-            "> 1 Fake Card in notes
-> see https://example.com/notes
-")
+    BODY = chr(10).join([
+        "# name: Partners",
+        "# commander: Thrasios, Triton Hero + Tymna the Weaver",
+        "1 Thrasios, Triton Hero", "1 Tymna the Weaver", "1 Sol Ring", "",
+        "> 1 Fake Card in notes", "> see https://example.com/notes"])
 
     def test_partners_and_blockquotes(self):
         p = s.parse_issue_body(self.BODY)
