@@ -1,4 +1,5 @@
 #include "effect_support.h"
+#include <libcockatrice/rules/gap_report.h>
 
 #include "server_card.h"
 #include "server_counter.h"
@@ -297,14 +298,17 @@ bool evalAmount(const QString &rawText, const EffectPlanContext &ctx, int *out)
     // never again (undo restores the number the step stored). Anything unknown stays manual.
     const QMap<QString, QString> *svars = svarsOf(ctx);
     if (!svars || !ctx.library) {
+        rules::reportGap(QStringLiteral("amount:no-script"), text); // GAP-LOG-2
         return false;
     }
     const rules::CountExpr expr = rules::CountExpr::parseAmount(text, *svars);
     if (!expr.isSupported()) {
+        rules::reportGap(QStringLiteral("amount:unsupported"), text); // GAP-LOG-2: the amount is left to the players
         return false;
     }
     const std::optional<int> computed = expr.evaluate(boardFor(ctx));
     if (!computed) {
+        rules::reportGap(QStringLiteral("amount:uncomputable"), text); // GAP-LOG-2
         return false;
     }
     if (out) {
