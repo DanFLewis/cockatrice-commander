@@ -244,6 +244,7 @@ private:
     QMap<QString, QPair<int, int>> refs; ///< "Name#2" -> (owner index, card id) as placed by setup, for the log only
     Event_PromptRequest lastPrompt;
     QString lastRefusal;
+    QSet<int> lastNotices; // notice types the last command sent
     Response::ResponseCode lastCode = Response::RespOk;
 
     // ----- loading -------------------------------------------------------------------------------------------------
@@ -539,11 +540,13 @@ private:
         lastCode = player->processGameCommand(command, rc, ges);
         ges.sendToGame(game);
         lastRefusal.clear();
+        lastNotices.clear();
         lastPrompt = {};
         for (const auto *item : ges.getGameEventList()) {
             const GameEvent &event = item->getGameEvent();
             if (event.HasExtension(Event_GameLogNotice::ext)) {
                 const auto &notice = event.GetExtension(Event_GameLogNotice::ext);
+                lastNotices.insert(int(notice.notice_type()));
                 if (notice.notice_type() == Event_GameLogNotice::RESOLVE_REFUSED && lastRefusal.isEmpty()) {
                     lastRefusal = QString::fromStdString(notice.reason());
                 }
@@ -947,6 +950,16 @@ private:
             Server_Player *p = playerOf(it.key());
             if (!p || p->getConceded() != it.value().toBool()) {
                 return QString("%1 conceded is %2, expected %3").arg(it.key()).arg(p && p->getConceded()).arg(it.value().toBool());
+            }
+        }
+        const QJsonObject noticeExp = e["notices"].toObject(); // {"COMMANDER_DAMAGE_LETHAL": true}: sent by the last command
+        for (auto it = noticeExp.begin(); it != noticeExp.end(); ++it) {
+            Event_GameLogNotice::NoticeType type;
+            if (!Event_GameLogNotice::NoticeType_Parse(it.key().toStdString(), &type)) {
+                return "unknown notice type " + it.key();
+            }
+            if (lastNotices.contains(int(type)) != it.value().toBool()) {
+                return QString("notice %1 sent is %2, expected %3").arg(it.key()).arg(lastNotices.contains(int(type))).arg(it.value().toBool());
             }
         }
         if (e.contains("active")) {
