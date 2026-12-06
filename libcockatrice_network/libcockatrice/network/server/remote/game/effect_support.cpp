@@ -86,6 +86,7 @@ QString planTokens(const rules::CardScriptLibrary &library,
     plan.attackPlayerId = effect.attackPlayerId;
     plan.attackPlaneswalkers = effect.attackPlaneswalkers;
     plan.ownerIsTargetedController = effect.ownerIsTargetedController;
+    plan.ownerIsTriggeredCardController = effect.ownerIsTriggeredCardController;
     if (!effect.amountExpr.isEmpty()) {
         int computed = 0;
         if (!ctx || !amountOf(link, QStringLiteral("TokenAmount"), *ctx, &computed)) {
@@ -222,6 +223,13 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
             entered->getZone()->getName() == ZoneNames::TABLE) {
             const bool mine = entered->getZone()->getPlayer() == ctx.caster;
             board.triggeredCard = serverrules::factsOf(library, entered, mine);
+        } else if (const auto &lki = ctx.spell->getOfferedEvent().cardLki) {
+            // EVENT-CARD-AMOUNTS: the card is gone or hidden, or the event never had a live card to read; use what it was
+            // when the event happened.
+            rules::CardFacts facts = *lki;
+            facts.youControl = ctx.caster && ctx.spell->getOfferedEvent().cardLkiController == ctx.caster->getPlayerId();
+            facts.isSource = false;
+            board.triggeredCard = facts;
         }
     }
     if (ctx.caster) {
