@@ -2152,6 +2152,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
         }
         const rules::ScriptAbility &link = supportedLinks.at(linkIndex);
         const QString api = link.api;
+        // PUTCOUNTER-NUM: what the previous link targeted, before this link binds its own arrows.
+        handlerContext.parentTargetCard = handlerContext.targetCard;
+        handlerContext.parentTargetController = handlerContext.targetController;
         if (link.has(QStringLiteral("ValidTgts")) && !wardOffer) {
             // TGT-LINKS: this link acts on its own targets; one with none left does nothing.
             allTargets = linkTargets.value(linkIndex);

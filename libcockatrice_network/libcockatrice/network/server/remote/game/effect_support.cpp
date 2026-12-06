@@ -274,6 +274,16 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
             board.targetPower = target.power;
         }
     }
+    if (ctx.parentTargetCard) {
+        rules::CardFacts parent =
+            serverrules::factsOf(library, ctx.parentTargetCard, ctx.parentTargetController == ctx.caster);
+        if (ctx.parentTargetCard->getFaceDown()) {
+            parent.typesKnown = false;
+            parent.powerKnown = false;
+            parent.cmcKnown = false;
+        }
+        board.parentTargetedCard = parent;
+    }
     return board;
 }
 

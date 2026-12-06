@@ -288,6 +288,10 @@ bool amountIsComputable(const ScriptAbility &ability, const QString &key, const 
     if (!triggerValuesAvailable(expr, triggerScope)) {
         return false;
     }
+    // PUTCOUNTER-NUM: the previous link's target (`ParentTargeted$...`) must be an earlier link's; this link's arrow is not it.
+    if (expr.usesParentTarget() && !hasTarget) {
+        return false;
+    }
     // A count of the target needs an arrow to a card, either on this link or an earlier link in the chain.
     return !expr.usesTarget() || hasTarget || ability.has(QStringLiteral("ValidTgts"));
 }
@@ -939,6 +943,14 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen,
             if (digNum.isSupported() && !digNum.usesTarget() && triggerValuesAvailable(digNum, triggerScope)) {
                 registeredReasons.removeAll(QStringLiteral("expr:Dig.DigNum"));
             }
+        }
+        // PUTCOUNTER-NUM: the counter family reads the link alone; its computed CounterNum stands when the amount can be
+        // worked out from the chain (an earlier link's target) and the trigger's event.
+        if (ability.api == QLatin1String("PutCounter") && svars &&
+            registeredReasons.contains(QStringLiteral("expr:PutCounter.CounterNum")) &&
+            amountIsComputable(ability, QStringLiteral("CounterNum"), ability.param(QStringLiteral("CounterNum")), svars,
+                               triggerScope, hasTarget)) {
+            registeredReasons.removeAll(QStringLiteral("expr:PutCounter.CounterNum"));
         }
         reasons.append(registeredReasons);
         reasons.append(triggeredReasons);
