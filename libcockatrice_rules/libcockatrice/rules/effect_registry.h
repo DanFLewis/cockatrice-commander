@@ -100,6 +100,7 @@ void registerChooseChecks(EffectRegistry &registry);
 void registerExploreChecks(EffectRegistry &registry);
 void registerLibraryLookChecks(EffectRegistry &registry);
 void registerDigUntilChecks(EffectRegistry &registry);
+void registerDiscoverChecks(EffectRegistry &registry);
 void registerSetStateChecks(EffectRegistry &registry);
 void registerZoneChecks(EffectRegistry &registry);
 void registerZoneAllChecks(EffectRegistry &registry);
