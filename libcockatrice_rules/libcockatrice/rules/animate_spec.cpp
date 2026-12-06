@@ -259,6 +259,8 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 spec.duration = Permanent;
             } else if (value == QLatin1String("UntilHostLeavesPlay")) {
                 spec.duration = UntilHostLeavesPlay;
+            } else if (value == QLatin1String("UntilYourNextTurn")) {
+                spec.duration = UntilYourNextTurn;
             } else {
                 refuse(spec, QStringLiteral("duration:") + value);
             }

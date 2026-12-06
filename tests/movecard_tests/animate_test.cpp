@@ -94,6 +94,7 @@ const char *kScripts[][2] = {
     {"rally", "Name:Test Rally\nManaCost:2 G\nTypes:Sorcery\nA:SP$ AnimateAll | ValidCards$ Land.YouCtrl | Power$ 2 | Toughness$ 2 | Types$ Creature | Keywords$ Haste\n"},
     {"rallyforever", "Name:Test Rally Forever\nManaCost:2 G\nTypes:Sorcery\nA:SP$ AnimateAll | ValidCards$ Land | Power$ 1 | Toughness$ 1 | Types$ Creature | Duration$ Permanent\n"},
     {"hostly", "Name:Test Hostly\nManaCost:2 G\nTypes:Sorcery\nA:SP$ Animate | ValidTgts$ Land | Power$ 1 | Toughness$ 1 | Duration$ UntilHostLeavesPlay\n"},
+    {"stay", "Name:Test Stay\nManaCost:1 G\nTypes:Instant\nA:SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Types$ Creature | Duration$ UntilYourNextTurn\n"},
     {"meadow", "Name:Test Meadow\nTypes:Land\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -101,7 +102,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Awaken", "Test Awaken", "Test Bless", "Test Forever", "Test Rally", "Test Rally Forever", "Test Hostly"}) {
+    for (const char *name : {"Test Awaken", "Test Awaken", "Test Bless", "Test Forever", "Test Rally", "Test Rally Forever", "Test Hostly", "Test Stay"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -346,6 +347,24 @@ TEST_F(AnimateTest, PermanentDurationSurvivesTheTurnAndLeavesWithThePermanent)
     GameEventStorage moveGes;
     ASSERT_EQ(players[0]->moveCard(moveGes, table, {&move}, grave, 0, 0), Response::RespOk);
     game->recomputeStatics(moveGes);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(AnimateTest, UntilYourNextTurnSurvivesTheTurnAndLapsesAtYourNextTurn)
+{
+    EXPECT_TRUE(rules::checkAbilityLink(rules::ScriptAbility::parse("SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Duration$ UntilYourNextTurn"), false, nullptr).isEmpty());
+    startGame();
+    Server_Card *land = put(players[0], "Test Meadow", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Stay", ZoneNames::STACK);
+    ASSERT_NE(land, nullptr);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(arrow(players[0], spell, land), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    game->setActivePlayer(1);
+    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    game->setActivePlayer(0);
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }
 

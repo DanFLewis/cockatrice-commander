@@ -281,8 +281,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     }
 
     const QString duration = link.param(QStringLiteral("Duration")).trimmed();
-    if (duration == QLatin1String("Permanent") && (!spec.triggers.isEmpty() || !spec.replacements.isEmpty())) {
-        spec.permanent = true; // an emblem: the triggers and replacements stay for the rest of the game
+    if (duration == QLatin1String("Permanent")) {
+        spec.permanent = true; // an emblem: the statics, triggers and replacements stay for the rest of the game
+    } else if (duration == QLatin1String("UntilYourNextTurn")) {
+        spec.untilNextTurn = true; // lapses when its controller's next turn begins (their untap)
     } else if (!endOfTurnDuration(duration)) {
         spec.reasons.append(QStringLiteral("duration:") + duration);
     }
