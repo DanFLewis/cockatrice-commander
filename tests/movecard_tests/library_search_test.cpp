@@ -118,20 +118,8 @@ const char *kScripts[][2] = {
                   "ManaCost:G\n"
                   "Types:Instant\n"
                   "A:SP$ ChangeZone | Origin$ Library | Destination$ Library | LibraryPosition$ 0 | ChangeType$ Creature | ChangeNum$ 1\n"},
-    {"instanttutor", "Name:Test Instant Tutor
-ManaCost:1 U
-Types:Sorcery
-A:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Instant
-"},
-    {"split", "Name:Test Left
-ManaCost:1 R
-Types:Instant
-AlternateMode:Split
-ALTERNATE
-Name:Test Right
-ManaCost:2 G
-Types:Instant
-"},
+    {"instanttutor", "Name:Test Instant Tutor\nManaCost:1 U\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Instant\n"},
+    {"split", "Name:Test Left\nManaCost:1 R\nTypes:Instant\nAlternateMode:Split\nALTERNATE\nName:Test Right\nManaCost:2 G\nTypes:Instant\n"},
     {"forest", "Name:Test Forest\nManaCost:no cost\nTypes:Basic Land Forest\n"},
     {"capped", "Name:Test Capped Tutor\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Artifact.cmcLEX\nSVar:X:Count$Valid Land.YouCtrl\n"},
     {"gem", "Name:Test Gem\nManaCost:2\nTypes:Artifact\n"},
