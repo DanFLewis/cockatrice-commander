@@ -39,6 +39,9 @@ const QString kFamily = QStringLiteral("DigUntil");
 
 /// The most cards one DigUntil reveals; a longer reveal stays manual.
 constexpr int kMaxRevealed = 60;
+/// The most revealed cards the server can't check that one dig asks its player about, one prompt each; past that the
+/// dig is mostly by hand anyway.
+constexpr int kMaxUncheckedAsks = 5;
 
 QVariantList toVariants(const QList<int> &ids)
 {
@@ -260,6 +263,7 @@ public:
 
         Server_Card *found = nullptr;
         QList<Server_Card *> revealed;
+        int unchecked = 0;
         for (Server_Card *card : deck->getCards()) {
             if (revealed.size() >= kMaxRevealed) {
                 return QStringLiteral("this would reveal more than %1 cards; resolve it by hand").arg(kMaxRevealed);
@@ -267,9 +271,34 @@ public:
             rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true, false);
             facts.ownerKnown = true; // a library is its owner's
             facts.youOwn = true;
-            const rules::Match m = selector.matches(facts);
+            rules::Match m = selector.matches(facts);
             if (m == rules::Match::Unknown) {
-                return QStringLiteral("a card in the library can't be checked against %1; resolve it by hand").arg(valid);
+                // The server can't read this card: it is revealed anyway, so its player says whether it is the one.
+                if (++unchecked > kMaxUncheckedAsks) {
+                    return QStringLiteral("more than %1 revealed cards can't be checked against %2; resolve it by hand")
+                        .arg(kMaxUncheckedAsks)
+                        .arg(valid);
+                }
+                PromptSpec ask;
+                ask.kind = PromptSpec::PickCards;
+                ask.responderId = player->getPlayerId();
+                ask.min = 0;
+                ask.max = 1;
+                ask.text = QStringLiteral("Revealing until %1: the server can't check this card; choose it if it is one, "
+                                          "or none to keep revealing")
+                               .arg(valid);
+                PromptOption o;
+                o.key = QStringLiteral("c%1").arg(card->getId());
+                o.label = effectsupport::uncheckedLabel(card->getName());
+                o.playerId = player->getPlayerId();
+                o.zoneName = ZoneNames::DECK;
+                o.cardId = positionOf(deck, card->getId());
+                ask.options.append(o);
+                QStringList keys;
+                if (!ctx.ask(ask, keys)) {
+                    return {}; // the resolver reports the question, or why the stored answer no longer fits
+                }
+                m = keys.isEmpty() ? rules::Match::No : rules::Match::Yes;
             }
             revealed.append(card);
             if (m == rules::Match::Yes) {

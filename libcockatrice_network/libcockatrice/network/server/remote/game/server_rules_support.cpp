@@ -66,6 +66,19 @@ const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Ser
     return choice ? &choice.script->faces[choice.face] : nullptr;
 }
 
+std::shared_ptr<const rules::CardScript> splitAwayFromStack(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    if (card->isOfferedTrigger() || !card->getTokenScript().isEmpty() || !card->getCopyOf().isEmpty()) {
+        return nullptr;
+    }
+    const Server_CardZone *zone = card->getZone();
+    if (!zone || zone->getName() == ZoneNames::STACK || zone->getName() == ZoneNames::TABLE) {
+        return nullptr; // on the stack one half is cast; a Room on the battlefield has its own rules
+    }
+    const auto lookup = library.find(card->getName());
+    return lookup && lookup.face < 0 && lookup.script->isSplit() ? lookup.script : nullptr;
+}
+
 namespace
 {
 thread_local bool grantingTypes = false; ///< a grant's own selector is being matched: it sees printed types only
@@ -195,6 +208,25 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
                               facts.types.contains(QStringLiteral("Tribal"));
         for (const QString &keyword : face->keywords) {
             facts.changeling = facts.changeling || (creature && keyword.trimmed() == QLatin1String("Changeling"));
+        }
+    } else if (const auto split = splitAwayFromStack(library, card)) {
+        // 709.4: away from the stack (library, hand, graveyard, exile) a split card has both halves' characteristics
+        // combined, and its mana value is the sum of the halves'.
+        facts.typesKnown = true;
+        facts.cmcKnown = true;
+        facts.cmc = 0;
+        facts.keywordsKnown = true;
+        for (const rules::CardFace &half : split->faces) {
+            facts.cmc += rules::ManaCost::parse(half.manaCost).manaValue();
+            for (const QString &type : half.types.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+                if (!facts.types.contains(type)) {
+                    facts.types.append(type);
+                }
+            }
+            facts.keywords.append(half.keywords);
+        }
+        if (!facts.tokenKnown) {
+            facts.tokenKnown = true;
         }
     } else if (int p = 0, t = 0; !card->getPT().isEmpty() || rules::parsePT(card->getBasePT(), p, t)) {
         facts.types = {QStringLiteral("Creature")}; // a token with P/T; its other types are unknown

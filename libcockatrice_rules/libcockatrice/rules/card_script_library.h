@@ -46,7 +46,12 @@ public:
     [[nodiscard]] std::shared_ptr<const CardScript> findToken(const QString &key) const;
     [[nodiscard]] int tokenCount() const;
 
+    /// The script for a card name: exact (any case) first, then with accents, typographic quotes and the spacing
+    /// around " // " folded away. A split card's joined name has face -1; the joined "Front // Back" name of an
+    /// adventure, omen, prepare, modal or double-faced card is its front face.
     [[nodiscard]] Lookup find(const QString &cardName) const;
+    /// The key find() falls back to: lower case, no accents, plain quotes, " // " spaced. For tests.
+    [[nodiscard]] static QString foldName(const QString &name);
     [[nodiscard]] int size() const;
     /// Every creature subtype on a `Types:` line of a Creature, Kindred or Tribal face indexed so far, sorted. Empty when
     /// no such script was indexed (no cardsfolder).
@@ -62,9 +67,11 @@ private:
         QString faceName; ///< Empty for a split card's joined name.
     };
     void indexText(const QString &path, const QString &text);
+    static const QSet<QString> &twoFacedModes();
 
     mutable QMutex mutex;
     QHash<QString, Entry> byName; ///< Keyed by lower-case name.
+    QHash<QString, Entry> byFoldedName; ///< Keyed by foldName().
     QHash<QString, QString> tokenPaths; ///< Token scripts, keyed by lower-case file base name.
     QHash<QString, QString> inlineText; ///< Scripts added with addScript().
     QStringList allPaths;
