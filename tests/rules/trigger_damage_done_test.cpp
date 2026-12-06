@@ -127,8 +127,12 @@ TEST(TriggerDamageDone, ShapesTheServerCannotJudgeNameTheirReason)
                      "Execute$ X")
                   .unsupported,
               (QStringList{"trigger-param:DamageDone.DamageAmount"}));
-    EXPECT_EQ(specOf("Mode$ DamageDoneOnce | ValidTarget$ Player | IsPresent$ Creature | Execute$ X").unsupported,
-              (QStringList{"trigger-param:DamageDoneOnce.IsPresent"}));
+    // IsPresent$ alone is the shared intervening-if gate since TRIG-COND (#282). A gate it cannot judge (PresentZone$ Hand)
+    // keeps the trigger manual and names each gate parameter.
+    EXPECT_TRUE(specOf("Mode$ DamageDoneOnce | ValidTarget$ Player | IsPresent$ Creature | Execute$ X").unsupported.isEmpty());
+    EXPECT_EQ(specOf("Mode$ DamageDoneOnce | ValidTarget$ Player | IsPresent$ Creature | PresentZone$ Hand | Execute$ X")
+                  .unsupported,
+              (QStringList{"trigger-param:DamageDoneOnce.IsPresent", "trigger-param:DamageDoneOnce.PresentZone"}));
     EXPECT_EQ(specOf("Mode$ DamageDone | ValidTarget$ Player | CombatDamage$ Maybe | Execute$ X").unsupported,
               (QStringList{"trigger-param:DamageDone.CombatDamage"}));
     EXPECT_EQ(specOf("Mode$ DamageDone | ValidTarget$ Player | OptionalDecider$ Opponent | Execute$ X").unsupported,
