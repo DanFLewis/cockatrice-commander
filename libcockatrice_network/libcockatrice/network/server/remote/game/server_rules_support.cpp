@@ -174,6 +174,7 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     facts.tapped = card->getTapped();
     facts.youControl = youControl;
     facts.isSource = isSource;
+    facts.onStackZone = card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::STACK); // I-009
     facts.sourceAttachedTo = sourceAttachedTo;
     facts.attacking = card->getAttacking();
     facts.kickedKnown = card->getTimesKicked() >= 0; // recorded by CostPayer when the kicker was paid or declined
