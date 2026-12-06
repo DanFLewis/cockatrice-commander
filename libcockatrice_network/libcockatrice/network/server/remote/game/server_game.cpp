@@ -966,6 +966,22 @@ void Server_Game::addPlayer(Server_AbstractUserInterface *userInterface,
     createGameJoinedEvent(newParticipant, rc, false);
 }
 
+void Server_Game::captureEventCardFacts(TriggerEvent &event) const
+{
+    if (event.facts.typesKnown || event.facts.powerKnown || event.facts.cmcKnown || event.faceDown) {
+        return;
+    }
+    if (!rules::triggerScopeFor(event.kind).hasTriggeredCardFacts || event.kind == rules::TriggerSpec::Event::ZoneChanged ||
+        event.kind == rules::TriggerSpec::Event::SpellCast) {
+        return; // a hidden move stays hidden; a cast spell carries its own SpellFacts
+    }
+    const auto *card = qobject_cast<const Server_Card *>(event.subject.data());
+    const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
+    if (card && library && !card->getFaceDown()) {
+        event.facts = serverrules::factsOf(*library, card, true);
+    }
+}
+
 void Server_Game::noteEntered(QObject *card)
 {
     noteCardEvent(rules::TriggerSpec::Event::Entered, card);
