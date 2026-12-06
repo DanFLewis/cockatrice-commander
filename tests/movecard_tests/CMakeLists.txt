@@ -351,6 +351,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  damage_source_test
+  SOURCES
+  damage_source_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   fight_test
   SOURCES
   fight_test.cpp
@@ -1343,6 +1356,9 @@ cockatrice_add_test(
   cast_restrict_test
   SOURCES
   cast_restrict_test.cpp
+  undo_fidelity_test
+  SOURCES
+  undo_fidelity_test.cpp
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng
