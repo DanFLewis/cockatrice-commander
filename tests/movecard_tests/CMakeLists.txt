@@ -728,6 +728,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  sac_discard_mode_test
+  SOURCES
+  sac_discard_mode_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   wheels_test
   SOURCES
   wheels_test.cpp
