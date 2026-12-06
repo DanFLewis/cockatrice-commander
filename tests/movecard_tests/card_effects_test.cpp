@@ -20,6 +20,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
@@ -3774,16 +3775,101 @@ TEST_F(OfferedTriggersTest, ResolveOnAPermanentSpellWithAutomationOffStaysRefuse
     EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Bear"), 1);
 }
 
-TEST_F(OfferedTriggersTest, PlainLandAndUnsupportedRevealLandStayUntapped)
+TEST_F(OfferedTriggersTest, PlainLandStaysUntapped)
 {
     startGame();
     GameEventStorage ges;
     enter("Test Mire", ges);
-    enter("Test Revealland", ges);
-    for (Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
-        EXPECT_FALSE(card->getTapped()) << card->getName().toStdString();
-    }
+    EXPECT_FALSE(zone(players[0], ZoneNames::TABLE)->getCards().last()->getTapped());
     EXPECT_TRUE(noticesOf(ges, Event_GameLogNotice::ENTERED_TAPPED).isEmpty());
+}
+
+TEST_F(OfferedTriggersTest, RevealLandPromptsRevealOrEntersTapped)
+{
+    startGame();
+    ResponseContainer rc(0);
+    Server_Card *island = inHand(players[0], "Island");
+    ASSERT_NE(island, nullptr);
+    // Only the matching hand card is offered, plus "Enter tapped".
+    GameEventStorage ges;
+    enter("Test Revealland", ges);
+    Server_Card *land = zone(players[0], ZoneNames::TABLE)->getCards().last();
+    ASSERT_EQ(land->getName(), "Test Revealland");
+    EXPECT_FALSE(land->getTapped()) << "waiting on the reveal prompt";
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(game->getPendingResolve()->enterTapUnlessReveal);
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
+    const QList<PromptOption> options = game->getPendingResolve()->spec.options;
+    ASSERT_GE(options.size(), 2);
+    for (int i = 0; i + 1 < options.size(); ++i) {
+        EXPECT_TRUE(options[i].label.endsWith("Island")) << options[i].label.toStdString();
+    }
+    EXPECT_EQ(options.last().key, "decline");
+    {
+        Command_PromptResponse resp;
+        resp.set_prompt_id(game->getPendingResolve()->promptId);
+        resp.add_option(0);
+        GameEventStorage ansGes;
+        ASSERT_EQ(players[0]->cmdPromptResponse(resp, rc, ansGes), Response::RespOk);
+        EXPECT_EQ(game->getPendingResolve(), nullptr);
+        EXPECT_FALSE(land->getTapped());
+        bool revealed = false;
+        for (const auto *item : ansGes.getGameEventList()) {
+            revealed = revealed || item->getGameEvent().HasExtension(Event_RevealCards::ext);
+        }
+        EXPECT_TRUE(revealed);
+    }
+
+    // Re-enter and decline: enters tapped.
+    {
+        CardToMove m;
+        m.set_card_id(land->getId());
+        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&m}, zone(players[0], ZoneNames::HAND), 0, 0),
+                  Response::RespOk);
+    }
+    GameEventStorage ges2;
+    enter("Test Revealland", ges2);
+    land = zone(players[0], ZoneNames::TABLE)->getCards().last();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    {
+        Command_PromptResponse resp;
+        resp.set_prompt_id(game->getPendingResolve()->promptId);
+        resp.add_option(game->getPendingResolve()->spec.options.size() - 1);
+        GameEventStorage ansGes;
+        ASSERT_EQ(players[0]->cmdPromptResponse(resp, rc, ansGes), Response::RespOk);
+        EXPECT_TRUE(land->getTapped());
+        EXPECT_EQ(noticesOf(ansGes, Event_GameLogNotice::ENTERED_TAPPED).size(), 1);
+    }
+
+    // No Island in hand: enters tapped without a prompt.
+    {
+        CardToMove m;
+        m.set_card_id(land->getId());
+        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&m}, zone(players[0], ZoneNames::HAND), 0, 0),
+                  Response::RespOk);
+    }
+    for (Server_Card *card : zone(players[0], ZoneNames::HAND)->getCards()) {
+        if (card->getName() == "Island") {
+            GameEventStorage moveGes;
+            ASSERT_EQ(moveOne(players[0], card, ZoneNames::HAND, ZoneNames::GRAVE, moveGes), Response::RespOk);
+        }
+    }
+    GameEventStorage ges3;
+    enter("Test Revealland", ges3);
+    land = zone(players[0], ZoneNames::TABLE)->getCards().last();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(land->getTapped());
+    EXPECT_EQ(noticesOf(ges3, Event_GameLogNotice::ENTERED_TAPPED).size(), 1);
+}
+
+TEST_F(OfferedTriggersTest, RevealLandDoesNothingWithAutomationOff)
+{
+    startGame(false);
+    inHand(players[0], "Island");
+    GameEventStorage ges;
+    enter("Test Revealland", ges);
+    EXPECT_FALSE(zone(players[0], ZoneNames::TABLE)->getCards().last()->getTapped());
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
 }
 
 TEST_F(OfferedTriggersTest, ConditionalPresentLandsEvaluatePreEtbBoard)

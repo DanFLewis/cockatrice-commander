@@ -284,12 +284,29 @@ TEST(ReplacementEnterTapped, ConditionalAndPayLifeModes)
         EXPECT_EQ(s.enterTapped.payLife, 2);
     }
 
+    // SNARL: UnlessCost$ Reveal<1/Type;Type/description>.
+    {
+        CardFace f;
+        f.replacements.append(ScriptAbility::parse(rLine));
+        f.svars.insert("LandTapped", "DB$ Tap | ETB$ True | Defined$ Self | UnlessCost$ Reveal<1/Plains;Swamp/Plains or "
+                                     "Swamp> | UnlessPayer$ You | StackDescription$ enters tapped.");
+        const ReplacementSpec s = parse(f);
+        EXPECT_EQ(s.kind, ReplacementSpec::SelfEntersTapped);
+        EXPECT_EQ(s.enterTapped.mode, ReplacementSpec::EnterTapped::UnlessReveal);
+        CardFacts swamp;
+        swamp.typesKnown = true;
+        swamp.types = {"Basic", "Land", "Swamp"};
+        EXPECT_EQ(s.enterTapped.selector.matches(swamp), Match::Yes);
+        swamp.types = {"Basic", "Land", "Island"};
+        EXPECT_EQ(s.enterTapped.selector.matches(swamp), Match::No);
+    }
+
     // Unsupported variants stay manual.
     {
         CardFace reveal;
         reveal.replacements.append(ScriptAbility::parse(rLine));
         reveal.svars.insert("LandTapped",
-                            "DB$ Tap | ETB$ True | Defined$ Self | UnlessCost$ Reveal<1/Island> | UnlessPayer$ You");
+                            "DB$ Tap | ETB$ True | Defined$ Self | UnlessCost$ Behold<1/Island> | UnlessPayer$ You");
         EXPECT_EQ(parse(reveal).kind, ReplacementSpec::Unsupported);
 
         CardFace badPayer;
