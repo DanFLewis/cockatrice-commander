@@ -1,6 +1,7 @@
 #include "server_mana.h"
 
 #include "effect_support.h"
+#include "server_arrow.h"
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_counter.h"
@@ -1220,12 +1221,64 @@ void considerCostStatic(CostChanges &out,
         case rules::Match::Yes:
             break;
     }
+    const QList<Server_Player *> players = serverrules::livePlayers(game);
+    std::optional<rules::BoardView> board;
+    auto boardNow = [&]() -> const rules::BoardView & {
+        if (!board) {
+            board = serverrules::buildBoard(players, library, controller, source,
+                                            serverrules::anyTypeChangingStatic(players, library));
+        }
+        return *board;
+    };
+    // COST-COND: IsPresent$ / CheckSVar$ / Condition$ are measured now, from the static's own side of the table.
+    if (mod.condition.conditional) {
+        const rules::Match holds = mod.condition.evaluate(mod.condition.measure(boardNow(), sourceFace.svars));
+        if (holds == rules::Match::No) {
+            return;
+        }
+        if (holds == rules::Match::Unknown) {
+            veto();
+            return;
+        }
+    }
+    // COST-COND: ValidTarget$ depends on what the spell or ability targets: read from the arrows drawn so far. With
+    // none drawn the cost isn't known yet (the payer sees it change once the targets are chosen).
+    if (mod.hasValidTarget) {
+        bool any = false;
+        bool unknown = false;
+        bool seen = false;
+        for (const Server_Arrow *arrow : caster->getArrows()) {
+            const Server_Card *start = arrow->getStartCard();
+            if (!start || (start != spell && start->getOfferedTriggerSource() != spell)) {
+                continue;
+            }
+            seen = true;
+            const Server_ArrowTarget *item = arrow->getTargetItem();
+            rules::Match m = rules::Match::Unknown;
+            if (const auto *card = dynamic_cast<const Server_Card *>(item)) {
+                const Server_AbstractPlayer *owner = card->getZone() ? card->getZone()->getPlayer() : nullptr;
+                const rules::CardFacts targetFacts =
+                    serverrules::factsOf(library, card, owner == controller, card == source, false, source);
+                m = mod.validTarget.matches(targetFacts);
+            } else if (dynamic_cast<const Server_Player *>(item) &&
+                       !mod.validTargetText.contains(QLatin1String("Player")) &&
+                       !mod.validTargetText.contains(QLatin1String("Any"))) {
+                m = rules::Match::No; // a card selector never matches a player
+            }
+            any = any || m == rules::Match::Yes;
+            unknown = unknown || m == rules::Match::Unknown;
+        }
+        if (!any && (!seen || unknown)) {
+            veto();
+            return;
+        }
+        if (!any) {
+            return;
+        }
+    }
     if (mod.counted) {
         // A reduction or raise "for each ...": counted now, from the static's own side of the table.
-        const QList<Server_Player *> players = serverrules::livePlayers(game);
-        const rules::BoardView board = serverrules::buildBoard(players, library, controller, source,
-                                                               serverrules::anyTypeChangingStatic(players, library));
-        const std::optional<int> value = mod.count.evaluate(board);
+        const std::optional<int> value = mod.count.evaluate(boardNow());
         if (!value) {
             veto();
             return;
