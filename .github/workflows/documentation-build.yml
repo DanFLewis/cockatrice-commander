@@ -4,14 +4,6 @@ permissions:
   contents: read    # write permission to the destination repo come from 'deploy_key'
 
 on:
-  pull_request:
-    paths:
-      - 'docs/**'
-      - '.github/workflows/documentation-build.yml'
-      - 'Doxyfile'
-  release:
-    types:
-      - published    # publishing of stable releases and pre-releases
   workflow_dispatch:
 
 # Cancel earlier, unfinished runs of this workflow on the same branch (unless on release)
