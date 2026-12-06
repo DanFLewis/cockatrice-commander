@@ -80,6 +80,8 @@ add_library(
   game/effects/tap_untap_handler.cpp
   game/effects/tap_untap_all_handler.cpp
   game/effects/proliferate_handler.cpp
+  game/effects/amass_handler.cpp
+  game/effects/protection_handler.cpp
   game/server_abilities.cpp
   game/effects/zone_handler.cpp
   game/effects/zone_all_handler.cpp
