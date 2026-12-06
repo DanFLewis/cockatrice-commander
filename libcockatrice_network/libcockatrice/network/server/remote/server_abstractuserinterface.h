@@ -63,7 +63,7 @@ public:
 
     /**
      * @brief Refuses a commander-rules create or join: queues a server message with the reason.
-     * @return The response code to return (RespClientUpdateRequired).
+     * @return The response code to return (RespFunctionNotAllowed).
      */
     static Response::ResponseCode refuseCommanderRulesClient(ResponseContainer &rc);
 

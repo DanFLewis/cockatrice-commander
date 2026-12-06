@@ -153,5 +153,5 @@ Response::ResponseCode Server_AbstractUserInterface::refuseCommanderRulesClient(
     event.set_message(std::string("Commander-rules games need a client that supports the \"") +
                       COMMANDER_RULES_CLIENT_FEATURE + "\" feature. This client does not; use webatrice.");
     rc.enqueuePostResponseItem(ServerMessage::SESSION_EVENT, prepareSessionEvent(event));
-    return Response::RespClientUpdateRequired;
+    return Response::RespFunctionNotAllowed;
 }

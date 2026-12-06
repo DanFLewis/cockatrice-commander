@@ -172,7 +172,7 @@ TEST_F(CommanderClientGateTest, CreateWithFeatureSucceedsWithoutIsRefused)
 
     EXPECT_EQ(createGame(withFeature, true), Response::RespOk);
     const int before = withoutFeature.serverMessages;
-    EXPECT_EQ(createGame(withoutFeature, true), Response::RespClientUpdateRequired);
+    EXPECT_EQ(createGame(withoutFeature, true), Response::RespFunctionNotAllowed);
     EXPECT_EQ(withoutFeature.serverMessages, before + 1); // the reason string
     // a non-commander game stays open to a client without the feature
     EXPECT_EQ(createGame(withoutFeature, false), Response::RespOk);
@@ -188,9 +188,9 @@ TEST_F(CommanderClientGateTest, JoinCommanderGameAsPlayerSpectatorAndJudge)
     const int gameId = lastGameId();
     ASSERT_GE(gameId, 0);
 
-    EXPECT_EQ(joinGame(withoutFeature, gameId, false), Response::RespClientUpdateRequired);
-    EXPECT_EQ(joinGame(withoutFeature, gameId, true), Response::RespClientUpdateRequired);
-    EXPECT_EQ(joinGame(withoutFeature, gameId, true, true), Response::RespClientUpdateRequired);
+    EXPECT_EQ(joinGame(withoutFeature, gameId, false), Response::RespFunctionNotAllowed);
+    EXPECT_EQ(joinGame(withoutFeature, gameId, true), Response::RespFunctionNotAllowed);
+    EXPECT_EQ(joinGame(withoutFeature, gameId, true, true), Response::RespFunctionNotAllowed);
     EXPECT_EQ(joinGame(withFeature, gameId, false), Response::RespOk);
 }
 

@@ -136,7 +136,7 @@ player from moving on.
 - The desktop client ignores prompts, so a prompt always has a timeout and a manual fallback.
 - Commander-rules games need the `commander_rules_v1` client feature (Dan, 2026-12-06). A session that
   didn't advertise it at login can't create, join, spectate or judge one; the server answers
-  `RespClientUpdateRequired` with a server message naming the feature. Non-commander games and replays
+  `RespFunctionNotAllowed` with a server message naming the feature. Non-commander games and replays
   stay open to every client. Because the only client that can enter these games is webatrice, new
   commander-rules work no longer has to degrade for old clients. The desktop client doesn't advertise
   the feature, so it stays refused.
