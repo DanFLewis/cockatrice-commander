@@ -421,6 +421,8 @@ const char *kScripts[][2] = {
     {"offer", "Name:Test Offer\nManaCost:U\nTypes:Instant\n"
               "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card.nonCreature | SubAbility$ DBToken\n"
               "SVar:DBToken:DB$ Token | TokenAmount$ 2 | TokenScript$ c_a_rock_test | TokenOwner$ TargetedController\n"},
+    {"hulk", "Name:Test Hulk\nManaCost:5\nTypes:Creature Human\nPT:6/6\n"},
+    {"elfling", "Name:Test Elfling\nManaCost:1 G\nTypes:Creature Elf\nPT:3/3\n"},
 };
 
 std::string makeDeck()
@@ -6213,10 +6215,11 @@ TEST_F(PromptTest, RealGreatestPowerNonHumanCharmDrawsThatMany)
     text.replace("Name:Return of the Wildspeaker", "Name:Mystery Card");
     server.library.addScript("r/real_wildspeaker.txt", text);
     startGame();
-    put(players[0], "Test Hulk", ZoneNames::TABLE);    // Human 6/6: excluded
-    put(players[0], "Test Elfling", ZoneNames::TABLE); // 3/3
-    put(players[0], "Test Bear", ZoneNames::TABLE);    // 2/2
-    put(players[1], "Test Titan", ZoneNames::TABLE);   // the opponent's 4/4 does not count
+    // The client sets a permanent's P/T when it enters, so do the same here.
+    put(players[0], "Test Hulk", ZoneNames::TABLE)->setPT("6/6");    // Human: excluded
+    put(players[0], "Test Elfling", ZoneNames::TABLE)->setPT("3/3");
+    put(players[0], "Test Bear", ZoneNames::TABLE)->setPT("2/2");
+    put(players[1], "Test Titan", ZoneNames::TABLE)->setPT("4/4"); // the opponent's does not count
     Server_Card *spell = put(players[0], "Mystery Card", ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);
     const int hand = count(players[0], ZoneNames::HAND);
@@ -6227,7 +6230,9 @@ TEST_F(PromptTest, RealGreatestPowerNonHumanCharmDrawsThatMany)
     ASSERT_TRUE(request.has_prompt());
     EXPECT_EQ(request.prompt().kind(), ServerInfo_Prompt::PICK_MODE);
     GameEventStorage ges2;
-    ASSERT_EQ(answer(players[0], request.prompt().prompt_id(), {0}, ges2), Response::RespOk);
+    const Response::ResponseCode answered = answer(players[0], request.prompt().prompt_id(), {0}, ges2);
+    EXPECT_EQ(refusalOf(ges2), QString());
+    ASSERT_EQ(answered, Response::RespOk);
     EXPECT_EQ(count(players[0], ZoneNames::HAND), hand + 3);
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
