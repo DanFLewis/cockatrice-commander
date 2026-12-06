@@ -64,6 +64,8 @@ struct CountExpr::Node
         HistorySacrificed,    ///< PlayerCount*$SacrificedThisTurn <Valid>
         HighestOppControlled, ///< PlayerCountOpponents$HighestValid <Valid>: most matching permanents one opponent controls
         HighestOppLifeLost,   ///< PlayerCount*Opponents$HighestLifeLostThisTurn
+        HandCards,            ///< Count$ValidHand <sel>: the cards of your hand matching the selector
+        PlayersMoreLands,     ///< PlayerCountPropertywithAtLeastNMoreLandsThanYou$Amount: players with N+ more lands than you
     };
     struct Op
     {
@@ -203,6 +205,60 @@ std::optional<int> highestOppControlled(const Node &node, const BoardView &board
         best = qMax(best, count);
     }
     return best;
+}
+
+/// CHANGEZONE-NUM: how many cards of the caster's hand match the selector; unknown when the server did not list the hand.
+std::optional<int> countHandCards(const Node &node, const BoardView &board)
+{
+    if (!board.yourHand) {
+        return std::nullopt;
+    }
+    int total = 0;
+    for (const CardFacts &card : *board.yourHand) {
+        const Match m = node.selector.matches(card);
+        if (m == Match::Unknown) {
+            return std::nullopt;
+        }
+        total += m == Match::Yes ? 1 : 0;
+    }
+    return total;
+}
+
+/// CHANGEZONE-NUM: the number of opponents who control at least `number` more lands than the caster does.
+std::optional<int> playersWithMoreLands(const Node &node, const BoardView &board)
+{
+    if (board.allOpponentIds.isEmpty() || board.battlefieldControllers.size() != board.battlefield.size()) {
+        return std::nullopt;
+    }
+    int mine = 0;
+    for (const CardFacts &card : board.battlefield) {
+        if (!card.youControl) {
+            continue;
+        }
+        const Match m = node.selector.matches(card);
+        if (m == Match::Unknown) {
+            return std::nullopt;
+        }
+        mine += m == Match::Yes ? 1 : 0;
+    }
+    int players = 0;
+    for (int opp : board.allOpponentIds) {
+        int theirs = 0;
+        for (int i = 0; i < board.battlefield.size(); ++i) {
+            if (board.battlefieldControllers[i] != opp) {
+                continue;
+            }
+            CardFacts card = board.battlefield[i];
+            card.youControl = true;
+            const Match m = node.selector.matches(card);
+            if (m == Match::Unknown) {
+                return std::nullopt;
+            }
+            theirs += m == Match::Yes ? 1 : 0;
+        }
+        players += theirs >= mine + node.number ? 1 : 0;
+    }
+    return players;
 }
 
 std::optional<int> countDomain(const BoardView &board)
@@ -357,6 +413,12 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::YourHand:
             value = board.yourHandSize;
+            break;
+        case Node::HandCards:
+            value = countHandCards(node, board);
+            break;
+        case Node::PlayersMoreLands:
+            value = playersWithMoreLands(node, board);
             break;
         case Node::HistoryLifeGained:
             if (board.turnHistory) {
@@ -661,6 +723,16 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         reasons.append(QStringLiteral("count:PlayerCountPlayers$HighestValid"));
         return nullptr;
     }
+    {
+        static const QRegularExpression moreLands{QStringLiteral("^PlayerCountPropertywithAtLeast(\\d+)MoreLandsThanYou\\$Amount$")};
+        const QRegularExpressionMatch m = moreLands.match(head);
+        if (m.hasMatch()) {
+            node->kind = Node::PlayersMoreLands;
+            node->number = m.captured(1).toInt();
+            node->selector = ValidSelector::parse(QStringLiteral("Land"));
+            return node;
+        }
+    }
     if (head == QLatin1String("PlayerCountPlayers$Amount")) {
         node->kind = Node::PlayerCount;
         return node;
@@ -871,7 +943,14 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             node->oppHands = true;
             return node;
         }
-        reasons.append(QStringLiteral("count:ValidHand"));
+        // CHANGEZONE-NUM: any other selector looks inside the caster's hand, which the server lists for the caster only.
+        if (!arg.isEmpty() && parseCountSelector(arg, true, *node, reasons)) {
+            node->kind = Node::HandCards;
+            return node;
+        }
+        if (reasons.isEmpty()) {
+            reasons.append(QStringLiteral("count:ValidHand"));
+        }
         return nullptr;
     }
     const bool plain = keyword == QLatin1String("Valid") || keyword == QLatin1String("ValidBattlefield");
