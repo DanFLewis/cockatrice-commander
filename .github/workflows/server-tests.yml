@@ -1,22 +1,21 @@
 name: Server Tests
 
-# Fast gate for the server rules work: a headless build (servatrice, the rules libraries and
-# every test target that does not need the desktop client or Oracle) and a ctest run. No Qt
-# GUI client, no Oracle, no CodeQL, no packaging.
+# Coalesced post-merge check for the server rules work: a headless build (servatrice, the rules
+# libraries and every test target that does not need the desktop client or Oracle) and a ctest
+# run on pushes to commander-rules (with superseded runs cancelled). No Qt GUI client, no Oracle,
+# no CodeQL, no packaging.
 
 permissions:
   contents: read
 
 on:
-  pull_request:
-    branches:
-      - commander-rules
   push:
     branches:
       - commander-rules
+  workflow_dispatch:
 
 concurrency:
-  group: "${{ github.workflow }} @ ${{ github.event.pull_request.number || github.ref }}"
+  group: "${{ github.workflow }} @ ${{ github.ref }}"
   cancel-in-progress: true
 
 jobs:
