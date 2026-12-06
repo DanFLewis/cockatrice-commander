@@ -829,6 +829,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     bool delayedRemembers = false;          // DELAY-S1: the offered trigger is a delayed one that carries cards
     QList<Server_Card *> delayedCards;
     bool typeCyclingOffer = false;
+    bool conditionLapsed = false; // TRIG-RECHECK: the trigger's intervening-if is false now; it does nothing
     bool wardOffer = false;
     QString wardCost;
     if (card->isOfferedAbility()) {
@@ -979,15 +980,15 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     return QStringLiteral("not automated yet (%1)").arg(a.reasons.join(QStringLiteral(", ")));
                 }
             }
-            // Forge checks a trigger's condition again as it resolves (the intervening if): a Phase trigger whose
-            // CheckSVar$ gate has turned false does nothing.
+            // Rule 603.4: the intervening-if gate (the one the offer tested) is tested again as the trigger resolves;
+            // when it has turned false the ability does nothing. Unknown (a condition the server can't read) runs on.
             const rules::TriggerSpec offeredSpec = rules::cachedTriggerSpec(face, face.triggers[index]);
-            if (offeredSpec.gate.hasSVarCheck && offeredSpec.supported()) {
+            if (offeredSpec.gate.conditional && offeredSpec.supported()) {
                 const rules::Match gate = serverrules::phaseGateHolds(
                     game, library, offeredSpec, face, qobject_cast<Server_Player *>(card->getZone()->getPlayer()),
                     card->getOfferedTriggerSource());
                 if (gate == rules::Match::No) {
-                    return QStringLiteral("its condition is no longer true, so it does nothing; move it away");
+                    conditionLapsed = true;
                 }
             }
             const QString execute = face.triggers[index].param(QStringLiteral("Execute")).trimmed();
@@ -1570,8 +1571,8 @@ QString CardEffectResolver::resolve(Server_Card *card,
     QList<Target> allTargets; // every target of that link, in arrow order
     QHash<int, QList<Target>> linkTargets; // supportedLinks index -> that link's legal targets
     QStringList droppedTargets;            // why arrows were dropped as illegal
-    bool fizzled = false;                  // every arrow was illegal
-    if (!targetedIdx.isEmpty()) {
+    bool fizzled = conditionLapsed;        // every arrow was illegal, or the trigger's condition is no longer true
+    if (!targetedIdx.isEmpty() && !conditionLapsed) {
         if (wardOffer) {
             // Ward counters the spell that targeted the permanent; no arrow says so.
             Target warded;
@@ -3330,7 +3331,8 @@ QString CardEffectResolver::resolve(Server_Card *card,
         dropNotice.set_value(droppedTargets.size());
         dropNotice.set_reason(
             QStringLiteral("%1: %2")
-                .arg(fizzled ? QStringLiteral("fizzled, every target is illegal")
+                .arg(conditionLapsed ? QStringLiteral("condition no longer true")
+                             : fizzled ? QStringLiteral("fizzled, every target is illegal")
                              : QStringLiteral("some targets are illegal and were dropped"),
                      droppedTargets.join(QStringLiteral("; ")))
                 .toStdString());
