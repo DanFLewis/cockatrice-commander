@@ -93,6 +93,12 @@
 #include <libcockatrice/protocol/pb/response_report_issue.pb.h>
 #include <libcockatrice/protocol/pb/command_submit_priority_deck.pb.h>
 #include <libcockatrice/protocol/pb/response_submit_priority_deck.pb.h>
+#include <libcockatrice/protocol/pb/command_submit_issue_report.pb.h>
+#include <libcockatrice/protocol/pb/response_submit_issue_report.pb.h>
+#include <libcockatrice/protocol/pb/command_list_submissions.pb.h>
+#include <libcockatrice/protocol/pb/response_list_submissions.pb.h>
+#include <libcockatrice/protocol/pb/command_ack_submissions.pb.h>
+#include <libcockatrice/protocol/pb/response_ack_submissions.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_list.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_list_other_user.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_new_dir.pb.h>
@@ -391,6 +397,8 @@ Response::ResponseCode AbstractServerSocketInterface::processExtendedSessionComm
             return cmdReportIssue(cmd.GetExtension(Command_ReportIssue::ext), rc);
         case SessionCommand::SUBMIT_PRIORITY_DECK:
             return cmdSubmitPriorityDeck(cmd.GetExtension(Command_SubmitPriorityDeck::ext), rc);
+        case SessionCommand::SUBMIT_ISSUE_REPORT:
+            return cmdSubmitIssueReport(cmd.GetExtension(Command_SubmitIssueReport::ext), rc);
         case SessionCommand::REPLAY_LIST:
             return cmdReplayList(cmd.GetExtension(Command_ReplayList::ext), rc);
         case SessionCommand::REPLAY_DOWNLOAD:
@@ -532,6 +540,10 @@ AbstractServerSocketInterface::processExtendedAdminCommand(int cmdType, const Ad
             return cmdAdjustMod(cmd.GetExtension(Command_AdjustMod::ext), rc);
         case AdminCommand::RESET_USER_PASSWORD:
             return cmdResetUserPassword(cmd.GetExtension(Command_ResetUserPassword::ext), rc);
+        case AdminCommand::LIST_SUBMISSIONS:
+            return cmdListSubmissions(cmd.GetExtension(Command_ListSubmissions::ext), rc);
+        case AdminCommand::ACK_SUBMISSIONS:
+            return cmdAckSubmissions(cmd.GetExtension(Command_AckSubmissions::ext), rc);
         default:
             return Response::RespFunctionNotAllowed;
     }
@@ -995,6 +1007,43 @@ void AbstractServerSocketInterface::sendIssueOutcome(int cmdId, const IssueOutco
     sendResponseContainer(rc, code);
 }
 
+namespace
+{
+/// Sets the shared status/retry/message part of a submission response and returns the response code.
+template <typename Resp, typename Outcome>
+Response::ResponseCode fillSubmitStatus(Resp *re, const Outcome &outcome)
+{
+    using Status = SubmissionOutcome::Status;
+    Response::ResponseCode code = Response::RespOk;
+    switch (outcome.status) {
+        case Status::Ok:
+            re->set_status(Resp::OK);
+            break;
+        case Status::NotConfigured:
+            re->set_status(Resp::NOT_CONFIGURED);
+            code = Response::RespFunctionNotAllowed;
+            break;
+        case Status::RateLimited:
+            re->set_status(Resp::RATE_LIMITED);
+            re->set_retry_after_seconds(static_cast<uint32_t>(outcome.retryAfterSeconds));
+            code = Response::RespTooManyRequests;
+            break;
+        case Status::Invalid:
+            re->set_status(Resp::INVALID);
+            code = Response::RespInvalidData;
+            break;
+        case Status::Failed:
+            re->set_status(Resp::FAILED);
+            code = Response::RespInternalError;
+            break;
+    }
+    if (outcome.status != Status::Ok) {
+        re->set_message(outcome.message.toStdString());
+    }
+    return code;
+}
+} // namespace
+
 Response::ResponseCode AbstractServerSocketInterface::cmdSubmitPriorityDeck(const Command_SubmitPriorityDeck &cmd,
                                                                             ResponseContainer &rc)
 {
@@ -1002,51 +1051,109 @@ Response::ResponseCode AbstractServerSocketInterface::cmdSubmitPriorityDeck(cons
     if (authState != PasswordRight) {
         return Response::RespFunctionNotAllowed;
     }
-    PriorityDeckSubmitter *submitter = servatrice->getPriorityDeckSubmitter();
-    if (!submitter) {
+    SubmissionQueue *queue = servatrice->getSubmissionQueue();
+    if (!queue) {
         return Response::RespInternalError;
     }
 
     PriorityDeckInput input;
     input.deckName = QString::fromStdString(cmd.deck_name());
     input.commander = QString::fromStdString(cmd.commander());
+    input.bannerCard = QString::fromStdString(cmd.banner_card());
     input.url = QString::fromStdString(cmd.url());
     input.notes = QString::fromStdString(cmd.notes());
     input.decklist = QString::fromStdString(cmd.decklist());
     input.userName = QString::fromStdString(userInfo->name());
-    const PriorityDeckOutcome outcome = submitter->submit(input);
+    const SubmissionOutcome outcome = queue->submitDeck(input);
 
-    using Status = PriorityDeckOutcome::Status;
     auto *re = new Response_SubmitPriorityDeck;
-    Response::ResponseCode code = Response::RespOk;
-    switch (outcome.status) {
-        case Status::Ok:
-            re->set_status(Response_SubmitPriorityDeck::OK);
-            re->set_card_lines(static_cast<uint32_t>(outcome.cardLines));
-            break;
-        case Status::NotConfigured:
-            re->set_status(Response_SubmitPriorityDeck::NOT_CONFIGURED);
-            code = Response::RespFunctionNotAllowed;
-            break;
-        case Status::RateLimited:
-            re->set_status(Response_SubmitPriorityDeck::RATE_LIMITED);
-            re->set_retry_after_seconds(static_cast<uint32_t>(outcome.retryAfterSeconds));
-            code = Response::RespTooManyRequests;
-            break;
-        case Status::Invalid:
-            re->set_status(Response_SubmitPriorityDeck::INVALID);
-            code = Response::RespInvalidData;
-            break;
-        case Status::Failed:
-            re->set_status(Response_SubmitPriorityDeck::FAILED);
-            code = Response::RespInternalError;
-            break;
-    }
-    if (outcome.status != Status::Ok) {
-        re->set_message(outcome.message.toStdString());
+    const Response::ResponseCode code = fillSubmitStatus(re, outcome);
+    if (outcome.status == SubmissionOutcome::Status::Ok) {
+        re->set_card_lines(static_cast<uint32_t>(outcome.cardLines));
+        re->set_item_id(outcome.itemId.toStdString());
     }
     rc.setResponseExtension(re);
     return code;
+}
+
+Response::ResponseCode AbstractServerSocketInterface::cmdSubmitIssueReport(const Command_SubmitIssueReport &cmd,
+                                                                           ResponseContainer &rc)
+{
+    if (authState != PasswordRight) {
+        return Response::RespFunctionNotAllowed;
+    }
+    SubmissionQueue *queue = servatrice->getSubmissionQueue();
+    if (!queue) {
+        return Response::RespInternalError;
+    }
+
+    QueuedIssueInput input;
+    input.title = QString::fromStdString(cmd.title());
+    input.body = QString::fromStdString(cmd.body());
+    input.gameId = cmd.has_game_id() ? cmd.game_id() : -1;
+    input.clientVersion = QString::fromStdString(cmd.client_version());
+    input.userName = QString::fromStdString(userInfo->name());
+    const SubmissionOutcome outcome = queue->submitIssue(input);
+
+    auto *re = new Response_SubmitIssueReport;
+    const Response::ResponseCode code = fillSubmitStatus(re, outcome);
+    if (outcome.status == SubmissionOutcome::Status::Ok) {
+        re->set_item_id(outcome.itemId.toStdString());
+    }
+    rc.setResponseExtension(re);
+    return code;
+}
+
+Response::ResponseCode AbstractServerSocketInterface::cmdListSubmissions(const Command_ListSubmissions &cmd,
+                                                                         ResponseContainer &rc)
+{
+    // The admin command container already requires IsAdmin; check again so a future caller cannot skip it.
+    if (!userInfo || !(userInfo->user_level() & ServerInfo_User::IsAdmin)) {
+        return Response::RespFunctionNotAllowed;
+    }
+    SubmissionQueue *queue = servatrice->getSubmissionQueue();
+    if (!queue) {
+        return Response::RespInternalError;
+    }
+    const SubmissionList list =
+        queue->list(cmd.has_limit() ? static_cast<int>(qMin<uint32_t>(cmd.limit(), SubmissionQueue::maxListLimit))
+                                    : SubmissionQueue::maxListLimit);
+    auto *re = new Response_ListSubmissions;
+    for (const SubmissionItem &item : list.items) {
+        auto *out = re->add_items();
+        out->set_id(item.id.toStdString());
+        out->set_kind(item.kind == SubmissionKind::IssueReport ? Response_ListSubmissions::ISSUE_REPORT
+                                                               : Response_ListSubmissions::PRIORITY_DECK);
+        out->set_created(static_cast<uint64_t>(item.created));
+        out->set_submitter(item.submitter.toStdString());
+        out->set_payload_json(item.payloadJson.toStdString());
+    }
+    re->set_more(static_cast<uint32_t>(list.more));
+    rc.setResponseExtension(re);
+    return Response::RespOk;
+}
+
+Response::ResponseCode AbstractServerSocketInterface::cmdAckSubmissions(const Command_AckSubmissions &cmd,
+                                                                        ResponseContainer &rc)
+{
+    // The admin command container already requires IsAdmin; check again so a future caller cannot skip it.
+    if (!userInfo || !(userInfo->user_level() & ServerInfo_User::IsAdmin)) {
+        return Response::RespFunctionNotAllowed;
+    }
+    SubmissionQueue *queue = servatrice->getSubmissionQueue();
+    if (!queue) {
+        return Response::RespInternalError;
+    }
+    QStringList ids;
+    for (const std::string &id : cmd.ids()) {
+        ids.append(QString::fromStdString(id));
+    }
+    const SubmissionAckResult result = queue->acknowledge(ids);
+    auto *re = new Response_AckSubmissions;
+    re->set_acked(static_cast<uint32_t>(result.acked));
+    re->set_ignored(static_cast<uint32_t>(result.ignored));
+    rc.setResponseExtension(re);
+    return Response::RespOk;
 }
 
 Response::ResponseCode AbstractServerSocketInterface::cmdDeckDownloadPublic(const Command_DeckDownloadPublic &cmd,

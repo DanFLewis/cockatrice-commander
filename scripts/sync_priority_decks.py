@@ -6,7 +6,8 @@ and which comments would be posted). `--apply` writes files; `--comment` posts
 comments and closes processed issues (never implied by anything else).
 
 Also folds in decks players submitted through the game server (`--from-branch`): those arrive as
-ready-made deck files on the `priority-deck-submissions` branch (see push_priority_submissions.sh).
+ready-made deck files on the `priority-deck-submissions` branch, which the maintainer's pull script fills from the
+server's submission queue (see docs/priority-decks/README.md).
 
 Deck file format (shared with deck_audit_driver):
     # name: ...  /  # commander: ...  /  # url: ...  /  # submitted_by: ...
