@@ -91,9 +91,10 @@ struct EffectPlanContext
     const QMap<QString, QString> *svars = nullptr;
     Server_Card *sourcePermanent = nullptr; ///< an offered trigger's source, if it is still on the battlefield
     /// The permanent whose entering set an offered trigger off (Defined$ TriggeredCard / TriggeredCardLKICopy), or null
-    /// when the resolve isn't such a trigger.
+    /// when the resolve isn't such a trigger. A view of the offer's TriggerEventRecord::card (spell->getOfferedEvent()).
     Server_Card *triggeredCard = nullptr;
-    /// COPY-SPELL: the spell an offered SpellCast trigger is about (Defined$ TriggeredSpellAbility), or null.
+    /// COPY-SPELL: the spell an offered SpellCast trigger is about (Defined$ TriggeredSpellAbility), or null. A view of
+    /// the offer's TriggerEventRecord::spell.
     Server_Card *triggeredSpell = nullptr;
     /// A permanent amounts do not count, because the effect is a replacement that applies as it enters (614.12).
     const Server_Card *excludeFromBoard = nullptr;

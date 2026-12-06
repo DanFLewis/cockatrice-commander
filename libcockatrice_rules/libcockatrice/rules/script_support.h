@@ -61,6 +61,8 @@ struct FaceSupport
 FaceSupport checkSupport(const CardFace &face);
 
 /// Trigger-event values available inside a trigger's Execute$ chain (and never on SP$/AB$ lines).
+/// TRIG-CTX: the rules-side mirror of the server's TriggerEventRecord (server_card.h): each flag says the trigger mode
+/// fills the record field a Triggered* name reads (player, card controller/owner, card, activator, amount).
 struct TriggerScope
 {
     bool hasTriggeredPlayer = false;         ///< Defined$ TriggeredPlayer
