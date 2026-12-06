@@ -505,6 +505,7 @@ private:
     SeededRng probeRng;
     bool probesDisabled = false; ///< after an XFAIL the state may have diverged; stop probing this game
     int promptsAnswered = 0;
+    int promptsClosedByRefusal = 0; ///< answers the server refused that still closed the prompt (the spell stays on the stack)
 
     bool adversarial() const
     {
@@ -718,9 +719,13 @@ private:
     void probeResolve(int seat, const GameCommand &command, const QString &subject, const Dump &pre, quint64 rngBefore, int promptsBefore, bool combat,
                       int tokenSource = -1, int tokenIndex = -1)
     {
+        const int refusalsBefore = promptsClosedByRefusal;
         answerPrompts(); // a resolve paused on a prompt is finished first
         if (failed) {
             return;
+        }
+        if (promptsClosedByRefusal != refusalsBefore) {
+            return; // the resolve was refused and recorded nothing: there is no resolve of this command to undo
         }
         const bool soft = promptsAnswered > promptsBefore;
         const bool usedRng = seededRng.calls != rngBefore;
@@ -757,6 +762,16 @@ private:
         }
         send(seat, redo, "probe: redo " + subject);
         answerPrompts();
+        // A mode answer the server refused (no legal target) leaves the spell on the stack: resolve it again, with the
+        // next option, so the probe does not hand an unresolved spell back to the bot every time.
+        for (int again = 0; again < 4 && !failed && promptsClosedByRefusal != refusalsBefore; ++again) {
+            const int seen = promptsClosedByRefusal;
+            send(seat, redo, "probe: redo again " + subject);
+            answerPrompts();
+            if (promptsClosedByRefusal == seen) {
+                break;
+            }
+        }
         if (!soft && !usedRng) {
             const QString redone = compareDumps(post, dumpState(), true);
             if (!redone.isEmpty()) {
@@ -1279,6 +1294,7 @@ private:
                 // A refused attempt can still close the prompt (no legal target for that mode): treat that as handled.
                 const Event_GameStateChanged after = SimGameAccess::snapshot(game, players[viewerSeat()], true);
                 if (!after.has_pending_prompt() || after.pending_prompt().prompt_id() != prompt.prompt_id()) {
+                    ++promptsClosedByRefusal;
                     answered = true;
                     break;
                 }
