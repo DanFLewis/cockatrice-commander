@@ -130,6 +130,10 @@ protected:
         server.library.addScript("bargain",
                                  "Name:Test Bargain\nManaCost:1 B\nTypes:Sorcery\n"
                                  "A:SP$ GainLife | LifeAmount$ 3\n");
+        server.library.addScript("rally",
+                                 "Name:Test Rally\nManaCost:1 W\nTypes:Sorcery\n"
+                                 "A:SP$ Effect | StaticAbilities$ Pump\n"
+                                 "SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n");
         room = new Server_Room(0, 0, "Main", "", "", "", false, "", {}, &server);
         server.addRoom(room);
 
