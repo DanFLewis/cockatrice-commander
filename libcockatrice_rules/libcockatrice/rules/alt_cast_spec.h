@@ -105,12 +105,18 @@ struct AltCostPick
         ExileFromHand,    ///< `ExileFromHand<N/valid>`: exile N matching cards from the payer's hand
         Sacrifice,        ///< `Sac<N/valid>`: sacrifice N matching permanents the payer controls
         ReturnToHand,     ///< `Return<N/valid>`: return N matching permanents the payer controls to its owner's hand
-        OpponentGainsLife ///< `GainLife<N/Player.Opponent>`: an opponent of the payer's choice gains N life
+        OpponentGainsLife, ///< `GainLife<N/Player.Opponent>`: an opponent of the payer's choice gains N life
+        Discard            ///< COST-PAID-LKI, ability costs only: `Discard<N/valid>`: discard N matching cards from the hand
     } kind = ExileFromHand;
+    bool self = false;        ///< COST-PAID-LKI, ability costs only: `Sac<N/CARDNAME>`, the ability's own permanent
     int count = 1;
     ValidSelector selector;   ///< the cards that may be picked (card kinds), without the colour words
     QStringList colors;       ///< colour words the card must have (`Blue`): all of them
     QString raw;              ///< the part as written
+
+    /// COST-PAID-LKI: reads a `Sac<N/valid>`, `Sac<N/CARDNAME>` or `Discard<N/valid>` part of an activated ability's cost.
+    /// False (the reasons say why) when it is another part or the server can't read it.
+    static bool fromAbilityCostPart(const CostPart &part, AltCostPick &out, QStringList &reasons);
 };
 
 struct AlternativeCostStatic
