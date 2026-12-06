@@ -211,26 +211,14 @@ const char *kScripts[][2] = {
     {"etb_land", "Name:Test Etb Land\nManaCost:2\nTypes:Artifact\n"
                  "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Land.YouCtrl | "
                  "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
-    {"dies_power_gain", "Name:Test Dies Power Gain
-ManaCost:2
-Types:Artifact
-"
+    {"dies_power_gain", "Name:Test Dies Power Gain\nManaCost:2\nTypes:Artifact\n"
                         "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.YouCtrl | "
-                        "TriggerZones$ Battlefield | Execute$ TrigGain
-SVar:TrigGain:DB$ GainLife | LifeAmount$ X
-"
-                        "SVar:X:TriggeredCard$CardPower
-"},
-    {"etb_power_gain", "Name:Test Etb Power Gain
-ManaCost:2
-Types:Artifact
-"
+                        "TriggerZones$ Battlefield | Execute$ TrigGain\nSVar:TrigGain:DB$ GainLife | LifeAmount$ X\n"
+                        "SVar:X:TriggeredCard$CardPower\n"},
+    {"etb_power_gain", "Name:Test Etb Power Gain\nManaCost:2\nTypes:Artifact\n"
                        "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | "
-                       "TriggerZones$ Battlefield | Execute$ TrigGain
-SVar:TrigGain:DB$ GainLife | LifeAmount$ X
-"
-                       "SVar:X:TriggeredCard$CardPower
-"},
+                       "TriggerZones$ Battlefield | Execute$ TrigGain\nSVar:TrigGain:DB$ GainLife | LifeAmount$ X\n"
+                       "SVar:X:TriggeredCard$CardPower\n"},
     {"hurt", "Name:Test Hurt\nManaCost:B\nTypes:Sorcery\nA:SP$ LoseLife | Defined$ Opponent | LifeAmount$ 3\n"},
     {"mill_spell", "Name:Test Mill Spell\nManaCost:U\nTypes:Sorcery\nA:SP$ Mill | Defined$ Opponent | NumCards$ 2\n"},
 };
@@ -257,7 +245,7 @@ std::string makeDeck()
                              "Test Zall Draw Any", "Test Zall Draw Land", "Test Zall Exile", "Test Bear",
                              "Test Untap Mill", "Test Life Lost Mill", "Test Life Lost Your Turn", "Test Magecraft",
                              "Test Mill Watcher", "Test Leave Gy", "Test Leave Table", "Test Grave Effect",
-                             "Test Hurt", "Test Mill Spell", "Test Sting", "Test Panha", "Test Etb Creature", "Test Etb Land", "Test Bear"}) {
+                             "Test Hurt", "Test Mill Spell", "Test Sting", "Test Panha", "Test Etb Creature", "Test Etb Land", "Test Bear", "Test Dies Power Gain", "Test Etb Power Gain"}) {
         deck.addCard(name, "main");
     }
     if (!realScript(kRealCards[0]).isEmpty()) {
