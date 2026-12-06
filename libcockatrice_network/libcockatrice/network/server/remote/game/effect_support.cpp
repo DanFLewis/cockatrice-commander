@@ -159,6 +159,8 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
                     facts.types.clear();
                 }
                 facts.typesMutable = typesMutable;
+                facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
+                facts.controlledByTarget = ctx.targetPlayer == player;
                 board.battlefield.append(facts);
             }
         }
@@ -220,6 +222,13 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
             entered->getZone()->getName() == ZoneNames::TABLE) {
             const bool mine = entered->getZone()->getPlayer() == ctx.caster;
             board.triggeredCard = serverrules::factsOf(library, entered, mine);
+        } else if (const auto &lki = ctx.spell->getOfferedEvent().cardLki) {
+            // EVENT-CARD-AMOUNTS: the card is gone or hidden, or the event never had a live card to read; use what it was
+            // when the event happened.
+            rules::CardFacts facts = *lki;
+            facts.youControl = ctx.caster && ctx.spell->getOfferedEvent().cardLkiController == ctx.caster->getPlayerId();
+            facts.isSource = false;
+            board.triggeredCard = facts;
         }
     }
     if (ctx.caster) {

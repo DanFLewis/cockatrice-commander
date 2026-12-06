@@ -421,6 +421,8 @@ const char *kScripts[][2] = {
     {"offer", "Name:Test Offer\nManaCost:U\nTypes:Instant\n"
               "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card.nonCreature | SubAbility$ DBToken\n"
               "SVar:DBToken:DB$ Token | TokenAmount$ 2 | TokenScript$ c_a_rock_test | TokenOwner$ TargetedController\n"},
+    {"hulk", "Name:Test Hulk\nManaCost:5\nTypes:Creature Human\nPT:6/6\n"},
+    {"elfling", "Name:Test Elfling\nManaCost:1 G\nTypes:Creature Elf\nPT:3/3\n"},
 };
 
 std::string makeDeck()
@@ -451,7 +453,7 @@ std::string makeDeck()
                              "Test Mind Rot", "Test Rummage", "Test Loot", "Test Sneer", "Test Cull", "Test Churner",
                              "Test Edict", "Test Mandate", "Test Counterspell", "Test Negate", "Test Denial",
                              "Test Lapse", "Test Decay", "Test Sequester", "Test Volley", "Test Lash", "Test Siphon",
-                             "Test Plowshares", "Test Offer"}) {
+                             "Test Plowshares", "Test Offer", "Test Hulk", "Test Elfling"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -6199,3 +6201,40 @@ TEST_F(ValakutTest, ALandFaceOnTheStackStillResolvesTheCastFront)
 }
 
 } // namespace
+
+/// EXPR-GREATEST-POWER: the real script of a charm whose draw mode counts the greatest power among non-Human creatures
+/// you control, registered under the name of a scriptless deck card.
+TEST_F(PromptTest, RealGreatestPowerNonHumanCharmDrawsThatMany)
+{
+    const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+    QFile f(folder + "/r/return_of_the_wildspeaker.txt");
+    if (folder.isEmpty() || !f.open(QIODevice::ReadOnly)) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    QString text = QString::fromUtf8(f.readAll());
+    text.replace("Name:Return of the Wildspeaker", "Name:Mystery Card");
+    server.library.addScript("r/real_wildspeaker.txt", text);
+    startGame();
+    // The client sets a permanent's P/T when it enters, so do the same here.
+    put(players[0], "Test Hulk", ZoneNames::TABLE)->setPT("6/6");    // Human: excluded
+    put(players[0], "Test Elfling", ZoneNames::TABLE)->setPT("3/3");
+    put(players[0], "Test Bear", ZoneNames::TABLE)->setPT("2/2");
+    put(players[1], "Test Titan", ZoneNames::TABLE)->setPT("4/4"); // the opponent's does not count
+    Server_Card *spell = put(players[0], "Mystery Card", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int hand = count(players[0], ZoneNames::HAND);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(refusalOf(ges), QString());
+    const Event_PromptRequest request = requestOf(ges);
+    ASSERT_TRUE(request.has_prompt());
+    EXPECT_EQ(request.prompt().kind(), ServerInfo_Prompt::PICK_MODE);
+    GameEventStorage ges2;
+    const Response::ResponseCode answered = answer(players[0], request.prompt().prompt_id(), {0}, ges2);
+    EXPECT_EQ(refusalOf(ges2), QString());
+    ASSERT_EQ(answered, Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand + 3);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand);
+}
