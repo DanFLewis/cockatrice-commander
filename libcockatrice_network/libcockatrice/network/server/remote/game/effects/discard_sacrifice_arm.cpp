@@ -1,0 +1,242 @@
+#include "resolve_arms.h"
+
+#include "../defined_resolver.h"
+#include "../effect_support.h"
+#include "../server_card.h"
+#include "../server_cardzone.h"
+#include "../server_game.h"
+#include "../server_player.h"
+#include "../server_rules_support.h"
+#include "../../server_response_containers.h"
+
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+
+using effecthandlers::findLivePlayer;
+using effecthandlers::nameOf;
+using effectsupport::moveCards;
+using serverrules::factsOf;
+
+namespace resolvearms
+{
+
+// Discard and Sacrifice: each affected player, in seat order, picks from their own hand or battlefield.
+QString planDiscardSacrificeArm(PlanArmContext &arm,
+                                const rules::ScriptAbility &link,
+                                const QString &api,
+                                const QString &defined,
+                                bool targeted,
+                                ArmOutcome &outcome)
+{
+    const rules::CardScriptLibrary &library = arm.library;
+    Server_Player *caster = arm.caster;
+    Server_Card *sourcePermanent = arm.sourcePermanent;
+    const EffectPlanContext &handlerContext = arm.handlerContext;
+    const Target &target = arm.target;
+    const auto &definedPlayers = arm.definedPlayers;
+    const auto &plannedDrawn = arm.plannedDrawn;
+    PromptCursor &prompts = arm.prompts;
+    const auto &ask = arm.ask;
+    const auto &leave = arm.leave;
+    QList<Step> &steps = arm.steps;
+    RememberedCards &remembered = arm.remembered;
+    int &supportedEffects = arm.supportedEffects;
+    QStringList &skippedWarnings = arm.skippedWarnings;
+    outcome = ArmOutcome::Return;
+    // Each affected player, in seat order, picks from their own hand or battlefield. With no more
+    // candidates than the amount there is nothing to choose and nothing is asked.
+    const bool discard = api == QLatin1String("Discard");
+    const QString validKey = discard ? QStringLiteral("DiscardValid") : QStringLiteral("SacValid");
+    // Sacrifice with no SacValid$ is Forge's default Self: the controller sacrifices the source.
+    const bool sacSelf = !discard && !link.has(validKey);
+    const QString valid = sacSelf ? QStringLiteral("Card.Self") : link.param(validKey).trimmed();
+    const QString discardMode = discard ? link.param(QStringLiteral("Mode")).trimmed() : QString();
+    // Random: the server picks (never the client). RevealYouChoose/LookYouChoose/YouChoose: the effect's
+    // controller picks from the affected player's hand instead of that player.
+    const bool randomPick = discardMode == QLatin1String("Random");
+    const bool casterChooses = discardMode == QLatin1String("RevealYouChoose") ||
+                               discardMode == QLatin1String("LookYouChoose") ||
+                               discardMode == QLatin1String("YouChoose");
+    // Mode$ Hand: the whole hand goes, nobody chooses; NumCards$ is not read.
+    const bool wholeHand = discard && link.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Hand");
+    const rules::ValidSelector selector =
+        rules::ValidSelector::parse(valid.isEmpty() ? QStringLiteral("Card") : valid);
+    int amount = 0;
+    if (!wholeHand &&
+        (!effectsupport::amountOf(link, discard ? QStringLiteral("NumCards") : QStringLiteral("Amount"),
+                                  handlerContext, &amount, QStringLiteral("1")) ||
+         amount < 0)) {
+        return QStringLiteral("this spell has no amount the server can read");
+    }
+    const QList<Server_Player *> affected =
+        sacSelf ? QList<Server_Player *>{caster}
+                : (targeted ? QList<Server_Player *>{target.player} : definedPlayers(defined));
+    for (Server_Player *p : affected) {
+        Server_CardZone *zone = p->getZones().value(discard ? ZoneNames::HAND : ZoneNames::TABLE);
+        QList<Server_Card *> candidates;
+        QList<Server_Card *> pool = zone ? zone->getCards() : QList<Server_Card *>();
+        if (discard) {
+            pool.append(plannedDrawn.value(p)); // PROMPT-AFTER: cards an earlier Draw link will have put here
+        }
+        for (Server_Card *c : pool) {
+            const rules::Match m =
+                valid.isEmpty() ? rules::Match::Yes
+                                : selector.matches(factsOf(library, c, p == caster,
+                                                           sourcePermanent && c == sourcePermanent));
+            if (m == rules::Match::Unknown) {
+                return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                    .arg(discard ? QStringLiteral("a card in %1's hand").arg(p->getPlayerName()) : nameOf(c),
+                         valid);
+            }
+            if (m == rules::Match::Yes) {
+                candidates.append(c);
+            }
+        }
+        QList<Server_Card *> chosen = candidates;
+        if (wholeHand) {
+            chosen = candidates;
+        } else if (amount == 0) {
+            chosen.clear();
+        } else if (candidates.size() > amount && randomPick) {
+            // Partial Fisher-Yates on the server's RNG: the first `amount` of the shuffled candidates.
+            chosen = candidates;
+            for (int i = 0; i < amount; ++i) {
+                chosen.swapItemsAt(i, int(rng->rand(i, chosen.size() - 1)));
+            }
+            chosen = chosen.mid(0, amount);
+        } else if (candidates.size() > amount) {
+            PromptSpec spec;
+            spec.kind = PromptSpec::PickCards;
+            spec.responderId = casterChooses ? caster->getPlayerId() : p->getPlayerId();
+            spec.min = amount;
+            spec.max = amount;
+            spec.text = discard ? QStringLiteral("Discard %1 card(s)").arg(amount)
+                                : QStringLiteral("Sacrifice %1 permanent(s)").arg(amount);
+            for (Server_Card *c : candidates) {
+                PromptOption o;
+                o.key = QStringLiteral("c%1").arg(c->getId());
+                o.label = c->getName();
+                o.playerId = p->getPlayerId();
+                o.zoneName = discard ? ZoneNames::HAND : ZoneNames::TABLE;
+                o.cardId = c->getId();
+                spec.options.append(o);
+            }
+            bool revealsDrawn = false;
+            for (const Server_Card *c : candidates) {
+                revealsDrawn = revealsDrawn || plannedDrawn.value(p).contains(const_cast<Server_Card *>(c));
+            }
+            if (revealsDrawn && prompts.truncateAtReveal && prompts.wouldAsk()) {
+                // The caster never answered: keep the draw, leave this pick and the rest for the players.
+                prompts.truncated = true;
+                break;
+            }
+            QStringList keys;
+            if (!ask(spec, keys)) {
+                prompts.revealsDraw = revealsDrawn && prompts.needed.valid;
+                return prompts.refusal; // empty when cursor->needed holds the question to ask
+            }
+            chosen.clear();
+            for (const QString &key : keys) {
+                for (Server_Card *c : candidates) {
+                    if (c->getId() == key.mid(1).toInt()) {
+                        chosen.append(c);
+                    }
+                }
+            }
+        }
+        if (discard && link.param(QStringLiteral("RememberDiscarded")).trimmed() == QLatin1String("True")) {
+            // Windfall: the count of the largest discard this link makes, for a later Draw's amount.
+            remembered.highestDiscarded = qMax(remembered.highestDiscarded, int(chosen.size()));
+        }
+        if (discard) {
+            if (!chosen.isEmpty()) {
+                Step step{Step::Discard, {p}, 0};
+                step.discarded = chosen;
+                steps.append(step);
+            }
+        } else {
+            Step step{Step::LeaveBattlefield, {}, 0};
+            step.sacrificed = true;
+            for (Server_Card *c : chosen) {
+                const QString reason = leave(c, p, step);
+                if (!reason.isEmpty()) {
+                    return reason;
+                }
+            }
+            if (!step.cards.isEmpty()) {
+                steps.append(step);
+            }
+        }
+    }
+    ++supportedEffects;
+    if (prompts.truncated) {
+        skippedWarnings.append(QStringLiteral("the discard that depends on the cards just drawn, and everything "
+                                              "after it"));
+        outcome = ArmOutcome::Break;
+                return {};
+    }
+    outcome = ArmOutcome::Continue;
+    return {};
+}
+
+void executeDiscardStep(Server_Game *game, const Step &step, GameEventStorage &ges, QList<ResolveUndoStep> &recordSteps)
+{
+    Server_Player *p = step.players.first();
+        Server_CardZone *hand = p->getZones().value(ZoneNames::HAND);
+        Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE);
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::Discard;
+        undoStep.playerId = p->getPlayerId();
+        QList<int> ids;
+        for (const Server_Card *c : step.discarded) {
+            ids.append(c->getId());
+        }
+        moveCards(ges, p, hand, step.discarded, grave, 0);
+        for (int id : ids) {
+            if (Server_Card *gone = grave->getCard(id)) {
+                undoStep.discardedCardIds.append(id);
+                game->noteDiscard(gone, p->getPlayerId());
+            }
+        }
+        if (!undoStep.discardedCardIds.isEmpty()) {
+            recordSteps.append(undoStep);
+        }
+}
+
+QString checkDiscardUndo(Server_Game *game, const ResolveUndoStep &step)
+{
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        if (!p) {
+            return QStringLiteral("an affected player is no longer in the game");
+        }
+        Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE);
+        if (!grave || !p->getZones().value(ZoneNames::HAND)) {
+            return QStringLiteral("%1's zones are unavailable").arg(p->getPlayerName());
+        }
+        for (int cardId : step.discardedCardIds) {
+            if (!grave->getCard(cardId)) {
+                return QStringLiteral("a card discarded by %1 is no longer in their graveyard")
+                    .arg(p->getPlayerName());
+            }
+        }
+    return {};
+}
+
+void undoDiscardStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges)
+{
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        Server_CardZone *hand = p->getZones().value(ZoneNames::HAND);
+        Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE);
+        for (int k = step.discardedCardIds.size() - 1; k >= 0; --k) {
+            CardToMove ret;
+            ret.set_card_id(step.discardedCardIds.at(k));
+            p->moveCard(ges, grave, {&ret}, hand, -1, 0, false);
+        }
+}
+
+} // namespace resolvearms
