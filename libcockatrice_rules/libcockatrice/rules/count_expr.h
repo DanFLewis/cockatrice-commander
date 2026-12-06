@@ -44,6 +44,11 @@ struct BoardView
     std::optional<bool> yourTurn;
     /// The life gained or lost in the LifeGained / LifeLost event (`TriggerCount$LifeAmount`); unset outside those triggers.
     std::optional<int> triggerLifeAmount;
+    /// The damage a DamageDone trigger's event dealt (`TriggerCount$DamageAmount`); unset outside those triggers.
+    std::optional<int> triggerDamageAmount;
+    /// The permanent that set an Entered trigger off, while it is on a battlefield (`TriggeredCard$CardPower`,
+    /// `CardToughness`, `CardManaCost`); unset when the trigger has none or it has since left.
+    std::optional<CardFacts> triggeredCard;
     /// The cards an earlier link of this resolve remembered (`Remembered$Amount`, `Remembered$CardPower`,
     /// `Count$RememberedSize`); unset when no earlier link produced a remembering, so the amount stays manual.
     std::optional<QList<CardFacts>> remembered;
@@ -99,6 +104,10 @@ public:
     [[nodiscard]] bool usesTriggerRememberedCmc() const;
     /// The expression reads the life gained or lost in a trigger event (`TriggerCount$LifeAmount`).
     [[nodiscard]] bool usesTriggerLifeAmount() const;
+    /// The expression reads the damage dealt in a DamageDone trigger event (`TriggerCount$DamageAmount`).
+    [[nodiscard]] bool usesTriggerDamageAmount() const;
+    /// The expression reads the permanent that set the trigger off (`TriggeredCard$CardPower`).
+    [[nodiscard]] bool usesTriggeredCard() const;
     /// The expression reads permanents sacrificed this turn (`PlayerCount*$SacrificedThisTurn`).
     [[nodiscard]] bool usesSacrificedThisTurn() const;
 

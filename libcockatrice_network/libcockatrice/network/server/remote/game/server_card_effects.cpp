@@ -2990,10 +2990,10 @@ QString CardEffectResolver::resolve(Server_Card *card,
         auto *sourceOwner = damageSource->getZone() ? damageSource->getZone()->getPlayer() : nullptr;
         damageSourceController = sourceOwner ? sourceOwner->getPlayerId() : -1;
     }
-    auto noteDamage = [&](Server_Player *victim, Server_Card *victimCard) {
+    auto noteDamage = [&](Server_Player *victim, Server_Card *victimCard, int amount) {
         if (damageSource && damageSourceController != -1 && victim) {
             damageEvents.append(
-                effectsupport::damageEvent(library, damageSource, damageSourceController, victim, victimCard, false));
+                effectsupport::damageEvent(library, damageSource, damageSourceController, victim, victimCard, false, false, amount));
         }
     };
     for (const auto &[preventedCard, preventedAmount, preventedBy] : effectPrevented) {
@@ -3008,7 +3008,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 const int delta = step.card->getDamage() - before;
                 dealt[step.card] += delta;
                 if (delta > 0 && step.dealsDamage) {
-                    noteDamage(step.controller, step.card);
+                    noteDamage(step.controller, step.card, delta);
                 }
                 if (delta > 0 && !killed.contains(step.card)) {
                     ResolveUndoStep undoStep;
@@ -3032,7 +3032,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 step.controller->cmdSetCardCounter(cmd, rc, ges);
                 const int delta = step.card->getCounter(step.counterId) - before;
                 if (delta < 0 && step.dealsDamage) {
-                    noteDamage(step.controller, step.card);
+                    noteDamage(step.controller, step.card, -delta);
                 }
                 if (delta != 0) {
                     ResolveUndoStep undoStep;
@@ -3107,7 +3107,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     mutators::changeLife(p, ges, step.amount);
                     const int delta = p->getLifeTotal() - before;
                     if (delta < 0 && step.dealsDamage) {
-                        noteDamage(p, nullptr);
+                        noteDamage(p, nullptr, -delta);
                     }
                     if (delta != 0) {
                         ResolveUndoStep undoStep;
