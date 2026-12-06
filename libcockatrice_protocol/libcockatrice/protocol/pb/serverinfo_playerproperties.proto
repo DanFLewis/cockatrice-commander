@@ -1,5 +1,6 @@
 syntax = "proto2";
 import "serverinfo_user.proto";
+import "serverinfo_play_state.proto";
 
 message ServerInfo_PlayerProperties {
     message PlaymatParams {
@@ -24,4 +25,6 @@ message ServerInfo_PlayerProperties {
     // Commander rules designations; at most one player holds each
     optional bool monarch = 11;
     optional bool initiative = 12;
+    // Automated card effects (PLAY-PERMISSION): land plays this turn and permissions to play from other zones
+    optional ServerInfo_PlayState play_state = 13;
 }

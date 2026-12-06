@@ -732,7 +732,8 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
     }
     if (statics::checkCombatRestriction(face, ability, reasons) || statics::checkHandSize(face, ability, reasons) ||
         statics::checkUntapOther(face, ability, reasons) || statics::checkPanharmonicon(face, ability, reasons) ||
-        statics::checkCostModifier(face, ability, reasons) || statics::checkAlternativeCost(face, ability, reasons)) {
+        statics::checkCostModifier(face, ability, reasons) || statics::checkAlternativeCost(face, ability, reasons) ||
+        statics::checkMayPlay(face, ability, reasons)) {
         return;
     }
     if (ability.api != QLatin1String("Continuous")) {
