@@ -400,8 +400,7 @@ ResolveSnapshotCard snapshotCard(const Server_Card *card,
     if (card->isOfferedTrigger()) {
         snap.offeredTrigger = card->getOfferedTrigger();
         snap.offeredTriggerSvar = card->getOfferedTriggerSvar();
-        snap.offeredEventPlayer = card->getOfferedEventPlayer();
-        snap.offeredEventCmc = card->getOfferedEventCmc();
+        snap.offeredEvent = card->getOfferedEvent();
         snap.offeredAbility = card->getOfferedAbility();
         if (const Server_Card *source = card->getOfferedTriggerSource()) {
             snap.offeredTriggerSourceId = source->getId();
@@ -564,8 +563,7 @@ Server_Card *recreateToken(Server_Player *owner,
                 } else {
                     c->setOfferedTrigger(snap.offeredTrigger, source);
                     c->setOfferedTriggerSvar(snap.offeredTriggerSvar);
-                    c->setOfferedEventPlayer(snap.offeredEventPlayer);
-                    c->setOfferedEventCmc(snap.offeredEventCmc);
+                    c->setOfferedEvent(snap.offeredEvent);
                 }
             }
             return c;

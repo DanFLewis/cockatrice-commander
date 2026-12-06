@@ -793,3 +793,57 @@ TEST_F(DefinedResolverTest, ResolvePlayersRefusesAnUnknownFormInsteadOfNamingEve
         EXPECT_TRUE(out.isEmpty()) << form;
     }
 }
+
+// PLAYER-SUBJECTS S2: each Triggered* player name reads its own record field.
+TEST_F(DefinedResolverTest, ResolvePlayersReadsEachTriggeredNameFromItsOwnRecordField)
+{
+    startGame();
+    Server_Card *offer = put(players[0], "Test Bear", ZoneNames::TABLE);
+    TriggerEventRecord record;
+    record.player = players[0]->getPlayerId();
+    record.activator = players[1]->getPlayerId();
+    record.cardController = players[2]->getPlayerId();
+    record.owner = players[1]->getPlayerId();
+    record.defendingPlayer = players[2]->getPlayerId();
+    record.attackerController = players[0]->getPlayerId();
+    offer->setOfferedEvent(record);
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.caster = players[0];
+    ctx.spell = offer;
+    ctx.players = {players[0], players[1], players[2]};
+    auto run = [&](const char *form) {
+        QList<Server_Player *> out;
+        EXPECT_TRUE(definedresolver::resolvePlayers(rules::PlayerSpec::parse(form), ctx, out).isEmpty()) << form;
+        return idsOf(out);
+    };
+    EXPECT_EQ(run("TriggeredPlayer"), QList<int>{players[0]->getPlayerId()});
+    EXPECT_EQ(run("TriggeredActivator"), QList<int>{players[1]->getPlayerId()});
+    EXPECT_EQ(run("TriggeredCardController"), QList<int>{players[2]->getPlayerId()});
+    EXPECT_EQ(run("TriggeredCardOwner"), QList<int>{players[1]->getPlayerId()});
+    EXPECT_EQ(run("TriggeredDefendingPlayer"), QList<int>{players[2]->getPlayerId()});
+    EXPECT_EQ(run("TriggeredAttackerController"), QList<int>{players[0]->getPlayerId()});
+    // A mode that leaves a field unset names nobody (never "every opponent").
+    offer->setOfferedEvent(TriggerEventRecord());
+    EXPECT_TRUE(run("TriggeredActivator").isEmpty());
+}
+
+TEST(DefinedSpecSupport, TriggeredPlayerNamesAreGatedByTheFieldsTheModeFills)
+{
+    using rules::TriggerSpec;
+    auto ok = [](const char *form, TriggerSpec::Event event) {
+        const QString line = QStringLiteral("DB$ DealDamage | Defined$ %1 | NumDmg$ 1").arg(form);
+        return rules::checkAbilityLink(rules::ScriptAbility::parse(line), false, nullptr, rules::triggerScopeFor(event),
+                                       false)
+            .isEmpty();
+    };
+    EXPECT_TRUE(ok("TriggeredActivator", TriggerSpec::Event::SpellCast));
+    EXPECT_TRUE(ok("TriggeredActivator", TriggerSpec::Event::TapsForMana));
+    EXPECT_FALSE(ok("TriggeredActivator", TriggerSpec::Event::Attacks));
+    EXPECT_TRUE(ok("TriggeredDefendingPlayer", TriggerSpec::Event::Attacks));
+    EXPECT_FALSE(ok("TriggeredDefendingPlayer", TriggerSpec::Event::Blocks));
+    EXPECT_TRUE(ok("TriggeredAttackerController", TriggerSpec::Event::Blocks));
+    EXPECT_FALSE(ok("TriggeredAttackerController", TriggerSpec::Event::Drawn));
+    EXPECT_TRUE(ok("TriggeredPlayer", TriggerSpec::Event::Drawn));
+    EXPECT_FALSE(ok("TriggeredPlayer", TriggerSpec::Event::SpellCast));
+}

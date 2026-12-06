@@ -17,6 +17,7 @@
 #include "untap_other_static.h"
 #include "panharmonicon_static.h"
 #include "keyword_grant.h"
+#include "player_spec.h"
 #include "pt_static.h"
 #include "repeat_each.h"
 #include "replacement_spec.h"
@@ -149,10 +150,23 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
     if (supportedDefinedPlayers().contains(who) || isRememberedPlayer(who)) {
         return true; // RepeatEachPlayer: the player a RepeatEach iteration is on (repeat_each.h)
     }
-    return (who == QLatin1String("TriggeredPlayer") && scope.hasTriggeredPlayer) ||
-           (who == QLatin1String("TriggeredActivator") && scope.hasTriggeredActivator) ||
-           (who == QLatin1String("TriggeredCardController") && scope.hasTriggeredCardController) ||
-           (who == QLatin1String("TriggeredCardOwner") && scope.hasTriggeredCardOwner);
+    // PLAYER-SUBJECTS S2: each Triggered* form is available only where the trigger mode fills its own record field.
+    switch (PlayerSpec::parse(who).kind) {
+        case PlayerSpec::Kind::TriggeredPlayer:
+            return scope.hasTriggeredPlayer;
+        case PlayerSpec::Kind::TriggeredActivator:
+            return scope.hasTriggeredActivator;
+        case PlayerSpec::Kind::TriggeredCardController:
+            return scope.hasTriggeredCardController;
+        case PlayerSpec::Kind::TriggeredCardOwner:
+            return scope.hasTriggeredCardOwner;
+        case PlayerSpec::Kind::TriggeredDefendingPlayer:
+            return scope.hasTriggeredDefendingPlayer;
+        case PlayerSpec::Kind::TriggeredAttackerController:
+            return scope.hasTriggeredAttackerController;
+        default:
+            return false;
+    }
 }
 
 /// TRIG-CTX-b: every trigger value the expression reads is one the trigger's event fills.
@@ -191,10 +205,20 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::AttackerBlocked:
         case TriggerSpec::Event::AttackerBlockedByCreature:
         case TriggerSpec::Event::AttackerUnblocked:
+            scope.hasTriggeredDefendingPlayer = true;
+            scope.hasTriggeredAttackerController = true;
+            scope.hasTriggeredCardController = true;
+            break;
+        case TriggerSpec::Event::Blocks:
+            scope.hasTriggeredAttackerController = true;
+            scope.hasTriggeredCardController = true;
+            break;
+        case TriggerSpec::Event::TapsForMana:
+            scope.hasTriggeredActivator = true; // the player who tapped it
+            scope.hasTriggeredCardController = true;
+            break;
         case TriggerSpec::Event::Taps:
         case TriggerSpec::Event::Untaps:
-        case TriggerSpec::Event::Blocks:
-        case TriggerSpec::Event::TapsForMana:
         case TriggerSpec::Event::TurnFaceUp:
         case TriggerSpec::Event::BecomeMonstrous:
         case TriggerSpec::Event::BecomesTarget:
@@ -829,6 +853,11 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
 }
 
 } // namespace
+
+TriggerScope triggerScopeFor(TriggerSpec::Event event)
+{
+    return triggerScopeForEvent(event);
+}
 
 TriggerScope triggerScopeFor(const ScriptAbility &trigger)
 {

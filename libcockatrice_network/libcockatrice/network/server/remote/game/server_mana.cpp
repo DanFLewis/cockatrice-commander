@@ -482,7 +482,11 @@ void ManaTapper::runRider(ManaTapResult &checked, GameEventStorage &ges) const
                                                  QString(), AbilityTokenMark{source, -1, rules::kImmediateTriggerOffer});
     token->setActiveFace(source->getActiveFace());
     token->setOfferedTriggerSvar(record.riderSvar);
-    token->setOfferedEventPlayer(player->getPlayerId());
+    TriggerEventRecord riderEvent;
+    riderEvent.player = player->getPlayerId();
+    riderEvent.activator = player->getPlayerId(); // the player who tapped
+    riderEvent.cardController = player->getPlayerId();
+    token->setOfferedEvent(riderEvent);
     const int tokenId = token->getId();
     auto resolved = std::make_shared<ResolveRecord>();
     QString warning;
