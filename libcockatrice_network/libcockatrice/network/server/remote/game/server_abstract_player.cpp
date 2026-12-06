@@ -8,6 +8,7 @@
 #include "game/server_combat.h"
 #include "libcockatrice/protocol/pb/card_attributes.pb.h"
 #include "libcockatrice/protocol/pb/color.pb.h"
+#include "libcockatrice/protocol/pb/command_set_freeform_battlefield.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_arrow.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_card.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_cardcounter.pb.h"
@@ -1023,6 +1024,26 @@ Response::ResponseCode Server_AbstractPlayer::cmdUnconcede(const Command_Unconce
 
     game->sendGameStateToPlayers();
 
+    return Response::RespOk;
+}
+
+Response::ResponseCode Server_AbstractPlayer::cmdSetFreeformBattlefield(const Command_SetFreeformBattlefield &cmd,
+                                                                        ResponseContainer & /*rc*/,
+                                                                        GameEventStorage &ges)
+{
+    // A display preference: refused for a judge acting on someone else's behalf, allowed with automation off,
+    // at any time (lobby or in game), and never part of undo.
+    if (ges.getForcedByJudge() != -1) {
+        return Response::RespFunctionNotAllowed;
+    }
+    if (freeformBattlefield == cmd.enabled()) {
+        return Response::RespOk;
+    }
+    freeformBattlefield = cmd.enabled();
+
+    Event_PlayerPropertiesChanged event;
+    event.mutable_player_properties()->set_freeform_battlefield(freeformBattlefield);
+    ges.enqueueGameEvent(event, playerId);
     return Response::RespOk;
 }
 
@@ -2164,6 +2185,7 @@ void Server_AbstractPlayer::getPlayerProperties(ServerInfo_PlayerProperties &res
 {
     result.set_conceded(conceded);
     result.set_sideboard_locked(sideboardLocked);
+    result.set_freeform_battlefield(freeformBattlefield);
     result.set_ready_start(readyStart);
     if (deck) {
         result.set_deck_hash(deck->getDeckHash().toStdString());

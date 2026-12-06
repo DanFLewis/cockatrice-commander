@@ -25,6 +25,8 @@
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_reverse_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
+#include <libcockatrice/protocol/pb/command_set_freeform_battlefield.pb.h>
+#include <libcockatrice/protocol/pb/event_player_properties_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_game_joined.pb.h>
 #include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -352,6 +354,79 @@ TEST_F(ReconnectTest, SnapshotCarriesTheRecipientsPhaseStopsAndTheActiveEffectSt
     }
     EXPECT_TRUE(sawState);
     p1->disconnectClient(&reconnected);
+}
+
+TEST_F(ReconnectTest, FreeformBattlefieldIsBroadcastKeptOnReconnectAndOnlyOwnerSetsIt)
+{
+    startGame(4);
+    ResponseContainer rc(0);
+
+    // The owner sets it: one Event_PlayerPropertiesChanged carrying the flag, attributed to the owner.
+    GameEventStorage ges;
+    Command_SetFreeformBattlefield cmd;
+    cmd.set_enabled(true);
+    ASSERT_EQ(p1->cmdSetFreeformBattlefield(cmd, rc, ges), Response::RespOk);
+    EXPECT_TRUE(p1->getFreeformBattlefield());
+    EXPECT_FALSE(p0->getFreeformBattlefield());
+    ASSERT_EQ(ges.getGameEventList().size(), 1);
+    const GameEvent &ev = ges.getGameEventList().first()->getGameEvent();
+    ASSERT_TRUE(ev.HasExtension(Event_PlayerPropertiesChanged::ext));
+    EXPECT_TRUE(ev.GetExtension(Event_PlayerPropertiesChanged::ext).player_properties().freeform_battlefield());
+    EXPECT_EQ(ev.player_id(), p1->getPlayerId());
+
+    // Setting the same value again is a no-op without a second event.
+    GameEventStorage again;
+    ASSERT_EQ(p1->cmdSetFreeformBattlefield(cmd, rc, again), Response::RespOk);
+    EXPECT_EQ(again.getGameEventList().size(), 0);
+
+    // A judge cannot set it on another player's behalf, and a spectator cannot set anything.
+    GameEventStorage judged;
+    judged.setForcedByJudge(p0->getPlayerId());
+    Command_SetFreeformBattlefield off;
+    off.set_enabled(false);
+    EXPECT_EQ(p1->cmdSetFreeformBattlefield(off, rc, judged), Response::RespFunctionNotAllowed);
+    EXPECT_TRUE(p1->getFreeformBattlefield());
+    QuietUserInterface spectatorUi(&server, guestUser);
+    ResponseContainer joinRc(2);
+    game->addPlayer(&spectatorUi, joinRc, GameRoleInfo{.isJudge = false, .isSpectator = true}, false);
+    Server_AbstractParticipant *spectator = nullptr;
+    for (auto *participant : game->getParticipants()) {
+        if (participant->isSpectator()) {
+            spectator = participant;
+        }
+    }
+    ASSERT_NE(spectator, nullptr);
+    GameEventStorage spectated;
+    EXPECT_EQ(spectator->cmdSetFreeformBattlefield(cmd, rc, spectated), Response::RespFunctionNotAllowed);
+    EXPECT_FALSE(p0->getFreeformBattlefield());
+
+    // The reconnect snapshot carries every player's flag.
+    p1->disconnectClient(ui1);
+    QuietUserInterface reconnected(&server, guestUser);
+    ResponseContainer resumeRc(1);
+    reconnected.joinPersistentGames(resumeRc);
+    bool sawState = false;
+    for (const auto &item : resumeRc.getPostResponseQueue()) {
+        if (item.first != ServerMessage::GAME_EVENT_CONTAINER) {
+            continue;
+        }
+        const auto *gec = static_cast<const GameEventContainer *>(item.second);
+        for (int i = 0; i < gec->event_list_size(); ++i) {
+            if (!gec->event_list(i).HasExtension(Event_GameStateChanged::ext)) {
+                continue;
+            }
+            const auto &state = gec->event_list(i).GetExtension(Event_GameStateChanged::ext);
+            sawState = true;
+            ASSERT_GE(state.player_list_size(), 2);
+            for (int j = 0; j < state.player_list_size(); ++j) {
+                const auto &info = state.player_list(j);
+                EXPECT_EQ(info.properties().freeform_battlefield(), info.properties().player_id() == p1->getPlayerId());
+            }
+        }
+    }
+    EXPECT_TRUE(sawState);
+    p1->disconnectClient(&reconnected);
+    game->removeParticipant(spectator, Event_Leave::OTHER);
 }
 
 TEST_F(ReconnectTest, StaleSocketDisconnectDoesNotDetachReconnectedSession)

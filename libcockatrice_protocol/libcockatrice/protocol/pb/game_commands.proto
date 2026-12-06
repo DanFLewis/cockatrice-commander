@@ -267,6 +267,11 @@ message GameCommand {
         /// Server: Server_AbstractParticipant::cmdSetPhaseStops
         /// Client: reflected via Event_GameStateChanged.phase_stops and PHASE_STOP log notices
         SET_PHASE_STOPS = 1360;
+
+        /// Set the sender's own "freeform battlefield" display preference (a UI flag visible to every client).
+        /// Server: Server_AbstractPlayer::cmdSetFreeformBattlefield (spectators and judge-forced commands refused)
+        /// Client: reflected via Event_PlayerPropertiesChanged.player_properties.freeform_battlefield
+        SET_FREEFORM_BATTLEFIELD = 1362;
     }
 
     extensions 100 to max;
