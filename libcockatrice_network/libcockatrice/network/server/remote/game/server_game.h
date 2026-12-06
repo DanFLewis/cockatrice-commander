@@ -443,6 +443,14 @@ public:
     {
         pendingTriggerEvents.clear();
     }
+    /// Hands over the events of the command being processed noted so far (for a command that offers some of them
+    /// itself, such as confirming attackers) and forgets them.
+    QList<TriggerEvent> takeTriggerEvents()
+    {
+        QList<TriggerEvent> events;
+        events.swap(pendingTriggerEvents);
+        return events;
+    }
     /// A Read ahead Saga resolved its chapter choice during this command: chapters before @p firstChapter (0-based)
     /// are skipped, not offered, when its lore counters go up. Forgotten when the next command starts.
     void noteSagaReadAhead(const QObject *saga, int firstChapter)

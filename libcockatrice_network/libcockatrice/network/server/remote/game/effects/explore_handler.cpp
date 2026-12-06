@@ -1,0 +1,276 @@
+// Explore (CR 701.44): the resolve side. The support side is libcockatrice/rules/effects/explore.cpp.
+//
+// The exploring creature's controller reveals the top card of their library. A land goes to their hand. Anything else
+// puts a +1/+1 counter on the creature, then the controller chooses (one PICK_MODE prompt) to leave the card on top or
+// put it into their graveyard. With no card to reveal the creature still gets the counter (701.44a). A creature that
+// has left the battlefield by then still explores: the card is revealed and a land goes to the hand, with no counter.
+// Planning reads the library and asks the question; execute() re-checks that the same card is still on top and skips
+// with a notice when it isn't. Generic over every card: it never reads a card name.
+
+#include "../defined_resolver.h"
+#include "../effect_handler.h"
+#include "../effect_support.h"
+#include "../server_card.h"
+#include "../server_cardzone.h"
+#include "../server_game.h"
+#include "../server_player.h"
+#include "../server_prompt.h"
+#include "../server_rules_support.h"
+
+#include "server_response_containers.h"
+
+#include <QVariant>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/utility/zone_names.h>
+
+using effecthandlers::findLivePlayer;
+using effecthandlers::nameOf;
+
+namespace
+{
+
+const QString kFamily = QStringLiteral("Explore");
+const QString kPlusCounter = QStringLiteral("P1P1");
+
+class ExploreEffect : public PlannedEffect
+{
+public:
+    enum Destination
+    {
+        None,  ///< no card was revealed
+        Hand,  ///< a land
+        Top,   ///< a nonland card left on top
+        Grave, ///< a nonland card put into the graveyard
+    };
+
+    ExploreEffect(Server_Player *_controller, Server_Card *_subject, int _topCardId, Destination _destination, int _counters)
+        : controller(_controller), subject(_subject), topCardId(_topCardId), destination(_destination), counters(_counters)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *deck = controller->getZones().value(ZoneNames::DECK);
+        Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+        Server_CardZone *hand = controller->getZones().value(ZoneNames::HAND);
+        Server_CardZone *grave = controller->getZones().value(ZoneNames::GRAVE);
+        Event_GameLogNotice notice;
+        notice.set_notice_type(Event_GameLogNotice::LIBRARY_LOOKED);
+        notice.set_card_name(subject ? subject->getName().toStdString() : std::string("Explore"));
+        notice.set_zone_name(ZoneNames::DECK);
+        if (!deck || !hand || !grave) {
+            return;
+        }
+        Server_Card *top = deck->getCards().isEmpty() ? nullptr : deck->getCards().first();
+        if ((topCardId < 0) != (top == nullptr) || (top && top->getId() != topCardId)) {
+            notice.set_value(0);
+            notice.set_reason(QStringLiteral("explore was skipped because the top of %1's library changed; do it by hand")
+                                  .arg(controller->getPlayerName())
+                                  .toStdString());
+            ges.enqueueGameEvent(notice, controller->getPlayerId());
+            return;
+        }
+        QString what = QStringLiteral("explore");
+        int movedCardId = -1;
+        QString movedTo;
+        if (top) {
+            what += QStringLiteral(": revealed %1").arg(top->getName());
+        } else {
+            what += QStringLiteral(": no card to reveal");
+        }
+        if (destination == Hand && top) {
+            CardToMove move;
+            move.set_card_id(0);
+            if (controller->moveCard(ges, deck, {&move}, hand, 0, 0) == Response::RespOk) {
+                movedCardId = topCardId;
+                movedTo = QStringLiteral("hand");
+                what += QStringLiteral(", a land: to the hand");
+            }
+        }
+        const bool onTable = subject && table && table->getCard(subject->getId()) == subject;
+        if (destination != Hand && counters > 0 && onTable) {
+            const int counterId = subject->counterIdForType(kPlusCounter);
+            const int before = subject->getCounter(counterId);
+            Command_SetCardCounter cmd;
+            cmd.set_zone(ZoneNames::TABLE);
+            cmd.set_card_id(subject->getId());
+            cmd.set_counter_type(kPlusCounter.toStdString());
+            cmd.set_counter_value(before + counters);
+            ResponseContainer rc(0);
+            controller->cmdSetCardCounter(cmd, rc, ges);
+            const int delta = subject->getCounter(counterId) - before;
+            if (delta != 0) {
+                ResolveUndoStep counterStep;
+                counterStep.kind = ResolveUndoStep::CardCounter;
+                counterStep.playerId = controller->getPlayerId();
+                counterStep.cardId = subject->getId();
+                counterStep.counterId = counterId;
+                counterStep.counterType = Server_Card::normalizeCounterType(kPlusCounter);
+                counterStep.delta = delta;
+                undoSteps.append(counterStep);
+                what += QStringLiteral(", +1/+1 counter");
+            }
+        }
+        if (destination == Grave && top) {
+            CardToMove move;
+            move.set_card_id(0);
+            if (controller->moveCard(ges, deck, {&move}, grave, 0, 0) == Response::RespOk) {
+                movedCardId = topCardId;
+                movedTo = QStringLiteral("graveyard");
+                what += QStringLiteral(", put into the graveyard");
+            }
+        } else if (destination == Top && top) {
+            what += QStringLiteral(", left on top");
+        }
+        if (movedCardId >= 0) {
+            ResolveUndoStep step;
+            step.kind = ResolveUndoStep::Handler;
+            step.handler = kFamily;
+            step.playerId = controller->getPlayerId();
+            step.data.insert(QStringLiteral("card"), movedCardId);
+            step.data.insert(QStringLiteral("to"), movedTo);
+            undoSteps.append(step);
+        }
+        notice.set_value(top ? 1 : 0);
+        notice.set_reason(what.toStdString());
+        ges.enqueueGameEvent(notice, controller->getPlayerId());
+    }
+
+private:
+    Server_Player *controller;
+    Server_Card *subject; ///< null when no creature is left to get the counter
+    int topCardId;
+    Destination destination;
+    int counters;
+};
+
+class ExploreHandler : public EffectHandler
+{
+public:
+    QString family() const override
+    {
+        return kFamily;
+    }
+
+    QStringList apis() const override
+    {
+        return {QStringLiteral("Explore")};
+    }
+
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        if (ctx.targeted) {
+            return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
+        }
+        if (!ctx.library) {
+            return QStringLiteral("Explore needs the card scripts; resolve it by hand");
+        }
+        const QString defined = link.has(QStringLiteral("Defined")) ? link.param(QStringLiteral("Defined"))
+                                                                      : QStringLiteral("Self");
+        QList<EffectTarget> named;
+        if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx, ZoneNames::TABLE, named);
+            !reason.isEmpty()) {
+            return reason;
+        }
+        if (named.size() != 1) {
+            return named.isEmpty() ? QStringLiteral("no creature is left to explore; resolve it by hand")
+                                   : QStringLiteral("several creatures explore; resolve it by hand");
+        }
+        Server_Card *subject = named.first().card;
+        Server_Player *controller = named.first().controller;
+        if (!subject || !controller) {
+            return QStringLiteral("the exploring creature is not on the battlefield; resolve it by hand");
+        }
+        if (ctx.isLeaving && ctx.isLeaving(subject)) {
+            return QStringLiteral("%1 is leaving the battlefield; explore by hand").arg(nameOf(subject));
+        }
+        Server_CardZone *deck = controller->getZones().value(ZoneNames::DECK);
+        if (!deck) {
+            return QStringLiteral("%1's library is unavailable").arg(controller->getPlayerName());
+        }
+        // The card: a land goes to the hand; anything else is a counter and a choice.
+        Server_Card *top = deck->getCards().isEmpty() ? nullptr : deck->getCards().first();
+        bool isLand = false;
+        if (top) {
+            const rules::CardFacts facts = serverrules::factsOf(*ctx.library, top, true, false);
+            if (!facts.typesKnown) {
+                return QStringLiteral("can't tell whether the top card of %1's library is a land; explore by hand")
+                    .arg(controller->getPlayerName());
+            }
+            isLand = facts.types.contains(QStringLiteral("Land"));
+        }
+        int counters = 0;
+        if (!isLand) {
+            if (const Server_Card *replacer =
+                    effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+                return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
+            }
+            counters = effectsupport::replacedCounterCount(*ctx.library, ctx.players, subject, controller, kPlusCounter, 1);
+        }
+        ExploreEffect::Destination destination = ExploreEffect::None;
+        if (isLand) {
+            destination = ExploreEffect::Hand;
+        } else if (top) {
+            PromptSpec prompt;
+            prompt.kind = PromptSpec::PickMode;
+            prompt.responderId = controller->getPlayerId();
+            prompt.min = 1;
+            prompt.max = 1;
+            prompt.text = QStringLiteral("%1 explores and reveals %2").arg(nameOf(subject), top->getName());
+            PromptOption keep;
+            keep.key = QStringLiteral("top");
+            keep.label = QStringLiteral("Leave %1 on top of the library").arg(top->getName());
+            PromptOption grave;
+            grave.key = QStringLiteral("grave");
+            grave.label = QStringLiteral("Put %1 into the graveyard").arg(top->getName());
+            prompt.options = {keep, grave};
+            QStringList keys;
+            if (!ctx.ask(prompt, keys)) {
+                return {}; // the resolver reports the question
+            }
+            destination = keys.value(0) == QLatin1String("grave") ? ExploreEffect::Grave : ExploreEffect::Top;
+        }
+        out.effects.append(std::make_shared<ExploreEffect>(controller, subject, top ? top->getId() : -1, destination, counters));
+        return {};
+    }
+
+    QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
+    {
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        Server_CardZone *zone =
+            p ? p->getZones().value(step.data.value(QStringLiteral("to")).toString() == QLatin1String("hand")
+                                        ? ZoneNames::HAND
+                                        : ZoneNames::GRAVE)
+              : nullptr;
+        if (!zone || !zone->getCard(step.data.value(QStringLiteral("card")).toInt())) {
+            return QStringLiteral("the explored card has left the %1")
+                .arg(step.data.value(QStringLiteral("to")).toString());
+        }
+        return {};
+    }
+
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
+    {
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        Server_CardZone *from =
+            p->getZones().value(step.data.value(QStringLiteral("to")).toString() == QLatin1String("hand") ? ZoneNames::HAND
+                                                                                                        : ZoneNames::GRAVE);
+        Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
+        CardToMove move;
+        move.set_card_id(step.data.value(QStringLiteral("card")).toInt());
+        p->moveCard(ges, from, {&move}, deck, 0, 0, false);
+    }
+};
+
+} // namespace
+
+std::shared_ptr<const EffectHandler> effecthandlers::makeExploreHandler()
+{
+    return std::make_shared<ExploreHandler>();
+}

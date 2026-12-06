@@ -12,6 +12,7 @@ EffectRegistry::EffectRegistry()
     registerProliferateChecks(*this);
     registerZoneAllChecks(*this);
     registerAttachChecks(*this);
+    registerExploreChecks(*this);
     registerChooseChecks(*this);
     registerLibraryLookChecks(*this);
     registerDigUntilChecks(*this);

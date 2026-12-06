@@ -30,6 +30,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeProliferateHandler());
     add(effecthandlers::makeSetStateHandler());
     add(effecthandlers::makeZoneHandler());
+    add(effecthandlers::makeExploreHandler());
     add(effecthandlers::makeAttachHandler());
     add(effecthandlers::makePermanentEntersHandler());
     add(effecthandlers::makeChooseHandler());
