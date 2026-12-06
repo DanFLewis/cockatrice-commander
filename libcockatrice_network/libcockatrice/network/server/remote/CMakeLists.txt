@@ -84,6 +84,8 @@ add_library(
   game/effects/proliferate_handler.cpp
   game/effects/peek_reveal_handler.cpp
   game/effects/life_end_handler.cpp
+  game/effects/discard_sacrifice_arm.cpp
+  game/effects/pump_arm.cpp
   game/server_abilities.cpp
   game/effects/zone_handler.cpp
   game/effects/zone_all_handler.cpp

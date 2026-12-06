@@ -1,0 +1,146 @@
+#ifndef SERVER_RESOLVE_ARMS_H
+#define SERVER_RESOLVE_ARMS_H
+
+// RESOLVER-SPLIT: the pieces of CardEffectResolver::resolve() that the Pump/PumpAll and Discard/Sacrifice arms share
+// with it. The plan arms are the resolver's own code moved out as is; they are free functions over references to the
+// resolver's locals, not registered EffectHandlers.
+
+#include "../effect_handler.h"
+#include "../server_card_effects.h"
+
+#include <libcockatrice/utility/zone_names.h>
+
+#include <QHash>
+#include <QList>
+#include <QMap>
+#include <QString>
+#include <QStringList>
+#include <functional>
+#include <memory>
+
+namespace resolvearms
+{
+
+struct Step
+{
+    enum Kind
+    {
+        Draw,
+        Life,
+        LeaveBattlefield,
+        Mill,
+        Designation,
+        Damage,
+        CardCounter,
+        NamedCounter,
+        CreateTokens,
+        Discard,
+        Pump,
+        Counter,
+        Handler,
+        Regenerate, ///< a regeneration shield replaces the destruction of `card` on `controller`'s battlefield
+        Prevent,    ///< prevention shields on `card` (on `controller`'s battlefield) stop `amount` damage (REPL-S4)
+    } kind;
+    QList<Server_Player *> players = {};
+    int amount = 0;
+    /// Damage, CardCounter: the permanent (Counter: the spell on the stack of `controller`), whose battlefield it is on, and (CardCounter) which counter
+    Server_Card *card = nullptr;
+    Server_Player *controller = nullptr;
+    int counterId = 0;
+    /// Discard: the chosen cards in players.first()'s hand
+    QList<Server_Card *> discarded = {};
+    /// NamedCounter: the counter's name (Forge's or ours) and, in amount, the signed change to make
+    QString counterType = {};
+    /// LeaveBattlefield: cards keyed by (battlefield they are on, owner whose zone they go to)
+    QMap<std::pair<Server_Player *, Server_Player *>, QList<Server_Card *>> cards = {};
+    /// LeaveBattlefield: the owner's zone the cards go to, and where in it (-1 is the bottom)
+    QString destination = ZoneNames::GRAVE;
+    int x = 0;
+    /// LeaveBattlefield: the cards are sacrificed (noted for Mode$ Sacrificed triggers and TurnHistory::sacrifices)
+    bool sacrificed = false;
+    /// LeaveBattlefield: the permanent whose graveyard redirect sent these cards to `destination` (one notice per step)
+    const Server_Card *redirector = nullptr;
+    /// Designation: a Command_SetDesignation::Designation value
+    int designation = 0;
+    /** CreateTokens: token script names and how many of each, and whether they enter tapped */
+    QList<std::pair<QString, int>> tokens = {};
+    bool tapped = false;
+    /// CreateTokens: TOKEN-ATTACKING: the tokens join the combat attacking this player (and planeswalker/battle, or -1)
+    bool attackIn = false;
+    int attackPlayerId = -1;
+    int attackCardId = -1;
+    /// Pump: the until-end-of-turn buffs to add
+    QList<EndOfTurnBuff> buffs = {};
+    /// Handler: an effect planned by a registered EffectHandler
+    std::shared_ptr<PlannedEffect> effect = {};
+    /// Damage, CardCounter (loyalty), Life: the step is damage dealt by a DealDamage / DamageAll link, so
+    /// DamageDone triggers watch it
+    bool dealsDamage = false;
+};
+
+/// The one target an arrow from the spell points at.
+struct Target
+{
+    Server_Player *player = nullptr;
+    Server_Card *card = nullptr;
+    Server_Player *controller = nullptr; ///< whose battlefield (or other zone, see zone) the card is in
+    QString zone;                        ///< the card's zone; the battlefield unless the link's handler allows more
+};
+
+/// What the resolver does after a plan arm: carry on with the next link, return the arm's string, or leave the link loop.
+enum class ArmOutcome
+{
+    Continue,
+    Return,
+    Break
+};
+
+/// References to the resolver's locals that the plan arms read and change.
+struct PlanArmContext
+{
+    const rules::CardScriptLibrary &library;
+    Server_Card *card;
+    Server_Player *caster;
+    Server_Card *sourcePermanent;
+    const QList<Server_Player *> &players;
+    const EffectPlanContext &handlerContext;
+    const Target &target;
+    const QList<Target> &allTargets;
+    const std::function<QList<Server_Player *>(const QString &)> &definedPlayers;
+    const std::function<bool(const PromptSpec &, QStringList &)> &ask;
+    const std::function<QString(Server_Card *, Server_Player *, Step &)> &leave;
+    PromptCursor &prompts;
+    RememberedCards &remembered;
+    const QHash<const Server_Player *, QList<Server_Card *>> &plannedDrawn;
+    const int &tokensPlanned;
+    const QList<rules::CardFacts> &plannedTokenFacts;
+    QList<Step> &steps;
+    int &supportedEffects;
+    QStringList &skippedWarnings;
+};
+
+/// Discard and Sacrifice links (effects/discard_sacrifice_arm.cpp). The returned string is the refusal when @p outcome is Return.
+QString planDiscardSacrificeArm(PlanArmContext &arm,
+                                const rules::ScriptAbility &link,
+                                const QString &api,
+                                const QString &defined,
+                                bool targeted,
+                                ArmOutcome &outcome);
+/// The Step::Discard execute case, the ResolveUndoStep::Discard check and undo cases.
+void executeDiscardStep(Server_Game *game, const Step &step, GameEventStorage &ges, QList<ResolveUndoStep> &recordSteps);
+QString checkDiscardUndo(Server_Game *game, const ResolveUndoStep &step);
+void undoDiscardStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges);
+
+/// Pump and PumpAll links (effects/pump_arm.cpp).
+QString planPumpArm(PlanArmContext &arm,
+                    const rules::ScriptAbility &link,
+                    const QString &api,
+                    bool targeted,
+                    ArmOutcome &outcome);
+/// The Step::Pump execute case and the ResolveUndoStep::EotBuff undo case.
+void executePumpStep(Server_Game *game, const Step &step, QList<ResolveUndoStep> &recordSteps);
+void undoPumpStep(Server_Game *game, const ResolveUndoStep &step);
+
+} // namespace resolvearms
+
+#endif
