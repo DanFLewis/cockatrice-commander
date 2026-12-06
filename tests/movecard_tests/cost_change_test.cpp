@@ -21,6 +21,8 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <QFile>
+#include <QProcessEnvironment>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -104,6 +106,13 @@ const char *kScripts[][2] = {
     {"tool", "Name:Test Tool\nManaCost:1\nTypes:Artifact\n"
              "S:Mode$ ReduceCost | ValidCard$ Artifact | Type$ Ability | Activator$ You | Amount$ 1\n"
              "A:AB$ Draw | Cost$ 2 | NumCards$ 1\n"},
+    {"lchan", "Name:Test Channel\nManaCost:no cost\nTypes:Legendary Land\n"
+              "A:AB$ Draw | Cost$ 3 U Discard<1/CARDNAME> | ActivationZone$ Hand | NumCards$ 1 | ReduceCost$ X\n"
+              "SVar:X:Count$Valid Creature.Legendary+YouCtrl\n"},
+    {"lking", "Name:Test King\nManaCost:2\nTypes:Legendary Creature Human\nPT:1/1\n"},
+    {"ltgt", "Name:Test Targeted Reducer\nManaCost:no cost\nTypes:Land\n"
+             "A:AB$ Draw | Cost$ 3 U | NumCards$ 1 | ReduceCost$ X\n"
+             "SVar:X:Targeted$CardPower\n"},
     {"hag", "Name:Test Hag\nManaCost:1\nTypes:Artifact\n"
             "S:Mode$ ReduceCost | ValidCard$ Instant | Type$ Spell | Activator$ Hexed | Amount$ 1\n"},
     {"demon", "Name:Test Demon\nManaCost:5 B R\nTypes:Legendary Creature Demon\nPT:7/5\n"
@@ -127,7 +136,7 @@ std::string makeDeck(bool withBanner)
         deck.setBannerCard(CardRef{"Test Leader"});
     }
     for (const char *name : {"Test Charm", "Test Bear", "Test Crowd", "Test Pricey", "Test Tool", "Test Hag",
-                             "Test Demon", "Test Wrecker", "Test Petal", "Test Edict", "Test Mass Sac"}) {
+                             "Test Demon", "Test Wrecker", "Test Channel", "Test King", "Test Targeted Reducer", "Otawara, Soaring City", "Test Petal", "Test Edict", "Test Mass Sac"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -411,6 +420,74 @@ TEST_F(CostChangeTest, AbilityCostReducedByAStaticThatNamesAbilities)
     EXPECT_EQ(planned.response.cost(), "1");
     EXPECT_EQ(planned.response.base_cost(), "2");
     EXPECT_GE(planned.response.adjustments_size(), 1);
+}
+
+/// REDUCE-COST: an ability's own ReduceCost$ counted from the board when it is paid.
+TEST_F(CostChangeTest, AbilityOwnReduceCostCountsTheBoardAndIsShown)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *chan = put(p, "Test Channel", ZoneNames::HAND);
+    ASSERT_NE(chan, nullptr);
+    put(p, "Test King");
+    Command_ActivateAbility act;
+    act.set_card_id(chan->getId());
+    act.set_zone(ZoneNames::HAND);
+    act.set_ability_index(0);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(p->cmdActivateAbility(act, rc, ges), Response::RespOk);
+    const QList<Server_Card *> stack = zone(p, ZoneNames::STACK)->getCards();
+    ASSERT_FALSE(stack.isEmpty());
+    GameEventStorage preview;
+    Paid planned = pay(p, stack.last(), preview, Pay{.preview = true});
+    ASSERT_EQ(planned.code, Response::RespOk);
+    EXPECT_FALSE(planned.hasIssueContaining("may be changed"));
+    EXPECT_EQ(planned.response.base_cost(), "3 U Discard<1/CARDNAME>");
+    EXPECT_EQ(planned.response.cost(), "2 U Discard<1/CARDNAME>");
+    EXPECT_EQ(planned.response.adjustments_size(), 1);
+}
+
+TEST_F(CostChangeTest, AbilityOwnReduceCostReadingTheTargetStaysManual)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *land = put(p, "Test Targeted Reducer");
+    Command_ActivateAbility act;
+    act.set_card_id(land->getId());
+    act.set_ability_index(0);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    EXPECT_NE(p->cmdActivateAbility(act, rc, ges), Response::RespOk);
+}
+
+TEST_F(CostChangeTest, RealChannelLandReducedPerLegendaryCreature)
+{
+    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    QFile f(folder + "/o/otawara_soaring_city.txt");
+    if (folder.isEmpty() || !f.open(QIODevice::ReadOnly)) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    server.library.addScript("o/otawara_soaring_city.txt", QString::fromUtf8(f.readAll()));
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *land = put(p, "Otawara, Soaring City", ZoneNames::HAND);
+    ASSERT_NE(land, nullptr);
+    put(p, "Test King");
+    Server_Card *target = put(players[1], "Test Bear");
+    ASSERT_NE(target, nullptr);
+    Command_ActivateAbility act;
+    act.set_card_id(land->getId());
+    act.set_zone(ZoneNames::HAND);
+    act.set_ability_index(1);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(p->cmdActivateAbility(act, rc, ges), Response::RespOk);
+    const QList<Server_Card *> stack = zone(p, ZoneNames::STACK)->getCards();
+    GameEventStorage preview;
+    Paid planned = pay(p, stack.last(), preview, Pay{.preview = true});
+    ASSERT_EQ(planned.code, Response::RespOk);
+    EXPECT_EQ(planned.response.cost(), "2 U Discard<1/CARDNAME>");
 }
 
 TEST_F(CostChangeTest, SpellStaticsDoNotPriceAbilities)

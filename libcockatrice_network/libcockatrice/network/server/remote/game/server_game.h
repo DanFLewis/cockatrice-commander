@@ -92,6 +92,7 @@ struct StackRef
 class Server_Game : public QObject
 {
     Q_OBJECT
+    friend struct SimGameAccess; // tests/sim/sim_runner reads the reconnect snapshot
 private:
     Server_Room *room;
     int nextPlayerId;

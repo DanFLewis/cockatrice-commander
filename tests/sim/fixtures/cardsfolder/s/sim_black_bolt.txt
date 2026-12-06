@@ -1,0 +1,5 @@
+Name:Sim Black Bolt
+ManaCost:B
+Types:Instant
+A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 2 | SpellDescription$ CARDNAME deals 2 damage to any target.
+Oracle:Sim Black Bolt deals 2 damage to any target.

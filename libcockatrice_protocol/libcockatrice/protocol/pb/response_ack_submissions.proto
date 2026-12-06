@@ -1,0 +1,12 @@
+syntax = "proto2";
+import "response.proto";
+
+message Response_AckSubmissions {
+    extend Response {
+        optional Response_AckSubmissions ext = 1113;
+    }
+    // Items moved to handled/ by this command.
+    optional uint32 acked = 1;
+    // Ids that were unknown, malformed or already handled.
+    optional uint32 ignored = 2;
+}

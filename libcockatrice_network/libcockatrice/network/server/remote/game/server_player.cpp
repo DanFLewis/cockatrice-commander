@@ -2032,7 +2032,8 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
         }
         return (shards.isEmpty() ? QStringLiteral("0") : shards.join(QLatin1Char(' '))).toStdString();
     };
-    if (result.plan.status != rules::PaymentPlan::Unsupported) {
+    // REDUCE-COST: an unsupported plan (a Discard part, say) still shows the priced text when a change applied.
+    if (result.plan.status != rules::PaymentPlan::Unsupported || !result.adjustments.isEmpty()) {
         re->set_cost(costText(result.plan.effectiveCost));
         if (!result.adjustments.isEmpty()) {
             re->set_base_cost(costText(result.baseCost));
