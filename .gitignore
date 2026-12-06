@@ -16,3 +16,7 @@ compile_commands.json
 .gdb_history
 cockatrice/resources/config/qtlogging.ini
 docs-output/
+
+# Python bytecode
+__pycache__/
+*.pyc
