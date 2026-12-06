@@ -1478,6 +1478,9 @@ void Server_Game::offerZoneBatches(GameEventStorage &ges, QList<QPair<int, int>>
         // manual-only enters/dies/taps/lifegained path.
         if (event.kind == rules::TriggerSpec::Event::ChangesZoneAll ||
             event.kind == rules::TriggerSpec::Event::ZoneChanged ||
+            // DESTROYALL-DIES: a permanent an effect (a mass destroy or sacrifice, a destroy, a paid sacrifice) put
+            // into a graveyard dies exactly as a hand-made move does; the move hook notes the same event for both.
+            event.kind == rules::TriggerSpec::Event::Dies ||
             event.kind == rules::TriggerSpec::Event::Cycled ||
             event.kind == rules::TriggerSpec::Event::Discarded ||
             event.kind == rules::TriggerSpec::Event::Sacrificed ||
