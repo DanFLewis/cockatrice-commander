@@ -271,6 +271,13 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 if (board.triggeredCard) {
                     value = listProp(QList<CardFacts>{*board.triggeredCard}, node);
                 }
+            } else if (node.listName == QLatin1String("Sacrificed") || node.listName == QLatin1String("Discarded")) {
+                // COST-PAID-LKI: the cards the ability's cost sacrificed or discarded, as they were when paid.
+                const std::optional<QList<CardFacts>> &paid =
+                    node.listName == QLatin1String("Sacrificed") ? board.paidSacrificed : board.paidDiscarded;
+                if (paid) {
+                    value = listProp(*paid, node);
+                }
             } else if (board.targetedCard) {
                 value = listProp(QList<CardFacts>{*board.targetedCard}, node);
             }
@@ -543,7 +550,11 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->listProp = prop;
         return node;
     }
-    if (head.startsWith(QLatin1String("Remembered$")) || head.startsWith(QLatin1String("Targeted$"))) {
+    if (head.startsWith(QLatin1String("Count$Sacrificed$")) || head.startsWith(QLatin1String("Count$Discarded$"))) {
+        return parseHead(head.mid(6), svars, depth, reasons); // written with the Count$ prefix: the same list read
+    }
+    if (head.startsWith(QLatin1String("Remembered$")) || head.startsWith(QLatin1String("Targeted$")) ||
+        head.startsWith(QLatin1String("Sacrificed$")) || head.startsWith(QLatin1String("Discarded$"))) {
         // `Remembered$CardPower`, `Targeted$CardManaCost`, `Remembered$Valid Card.nonLand`: one value summed over the
         // cards of the list.
         node->kind = Node::ListProp;
@@ -892,6 +903,7 @@ CountExpr CountExpr::parseAmount(const QString &text, const QMap<QString, QStrin
                             trimmed.startsWith(QLatin1String("TriggeredCard$")) ||
                             trimmed.startsWith(QLatin1String("Number$")) || trimmed.startsWith(QLatin1String("SVar$")) ||
                             trimmed.startsWith(QLatin1String("Remembered$")) || trimmed.startsWith(QLatin1String("PlayerCount")) ||
+                            trimmed.startsWith(QLatin1String("Sacrificed$")) || trimmed.startsWith(QLatin1String("Discarded$")) ||
                             trimmed.startsWith(QLatin1String("TargetedPlayer$"));
     CountExpr expr = parse(inlineExpr ? trimmed : QStringLiteral("SVar$") + trimmed, svars);
     if (negate && expr.root) {

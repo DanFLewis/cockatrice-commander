@@ -55,6 +55,10 @@ struct BoardView
     /// Explicit remembered count (e.g. `MoveCounter | RememberPut$ True` remembering how many counters moved);
     /// overrides `remembered->size()` for `Remembered$Amount` when set.
     std::optional<int> rememberedAmount;
+    /// COST-PAID-LKI: the cards the ability's own cost sacrificed or discarded (`Sacrificed$CardPower`,
+    /// `Discarded$CardManaCost`), as they were when the cost was paid; unset when the server did not pay that cost.
+    std::optional<QList<CardFacts>> paidSacrificed;
+    std::optional<QList<CardFacts>> paidDiscarded;
     /// The effect's targeted card as facts (`Targeted$CardToughness`, `Targeted$CardManaCost`); unset when there is
     /// no card target.
     std::optional<CardFacts> targetedCard;
