@@ -198,14 +198,16 @@ void noticeEffectPrevented(GameEventStorage &ges, int noticePlayerId, const Serv
 
 /// The DamageDone event for @p source dealing damage to @p victim (a player) or to @p victimCard on @p victim's
 /// battlefield. Facts are captured now, so a creature that dies of it is still judged as it was. @p sourceController
-/// is the player whose side the source is on; @p sourceAttacking marks an attacking creature in combat damage.
+/// is the player whose side the source is on; @p sourceAttacking marks an attacking creature in combat damage;
+/// @p amount is the damage dealt (TriggerCount$DamageAmount), -1 when not known.
 TriggerEvent damageEvent(const rules::CardScriptLibrary &library,
                          Server_Card *source,
                          int sourceController,
                          Server_Player *victim,
                          Server_Card *victimCard,
                          bool combat,
-                         bool sourceAttacking = false);
+                         bool sourceAttacking = false,
+                         int amount = -1);
 
 /// Offers the DamageDone triggers (Mode$ DamageDone / DamageDoneOnce) the @p events of one simultaneous damage deal
 /// set off, ahead of anything that dies of it. Returns the (player id, card id) of every token put on a stack.

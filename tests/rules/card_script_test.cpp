@@ -574,6 +574,58 @@ TEST(ScriptSupport, TriggerScopeGatesTriggeredPlayersAndLifeAmount)
     EXPECT_EQ(expr.evaluate(board), 4);
 }
 
+TEST(ScriptSupport, TriggerScopeGatesDamageAmountAndTriggeredCardProps)
+{
+    // TRIG-CTX-b: DamageAmount only on DamageDone triggers, TriggeredCard$ props only where the entered card is known.
+    CardFace dmg;
+    dmg.triggers.append(ScriptAbility::parse(
+        "Mode$ DamageDone | ValidSource$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigDraw"));
+    dmg.svars.insert("TrigDraw", "DB$ Draw | NumCards$ X");
+    dmg.svars.insert("X", "TriggerCount$DamageAmount");
+    EXPECT_TRUE(checkSupport(dmg).abilities[0].supported);
+
+    CardFace untapWrong;
+    untapWrong.triggers.append(
+        ScriptAbility::parse("Mode$ Untaps | ValidCard$ Card | TriggerZones$ Battlefield | Execute$ TrigDraw"));
+    untapWrong.svars.insert("TrigDraw", "DB$ Draw | NumCards$ X");
+    untapWrong.svars.insert("X", "TriggerCount$DamageAmount");
+    EXPECT_FALSE(checkSupport(untapWrong).abilities[0].supported);
+
+    CardFace etb;
+    etb.triggers.append(ScriptAbility::parse(
+        "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.Other+YouCtrl | "
+        "TriggerZones$ Battlefield | Execute$ TrigDraw"));
+    etb.svars.insert("TrigDraw", "DB$ Draw | NumCards$ X");
+    etb.svars.insert("X", "TriggeredCard$CardPower");
+    EXPECT_TRUE(checkSupport(etb).abilities[0].supported);
+
+    CardFace spell;
+    spell.abilities.append(ScriptAbility::parse("SP$ Draw | NumCards$ X"));
+    spell.svars.insert("X", "TriggeredCard$CardPower");
+    EXPECT_FALSE(checkSupport(spell).abilities[0].supported);
+
+    CardFace counters;
+    counters.svars.insert("X", "TriggeredCard$CardCounters.P1P1");
+    EXPECT_FALSE(CountExpr::parseAmount("X", counters.svars).isSupported());
+
+    const CountExpr power = CountExpr::parseAmount("X", {{"X", "TriggeredCard$CardPower"}});
+    ASSERT_TRUE(power.isSupported());
+    EXPECT_TRUE(power.usesTriggeredCard());
+    BoardView board;
+    EXPECT_EQ(power.evaluate(board), std::nullopt);
+    CardFacts facts;
+    facts.powerKnown = true;
+    facts.power = 5;
+    board.triggeredCard = facts;
+    EXPECT_EQ(power.evaluate(board), 5);
+
+    const CountExpr amount = CountExpr::parseAmount("X", {{"X", "TriggerCount$DamageAmount"}});
+    ASSERT_TRUE(amount.usesTriggerDamageAmount());
+    EXPECT_EQ(amount.evaluate(board), std::nullopt);
+    board.triggerDamageAmount = 3;
+    EXPECT_EQ(amount.evaluate(board), 3);
+}
+
 TEST(ScriptSupport, TriggerChainsMayHaveSeveralTargetedLinks)
 {
     CardFace face;

@@ -1477,10 +1477,10 @@ QString CombatResolver::deal(Server_Player *dealer,
     // All damage of the step is dealt at once (rule 510.2); deaths are checked after it (state-based actions).
     QList<TriggerEvent> damageEvents; // Mode$ DamageDone triggers: facts are captured before anything dies
     auto noteDamage = [&](const Server_Card *source, Server_Player *controller, Server_Player *victim,
-                          Server_Card *victimCard) {
+                          Server_Card *victimCard, int amount) {
         damageEvents.append(effectsupport::damageEvent(
             library, const_cast<Server_Card *>(source), controller->getPlayerId(), victim, victimCard, true,
-            state.findAttack(controller->getPlayerId(), source->getId()) != nullptr));
+            state.findAttack(controller->getPlayerId(), source->getId()) != nullptr, amount));
     };
     QList<creaturedamage::Damaged> damaged;
     QMap<QPair<int, int>, QString> damagedNames;
@@ -1530,7 +1530,7 @@ QString CombatResolver::deal(Server_Player *dealer,
             damaged.append({target, victim, target->getDamage() - before, a.deathtouch()});
             damagedNames.insert({victim->getPlayerId(), target->getId()}, nameOf(target));
             if (target->getDamage() > before) {
-                noteDamage(source, controller, victim, target);
+                noteDamage(source, controller, victim, target, target->getDamage() - before);
             }
         } else {
             ResolveUndoStep undoStep;
@@ -1548,7 +1548,7 @@ QString CombatResolver::deal(Server_Player *dealer,
                 mutators::changeLife(victim, ges, -a.amount(), &undoStep);
             }
             record.steps.append(undoStep);
-            noteDamage(source, controller, victim, nullptr);
+            noteDamage(source, controller, victim, nullptr, a.amount());
         }
         if (a.lifelink()) {
             ResolveUndoStep gain;

@@ -206,6 +206,16 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
     }
     if (ctx.spell && ctx.spell->getOfferedEventAmount() >= 0) {
         board.triggerLifeAmount = ctx.spell->getOfferedEventAmount();
+        board.triggerDamageAmount = ctx.spell->getOfferedEventAmount(); // gated by the trigger's TriggerScope
+    }
+    // TRIG-CTX-b: the permanent that set an Entered trigger off, read live while it is still face-up on a battlefield.
+    if (ctx.spell) {
+        const Server_Card *entered = ctx.spell->getOfferedEvent().cardPtr();
+        if (entered && !entered->getFaceDown() && entered->getZone() &&
+            entered->getZone()->getName() == ZoneNames::TABLE) {
+            const bool mine = entered->getZone()->getPlayer() == ctx.caster;
+            board.triggeredCard = serverrules::factsOf(library, entered, mine);
+        }
     }
     if (ctx.caster) {
         if (const Server_Counter *life = ctx.caster->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
@@ -975,10 +985,12 @@ TriggerEvent damageEvent(const rules::CardScriptLibrary &library,
                          Server_Player *victim,
                          Server_Card *victimCard,
                          bool combat,
-                         bool sourceAttacking)
+                         bool sourceAttacking,
+                         int amount)
 {
     TriggerEvent event;
     event.kind = rules::TriggerSpec::Event::DamageDone;
+    event.eventAmount = amount;
     event.subject = source;
     event.name = source->getName();
     event.activeFace = source->getActiveFace();
