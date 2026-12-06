@@ -386,7 +386,7 @@ rules::Match phaseGateHolds(Server_Game *game,
                             const Server_Player *controller,
                             const Server_Card *source)
 {
-    if (!spec.gate.hasSVarCheck) {
+    if (!spec.gate.conditional) {
         return rules::Match::Yes;
     }
     if (!controller) {

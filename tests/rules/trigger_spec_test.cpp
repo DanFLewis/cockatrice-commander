@@ -122,7 +122,8 @@ TEST(TriggerSpecPhase, UnsupportedShapesKeepAReason)
     const QList<QPair<QString, QString>> cases = {
         {"Phase$ Untap", "trigger-param:Phase.Phase"},
         {"Phase$ Cleanup", "trigger-param:Phase.Phase"},
-        {"Phase$ Upkeep | IsPresent$ Creature", "trigger-param:Phase.IsPresent"},
+        {"Phase$ Upkeep | IsPresent$ Creature | PresentZone$ Hand", "trigger-param:Phase.PresentZone"},
+        {"Phase$ Upkeep | IsPresent$ Creature | PresentCompare$ XX1", "trigger-param:Phase.PresentCompare"},
         {"Phase$ Upkeep | OptionalDecider$ Opponent", "trigger-param:Phase.OptionalDecider"},
         {"Phase$ Upkeep | ValidPlayer$ Player.Other", "trigger-param:Phase.ValidPlayer"},
     };
@@ -176,8 +177,11 @@ TEST(TriggerSpecPhase, UntapAndCleanupAreNotReady)
 TEST(TriggerSpecPhase, OtherParametersAreNotReady)
 {
     const TriggerSpec present = phaseSpec("Phase$ Upkeep | IsPresent$ Creature.YouCtrl");
-    EXPECT_FALSE(present.phaseReady);
-    EXPECT_TRUE(present.unsupported.contains("trigger-param:Phase.IsPresent"));
+    EXPECT_TRUE(present.phaseReady) << "IsPresent$ is the shared gate now";
+    EXPECT_TRUE(present.gate.hasPresence);
+    const TriggerSpec presentSecond = phaseSpec("Phase$ Upkeep | IsPresent2$ Creature.YouCtrl");
+    EXPECT_FALSE(presentSecond.phaseReady);
+    EXPECT_TRUE(presentSecond.unsupported.contains("trigger-param:Phase.IsPresent2"));
     EXPECT_FALSE(phaseSpec("Phase$ Upkeep | PlayerTurn$ True").phaseReady);
     EXPECT_FALSE(phaseSpec("Phase$ Upkeep | OpponentTurn$ True").phaseReady);
     EXPECT_FALSE(phaseSpec("Phase$ Upkeep | TriggerZones$ Graveyard").phaseReady);
@@ -395,4 +399,36 @@ TEST(TriggerModeTable, DiscardedReadsCardAndPlayerAndKeepsCauseManual)
     EXPECT_FALSE(specOf("Mode$ Discarded | ValidCard$ Card | ValidCause$ Spell | Execute$ X").supported());
     EXPECT_FALSE(specOf("Mode$ Discarded | ValidPlayer$ Player.Other | ValidCard$ Card | Execute$ X").supported());
     EXPECT_FALSE(specOf("Mode$ Discarded | ValidCard$ Card | TriggerZones$ Graveyard | Execute$ X").supported());
+}
+
+TEST(TriggerSpecGate, EveryModeReadsTheSharedInterveningIf)
+{
+    for (const QString &line :
+         QStringList{"Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | IsPresent$ Creature.YouCtrl | "
+                     "PresentCompare$ GE2 | Execute$ X",
+                     "Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
+                     "IsPresent$ Creature.YouCtrl | Execute$ X",
+                     "Mode$ Drawn | ValidCard$ Card.YouCtrl | IsPresent$ Creature.YouCtrl | Execute$ X",
+                     "Mode$ Attacks | ValidCard$ Card.Self | IsPresent$ Creature.YouCtrl | Execute$ X",
+                     "Mode$ Phase | Phase$ Upkeep | IsPresent$ Creature.YouCtrl | PresentCompare$ GE2 | Execute$ X"}) {
+        const TriggerSpec s = specOf(line);
+        EXPECT_TRUE(s.supported()) << line.toStdString() << ": " << s.unsupported.join(", ").toStdString();
+        EXPECT_TRUE(s.gate.conditional) << line.toStdString();
+        EXPECT_TRUE(s.gate.hasPresence) << line.toStdString();
+    }
+    const TriggerSpec ungated = specOf("Mode$ Drawn | ValidCard$ Card.YouCtrl | Execute$ X");
+    EXPECT_FALSE(ungated.gate.conditional);
+}
+
+TEST(TriggerSpecGate, UnsupportedConditionsKeepTheTriggerManualWithAReason)
+{
+    const TriggerSpec zone = specOf("Mode$ Drawn | ValidCard$ Card.YouCtrl | IsPresent$ Creature | PresentZone$ Hand | Execute$ X");
+    EXPECT_FALSE(zone.supported());
+    EXPECT_TRUE(zone.unsupported.contains("trigger-param:Drawn.PresentZone"));
+    const TriggerSpec second = specOf("Mode$ Drawn | ValidCard$ Card.YouCtrl | IsPresent2$ Creature | Execute$ X");
+    EXPECT_FALSE(second.supported());
+    EXPECT_TRUE(second.unsupported.contains("trigger-param:Drawn.IsPresent2"));
+    const TriggerSpec named = specOf("Mode$ Drawn | ValidCard$ Card.YouCtrl | Condition$ Bogus | Execute$ X");
+    EXPECT_FALSE(named.supported());
+    EXPECT_TRUE(named.unsupported.contains("trigger-param:Drawn.Condition"));
 }
