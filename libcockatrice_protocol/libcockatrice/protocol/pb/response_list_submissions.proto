@@ -1,0 +1,26 @@
+syntax = "proto2";
+import "response.proto";
+
+message Response_ListSubmissions {
+    extend Response {
+        optional Response_ListSubmissions ext = 1112;
+    }
+    enum Kind {
+        PRIORITY_DECK = 0;
+        ISSUE_REPORT = 1;
+    }
+    message Item {
+        // Stable unique id, e.g. deck-20261206T120000Z-1a2b3c4d.
+        optional string id = 1;
+        optional Kind kind = 2;
+        // Seconds since the epoch (UTC) when the server accepted the item.
+        optional uint64 created = 3;
+        optional string submitter = 4;
+        // The full stored item as compact JSON: every submitted field plus the server context
+        // (server_version, created, submitter).
+        optional string payload_json = 5;
+    }
+    repeated Item items = 1;
+    // Pending items beyond `limit`.
+    optional uint32 more = 2;
+}

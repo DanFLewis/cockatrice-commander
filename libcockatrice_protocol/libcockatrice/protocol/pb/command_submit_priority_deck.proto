@@ -1,0 +1,26 @@
+syntax = "proto2";
+import "session_commands.proto";
+
+// Submits a Commander deck the player runs, so the rules work can be ranked by what people play.
+// The server validates it and adds it to its submission queue (one JSON file per item, see
+// [submissions] in servatrice.ini). An admin tool pulls the queue with Command_ListSubmissions and
+// acknowledges items with Command_AckSubmissions. Registered (non-guest) users only.
+message Command_SubmitPriorityDeck {
+    extend SessionCommand {
+        optional Command_SubmitPriorityDeck ext = 1039;
+    }
+    // Deck name (required, up to 100 characters).
+    required string deck_name = 1;
+    // Commander(s), separated by " + " for partners or a background. Used when banner_card is empty
+    // or is not in the decklist; one of the two must yield a commander.
+    optional string commander = 2;
+    // Deck URL, http(s) only (optional, up to 300 characters).
+    optional string url = 3;
+    // Free-text note (optional, up to 1000 characters; stored on one line).
+    optional string notes = 4;
+    // The decklist: one `N Card Name` per line (also `Nx Card Name`), 1 to 250 lines.
+    required string decklist = 5;
+    // The deck's banner card (the commander in a .cod deck). Checked before `commander`; it counts
+    // only if it appears in the decklist.
+    optional string banner_card = 6;
+}

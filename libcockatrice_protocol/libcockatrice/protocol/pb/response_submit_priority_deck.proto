@@ -1,0 +1,29 @@
+syntax = "proto2";
+import "response.proto";
+
+message Response_SubmitPriorityDeck {
+    extend Response {
+        optional Response_SubmitPriorityDeck ext = 1110;
+    }
+    enum Status {
+        // The deck was queued.
+        OK = 0;
+        // The queue is off ([submissions] queue_path was set to empty).
+        NOT_CONFIGURED = 1;
+        // The user already sent the daily maximum of decks; retry_after_seconds is set.
+        RATE_LIMITED = 2;
+        // The decklist does not parse, no commander was found, the deck is already pending, a
+        // required field is missing or a limit was exceeded; message says which.
+        INVALID = 3;
+        // The server could not write the item.
+        FAILED = 4;
+    }
+    optional Status status = 1;
+    optional uint32 retry_after_seconds = 2;
+    // Short human-readable explanation for every status except OK.
+    optional string message = 3;
+    // Number of card lines stored, set on OK.
+    optional uint32 card_lines = 4;
+    // Stable id of the queued item, set on OK.
+    optional string item_id = 5;
+}

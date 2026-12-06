@@ -1,0 +1,19 @@
+syntax = "proto2";
+import "session_commands.proto";
+
+// Files a bug report or suggestion into the server's submission queue (the same queue as
+// Command_SubmitPriorityDeck). The server adds its own version, a timestamp and the submitter's
+// username. Registered (non-guest) users only.
+message Command_SubmitIssueReport {
+    extend SessionCommand {
+        optional Command_SubmitIssueReport ext = 1040;
+    }
+    // Short summary (required, up to 120 characters).
+    required string title = 1;
+    // Details (required, up to 8000 characters).
+    required string body = 2;
+    // The game the report is about, if any.
+    optional int32 game_id = 3;
+    // The client's version string.
+    optional string client_version = 4;
+}
