@@ -451,7 +451,7 @@ std::string makeDeck()
                              "Test Mind Rot", "Test Rummage", "Test Loot", "Test Sneer", "Test Cull", "Test Churner",
                              "Test Edict", "Test Mandate", "Test Counterspell", "Test Negate", "Test Denial",
                              "Test Lapse", "Test Decay", "Test Sequester", "Test Volley", "Test Lash", "Test Siphon",
-                             "Test Plowshares", "Test Offer"}) {
+                             "Test Plowshares", "Test Offer", "Test Hulk", "Test Elfling"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -6270,3 +6270,37 @@ TEST_F(ColorMassTest, NonColorSelectorDestroysEverythingElse)
 }
 
 } // namespace
+
+/// EXPR-GREATEST-POWER: the real script of a charm whose draw mode counts the greatest power among non-Human creatures
+/// you control, registered under the name of a scriptless deck card.
+TEST_F(PromptTest, RealGreatestPowerNonHumanCharmDrawsThatMany)
+{
+    const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+    QFile f(folder + "/r/return_of_the_wildspeaker.txt");
+    if (folder.isEmpty() || !f.open(QIODevice::ReadOnly)) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    QString text = QString::fromUtf8(f.readAll());
+    text.replace("Name:Return of the Wildspeaker", "Name:Mystery Card");
+    server.library.addScript("r/real_wildspeaker.txt", text);
+    startGame();
+    put(players[0], "Test Hulk", ZoneNames::TABLE);    // Human 6/6: excluded
+    put(players[0], "Test Elfling", ZoneNames::TABLE); // 3/3
+    put(players[0], "Test Bear", ZoneNames::TABLE);    // 2/2
+    put(players[1], "Test Titan", ZoneNames::TABLE);   // the opponent's 4/4 does not count
+    Server_Card *spell = put(players[0], "Mystery Card", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int hand = count(players[0], ZoneNames::HAND);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(refusalOf(ges), QString());
+    const Event_PromptRequest request = requestOf(ges);
+    ASSERT_TRUE(request.has_prompt());
+    EXPECT_EQ(request.prompt().kind(), ServerInfo_Prompt::PICK_MODE);
+    GameEventStorage ges2;
+    ASSERT_EQ(answer(players[0], request.prompt().prompt_id(), {0}, ges2), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand + 3);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand);
+}
