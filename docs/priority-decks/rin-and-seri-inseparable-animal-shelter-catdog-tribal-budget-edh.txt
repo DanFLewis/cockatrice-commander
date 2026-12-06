@@ -1,6 +1,6 @@
 # name: 🐕Rin and Seri🐈, Inseparable: Animal Shelter (Cat/Dog Tribal) | Budget EDH
-# commander: Harmless Offering / Rin and Seri, Inseparable
-1 Harmless Offering
+# commander: Rin and Seri, Inseparable
+# tier: seed
 1 Rin and Seri, Inseparable
 1 Akroma's Will
 1 Animal Sanctuary

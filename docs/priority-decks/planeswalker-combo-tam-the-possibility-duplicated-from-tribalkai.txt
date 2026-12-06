@@ -1,5 +1,6 @@
 # name: Planeswalker Combo - Tam, the Possibility (duplicated from tribalkai)
 # commander: Tam, the Possibility
+# tier: seed
 1 Tam, the Possibility
 1 Ajani Unrelenting
 1 Aminatou, the Fateshifter

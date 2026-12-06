@@ -1,7 +1,6 @@
 # name: Lorehold, the Slotmachine
-# commander: Farewell / Jeska's Will / Lorehold, the Historian
-1 Farewell
-1 Jeska's Will
+# commander: Lorehold, the Historian
+# tier: seed
 1 Lorehold, the Historian
 1 Ancient Tomb
 1 Apex of Power

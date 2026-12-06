@@ -1,5 +1,6 @@
 # name: Carth & Friends
 # commander: Carth the Lion
+# tier: seed
 1 Carth the Lion
 1 Abrupt Decay
 1 Arbor Elf

@@ -1,68 +1,7 @@
 # name: Evil Ghyrson
-# commander: Agate Instigator / Arid Mesa / Brainstorm / Chain of Vapor / Coruscation Mage / Counterspell / Delay / Delayed Blast Fireball / Dispel / Displacer Kitten / Dockside Extortionist / Dramatic Reversal / Dress Down / Erebor Flamesmith / Essence Flux / Evacuation / Force of Negation / Ghyrson Starn, Kelermorph / Giggling Skitterspike / Gilded Drake / Grafdigger's Cage / Gut Shot / Hydroblast / Imposter Mech / Isochron Scepter / Jeweled Lotus / Karn, the Great Creator / Ledger Shredder / Lightning Bolt / Malcolm, Keen-Eyed Navigator / Mana Crypt / Mana Drain / Mana Vault / Manabarbs / March of Swirling Mist / Narset's Reversal / Narset, Parter of Veils / Pongify / Ral, Storm Conduit / Reality Shift / Reflecting Pool / Shivan Reef / Sigil of Sleep / Sink into Stupor / Siren Stormtamer / Slip Out the Back / Smash to Dust / Snap / Spell Pierce / Spell Snare / Stern Scolding / Storm-Kiln Artist / Sulfur Falls / Third Path Iconoclast / Tibalt's Trickery / Trickbind / Unsubstantiate / Untimely Malfunction / Valakut Awakening / Wandering Archaic / Windfall / Witness Protection / Young Pyromancer
-1 Agate Instigator
-1 Arid Mesa
-1 Brainstorm
-1 Chain of Vapor
-1 Coruscation Mage
-1 Counterspell
-1 Delay
-1 Delayed Blast Fireball
-1 Dispel
-1 Displacer Kitten
-1 Dockside Extortionist
-1 Dramatic Reversal
-1 Dress Down
-1 Erebor Flamesmith
-1 Essence Flux
-1 Evacuation
-1 Force of Negation
+# commander: Ghyrson Starn, Kelermorph
+# tier: seed
 1 Ghyrson Starn, Kelermorph
-1 Giggling Skitterspike
-1 Gilded Drake
-1 Grafdigger's Cage
-1 Gut Shot
-1 Hydroblast
-1 Imposter Mech
-1 Isochron Scepter
-1 Jeweled Lotus
-1 Karn, the Great Creator
-1 Ledger Shredder
-1 Lightning Bolt
-1 Malcolm, Keen-Eyed Navigator
-1 Mana Crypt
-1 Mana Drain
-1 Mana Vault
-1 Manabarbs
-1 March of Swirling Mist
-1 Narset's Reversal
-1 Narset, Parter of Veils
-1 Pongify
-1 Ral, Storm Conduit
-1 Reality Shift
-1 Reflecting Pool
-1 Shivan Reef
-1 Sigil of Sleep
-1 Sink into Stupor
-1 Siren Stormtamer
-1 Slip Out the Back
-1 Smash to Dust
-1 Snap
-1 Spell Pierce
-1 Spell Snare
-1 Stern Scolding
-1 Storm-Kiln Artist
-1 Sulfur Falls
-1 Third Path Iconoclast
-1 Tibalt's Trickery
-1 Trickbind
-1 Unsubstantiate
-1 Untimely Malfunction
-1 Valakut Awakening
-1 Wandering Archaic
-1 Windfall
-1 Witness Protection
-1 Young Pyromancer
 1 An Offer You Can't Refuse
 1 Ancient Tomb
 1 Arcane Signet

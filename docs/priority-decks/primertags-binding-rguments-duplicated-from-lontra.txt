@@ -1,41 +1,7 @@
 # name: ✨🪶[PRIMER|TAGS] Binding 𝝙rguments (duplicated from Lontra)
-# commander: Benevolent Blessing / Brilliant Wings / Codsworth, Handy Helper / Deadly Rollick / Erode / Esper Sentinel / Fell the Profane / Flickerform / Ghostly Dancers / Giggling Skitterspike / Gix, Yawgmoth Praetor / Glasswing Grace / Hallowed Haunting / Killian, Decisive Mentor / Lapse of Certainty / Lotho, Corrupt Shirriff / Marsh Flats / Mesa Enchantress / Minion's Return / Nowhere to Run / Pariah / Power Word Kill / Psemilla, Meletian Poet / Ragged Veins / Retether / Sigil of the Empty Throne / Spellbook Vendor / Spirit Link / Super State / Swords to Plowshares / The Black Gate / Unquestioned Authority / Urza's Saga / Vampiric Link / Visions of Brutality / Witch Enchanter
-1 Benevolent Blessing
-1 Brilliant Wings
-1 Codsworth, Handy Helper
-1 Deadly Rollick
-1 Erode
-1 Esper Sentinel
-1 Fell the Profane
-1 Flickerform
-1 Ghostly Dancers
-1 Giggling Skitterspike
-1 Gix, Yawgmoth Praetor
-1 Glasswing Grace
-1 Hallowed Haunting
+# commander: Killian, Decisive Mentor
+# tier: seed
 1 Killian, Decisive Mentor
-1 Lapse of Certainty
-1 Lotho, Corrupt Shirriff
-1 Marsh Flats
-1 Mesa Enchantress
-1 Minion's Return
-1 Nowhere to Run
-1 Pariah
-1 Power Word Kill
-1 Psemilla, Meletian Poet
-1 Ragged Veins
-1 Retether
-1 Sigil of the Empty Throne
-1 Spellbook Vendor
-1 Spirit Link
-1 Super State
-1 Swords to Plowshares
-1 The Black Gate
-1 Unquestioned Authority
-1 Urza's Saga
-1 Vampiric Link
-1 Visions of Brutality
-1 Witch Enchanter
 1 Ajani's Chosen
 1 All That Glitters
 1 Angelic Destiny

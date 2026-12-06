@@ -1,5 +1,6 @@
 # name: Arabella
 # commander: Arabella, Abandoned Doll
+# tier: seed
 1 Arabella, Abandoned Doll
 1 Agate Instigator
 1 Akroma's Will
