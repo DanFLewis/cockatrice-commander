@@ -99,10 +99,11 @@ TEST(SetStateSpec, DefinedFormsTheResolverReadsAreSupported)
 
 TEST(SetStateSpec, OtherDefinedIsUnsupported)
 {
-    const SetStateSpec s = parseLine("DB$ SetState | Defined$ Imprinted | Mode$ Transform");
+    // Imprinted is readable since CHOSEN-STATE (#232); an unread form (You) stands in.
+    const SetStateSpec s = parseLine("DB$ SetState | Defined$ You | Mode$ Transform");
     EXPECT_EQ(s.target, SetStateSpec::Other);
     EXPECT_FALSE(s.isSupported());
-    EXPECT_TRUE(s.reasons.contains("defined:Imprinted"));
+    EXPECT_TRUE(s.reasons.contains("defined:You"));
 }
 
 TEST(SetStateSpec, UnknownModeIsUnsupported)
