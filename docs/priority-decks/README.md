@@ -81,8 +81,11 @@ page shows them.
    (http/https only), notes 1000, 1 to 250 card lines (count 1-99, name 100), control characters stripped. At most
    `max_per_day` (default 5) per account per kind; the count is kept in memory, so a restart resets it.
 2. **Reading.** `Command_ListSubmissions` is open to every logged-in user, guests included, and returns only what the
-   submitter sent plus the username and server version (no IPs, emails or internal ids). Filters: `kind`, `status`
-   (default pending), `since`; paging with `limit` and `offset`. Issue reports (`Command_SubmitIssueReport`) and the
+   submitter sent plus the server version. For everyone but moderators and admins the submitter's name is removed
+   (no username, IPs, emails or internal ids): an item is `kind`, `id`, `created`, `status` and the body.
+   Filters: `kind`, `status` (default pending), `since`; paging with `limit` (default and hard cap 50, larger values
+   are clamped) and `offset`. Each session may send 30 list requests a minute (`[submissions] max_lists_per_minute`,
+   optional, 0 = off); beyond that the server answers "too many requests". Issue reports (`Command_SubmitIssueReport`) and the
    server's gap reports are stored the same way and are listed publicly too (a second web page).
 3. **Acknowledging.** `Command_AckSubmissions` (a moderator command, so the account needs moderator or admin level)
    marks items handled and records who and when. Acknowledging an unknown or already handled id changes nothing.
@@ -103,6 +106,7 @@ as a folder of `<id>.json` files, then compare them with the plan, the deck audi
 
 ```
 python scripts/triage_gaps.py --gaps export.json --out triage.md          # dry run: report only (a folder works too)
+python scripts/triage_gaps.py --pull ws://host:4747/servatrice --out triage.md   # read pending gap reports as a guest
 python scripts/triage_gaps.py --gaps export.json --out triage.md --file   # file issues, comment on grown ones
 ```
 

@@ -687,7 +687,8 @@ max_body_length=20000
 ; table <prefix>_submissions (cockatrice_submissions). The table is created automatically at startup
 ; (CREATE TABLE IF NOT EXISTS; the schema version is not changed). If that fails, the server logs it once and
 ; submissions answer "not configured"; the same SQL is in docs/priority-decks/submissions.sql. Anyone logged in
-; can read the list; only moderators and admins can acknowledge items. There is no path setting any more.
+; can read the list (the submitter's name is shown to moderators only; 50 items a page, 30 list requests a minute
+; per session, tunable with max_lists_per_minute, 0 = off); only moderators and admins can acknowledge items. There is no path setting any more.
 
 ; How many items one account may submit per day, counted separately for decks and reports. The count is
 ; kept in memory, so a server restart resets it. A value of 0 disables the limit.
