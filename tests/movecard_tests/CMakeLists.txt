@@ -520,6 +520,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  peek_reveal_test
+  SOURCES
+  peek_reveal_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   saga_chapters_test
   SOURCES
   saga_chapters_test.cpp
@@ -1122,19 +1135,6 @@ cockatrice_add_test(
   copy_spell_test
   SOURCES
   copy_spell_test.cpp
-  LIBS
-  libcockatrice_network_server_remote
-  libcockatrice_rng
-  libcockatrice_server_dev
-  LABELS
-  server
-)
-
-cockatrice_add_test(
-  NAME
-  peek_reveal_test
-  SOURCES
-  peek_reveal_test.cpp
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng
