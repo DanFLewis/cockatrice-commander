@@ -10,6 +10,8 @@ EffectRegistry::EffectRegistry()
     registerTapUntapAllChecks(*this);
     registerManaChecks(*this);
     registerProliferateChecks(*this);
+    registerAmassChecks(*this);
+    registerProtectionChecks(*this);
     registerZoneAllChecks(*this);
     registerAttachChecks(*this);
     registerExploreChecks(*this);

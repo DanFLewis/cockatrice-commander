@@ -70,6 +70,8 @@ add_library(
   game/effects/dig_until_handler.cpp
   game/effects/library_look_handler.cpp
   game/effects/library_search_handler.cpp
+  game/effects/amass_handler.cpp
+  game/effects/protection_handler.cpp
   game/effects/fixed_tokens_handler.cpp
   game/effects/prevent_damage_handler.cpp
   game/effects/regenerate_handler.cpp

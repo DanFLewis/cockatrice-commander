@@ -23,6 +23,7 @@ add_library(
                              libcockatrice/rules/effects/multiply_counter.cpp
                              libcockatrice/rules/cost_modifier.cpp libcockatrice/rules/count_expr.cpp libcockatrice/rules/defined_spec.cpp
                              libcockatrice/rules/control_spec.cpp libcockatrice/rules/copy_spec.cpp
+                             libcockatrice/rules/effects/amass.cpp libcockatrice/rules/effects/protection.cpp
                              libcockatrice/rules/cost_payment.cpp
                              libcockatrice/rules/effect_registry.cpp libcockatrice/rules/effects/animate.cpp libcockatrice/rules/effects/attach.cpp libcockatrice/rules/effects/counter_pick.cpp libcockatrice/rules/effects/counter_defined.cpp libcockatrice/rules/effects/choose.cpp libcockatrice/rules/effects/copy_permanent.cpp libcockatrice/rules/effects/copy_spell.cpp libcockatrice/rules/effects/effect_static.cpp libcockatrice/rules/effects/fight.cpp libcockatrice/rules/effects/fixed_tokens.cpp libcockatrice/rules/effects/gain_control.cpp
                              libcockatrice/rules/effects/dig_until.cpp libcockatrice/rules/effects/immediate_trigger.cpp libcockatrice/rules/effects/library_look.cpp libcockatrice/rules/effects/library_search.cpp libcockatrice/rules/effects/play.cpp libcockatrice/rules/effects/prevent_damage.cpp libcockatrice/rules/effects/regenerate.cpp libcockatrice/rules/effects/set_state.cpp

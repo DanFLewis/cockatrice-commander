@@ -29,6 +29,8 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeTapUntapAllHandler());
     add(effecthandlers::makeManaHandler());
     add(effecthandlers::makeProliferateHandler());
+    add(effecthandlers::makeAmassHandler());
+    add(effecthandlers::makeProtectionHandler());
     add(effecthandlers::makeSetStateHandler());
     add(effecthandlers::makeZoneHandler());
     add(effecthandlers::makeExploreHandler());
