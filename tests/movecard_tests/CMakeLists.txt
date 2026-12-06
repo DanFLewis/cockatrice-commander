@@ -169,6 +169,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  amass_protect_test
+  SOURCES
+  amass_protect_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   turn_hooks_test
   SOURCES
   turn_hooks_test.cpp
@@ -1109,19 +1122,6 @@ cockatrice_add_test(
   copy_spell_test
   SOURCES
   copy_spell_test.cpp
-  LIBS
-  libcockatrice_network_server_remote
-  libcockatrice_rng
-  libcockatrice_server_dev
-  LABELS
-  server
-)
-
-cockatrice_add_test(
-  NAME
-  amass_protect_test
-  SOURCES
-  amass_protect_test.cpp
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng
