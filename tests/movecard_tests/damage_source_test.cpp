@@ -91,35 +91,13 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"bear", "Name:Test Bear
-ManaCost:1 G
-Types:Creature Bear
-PT:2/2
-"},
-    {"golem", "Name:Test Golem
-ManaCost:4
-Types:Creature Golem
-PT:4/4
-"},
-    {"snake", "Name:Test Snake
-ManaCost:1 G
-Types:Creature Snake
-PT:1/1
-K:Deathtouch
-"},
-    {"wolf", "Name:Test Wolf
-ManaCost:1 G
-Types:Creature Wolf
-PT:3/3
-"},
-    {"pinger", "Name:Test Pinger
-ManaCost:2
-Types:Artifact
-"
-        "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigDmg
-"
-        "SVar:TrigDmg:DB$ DealDamage | ValidTgts$ Creature | NumDmg$ 2 | DamageSource$ TriggeredCard
-"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
+    {"snake", "Name:Test Snake\nManaCost:1 G\nTypes:Creature Snake\nPT:1/1\nK:Deathtouch\n"},
+    {"wolf", "Name:Test Wolf\nManaCost:1 G\nTypes:Creature Wolf\nPT:3/3\n"},
+    {"pinger", "Name:Test Pinger\nManaCost:2\nTypes:Artifact\n"
+        "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigDmg\n"
+        "SVar:TrigDmg:DB$ DealDamage | ValidTgts$ Creature | NumDmg$ 2 | DamageSource$ TriggeredCard\n"},
 };
 
 /// Real Forge scripts (FORGE_CARDSFOLDER), by file; the tests skip when it is unset.
@@ -306,3 +284,142 @@ protected:
     }
 };
 
+
+} // namespace
+
+namespace
+{
+class DamageSourceFlowTest : public DamageSourceTest
+{
+protected:
+    /// A client's move of @p card from hand to the battlefield (offers the Entered triggers).
+    Response::ResponseCode enter(Server_Player *player, Server_Card *card)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(ZoneNames::HAND);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const Response::ResponseCode code = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return code;
+    }
+    static Server_Card *offer(Server_Player *player)
+    {
+        for (Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+    bool haveReal() const
+    {
+        return !realScript(kRealCards[0]).isEmpty();
+    }
+};
+} // namespace
+
+TEST_F(DamageSourceFlowTest, SupportCheck)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    rules::TriggerScope entered;
+    entered.hasTriggeredCard = true;
+    const auto link = [&](const char *text, const rules::TriggerScope &scope) {
+        return checkAbilityLink(ScriptAbility::parse(text), false, nullptr, scope);
+    };
+    EXPECT_EQ(link("DB$ DealDamage | ValidTgts$ Any | NumDmg$ 2 | DamageSource$ TriggeredCard", entered), QStringList{});
+    EXPECT_EQ(link("DB$ DealDamage | ValidTgts$ Any | NumDmg$ 2 | DamageSource$ TriggeredCardLKICopy", entered), QStringList{});
+    EXPECT_EQ(link("DB$ DealDamage | ValidTgts$ Any | NumDmg$ 2 | DamageSource$ Self", {}), QStringList{});
+    EXPECT_TRUE(link("DB$ DealDamage | ValidTgts$ Any | NumDmg$ 2 | DamageSource$ TriggeredCard", {})
+                    .contains("param:DealDamage.DamageSource"));
+    EXPECT_TRUE(link("DB$ DealDamage | ValidTgts$ Any | NumDmg$ 2 | DamageSource$ ParentTarget", entered)
+                    .contains("param:DealDamage.DamageSource"));
+    EXPECT_TRUE(link("DB$ DamageAll | ValidCards$ Creature | NumDmg$ 2 | DamageSource$ Targeted", entered)
+                    .contains("param:DamageAll.DamageSource"));
+}
+
+TEST_F(DamageSourceFlowTest, EnteringCreatureIsTheSourceAndUndoRestores)
+{
+    startGame();
+    put(players[0], "Test Pinger", ZoneNames::TABLE);
+    Server_Card *golem = put(players[1], "Test Golem", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::HAND);
+    ASSERT_EQ(enter(players[0], bear), Response::RespOk);
+    Server_Card *trigger = offer(players[0]);
+    ASSERT_NE(trigger, nullptr);
+    ASSERT_EQ(arrow(players[0], trigger, golem), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], trigger, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(golem->getDamage(), 2);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(golem->getDamage(), 0);
+}
+
+TEST_F(DamageSourceFlowTest, DeathtouchOfTheEnteringCreatureIsRefused)
+{
+    startGame();
+    put(players[0], "Test Pinger", ZoneNames::TABLE);
+    Server_Card *golem = put(players[1], "Test Golem", ZoneNames::TABLE);
+    Server_Card *snake = put(players[0], "Test Snake", ZoneNames::HAND);
+    ASSERT_EQ(enter(players[0], snake), Response::RespOk);
+    Server_Card *trigger = offer(players[0]);
+    ASSERT_NE(trigger, nullptr);
+    ASSERT_EQ(arrow(players[0], trigger, golem), Response::RespOk);
+    GameEventStorage ges;
+    resolve(players[0], trigger, ges);
+    EXPECT_TRUE(refusalOf(ges).contains("Deathtouch")) << refusalOf(ges).toStdString();
+    EXPECT_EQ(golem->getDamage(), 0);
+}
+
+TEST_F(DamageSourceFlowTest, AutomationOffOffersNothing)
+{
+    startGame(false);
+    put(players[0], "Test Pinger", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::HAND);
+    ASSERT_EQ(enter(players[0], bear), Response::RespOk);
+    EXPECT_EQ(offer(players[0]), nullptr);
+}
+
+TEST_F(DamageSourceFlowTest, RealWarstormSurgeDealsTheEnteringCreaturesPower)
+{
+    if (!haveReal()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    put(players[0], "Warstorm Surge", ZoneNames::TABLE);
+    Server_Card *golem = put(players[1], "Test Golem", ZoneNames::TABLE);
+    Server_Card *wolf = put(players[0], "Test Wolf", ZoneNames::HAND);
+    ASSERT_EQ(enter(players[0], wolf), Response::RespOk);
+    Server_Card *trigger = offer(players[0]);
+    ASSERT_NE(trigger, nullptr);
+    ASSERT_EQ(arrow(players[0], trigger, golem), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], trigger, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(golem->getDamage(), 3);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(golem->getDamage(), 0);
+}
+
+TEST_F(DamageSourceFlowTest, RealCardsNoLongerReportDamageSource)
+{
+    if (!haveReal()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    for (const char *name : kRealNames) {
+        const auto lookup = server.library.find(name);
+        ASSERT_TRUE(lookup) << name;
+        for (const auto &ability : rules::checkSupport(lookup.script->faces[lookup.face]).abilities) {
+            for (const QString &reason : ability.reasons) {
+                EXPECT_FALSE(reason.contains("DamageSource")) << name << " " << reason.toStdString();
+            }
+        }
+    }
+}
