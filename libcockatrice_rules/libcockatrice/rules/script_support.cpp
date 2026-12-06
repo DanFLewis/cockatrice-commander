@@ -260,7 +260,7 @@ bool isCounterApi(const QString &api)
 /// `Targeted$CardPower`), not only read as an integer.
 const QSet<QString> &computedAmountParams()
 {
-    static const QSet<QString> params = {"NumCards", "LifeAmount", "NumDmg", "CounterNum", "NumAtt", "NumDef"};
+    static const QSet<QString> params = {"NumCards", "LifeAmount", "NumDmg", "CounterNum", "NumAtt", "NumDef", "CharmNum", "MinCharmNum"};
     return params;
 }
 
