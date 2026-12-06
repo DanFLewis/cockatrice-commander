@@ -435,6 +435,9 @@ void restoreCardState(Server_Player *owner,
     }
     const int ownerId = owner->getPlayerId();
     const int cardId = card->getId();
+    // The whole rules state (monstrous, chosen type/colour/cards, imprinted cards, ETB flags...) except the fields
+    // re-sent below as attribute events. Clients see the chosen/copy summary through the annotation re-sent below.
+    card->restoreRules(snap.rules);
     if (zoneName == ZoneNames::TABLE) {
         // Entering the battlefield made the P/T the card was sent with its base; put the real base back.
         card->setBasePT(snap.basePT);

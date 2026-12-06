@@ -70,54 +70,54 @@ struct CardRulesState
 {
     /// Name of the face showing when it is not the front face (a split half, an MDFC back, a transformed side).
     /// Empty is the front face or a single-faced card; cardRef.name never changes. Z: on leaving the stack and the
-    /// battlefield; R: active_face (face-up cards); U: no (restoreCardState re-sends it as an attribute event).
+    /// battlefield; R: active_face (face-up cards); U: no, kept live (restoreCardState re-sends it as an attribute event).
     QString activeFace;
     /// Not continuously controlled since its controller's turn began (rule 302.6). Z: any reset; R: summoning_sick
-    /// on the battlefield; U: no (restoreCardState re-sends it as an attribute event).
+    /// on the battlefield; U: no, kept live (restoreCardState re-sends it as an attribute event).
     bool summoningSick = false;
-    /// Damage marked this turn. Z: any reset; R: damage; U: no (restoreCardState re-sends it as an attribute event).
+    /// Damage marked this turn. Z: any reset; R: damage; U: no, kept live (restoreCardState re-sends it as an attribute event).
     int damage = 0;
     /// Name of the card this permanent is a copy of (COPY-S1b), empty when it is not a copy. Z: any reset;
-    /// R: copy_of; U: yes (a recreated token gets it back).
+    /// R: copy_of; U: yes.
     QString copyOf;
-    /// ETB-COPY: the server dealt with this card's "enters as a copy" replacement. Z: any reset; R: no; U: no.
+    /// ETB-COPY: the server dealt with this card's "enters as a copy" replacement. Z: any reset; R: no; U: yes.
     bool etbReplacementApplied = false;
-    /// The card's `etbCounter` keywords were applied for this entry. Z: any reset; R: no; U: no.
+    /// The card's `etbCounter` keywords were applied for this entry. Z: any reset; R: no; U: yes.
     bool etbCountersApplied = false;
-    /// A Monstrosity effect resolved on this permanent. Z: any reset; R: no; U: no.
+    /// A Monstrosity effect resolved on this permanent. Z: any reset; R: no; U: yes.
     bool monstrous = false;
     /// The type and colour chosen for this permanent by ChooseType / ChooseColor (statics read them as `ChosenType` /
-    /// `ChosenColor`). Z: any reset except onto the stack; R: chosen (summary); U: no.
+    /// `ChosenColor`). Z: any reset except onto the stack; R: chosen (summary); U: yes.
     QString chosenType;
     QString chosenColor;
     /// CHOSEN-STATE: the cards a ChooseCard of this permanent chose and the cards imprinted on it. Objects, not ids.
-    /// Z: any reset; R: no; U: no.
+    /// Z: any reset; R: no; U: yes.
     QList<QPointer<Server_ArrowTarget>> chosenCards;
     QList<QPointer<Server_ArrowTarget>> imprintedCards;
     /// Automated payment, server-only: the zone a card was put on a stack from and the commander tax it owed then.
-    /// Z: on any move to a zone other than the stack; R: no; U: no.
+    /// Z: on any move to a zone other than the stack; R: no; U: yes.
     QString castFromZone;
     int castTaxOwed = 0;
-    /// ALT-S2, server-only: the permanent came back with Unearth. Z: on any move off the battlefield; R: no; U: no.
+    /// ALT-S2, server-only: the permanent came back with Unearth. Z: on any move off the battlefield; R: no; U: yes.
     bool unearthed = false;
     /// X-PAID, server-only: the X CostPayer charged (-1: none). Z: on a move onto a stack from elsewhere and on a move
-    /// to any zone other than the stack and the battlefield; R: no; U: no (the payer resets it when it is undone).
+    /// to any zone other than the stack and the battlefield; R: no; U: yes.
     int xPaid = -1;
     /// ALT-S3, server-only: times CostPayer charged the kicker (-1: unknown) and whether it charged Buyback. Z, R, U
     /// as xPaid.
     int timesKicked = -1;
     bool buybackPaid = false;
     /// PW-LOYALTY, server-only: the game's turn epoch when a loyalty cost was last paid (-1: never). Z: when the
-    /// permanent enters the battlefield (resetOnEnterBattlefield, automated games only); R: no; U: no.
+    /// permanent enters the battlefield (resetOnEnterBattlefield, automated games only); R: no; U: yes.
     int loyaltyPaidEpoch = -1;
     /// ACTIVATION-LIMIT, server-only: activations of each activated ability (by `A:` index) in the turn whose epoch is
-    /// activationEpoch. Z: when the permanent enters the battlefield (automated games only); R: no; U: no (the
-    /// activation is given back by the code that declines the token).
+    /// activationEpoch. Z: when the permanent enters the battlefield (automated games only); R: no; U: yes.
     int activationEpoch = -1;
     QMap<int, int> activationCounts;
     /// On an ability token: its activation was counted against its source and not taken back yet; `resolving` is set
     /// while the resolver runs, so the token leaving the stack then is not a decline. Z: activationCounted on leaving
-    /// the stack (not while resolving); R: no; U: no. `resolving` is transient and never touched by a zone change.
+    /// the stack (not while resolving); R: no; U: yes.
+    /// `resolving` is transient and never touched by a zone change; U: no, kept live (it belongs to the resolver running now, not to the card's history).
     int activationCountedEpoch = -1;
     bool activationCounted = false;
     bool resolving = false;
@@ -139,8 +139,8 @@ struct CardRulesState
     {
         return *this;
     }
-    /// Puts back what undo restores silently (see the U notes above; the rest is re-sent as attribute events by
-    /// restoreCardState). Today that is copyOf, and only when the snapshot had one.
+    /// Puts back the whole snapshot except what the U notes mark "kept live": activeFace, summoningSick and damage
+    /// (restoreCardState compares them with its snapshot and re-sends them as attribute events) and `resolving`.
     void restore(const CardRulesState &snap);
     /// The chosen type and colour joined for display ("Elf, Red"); empty when nothing is chosen.
     [[nodiscard]] QString chosenSummary() const;
