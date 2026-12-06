@@ -12,6 +12,7 @@
 
 #include "../effect_handler.h"
 #include "../effect_support.h"
+#include "token_replace.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
@@ -211,20 +212,33 @@ public:
             if (const QString reason = copyBlock(*ctx.library, copied); !reason.isEmpty()) {
                 return reason;
             }
+            // DOUBLE-TOKEN: the copies are tokens created under the caster's control.
+            int numCopies = spec.numCopies;
+            {
+                rules::CardFacts copyFacts = serverrules::factsOf(*ctx.library, copied, true);
+                copyFacts.tokenKnown = true;
+                copyFacts.isToken = true;
+                copyFacts.tapped = spec.tapped;
+                QString why;
+                if (!effectsupport::replacedTokenCount(*ctx.library, ctx.players, ctx.caster, copyFacts, spec.numCopies,
+                                                       &numCopies, &why)) {
+                    return why;
+                }
+            }
             const int already = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
-            if (already + spec.numCopies > effectsupport::MAX_TOKENS_PER_RESOLVE) {
+            if (already + numCopies > effectsupport::MAX_TOKENS_PER_RESOLVE) {
                 return QStringLiteral("this would create more than %1 tokens; create them by hand")
                     .arg(effectsupport::MAX_TOKENS_PER_RESOLVE);
             }
             if (ctx.tokensPlanned) {
-                *ctx.tokensPlanned = already + spec.numCopies;
+                *ctx.tokensPlanned = already + numCopies;
             }
             const rules::CardFace *face = serverrules::faceOf(*ctx.library, copied);
             int p = 0;
             int t = 0;
             const QString pt = face && rules::parsePT(face->pt, p, t) ? face->pt : QString();
             out.effects.append(std::make_shared<CopyTokensEffect>(ctx.caster, copied->getName(), copied->getProviderId(),
-                                                                  copied->getColor(), pt, spec.numCopies, spec.tapped));
+                                                                  copied->getColor(), pt, numCopies, spec.tapped));
             return {};
         }
 

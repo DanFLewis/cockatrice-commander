@@ -287,6 +287,54 @@ bool parseCounterAmount(const CardFace &face, const ScriptAbility &r, Replacemen
     out.effectOnly = effectOnly == QLatin1String("True");
     return true;
 }
+
+/// DOUBLE-TOKEN: `Event$ CreateToken` lines whose ReplaceWith$ SVar is `DB$ ReplaceToken | Type$ Amount` (doubling, or
+/// `Amount$ Thrice`). Sets @p out and returns true only when every key on the line and the body is understood.
+bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementSpec::TokenAmount &out)
+{
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("CreateToken")) {
+        return false;
+    }
+    static const QSet<QString> lineKeys = {"Event", "ActiveZones", "ValidToken", "EffectOnly", "ReplaceWith",
+                                           "Description", "Secondary"};
+    if (!onlyKeys(r, lineKeys) || r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield") ) {
+        return false;
+    }
+    const QString effectOnly = r.param(QStringLiteral("EffectOnly")).trimmed();
+    if (!effectOnly.isEmpty() && effectOnly != QLatin1String("True")) {
+        return false;
+    }
+    const QString body = face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed());
+    if (body.isEmpty()) {
+        return false;
+    }
+    const ScriptAbility replace = ScriptAbility::parse(body);
+    static const QSet<QString> bodyKeys = {"Type", "Amount"};
+    if (!replace.isValid() || replace.kind != QLatin1String("DB") || replace.api != QLatin1String("ReplaceToken") ||
+        !onlyKeys(replace, bodyKeys) || replace.param(QStringLiteral("Type")).trimmed() != QLatin1String("Amount")) {
+        return false;
+    }
+    const QString amount = replace.param(QStringLiteral("Amount")).trimmed();
+    if (amount.isEmpty() || amount == QLatin1String("Twice")) {
+        out.factor = 2;
+    } else if (amount == QLatin1String("Thrice")) {
+        out.factor = 3;
+    } else {
+        return false;
+    }
+    // No ValidToken$: every token, whoever makes it.
+    const QString subject = r.has(QStringLiteral("ValidToken")) ? r.param(QStringLiteral("ValidToken")).trimmed()
+                                                                : QStringLiteral("Card");
+    if (subject.isEmpty() || subject.contains(QLatin1String("Remembered")) || subject.contains(QLatin1String("Chosen"))) {
+        return false;
+    }
+    out.validToken = ValidSelector::parse(subject);
+    if (!out.validToken.isSupported()) {
+        return false;
+    }
+    out.effectOnly = effectOnly == QLatin1String("True");
+    return true;
+}
 } // namespace
 
 /// `Event$ DamageDone | Prevent$ True` with filters the selector code reads.
@@ -457,6 +505,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     if (parseCounterAmount(face, line, spec.counterAmount)) {
         spec.kind = CounterAmountLine;
+        return spec;
+    }
+
+    if (parseTokenAmount(face, line, spec.tokenAmount)) {
+        spec.kind = TokenAmountLine;
         return spec;
     }
 

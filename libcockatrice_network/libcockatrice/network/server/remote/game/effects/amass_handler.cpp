@@ -10,6 +10,7 @@
 
 #include "../effect_handler.h"
 #include "../effect_support.h"
+#include "token_replace.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
@@ -190,6 +191,19 @@ public:
             tokenPlan.total = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
             if (const QString reason = effectsupport::planTokens(*ctx.library, token, tokenPlan); !reason.isEmpty()) {
                 return reason;
+            }
+            // DOUBLE-TOKEN: a second Army would need its own counters; leave that by hand.
+            {
+                int replaced = 1;
+                QString why;
+                if (!effectsupport::replacedTokenCount(*ctx.library, ctx.players, ctx.caster,
+                                                       effectsupport::plannedTokenFacts(*ctx.library, script, true, false), 1,
+                                                       &replaced, &why)) {
+                    return why;
+                }
+                if (replaced != 1) {
+                    return QStringLiteral("a replacement effect changes how many Army tokens amass creates; amass by hand");
+                }
             }
             if (ctx.tokensPlanned) {
                 *ctx.tokensPlanned = tokenPlan.total;
