@@ -3007,6 +3007,19 @@ QString CardEffectResolver::resolve(Server_Card *card,
             }
             proto.addKeywords = rules::pumpKeywords(link.param(QStringLiteral("KW")));
             proto.sourceName = nameOf(card);
+            {
+                // DURATIONS-PUMP: `Duration$ Permanent` is never undone; `UntilYourNextTurn` lapses when the
+                // controller's next turn begins (Server_Game::clearUntilNextTurnAtTurnStart).
+                const QString duration = link.param(QStringLiteral("Duration")).trimmed();
+                if (duration == QLatin1String("Permanent")) {
+                    proto.permanent = true;
+                } else if (duration == QLatin1String("UntilYourNextTurn")) {
+                    if (!caster) {
+                        return QStringLiteral("nobody controls this pump; apply it by hand");
+                    }
+                    proto.untilControllerId = caster->getPlayerId();
+                }
+            }
             Step step{Step::Pump, {}, 0};
             if (api == QLatin1String("Pump") && !targeted) {
                 // DEFINED-S1: the card(s) come from Defined$ (Self, Targeted, Enchanted, Equipped, Remembered, Valid ...).

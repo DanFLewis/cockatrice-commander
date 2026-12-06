@@ -68,8 +68,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"RemoveCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         {"PutCounterAll", {"CounterType", "CounterNum", "ValidCards"}},
         // Until-end-of-turn buffs with fixed amounts and plain keywords; the server keeps them in EndOfTurnBuff.
-        {"Pump", {"ValidTgts", "Defined", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax"}},
-        {"PumpAll", {"ValidCards", "NumAtt", "NumDef", "KW"}},
+        {"Pump", {"ValidTgts", "Defined", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax", "Duration"}},
+        {"PumpAll", {"ValidCards", "NumAtt", "NumDef", "KW", "Duration"}},
         // Clears Forge's remembered/imprinted bookkeeping, which the server does not keep.
         {"Cleanup", {}},
         // Prompts (docs/forge-rules.md, step 4): the caster picks modes or a player.
@@ -412,6 +412,15 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
                                 CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported();
             for (const QString &part : TargetSpec::parse(value, allowX).unsupported) {
                 reasons.append(QStringLiteral("valid:") + part);
+            }
+            continue;
+        }
+        if (key == QLatin1String("Duration") && allowed.contains(key) &&
+            (ability.api == QLatin1String("Pump") || ability.api == QLatin1String("PumpAll"))) {
+            // DURATIONS-PUMP: Permanent and UntilYourNextTurn run; every other duration stays manual.
+            const QString duration = value.trimmed();
+            if (duration != QLatin1String("Permanent") && duration != QLatin1String("UntilYourNextTurn")) {
+                reasons.append(QStringLiteral("param:%1.Duration").arg(ability.api));
             }
             continue;
         }
