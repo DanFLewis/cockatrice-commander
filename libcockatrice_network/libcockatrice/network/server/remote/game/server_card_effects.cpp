@@ -1978,8 +1978,17 @@ QString CardEffectResolver::resolve(Server_Card *card,
     };
     // Damage: creatures are marked (and, below, destroyed when it is lethal), planeswalkers and battles lose
     // their one loyalty or defense counter. Nothing in the chain moves the damaged cards before the end.
-    auto damageRefusal = [&]() {
-        for (const QString &keyword : face.keywords) {
+    // @p source: the permanent a link's DamageSource$ names, whose own keywords change the damage (null: the spell/ability).
+    auto damageRefusal = [&](const Server_Card *source = nullptr, bool sourceMine = true) {
+        QStringList sourceKeywords = face.keywords;
+        if (source) {
+            const rules::CardFacts facts = serverrules::factsOf(library, source, sourceMine, false);
+            if (!facts.keywordsKnown) {
+                return QStringLiteral("can't tell what %1 does when it deals damage; resolve it by hand").arg(nameOf(source));
+            }
+            sourceKeywords = facts.keywords;
+        }
+        for (const QString &keyword : sourceKeywords) {
             const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
             for (const QString &banned : {QStringLiteral("Lifelink"), QStringLiteral("Infect"),
                                           QStringLiteral("Wither"), QStringLiteral("Deathtouch")}) {
@@ -2490,7 +2499,35 @@ QString CardEffectResolver::resolve(Server_Card *card,
             steps.append(step);
             ++supportedEffects;
         } else if (api == QLatin1String("DealDamage") || api == QLatin1String("DamageAll")) {
-            const QString refusal = damageRefusal();
+            // DAMAGE-SOURCE: the permanent that set an Entered trigger off deals the damage instead of the ability's
+            // source. It is read live, so it must still be on a battlefield (a source that left would need last-known
+            // information the server doesn't keep, so that stays manual).
+            effectDamageSource = card->isOfferedTrigger() ? sourcePermanent : card;
+            effectDamageSourceController = caster->getPlayerId();
+            if (effectDamageSource && effectDamageSource != card) {
+                auto *ownerZonePlayer = effectDamageSource->getZone() ? effectDamageSource->getZone()->getPlayer() : nullptr;
+                effectDamageSourceController = ownerZonePlayer ? ownerZonePlayer->getPlayerId() : -1;
+            }
+            const Server_Card *namedSource = nullptr;
+            bool namedSourceMine = true;
+            if (const QString from = link.param(QStringLiteral("DamageSource")).trimmed();
+                from == QLatin1String("TriggeredCard") || from == QLatin1String("TriggeredCardLKICopy")) {
+                Server_Card *entered = handlerContext.triggeredCard;
+                Server_CardZone *enteredZone = entered ? entered->getZone() : nullptr;
+                auto *enteredController = enteredZone ? qobject_cast<Server_Player *>(enteredZone->getPlayer()) : nullptr;
+                if (!enteredController || enteredZone->getName() != QLatin1String(ZoneNames::TABLE) ||
+                    !serverrules::exists(entered)) {
+                    return QStringLiteral("the permanent that entered is no longer on a battlefield; deal the damage by hand");
+                }
+                effectDamageSource = entered;
+                effectDamageSourceController = enteredController->getPlayerId();
+                namedSource = entered;
+                namedSourceMine = enteredController == caster;
+            } else if (!from.isEmpty() && from != QLatin1String("Self") && from != QLatin1String("EffectSource") &&
+                       from != QLatin1String("OriginalHost")) {
+                return QStringLiteral("damage from %1 is not read by the server; resolve it by hand").arg(from);
+            }
+            const QString refusal = damageRefusal(namedSource, namedSourceMine);
             if (!refusal.isEmpty()) {
                 return refusal;
             }
