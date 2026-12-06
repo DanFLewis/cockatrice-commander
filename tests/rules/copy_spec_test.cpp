@@ -184,6 +184,12 @@ TEST(CopySpellAbilitySpec, TriggeredAndTargeted)
                                          "ValidTgts$ Card | MayChooseTarget$ False");
     EXPECT_FALSE(abilities.mayChooseTarget);
     EXPECT_TRUE(abilities.isSupported()) << abilities.unsupported.join(",").toStdString();
+
+    // COPY-SPELL: an ability's source may be an emblem; the server never has one on a stack, so it is not a blocker.
+    const CopySpec emblem = parseLine("AB$ CopySpellAbility | Cost$ 2 T | TargetType$ Triggered.YouCtrl | "
+                                      "ValidTgts$ Card,Emblem | MayChooseTarget$ True");
+    EXPECT_TRUE(emblem.isSupported()) << emblem.unsupported.join(",").toStdString();
+    EXPECT_EQ(emblem.validTgts, "Card,Emblem");
 }
 
 TEST(CopySpellAbilitySpec, AmountExprAndReasons)
