@@ -97,11 +97,19 @@ def deck_item(n, key="k1", cards="1 Sol Ring\n1 Brago, King Eternal"):
                         "notes": "n", "decklist": cards, "deck_key": key, "submitter": "bob"}}
 
 
+def gap_item(n, ok=True):
+    iid = "gap-20261206T120000Z-%08x" % n
+    return {"id": iid, "kind": "gap_report", "created": 1, "submitter": "server",
+            "payload": {"id": iid, "kind": "gap_report", "version": 1, "game_key": "abc", "automation": True,
+                        "gaps": [{"code": "expr:Draw.NumCards", "card": "Brago, King Eternal", "count": 2}]}
+            if ok else None}
+
+
 class PullTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
         self.args = Namespace(user="admin", repo="o/r", repo_dir=self.tmp, git_remote="origin", base_ref=None,
-                              dry_run=False)
+                              dry_run=False, gaps_dir=os.path.join(self.tmp, "gaps"))
         self.lines = []
         self.env = mock.patch.dict(os.environ, {ps.PASSWORD_ENV: SECRET})
         self.env.start()
@@ -180,6 +188,43 @@ class PullTest(unittest.TestCase):
         rc, t, _, _ = self.go([deck_item(1)], git=FakeGit(dirty=True))
         self.assertEqual(rc, 1)
         self.assertEqual(t.acked, [])
+
+    def test_gap_reports_written_to_folder_and_acked_without_filing(self):
+        rc, t, gh, git = self.go([gap_item(1), gap_item(2)])
+        self.assertEqual(rc, 0)
+        self.assertEqual(sorted(t.acked), ["gap-20261206T120000Z-00000001", "gap-20261206T120000Z-00000002"])
+        path = os.path.join(self.args.gaps_dir, "gap-20261206T120000Z-00000001.json")
+        with open(path, encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["gaps"][0]["code"], "expr:Draw.NumCards")
+        self.assertEqual(gh.calls, [])  # no labels, no issues
+        self.assertEqual(git.calls, [])
+        self.assertEqual([n for n in os.listdir(self.args.gaps_dir) if n.endswith(".tmp")], [])
+
+    def test_gap_write_failure_not_acked(self):
+        open(self.args.gaps_dir, "w").close()  # a file where the folder should be
+        rc, t, _, _ = self.go([gap_item(1)])
+        self.assertEqual(rc, 1)
+        self.assertEqual(t.acked, [])
+
+    def test_gap_unreadable_payload_left_queued(self):
+        rc, t, _, _ = self.go([gap_item(1, ok=False)])
+        self.assertEqual(rc, 1)
+        self.assertEqual(t.acked, [])
+
+    def test_gap_with_unsafe_id_refused(self):
+        it = gap_item(1)
+        it["id"] = "../evil"
+        rc, t, _, _ = self.go([it])
+        self.assertEqual(rc, 1)
+        self.assertEqual(t.acked, [])
+        self.assertFalse(os.path.exists(os.path.join(self.args.gaps_dir, "..", "evil.json")))
+
+    def test_gap_dry_run_writes_nothing(self):
+        self.args.dry_run = True
+        rc, t, _, _ = self.go([gap_item(1)])
+        self.assertEqual(rc, 0)
+        self.assertEqual(t.acked, [])
+        self.assertFalse(os.path.exists(self.args.gaps_dir))
 
     def test_dry_run_changes_nothing(self):
         self.args.dry_run = True

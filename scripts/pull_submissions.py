@@ -16,6 +16,9 @@ them into docs/priority-decks/. Only items that were filed or written are acknow
 Needs: `pip install websockets grpcio-tools` (protoc for the Python bindings; the bindings are generated into a
 temporary directory at run time from libcockatrice_protocol/.../pb/*.proto and never committed) and the `gh` and
 `git` CLIs logged in.
+
+Gap reports (the server's record of card effects it could not automate) are written to --gaps-dir (default ./gaps)
+as <id>.json and acknowledged; no GitHub issue is filed for them.
 """
 import argparse
 import json
@@ -35,6 +38,8 @@ LABELS = {
     "player-report": ("0e8a16", "Filed from an in-game report"),
     "needs-triage": ("fbca04", "Not looked at yet"),
 }
+KIND_NAMES = {0: "priority_deck", 1: "issue_report", 2: "gap_report"}  # Response_ListSubmissions.Kind
+ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$")
 PROTO_REL = os.path.join("libcockatrice_protocol", "libcockatrice", "protocol", "pb")
 REPO_ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 RESPONSE_TIMEOUT = 30
@@ -146,7 +151,7 @@ class WsTransport:
                 payload = json.loads(it.payload_json)
             except ValueError:
                 payload = None
-            items.append({"id": it.id, "kind": "priority_deck" if it.kind == 0 else "issue_report",
+            items.append({"id": it.id, "kind": KIND_NAMES.get(it.kind, "unknown"),
                           "created": it.created, "submitter": it.submitter, "payload": payload})
         return items
 
@@ -237,6 +242,25 @@ def file_issue(item, repo, gh, dry_run, out):
 
 
 # ---------------------------------------------------------------- priority decks
+
+def write_gap(item, gaps_dir, dry_run, out):
+    """Writes one gap report to <gaps_dir>/<id>.json (temp file + replace). Rewriting the same id is harmless."""
+    iid = item["id"]
+    if not ID_RE.match(iid):
+        raise PullError("unsafe id %r" % iid)
+    path = os.path.join(gaps_dir, iid + ".json")
+    if dry_run:
+        out("%s: would write %s" % (iid, path))
+        return "dry"
+    os.makedirs(gaps_dir, exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(item["payload"], f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    os.replace(tmp, path)
+    out("%s: wrote %s" % (iid, path))
+    return "written"
+
 
 def deck_text(item):
     p = item["payload"]
@@ -355,7 +379,7 @@ def run(args, transport, gh=run_cmd, git=run_cmd, out=print):
     out("%d pending item(s)%s" % (len(items), " (dry run)" if args.dry_run else ""))
     failures = 0
     ok_ids = []
-    decks, issues = [], []
+    decks, issues, gaps = [], [], []
     for it in items:
         if not isinstance(it.get("payload"), dict):
             out("%s: unreadable payload, left in queue" % it["id"])
@@ -364,6 +388,8 @@ def run(args, transport, gh=run_cmd, git=run_cmd, out=print):
             issues.append(it)
         elif it["kind"] == "priority_deck":
             decks.append(it)
+        elif it["kind"] == "gap_report":
+            gaps.append(it)
     if issues:
         try:
             ensure_labels(args.repo, gh, args.dry_run, out)
@@ -376,6 +402,13 @@ def run(args, transport, gh=run_cmd, git=run_cmd, out=print):
             if file_issue(it, args.repo, gh, args.dry_run, out) != "dry":
                 ok_ids.append(it["id"])
         except (PullError, KeyError, ValueError) as e:
+            out("%s: FAILED %s" % (it["id"], e))
+            failures += 1
+    for it in gaps:  # no issues are filed for these; a triage agent reads the folder later
+        try:
+            if write_gap(it, args.gaps_dir, args.dry_run, out) != "dry":
+                ok_ids.append(it["id"])
+        except (PullError, OSError, KeyError, ValueError) as e:
             out("%s: FAILED %s" % (it["id"], e))
             failures += 1
     for iid, res in write_decks(decks, args.repo_dir, args.git_remote, args.base_ref, args.dry_run, git, out).items():
@@ -406,6 +439,7 @@ def main(argv=None):
     ap.add_argument("--git-remote", default="origin", help="remote of --repo-dir to push to (default: %(default)s)")
     ap.add_argument("--base-ref", help="ref to start the submissions branch from if it does not exist yet "
                                        "(default: <remote>/commander-rules)")
+    ap.add_argument("--gaps-dir", default="gaps", help="folder for gap reports, one <id>.json each (default: ./%(default)s)")
     ap.add_argument("--proto-dir", default=os.path.join(REPO_ROOT, PROTO_REL), help="directory of the .proto files")
     ap.add_argument("--dry-run", action="store_true", help="print what would happen; file, write and ack nothing")
     a = ap.parse_args(argv)

@@ -356,18 +356,6 @@ bool Servatrice::initServer()
         }
     }
 
-    // GAP-LOG: a record of what the rules engine could not automate, one JSON file per game with automation on.
-    // On by default in a `gaps` folder beside servatrice.ini; an explicitly empty game/gaps_dir turns it off.
-    {
-        QString gapsDir = settingsCache->contains("game/gaps_dir")
-                              ? settingsCache->value("game/gaps_dir").toString().trimmed()
-                              : QFileInfo(settingsCache->fileName()).absoluteDir().filePath(QStringLiteral("gaps"));
-        if (!gapsDir.isEmpty()) {
-            gapSink = std::make_unique<gaplog::FileGapSink>(gapsDir);
-            qDebug() << "Gap records go to" << gapsDir;
-        }
-    }
-
     // Never log the config: it carries the GitHub token.
     issueReporter = new IssueReporter(IssueReportConfig::fromSettings(
                                           [this](const QString &key, const QVariant &fallback) {
@@ -393,6 +381,26 @@ bool Servatrice::initServer()
                                               return settingsCache->value(key, fallback);
                                           }),
                                           {}, this);
+
+    // GAP-LOG: a record of what the rules engine could not automate, one report per game with automation on.
+    // With the submission queue on, each report is a `gap_report` item there (an admin tool pulls them). A
+    // game/gaps_dir that is set also keeps a local JSON file per game. With the queue off, files go to a `gaps`
+    // folder beside servatrice.ini unless game/gaps_dir is set. An explicitly empty game/gaps_dir turns it all off.
+    {
+        const bool dirSet = settingsCache->contains("game/gaps_dir");
+        const QString setDir = dirSet ? settingsCache->value("game/gaps_dir").toString().trimmed() : QString();
+        if (!dirSet || !setDir.isEmpty()) {
+            if (submissionQueue->config().isEnabled()) {
+                gapSink = std::make_unique<gaplog::QueueGapSink>(submissionQueue.get(), setDir);
+                qDebug() << "Gap records go to the submission queue" << (setDir.isEmpty() ? QString() : "and " + setDir);
+            } else {
+                const QString gapsDir =
+                    dirSet ? setDir : QFileInfo(settingsCache->fileName()).absoluteDir().filePath(QStringLiteral("gaps"));
+                gapSink = std::make_unique<gaplog::FileGapSink>(gapsDir);
+                qDebug() << "Gap records go to" << gapsDir;
+            }
+        }
+    }
 
     triggerCapPerCommand = qMax(1, settingsCache->value("game/trigger_cap_per_command", 25).toInt());
     triggerCapPerPlayer = qMax(1, settingsCache->value("game/trigger_cap_per_player", 50).toInt());
