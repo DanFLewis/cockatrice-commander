@@ -119,6 +119,7 @@ void registerPlayChecks(EffectRegistry &registry);
 void registerRepeatEachChecks(EffectRegistry &registry);
 void registerBranchChecks(EffectRegistry &registry);
 void registerShuffleChecks(EffectRegistry &registry);
+void registerLifeEndChecks(EffectRegistry &registry);
 
 } // namespace rules
 

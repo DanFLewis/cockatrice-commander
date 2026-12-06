@@ -41,6 +41,7 @@ EffectRegistry::EffectRegistry()
     registerBranchChecks(*this);
     registerShuffleChecks(*this);
     registerPeekAndRevealChecks(*this);
+    registerLifeEndChecks(*this);
 }
 
 EffectRegistry &EffectRegistry::instance()
