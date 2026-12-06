@@ -88,6 +88,7 @@ set(PROTO_FILES
     command_deal_combat_damage.proto
     command_set_player_order.proto
     command_set_playmat.proto
+    command_set_freeform_battlefield.proto
     command_set_sideboard_lock.proto
     command_set_sideboard_plan.proto
     command_shuffle.proto

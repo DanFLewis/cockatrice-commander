@@ -29,6 +29,7 @@ line there when you reserve one.
 | | 1352 | `Command_PayCost` |
 | | 1313 | `Command_DealCombatDamage` |
 | | 1360 | `Command_SetPhaseStops` |
+| | 1362 | `Command_SetFreeformBattlefield` |
 | `extend Response` | 1300 | `Response_ValidTargets` |
 | | 1305 | `Response_CardSupport` |
 | | 1310 | `Response_TapForMana` (`TAP_FOR_MANA`) |
@@ -120,3 +121,5 @@ extendee, so the same number may appear under different extendees.
 - IMPULSE (impulse, 2026-12-06): no new numbers. ServerInfo_PlayPermission.Duration value 4 `UNTIL_END_OF_YOUR_NEXT_TURN`.
 - PHASING (phasing, 2026-12-06): CardAttribute AttrPhasedOut = 12; ServerInfo_Card field 42 `phased_out`; NoticeType 70 `PHASED_OUT`, 71 `PHASED_IN`. No others.
 - DECK-SUBMIT (branch deck-submit, 2026-12-06): SessionCommand ext 1039 Command_SubmitPriorityDeck (SUBMIT_PRIORITY_DECK = 1039 in session_commands.proto); Response ext 1110 Response_SubmitPriorityDeck (SUBMIT_PRIORITY_DECK = 1110 in response.proto). Message-local: both messages' fields, Response_SubmitPriorityDeck.Status. No others.
+- FREEFORM-PROP (freeform-prop, 2026-12-06): GameCommand ext 1362 `Command_SetFreeformBattlefield` (SET_FREEFORM_BATTLEFIELD); ServerInfo_PlayerProperties field 14 `freeform_battlefield`. No others.
+- GRANTED-ABILITIES-S2 (branch granted-abilities-s2, 2026-12-06): message-local only: Command_TapForMana field 4 `ability_key`; Response_TapForMana field 8 `ability_key`, Response_TapForMana.Option field 8 `ability_key`. No global numbers.

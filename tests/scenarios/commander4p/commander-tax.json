@@ -1,0 +1,80 @@
+{
+  "name": "commander-tax",
+  "origin": "design-4p-simulator Suite 1 (e): each cast from the command zone adds 2 to the tax counter; the tax stays when the commander dies and is cast again.",
+  "players": 4,
+  "commander": true,
+  "cards": [
+    "Grizzly Bears"
+  ],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {
+      "command": [
+        "Grizzly Bears"
+      ]
+    },
+    "B": {},
+    "C": {},
+    "D": {}
+  },
+  "steps": [
+    {
+      "by": "A",
+      "do": "move",
+      "card": "Grizzly Bears",
+      "from": "command",
+      "to": "stack",
+      "expect": {
+        "tax": {
+          "A:Grizzly Bears": 2
+        }
+      }
+    },
+    {
+      "by": "A",
+      "do": "resolve",
+      "card": "Grizzly Bears",
+      "expect": {
+        "zones": {
+          "A.battlefield": [
+            "Grizzly Bears"
+          ]
+        }
+      }
+    },
+    {
+      "by": "A",
+      "do": "move",
+      "card": "Grizzly Bears",
+      "from": "battlefield",
+      "to": "command",
+      "expect": {
+        "zones": {
+          "A.command": [
+            "Grizzly Bears"
+          ]
+        },
+        "tax": {
+          "A:Grizzly Bears": 2
+        }
+      }
+    },
+    {
+      "by": "A",
+      "do": "move",
+      "card": "Grizzly Bears",
+      "from": "command",
+      "to": "stack",
+      "expect": {
+        "tax": {
+          "A:Grizzly Bears": 4
+        }
+      }
+    },
+    {
+      "by": "A",
+      "do": "assert_reconnect_parity"
+    }
+  ]
+}

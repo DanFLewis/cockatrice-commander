@@ -1,0 +1,120 @@
+{
+  "name": "each-opponent-discard",
+  "origin": "design-4p-simulator Suite 1 (c): 'each other player discards' opens one prompt per opponent, each with the opponent's own hand.",
+  "players": 4,
+  "commander": true,
+  "cards": [
+    {
+      "name": "Liliana's Specter",
+      "file": "l/lilianas_specter.txt"
+    }
+  ],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {
+      "hand": [
+        "Liliana's Specter"
+      ]
+    },
+    "B": {
+      "hand": [
+        "Forest",
+        "Forest#2"
+      ]
+    },
+    "C": {
+      "hand": [
+        "Forest",
+        "Forest#2"
+      ]
+    },
+    "D": {
+      "hand": [
+        "Forest",
+        "Forest#2"
+      ]
+    }
+  },
+  "steps": [
+    {
+      "by": "A",
+      "do": "move",
+      "card": "Liliana's Specter",
+      "from": "hand",
+      "to": "stack"
+    },
+    {
+      "by": "A",
+      "do": "resolve",
+      "card": "Liliana's Specter",
+      "expect": {
+        "offers": [
+          {
+            "owner": "A",
+            "source": "Liliana's Specter"
+          }
+        ]
+      }
+    },
+    {
+      "by": "A",
+      "do": "resolve_offer",
+      "source": "Liliana's Specter",
+      "expect": {
+        "prompt": {
+          "kind": "PICK_CARDS",
+          "min": 1,
+          "max": 1
+        }
+      }
+    },
+    {
+      "by": "B",
+      "do": "answer_prompt",
+      "pick": [
+        "Forest"
+      ]
+    },
+    {
+      "by": "C",
+      "do": "answer_prompt",
+      "pick": [
+        "Forest"
+      ]
+    },
+    {
+      "by": "D",
+      "do": "answer_prompt",
+      "pick": [
+        "Forest"
+      ]
+    },
+    {
+      "by": "A",
+      "do": "assert_reconnect_parity",
+      "expect": {
+        "zones": {
+          "B.hand": [
+            "Forest"
+          ],
+          "C.hand": [
+            "Forest"
+          ],
+          "D.hand": [
+            "Forest"
+          ],
+          "B.graveyard": [
+            "Forest"
+          ],
+          "C.graveyard": [
+            "Forest"
+          ],
+          "D.graveyard": [
+            "Forest"
+          ]
+        }
+      }
+    }
+  ]
+}

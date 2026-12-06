@@ -64,6 +64,7 @@ class Command_ActivateAbility;
 class Command_TapForMana;
 class Command_UndoMana;
 class Command_SetPhaseStops;
+class Command_SetFreeformBattlefield;
 class Command_PayCost;
 class Command_DeclareAttacker;
 class Command_DeclareBlocker;
@@ -177,6 +178,9 @@ public:
     cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdSetPhaseStops(const Command_SetPhaseStops &cmd, ResponseContainer &rc, GameEventStorage &ges);
+    virtual Response::ResponseCode cmdSetFreeformBattlefield(const Command_SetFreeformBattlefield &cmd,
+                                                             ResponseContainer &rc,
+                                                             GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdUndoMana(const Command_UndoMana &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual int getManaActionsRecorded() const

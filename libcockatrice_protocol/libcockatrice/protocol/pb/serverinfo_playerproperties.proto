@@ -27,4 +27,6 @@ message ServerInfo_PlayerProperties {
     optional bool initiative = 12;
     // Automated card effects (PLAY-PERMISSION): land plays this turn and permissions to play from other zones
     optional ServerInfo_PlayState play_state = 13;
+    // Freeform battlefield (display preference set by the player; no rules effect, kept when automation is off)
+    optional bool freeform_battlefield = 14;
 }
