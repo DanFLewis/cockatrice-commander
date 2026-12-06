@@ -1,4 +1,5 @@
 #include "server_player.h"
+#include "server_gap_recorder.h"
 
 #include "../server.h"
 #include "../server_database_interface.h"
@@ -1270,6 +1271,7 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
             Event_GameLogNotice event;
             event.set_card_name(card->getFaceDown() ? std::string() : card->getName().toStdString());
             event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+            gaplog::recordGap(game, QStringLiteral("pick:resolve-busy"), card->getName(), {}, {}, {}, QStringLiteral("resolve")); // GAP-LOG-2
             event.set_reason("another spell is waiting for an answer");
             ges.enqueueGameEvent(event, playerId);
             return Response::RespContextError;
@@ -1297,6 +1299,7 @@ void Server_Player::drawThenManual(const PendingResolve &pending, const QString 
         return; // nothing was drawn: the spell waits on the stack as it did
     }
     game->pushResolveRecord(record);
+    gaplog::recordGap(game, QStringLiteral("pick:unanswered"), pending.cardName, {}, {}, why, QStringLiteral("resolve")); // GAP-LOG-2
     Event_GameLogNotice event;
     event.set_card_name(pending.cardName.toStdString());
     event.set_card_id(card->getId());
@@ -1688,6 +1691,10 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
         }
     }
     if (!refusal.isEmpty()) {
+        if (unsupported) {
+            gaplog::recordGap(game, QStringLiteral("refused:unearth"), cardName, QStringLiteral("unearth"), {}, refusal,
+                              QStringLiteral("activate")); // GAP-LOG-2
+        }
         event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
         event.set_reason(refusal.toStdString());
         ges.enqueueGameEvent(event, playerId);
