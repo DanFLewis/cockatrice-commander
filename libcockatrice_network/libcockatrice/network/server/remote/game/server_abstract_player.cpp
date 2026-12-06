@@ -646,6 +646,13 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         }
 
         targetzone->insertCard(card, newX, yCoord);
+        // FREEFORM: a battlefield move may carry where the card sits in freeform view; any other move clears it.
+        const CardToMove *toMove = cardStruct.cardToMove;
+        if (targetzone->getName() == ZoneNames::TABLE && toMove && toMove->has_free_x() && toMove->has_free_y()) {
+            card->setFreePosition(std::clamp(toMove->free_x(), 0, 1000), std::clamp(toMove->free_y(), 0, 1000));
+        } else {
+            card->setFreePosition(-1, -1);
+        }
         int targetLookedCards = targetzone->getCardsBeingLookedAt();
         bool sourceKnownToPlayer = isReversed || (sourceBeingLookedAt && !card->getFaceDown());
         if (targetzone->getType() == ServerInfo_Zone::HiddenZone && targetLookedCards >= newX) {
@@ -675,6 +682,10 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         }
         eventOthers.set_y(yCoord);
         eventOthers.set_face_down(faceDown);
+        if (card->hasFreePosition()) {
+            eventOthers.set_free_x(card->getFreeX());
+            eventOthers.set_free_y(card->getFreeY());
+        }
 
         Event_MoveCard eventPrivate(eventOthers);
         if (sourceBeingLookedAt || targetzone->getType() != ServerInfo_Zone::HiddenZone ||

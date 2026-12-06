@@ -20,6 +20,12 @@ message CardToMove {
     // Name of the face the card is cast or put onto the stack or battlefield as (a split half, an MDFC back, an
     // adventure). Absent or empty means the front face. Ignored when the card goes anywhere else.
     optional string active_face = 5;
+
+    // FREEFORM: where the card sits on the battlefield in freeform view, in thousandths of the battlefield's
+    // width and height (0-1000). Only kept when the card goes to a battlefield; absent clears it, so the card
+    // shows at its grid position. The grid x/y of the move still apply for clients without freeform.
+    optional sint32 free_x = 10;
+    optional sint32 free_y = 11;
 }
 
 // Container of multiple cards to move
