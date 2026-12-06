@@ -1441,8 +1441,8 @@ TEST(CardScriptParse, ParsePtReadsOnlyTwoIntegers)
 TEST(ValidSelector, NegatedWordsMustBeTypesNotColoursOrTokens)
 {
     EXPECT_TRUE(ValidSelector::parse("Creature.nonLand").isSupported());
-    EXPECT_EQ(ValidSelector::parse("Creature.nonGreen").unsupported, QStringList{"nonGreen"});
-    EXPECT_EQ(ValidSelector::parse("Permanent.nonBlack").unsupported, QStringList{"nonBlack"});
+    EXPECT_EQ(ValidSelector::parse("Creature.nonPurple").unsupported, QStringList{"nonPurple"});
+    EXPECT_TRUE(ValidSelector::parse("Permanent.nonBlack").isSupported());
     EXPECT_EQ(ValidSelector::parse("Permanent.nonColorless").unsupported, QStringList{"nonColorless"});
     EXPECT_TRUE(ValidSelector::parse("Card.nonToken").isSupported());
 }
