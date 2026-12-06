@@ -764,6 +764,7 @@ add_subdirectory(icon_assets)
 add_subdirectory(loading_from_clipboard)
 add_subdirectory(movecard_tests)
 add_subdirectory(scenarios)
+add_subdirectory(sim)
 add_subdirectory(oracle)
 add_subdirectory(rules)
 
