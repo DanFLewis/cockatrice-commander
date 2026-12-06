@@ -70,6 +70,7 @@ add_library(
   game/effects/immediate_trigger_handler.cpp
   game/effects/play_handler.cpp
   game/effects/dig_until_handler.cpp
+  game/effects/discover_handler.cpp
   game/effects/library_look_handler.cpp
   game/effects/library_search_handler.cpp
   game/effects/amass_handler.cpp
