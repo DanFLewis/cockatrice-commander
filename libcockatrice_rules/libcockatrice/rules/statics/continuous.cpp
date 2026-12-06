@@ -27,7 +27,13 @@ bool isGrantableKeyword(const QString &keyword)
     static const QSet<QString> grantable = {"Flying",       "Reach",   "Trample",       "Deathtouch", "Lifelink",
                                             "First Strike", "Double Strike", "Vigilance", "Menace",  "Haste",
                                             "Defender",     "Indestructible", "Hexproof", "Shroud",
-                                            "Flash",        "Convoke", "Cascade", "Exalted", "Prowess", "Melee"};
+                                            "Flash",        "Convoke", "Cascade", "Exalted", "Prowess", "Melee",
+                                            // Evasion and damage keywords the combat code reads from granted keywords.
+                                            "Infect",       "Wither",  "Fear",          "Intimidate", "Skulk",
+                                            "Shadow",       "Horsemanship",
+                                            // Shown on the card; the trigger or replacement they stand for stays manual.
+                                            "Riot",         "Myriad",  "Undying",       "Persist",    "Dethrone",
+                                            "Evolve",       "Training", "Mentor",       "Battle cry"};
     return grantable.contains(keyword) || isFixedWard(keyword);
 }
 
