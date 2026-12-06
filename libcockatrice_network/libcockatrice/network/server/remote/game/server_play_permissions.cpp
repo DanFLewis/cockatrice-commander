@@ -16,6 +16,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_play_state.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/land_play_static.h>
 #include <libcockatrice/rules/play_permission_static.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -224,9 +225,40 @@ void PlayPermissionBook::add(const PlayPermission &grant)
     grants.append(grant);
 }
 
-int maxLandPlays(Server_Game *, int)
+int maxLandPlays(Server_Game *game, int playerId)
 {
-    return 1;
+    const rules::CardScriptLibrary *library = libraryOf(game);
+    if (!library || !game->getAutomateCardEffects()) {
+        return 1;
+    }
+    int extra = 0;
+    for (Server_Player *controller : livePlayers(game)) {
+        const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE, nullptr);
+        if (!table) {
+            continue;
+        }
+        const bool isController = controller->getPlayerId() == playerId;
+        for (const Server_Card *card : table->getCards()) {
+            if (card->getFaceDown() || card->isOfferedTrigger()) {
+                continue;
+            }
+            const rules::CardFace *face = faceOf(*library, card);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &ability : face->statics) {
+                const rules::LandPlayStatic spec = rules::LandPlayStatic::parse(ability);
+                if (!spec.isSupported() || !spec.affects(isController)) {
+                    continue;
+                }
+                if (spec.unlimited) {
+                    return kUnlimitedLandPlays;
+                }
+                extra += spec.extra;
+            }
+        }
+    }
+    return 1 + extra;
 }
 
 QList<PlayPermission> playPermissionsOf(Server_Game *game, const rules::CardScriptLibrary &library, int playerId)
@@ -303,7 +335,8 @@ void finishManualPlay(Server_Game *game, int playerId, const PlayCheck &check, G
             continue;
         }
         const int played = game->noteLandPlayed(playerId);
-        if (played > maxLandPlays(game, playerId)) {
+        const int most = maxLandPlays(game, playerId);
+        if (most != kUnlimitedLandPlays && played > most) {
             Event_GameLogNotice notice;
             notice.set_notice_type(Event_GameLogNotice::LAND_PLAY_LIMIT);
             notice.set_value(played);

@@ -84,7 +84,11 @@ private:
     QHash<int, QByteArray> sent; ///< last state broadcast per player; delivery dedupe only
 };
 
-/// Most lands @p playerId may play this turn. 1 today; AdjustLandPlays-style statics will raise it here.
+/// Lands a player may play with an "any number of lands" static in play (sent as -1 in max_land_plays).
+constexpr int kUnlimitedLandPlays = -1;
+/// Most lands @p playerId may play this turn: 1 plus the AdjustLandPlays statics that affect them, read from the
+/// board (nothing is stored, so there is nothing to clear, undo or serialize). kUnlimitedLandPlays when a static
+/// lifts the limit. Always 1 with automation off, where nothing is enforced anyway.
 int maxLandPlays(Server_Game *game, int playerId);
 
 /// Everything @p playerId may play from another zone right now: statics read from the board plus stored grants that
