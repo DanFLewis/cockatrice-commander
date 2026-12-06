@@ -370,7 +370,7 @@ public:
     static QString normalizeCounterType(const QString &type);
     /// The canonical id of a well-known counter type, or -1.
     static int canonicalCounterId(const QString &normalizedType);
-    /// The name of a canonical id (100..110), or an empty string.
+    /// The name of a canonical id (100..125), or an empty string.
     static QString canonicalCounterType(int id);
     /// The name counter @p id was registered under, or an empty string for unnamed counters (including a plain id 100).
     QString getCounterType(int id) const;

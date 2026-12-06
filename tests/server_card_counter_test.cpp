@@ -182,6 +182,60 @@ TEST(ServerCardCounter, IncrementDoesNotExceedMax)
     EXPECT_EQ(card.getCounter(1), MAX_COUNTER_VALUE);
 }
 
+namespace
+{
+struct KeywordCase
+{
+    const char *forgeName;
+    const char *normalized;
+    int id;
+};
+const KeywordCase KEYWORD_CASES[] = {
+    {"Flying", "flying", 111},
+    {"First Strike", "first strike", 112},
+    {"Double Strike", "double strike", 113},
+    {"Deathtouch", "deathtouch", 114},
+    {"Decayed", "decayed", 115},
+    {"Exalted", "exalted", 116},
+    {"Haste", "haste", 117},
+    {"Hexproof", "hexproof", 118},
+    {"Indestructible", "indestructible", 119},
+    {"Lifelink", "lifelink", 120},
+    {"Menace", "menace", 121},
+    {"Reach", "reach", 122},
+    {"Shadow", "shadow", 123},
+    {"Trample", "trample", 124},
+    {"Vigilance", "vigilance", 125},
+};
+} // namespace
+
+TEST(ServerCardCounter, KeywordCountersMapToCanonicalIds)
+{
+    for (const KeywordCase &c : KEYWORD_CASES) {
+        const QString norm = Server_Card::normalizeCounterType(QString::fromLatin1(c.forgeName));
+        EXPECT_EQ(norm, QString::fromLatin1(c.normalized)) << c.forgeName;
+        EXPECT_EQ(Server_Card::canonicalCounterId(norm), c.id) << c.forgeName;
+        EXPECT_EQ(Server_Card::canonicalCounterType(c.id), QString::fromLatin1(c.normalized)) << c.forgeName;
+    }
+}
+
+TEST(ServerCardCounter, ExistingCanonicalIdsUnchanged)
+{
+    EXPECT_EQ(Server_Card::canonicalCounterId(Server_Card::normalizeCounterType("+1/+1")), 100);
+    EXPECT_EQ(Server_Card::canonicalCounterId(Server_Card::normalizeCounterType("Finality")), 110);
+    EXPECT_EQ(Server_Card::canonicalCounterType(100), QString("+1/+1"));
+    EXPECT_EQ(Server_Card::canonicalCounterType(110), QString("finality"));
+}
+
+TEST(ServerCardCounter, CounterIdForTypeKeywordAndDynamic)
+{
+    Server_Card card(CardRef{"TestCard", ""}, 1, 0, 0);
+    EXPECT_EQ(card.counterIdForType("Flying"), 111);
+    EXPECT_EQ(card.counterIdForType("First Strike"), 112);
+    EXPECT_GE(card.counterIdForType("Hexproof:Card.Black"), 200);
+    EXPECT_GE(card.counterIdForType("Some Unknown Counter"), 200);
+}
+
 int main(int argc, char **argv)
 {
     ::testing::InitGoogleTest(&argc, argv);
