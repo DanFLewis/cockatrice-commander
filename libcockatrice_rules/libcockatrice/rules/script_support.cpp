@@ -240,6 +240,16 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
     return scope;
 }
 
+TriggerScope triggerScopeForSpec(const TriggerSpec &spec)
+{
+    TriggerScope scope = triggerScopeForEvent(spec.event);
+    // DamageDoneOnce batches the damage of several sources and its total is not recorded: it stays manual.
+    if (spec.event == TriggerSpec::Event::DamageDone && spec.damageDone.once) {
+        scope.hasDamageAmount = false;
+    }
+    return scope;
+}
+
 bool isCounterApi(const QString &api)
 {
     return api == QLatin1String("PutCounter") || api == QLatin1String("RemoveCounter") ||
@@ -849,7 +859,7 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
     flow.remembers = remembers; // a delayed trigger carries cards its chain reads as Remembered
     flow.insideSpellCast = spec.event == TriggerSpec::Event::SpellCast;
     checkChain(face, ScriptAbility::parse(face.svars.value(execute)), reasons, targeted, playerChosen, flow, 0,
-               triggerScopeForEvent(spec.event));
+               triggerScopeForSpec(spec));
 }
 
 } // namespace
@@ -861,7 +871,7 @@ TriggerScope triggerScopeFor(TriggerSpec::Event event)
 
 TriggerScope triggerScopeFor(const ScriptAbility &trigger)
 {
-    return triggerScopeForEvent(TriggerSpec::parse(trigger).event);
+    return triggerScopeForSpec(TriggerSpec::parse(trigger));
 }
 
 QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen, const QMap<QString, QString> *svars,
