@@ -800,7 +800,8 @@ QString CardEffectResolver::resolve(Server_Card *card,
 {
     // GAP-LOG: every refusal and partial resolve passes through here. Reasons recorded with codes further in are
     // not repeated as free text.
-    gaplog::GapScope scope(game, card->getName(), card->isOfferedTrigger() ? QStringLiteral("T") : QStringLiteral("SP"));
+    gaplog::GapScope scope(game, card->getName(), card->isOfferedTrigger() ? QStringLiteral("T") : QStringLiteral("SP"), {},
+                           card->getZone() ? card->getZone()->getPlayer() : nullptr);
     const int before = game->gapRecorder().total();
     const QString refusal = resolveImpl(card, stack, ges, recordOut, warningOut, cursor, faceName);
     if (!refusal.isEmpty() && game->gapRecorder().total() == before) {

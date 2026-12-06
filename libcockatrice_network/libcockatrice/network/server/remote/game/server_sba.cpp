@@ -6,6 +6,7 @@
 #include "server_cardzone.h"
 #include "server_card_effects.h"
 #include "server_game.h"
+#include "server_gap_recorder.h"
 #include "server_player.h"
 #include "server_response_containers.h"
 #include "server_rules_capabilities.h"
@@ -491,6 +492,9 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
     }
     const int left = int(notices.size()) - sendCount + omittedByCompute;
     if (left > 0) {
+        // GAP-LOG-3: the cap is automation the players must finish by hand
+        gaplog::recordGap(game, QStringLiteral("sba:loop-cap"), {}, {}, {}, QStringLiteral("%1 left over").arg(left),
+                          QStringLiteral("sba"));
         Event_GameLogNotice more;
         more.set_notice_type(notices.size() > sendCount ? notices[sendCount].notice.notice_type()
                                                          : Event_GameLogNotice::SBA_ZERO_TOUGHNESS);
