@@ -25,7 +25,9 @@ struct PlayerSpec
         TriggeredPlayer,         ///< the offered trigger's event player
         TriggeredActivator,      ///< the player who cast the spell or activated the ability
         TriggeredCardController, ///< the controller of the triggering card
-        TriggeredCardOwner       ///< the owner of the triggering card
+        TriggeredCardOwner,      ///< the owner of the triggering card
+        TriggeredDefendingPlayer, ///< the player (or planeswalker controller) an attacker is attacking
+        TriggeredAttackerController ///< the controller of the attacking creature
     };
 
     Kind kind = Kind::Unsupported;
