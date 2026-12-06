@@ -291,8 +291,6 @@ bool enterPermanentSpell(Server_Game *game,
 std::shared_ptr<const EffectHandler> makeTapUntapHandler();
 std::shared_ptr<const EffectHandler> makeTapUntapAllHandler();
 std::shared_ptr<const EffectHandler> makeProliferateHandler();
-/// Explore (CR 701.44, effects/explore_handler.cpp).
-std::shared_ptr<const EffectHandler> makeExploreHandler();
 std::shared_ptr<const EffectHandler> makeAttachHandler();
 std::shared_ptr<const EffectHandler> makePermanentEntersHandler();
 std::shared_ptr<const EffectHandler> makeChooseHandler();
@@ -308,6 +306,8 @@ std::shared_ptr<const EffectHandler> makeCounterDefinedHandler();
 std::shared_ptr<const EffectHandler> makeZoneHandler();
 std::shared_ptr<const EffectHandler> makeZoneAllHandler();
 std::shared_ptr<const EffectHandler> makeFixedTokensHandler();
+/// Explore (CR 701.44, effects/explore_handler.cpp).
+std::shared_ptr<const EffectHandler> makeExploreHandler();
 std::shared_ptr<const EffectHandler> makeGainControlHandler();
 /// The turn-ended hook of GainControl: gives back every permanent taken until end of turn (see gain_control_handler.cpp).
 void returnGainedControl(Server_Game &game);

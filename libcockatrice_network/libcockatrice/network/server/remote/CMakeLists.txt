@@ -62,6 +62,7 @@ add_library(
   game/effects/effect_static_handler.cpp
   game/effects/delayed_trigger_handler.cpp
   game/effects/fight_handler.cpp
+  game/effects/explore_handler.cpp
   game/effects/immediate_trigger_handler.cpp
   game/effects/play_handler.cpp
   game/effects/dig_until_handler.cpp
@@ -77,7 +78,6 @@ add_library(
   game/effects/tap_untap_handler.cpp
   game/effects/tap_untap_all_handler.cpp
   game/effects/proliferate_handler.cpp
-  game/effects/explore_handler.cpp
   game/server_abilities.cpp
   game/effects/zone_handler.cpp
   game/effects/zone_all_handler.cpp
