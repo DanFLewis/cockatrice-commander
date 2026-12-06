@@ -2030,3 +2030,57 @@ TEST(CardScriptLibrary, FoldedNamesFindAccentsQuotesAndSlashSpacing)
     EXPECT_FALSE(library.find("Test Clouds Edge"));
     EXPECT_EQ(CardScriptLibrary::foldName(QString::fromUtf8("  \u00c6ther  Vial ")), QString::fromUtf8("aether vial"));
 }
+
+TEST(ManualTokenTypes, ParseTypeLineNormalizesDashesTokenAndCase)
+{
+    EXPECT_EQ(parseTypeLine(QString::fromUtf8("Token Artifact \u2014 Heartwood")),
+              (QStringList{"Artifact", "Heartwood"}));
+    EXPECT_EQ(parseTypeLine("token enchantment creature - soldier"),
+              (QStringList{"Enchantment", "Creature", "Soldier"}));
+    EXPECT_EQ(parseTypeLine(QString::fromUtf8("Artifact Creature \u2013 Assembly-Worker")),
+              (QStringList{"Artifact", "Creature", "Assembly-Worker"}));
+    EXPECT_EQ(parseTypeLine("Creature creature Soldier - Token"), (QStringList{"Creature", "Soldier"}));
+    EXPECT_TRUE(parseTypeLine(QString::fromUtf8(" - -- \u2014 \u2013 token ")).isEmpty());
+}
+
+TEST(ManualTokenTypes, MatchManualTokenResolvesUniqueAgreedDisambiguatedAndFallback)
+{
+    CardScriptLibrary library;
+    library.addTokenScript("rg_a_heartwood", "Name:Heartwood\nManaCost:no cost\nColors:red,green\nTypes:Artifact Heartwood\n");
+    library.addTokenScript("c_a_treasure", "Name:Treasure Token\nManaCost:no cost\nTypes:Artifact Treasure\n");
+    library.addTokenScript("r_1_1_goblin", "Name:Goblin\nManaCost:no cost\nColors:red\nTypes:Creature Goblin\nPT:1/1\n");
+    library.addTokenScript("r_1_1_goblin_haste",
+                           "Name:Goblin Token\nManaCost:no cost\nColors:red\nTypes:Creature Goblin\nPT:1/1\nK:Haste\n");
+    library.addTokenScript("w_1_1_soldier", "Name:Soldier Token\nManaCost:no cost\nColors:white\nTypes:Creature Soldier\nPT:1/1\n");
+    library.addTokenScript("w_1_1_e_soldier",
+                           "Name:Soldier Token\nManaCost:no cost\nColors:white\nTypes:Enchantment Creature Soldier\nPT:1/1\n");
+
+    // Unique exact match
+    const auto heartwood = library.matchManualToken("Heartwood", "m", "");
+    EXPECT_EQ(heartwood.scriptKey, "rg_a_heartwood");
+    EXPECT_EQ(heartwood.agreedTypes, (QStringList{"Artifact", "Heartwood"}));
+
+    // "Token" suffix stripped in both directions
+    const auto heartwoodToken = library.matchManualToken("Heartwood Token", "rg", "");
+    EXPECT_EQ(heartwoodToken.scriptKey, "rg_a_heartwood");
+    const auto treasure = library.matchManualToken("Treasure", "", "");
+    EXPECT_EQ(treasure.scriptKey, "c_a_treasure");
+    EXPECT_EQ(treasure.agreedTypes, (QStringList{"Artifact", "Treasure"}));
+
+    // Multiple scripts with identical types but differing keywords/abilities -> agreedTypes only, no scriptKey
+    const auto goblin = library.matchManualToken("Goblin", "r", "1/1");
+    EXPECT_TRUE(goblin.scriptKey.isEmpty());
+    EXPECT_EQ(goblin.agreedTypes, (QStringList{"Creature", "Goblin"}));
+
+    // Ambiguous types: conservative without explicitTypes, exact scriptKey when explicitTypes narrows to 1
+    const auto ambigSoldier = library.matchManualToken("Soldier", "w", "1/1");
+    EXPECT_FALSE(ambigSoldier);
+    const auto enchSoldier = library.matchManualToken("Soldier", "w", "1/1", {"Enchantment", "Creature", "Soldier"});
+    EXPECT_EQ(enchSoldier.scriptKey, "w_1_1_e_soldier");
+    EXPECT_EQ(enchSoldier.agreedTypes, (QStringList{"Enchantment", "Creature", "Soldier"}));
+
+    // Color-mismatch fallback -> agreedTypes only, no scriptKey
+    const auto wrongColorHeartwood = library.matchManualToken("Heartwood", "w", "");
+    EXPECT_TRUE(wrongColorHeartwood.scriptKey.isEmpty());
+    EXPECT_EQ(wrongColorHeartwood.agreedTypes, (QStringList{"Artifact", "Heartwood"}));
+}
