@@ -106,6 +106,10 @@ public:
     void setUserInterface(Server_AbstractUserInterface *_userInterface);
     void disconnectClient(Server_AbstractUserInterface *expectedUi = nullptr);
 
+    /// Step auto-advance memory: the turn draw was made by hand in the draw step (in the turn whose history epoch this
+    /// is) but a trigger, stack item or prompt held the hop to main 1 back. Resolving or declining what waits finishes it.
+    int pendingDrawHopEpoch = -1;
+
     int getPlayerId() const
     {
         return playerId;

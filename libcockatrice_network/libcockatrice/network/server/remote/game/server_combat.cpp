@@ -9,6 +9,7 @@
 #include "server_combat_restrictions.h"
 #include "server_cardzone.h"
 #include "server_game.h"
+#include "server_mutators.h"
 #include "server_keyword_statics.h"
 #include "server_player.h"
 #include "server_response_containers.h"
@@ -740,7 +741,7 @@ static void withdrawTokens(Server_Game *game, const QList<QPair<int, int>> &offe
         }
         CardToMove move;
         move.set_card_id(card->getId());
-        owner->moveCard(ges, stack, {&move}, owner->getZones().value(ZoneNames::GRAVE), 0, 0);
+        mutators::moveCard(owner, ges, stack, {&move}, owner->getZones().value(ZoneNames::GRAVE), 0, 0);
     }
 }
 
@@ -901,7 +902,7 @@ QString confirmCombat(Server_Game *game,
             Server_CardZone *ownerTable = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
             const Server_Card *card = ownerTable ? ownerTable->getCard(entry.second) : nullptr;
             if (card && card->getTapped()) {
-                setAttr(ges, owner, entry.second, AttrTapped, "0");
+                mutators::setCardTapped(owner, ges, entry.second, false, false);
             }
         }
         state.clearTappedByDeclare();
@@ -925,10 +926,8 @@ QString confirmCombat(Server_Game *game,
             continue;
         }
         state.addTappedByDeclare(playerId, attack.attackerCardId);
-        setAttr(ges, player, attack.attackerCardId, AttrTapped, "1");
-        if (card->getTapped() && !card->getFaceDown() && !card->isOfferedTrigger()) {
-            game->noteCardEvent(rules::TriggerSpec::Event::Taps, card); // it became tapped: "whenever ~ becomes tapped"
-        }
+        // It became tapped: "whenever ~ becomes tapped".
+        mutators::setCardTapped(player, ges, card, true, true);
     }
     state.setAttackersConfirmed(true);
     offerAttackTriggers(game, library, ges, game->takeTriggerEvents());
@@ -1527,8 +1526,7 @@ QString CombatResolver::deal(Server_Player *dealer,
             }
             dealtAmount = a.amount() - prevented;
             const int before = target->getDamage();
-            victim->setCardAttrHelper(ges, victim->getPlayerId(), ZoneNames::TABLE, target->getId(), AttrDamage,
-                                      QString::number(before + a.amount() - prevented));
+            mutators::setCardDamage(victim, ges, target->getId(), before + a.amount() - prevented);
             damaged.append({target, victim, target->getDamage() - before, a.deathtouch()});
             damagedNames.insert({victim->getPlayerId(), target->getId()}, nameOf(target));
             if (target->getDamage() > before) {
@@ -1547,19 +1545,14 @@ QString CombatResolver::deal(Server_Player *dealer,
                     continue;
                 }
             } else {
-                undoStep.kind = ResolveUndoStep::Life;
-                undoStep.lifeDelta = -a.amount();
-                victim->changeLife(-a.amount(), ges);
+                mutators::changeLife(victim, ges, -a.amount(), &undoStep);
             }
             record.steps.append(undoStep);
             noteDamage(source, controller, victim, nullptr);
         }
         if (a.lifelink()) {
             ResolveUndoStep gain;
-            gain.kind = ResolveUndoStep::Life;
-            gain.playerId = controller->getPlayerId();
-            gain.lifeDelta = dealtAmount;
-            controller->changeLife(dealtAmount, ges);
+            mutators::changeLife(controller, ges, dealtAmount, &gain);
             record.steps.append(gain);
         }
     }
@@ -1699,7 +1692,7 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
                 break;
             case ResolveUndoStep::Life:
                 if (Server_Player *p = findLivePlayer(game, step.playerId)) {
-                    p->changeLife(-step.lifeDelta, ges);
+                    mutators::changeLife(p, ges, -step.lifeDelta);
                 }
                 break;
             case ResolveUndoStep::Handler:

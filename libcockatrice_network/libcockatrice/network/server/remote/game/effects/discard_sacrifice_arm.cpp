@@ -8,6 +8,7 @@
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "../../server_response_containers.h"
+#include "../server_mutators.h"
 
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -235,7 +236,7 @@ void undoDiscardStep(Server_Game *game, const ResolveUndoStep &step, GameEventSt
         for (int k = step.discardedCardIds.size() - 1; k >= 0; --k) {
             CardToMove ret;
             ret.set_card_id(step.discardedCardIds.at(k));
-            p->moveCard(ges, grave, {&ret}, hand, -1, 0, false);
+            mutators::moveCard(p, ges, grave, {&ret}, hand, -1, 0, false);
         }
 }
 

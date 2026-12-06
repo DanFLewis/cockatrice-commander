@@ -9,7 +9,7 @@
  * full model and card database machinery.
  */
 
-#include "deck_list_model_custom_zones.h"
+#include <libcockatrice/models/deck_list/deck_list_model_custom_zones.h>
 #include "libcockatrice/deck_list/tree/abstract_deck_list_node.h"
 
 #include <QList>

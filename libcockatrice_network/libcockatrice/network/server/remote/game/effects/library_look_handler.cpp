@@ -12,6 +12,7 @@
 #include "../server_game.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "../server_mutators.h"
 
 #include <QHash>
 #include <QSet>
@@ -90,7 +91,7 @@ bool moveFromLibrary(Server_Player *player, GameEventStorage &ges, int cardId, S
     }
     CardToMove move;
     move.set_card_id(pos);
-    return player->moveCard(ges, deck, {&move}, target, x, 0) == Response::RespOk;
+    return mutators::moveCard(player, ges, deck, {&move}, target, x, 0) == Response::RespOk;
 }
 
 /// Moves a card from a graveyard or hand back into the library at @p x.
@@ -99,7 +100,7 @@ bool moveToLibrary(Server_Player *player, GameEventStorage &ges, Server_CardZone
     Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
     CardToMove move;
     move.set_card_id(cardId);
-    return player->moveCard(ges, from, {&move}, deck, x, 0, false) == Response::RespOk;
+    return mutators::moveCard(player, ges, from, {&move}, deck, x, 0, false) == Response::RespOk;
 }
 
 /// Puts @p ids at the top of the library in the order given, first on top.

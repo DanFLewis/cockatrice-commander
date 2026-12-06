@@ -20,6 +20,7 @@
 #include "server_cardzone.h"
 #include "server_game.h"
 #include "server_move_card_struct.h"
+#include "server_mutators.h"
 #include "server_rules_support.h"
 #include "server_response_containers.h"
 
@@ -1090,7 +1091,8 @@ Server_AbstractPlayer::cmdMoveCard(const Command_MoveCard &cmd, ResponseContaine
         cardsToMove.append(&cmd.cards_to_move().card(i));
     }
 
-    return moveCard(ges, startZone, cardsToMove, targetZone, cmd.x(), cmd.y(), true, false, cmd.is_reversed());
+    return mutators::moveCard(this, ges, startZone, cardsToMove, targetZone, cmd.x(), cmd.y(), true, false,
+                            cmd.is_reversed());
 }
 
 Response::ResponseCode
@@ -1422,15 +1424,10 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
             while (i.hasNext()) {
                 i.next();
 
-                Event_SetCardCounter _event;
-                _event.set_zone_name(card->getZone()->getName().toStdString());
-                _event.set_card_id(card->getId());
-
                 // Reuses each counter's id and type. A clone that already holds other named counters could end up with
                 // different dynamic ids than the source, so ids are only guaranteed stable for undo, not for clones.
-                if (card->setCounterWithType(i.key(), targetCard->getCounterType(i.key()), i.value(), &_event)) {
-                    ges.enqueueGameEvent(_event, playerId);
-                }
+                mutators::setCardCounter(ges, playerId, card->getZone(), card, i.key(),
+                                         targetCard->getCounterType(i.key()), i.value());
             }
 
             // Copy parent card
@@ -1662,34 +1659,30 @@ Server_AbstractPlayer::cmdSetCardAttr(const Command_SetCardAttr &cmd, ResponseCo
     const QString value = nameFromStdString(cmd.attr_value());
     // Automated card effects: tapping an untapped permanent, or untapping tapped permanent(s) (single or untap-all),
     // may set off "whenever ... becomes tapped/untapped" triggers.
-    Server_Card *tappedCard = nullptr;
+    // A single permanent tapped or untapped by hand goes through the tap mutator, which raises the trigger only
+    // when the game automates card effects.
+    if (cmd.attribute() == AttrTapped && cmd.card_id() != -1 && zoneName == ZoneNames::TABLE &&
+        (value == QLatin1String("1") || value == QLatin1String("0"))) {
+        Server_CardZone *table = zones.value(zoneName);
+        if (Server_Card *card = table ? table->getCard(cmd.card_id()) : nullptr) {
+            mutators::setCardTapped(this, ges, card, value == QLatin1String("1"), true);
+            return Response::RespOk;
+        }
+    }
+    // Untapping everything at once (card id -1) may set off "becomes untapped" triggers for each card that changed.
     QList<Server_Card *> untapCandidates;
-    if (game->getAutomateCardEffects() && cmd.attribute() == AttrTapped && zoneName == ZoneNames::TABLE) {
+    if (game->getAutomateCardEffects() && cmd.attribute() == AttrTapped && zoneName == ZoneNames::TABLE &&
+        cmd.card_id() == -1 && value == QLatin1String("0")) {
         if (Server_CardZone *table = zones.value(zoneName)) {
-            if (cmd.card_id() != -1 && value == QLatin1String("1")) {
-                Server_Card *card = table->getCard(cmd.card_id());
-                tappedCard = card && !card->getTapped() && !card->getFaceDown() && !card->isOfferedTrigger() ? card : nullptr;
-            } else if (value == QLatin1String("0")) {
-                if (cmd.card_id() != -1) {
-                    Server_Card *card = table->getCard(cmd.card_id());
-                    if (card && card->getTapped() && !card->getFaceDown() && !card->isOfferedTrigger()) {
-                        untapCandidates.append(card);
-                    }
-                } else {
-                    for (Server_Card *card : table->getCards()) {
-                        if (card->getTapped() && !card->getFaceDown() && !card->isOfferedTrigger()) {
-                            untapCandidates.append(card);
-                        }
-                    }
+            for (Server_Card *card : table->getCards()) {
+                if (card->getTapped() && !card->getFaceDown() && !card->isOfferedTrigger()) {
+                    untapCandidates.append(card);
                 }
             }
         }
     }
     const Response::ResponseCode response =
         setCardAttrHelper(ges, playerId, zoneName, cmd.card_id(), cmd.attribute(), value);
-    if (response == Response::RespOk && tappedCard && tappedCard->getTapped()) {
-        game->noteCardEvent(rules::TriggerSpec::Event::Taps, tappedCard);
-    }
     if (response == Response::RespOk) {
         for (Server_Card *card : untapCandidates) {
             if (!card->getTapped()) {
@@ -1751,23 +1744,16 @@ Response::ResponseCode Server_AbstractPlayer::cmdSetCardCounter(const Command_Se
         return Response::RespNameNotFound;
     }
 
-    Event_SetCardCounter event;
-    event.set_zone_name(zone->getName().toStdString());
-    event.set_card_id(card->getId());
     // A named counter picks its own id; an unnamed one behaves exactly as before.
     if (cmd.has_counter_type() && !cmd.counter_type().empty()) {
         const QString type = QString::fromStdString(cmd.counter_type());
         if (card->counterIdForType(type) < 0) {
             return Response::RespInvalidData;
         }
-        if (card->setCounterByType(type, cmd.counter_value(), &event)) {
-            ges.enqueueGameEvent(event, playerId);
-        }
+        mutators::setCardCounterByType(ges, playerId, zone, card, type, cmd.counter_value());
         return Response::RespOk;
     }
-    if (card->setCounter(cmd.counter_id(), cmd.counter_value(), &event)) {
-        ges.enqueueGameEvent(event, playerId);
-    }
+    mutators::setCardCounter(ges, playerId, zone, card, cmd.counter_id(), QString(), cmd.counter_value());
 
     return Response::RespOk;
 }

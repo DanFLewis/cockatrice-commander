@@ -273,7 +273,8 @@ TEST_F(FightTest, SupportCheck)
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Fight | Defined$ Targeted")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Fight | Defined$ Remembered")), QStringList{});
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Fight | Defined$ Imprinted & Remembered")).isEmpty());
+    // DEFINED-MORE (#221) resolves "A & B" Defined$ forms, so this link is accepted.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Fight | Defined$ Imprinted & Remembered")), QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Fight | Defined$ TriggeredCardLKICopy | ValidTgts$ Creature")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Fight | Defined$ Targeted | ValidTgts$ Creature")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Fight")).isEmpty());

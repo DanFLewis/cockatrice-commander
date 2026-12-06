@@ -17,6 +17,7 @@
 #include "../server_game.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "../server_mutators.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/card_script.h>
@@ -93,8 +94,7 @@ public:
                                                          color, pt);
             token->setCopyOf(name);
             if (tapped) {
-                caster->setCardAttrHelper(ges, caster->getPlayerId(), ZoneNames::TABLE, token->getId(), AttrTapped,
-                                          QStringLiteral("1"));
+                mutators::setCardTapped(caster, ges, token->getId(), true, false);
             }
             undoStep.createdTokenIds.append(token->getId());
         }
