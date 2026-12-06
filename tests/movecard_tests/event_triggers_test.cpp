@@ -500,7 +500,8 @@ TEST_F(EventTriggersTest, RecheckEnchantmentGoneBeforeResolveDoesNothing)
     NEED_FORGE();
     startGame();
     Server_Card *pacifism = place(players[0], "Pacifism", ZoneNames::TABLE);
-    place(players[0], "Lagonna-Band Elder", ZoneNames::TABLE);
+    Server_Card *creature = place(players[0], "Lagonna-Band Elder", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {creature}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1) << "an enchantment you control: offered";
     const int life = players[0]->getCounters().value(0)->getCount();
 
@@ -521,7 +522,8 @@ TEST_F(EventTriggersTest, RecheckStillTrueStillResolves)
     NEED_FORGE();
     startGame();
     place(players[0], "Pacifism", ZoneNames::TABLE);
-    place(players[0], "Lagonna-Band Elder", ZoneNames::TABLE);
+    Server_Card *creature = place(players[0], "Lagonna-Band Elder", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {creature}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1);
     const int life = players[0]->getCounters().value(0)->getCount();
     ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
@@ -533,7 +535,8 @@ TEST_F(EventTriggersTest, RecheckEquipmentLeavesBeforeTheDrawDoesNothing)
     NEED_FORGE();
     startGame();
     Server_Card *sword = place(players[0], "Short Sword", ZoneNames::TABLE);
-    place(players[0], "Settlement Blacksmith", ZoneNames::TABLE);
+    Server_Card *creature = place(players[0], "Settlement Blacksmith", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {creature}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1);
     const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
 
@@ -549,7 +552,8 @@ TEST_F(EventTriggersTest, RecheckCompareGateFlipsWhenAGateLeaves)
     startGame();
     Server_Card *first = place(players[0], "Azorius Guildgate", ZoneNames::TABLE);
     place(players[0], "Azorius Guildgate", ZoneNames::TABLE);
-    place(players[0], "Saruli Gatekeepers", ZoneNames::TABLE);
+    Server_Card *creature = place(players[0], "Saruli Gatekeepers", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {creature}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1) << "two Gates: GE2";
     const int life = players[0]->getCounters().value(0)->getCount();
 
