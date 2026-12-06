@@ -1,8 +1,6 @@
 # name: Windgrace Forever (duplicated from StevenJBear)
-# commander: Forest / Haunted Mire / Highland Forest / Lord Windgrace
-3 Forest
-1 Haunted Mire
-1 Highland Forest
+# commander: Lord Windgrace
+# tier: seed
 1 Lord Windgrace
 1 Aftermath Analyst
 1 Agadeem's Awakening
@@ -41,6 +39,7 @@
 1 Exploration
 1 Field of the Dead
 1 Finale of Devastation
+2 Forest
 1 Golgari Rot Farm
 1 Gruul Turf
 1 Hagra Mauling

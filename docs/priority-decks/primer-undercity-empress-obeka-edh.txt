@@ -1,5 +1,6 @@
 # name: [Primer] Undercity Empress - Obeka EDH
 # commander: Obeka, Splitter of Seconds
+# tier: seed
 1 Obeka, Splitter of Seconds
 1 Aarakocra Sneak
 1 Aether Tunnel

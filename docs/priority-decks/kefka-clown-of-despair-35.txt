@@ -1,8 +1,7 @@
 # name: Kefka, Clown Of Despair 3.5
-# commander: Jeska's Will / Kefka, Court Mage / Niv-Mizzet, Parun
-1 Jeska's Will
+# commander: Kefka, Court Mage
+# tier: seed
 1 Kefka, Court Mage
-1 Niv-Mizzet, Parun
 1 Aclazotz, Deepest Betrayal
 1 An Offer You Can't Refuse
 1 Ancient Silver Dragon

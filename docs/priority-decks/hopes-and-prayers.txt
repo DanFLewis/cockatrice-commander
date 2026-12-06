@@ -1,5 +1,6 @@
 # name: Hopes and Prayers
 # commander: Hope Estheim
+# tier: seed
 1 Hope Estheim
 1 Adarkar Wastes
 1 Adventurer's Inn

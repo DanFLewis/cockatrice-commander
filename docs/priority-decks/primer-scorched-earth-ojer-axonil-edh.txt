@@ -1,5 +1,6 @@
 # name: [Primer] Scorched Earth - Ojer Axonil EDH
 # commander: Ojer Axonil, Deepest Might
+# tier: seed
 1 Ojer Axonil, Deepest Might
 1 Agate Instigator
 1 Arcane Signet

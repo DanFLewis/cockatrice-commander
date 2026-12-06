@@ -1,5 +1,6 @@
 # name: [Primer] Maximum Meltdown - Chiss-Goria EDH
 # commander: Chiss-Goria, Forge Tyrant
+# tier: seed
 1 Chiss-Goria, Forge Tyrant
 1 Arcane Signet
 1 Batterskull

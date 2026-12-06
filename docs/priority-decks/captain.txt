@@ -1,5 +1,6 @@
 # name: Captain
 # commander: Captain N'ghathrod
+# tier: seed
 1 Captain N'ghathrod
 1 Aboleth Spawn
 1 An Offer You Can't Refuse

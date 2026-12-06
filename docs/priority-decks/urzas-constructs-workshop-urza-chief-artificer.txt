@@ -1,5 +1,6 @@
 # name: ⚙️ Urza's Constructs Workshop | Urza, Chief Artificer
 # commander: Urza, Chief Artificer
+# tier: seed
 1 Urza, Chief Artificer
 1 An Offer You Can't Refuse
 1 Ancient Den

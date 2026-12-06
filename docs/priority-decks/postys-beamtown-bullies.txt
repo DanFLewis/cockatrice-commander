@@ -1,5 +1,6 @@
 # name: Posty's Beamtown Bullies
 # commander: The Beamtown Bullies
+# tier: seed
 1 The Beamtown Bullies
 1 Abrupt Decay
 1 Arcane Signet

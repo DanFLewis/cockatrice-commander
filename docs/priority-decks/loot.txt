@@ -1,5 +1,6 @@
 # name: Loot
 # commander: Loot, the Pathfinder
+# tier: seed
 1 Loot, the Pathfinder
 1 Aether Channeler
 1 An Offer You Can't Refuse

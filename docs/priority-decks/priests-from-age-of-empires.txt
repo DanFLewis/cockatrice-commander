@@ -1,5 +1,6 @@
 # name: Priests from Age of Empires:
 # commander: Oloro, Ageless Ascetic
+# tier: seed
 1 Oloro, Ageless Ascetic
 1 Adventurer's Inn
 1 Alhammarret's Archive

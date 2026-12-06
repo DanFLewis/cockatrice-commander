@@ -1,5 +1,6 @@
 # name: Ketramose
 # commander: Ketramose, the New Dawn
+# tier: seed
 1 Ketramose, the New Dawn
 1 Arcane Signet
 1 Austere Command
