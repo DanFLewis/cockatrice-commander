@@ -1520,6 +1520,29 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     cost = rules::Cost::parse(offered.param(QStringLiteral("Cost")));
                     // COST-S1: ReduceCost / RaiseCost statics that name abilities price it too.
                     changes = costChanges(game, *library, spell, player, *spellFace, false, true);
+                    // REDUCE-COST: the ability's own ReduceCost$ (a count taken from the payer's side of the table now).
+                    if (offered.has(QStringLiteral("ReduceCost"))) {
+                        rules::CostModifier own = rules::CostModifier::fromAbilityParam(offered, spellFace->svars);
+                        const Server_Card *ownSource = spell->getOfferedTriggerSource() ? spell->getOfferedTriggerSource() : spell;
+                        bool readable = own.isSupported();
+                        if (readable && own.counted) {
+                            const QList<Server_Player *> players = serverrules::livePlayers(game);
+                            const rules::BoardView board = serverrules::buildBoard(
+                                players, *library, player, ownSource, serverrules::anyTypeChangingStatic(players, *library));
+                            const std::optional<int> value = own.count.evaluate(board);
+                            readable = value.has_value();
+                            own.amount = qMax(0, value.value_or(0));
+                            own.counted = false;
+                        }
+                        if (!readable) {
+                            if (changes.vetoer.isEmpty()) {
+                                changes.vetoer = ownSource->getName();
+                            }
+                        } else if (own.amount > 0) {
+                            changes.modifiers.append(own);
+                            changes.adjustments.append({ownSource->getId(), ownSource->getName(), false});
+                        }
+                    }
                     if (!changes.vetoer.isEmpty()) {
                         result.costMayChange = true;
                         result.issues << QStringLiteral("cost may be changed by %1; check the payment").arg(changes.vetoer);

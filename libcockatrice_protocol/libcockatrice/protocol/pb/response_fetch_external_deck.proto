@@ -1,0 +1,38 @@
+syntax = "proto2";
+import "response.proto";
+
+// Always sent with response code RespOk for every status except guests (RespFunctionNotAllowed),
+// so the client reads status to decide whether to fall back to pasting a decklist.
+message Response_FetchExternalDeck {
+    extend Response {
+        optional Response_FetchExternalDeck ext = 1120;
+    }
+    enum Status {
+        // The deck was fetched; decklist, deck_name, commanders are set.
+        OK = 0;
+        // The URL is not an archidekt.com/decks/<id> or moxfield.com/decks/<id> link.
+        UNSUPPORTED_URL = 1;
+        // The site refused the server (Cloudflare challenge, 401/403, HTML answer): ask the user to paste.
+        BLOCKED = 2;
+        // The deck does not exist or is private.
+        NOT_FOUND = 3;
+        // The user fetched too many decks recently (retry_after_seconds) or the site is throttling us.
+        RATE_LIMITED = 4;
+        // Network error, timeout, oversized or unreadable answer, or an empty deck.
+        FAILED = 5;
+    }
+    optional Status status = 1;
+    // "archidekt" or "moxfield"; set whenever the URL was recognized.
+    optional string provider = 2;
+    optional string deck_name = 3;
+    // Plain text, one "N Card Name (SET) collector" per line, under "Commander", "Deck" and
+    // "Sideboard" headings (companions go in Sideboard). The maybeboard is omitted.
+    optional string decklist = 4;
+    // Commander names (one or two with partners), also listed under the Commander heading.
+    repeated string commanders = 5;
+    // When the site says the deck was last changed, ISO 8601; empty if unknown.
+    optional string source_updated_at = 6;
+    // Short human-readable explanation for every status except OK.
+    optional string message = 7;
+    optional uint32 retry_after_seconds = 8;
+}
