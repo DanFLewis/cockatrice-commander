@@ -277,9 +277,15 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
         return checkChangeZoneFromLibrary(ability, playerChosen, svars);
     }
     static const QSet<QString> allowed = {"ValidTgts", "Origin",    "Destination", "LibraryPosition",
-                                          "TargetMin", "TargetMax", "ChangeNum", "RememberChanged", "Imprint"};
+                                          "TargetMin", "TargetMax", "ChangeNum", "RememberChanged", "Imprint", "TgtZone"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     reasons.append(imprintReasons(ability));
+    // TGTZONE: `TgtZone$` names the zone the target is chosen in. It is the origin zone for the zones the targeting
+    // path lists (battlefield, graveyard); anything else (Stack) stays manual.
+    if (ability.has(QStringLiteral("TgtZone")) &&
+        ability.param(QStringLiteral("TgtZone")).trimmed() != ability.param(QStringLiteral("Origin")).trimmed()) {
+        reasons.append(QStringLiteral("targets:ChangeZone.TgtZone"));
+    }
     if (!ability.has(QStringLiteral("ValidTgts"))) {
         reasons.append(QStringLiteral("targets:none"));
     } else if (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")), true).players != TargetSpec::None) {

@@ -425,8 +425,13 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
 {
     Server_CardZone *zone = card->getZone();
     const bool onBattlefield = zone && zone->getName() == QLatin1String(ZoneNames::TABLE);
-    if (!zone || (!onBattlefield && !otherZones.contains(zone->getName()))) {
-        reason = QStringLiteral("%1 is not on the battlefield").arg(nameOf(card));
+    // TGTZONE: a non-empty zone list is exhaustive; a link that picks its target in a graveyard doesn't take the
+    // battlefield (an empty list is the default: the battlefield only).
+    const bool battlefieldAllowed = otherZones.isEmpty() || otherZones.contains(QLatin1String(ZoneNames::TABLE));
+    if (!zone || (onBattlefield && !battlefieldAllowed) || (!onBattlefield && !otherZones.contains(zone->getName()))) {
+        reason = onBattlefield || !zone || otherZones.isEmpty()
+                     ? QStringLiteral("%1 is not on the battlefield").arg(nameOf(card))
+                     : QStringLiteral("%1 is not in the zone this spell targets").arg(nameOf(card));
         return Legality::Illegal;
     }
     controller = dynamic_cast<Server_Player *>(zone->getPlayer());
@@ -747,7 +752,10 @@ void collectLegalTargets(const rules::CardScriptLibrary &library,
         if (!spec.hasCards) {
             continue;
         }
-        QStringList zoneNames{QString::fromLatin1(ZoneNames::TABLE)};
+        QStringList zoneNames;
+        if (otherZones.isEmpty() || otherZones.contains(QLatin1String(ZoneNames::TABLE))) {
+            zoneNames.append(QString::fromLatin1(ZoneNames::TABLE));
+        }
         for (const QString &other : otherZones) {
             if (other != QLatin1String(ZoneNames::TABLE)) {
                 zoneNames.append(other);
@@ -1419,7 +1427,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
                         }
                         QStringList otherZones;
                         if (const EffectHandler *targetHandler = EffectHandlerRegistry::instance().find(prev.api)) {
-                            otherZones = targetHandler->targetZones();
+                            otherZones = targetHandler->targetZonesFor(prev);
                         }
                         int earlyMin = 1;
                         int earlyMax = 1;
@@ -1651,7 +1659,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 range.index = index;
                 // A handler can accept cards from zones other than the battlefield.
                 if (const EffectHandler *targetHandler = EffectHandlerRegistry::instance().find(link.api)) {
-                    range.otherZones = targetHandler->targetZones();
+                    range.otherZones = targetHandler->targetZonesFor(link);
                 }
                 // TargetMax$ X and the like: an amount worked out from the board as the spell resolves.
                 int maxOverride = -1;
@@ -3808,7 +3816,7 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
         if (handler->legalTargets(link, queryContext, spell, out)) {
             return;
         }
-        otherZones = handler->targetZones();
+        otherZones = handler->targetZonesFor(link);
     }
     const bool allowX = hasComputableX(face.svars);
     const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
@@ -3862,10 +3870,13 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
             out.add_legal_player_ids(player->getPlayerId());
         }
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        if (!otherZones.isEmpty() && !otherZones.contains(QLatin1String(ZoneNames::TABLE))) {
+            table = nullptr; // the link picks its target in another zone only
+        }
         for (const Server_Card *card : spec.hasCards && table ? table->getCards() : QList<Server_Card *>()) {
             Server_Player *controller = nullptr;
             const Legality legality = cardTargetLegality(library, caster, spec, valid, card, controller, ignored,
-                                                         nullptr, {}, spell, targetX);
+                                                         nullptr, otherZones, spell, targetX);
             if (legality == Legality::Illegal) {
                 continue;
             }

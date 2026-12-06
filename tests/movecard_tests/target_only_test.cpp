@@ -23,7 +23,9 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -88,6 +90,7 @@ public:
 
 const char *kScripts[][2] = {
     {"pick", "Name:Test Pick\nManaCost:1 B\nTypes:Instant\nA:SP$ TargetOnly | ValidTgts$ Creature.YouCtrl | SubAbility$ Hit\nSVar:Hit:DB$ Destroy | Defined$ ParentTarget\n"},
+    {"yard", "Name:Test Yard\nManaCost:1 B\nTypes:Instant\nA:SP$ TargetOnly | ValidTgts$ Creature.YouOwn | TgtZone$ Graveyard | SubAbility$ Back\nSVar:Back:DB$ ChangeZone | Defined$ ParentTarget | Origin$ Graveyard | Destination$ Hand\n"},
     {"alone", "Name:Test Alone\nManaCost:1 B\nTypes:Instant\nA:SP$ TargetOnly | ValidTgts$ Creature\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -98,6 +101,7 @@ std::string makeDeck()
     DeckList deck;
     deck.addCard("Test Pick", "main");
     deck.addCard("Test Alone", "main");
+    deck.addCard("Test Yard", "main");
     for (int i = 0; i < 6; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -264,7 +268,10 @@ TEST_F(TargetOnlyTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 2")),
               QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature | TgtZone$ Graveyard")).isEmpty());
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature | TgtZone$ Graveyard")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Artifact | TgtZone$ Battlefield")), QStringList{});
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature | TgtZone$ Stack")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature | Origin$ Graveyard")).isEmpty());
 }
 
 TEST_F(TargetOnlyTest, NextLinkActsOnTheChosenTargetAndUndoIsOneUnit)
@@ -291,6 +298,57 @@ TEST_F(TargetOnlyTest, IllegalTargetIsRefusedOnResolve)
     resolve(players[0], spell, ges);
     EXPECT_FALSE(refusalOf(ges).isEmpty());
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
+TEST_F(TargetOnlyTest, GraveyardTargetIsListedChosenAndActedOn)
+{
+    startGame();
+    Server_Card *table = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::GRAVE); // not owned by the caster
+    Server_Card *spell = put(players[0], "Test Yard", ZoneNames::STACK);
+    Command_QueryValidTargets query;
+    query.set_card_id(spell->getId());
+    ResponseContainer rc(0);
+    GameEventStorage qges;
+    ASSERT_EQ(players[0]->cmdQueryValidTargets(query, rc, qges), Response::RespOk);
+    const auto *valid = dynamic_cast<const Response_ValidTargets *>(rc.getResponseExtension());
+    ASSERT_NE(valid, nullptr);
+    ASSERT_EQ(valid->legal_cards_size(), 1); // neither the battlefield card nor the opponent's graveyard card
+    EXPECT_EQ(valid->legal_cards(0).card_id(), mine->getId());
+    EXPECT_EQ(valid->legal_cards(0).zone(), std::string(ZoneNames::GRAVE));
+    (void)table;
+    // An opponent's graveyard card fails YouOwn.
+    ASSERT_EQ(arrow(players[0], spell, theirs), Response::RespOk);
+    GameEventStorage bad;
+    resolve(players[0], spell, bad);
+    EXPECT_FALSE(refusalOf(bad).isEmpty());
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+}
+
+TEST_F(TargetOnlyTest, GraveyardTargetResolvesAndUndoes)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *spell = put(players[0], "Test Yard", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, mine), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::HAND, "Test Bear"), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
+}
+
+TEST_F(TargetOnlyTest, BattlefieldCardIsNotAGraveyardTarget)
+{
+    startGame();
+    Server_Card *table = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Yard", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, table), Response::RespOk);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    EXPECT_FALSE(refusalOf(ges).isEmpty());
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
 }
 
 TEST_F(TargetOnlyTest, ALoneTargetOnlyIsNotAutomated)
