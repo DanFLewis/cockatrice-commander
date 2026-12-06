@@ -154,6 +154,14 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
            (who == QLatin1String("TriggeredCardOwner") && scope.hasTriggeredCardOwner);
 }
 
+/// TRIG-CTX-b: every trigger value the expression reads is one the trigger's event fills.
+static bool triggerValuesAvailable(const CountExpr &expr, const TriggerScope &scope)
+{
+    return (!expr.usesTriggerLifeAmount() || scope.hasLifeAmount) &&
+           (!expr.usesTriggerDamageAmount() || scope.hasDamageAmount) &&
+           (!expr.usesTriggeredCard() || scope.hasTriggeredCard);
+}
+
 TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
 {
     TriggerScope scope;
@@ -189,7 +197,10 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::TurnFaceUp:
         case TriggerSpec::Event::BecomeMonstrous:
         case TriggerSpec::Event::BecomesTarget:
+            scope.hasTriggeredCardController = true;
+            break;
         case TriggerSpec::Event::DamageDone:
+            scope.hasDamageAmount = true;
             scope.hasTriggeredCardController = true;
             break;
         case TriggerSpec::Event::Dies:
@@ -229,7 +240,7 @@ bool amountIsComputable(const ScriptAbility &ability, const QString &key, const 
     if (!expr.isSupported()) {
         return false;
     }
-    if (expr.usesTriggerLifeAmount() && !triggerScope.hasLifeAmount) {
+    if (!triggerValuesAvailable(expr, triggerScope)) {
         return false;
     }
     // A count of the target needs an arrow to a card, either on this link or an earlier link in the chain.
@@ -257,7 +268,7 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             reasons.append(QStringLiteral("token-owner:TargetedController"));
         }
         if (!token.amountExpr.isEmpty() && svars &&
-            CountExpr::parseAmount(token.amountExpr, *svars).usesTriggerLifeAmount() && !triggerScope.hasLifeAmount) {
+            !triggerValuesAvailable(CountExpr::parseAmount(token.amountExpr, *svars), triggerScope)) {
             reasons.append(QStringLiteral("expr:Token.TokenAmount"));
         }
         return;
@@ -319,7 +330,7 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         if (key == QLatin1String("ConditionCheckSVar")) {
             const CountExpr expr = svars ? CountExpr::parseAmount(value, *svars) : CountExpr();
             const bool ok = expr.isSupported() &&
-                            (!expr.usesTriggerLifeAmount() || triggerScope.hasLifeAmount) &&
+                            triggerValuesAvailable(expr, triggerScope) &&
                             (!expr.usesTarget() || targetAvailable);
             if (!ok) {
                 reasons.append(QStringLiteral("param:%1.ConditionCheckSVar").arg(ability.api));
@@ -331,7 +342,7 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             bool ok = ability.has(QStringLiteral("ConditionCheckSVar")) && ConditionCompare::parse(value, cmp);
             if (ok && !cmp.operandSVar.isEmpty()) {
                 const CountExpr rhs = svars ? CountExpr::parseAmount(cmp.operandSVar, *svars) : CountExpr();
-                ok = rhs.isSupported() && (!rhs.usesTriggerLifeAmount() || triggerScope.hasLifeAmount) &&
+                ok = rhs.isSupported() && triggerValuesAvailable(rhs, triggerScope) &&
                      (!rhs.usesTarget() || targetAvailable);
             }
             if (!ok) {
@@ -877,6 +888,23 @@ QStringList checkTriggerLine(const CardFace &face, const ScriptAbility &trigger,
 {
     QStringList reasons;
     checkTrigger(face, trigger, reasons, remembers);
+    return reasons;
+}
+
+QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability)
+{
+    QStringList reasons;
+    int targeted = 0;
+    bool playerChosen = false;
+    ChainFlow flow;
+    checkChain(face, ability, reasons, targeted, playerChosen, flow);
+    return reasons;
+}
+
+QStringList checkStaticLine(const CardFace &face, const ScriptAbility &ability)
+{
+    QStringList reasons;
+    checkStatic(face, ability, reasons);
     return reasons;
 }
 

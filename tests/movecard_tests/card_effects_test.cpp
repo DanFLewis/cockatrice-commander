@@ -6072,7 +6072,7 @@ TEST_F(NamedCountersTest, LeavingTheBattlefieldClearsNamedCounters)
     }
 }
 
-TEST_F(NamedCountersTest, PlainIdOneHundredFromAnOldClientDoesNotChangePT)
+TEST_F(NamedCountersTest, PlainCanonicalIdsAreNamedAndChangePT)
 {
     startGame();
     Server_Card *bear = enter(players[0], "Test Bear");
@@ -6085,8 +6085,8 @@ TEST_F(NamedCountersTest, PlainIdOneHundredFromAnOldClientDoesNotChangePT)
     cmd->set_counter_value(3);
     ASSERT_EQ(send(players[0], command, ges), Response::RespOk);
     EXPECT_EQ(bear->getCounter(100), 3);
-    EXPECT_TRUE(bear->getCounterType(100).isEmpty());
-    EXPECT_EQ(pt(bear), "2/2");
+    EXPECT_EQ(bear->getCounterType(100), QStringLiteral("+1/+1"));
+    EXPECT_EQ(pt(bear), "5/5");
     cmd->set_counter_id(101);
     ASSERT_EQ(send(players[0], command, ges), Response::RespOk);
     EXPECT_EQ(pt(bear), "2/2");

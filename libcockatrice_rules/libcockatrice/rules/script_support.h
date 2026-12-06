@@ -71,6 +71,7 @@ struct TriggerScope
     bool hasTriggeredCard = false;           ///< Defined$ TriggeredCard / TriggeredCardLKICopy: the permanent that entered, still on a battlefield
     bool hasTriggeredActivator = false;      ///< UnlessPayer$ TriggeredActivator: the player who cast the spell
     bool hasLifeAmount = false;              ///< TriggerCount$LifeAmount
+    bool hasDamageAmount = false;            ///< TriggerCount$DamageAmount
 };
 
 /// Which triggered players and counts @p trigger supplies to its Execute$ chain.

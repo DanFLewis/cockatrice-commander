@@ -1,5 +1,6 @@
 #include "static_checks.h"
 
+#include "../ability_grant.h"
 #include "../card_script.h"
 #include "../keyword_grant.h"
 #include "../mana_ability.h"
@@ -60,6 +61,10 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             }
         }
     }
+    // GRANTED-ABILITIES S1: AddAbility$ / AddTrigger$ / AddStaticAbility$ / AddSVar$ are parsed, but the server cannot
+    // run what they grant yet, so every grant keeps reporting its legacy reason unless kAbilityGrantsRun is set.
+    const AbilityGrant abilityGrant = AbilityGrant::parse(ability, face);
+    const bool abilityGrantRuns = kAbilityGrantsRun && abilityGrant.supported();
     static const QSet<QString> allowed = {"Affected", "AffectedZone", "AddPower", "AddToughness"};
     // The generic AffectedDefined / AddKeyword reasons only stand when nothing more specific explains the refusal:
     // a readable AffectedDefined or a keyword grant that fails for another key is that key's problem.
@@ -110,6 +115,10 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         } else if (key == QLatin1String("Condition") && !pt.defining &&
                    (grantOk || (pt.kind == PtStatic::Additive && pt.condition.isSupported()))) {
             continue; // a named condition the server measures from the board (StaticCondition)
+        } else if (abilityGrantRuns &&
+                   (key == QLatin1String("AddAbility") || key == QLatin1String("AddTrigger") ||
+                    key == QLatin1String("AddStaticAbility") || key == QLatin1String("AddSVar"))) {
+            continue; // AbilityGrant has checked these
         } else if (key == QLatin1String("AddAbility")) {
             // The server does not run abilities a static grants: name the granted ability's kind.
             const QString name = ability.param(QStringLiteral("AddAbility")).trimmed();

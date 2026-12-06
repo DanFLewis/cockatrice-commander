@@ -45,6 +45,7 @@ struct CountExpr::Node
         Kicked,
         TriggerRememberedCmc,
         TriggerLifeAmount,
+        TriggerDamageAmount,
         Compare,
         ListProp,
         SourceCounters,
@@ -266,6 +267,10 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 } else if (board.remembered) {
                     value = listProp(*board.remembered, node);
                 }
+            } else if (node.listName == QLatin1String("TriggeredCard")) {
+                if (board.triggeredCard) {
+                    value = listProp(QList<CardFacts>{*board.triggeredCard}, node);
+                }
             } else if (board.targetedCard) {
                 value = listProp(QList<CardFacts>{*board.targetedCard}, node);
             }
@@ -377,6 +382,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::TriggerLifeAmount:
             value = board.triggerLifeAmount;
+            break;
+        case Node::TriggerDamageAmount:
+            value = board.triggerDamageAmount;
             break;
         case Node::Compare: {
             const std::optional<int> tested = evaluateNode(*node.ref, board);
@@ -516,6 +524,23 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (head == QLatin1String("TriggerCount$LifeAmount")) {
         node->kind = Node::TriggerLifeAmount;
+        return node;
+    }
+    if (head == QLatin1String("TriggerCount$DamageAmount")) {
+        node->kind = Node::TriggerDamageAmount;
+        return node;
+    }
+    if (head.startsWith(QLatin1String("TriggeredCard$"))) {
+        // TRIG-CTX-b: one value read from the permanent that set the trigger off (`TriggeredCard$CardPower`).
+        const QString prop = head.mid(14).trimmed();
+        static const QStringList known = {"CardPower", "CardToughness", "CardManaCost"};
+        if (!known.contains(prop)) {
+            reasons.append(QStringLiteral("count:TriggeredCard$%1").arg(prop.section(QLatin1Char('.'), 0, 0)));
+            return nullptr;
+        }
+        node->kind = Node::ListProp;
+        node->listName = QStringLiteral("TriggeredCard");
+        node->listProp = prop;
         return node;
     }
     if (head.startsWith(QLatin1String("Remembered$")) || head.startsWith(QLatin1String("Targeted$"))) {
@@ -864,6 +889,7 @@ CountExpr CountExpr::parseAmount(const QString &text, const QMap<QString, QStrin
     const bool inlineExpr = trimmed.startsWith(QLatin1String("Count$")) || trimmed.startsWith(QLatin1String("Targeted$")) ||
                             trimmed.startsWith(QLatin1String("TriggerRemembered$")) ||
                             trimmed.startsWith(QLatin1String("TriggerCount$")) ||
+                            trimmed.startsWith(QLatin1String("TriggeredCard$")) ||
                             trimmed.startsWith(QLatin1String("Number$")) || trimmed.startsWith(QLatin1String("SVar$")) ||
                             trimmed.startsWith(QLatin1String("Remembered$")) || trimmed.startsWith(QLatin1String("PlayerCount")) ||
                             trimmed.startsWith(QLatin1String("TargetedPlayer$"));
@@ -929,6 +955,36 @@ bool nodeUsesTriggerLifeAmount(const Node &node)
     }
     return false;
 }
+bool nodeUsesTriggerDamageAmount(const Node &node)
+{
+    if (node.kind == Node::TriggerDamageAmount) {
+        return true;
+    }
+    if (node.ref && nodeUsesTriggerDamageAmount(*node.ref)) {
+        return true;
+    }
+    for (const Node::Op &op : node.ops) {
+        if (op.operand && nodeUsesTriggerDamageAmount(*op.operand)) {
+            return true;
+        }
+    }
+    return false;
+}
+bool nodeUsesTriggeredCard(const Node &node)
+{
+    if (node.kind == Node::ListProp && node.listName == QLatin1String("TriggeredCard")) {
+        return true;
+    }
+    if (node.ref && nodeUsesTriggeredCard(*node.ref)) {
+        return true;
+    }
+    for (const Node::Op &op : node.ops) {
+        if (op.operand && nodeUsesTriggeredCard(*op.operand)) {
+            return true;
+        }
+    }
+    return false;
+}
 bool nodeUsesSacrificedThisTurn(const Node &node)
 {
     if (node.kind == Node::HistorySacrificed) {
@@ -959,6 +1015,16 @@ bool CountExpr::usesTriggerRememberedCmc() const
 bool CountExpr::usesTriggerLifeAmount() const
 {
     return root && nodeUsesTriggerLifeAmount(*root);
+}
+
+bool CountExpr::usesTriggerDamageAmount() const
+{
+    return root && nodeUsesTriggerDamageAmount(*root);
+}
+
+bool CountExpr::usesTriggeredCard() const
+{
+    return root && nodeUsesTriggeredCard(*root);
 }
 
 bool CountExpr::usesSacrificedThisTurn() const

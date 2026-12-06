@@ -21,7 +21,8 @@ namespace rules
  *  - `Remembered`: the cards an earlier link of the same resolve remembered.
  *  - `Valid <selector>`: every battlefield permanent matching the selector (only where the caller allows it).
  *
- *  - `TriggeredCard`, `TriggeredCardLKICopy`: the permanent whose entering set the trigger off, while it is still on the
+ *  - `TriggeredCard`, `TriggeredCardLKICopy`, `TriggeredNewCard`, `TriggeredNewCardLKICopy` (TRIG-CTX-b: for an entering
+ *    permanent the card in its new zone is the card itself): the permanent whose entering set the trigger off, while it is still on the
  *    battlefield (DEFINED-MORE).
  *  - `A & B`: every card the parts name, in order, without duplicates (DEFINED-MORE).
  *

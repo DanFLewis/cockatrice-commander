@@ -1,0 +1,46 @@
+#ifndef COCKATRICE_RULES_ABILITY_GRANT_H
+#define COCKATRICE_RULES_ABILITY_GRANT_H
+
+#include "card_script.h"
+#include "static_condition.h"
+#include "valid_selector.h"
+
+#include <QStringList>
+
+namespace rules
+{
+
+/**
+ * What one `S:Mode$ Continuous | AddAbility$ / AddTrigger$ / AddStaticAbility$ / AddSVar$ ...` line grants, as far as
+ * the server understands it (GRANTED-ABILITIES S1: parser only; the server does not run granted lines yet).
+ *
+ * The named SVars live on the **grantor's** face, so every granted line is checked against that face. A line that
+ * fails keeps the reason names `checkContinuous` has always reported (`static-param:Continuous.AddAbility.<api>`,
+ * `.AddTrigger`, `.AddStaticAbility`) so coverage diffs stay readable.
+ */
+struct AbilityGrant
+{
+    bool present = false; ///< a Continuous static with AddAbility$, AddTrigger$, AddStaticAbility$ or AddSVar$
+    ValidSelector affected;
+    StaticCondition condition;
+    QStringList abilities; ///< SVar names from AddAbility$ (split on " & ")
+    QStringList triggers;  ///< SVar names from AddTrigger$
+    QStringList statics;   ///< SVar names from AddStaticAbility$
+    QStringList addSvars;  ///< names from AddSVar$; fine when each is an SVar of the grantor face
+    QStringList unsupported; ///< stable reasons
+
+    [[nodiscard]] bool supported() const
+    {
+        return present && unsupported.isEmpty() && !(abilities.isEmpty() && triggers.isEmpty() && statics.isEmpty());
+    }
+
+    static AbilityGrant parse(const ScriptAbility &ability, const CardFace &grantorFace);
+};
+
+/// The switch that lets `checkContinuous` stop reporting a supported grant as manual. Off in S1: the server cannot
+/// run granted lines yet, so every grant still reports its legacy reason.
+constexpr bool kAbilityGrantsRun = false;
+
+} // namespace rules
+
+#endif

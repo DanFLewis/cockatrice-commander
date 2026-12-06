@@ -1,0 +1,92 @@
+# name: Hopes and Prayers
+# commander: Hope Estheim
+1 Hope Estheim
+1 Adarkar Wastes
+1 Adventurer's Inn
+1 Aerith Gainsborough
+1 Altar of the Brood
+1 Arcane Denial
+1 Arcane Signet
+1 Archangel of Tithes
+1 Archive Trap
+1 Archivist of Oghma
+1 Archon of Absolution
+1 Basilica Guards
+1 Beacon of Immortality
+1 Blind Obedience
+1 Bruvac the Grandiloquent
+1 Command Tower
+1 Congregate
+1 Counterspell
+1 Cyclonic Rift
+1 Drannith Magistrate
+1 Elspeth Tirel
+1 Elspeth, Sun's Champion
+1 Exotic Orchard
+1 Fabricate
+1 Faerie Mastermind
+1 Familiar's Ruse
+1 Fellwar Stone
+1 Flood of Recollection
+1 Flooded Strand
+1 Flow of Knowledge
+1 Fraying Sanity
+1 Ghost Quarter
+1 Glacial Fortress
+1 Grand Abolisher
+1 Grand Arbiter Augustin IV
+1 Guide of Souls
+1 Hallowed Fountain
+1 Hedron Crab
+6 Island
+1 Jidoor, Aristocratic Capital // Overture
+1 Lightning Greaves
+1 Maddening Cacophony
+1 Mana Drain
+1 Mangara, the Diplomat
+1 Mesmeric Orb
+1 Mindcrank
+1 Minwu, White Mage
+1 Mystic Gate
+1 Mystic Remora
+1 Nykthos, Shrine to Nyx
+1 Path of Ancestry
+1 Path to Exile
+6 Plains
+1 Port Town
+1 Prairie Stream
+1 Propaganda
+1 Psychic Corrosion
+1 Radiant Fountain
+1 Reflecting Pool
+1 Reliquary Tower
+1 Renewed Faith
+1 Restoration Magic
+1 Revitalize
+1 Rhox Faithmender
+1 Rhystic Study
+1 Riot Control
+1 Ruin Crab
+1 Sea of Clouds
+1 Sol Ring
+1 Solve the Equation
+1 Soul Warden
+1 Sphinx's Revelation
+1 Sphinx's Tutelage
+1 Sun Titan
+1 Swords to Plowshares
+1 Syndic of Tithes
+1 Teferi's Protection
+1 Teferi's Tutelage
+1 Temple of Enlightenment
+1 Terisian Mindbreaker
+1 The Mindskinner
+1 The Water Crystal
+1 The Wind Crystal
+1 Tranquil Cove
+1 Traumatize
+1 Union of the Third Path
+1 Voice of Victory
+1 Welcoming Vampire
+1 Windfall
+1 Y'shtola Rhul
