@@ -5,6 +5,8 @@
 #include "../server.h"
 #include "../server_room.h"
 #include "effect_handler.h"
+#include "effect_support.h"
+#include "server_mutators.h"
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
@@ -18,7 +20,9 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/copy_spec.h>
+#include <libcockatrice/rules/etb_counter.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace
@@ -165,6 +169,176 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
     return Response::RespOk;
 }
 
+/// The face's first readable `K:Devour` keyword; @p unreadable gets the reason for one the server can't read, and
+/// @p several is set when the face has more than one.
+rules::EtbDevour devourOf(const rules::CardFace &face, QString &unreadable, bool &several)
+{
+    rules::EtbDevour found;
+    several = false;
+    for (const QString &keyword : face.keywords) {
+        const rules::EtbDevour devour = rules::EtbDevour::parse(keyword);
+        if (!devour.unsupported.isEmpty()) {
+            unreadable = devour.unsupported.join(QStringLiteral(", "));
+        } else if (devour.isValid()) {
+            several = several || found.isValid();
+            if (!found.isValid()) {
+                found = devour;
+            }
+        }
+    }
+    return found;
+}
+
+/// The permanents @p entering's controller may sacrifice to its Devour keyword.
+QList<Server_Card *> devourCandidates(const rules::CardScriptLibrary &library,
+                                      const rules::EtbDevour &devour,
+                                      Server_Player *controller,
+                                      Server_Card *entering)
+{
+    QList<Server_Card *> candidates;
+    const rules::ValidSelector selector = rules::ValidSelector::parse(devour.selector);
+    const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+    for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+        // PHASING: phased-out permanents can't be devoured.
+        if (card == entering || card->isOfferedTrigger() || !serverrules::exists(card)) {
+            continue;
+        }
+        const rules::CardFacts facts = serverrules::factsOf(library, card, true, false);
+        const rules::Match m = selector.matches(facts);
+        if (m == rules::Match::Yes || (m == rules::Match::Unknown && facts.typesKnown)) {
+            candidates.append(card);
+        }
+    }
+    return candidates;
+}
+
+/// DEVOUR: asks the controller which permanents to sacrifice as @p card enters. Returns true when a prompt is open.
+bool offerEnterDevour(Server_Game *game,
+                      const rules::CardScriptLibrary &library,
+                      const rules::EtbDevour &devour,
+                      Server_Player *controller,
+                      Server_Card *card,
+                      bool asked,
+                      GameEventStorage &ges)
+{
+    const QString what = QStringLiteral("devours");
+    const QList<Server_Card *> candidates = devourCandidates(library, devour, controller, card);
+    if (candidates.isEmpty()) {
+        card->setEtbReplacementApplied(true); // nothing to sacrifice: it enters without counters
+        return false;
+    }
+    if (game->getPendingResolve() || asked) {
+        refuse(game, controller, card, QStringLiteral("another question is waiting for an answer"), ges, what);
+        return false;
+    }
+    PendingResolve pending;
+    pending.promptId = game->newPromptId();
+    pending.casterId = controller->getPlayerId();
+    pending.responderId = controller->getPlayerId();
+    pending.cardId = card->getId();
+    pending.cardName = card->getName();
+    pending.enterCopy = true;
+    pending.enterDevour = true;
+    pending.spec.kind = PromptSpec::PickCards;
+    pending.spec.min = 0;
+    pending.spec.max = candidates.size();
+    pending.spec.text = QStringLiteral("Sacrifice any number of permanents to devour %1 for %2 (%3 +1/+1 counter(s) each)")
+                            .arg(devour.perCreature)
+                            .arg(card->getName())
+                            .arg(devour.perCreature);
+    for (const Server_Card *candidate : candidates) {
+        PromptOption o;
+        o.key = keyOf(candidate);
+        o.label = candidate->getName();
+        o.playerId = controller->getPlayerId();
+        o.zoneName = ZoneNames::TABLE;
+        o.cardId = candidate->getId();
+        pending.spec.options.append(o);
+    }
+    pending.deadline = game->promptDeadline();
+    game->openPrompt(pending, ges);
+    return true;
+}
+
+/// Applies the answer to a devour prompt: sacrifices the chosen permanents and puts N counters per one that went.
+Response::ResponseCode answerEnterDevour(Server_Game *game,
+                                         const rules::CardScriptLibrary *library,
+                                         Server_Player *controller,
+                                         Server_Card *card,
+                                         const rules::CardFace *face,
+                                         const QStringList &keys,
+                                         GameEventStorage &ges)
+{
+    QString unreadable;
+    bool several = false;
+    const rules::EtbDevour devour = devourOf(*face, unreadable, several);
+    QList<Server_Card *> chosen;
+    bool stale = !devour.isValid();
+    if (!stale) {
+        const QList<Server_Card *> candidates = devourCandidates(*library, devour, controller, card);
+        for (const QString &key : keys) {
+            Server_Card *match = nullptr;
+            for (Server_Card *candidate : candidates) {
+                if (keyOf(candidate) == key) {
+                    match = candidate;
+                }
+            }
+            stale = stale || !match;
+            if (match) {
+                chosen.append(match);
+            }
+        }
+    }
+    if (stale) {
+        game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("a chosen permanent can no longer be sacrificed"), ges);
+        return Response::RespContextError;
+    }
+    game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+    card->setEtbReplacementApplied(true);
+    if (!chosen.isEmpty()) {
+        ResolveRecord record;
+        record.noSpell = true;
+        record.spellName = QStringLiteral("Devour");
+        record.casterPlayerId = controller->getPlayerId();
+        QList<QPair<Server_Player *, Server_Card *>> leaving;
+        for (Server_Card *c : chosen) {
+            game->noteSacrificed(c, controller->getPlayerId()); // before the move, while it is what it was
+            leaving.append({controller, c});
+        }
+        const auto moves = creaturedamage::moveZeroToughness(game, *library, leaving, record, ges, controller->getPlayerId());
+        int devoured = 0;
+        for (const auto &move : moves) {
+            if (move.moved) {
+                ++devoured;
+            } else {
+                refuse(game, controller, card, QStringLiteral("%1 stays: %2").arg(move.name, move.reason), ges,
+                       QStringLiteral("sacrificing"));
+            }
+        }
+        Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+        const QString type = QStringLiteral("+1/+1");
+        const int amount = effectsupport::replacedCounterCount(*library, serverrules::livePlayers(game), card, controller,
+                                                               type, devoured * devour.perCreature);
+        if (amount > 0 && table) {
+            ResolveUndoStep step;
+            step.kind = ResolveUndoStep::CardCounter;
+            step.playerId = controller->getPlayerId();
+            const int before = card->getCounter(card->counterIdForType(type));
+            if (mutators::setCardCounterByType(ges, controller->getPlayerId(), table, card, type, before + amount, &step)) {
+                record.steps.append(step);
+            }
+        }
+        if (!record.steps.isEmpty()) {
+            game->pushResolveRecord(record);
+        }
+    }
+    // The card is what it is: its enter-state replacements and enters triggers go on from here.
+    game->noteEntered(card);
+    game->applyEnterReplacements(ges);
+    game->offerTriggers(ges);
+    return Response::RespOk;
+}
+
 } // namespace
 
 void offerEnterCopies(Server_Game *game, GameEventStorage &ges)
@@ -186,6 +360,25 @@ void offerEnterCopies(Server_Game *game, GameEventStorage &ges)
         }
         const rules::CardFace *face = serverrules::faceOf(*library, card);
         if (!face) {
+            continue;
+        }
+        QString devourUnreadable;
+        bool devourSeveral = false;
+        const rules::EtbDevour devour = devourOf(*face, devourUnreadable, devourSeveral);
+        if (devour.isValid() || !devourUnreadable.isEmpty()) {
+            if (rules::checkSupport(*face).vetoed) {
+                continue;
+            }
+            if (!devour.isValid() || devourSeveral) {
+                refuse(game, controller, card,
+                       devourSeveral ? QStringLiteral("more than one Devour keyword") : devourUnreadable, ges,
+                       QStringLiteral("devours"));
+                continue;
+            }
+            if (offerEnterDevour(game, *library, devour, controller, card, asked, ges)) {
+                game->dropEnteredEvent(card); // its enters triggers wait for the counters
+                asked = true;
+            }
             continue;
         }
         const rules::EtbCopySpec spec = rules::EtbCopySpec::parse(*face);
@@ -261,6 +454,9 @@ Response::ResponseCode answerEnterCopy(Server_Game *game,
     }
     if (pending.enterChoice) {
         return answerEnterChoice(game, library, controller, card, face, keys, ges);
+    }
+    if (pending.enterDevour) {
+        return answerEnterDevour(game, library, controller, card, face, keys, ges);
     }
     const rules::EtbCopySpec spec = rules::EtbCopySpec::parse(*face);
     Server_Card *chosen = nullptr;
