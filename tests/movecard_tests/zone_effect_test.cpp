@@ -16,6 +16,8 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
+#include <QRegularExpression>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
@@ -138,6 +140,20 @@ const char *kPickBounce = "Name:Test Pick Bounce\nManaCost:U\nTypes:Sorcery\n"
 const char *kPickForced = "Name:Test Pick Forced\nManaCost:U\nTypes:Sorcery\n"
                           "A:SP$ ChangeZone | Hidden$ True | Origin$ Battlefield | Destination$ Exile | ChangeType$ Creature.YouCtrl | "
                           "Mandatory$ True\n";
+// BLINK: the shapes of real Forge scripts (Acrobatic Maneuver, Restoration Angel's return link, Ashen Powder).
+const char *kBlink = "Name:Test Blink\nManaCost:2 W\nTypes:Instant\n"
+                     "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | RememberTargets$ True | "
+                     "SubAbility$ DBReturn\n"
+                     "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ All | Destination$ Battlefield | "
+                     "SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n";
+const char *kSnatch = "Name:Test Snatch\nManaCost:2 U\nTypes:Instant\n"
+                      "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | RememberTargets$ True | "
+                      "SubAbility$ DBReturn\n"
+                      "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield | "
+                      "GainControl$ True | SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n";
+const char *kSteal = "Name:Test Steal\nManaCost:3 B\nTypes:Sorcery\n"
+                     "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | GainControl$ True | ValidTgts$ Creature.OppCtrl | "
+                     "TgtPrompt$ x\n";
 const char *kBear = "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n";
 const char *kSlow = "Name:Test Slow\nManaCost:1 G\nTypes:Creature Slug\nPT:1/1\n"
                     "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ ETBTapped | "
@@ -149,7 +165,7 @@ const char *kAuraCard = "Name:Test Aura\nManaCost:1 W\nTypes:Enchantment Aura\nK
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Raise", "Test Reanimate", "Test Hate", "Test Hate Zone", "Test Bounce Zone", "Test Bounce", "Test Aura", "Test Slow", "Test Cheat", "Test Flicker", "Test Millexile", "Test Orphan", "Test Top", "Test Bottom", "Test Drop", "Test Grave Two", "Test Grave Forced", "Test Grave X", "Test Pick Bounce", "Test Pick Forced", "Test Bear", "Test Bear"}) {
+    for (const char *name : {"Test Raise", "Test Reanimate", "Test Hate", "Test Hate Zone", "Test Bounce Zone", "Test Bounce", "Test Aura", "Test Slow", "Test Cheat", "Test Flicker", "Test Blink", "Test Snatch", "Test Steal", "Test Millexile", "Test Orphan", "Test Top", "Test Bottom", "Test Drop", "Test Grave Two", "Test Grave Forced", "Test Grave X", "Test Pick Bounce", "Test Pick Forced", "Test Bear", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -190,6 +206,9 @@ protected:
         server.library.addScript("gravex", kGraveX);
         server.library.addScript("pickbounce", kPickBounce);
         server.library.addScript("pickforced", kPickForced);
+        server.library.addScript("blink", kBlink);
+        server.library.addScript("snatch", kSnatch);
+        server.library.addScript("steal", kSteal);
         server.library.addScript("bear", kBear);
         server.library.addScript("slow", kSlow);
         server.library.addScript("aura", kAuraCard);
@@ -933,6 +952,99 @@ TEST_F(ZoneEffectTest, BattlefieldPickMandatoryForcedAsksNothing)
     EXPECT_EQ(requestOf(ges).prompt().options_size(), 0);
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 0);
     ASSERT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 1);
+}
+
+static int countNamed(Server_Player *p, const char *zoneName, const char *name)
+{
+    int n = 0;
+    for (const Server_Card *c : p->getZones().value(zoneName)->getCards()) {
+        n += c->getName() == QString::fromLatin1(name) ? 1 : 0;
+    }
+    return n;
+}
+
+TEST_F(ZoneEffectTest, BlinkSupportCheckOnRealForgeScripts)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    // The link shapes of Acrobatic Maneuver, Restoration Angel and Ashen Powder.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ All | Destination$ Battlefield | SubAbility$ DBDraw")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield | GainControl$ True")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | ValidTgts$ Creature.YouCtrl | Origin$ Battlefield | Destination$ Exile | RememberTargets$ True | SubAbility$ DBReturn")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | GainControl$ True | TgtPrompt$ x | ValidTgts$ Creature.OppCtrl")),
+              QStringList{});
+    // Still manual: origin All without a remembered card, a gained control that isn't onto the battlefield, a falsy flag.
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | Defined$ ReplacedCard")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Hand | GainControl$ True")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | GainControl$ True | ValidTgts$ Creature")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | RememberTargets$ False")).isEmpty());
+    // The real scripts, when the Forge card folder is available.
+    const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+    if (folder.isEmpty()) {
+        return;
+    }
+    for (const auto &[file, link] : {std::pair{"a/acrobatic_maneuver.txt", "DBReturn"}, std::pair{"r/restoration_angel.txt", "RestorationReturn"}}) {
+        QFile f(folder + "/" + file);
+        ASSERT_TRUE(f.open(QIODevice::ReadOnly)) << file;
+        const QString text = QString::fromUtf8(f.readAll());
+        const QRegularExpression re(QStringLiteral("SVar:%1:(.*)").arg(link));
+        const auto m = re.match(text);
+        ASSERT_TRUE(m.hasMatch()) << file;
+        EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(m.captured(1))), QStringList{}) << file;
+    }
+}
+
+TEST_F(ZoneEffectTest, BlinkReturnsTheRememberedCardFromAnyZoneAndUndoes)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Blink", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    // It left and came back under its owner's control: nothing in exile, one bear on the owner's battlefield.
+    EXPECT_EQ(int(zone(players[1], ZoneNames::EXILE)->getCards().size()), 0);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(int(zone(players[1], ZoneNames::EXILE)->getCards().size()), 0);
+    EXPECT_EQ(int(zone(players[0], ZoneNames::STACK)->getCards().size()), 1);
+}
+
+TEST_F(ZoneEffectTest, ReturnWithGainControlPutsTheCardUnderTheCastersControlAndUndoes)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Snatch", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(int(zone(players[1], ZoneNames::EXILE)->getCards().size()), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bear"), 0);
+    EXPECT_EQ(int(zone(players[1], ZoneNames::EXILE)->getCards().size()), 0);
+    EXPECT_EQ(int(zone(players[0], ZoneNames::STACK)->getCards().size()), 1);
+}
+
+TEST_F(ZoneEffectTest, GraveyardReanimationUnderTheCastersControlAndUndo)
+{
+    startGame();
+    put(players[2], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *theirs = zone(players[2], ZoneNames::GRAVE)->getCards().first();
+    Server_Card *spell = put(players[0], "Test Steal", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, theirs), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(int(zone(players[2], ZoneNames::GRAVE)->getCards().size()), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(countNamed(players[2], ZoneNames::TABLE, "Test Bear"), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(int(zone(players[2], ZoneNames::GRAVE)->getCards().size()), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bear"), 0);
+    EXPECT_EQ(int(zone(players[0], ZoneNames::STACK)->getCards().size()), 1);
 }
 
 } // namespace
