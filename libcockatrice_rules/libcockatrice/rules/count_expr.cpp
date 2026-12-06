@@ -50,6 +50,7 @@ struct CountExpr::Node
         ListProp,
         SourceCounters,
         PlayerCount,
+        HighestGraveyard, ///< PlayerCountPlayers$HighestValidGraveyard Card.YouOwn: the biggest graveyard
         HighestDiscarded, ///< PlayerCountPlayers$HighestValid<zones> Card.IsRemembered+YouOwn after a RememberDiscarded Discard
         OpponentCount,
         TargetHand,
@@ -348,6 +349,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::HighestDiscarded:
             value = board.highestDiscarded;
+            break;
+        case Node::HighestGraveyard:
+            value = board.highestGraveyard;
             break;
         case Node::OpponentCount:
             value = board.opponentCount;
@@ -654,6 +658,11 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     if (head.startsWith(QLatin1String("PlayerCountPlayers$HighestValid"))) {
         // The most cards of the remembered (discarded) set any one player owns: Windfall. Only the remembered set is
         // understood; the zone list in front of it names where Forge looks for the cards and does not change the count.
+        if (head == QLatin1String("PlayerCountPlayers$HighestValidGraveyard Card.YouOwn")) {
+            // Every card in a graveyard is its owner's, so the count is the size of the biggest graveyard.
+            node->kind = Node::HighestGraveyard;
+            return node;
+        }
         if (head.endsWith(QLatin1String(" Card.IsRemembered+YouOwn"))) {
             node->kind = Node::HighestDiscarded;
             return node;
