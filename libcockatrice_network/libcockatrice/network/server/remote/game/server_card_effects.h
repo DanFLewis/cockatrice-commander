@@ -5,6 +5,7 @@
 #include <QMap>
 #include <QPair>
 #include <QSet>
+#include "server_card.h"
 #include "server_prompt.h"
 
 #include <QString>
@@ -45,7 +46,9 @@ struct ResolveSnapshotCard
     int offeredAbility = -1; ///< an activated-ability token: the `A:` index on the source face (see Server_Card)
     int offeredTriggerSourceId = -1;
     int offeredTriggerSourcePlayerId = -1;
-    QString copyOf;
+    /// The card's CardRulesState when captured (Server_Card::snapshotRules); undo puts back what
+    /// CardRulesState::restore says. activeFace, summoningSick and damage below are the copies restoreCardState re-sends.
+    CardRulesState rules;
     QString name;
     QString activeFace;     ///< the face showing (Server_Card::getActiveFace), restored by undo
     QString providerId;
