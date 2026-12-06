@@ -575,7 +575,7 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
             if (source && source->getActivationCount(card->getOfferedAbility(), card->getActivationCountedEpoch()) > 0) {
                 source->addActivation(card->getOfferedAbility(), card->getActivationCountedEpoch(), -1);
             }
-            card->setActivationCounted(false);
+            // The token's own flag is cleared with the rest of the zone-change state (Server_Card::resetOnZoneChange).
         }
         // A card that leaves the battlefield (or goes to another player's) loses its until-end-of-turn buffs
         if (startzone->getName() == ZoneNames::TABLE && startzone->getPlayer()) {
@@ -627,8 +627,6 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         int newX = isReversed ? targetzone->getCards().size() - xCoord + xIndex : xCoord + xIndex;
 
         bool faceDown = shouldBeFaceDown(cardStruct, startzone, targetzone);
-        // resetState() clears the active face, which only a move between the stack and the battlefield keeps.
-        const QString priorActiveFace = card->getActiveFace();
         // FACES-S: the "On an adventure" mark is the server's and only means something in exile.
         if (startzone->getName() == ZoneNames::EXILE && card->getAnnotation() == QLatin1String("On an adventure")) {
             card->setAnnotation(QString());
@@ -636,15 +634,10 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
 
         if (targetzone->hasCoords()) {
             newX = targetzone->getFreeGridColumn(newX, yCoord, card->getName(), faceDown);
-        } else {
-            card->resetState(targetzone->getName() == ZoneNames::STACK);
         }
-
-        const bool faceSurvives = (startzone->getName() == ZoneNames::STACK || startzone->getName() == ZoneNames::TABLE) &&
-                                  (targetzone->getName() == ZoneNames::STACK || targetzone->getName() == ZoneNames::TABLE);
-        if (faceSurvives) {
-            card->setActiveFace(priorActiveFace);
-        }
+        // The one place the card's per-card state is cleared for this move; a target without coordinates also wipes
+        // the board attributes. Only a move between the stack and the battlefield keeps the active face.
+        card->resetOnZoneChange(startzone->getName(), targetzone->getName(), !targetzone->hasCoords());
 
         targetzone->insertCard(card, newX, yCoord);
         // FREEFORM: a battlefield move may carry where the card sits in freeform view; any other move clears it.
