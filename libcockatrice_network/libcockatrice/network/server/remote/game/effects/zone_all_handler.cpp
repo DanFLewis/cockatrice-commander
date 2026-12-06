@@ -11,6 +11,7 @@
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "../../server_response_containers.h"
+#include "../server_mutators.h"
 
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -375,7 +376,7 @@ public:
             }
             CardToMove back;
             back.set_card_id(card->getId());
-            owner->moveCard(ges, fromZone, {&back}, grave,
+            mutators::moveCard(owner, ges, fromZone, {&back}, grave,
                             qMin(cards[i + 2].toInt(), static_cast<int>(grave->getCards().size())), 0, false);
         }
     }

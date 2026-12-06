@@ -5,6 +5,7 @@
 #include "server_cardzone.h"
 #include "server_counter.h"
 #include "server_game.h"
+#include "server_mutators.h"
 #include "server_player.h"
 #include "server_response_containers.h"
 #include "server_rules_support.h"
@@ -482,18 +483,18 @@ void ManaTapper::apply(const ManaTapResult &checked, GameEventStorage &ges) cons
     if (!checked.record.notTapped) {
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
         Server_Card *card = table ? table->getCard(checked.record.cardId) : nullptr;
-        const bool wasTapped = card && card->getTapped();
-        player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, checked.record.cardId, AttrTapped,
-                                  QStringLiteral("1"));
-        if (card && !wasTapped && card->getTapped() && !card->getFaceDown() && !card->isOfferedTrigger()) {
-            game->noteCardEvent(rules::TriggerSpec::Event::Taps, card);
+        if (card) {
+            mutators::setCardTapped(player, ges, card, true, true);
+        } else {
+            player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, checked.record.cardId, AttrTapped,
+                                      QStringLiteral("1"));
         }
     }
     for (auto it = checked.record.counterDeltas.cbegin(); it != checked.record.counterDeltas.cend(); ++it) {
         addToCounter(player, it.key(), it.value(), ges);
     }
     if (checked.record.lifePaid > 0) {
-        player->changeLife(-checked.record.lifePaid, ges);
+        mutators::changeLife(player, ges, -checked.record.lifePaid);
     }
     // Whenever a permanent is tapped for mana (the mana itself, and any triggered mana ability, is already added).
     if (!checked.produced.isEmpty() && !checked.record.notTapped && !checked.record.sacrificed) {
@@ -982,8 +983,7 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
     }
     effectsupport::withdrawOffers(game, record.offeredTokens, ges);
     for (Server_Card *card : toUntap) {
-        player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrTapped,
-                                  QStringLiteral("0"));
+        mutators::setCardTapped(player, ges, card, false, false);
     }
     if (record.kind == ManaRecord::TapForMana && record.sacrificed) {
         creaturedamage::undoLeaveStep(game, record.leftStep, ges);
@@ -1006,7 +1006,7 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
             if (exileZone && handZone) {
                 CardToMove back;
                 back.set_card_id(it->cardId);
-                player->moveCard(ges, exileZone, {&back}, handZone, qMin(it->slot, int(handZone->getCards().size())), 0);
+                mutators::moveCard(player, ges, exileZone, {&back}, handZone, qMin(it->slot, int(handZone->getCards().size())), 0);
             }
         }
     }
@@ -1014,16 +1014,12 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         addToCounter(player, it.key(), -it.value(), ges);
     }
     if (record.lifePaid != 0) {
-        player->changeLife(record.lifePaid, ges);
+        mutators::changeLife(player, ges, record.lifePaid);
     }
     if (record.loyaltyRecorded && record.kind == ManaRecord::PayCost && table) {
         if (Server_Card *source = table->getCard(record.loyaltySourceId)) {
-            Event_SetCardCounter event;
-            event.set_zone_name(ZoneNames::TABLE);
-            event.set_card_id(source->getId());
-            if (source->setCounterByType(QStringLiteral("loyalty"), record.loyaltyBefore, &event)) {
-                ges.enqueueGameEvent(event, player->getPlayerId());
-            }
+            mutators::setCardCounterByType(ges, player->getPlayerId(), table, source, QStringLiteral("loyalty"),
+                                           record.loyaltyBefore);
             source->setLoyaltyPaidEpoch(record.loyaltyPrevEpoch);
         }
     }
@@ -1300,7 +1296,7 @@ void applyAltPicks(Server_Game *game,
     if (pick.kind == rules::AltCostPick::OpponentGainsLife) {
         auto *opponent = qobject_cast<Server_Player *>(game->getPlayers().value(chosen.value(0), nullptr));
         if (opponent) {
-            opponent->changeLife(pick.count, ges);
+            mutators::changeLife(opponent, ges, pick.count);
             record.altLifePlayer = opponent->getPlayerId();
             record.altLifeAmount = pick.count;
             issues << QStringLiteral("%1 gained %2 life").arg(opponent->getPlayerName()).arg(pick.count);
@@ -1865,7 +1861,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         record.counterDeltas[id] -= amount;
     }
     if (result.spend.life > 0) {
-        player->changeLife(-result.spend.life, *ges);
+        mutators::changeLife(player, *ges, -result.spend.life);
     }
     for (auto it = record.counterDeltas.begin(); it != record.counterDeltas.end();) {
         it = it.value() == 0 ? record.counterDeltas.erase(it) : std::next(it);
@@ -1881,12 +1877,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (loyaltySource) {
         const int loyaltyId = loyaltySource->counterIdForType(QStringLiteral("loyalty"));
         const int before = loyaltySource->getCounters().value(loyaltyId, 0);
-        Event_SetCardCounter event;
-        event.set_zone_name(ZoneNames::TABLE);
-        event.set_card_id(loyaltySource->getId());
-        if (loyaltySource->setCounterByType(QStringLiteral("loyalty"), before + loyaltyDelta, &event)) {
-            ges->enqueueGameEvent(event, player->getPlayerId());
-        }
+        mutators::setCardCounterByType(*ges, player->getPlayerId(), loyaltySource->getZone(), loyaltySource,
+                                       QStringLiteral("loyalty"), before + loyaltyDelta);
         record.loyaltyRecorded = true;
         record.loyaltySourceId = loyaltySource->getId();
         record.loyaltySourceName = loyaltySource->getName();

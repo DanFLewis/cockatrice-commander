@@ -8,6 +8,7 @@
 #include "server_player.h"
 #include "server_response_containers.h"
 #include "server_rules_support.h"
+#include "server_mutators.h"
 
 #include <QRegularExpression>
 #include <QSet>
@@ -363,7 +364,7 @@ void moveCards(GameEventStorage &ges,
         }
         moves.append(move);
     }
-    mover->moveCard(ges, from, QList<const CardToMove *>(moves.cbegin(), moves.cend()), to, x, 0);
+    mutators::moveCard(mover, ges, from, QList<const CardToMove *>(moves.cbegin(), moves.cend()), to, x, 0);
     qDeleteAll(moves);
 }
 
@@ -1023,7 +1024,7 @@ void withdrawOffers(Server_Game *game, const QList<QPair<int, int>> &offers, Gam
         }
         CardToMove move;
         move.set_card_id(card->getId());
-        owner->moveCard(ges, stack, {&move}, owner->getZones().value(ZoneNames::GRAVE), 0, 0);
+        mutators::moveCard(owner, ges, stack, {&move}, owner->getZones().value(ZoneNames::GRAVE), 0, 0);
     }
 }
 
