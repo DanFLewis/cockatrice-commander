@@ -5,6 +5,7 @@
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_game.h"
+#include "server_mutators.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 #include "server_trigger_offers.h"
@@ -127,13 +128,8 @@ QString readAheadAnnotation(const QString &name)
 /// abilities the new count reaches are what trigger.
 void addLoreCounter(Server_Player *controller, Server_Card *saga, GameEventStorage &ges)
 {
-    Event_SetCardCounter event;
-    event.set_zone_name(ZoneNames::TABLE);
-    event.set_card_id(saga->getId());
-    if (saga->setCounterWithType(loreCounterId(), QStringLiteral("lore"), saga->getCounter(loreCounterId()) + 1,
-                                 &event)) {
-        ges.enqueueGameEvent(event, controller->getPlayerId());
-    }
+    mutators::setCardCounter(ges, controller->getPlayerId(), saga->getZone(), saga, loreCounterId(),
+                             QStringLiteral("lore"), saga->getCounter(loreCounterId()) + 1);
 }
 
 /// What a Saga's controller does as it enters: pick a chapter (Read ahead, an offer) or put a lore counter on it.

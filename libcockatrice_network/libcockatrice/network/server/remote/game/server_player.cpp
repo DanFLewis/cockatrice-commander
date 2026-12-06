@@ -26,6 +26,7 @@
 #include "server_move_card_struct.h"
 #include "server_response_containers.h"
 #include "server_rules_support.h"
+#include "server_mutators.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -903,7 +904,7 @@ Server_Player::cmdMulligan(const Command_Mulligan &cmd, ResponseContainer & /*rc
             cardToMove->set_card_id(card->getId());
             cardsToMove.append(cardToMove);
         }
-        moveCard(ges, hand, cardsToMove, _deck, -1, 0, false);
+        mutators::moveCard(this, ges, hand, cardsToMove, _deck, -1, 0, false);
         qDeleteAll(cardsToMove);
     }
 
@@ -974,7 +975,7 @@ Server_Player::cmdUndoDraw(const Command_UndoDraw & /*cmd*/, ResponseContainer &
     Response::ResponseCode retVal;
     auto *cardToMove = new CardToMove;
     cardToMove->set_card_id(lastDrawList.takeLast());
-    retVal = moveCard(ges, zones.value(ZoneNames::HAND), QList<const CardToMove *>() << cardToMove,
+    retVal = mutators::moveCard(this, ges, zones.value(ZoneNames::HAND), QList<const CardToMove *>() << cardToMove,
                       zones.value(ZoneNames::DECK), 0, 0, false, true);
     delete cardToMove;
     if (retVal == Response::RespOk) {
@@ -1619,7 +1620,7 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
 
     CardToMove move;
     move.set_card_id(card->getId());
-    if (moveCard(ges, hand, {&move}, grave, 0, 0) != Response::RespOk) {
+    if (mutators::moveCard(this, ges, hand, {&move}, grave, 0, 0) != Response::RespOk) {
         return Response::RespContextError;
     }
     {

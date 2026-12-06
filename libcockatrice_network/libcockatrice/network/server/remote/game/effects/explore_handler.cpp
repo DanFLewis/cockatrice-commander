@@ -18,6 +18,7 @@
 #include "../server_rules_support.h"
 
 #include "server_response_containers.h"
+#include "../server_mutators.h"
 
 #include <QVariant>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -87,7 +88,7 @@ public:
         if (destination == Hand && top) {
             CardToMove move;
             move.set_card_id(0);
-            if (controller->moveCard(ges, deck, {&move}, hand, 0, 0) == Response::RespOk) {
+            if (mutators::moveCard(controller, ges, deck, {&move}, hand, 0, 0) == Response::RespOk) {
                 movedCardId = topCardId;
                 movedTo = QStringLiteral("hand");
                 what += QStringLiteral(", a land: to the hand");
@@ -120,7 +121,7 @@ public:
         if (destination == Grave && top) {
             CardToMove move;
             move.set_card_id(0);
-            if (controller->moveCard(ges, deck, {&move}, grave, 0, 0) == Response::RespOk) {
+            if (mutators::moveCard(controller, ges, deck, {&move}, grave, 0, 0) == Response::RespOk) {
                 movedCardId = topCardId;
                 movedTo = QStringLiteral("graveyard");
                 what += QStringLiteral(", put into the graveyard");
@@ -264,7 +265,7 @@ public:
         Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
         CardToMove move;
         move.set_card_id(step.data.value(QStringLiteral("card")).toInt());
-        p->moveCard(ges, from, {&move}, deck, 0, 0, false);
+        mutators::moveCard(p, ges, from, {&move}, deck, 0, 0, false);
     }
 };
 

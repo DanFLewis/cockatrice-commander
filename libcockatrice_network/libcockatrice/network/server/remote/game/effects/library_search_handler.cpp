@@ -18,6 +18,7 @@
 #include "../server_rules_support.h"
 
 #include "server_response_containers.h"
+#include "../server_mutators.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -115,7 +116,7 @@ public:
                 CardToMove move;
                 move.set_card_id(pos); // the library addresses cards by position
                 const int x = mode == SearchMode::Position ? libraryX : 0;
-                if (player->moveCard(ges, deck, {&move}, to, x, 0) != Response::RespOk) {
+                if (mutators::moveCard(player, ges, deck, {&move}, to, x, 0) != Response::RespOk) {
                     continue;
                 }
             }
@@ -126,8 +127,7 @@ public:
                 game->applyEnterReplacements(ges);
                 Server_Card *entered = to->getCard(cardId);
                 if (tapped && entered && !entered->getTapped()) {
-                    player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, cardId, AttrTapped,
-                                              QStringLiteral("1"));
+                    mutators::setCardTapped(player, ges, cardId, true, false);
                 }
             }
         }

@@ -67,6 +67,7 @@
 #include "server_arrow.h"
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_mutators.h"
 #include "server_player.h"
 #include "server_saga.h"
 #include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
@@ -1173,7 +1174,7 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
 
     auto tapCard = [&](Server_Player *controller, Server_CardZone *table, Server_Card *card) {
         const int playerId = controller->getPlayerId();
-        controller->setCardAttrHelper(ges, playerId, table->getName(), card->getId(), AttrTapped, QStringLiteral("1"));
+        mutators::setCardTapped(controller, ges, card, true, false);
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::ENTERED_TAPPED);
         notice.set_card_id(card->getId());
@@ -1201,15 +1202,11 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
             bool loyaltyOk = false;
             const int startLoyalty = face->loyalty.trimmed().toInt(&loyaltyOk);
             if (loyaltyOk && startLoyalty > 0 && card->getCounters().value(card->counterIdForType(QStringLiteral("loyalty")), 0) == 0) {
-                Event_SetCardCounter loyaltyEvent;
-                loyaltyEvent.set_zone_name(ZoneNames::TABLE);
-                loyaltyEvent.set_card_id(card->getId());
                 // COUNTER-REPLACE: starting loyalty is counters put on it as it enters.
                 const int landing = effectsupport::replacedCounterCount(*library, serverrules::livePlayers(this), card,
                                                                         controller, QStringLiteral("loyalty"), startLoyalty);
-                if (card->setCounterByType(QStringLiteral("loyalty"), landing, &loyaltyEvent)) {
-                    ges.enqueueGameEvent(loyaltyEvent, controller->getPlayerId());
-                }
+                mutators::setCardCounterByType(ges, controller->getPlayerId(), table, card, QStringLiteral("loyalty"),
+                                               landing);
             }
         }
         if (rules::checkSupport(*face).vetoed) {
@@ -1415,7 +1412,7 @@ Response::ResponseCode Server_Game::answerEnterTapUnlessLife(const PendingResolv
         if (shown) {
             controller->revealCards(hand, {shown}, {shown->getId()}, false, -1, false, ges);
         } else if (!card->getTapped()) {
-            controller->setCardAttrHelper(ges, playerId, table->getName(), card->getId(), AttrTapped, QStringLiteral("1"));
+            mutators::setCardTapped(controller, ges, card, true, false);
             Event_GameLogNotice notice;
             notice.set_notice_type(Event_GameLogNotice::ENTERED_TAPPED);
             notice.set_card_id(card->getId());
@@ -1427,19 +1424,16 @@ Response::ResponseCode Server_Game::answerEnterTapUnlessLife(const PendingResolv
     }
     const bool wantsPay = !keys.isEmpty() && keys.first() == QLatin1String("pay");
     if (wantsPay && controller->hasLifeCounter() && controller->getLifeTotal() >= pending.enterTapUnlessLife) {
-        controller->changeLife(-pending.enterTapUnlessLife, ges);
         ResolveRecord record;
         record.noSpell = true;
         record.spellName = card->getName();
         record.casterPlayerId = playerId;
         ResolveUndoStep lifeStep;
-        lifeStep.kind = ResolveUndoStep::Life;
-        lifeStep.playerId = playerId;
-        lifeStep.lifeDelta = -pending.enterTapUnlessLife;
+        mutators::changeLife(controller, ges, -pending.enterTapUnlessLife, &lifeStep);
         record.steps.append(lifeStep);
         pushResolveRecord(record);
     } else if (!card->getTapped()) {
-        controller->setCardAttrHelper(ges, playerId, table->getName(), card->getId(), AttrTapped, QStringLiteral("1"));
+        mutators::setCardTapped(controller, ges, card, true, false);
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::ENTERED_TAPPED);
         notice.set_card_id(card->getId());
@@ -1886,7 +1880,7 @@ void Server_Game::exileUnearthed()
             const int cardId = card->getId();
             CardToMove move;
             move.set_card_id(cardId);
-            if (player->moveCard(ges, table, {&move}, exile, 0, 0) != Response::RespOk) {
+            if (mutators::moveCard(player, ges, table, {&move}, exile, 0, 0) != Response::RespOk) {
                 continue;
             }
             any = true;
@@ -2033,8 +2027,7 @@ void Server_Game::setActivePlayer(int _activePlayer)
             Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
             for (Server_Card *c : table ? table->getCards() : QList<Server_Card *>()) {
                 if (c->getDamage() > 0) {
-                    p->setCardAttrHelper(damageGes, p->getPlayerId(), ZoneNames::TABLE, c->getId(), AttrDamage,
-                                         QStringLiteral("0"));
+                    mutators::setCardDamage(p, damageGes, c->getId(), 0);
                 }
             }
         }
@@ -2937,7 +2930,7 @@ void Server_Game::returnCardsFromPlayer(GameEventStorage &ges, Server_AbstractPl
                 continue;
             }
 
-            player->moveCard(ges, playerTable, QList<const CardToMove *>() << &cardToMove, targetZone, 0, 0, false);
+            mutators::moveCard(player, ges, playerTable, QList<const CardToMove *>() << &cardToMove, targetZone, 0, 0, false);
             break;
         }
     }

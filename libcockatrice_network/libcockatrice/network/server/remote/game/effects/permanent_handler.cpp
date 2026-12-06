@@ -10,6 +10,7 @@
 #include "../server_player.h"
 
 #include "server_response_containers.h"
+#include "../server_mutators.h"
 
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -61,7 +62,7 @@ public:
         CardToMove back;
         back.set_card_id(step.cardId);
         const int stackPos = qMin(step.data.value(QStringLiteral("stackIndex")).toInt(), int(stack->getCards().size()));
-        p->moveCard(ges, table, {&back}, stack, stackPos, 0, false);
+        mutators::moveCard(p, ges, table, {&back}, stack, stackPos, 0, false);
         const int restoredId = card ? card->getId() : step.cardId;
         game->setStackSlot(step.playerId, restoredId, step.data.value(QStringLiteral("globalIndex")).toInt());
     }
@@ -91,7 +92,7 @@ bool effecthandlers::enterPermanentSpell(Server_Game *game,
 
     CardToMove move;
     move.set_card_id(cardId);
-    if (caster->moveCard(ges, stack, {&move}, table, 0, 0) != Response::RespOk) {
+    if (mutators::moveCard(caster, ges, stack, {&move}, table, 0, 0) != Response::RespOk) {
         return false;
     }
     ResolveUndoStep step;
