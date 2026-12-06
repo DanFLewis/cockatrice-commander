@@ -70,6 +70,7 @@ add_library(
   game/effects/immediate_trigger_handler.cpp
   game/effects/play_handler.cpp
   game/effects/dig_until_handler.cpp
+  game/effects/discover_handler.cpp
   game/effects/library_look_handler.cpp
   game/effects/library_search_handler.cpp
   game/effects/amass_handler.cpp
@@ -120,6 +121,7 @@ add_library(
   game/server_etb_counters.cpp
   game/server_mutators.cpp
   game/server_saga.cpp
+  game/server_gap_recorder.cpp
   game/server_trigger_offers.cpp
   server.cpp
   server_abstractuserinterface.cpp

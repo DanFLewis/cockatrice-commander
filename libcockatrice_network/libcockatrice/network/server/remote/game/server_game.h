@@ -45,7 +45,10 @@
 #include <QRecursiveMutex>
 #include <QScopedPointer>
 #include <QSet>
+#include "server_gap_recorder.h"
+
 #include <QString>
+#include <memory>
 #include <QtGlobal>
 #include <atomic>
 #include <optional>
@@ -93,6 +96,7 @@ class Server_Game : public QObject
 {
     Q_OBJECT
 private:
+    mutable std::unique_ptr<gaplog::GapRecorder> gapRecorderPtr;
     Server_Room *room;
     int nextPlayerId;
     std::atomic<qint64> nextArrowId = 1;
@@ -320,6 +324,16 @@ public:
     {
         return automateCardEffects;
     }
+    /// GAP-LOG: this game's aggregate of places automation fell back to manual (server_gap_recorder.h).
+    gaplog::GapRecorder &gapRecorder() const
+    {
+        if (!gapRecorderPtr) {
+            gapRecorderPtr = std::make_unique<gaplog::GapRecorder>();
+        }
+        return *gapRecorderPtr;
+    }
+    /// Hands the aggregate to the server's gap sink, once. @p reason is `ended` or `shutdown`.
+    void flushGaps(const QString &reason);
     void pushResolveRecord(const ResolveRecord &record)
     {
         ++resolvesRecorded;

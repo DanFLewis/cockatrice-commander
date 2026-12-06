@@ -507,6 +507,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  gap_log_test
+  SOURCES
+  gap_log_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   sick_state_test
   SOURCES
   sick_state_test.cpp
@@ -1108,6 +1121,19 @@ cockatrice_add_test(
   dig_until_test
   SOURCES
   dig_until_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  discover_test
+  SOURCES
+  discover_test.cpp
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng

@@ -44,6 +44,7 @@
 #include <atomic>
 #include <libcockatrice/protocol/pb/response_report_stats.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <game/server_gap_recorder.h>
 #include <memory>
 #include <qtmetamacros.h>
 #include <server.h>
@@ -172,6 +173,7 @@ protected:
 
 private:
     std::unique_ptr<rules::CardScriptLibrary> cardScripts;
+    std::unique_ptr<gaplog::GapSink> gapSink; ///< GAP-LOG: one JSON file per finished game, null when switched off
     int triggerCapPerCommand = 25;
     int triggerCapPerPlayer = 50;
     enum DatabaseType
@@ -343,6 +345,10 @@ public:
     int getMaxCommandCountPerInterval() const override;
     int getMaxUserTotal() const override;
     bool permitCreateGameAsJudge() const override;
+    gaplog::GapSink *getGapSink() const override
+    {
+        return gapSink.get();
+    }
     const rules::CardScriptLibrary *getCardScriptLibrary() const override
     {
         return cardScripts.get();

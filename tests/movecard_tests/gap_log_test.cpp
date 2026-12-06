@@ -1,0 +1,387 @@
+/** @file gap_log_test.cpp
+ *  @brief GAP-LOG: the per-game record of places automation fell back to manual, with real Forge scripts
+ *         (FORGE_CARDSFOLDER), the automation-off rule, dedupe and the game-end / shutdown flush.
+ *  @ingroup Tests
+ */
+
+#include "game/game_config.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_counter.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "game/server_rules_capabilities.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include "game/server_gap_recorder.h"
+
+#include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QList>
+#include <QTemporaryDir>
+#include <libcockatrice/rules/script_support.h>
+#include <QString>
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
+#include <libcockatrice/protocol/pb/event_create_token.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/protocol/pb/event_set_counter.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
+#include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/response_card_support.pb.h>
+#include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/response_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+class LowestRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class GapServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    gaplog::GapSink *sink = nullptr;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+    gaplog::GapSink *getGapSink() const override
+    {
+        return sink;
+    }
+};
+
+const char *kRealCards[] = {"c/chaos_warp.txt", "s/sign_in_blood.txt", "c/chandras_ignition.txt"};
+const char *kRealNames[] = {"Chaos Warp", "Sign in Blood", "Chandra's Ignition"};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    for (const char *name : kRealNames) {
+        deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 20; ++i) {
+        deck.addCard("Forest", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+class GapLogTest : public ::testing::Test
+{
+protected:
+    LowestRng testRng;
+    GapServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[2];
+    QuietUserInterface *uis[2] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[2] = {};
+    bool haveCards = false;
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
+        const QByteArray folder = qgetenv("FORGE_CARDSFOLDER");
+        if (folder.isEmpty()) {
+            return;
+        }
+        haveCards = true;
+        for (const char *path : kRealCards) {
+            QFile file(QString::fromLocal8Bit(folder) + QLatin1Char('/') + QLatin1String(path));
+            ASSERT_TRUE(file.open(QIODevice::ReadOnly)) << path;
+            server.library.addScript(QString::fromLatin1(path), QString::fromUtf8(file.readAll()));
+        }
+        for (int i = 0; i < 2; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame(bool automate)
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 2,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = automate};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 2; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    /// Casts the card called @p name (hand or library -> stack) and resolves it.
+    void castAndResolve(const QString &name)
+    {
+        Server_Player *p = players[0];
+        for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
+            Server_CardZone *z = p->getZones().value(from);
+            const QList<Server_Card *> cards = z->getCards();
+            for (int i = 0; i < cards.size(); ++i) {
+                if (cards[i]->getName() != name) {
+                    continue;
+                }
+                CardToMove move;
+                move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
+                GameEventStorage ges;
+                ASSERT_EQ(p->moveCard(ges, z, {&move}, p->getZones().value(ZoneNames::STACK), 0, 0), Response::RespOk);
+                if (game->getPendingResolve()) {
+                    GameEventStorage closing;
+                    game->closePrompt(Event_PromptClosed::SUPERSEDED, QStringLiteral("next spell"), closing);
+                }
+                Server_Card *spell = nullptr;
+                for (Server_Card *c : p->getZones().value(ZoneNames::STACK)->getCards()) {
+                    if (c->getName() == name) {
+                        spell = c;
+                    }
+                }
+                ASSERT_NE(spell, nullptr);
+                Command_ResolveCard cmd;
+                cmd.set_card_id(spell->getId());
+                ResponseContainer rc(0);
+                GameEventStorage ges2;
+                p->cmdResolveCard(cmd, rc, ges2);
+                return;
+            }
+        }
+        FAIL() << "no " << name.toStdString();
+    }
+
+    QStringList reasonsOf(const QString &name)
+    {
+        QStringList reasons;
+        const auto script = server.library.find(name).script;
+        if (!script) {
+            return reasons;
+        }
+        const rules::FaceSupport support = rules::checkSupport(script->faces.first());
+        reasons = support.vetoReasons;
+        for (const rules::AbilitySupport &a : support.abilities) {
+            reasons += a.reasons;
+        }
+        return reasons;
+    }
+};
+
+TEST_F(GapLogTest, RealCardsRecordTheirUnsupportedShapes)
+{
+    if (!haveCards) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER is not set";
+    }
+    startGame(true);
+    for (const char *name : kRealNames) {
+        const QStringList expected = reasonsOf(QString::fromLatin1(name));
+        ASSERT_FALSE(expected.isEmpty()) << name << " is expected to have an unsupported shape";
+        castAndResolve(QString::fromLatin1(name));
+    }
+    const gaplog::GapReport report = game->gapRecorder().snapshot();
+    int withRecords = 0;
+    for (const char *name : kRealNames) {
+        const QStringList expected = reasonsOf(QString::fromLatin1(name));
+        int found = 0;
+        for (const gaplog::GapRecord &g : report.gaps) {
+            if (g.card != QLatin1String(name)) {
+                continue;
+            }
+            ++found;
+            EXPECT_GE(g.count, 1);
+            EXPECT_FALSE(g.code.isEmpty());
+            EXPECT_TRUE(expected.contains(g.code) || g.code.startsWith(QLatin1String("refused:")) ||
+                        g.code.startsWith(QLatin1String("valid:")))
+                << name << " " << g.code.toStdString();
+        }
+        withRecords += found > 0 ? 1 : 0;
+        if (QLatin1String(name) == QLatin1String("Chaos Warp")) {
+            EXPECT_GE(found, 1) << name;
+        }
+    }
+    EXPECT_GE(withRecords, 2);
+    // Players are never named in a record.
+    const QByteArray json = gaplog::FileGapSink::toJson(report);
+    EXPECT_FALSE(json.contains("\"A\""));
+}
+
+TEST_F(GapLogTest, AutomationOffRecordsNothing)
+{
+    if (!haveCards) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER is not set";
+    }
+    startGame(false);
+    castAndResolve(QStringLiteral("Chaos Warp"));
+    EXPECT_TRUE(game->gapRecorder().empty());
+    gaplog::recordGap(game, QStringLiteral("expr:Draw.NumCards"), QStringLiteral("X"));
+    EXPECT_TRUE(game->gapRecorder().empty());
+}
+
+TEST(GapRecorderTest, DedupesByCodeCardAndAbilityWithACount)
+{
+    gaplog::GapRecorder recorder;
+    gaplog::GapRecord a;
+    a.code = QStringLiteral("expr:Draw.NumCards");
+    a.card = QStringLiteral("Some Card");
+    a.ability = QStringLiteral("A:0");
+    recorder.record(a);
+    recorder.record(a);
+    gaplog::GapRecord b = a;
+    b.ability = QStringLiteral("A:1");
+    recorder.record(b);
+    const gaplog::GapReport report = recorder.snapshot();
+    ASSERT_EQ(report.gaps.size(), 2);
+    EXPECT_EQ(report.gaps[0].count, 2);
+    EXPECT_EQ(report.gaps[1].count, 1);
+}
+
+TEST(GapRecorderTest, FileSinkWritesOneWellFormedFileAndFlushClears)
+{
+    QTemporaryDir tmp;
+    ASSERT_TRUE(tmp.isValid());
+    gaplog::FileGapSink sink(tmp.filePath(QStringLiteral("gaps")));
+    gaplog::GapRecorder recorder;
+    EXPECT_FALSE(recorder.flush(&sink, QStringLiteral("ended"))); // nothing recorded: no file
+    gaplog::GapRecord a;
+    a.code = QStringLiteral("param:ChangeZone.Shuffle");
+    a.card = QStringLiteral("Some Card");
+    a.ability = QStringLiteral("SP");
+    a.phase = 3;
+    recorder.record(a);
+    EXPECT_TRUE(recorder.flush(&sink, QStringLiteral("ended")));
+    EXPECT_TRUE(recorder.empty());
+    const QStringList files = QDir(tmp.filePath(QStringLiteral("gaps"))).entryList(QDir::Files);
+    ASSERT_EQ(files.size(), 1);
+    EXPECT_TRUE(files[0].endsWith(QLatin1String(".json")));
+    QFile file(QDir(tmp.filePath(QStringLiteral("gaps"))).filePath(files[0]));
+    ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+    const QJsonObject root = QJsonDocument::fromJson(file.readAll()).object();
+    EXPECT_EQ(root.value(QStringLiteral("end_reason")).toString(), QStringLiteral("ended"));
+    EXPECT_TRUE(root.value(QStringLiteral("automation")).toBool());
+    const QJsonArray gaps = root.value(QStringLiteral("gaps")).toArray();
+    ASSERT_EQ(gaps.size(), 1);
+    const QJsonObject g = gaps[0].toObject();
+    EXPECT_EQ(g.value(QStringLiteral("code")).toString(), a.code);
+    EXPECT_EQ(g.value(QStringLiteral("card")).toString(), a.card);
+    EXPECT_EQ(g.value(QStringLiteral("count")).toInt(), 1);
+}
+
+TEST_F(GapLogTest, LiveGameFlushesOnShutdown)
+{
+    if (!haveCards) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER is not set";
+    }
+    QTemporaryDir tmp;
+    ASSERT_TRUE(tmp.isValid());
+    gaplog::FileGapSink sink(tmp.path());
+    server.sink = &sink;
+    startGame(true);
+    gaplog::recordGap(game, QStringLiteral("expr:Draw.NumCards"), QStringLiteral("Some Card"), QStringLiteral("A:0"));
+    delete game; // server shutdown with a live game
+    game = nullptr;
+    const QStringList files = QDir(tmp.path()).entryList(QStringList() << QStringLiteral("*.json"), QDir::Files);
+    ASSERT_EQ(files.size(), 1);
+    QFile file(QDir(tmp.path()).filePath(files[0]));
+    ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+    EXPECT_EQ(QJsonDocument::fromJson(file.readAll()).object().value(QStringLiteral("end_reason")).toString(),
+              QStringLiteral("shutdown"));
+}
+
+} // namespace

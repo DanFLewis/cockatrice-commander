@@ -110,6 +110,8 @@ public:
     }
     /// Parts the server can't evaluate, e.g. `cmcLE3`.
     QStringList unsupported;
+    /// The selector text as parsed (GAP-LOG: names the selector when matches() answers Unknown).
+    QString source;
 
     [[nodiscard]] Match matches(const CardFacts &card) const;
 
