@@ -1289,23 +1289,82 @@ QString CardEffectResolver::resolve(Server_Card *card,
             }
         } else if (link.api == QLatin1String("Charm") && linkCheck.isEmpty()) {
             const QStringList modes = link.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts);
-            const int most = link.param(QStringLiteral("CharmNum"), QStringLiteral("1")).toInt();
-            const int least = link.param(QStringLiteral("MinCharmNum"), QString::number(most)).toInt();
+            // CHARM-NUM: CharmNum$ / MinCharmNum$ may be an SVar or Count$ expression (Count$Kicked, Count$Compare ...),
+            // worked out now from the board and the spell's recorded kick count; one that can't be is manual.
+            EffectPlanContext charmContext;
+            charmContext.game = game;
+            charmContext.caster = caster;
+            charmContext.library = &library;
+            charmContext.spell = card;
+            charmContext.svars = &face.svars;
+            charmContext.sourcePermanent = sourcePermanent;
+            charmContext.players = players;
+            int most = 1;
+            if (!effectsupport::amountOf(link, QStringLiteral("CharmNum"), charmContext, &most, QStringLiteral("1"))) {
+                halted = true;
+                prompts.refusal = QStringLiteral("can't work out how many modes this spell takes (CharmNum$ %1); "
+                                                 "resolve it by hand")
+                                      .arg(link.param(QStringLiteral("CharmNum")).trimmed());
+                return;
+            }
+            int least = most;
+            if (!effectsupport::amountOf(link, QStringLiteral("MinCharmNum"), charmContext, &least,
+                                         QString::number(most))) {
+                halted = true;
+                prompts.refusal = QStringLiteral("can't work out the fewest modes this spell takes (MinCharmNum$ %1); "
+                                                 "resolve it by hand")
+                                      .arg(link.param(QStringLiteral("MinCharmNum")).trimmed());
+                return;
+            }
+            most = qMax(0, most);
+            least = qBound(0, least, most);
             PromptSpec spec;
             spec.kind = PromptSpec::PickMode;
-            spec.text = QStringLiteral("Choose %1").arg(most == 1 ? QStringLiteral("a mode") : QStringLiteral("modes"));
+            spec.text = QStringLiteral("Choose %1").arg(most == 1 && least == 1 ? QStringLiteral("a mode") : QStringLiteral("modes"));
+            bool readable = !modes.isEmpty();
             for (const QString &mode : modes) {
                 const QString key = mode.trimmed();
                 const rules::ScriptAbility modeLink = rules::ScriptAbility::parse(face.svars.value(key));
-                spec.options.append({key, modeLink.param(QStringLiteral("SpellDescription"), key)});
-            }
-            bool readable = !modes.isEmpty();
-            for (const PromptOption &o : spec.options) {
-                readable = readable && rules::ScriptAbility::parse(face.svars.value(o.key)).isValid();
+                readable = readable && modeLink.isValid();
+                if (!readable) {
+                    break;
+                }
+                // A mode can't be chosen when one of its targeted effects has nothing legal to target (rule 700.2a).
+                bool legal = true;
+                rules::ScriptAbility step = modeLink;
+                for (int hops = 0; hops < 8 && legal && step.isValid(); ++hops) {
+                    if (step.has(QStringLiteral("ValidTgts")) && step.param(QStringLiteral("TargetMin")).trimmed() != QLatin1String("0")) {
+                        QStringList otherZones;
+                        if (const EffectHandler *targetHandler = EffectHandlerRegistry::instance().find(step.api)) {
+                            otherZones = targetHandler->targetZonesFor(step);
+                        }
+                        QList<Target> candidates;
+                        bool unknownSeen = false;
+                        collectLegalTargets(library, caster, card, sourcePermanent, step, otherZones, players,
+                                            hasComputableX(face.svars), std::nullopt, candidates, unknownSeen);
+                        legal = !candidates.isEmpty() || unknownSeen;
+                    }
+                    const QString next = step.param(QStringLiteral("SubAbility")).trimmed();
+                    if (next.isEmpty() || !face.svars.contains(next)) {
+                        break;
+                    }
+                    step = rules::ScriptAbility::parse(face.svars.value(next));
+                }
+                if (legal) {
+                    spec.options.append({key, modeLink.param(QStringLiteral("SpellDescription"), key)});
+                }
             }
             if (!readable) {
                 halted = true;
                 prompts.refusal = QStringLiteral("this spell's modes can't be read; resolve it by hand");
+                return;
+            }
+            if (int(spec.options.size()) < least) {
+                halted = true;
+                prompts.refusal = QStringLiteral("this spell has no legal choice of modes (it needs %1, %2 can be chosen); "
+                                                 "resolve it by hand")
+                                      .arg(least)
+                                      .arg(spec.options.size());
                 return;
             }
             spec.max = qMin(most, int(spec.options.size()));
