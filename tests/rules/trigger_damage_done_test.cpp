@@ -127,8 +127,8 @@ TEST(TriggerDamageDone, ShapesTheServerCannotJudgeNameTheirReason)
                      "Execute$ X")
                   .unsupported,
               (QStringList{"trigger-param:DamageDone.DamageAmount"}));
-    EXPECT_EQ(specOf("Mode$ DamageDoneOnce | ValidTarget$ Player | IsPresent$ Creature | Execute$ X").unsupported,
-              (QStringList{"trigger-param:DamageDoneOnce.IsPresent"}));
+    EXPECT_EQ(specOf("Mode$ DamageDoneOnce | ValidTarget$ Player | IsPresent2$ Creature | Execute$ X").unsupported,
+              (QStringList{"trigger-param:DamageDoneOnce.IsPresent2"}));
     EXPECT_EQ(specOf("Mode$ DamageDone | ValidTarget$ Player | CombatDamage$ Maybe | Execute$ X").unsupported,
               (QStringList{"trigger-param:DamageDone.CombatDamage"}));
     EXPECT_EQ(specOf("Mode$ DamageDone | ValidTarget$ Player | OptionalDecider$ Opponent | Execute$ X").unsupported,

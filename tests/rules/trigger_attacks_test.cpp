@@ -109,8 +109,8 @@ TEST(TriggerAttacks, UnsupportedShapesNameTheirReason)
               QStringList{"trigger-param:Attacks.Attacked"});
     EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | Attacked$ Battle | Execute$ X"),
               QStringList{"trigger-param:Attacks.Attacked"});
-    EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | IsPresent$ Creature | Execute$ X"),
-              QStringList{"trigger-param:Attacks.IsPresent"});
+    EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | IsPresent2$ Creature | Execute$ X"),
+              QStringList{"trigger-param:Attacks.IsPresent2"});
     EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | CheckSVar$ X | SVarCompare$ GE3 | Execute$ X"),
               (QStringList{"trigger-param:Attacks.CheckSVar", "trigger-param:Attacks.SVarCompare"}));
     EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | Alone$ False | Execute$ X"),
