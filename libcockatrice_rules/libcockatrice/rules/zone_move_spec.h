@@ -43,6 +43,7 @@ struct ZoneMoveSpec
     QString defined;              ///< `Defined$` reference (`Self`, `Enchanted`, `Targeted`...), unparsed.
     bool transformed = false;     ///< `Transformed$ True`: enters the battlefield with its back face up (ChangeZone only).
     bool rememberChanged = false; ///< `RememberChanged$ True`: later links of the resolve read the moved cards.
+    bool rememberTargets = false; ///< `RememberTargets$ True` (ChangeZone only): the targeted cards are remembered, as `RememberChanged$`.
     bool imprint = false;         ///< `Imprint$ True` (ChangeZone only): the moved cards are imprinted on the source (CHOSEN-STATE).
     bool hidden = false;          ///< `Hidden$ True`: moved without targeting, chosen by a player.
     int libraryPosition = 0;      ///< `LibraryPosition$`: 0 top, -1 bottom, n from the top.

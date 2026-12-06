@@ -109,6 +109,13 @@ QString faceEntersReason(const rules::CardFace *face, const QString &name)
     return {};
 }
 
+/// Whose zone a moved card enters: the taker's battlefield when a card goes onto the battlefield under another player's
+/// control (`GainControl$ True`), else the owner's zone of that name. Only the battlefield can change controllers.
+Server_Player *entererOf(Server_Player *owner, Server_Player *taker, const QString &destination)
+{
+    return taker && destination == QLatin1String(ZoneNames::TABLE) ? taker : owner;
+}
+
 /// A card leaves the battlefield for the graveyard, exile, hand or library. Undone by the resolver's own
 /// LeaveBattlefield undo, which restores the card's state, its attachments and its place.
 class LeaveBattlefieldEffect : public PlannedEffect
@@ -164,15 +171,18 @@ private:
 class LeaveGraveyardEffect : public PlannedEffect
 {
 public:
-    LeaveGraveyardEffect(Server_Game *_game, Server_Card *_card, Server_Player *_owner, QString _destination, int _x)
-        : game(_game), card(_card), owner(_owner), destination(std::move(_destination)), x(_x)
+    /// @p _taker, when set and not the owner, is who gets the card on the battlefield (`GainControl$ True`).
+    LeaveGraveyardEffect(Server_Game *_game, Server_Card *_card, Server_Player *_owner, QString _destination, int _x,
+                         Server_Player *_taker = nullptr)
+        : game(_game), card(_card), owner(_owner), destination(std::move(_destination)), x(_x), taker(_taker)
     {
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         Server_CardZone *grave = owner->getZones().value(ZoneNames::GRAVE);
-        Server_CardZone *to = owner->getZones().value(destination);
+        Server_Player *enterer = entererOf(owner, taker, destination);
+        Server_CardZone *to = enterer->getZones().value(destination);
         if (!grave || !to || grave->getCard(card->getId()) != card) {
             return;
         }
@@ -191,6 +201,9 @@ public:
         undoStep.data.insert(QStringLiteral("slot"), slot);
         undoStep.data.insert(QStringLiteral("name"), name);
         undoStep.data.insert(QStringLiteral("bottom"), x == -1);
+        if (enterer != owner) {
+            undoStep.data.insert(QStringLiteral("holder"), enterer->getPlayerId());
+        }
         undoSteps.append(undoStep);
 
         Event_GameLogNotice notice;
@@ -208,6 +221,7 @@ private:
     Server_Player *owner;
     QString destination;
     int x;
+    Server_Player *taker;
 };
 
 /// A card leaves the caster's hand for the battlefield or the library. Undo records the destination and the card's
@@ -265,18 +279,31 @@ private:
 class LeaveRememberedEffect : public PlannedEffect
 {
 public:
+    /// @p _anyOrigin (`Origin$ All`): the card is looked for in the owner's exile and graveyard, whichever holds it when the
+    /// move runs. @p _taker, when set and not the owner, is who gets the card on the battlefield (`GainControl$ True`).
     LeaveRememberedEffect(Server_Game *_game, Server_Card *_card, Server_Player *_owner, QString _origin, QString _destination, int _x, bool _tapped,
-                          QString _enterFace = QString())
+                          QString _enterFace = QString(), bool _anyOrigin = false, Server_Player *_taker = nullptr)
         : game(_game), card(_card), owner(_owner), origin(std::move(_origin)), destination(std::move(_destination)), x(_x), tapped(_tapped),
-          enterFace(std::move(_enterFace))
+          enterFace(std::move(_enterFace)), anyOrigin(_anyOrigin), taker(_taker)
     {
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
+        if (anyOrigin) {
+            origin.clear();
+            for (const char *name : {ZoneNames::EXILE, ZoneNames::GRAVE}) {
+                const Server_CardZone *zone = owner->getZones().value(name);
+                if (zone && zone->getCards().contains(card)) {
+                    origin = name;
+                    break;
+                }
+            }
+        }
+        Server_Player *enterer = entererOf(owner, taker, destination);
         Server_CardZone *from = owner->getZones().value(origin);
-        Server_CardZone *to = owner->getZones().value(destination);
-        if (!from || !to || !from->getCards().contains(card)) {
+        Server_CardZone *to = enterer->getZones().value(destination);
+        if (origin.isEmpty() || !from || !to || !from->getCards().contains(card)) {
             return; // the card isn't where the earlier link was to leave it; nothing is moved
         }
         const int slot = int(from->getCards().indexOf(card));
@@ -286,7 +313,7 @@ public:
         if (destination == QLatin1String(ZoneNames::TABLE)) {
             game->applyEnterReplacements(ges);
             if (tapped && !card->getTapped()) {
-                mutators::setCardTapped(owner, ges, card->getId(), true, false);
+                mutators::setCardTapped(enterer, ges, card->getId(), true, false);
             }
         }
         ResolveUndoStep undoStep;
@@ -294,6 +321,9 @@ public:
         undoStep.handler = kFamily;
         undoStep.playerId = owner->getPlayerId();
         undoStep.cardId = card->getId();
+        if (enterer != owner) {
+            undoStep.data.insert(QStringLiteral("holder"), enterer->getPlayerId());
+        }
         undoStep.data.insert(QStringLiteral("origin"), origin);
         undoStep.data.insert(QStringLiteral("fromId"), fromId);
         undoStep.data.insert(QStringLiteral("zone"), destination);
@@ -312,6 +342,8 @@ private:
     int x;
     bool tapped;
     QString enterFace;
+    bool anyOrigin;
+    Server_Player *taker;
 };
 
 class ZoneHandler : public EffectHandler
@@ -437,6 +469,18 @@ public:
         }
         const QString origin = zoneNameFor(spec.origins.first());
         const QString destination = zoneNameFor(spec.destination);
+        // BLINK: `Origin$ All` is only read for the remembered cards (a flicker's return link); there is no zone name for it.
+        const bool anyOrigin = spec.origins.first() == rules::ZoneMoveSpec::Zone::Any;
+        if (anyOrigin && (ctx.targeted || spec.defined != QLatin1String("Remembered") || spec.transformed)) {
+            return QStringLiteral("ChangeZone from any zone is not resolved by the server yet");
+        }
+        if (spec.rememberTargets && (!ctx.targeted || !ctx.remembered)) {
+            return QStringLiteral("this remembers targets the server can't follow; resolve it by hand");
+        }
+        if (spec.gainControl && (destination != QLatin1String(ZoneNames::TABLE) || !ctx.caster ||
+                                 (spec.defined != QLatin1String("Remembered") && origin != QLatin1String(ZoneNames::GRAVE)))) {
+            return QStringLiteral("this ChangeZone is not resolved by the server yet");
+        }
         if (spec.transformed && (spec.defined != QLatin1String("Remembered") || ctx.targeted)) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
@@ -473,6 +517,9 @@ public:
         }
         if (!ctx.targeted && spec.defined == QLatin1String("Remembered")) {
             return planRemembered(spec, ctx, origin, destination, libraryX(spec), out);
+        }
+        if (anyOrigin) {
+            return QStringLiteral("ChangeZone from any zone is not resolved by the server yet");
         }
         if (!ctx.targeted && spec.defined.isEmpty() && spec.changeType.isEmpty() &&
             origin == QLatin1String(ZoneNames::TABLE) && destination == QLatin1String(ZoneNames::EXILE)) {
@@ -527,7 +574,7 @@ public:
             if (!each.card) {
                 return QStringLiteral("this spell targets a card, not a player");
             }
-            if (spec.rememberChanged && ctx.remembered) {
+            if ((spec.rememberChanged || spec.rememberTargets) && ctx.remembered) {
                 ctx.remembered->cards.append(each.card); // remembered once the move is planned (it may still be refused)
                 ctx.remembered->produced = true;
             }
@@ -537,7 +584,9 @@ public:
                     return reason;
                 }
             } else if (origin == QLatin1String(ZoneNames::GRAVE)) {
-                if (const QString reason = planFromGraveyard(ctx, each.card, each.controller, destination, x, out);
+                if (const QString reason =
+                        planFromGraveyard(ctx, each.card, each.controller, destination, x, out,
+                                          spec.gainControl ? ctx.caster : nullptr);
                     !reason.isEmpty()) {
                     return reason;
                 }
@@ -569,10 +618,11 @@ public:
             return refusal; // a library search shuffled
         }
         Server_Player *owner = findLivePlayer(game, step.playerId);
+        Server_Player *holder = findLivePlayer(game, step.data.value(QStringLiteral("holder"), step.playerId).toInt());
         const QString zoneName = step.data.value(QStringLiteral("zone")).toString();
         Server_CardZone *grave = owner ? owner->getZones().value(originOf(step)) : nullptr;
-        Server_CardZone *to = owner ? owner->getZones().value(zoneName) : nullptr;
-        if (!grave || !to) {
+        Server_CardZone *to = holder ? holder->getZones().value(zoneName) : nullptr;
+        if (!grave || !to || !owner->getZones().value(ZoneNames::TABLE)) {
             return QStringLiteral("a player's zones are unavailable");
         }
         const QString name = step.data.value(QStringLiteral("name")).toString();
@@ -592,13 +642,27 @@ public:
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
         Server_Player *owner = findLivePlayer(game, step.playerId);
+        Server_Player *holder = findLivePlayer(game, step.data.value(QStringLiteral("holder"), step.playerId).toInt());
         const QString zoneName = step.data.value(QStringLiteral("zone")).toString();
         Server_CardZone *grave = owner->getZones().value(originOf(step)); // where the card came from
-        Server_CardZone *from = owner->getZones().value(zoneName);
+        Server_CardZone *from = holder->getZones().value(zoneName);
         CardToMove back;
         if (zoneName == QLatin1String(ZoneNames::DECK)) {
             // The library addresses cards by position.
             back.set_card_id(step.data.value(QStringLiteral("bottom")).toBool() ? int(from->getCards().size()) - 1 : 0);
+        } else if (holder != owner) {
+            // BLINK: a card that entered under another player's control goes back to its owner's battlefield first (only
+            // the battlefield can change controllers), where it has a new id, then on to the zone it came from.
+            Server_CardZone *ownerTable = owner->getZones().value(ZoneNames::TABLE);
+            Server_Card *moved = from->getCard(step.cardId);
+            CardToMove hop;
+            hop.set_card_id(step.cardId);
+            mutators::moveCard(holder, ges, from, {&hop}, ownerTable, 0, 0);
+            from = ownerTable;
+            back.set_card_id(moved ? moved->getId() : step.cardId);
+            const int slot = qMin(step.data.value(QStringLiteral("slot")).toInt(), int(grave->getCards().size()));
+            mutators::moveCard(owner, ges, from, {&back}, grave, slot, 0);
+            return;
         } else {
             back.set_card_id(step.cardId);
         }
@@ -975,20 +1039,34 @@ private:
     static QString planCards(const rules::ZoneMoveSpec &spec,
                              const EffectPlanContext &ctx,
                              const QList<Server_Card *> &cards,
-                             const QString &origin,
+                             const QString &originArg,
                              const QString &destination,
                              int x,
                              EffectPlan &out)
     {
-        const bool fromOk = origin == QLatin1String(ZoneNames::GRAVE) || origin == QLatin1String(ZoneNames::EXILE);
-        if (spec.transformed && (origin != QLatin1String(ZoneNames::EXILE) || destination != QLatin1String(ZoneNames::TABLE))) {
+        const bool anyOrigin = originArg.isEmpty();
+        const bool fromOk = anyOrigin || originArg == QLatin1String(ZoneNames::GRAVE) || originArg == QLatin1String(ZoneNames::EXILE);
+        if (spec.transformed && (originArg != QLatin1String(ZoneNames::EXILE) || destination != QLatin1String(ZoneNames::TABLE))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
-        if (!fromOk || destination.isEmpty() || destination == origin || !spec.changeType.isEmpty() ||
+        if (!fromOk || destination.isEmpty() || (!anyOrigin && destination == originArg) || !spec.changeType.isEmpty() ||
             (spec.hasChangeNum && spec.changeNum < 1)) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
-        for (Server_Card *card : cards) {
+        for (Server_Card *const card : cards) {
+            // BLINK: for `Origin$ All` the zone the card is in now (or, from the battlefield, the exile an earlier link of this
+            // resolve is about to put it in) stands in for the origin of the checks below; the move looks for it when it runs.
+            QString origin = originArg;
+            if (anyOrigin) {
+                const QString here = card->getZone() ? card->getZone()->getName() : QString();
+                if (here == QLatin1String(ZoneNames::GRAVE) || here == QLatin1String(ZoneNames::EXILE)) {
+                    origin = here;
+                } else if (here == QLatin1String(ZoneNames::TABLE)) {
+                    origin = ZoneNames::EXILE;
+                } else {
+                    return QStringLiteral("can't tell where %1 will be; resolve it by hand").arg(nameOf(card));
+                }
+            }
             if (card->getDestroyOnZoneChange() || card->getFaceDown()) {
                 return QStringLiteral("%1 is a copy or face-down card; resolve it by hand").arg(nameOf(card));
             }
@@ -1036,8 +1114,16 @@ private:
                     return reason;
                 }
             }
+            Server_Player *taker = nullptr;
+            if (spec.gainControl && destination == QLatin1String(ZoneNames::TABLE) && ctx.caster && ctx.caster != owner) {
+                if (ctx.caster->getConceded()) {
+                    return QStringLiteral("%1 can't take control of %2; resolve it by hand")
+                        .arg(ctx.caster->getPlayerName(), nameOf(card));
+                }
+                taker = ctx.caster;
+            }
             out.effects.append(std::make_shared<LeaveRememberedEffect>(ctx.game, card, owner, origin, destination, x,
-                                                                       spec.tapped, enterFace));
+                                                                       spec.tapped, enterFace, anyOrigin, taker));
         }
         return {};
     }
@@ -1047,7 +1133,8 @@ private:
                                      Server_Player *owner,
                                      const QString &destination,
                                      int x,
-                                     EffectPlan &out)
+                                     EffectPlan &out,
+                                     Server_Player *taker = nullptr)
     {
         Server_CardZone *grave = owner ? owner->getZones().value(ZoneNames::GRAVE) : nullptr;
         if (!card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::GRAVE) || !grave ||
@@ -1070,7 +1157,10 @@ private:
                 return reason;
             }
         }
-        out.effects.append(std::make_shared<LeaveGraveyardEffect>(ctx.game, card, owner, destination, x));
+        if (taker && taker->getConceded()) {
+            return QStringLiteral("%1 can't take control of %2; resolve it by hand").arg(taker->getPlayerName(), nameOf(card));
+        }
+        out.effects.append(std::make_shared<LeaveGraveyardEffect>(ctx.game, card, owner, destination, x, taker));
         return {};
     }
 };
