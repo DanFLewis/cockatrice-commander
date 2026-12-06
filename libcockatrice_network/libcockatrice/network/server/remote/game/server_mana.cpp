@@ -5,6 +5,7 @@
 #include "server_cardzone.h"
 #include "server_counter.h"
 #include "server_game.h"
+#include "server_granted_abilities.h"
 #include "server_mutators.h"
 #include "server_player.h"
 #include "server_response_containers.h"
@@ -28,6 +29,21 @@
 
 namespace
 {
+/// The face's mana abilities, then those a static grants right now (GRANTED-ABILITIES S2), always last.
+QList<rules::ManaAbility> manaAbilitiesOf(Server_Game *game,
+                                          const rules::CardScriptLibrary &library,
+                                          const Server_Card *card,
+                                          const rules::CardFace &face)
+{
+    return rules::manaAbilities(face, serverrules::grantedTypesOf(library, card),
+                                grantedManaOf(game, library, card).lines);
+}
+
+bool isGranted(const rules::ManaAbility &ability)
+{
+    return ability.source.startsWith(QLatin1String("G:"));
+}
+
 QString counterNameFor(QChar letter)
 {
     switch (letter.toLatin1()) {
@@ -208,7 +224,7 @@ QString reflectedOptions(const rules::ManaAbility &ability,
             }
             const rules::CardFace &theirsFace = chosen.script->faces[chosen.face];
             for (const rules::ManaAbility &theirs :
-                 rules::manaAbilities(theirsFace, serverrules::grantedTypesOf(library, card))) {
+                 manaAbilitiesOf(game, library, card, theirsFace)) {
                 if (theirs.reflected) {
                     continue; // a reflecting permanent adds what the others could, nothing of its own
                 }
@@ -379,9 +395,15 @@ int ManaTapper::counterIdFor(Server_Player *player, QChar letter)
 }
 
 ManaTapResult
-ManaTapper::tap(Server_Card *card, int abilityIndex, const QStringList &choice, GameEventStorage &ges) const
+ManaTapper::tap(Server_Card *card,
+                int abilityIndex,
+                const QStringList &choice,
+                GameEventStorage &ges,
+                const QString &abilityKey) const
 {
-    ManaTapResult result = abilityIndex < 0 ? checkAny(card, choice) : check(card, abilityIndex, choice);
+    ManaTapResult result = !abilityKey.isEmpty()   ? check(card, abilityIndex, choice, abilityKey)
+                           : abilityIndex < 0 ? checkAny(card, choice)
+                                              : check(card, abilityIndex, choice);
     if (result.status == ManaTapResult::Done) {
         applyRecording(result, ges);
     }
@@ -505,7 +527,8 @@ void ManaTapper::apply(const ManaTapResult &checked, GameEventStorage &ges) cons
     }
 }
 
-ManaTapResult ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &choice) const
+ManaTapResult
+ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &choice, const QString &abilityKey) const
 {
     if (!serverrules::exists(card)) {
         return refused(QStringLiteral("%1 is phased out").arg(card->getName())); // PHASING
@@ -521,9 +544,23 @@ ManaTapResult ManaTapper::check(Server_Card *card, int abilityIndex, const QStri
         return refused(QStringLiteral("split card: tap it for mana by hand"), true);
     }
     const QList<rules::ManaAbility> abilities =
-        rules::manaAbilities(chosen.script->faces[chosen.face], serverrules::grantedTypesOf(library, card));
+        manaAbilitiesOf(game, library, card, chosen.script->faces[chosen.face]);
     if (abilities.isEmpty()) {
         return refused(QStringLiteral("this card has no mana ability the server knows"), true);
+    }
+    if (!abilityKey.isEmpty()) {
+        // A granted ability is addressed by its key, never by a position that drifts when a grant changes.
+        abilityIndex = -1;
+        for (int i = 0; i < abilities.size(); ++i) {
+            if (abilities[i].source == abilityKey) {
+                abilityIndex = i;
+            }
+        }
+        if (abilityIndex < 0) {
+            return refused(QStringLiteral("that mana ability is no longer granted"));
+        }
+    } else if (abilityIndex >= 0 && abilityIndex < abilities.size() && isGranted(abilities[abilityIndex])) {
+        return refused(QStringLiteral("no such mana ability"));
     }
     if (abilityIndex < 0 || abilityIndex >= abilities.size()) {
         return refused(QStringLiteral("no such mana ability"));
@@ -648,6 +685,7 @@ ManaTapResult ManaTapper::check(Server_Card *card, int abilityIndex, const QStri
                 r.options << QString(c);
                 ManaChoiceOption opt;
                 opt.abilityIndex = abilityIndex;
+                opt.abilityKey = isGranted(ability) ? ability.source : QString();
                 opt.mana = QString(c);
                 opt.amount = amount;
                 opt.selfDamage = ability.selfDamage;
@@ -658,6 +696,7 @@ ManaTapResult ManaTapper::check(Server_Card *card, int abilityIndex, const QStri
             }
             r.amount = amount;
             r.abilityIndex = abilityIndex;
+            r.abilityKey = isGranted(ability) ? ability.source : QString();
             r.restricted = ability.restricted;
             return r;
         } else if (choice.size() == amount) {
@@ -704,6 +743,7 @@ ManaTapResult ManaTapper::check(Server_Card *card, int abilityIndex, const QStri
     ManaTapResult r;
     r.status = ManaTapResult::Done;
     r.abilityIndex = abilityIndex;
+    r.abilityKey = isGranted(ability) ? ability.source : QString();
     r.amount = produced.size();
     r.restricted = ability.restricted;
     r.extraCost = ability.hasManaCost || ability.sacrificesSelf || !ability.riderSvar.isEmpty();
@@ -725,13 +765,13 @@ ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice)
         return refused(QStringLiteral("split card: tap it for mana by hand"), true);
     }
     const rules::CardFace &face = chosen.script->faces[chosen.face];
-    const QList<rules::ManaAbility> abilities =
-        rules::manaAbilities(face, serverrules::grantedTypesOf(library, card));
+    const QList<rules::ManaAbility> abilities = manaAbilitiesOf(game, library, card, face);
     if (abilities.isEmpty()) {
         return refused(QStringLiteral("this card has no mana ability the server knows"), true);
     }
+    auto keyAt = [&](int i) { return isGranted(abilities[i]) ? abilities[i].source : QString(); };
     if (abilities.size() == 1) {
-        return check(card, 0, choice);
+        return check(card, 0, choice, keyAt(0));
     }
 
     auto collect = [&](bool plainTapOnly) {
@@ -744,7 +784,7 @@ ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice)
             if (plainTapOnly && (!a.taps || a.hasManaCost || a.sacrificesSelf)) {
                 continue;
             }
-            const ManaTapResult r = check(card, i, choice);
+            const ManaTapResult r = check(card, i, choice, keyAt(i));
             if (r.status == ManaTapResult::Done || r.status == ManaTapResult::NeedsChoice) {
                 runnable.append(r);
                 runnableIdx.append(i);
@@ -761,7 +801,7 @@ ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice)
         std::tie(runnable, runnableIdx, firstRefusal, hasRefusal) = collect(false);
     }
     if (runnable.isEmpty()) {
-        return hasRefusal ? firstRefusal : check(card, 0, choice);
+        return hasRefusal ? firstRefusal : check(card, 0, choice, keyAt(0));
     }
     if (runnable.size() == 1) {
         return runnable.first();
@@ -799,6 +839,7 @@ ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice)
                 combined.options << key;
                 ManaChoiceOption opt;
                 opt.abilityIndex = idx;
+                opt.abilityKey = keyAt(idx);
                 opt.mana = key;
                 opt.amount = amt;
                 opt.selfDamage = a.selfDamage;
@@ -836,10 +877,12 @@ QList<ManaSource> ManaTapper::sources() const
         }
         const rules::CardFace &face = chosen.script->faces[chosen.face];
         const int tapTrigDmg = selfTapTriggerDamage(face);
-        const QList<rules::ManaAbility> abilities =
-            rules::manaAbilities(face, serverrules::grantedTypesOf(library, card));
+        const QList<rules::ManaAbility> abilities = manaAbilitiesOf(game, library, card, face);
         for (int i = 0; i < abilities.size(); ++i) {
             const rules::ManaAbility &ability = abilities[i];
+            if (isGranted(ability)) {
+                continue; // a granted ability has no stable position: Command_PayCost's list stays printed ones
+            }
             if (!ability.isSupported() || ability.lifeCost > 0 || ability.selfDamage > 0 ||
                 (ability.taps && tapTrigDmg > 0) || ability.hasManaCost || ability.sacrificesSelf || !ability.taps ||
                 !ability.riderSvar.isEmpty()) {

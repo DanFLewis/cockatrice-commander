@@ -28,6 +28,9 @@ struct AbilityGrant
     QStringList statics;   ///< SVar names from AddStaticAbility$
     QStringList addSvars;  ///< names from AddSVar$; fine when each is an SVar of the grantor face
     QStringList unsupported; ///< stable reasons
+    /// GRANTED-ABILITIES S2: the grant adds only `AB$ Mana` lines the mana path can run for the affected permanent
+    /// (no triggers, statics, SVars, riders or conditions), so the server runs it.
+    bool manaOnly = false;
 
     [[nodiscard]] bool supported() const
     {
@@ -40,6 +43,9 @@ struct AbilityGrant
 /// The switch that lets `checkContinuous` stop reporting a supported grant as manual. Off in S1: the server cannot
 /// run granted lines yet, so every grant still reports its legacy reason.
 constexpr bool kAbilityGrantsRun = false;
+
+/// S2 turns on the one case the server runs: a grant whose lines are all mana abilities (`AbilityGrant::manaOnly`).
+constexpr bool kManaGrantsRun = true;
 
 } // namespace rules
 
