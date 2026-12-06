@@ -1,0 +1,94 @@
+# name: Cleopatra
+# commander: Cleopatra, Exiled Pharaoh
+1 Cleopatra, Exiled Pharaoh
+1 Arwen, Weaver of Hope
+1 Barad-dûr
+1 Bayou
+1 Birds of Paradise
+1 Black Market Connections
+1 Boseiju, Who Endures
+1 Bristly Bill, Spine Sower
+1 Casualties of War
+1 Cazur, Ruthless Stalker
+1 Command Tower
+1 Court of Garenbrig
+1 Cultist of the Absolute
+1 Darkbore Pathway
+1 Deathcap Glade
+1 Delighted Halfling
+1 Demolition Field
+1 Elves of Deep Shadow
+1 Elvish Mystic
+1 Evolution Sage
+1 Exploration
+1 Fabled Passage
+1 Fain, the Broker
+1 Fell Beast of Mordor
+8 Forest
+1 Fyndhorn Elves
+1 Generous Patron
+1 Glissa Sunslayer
+1 Grakmaw, Skyclave Ravager
+1 Gyre Sage
+1 Hardened Scales
+1 Hellish Sideswipe
+1 Honest Rutstein
+1 Incubation Druid
+1 Innkeeper's Talent
+1 Journey to Eternity
+1 Karn's Bastion
+1 Kodama of the West Tree
+1 Legolas Greenleaf
+1 Legolas's Quick Reflexes
+1 Lethal Scheme
+1 Llanowar Elves
+1 Llanowar Wastes
+1 Malakir Rebirth
+1 Marwyn, the Nurturer
+1 Meren of Clan Nel Toth
+1 Minas Morgul, Dark Fortress
+1 Necroblossom Snarl
+1 Night's Whisper
+1 Nikara, Lair Scavenger
+1 Nurturing Peatland
+1 One Ring to Rule Them All
+1 Overgrown Tomb
+1 Phyrexian Tower
+1 Plaza of Heroes
+1 Prismatic Vista
+1 Reanimate
+1 Reki, the History of Kamigawa
+1 Revitalizing Repast
+1 Reyhan, Last of the Abzan
+1 Rishkar, Peema Renegade
+1 Scythecat Cub
+1 Sheoldred, the Apocalypse
+1 Shifting Woodland
+1 Shizo, Death's Storehouse
+1 Sign in Blood
+1 Skullbriar, the Walking Grave
+1 Smell Fear
+1 Sol Ring
+1 Surrak and Goreclaw
+2 Swamp
+1 Takenuma, Abandoned Mire
+1 The Meep
+1 The Ring Goes South
+1 Thirsting Roots
+1 Toski, Bearer of Secrets
+1 Twilight Mire
+1 Tyvar, the Pummeler
+1 Underground Mortuary
+1 Undergrowth Stadium
+1 Urborg, Tomb of Yawgmoth
+1 Utopia Sprawl
+1 Verdant Catacombs
+1 Vorinclex, Monstrous Raider
+1 Vraska Joins Up
+1 Vraska, Betrayal's Sting
+1 Wild Growth
+1 Windgrace's Judgment
+1 Woodland Cemetery
+1 Yahenni, Undying Partisan
+1 Yavimaya, Cradle of Growth
+1 Yawgmoth, Thran Physician

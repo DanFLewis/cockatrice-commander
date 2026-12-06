@@ -1,0 +1,99 @@
+# name: Kotis
+# commander: Kotis, the Fangkeeper
+1 Kotis, the Fangkeeper
+1 Abrupt Decay
+1 Alpha Authority
+1 An Offer You Can't Refuse
+1 Ana Sanctuary
+1 Ancestral Mask
+1 Ancient Cellarspawn
+1 Aqueous Form
+1 Arcane Signet
+1 Argothian Enchantress
+1 Assassin's Trophy
+1 Astarion's Thirst
+1 Auramancer's Guise
+1 Bala Ged Recovery
+1 Barkchannel Pathway
+1 Bear Umbra
+1 Beast Within
+1 Berserk
+1 Birds of Paradise
+1 Bloom Tender
+1 Boseiju, Who Endures
+1 Breeding Pool
+1 Bridgeworks Battle
+1 Brotherhood Regalia
+1 Canopy Cover
+1 Clearwater Pathway
+1 Combat Research
+1 Command Tower
+1 Damnation
+1 Darkbore Pathway
+1 Deathcap Glade
+1 Delighted Halfling
+1 Devoted Druid
+1 Dimir Aqueduct
+1 Dragonfire Blade
+1 Dreamroot Cascade
+1 Eagle Vision
+1 Eidolon of Blossoms
+1 Enchantress's Presence
+1 Entity Tracker
+1 Fertile Ground
+1 Flooded Grove
+3 Forest
+1 Frantic Search
+1 Gifts Ungiven
+1 Glasspool Mimic
+1 Golgari Rot Farm
+1 Gonti, Night Minister
+1 Helm of the Gods
+1 Hydroelectric Specimen
+1 Indomitable Might
+1 Inquisitor's Flail
+2 Island
+1 Keen Sense
+1 Misty Rainforest
+1 Morphic Pool
+1 Muddle the Mixture
+1 Mystic Remora
+1 Mythos of Brokkos
+1 Nature's Lore
+1 Overgrown Tomb
+1 Pemmin's Aura
+1 Polluted Delta
+1 Predatory Hunger
+1 Propaganda
+1 Rejuvenating Springs
+1 Repulsive Mutation
+1 Ruinous Intrusion
+1 Sanctum Weaver
+1 Security Bypass
+1 Setessan Champion
+1 Shielding Plax
+1 Shimmering Wings
+1 Shipwreck Marsh
+1 Simic Growth Chamber
+1 Sink into Stupor
+1 Sleeper's Robe
+1 Sol Ring
+1 Strionic Resonator
+1 Strong Back
+1 Stubborn Denial
+1 Sunken Ruins
+1 Swamp
+1 Swan Song
+1 Tangled Florahedron
+1 Tanglespan Lookout
+1 Three Visits
+1 Twilight Mire
+1 Undergrowth Stadium
+1 Valgavoth's Lair
+1 Vanishing
+1 Verdant Catacombs
+1 Verduran Enchantress
+1 Waterlogged Teachings
+1 Watery Grave
+1 Wild Growth
+1 Wizard Class

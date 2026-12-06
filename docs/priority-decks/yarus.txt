@@ -1,0 +1,80 @@
+# name: Yarus
+# commander: Yarus, Roar of the Old Gods
+1 Yarus, Roar of the Old Gods
+1 Abrade
+1 Ainok Survivalist
+1 Akroma, Angel of Fury
+1 Arcane Signet
+1 Ashcloud Phoenix
+1 Barrage of Expendables
+1 Beast Within
+1 Blasphemous Act
+1 Bolrac-Clan Basher
+1 Boltbender
+1 Branch of Vitu-Ghazi
+1 Break Down the Door
+1 Bristling Backwoods
+1 Chaos Warp
+1 Cinder Glade
+1 Command Tower
+1 Culling Dais
+1 Cultivate
+1 Culvert Ambusher
+1 Curator Beastie
+1 Deathmist Raptor
+1 Den Protector
+1 Evolutionary Leap
+1 Evolving Door
+1 Evolving Wilds
+1 Exotic Orchard
+1 Experiment Twelve
+1 Explore
+1 Expose the Culprit
+1 Flourishing Bloom-Kin
+12 Forest
+1 Game Trail
+1 Goblin Bombardment
+1 Greenbelt Radical
+1 Gruesome Slaughter
+1 Gruul Signet
+1 Gruul Turf
+1 Guardian Shield-Bearer
+1 Hauntwoods Shrieker
+1 Hide in Plain Sight
+1 Hooded Hydra
+1 Hystrodon
+1 Kozilek, the Broken Reality
+1 Krosan Cloudscraper
+1 Krosan Colossus
+1 Mind Stone
+1 Mossfire Valley
+12 Mountain
+1 Obscuring Aether
+1 Panoptic Projektor
+1 Printlifter Ooze
+1 Pyrotechnic Performer
+1 Rageform
+1 Rampant Growth
+1 Riftburst Hellion
+1 Rockshard Elemental
+1 Root Elemental
+1 Salt Road Ambushers
+1 Scroll of Fate
+1 Snakeskin Veil
+1 Stormcrag Elemental
+1 Swiftfoot Boots
+1 Talisman of Impulse
+1 Temple of Abandon
+1 Temple of the False God
+1 Temur War Shaman
+1 Threats Around Every Corner
+1 Titanic Bulvox
+1 Trail of Mystery
+1 Training Compound
+1 Ugin's Mastery
+1 Valgavoth's Onslaught
+1 Vengeful Creeper
+1 Whisperwood Elemental
+1 Wild Growth
+1 Wildcall
+1 Zoetic Cavern

@@ -1,0 +1,46 @@
+name: Priority deck
+description: Submit a Commander deck you play so its cards get weighted when we pick which rules to automate next.
+title: "Priority deck: "
+labels: ["deck-priority"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks! Decks submitted here are added to `docs/priority-decks/` and counted when ranking which missing rules automation to build first. Only the card list is stored (plus the URL you give as a link); nothing personal is kept.
+  - type: input
+    id: deck-name
+    attributes:
+      label: Deck Name
+      placeholder: Brago Flicker
+    validations:
+      required: true
+  - type: input
+    id: commanders
+    attributes:
+      label: Commander(s)
+      description: Separate partners or a commander and background with " + ".
+      placeholder: Brago, King Eternal
+    validations:
+      required: true
+  - type: input
+    id: deck-url
+    attributes:
+      label: Deck URL (optional)
+      description: Archidekt, Moxfield, EDHREC, etc. Please still paste the list below; some sites block automated reads.
+  - type: textarea
+    id: decklist
+    attributes:
+      label: Decklist
+      description: Plain text, one card per line as `1 Card Name`. Include the commander(s).
+      placeholder: |
+        1 Brago, King Eternal
+        1 Sol Ring
+        1 Panharmonicon
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes (optional)
+      description: Which combo or card matters most to you?
