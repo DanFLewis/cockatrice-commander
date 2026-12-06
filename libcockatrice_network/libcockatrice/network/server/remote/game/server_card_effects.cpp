@@ -1603,16 +1603,23 @@ QString CardEffectResolver::resolve(Server_Card *card,
     // Partition chain into links the server can automate vs. links to finish by hand.
     QList<rules::ScriptAbility> supportedLinks;
     QList<int> targetedIdx; // indexes into supportedLinks of the links with ValidTgts$
+    // TARGET-DAMAGE-SOURCE: for each supported link, whether a skipped link that takes targets sits between it and
+    // the supported link before it. A parent's target would then be the wrong card, so the link is refused.
+    QList<bool> skippedTargetedBefore;
+    bool skippedTargeted = false;
     for (const rules::ScriptAbility &link : chain) {
         const QStringList linkReasons =
             rules::checkAbilityLink(link, playerWasChosen, &face.svars, triggerScope, !targetedIdx.isEmpty());
         if (!linkReasons.isEmpty()) {
             skippedWarnings.append(describeSkippedLink(link, linkReasons));
+            skippedTargeted = skippedTargeted || link.has(QStringLiteral("ValidTgts"));
             continue;
         }
         if (link.has(QStringLiteral("ValidTgts"))) {
             targetedIdx.append(supportedLinks.size());
         }
+        skippedTargetedBefore.append(skippedTargeted);
+        skippedTargeted = false;
         supportedLinks.append(link);
     }
 
@@ -2135,6 +2142,17 @@ QString CardEffectResolver::resolve(Server_Card *card,
         plannedDamage[c] += amount;
     };
     handlerContext.ask = [&](const PromptSpec &spec, QStringList &keys) { return ask(spec, keys); };
+    // TARGET-DAMAGE-SOURCE: +1/+1 and -1/-1 counters the chain plans to put on a card change the power an amount reads.
+    handlerContext.plannedPowerDelta = [&steps](const Server_Card *c) {
+        int delta = 0;
+        for (const Step &s : steps) {
+            if (s.kind == Step::NamedCounter && s.card == c) {
+                const QString type = s.counterType.toUpper();
+                delta += type == QLatin1String("P1P1") ? s.amount : type == QLatin1String("M1M1") ? -s.amount : 0;
+            }
+        }
+        return delta;
+    };
     handlerContext.plannedSourceCounters = [&steps, sourcePermanent]() {
         QMap<QString, int> planned;
         for (const Step &s : steps) {
@@ -2169,6 +2187,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
         step.effect = std::make_shared<UnlessPaymentEffect>(payment.first, payment.second);
         steps.append(step);
     }
+    // TARGET-DAMAGE-SOURCE: the targets of the latest targeted link, and of the one before it.
+    QList<Target> latestTargets;
+    QList<Target> parentTargets;
     for (int linkIndex = 0; linkIndex < supportedLinks.size(); ++linkIndex) {
         if (fizzled) {
             break; // every target was illegal: the spell does nothing
@@ -2178,9 +2199,14 @@ QString CardEffectResolver::resolve(Server_Card *card,
         }
         const rules::ScriptAbility &link = supportedLinks.at(linkIndex);
         const QString api = link.api;
+        if (!link.has(QStringLiteral("ValidTgts"))) {
+            parentTargets = latestTargets; // an untargeted link's parent is the latest targeted link
+        }
         if (link.has(QStringLiteral("ValidTgts")) && !wardOffer) {
             // TGT-LINKS: this link acts on its own targets; one with none left does nothing.
             allTargets = linkTargets.value(linkIndex);
+            parentTargets = latestTargets;
+            latestTargets = allTargets;
             target = allTargets.isEmpty() ? Target() : allTargets.first();
             targetedController = allTargets.size() == 1 ? target.controller : nullptr;
             handlerContext.targetPlayer = target.player;
@@ -2196,6 +2222,10 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 continue;
             }
         }
+        // TARGET-DAMAGE-SOURCE: the parent's one card target, for ParentTargeted$CardPower; none when the parent took
+        // another number of targets or a player.
+        handlerContext.parentTargetCard = parentTargets.size() == 1 ? parentTargets.first().card : nullptr;
+        handlerContext.parentTargetController = parentTargets.size() == 1 ? parentTargets.first().controller : nullptr;
         const rules::EffectCheck *registeredCheck = rules::EffectRegistry::instance().find(api);
         const QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
         const bool targeted = link.has(QStringLiteral("ValidTgts"));
@@ -2541,6 +2571,33 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 effectDamageSourceController = enteredController->getPlayerId();
                 namedSource = entered;
                 namedSourceMine = enteredController == caster;
+            } else if (from == QLatin1String("Targeted") || from == QLatin1String("ParentTarget")) {
+                // TARGET-DAMAGE-SOURCE: a card an earlier targeted link chose deals the damage. Its own keywords,
+                // protection and prevention apply, not the spell's. A source that is no longer a legal target
+                // deals no damage (608.2b), and the rest of the spell still happens.
+                if ((from == QLatin1String("Targeted") && targeted) ||
+                    (from == QLatin1String("ParentTarget") && skippedTargetedBefore.at(linkIndex))) {
+                    return QStringLiteral("damage from %1 is not read by the server here; resolve it by hand").arg(from);
+                }
+                const QList<Target> &sourceSet = from == QLatin1String("Targeted") ? allTargets : parentTargets;
+                if (sourceSet.isEmpty()) {
+                    ++supportedEffects;
+                    continue;
+                }
+                Server_Card *chosen = sourceSet.size() == 1 ? sourceSet.first().card : nullptr;
+                Server_CardZone *chosenZone = chosen ? chosen->getZone() : nullptr;
+                auto *chosenController = chosenZone ? qobject_cast<Server_Player *>(chosenZone->getPlayer()) : nullptr;
+                if (!chosen || !chosenController || chosenZone->getName() != QLatin1String(ZoneNames::TABLE)) {
+                    return QStringLiteral("the damage source must be one permanent on a battlefield; deal the damage by hand");
+                }
+                if (!serverrules::exists(chosen) || leaving.contains(chosen)) {
+                    ++supportedEffects;
+                    continue; // phased out or gone before the damage: nothing deals it
+                }
+                effectDamageSource = chosen;
+                effectDamageSourceController = chosenController->getPlayerId();
+                namedSource = chosen;
+                namedSourceMine = chosenController == caster;
             } else if (!from.isEmpty() && from != QLatin1String("Self") && from != QLatin1String("EffectSource") &&
                        from != QLatin1String("OriginalHost")) {
                 return QStringLiteral("damage from %1 is not read by the server; resolve it by hand").arg(from);

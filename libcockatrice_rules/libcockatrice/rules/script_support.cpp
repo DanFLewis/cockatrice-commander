@@ -289,6 +289,10 @@ bool amountIsComputable(const ScriptAbility &ability, const QString &key, const 
         return false;
     }
     // A count of the target needs an arrow to a card, either on this link or an earlier link in the chain.
+    // TARGET-DAMAGE-SOURCE: a parent's target needs an earlier targeted link, not this link's own arrows.
+    if (expr.usesParentTarget() && !hasTarget) {
+        return false;
+    }
     return !expr.usesTarget() || hasTarget || ability.has(QStringLiteral("ValidTgts"));
 }
 
@@ -517,14 +521,17 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         }
         if (key == QLatin1String("DamageSource") && allowed.contains(key)) {
             // DAMAGE-SOURCE: which object deals the damage. The effect's own source needs no reading; the permanent
-            // that set an Entered trigger off is read from the event. Any other form (Targeted, ParentTarget,
-            // Remembered, ...) stays manual.
+            // that set an Entered trigger off is read from the event. Any other form (Remembered, ...) stays manual.
             const QString who = value.trimmed();
             const bool own = who == QLatin1String("Self") || who == QLatin1String("EffectSource") ||
                              who == QLatin1String("OriginalHost");
             const bool triggered = (who == QLatin1String("TriggeredCard") || who == QLatin1String("TriggeredCardLKICopy")) &&
                                    triggerScope.hasTriggeredCard;
-            if (!own && !triggered) {
+            // TARGET-DAMAGE-SOURCE: a card an earlier targeted link of the chain chose (a bite: "target creature you
+            // control deals damage equal to its power to ..."). The link's own arrows never name its source.
+            const bool chosen = hasTarget && (who == QLatin1String("ParentTarget") ||
+                                              (who == QLatin1String("Targeted") && !ability.has(QStringLiteral("ValidTgts"))));
+            if (!own && !triggered && !chosen) {
                 reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             }
             continue;
