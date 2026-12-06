@@ -25,6 +25,7 @@
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/event_combat_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
@@ -374,6 +375,13 @@ protected:
         ASSERT_EQ(confirmCmd(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
     }
 
+    static Response::ResponseCode passCmd(Server_Player *player)
+    {
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdNextTurn(Command_NextTurn(), rc, ges);
+    }
+
     int phase() const
     {
         return game->getActivePhase();
@@ -597,6 +605,53 @@ TEST_F(AutoPassCommands, AStopOnTheDrawStepHaltsThere)
     game->setActivePhase(kDraw);
     ASSERT_EQ(drawByHand(players[0]), Response::RespOk);
     EXPECT_EQ(phase(), kDraw);
+}
+
+constexpr int kEndStep = 10;
+
+TEST_F(AutoPassCommands, PassTurnHaltsAtAnOpponentsEndStepStopThenPasses)
+{
+    startGame();
+    game->setPhaseStops(1, 1u << kEndStep);
+    ASSERT_EQ(passCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(game->getActivePlayer(), 0);
+    EXPECT_EQ(phase(), kEndStep);
+    ASSERT_EQ(passCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(game->getActivePlayer(), 1);
+}
+
+TEST_F(AutoPassCommands, PassTurnHaltsEvenWithoutAutomation)
+{
+    startGame(false);
+    game->setPhaseStops(2, 1u << kMain2);
+    ASSERT_EQ(passCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(game->getActivePlayer(), 0);
+    EXPECT_EQ(phase(), kMain2);
+}
+
+TEST_F(AutoPassCommands, PassTurnIgnoresTheActivePlayersOwnStop)
+{
+    startGame();
+    game->setPhaseStops(0, 1u << kEndStep);
+    ASSERT_EQ(passCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(game->getActivePlayer(), 1);
+}
+
+TEST_F(AutoPassCommands, PassTurnWithNoStopsPassesStraightThrough)
+{
+    startGame();
+    ASSERT_EQ(passCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(game->getActivePlayer(), 1);
+}
+
+TEST_F(AutoPassCommands, PassTurnDoesNotHaltAtAStopAlreadyPassedThisTurn)
+{
+    startGame();
+    game->setPhaseStops(1, 1u << kEndStep);
+    game->setActivePhase(kEndStep); // the end-step stop is announced on the way in
+    ASSERT_EQ(phase(), kEndStep);
+    ASSERT_EQ(passCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(game->getActivePlayer(), 1);
 }
 
 /// Records the events player 0 receives from here on.

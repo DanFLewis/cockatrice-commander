@@ -2535,6 +2535,39 @@ void Server_Game::removeArrows(int newPhase, bool force)
     }
 }
 
+bool Server_Game::passTurn()
+{
+    QMutexLocker locker(&gameMutex);
+
+    // A pass-turn halts at the first phase it would skip on which another player has a stop. Each phase halts at
+    // most once per turn (stopsNotifiedThisTurn), so the next pass goes through. Independent of automateCardEffects:
+    // a stop is something a player turned on.
+    if (gameStarted && activePlayer != -1) {
+        const auto players = getPlayers();
+        const Server_AbstractPlayer *outgoing = players.value(activePlayer);
+        if (outgoing && !outgoing->getConceded()) {
+            for (int phase = activePhase + 1; phase <= END_PHASE; ++phase) {
+                if (stopsNotifiedThisTurn & (1 << phase)) {
+                    continue;
+                }
+                for (auto it = phaseStops.constBegin(); it != phaseStops.constEnd(); ++it) {
+                    if (it.key() == activePlayer || !(it.value() & (1u << phase))) {
+                        continue;
+                    }
+                    const Server_AbstractPlayer *stopper = players.value(it.key());
+                    if (!participants.contains(it.key()) || (stopper && stopper->getConceded())) {
+                        continue;
+                    }
+                    setActivePhase(phase);
+                    return true;
+                }
+            }
+        }
+    }
+    nextTurn();
+    return false;
+}
+
 void Server_Game::nextTurn()
 {
     QMutexLocker locker(&gameMutex);
