@@ -1,0 +1,157 @@
+#include "resolve_arms.h"
+
+#include "../defined_resolver.h"
+#include "../effect_support.h"
+#include "../server_card.h"
+#include "../server_cardzone.h"
+#include "../server_game.h"
+#include "../server_player.h"
+#include "../server_rules_support.h"
+#include "../../server_response_containers.h"
+
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+
+using effecthandlers::findLivePlayer;
+using effecthandlers::nameOf;
+using effectsupport::moveCards;
+using serverrules::factsOf;
+
+namespace resolvearms
+{
+
+// Pump and PumpAll: until-end-of-turn buffs on the chosen or defined permanents.
+QString planPumpArm(PlanArmContext &arm,
+                    const rules::ScriptAbility &link,
+                    const QString &api,
+                    bool targeted,
+                    ArmOutcome &outcome)
+{
+    const rules::CardScriptLibrary &library = arm.library;
+    Server_Card *card = arm.card;
+    Server_Player *caster = arm.caster;
+    Server_Card *sourcePermanent = arm.sourcePermanent;
+    const QList<Server_Player *> &players = arm.players;
+    const EffectPlanContext &handlerContext = arm.handlerContext;
+    const Target &target = arm.target;
+    const QList<Target> &allTargets = arm.allTargets;
+    const int &tokensPlanned = arm.tokensPlanned;
+    const auto &plannedTokenFacts = arm.plannedTokenFacts;
+    QList<Step> &steps = arm.steps;
+    int &supportedEffects = arm.supportedEffects;
+    outcome = ArmOutcome::Return;
+    EndOfTurnBuff proto;
+    // A counted amount (+X) sees the tokens earlier Token links plan (EffectPlanContext::plannedTokenFacts).
+    // Tokens some other link makes (a copy, a played token) aren't modelled, so after those the count would
+    // be read without them and the pump would silently do nothing: the resolve is left to the player.
+    if (tokensPlanned > plannedTokenFacts.size()) {
+        bool literal = true;
+        for (const char *key : {"NumAtt", "NumDef"}) {
+            link.param(QString::fromLatin1(key), QStringLiteral("0")).trimmed().toInt(&literal);
+            if (!literal) {
+                break;
+            }
+        }
+        if (!literal) {
+            return QStringLiteral("a pump counted from the board after a link that creates tokens: resolve it by "
+                                  "hand");
+        }
+    }
+    if (!effectsupport::amountOf(link, QStringLiteral("NumAtt"), handlerContext, &proto.addPower,
+                                 QStringLiteral("0")) ||
+        !effectsupport::amountOf(link, QStringLiteral("NumDef"), handlerContext, &proto.addToughness,
+                                 QStringLiteral("0"))) {
+        return QStringLiteral("this spell has no power or toughness amount the server can work out; resolve it by hand");
+    }
+    proto.addKeywords = rules::pumpKeywords(link.param(QStringLiteral("KW")));
+    proto.sourceName = nameOf(card);
+    {
+        // DURATIONS-PUMP: `Duration$ Permanent` is never undone; `UntilYourNextTurn` lapses when the
+        // controller's next turn begins (Server_Game::clearUntilNextTurnAtTurnStart).
+        const QString duration = link.param(QStringLiteral("Duration")).trimmed();
+        if (duration == QLatin1String("Permanent")) {
+            proto.permanent = true;
+        } else if (duration == QLatin1String("UntilYourNextTurn")) {
+            if (!caster) {
+                return QStringLiteral("nobody controls this pump; apply it by hand");
+            }
+            proto.untilControllerId = caster->getPlayerId();
+        }
+    }
+    Step step{Step::Pump, {}, 0};
+    if (api == QLatin1String("Pump") && !targeted) {
+        // DEFINED-S1: the card(s) come from Defined$ (Self, Targeted, Enchanted, Equipped, Remembered, Valid ...).
+        QList<EffectTarget> subjects;
+        if (const QString reason = definedresolver::resolveCards(
+                rules::DefinedSpec::parse(link.param(QStringLiteral("Defined"))), handlerContext,
+                ZoneNames::TABLE, subjects);
+            !reason.isEmpty()) {
+            return reason;
+        }
+        for (const EffectTarget &each : subjects) {
+            proto.targetPlayerId = each.controller->getPlayerId();
+            proto.targetCardId = each.card->getId();
+            step.buffs.append(proto);
+        }
+    } else if (api == QLatin1String("Pump")) {
+        if (!target.card || !target.controller) {
+            return QStringLiteral("this spell targets a player, not a card");
+        }
+        for (const Target &each : allTargets) {
+            if (!each.card || !each.controller) {
+                return QStringLiteral("this spell targets a player, not a card");
+            }
+            proto.targetPlayerId = each.controller->getPlayerId();
+            proto.targetCardId = each.card->getId();
+            step.buffs.append(proto);
+        }
+    } else {
+        const QString valid = link.param(QStringLiteral("ValidCards"));
+        const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
+        for (Server_Player *p : players) {
+            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+            for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                const rules::Match m = selector.matches(
+                    factsOf(library, permanent, p == caster, sourcePermanent && permanent == sourcePermanent));
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                        .arg(nameOf(permanent), valid);
+                }
+                if (m == rules::Match::Yes) {
+                    proto.targetPlayerId = p->getPlayerId();
+                    proto.targetCardId = permanent->getId();
+                    step.buffs.append(proto);
+                }
+            }
+        }
+    }
+    if (proto.addPower != 0 || proto.addToughness != 0 || !proto.addKeywords.isEmpty()) {
+        steps.append(step);
+        ++supportedEffects;
+    }
+    outcome = ArmOutcome::Continue;
+    return {};
+}
+
+void executePumpStep(Server_Game *game, const Step &step, QList<ResolveUndoStep> &recordSteps)
+{
+        if (!step.buffs.isEmpty()) {
+            game->addEotBuffs(step.buffs);
+            ResolveUndoStep undoStep;
+            undoStep.kind = ResolveUndoStep::EotBuff;
+            undoStep.addedBuffs = step.buffs;
+            recordSteps.append(undoStep);
+        }
+}
+
+void undoPumpStep(Server_Game *game, const ResolveUndoStep &step)
+{
+    game->removeEotBuffs(step.addedBuffs);
+}
+
+} // namespace resolvearms
