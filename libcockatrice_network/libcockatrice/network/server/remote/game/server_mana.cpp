@@ -1680,6 +1680,73 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
         }
     }
+    // COST-PAID-LKI: an activated ability whose cost sacrifices or discards cards. The part is taken out of the cost the
+    // pool pays, the payer picks the cards (or it is the source itself), and the cards' last-known facts go on the token.
+    bool abilityPicked = false;
+    if (spell->isOfferedAbility() && !request.hasCost && !request.altCost && costProblems.isEmpty() && library) {
+        int pickParts = 0;
+        for (const rules::CostPart &part : cost.parts) {
+            pickParts += (part.kind == QLatin1String("Sac") || part.kind == QLatin1String("Discard")) ? 1 : 0;
+        }
+        if (pickParts == 1) {
+            rules::AltCostPick pick;
+            QStringList why;
+            for (const rules::CostPart &part : cost.parts) {
+                if (rules::AltCostPick::fromAbilityCostPart(part, pick, why)) {
+                    abilityPicked = true;
+                }
+            }
+            if (abilityPicked) {
+                QList<rules::CostPart> rest;
+                for (const rules::CostPart &part : cost.parts) {
+                    if (part.raw != pick.raw) {
+                        rest.append(part);
+                    }
+                }
+                cost.parts = rest;
+                altPickSpec = pick;
+                if (pick.self) {
+                    Server_Card *source = spell->getOfferedTriggerSource();
+                    Server_CardZone *sourceTable = player->getZones().value(ZoneNames::TABLE, nullptr);
+                    if (!source || !sourceTable || sourceTable->getCard(source->getId()) != source) {
+                        return refusedPayment(result, QStringLiteral("%1 isn't on your battlefield to sacrifice: pay by hand").arg(result.cardName));
+                    }
+                    altChosen << source->getId();
+                } else {
+                    const QList<Server_Card *> candidates = altPickCards(game, player, *library, pick);
+                    if (candidates.size() < pick.count) {
+                        return refusedPayment(result, QStringLiteral("%1 isn't there to pay with: pay by hand").arg(pick.raw));
+                    }
+                    if (request.hasAltPicks) {
+                        QSet<int> seen;
+                        bool ok = request.altPicks.size() == pick.count;
+                        for (const int id : request.altPicks) {
+                            bool known = false;
+                            for (const Server_Card *candidate : candidates) {
+                                known = known || candidate->getId() == id;
+                            }
+                            ok = ok && known && !seen.contains(id);
+                            seen.insert(id);
+                        }
+                        if (!ok) {
+                            return refusedPayment(result, QStringLiteral("the chosen cards can't pay %1").arg(pick.raw));
+                        }
+                        altChosen = request.altPicks;
+                    } else {
+                        altNeeded.needed = true;
+                        altNeeded.count = pick.count;
+                        altNeeded.text = QStringLiteral("Choose %1 card(s) to %2 for %3")
+                                             .arg(pick.count)
+                                             .arg(pick.kind == rules::AltCostPick::Discard ? QStringLiteral("discard") : QStringLiteral("sacrifice"), result.cardName);
+                        const QString zoneName = pick.kind == rules::AltCostPick::Discard ? QString(ZoneNames::HAND) : QString(ZoneNames::TABLE);
+                        for (const Server_Card *candidate : candidates) {
+                            altNeeded.options.append({candidate->getId(), candidate->getName(), player->getPlayerId(), zoneName});
+                        }
+                    }
+                }
+            }
+        }
+    }
     constexpr int kMaxX = 1000000;
     if (request.hasX && costProblems.isEmpty() && cost.mana.xCount() > 0) {
         const int maxX = kMaxX / cost.mana.xCount();
@@ -1970,7 +2037,15 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
     }
     if (altPickSpec && !altChosen.isEmpty()) {
-        applyAltPicks(game, player, *library, *altPickSpec, altChosen, *ges, record, result.issues);
+        QList<rules::CardFacts> paidFacts;
+        applyAltPicks(game, player, *library, *altPickSpec, altChosen, *ges, record, result.issues,
+                      abilityPicked ? &paidFacts : nullptr);
+        if (abilityPicked) {
+            const bool discard = altPickSpec->kind == rules::AltCostPick::Discard;
+            spell->setPaidCards(discard ? std::nullopt : std::optional<QList<rules::CardFacts>>(paidFacts),
+                                discard ? std::optional<QList<rules::CardFacts>>(paidFacts) : std::nullopt);
+            record.paidRecorded = true;
+        }
     }
     result.record = record;
     result.outcome = CostPayResult::Paid;
