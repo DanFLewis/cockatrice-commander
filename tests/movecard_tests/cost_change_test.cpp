@@ -106,27 +106,13 @@ const char *kScripts[][2] = {
     {"tool", "Name:Test Tool\nManaCost:1\nTypes:Artifact\n"
              "S:Mode$ ReduceCost | ValidCard$ Artifact | Type$ Ability | Activator$ You | Amount$ 1\n"
              "A:AB$ Draw | Cost$ 2 | NumCards$ 1\n"},
-    {"lchan", "Name:Test Channel
-ManaCost:no cost
-Types:Legendary Land
-"
-              "A:AB$ Draw | Cost$ 3 U Discard<1/CARDNAME> | ActivationZone$ Hand | NumCards$ 1 | ReduceCost$ X
-"
-              "SVar:X:Count$Valid Creature.Legendary+YouCtrl
-"},
-    {"lking", "Name:Test King
-ManaCost:2
-Types:Legendary Creature Human
-PT:1/1
-"},
-    {"ltgt", "Name:Test Targeted Reducer
-ManaCost:no cost
-Types:Land
-"
-             "A:AB$ Draw | Cost$ 3 U | NumCards$ 1 | ReduceCost$ X
-"
-             "SVar:X:Targeted$CardPower
-"},
+    {"lchan", "Name:Test Channel\nManaCost:no cost\nTypes:Legendary Land\n"
+              "A:AB$ Draw | Cost$ 3 U Discard<1/CARDNAME> | ActivationZone$ Hand | NumCards$ 1 | ReduceCost$ X\n"
+              "SVar:X:Count$Valid Creature.Legendary+YouCtrl\n"},
+    {"lking", "Name:Test King\nManaCost:2\nTypes:Legendary Creature Human\nPT:1/1\n"},
+    {"ltgt", "Name:Test Targeted Reducer\nManaCost:no cost\nTypes:Land\n"
+             "A:AB$ Draw | Cost$ 3 U | NumCards$ 1 | ReduceCost$ X\n"
+             "SVar:X:Targeted$CardPower\n"},
     {"hag", "Name:Test Hag\nManaCost:1\nTypes:Artifact\n"
             "S:Mode$ ReduceCost | ValidCard$ Instant | Type$ Spell | Activator$ Hexed | Amount$ 1\n"},
     {"demon", "Name:Test Demon\nManaCost:5 B R\nTypes:Legendary Creature Demon\nPT:7/5\n"
