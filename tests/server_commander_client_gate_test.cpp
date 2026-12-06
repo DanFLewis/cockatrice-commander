@@ -76,6 +76,9 @@ protected:
     Server_Room *room = nullptr;
     int nextCmdId = 1;
     int nextUserId = 1;
+    TestHandler host{&server, &db};
+    TestHandler withFeature{&server, &db};
+    TestHandler withoutFeature{&server, &db};
 
     void SetUp() override
     {
@@ -86,8 +89,16 @@ protected:
             user.set_id(nextUserId++);
             db.addUser(user);
         }
+        db.setAuthenticationResult(PasswordRight);
         room = new Server_Room(1, 1000, "test room", "", "", "", false, "Welcome", QStringList(), &server);
         server.insertRoom(room);
+    }
+
+    void TearDown() override
+    {
+        // Drop the games (and their players) while the handlers are still alive.
+        delete room;
+        room = nullptr;
     }
 
     Response::ResponseCode send(TestHandler &h, const CommandContainer &cont)
@@ -156,8 +167,6 @@ protected:
 
 TEST_F(CommanderClientGateTest, CreateWithFeatureSucceedsWithoutIsRefused)
 {
-    TestHandler withFeature{&server, &db};
-    TestHandler withoutFeature{&server, &db};
     login(withFeature, "new", true);
     login(withoutFeature, "old", false);
 
@@ -171,9 +180,6 @@ TEST_F(CommanderClientGateTest, CreateWithFeatureSucceedsWithoutIsRefused)
 
 TEST_F(CommanderClientGateTest, JoinCommanderGameAsPlayerSpectatorAndJudge)
 {
-    TestHandler host{&server, &db};
-    TestHandler withFeature{&server, &db};
-    TestHandler withoutFeature{&server, &db};
     login(host, "host", true);
     login(withFeature, "new", true);
     login(withoutFeature, "old", false);
@@ -190,8 +196,6 @@ TEST_F(CommanderClientGateTest, JoinCommanderGameAsPlayerSpectatorAndJudge)
 
 TEST_F(CommanderClientGateTest, NonCommanderGameIsOpenToEveryClient)
 {
-    TestHandler host{&server, &db};
-    TestHandler withoutFeature{&server, &db};
     login(host, "host", false);
     login(withoutFeature, "old", false);
 
