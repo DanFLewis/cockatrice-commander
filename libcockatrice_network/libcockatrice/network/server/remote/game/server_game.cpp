@@ -470,6 +470,17 @@ void Server_Game::fillRulesGameState(Event_GameStateChanged &event,
                    omniscient || (recipient && recipient->getPlayerId() == pendingResolve->responderId));
     }
     combatState.fillInfo(event.mutable_combat());
+    if (recipient && getPhaseStops(recipient->getPlayerId()) != 0) {
+        event.set_phase_stops(getPhaseStops(recipient->getPlayerId()));
+    }
+    if (automateCardEffects && !effectStatics.isEmpty()) {
+        if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
+            for (const QString &effectText :
+                 serverrules::effectDescriptions(const_cast<Server_Game *>(this), *library)) {
+                event.add_effect_statics(effectText.toStdString());
+            }
+        }
+    }
 }
 
 Event_GameStateChanged Server_Game::createGameStateChangedEvent(Server_AbstractParticipant *recipient,
@@ -487,17 +498,6 @@ Event_GameStateChanged Server_Game::createGameStateChangedEvent(Server_AbstractP
         event.set_game_started(false);
     }
     fillRulesGameState(event, recipient, omniscient);
-    if (recipient && getPhaseStops(recipient->getPlayerId()) != 0) {
-        event.set_phase_stops(getPhaseStops(recipient->getPlayerId()));
-    }
-    if (automateCardEffects && !effectStatics.isEmpty()) {
-        if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
-            for (const QString &effectText :
-                 serverrules::effectDescriptions(const_cast<Server_Game *>(this), *library)) {
-                event.add_effect_statics(effectText.toStdString());
-            }
-        }
-    }
 
     // Emit the player list in seat order so every client (including old ones
     // that ignore Event_PlayerOrderChanged) sees the current seating. Player
