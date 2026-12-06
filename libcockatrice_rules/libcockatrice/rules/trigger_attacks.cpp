@@ -56,7 +56,7 @@ bool parseTargets(const QString &text, AttackTargets &out)
 AttacksSpec AttacksSpec::parse(const ScriptAbility &trigger)
 {
     AttacksSpec spec;
-    spec.declaredBatch = trigger.api == QLatin1String("AttackersDeclared");
+    spec.declaredBatch = trigger.api == QLatin1String("AttackersDeclared") || trigger.api == QLatin1String("AttackersDeclaredOneTarget");
     const QString mode = trigger.api;
     const QString prefix = QStringLiteral("trigger-param:") + mode + QLatin1Char('.');
     const QString validKey = spec.declaredBatch ? QStringLiteral("ValidAttackers") : QStringLiteral("ValidCard");

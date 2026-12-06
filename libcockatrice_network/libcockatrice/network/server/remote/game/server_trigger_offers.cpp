@@ -486,7 +486,14 @@ void offerTriggers(Server_Game *game,
                                                 .arg(i)
                                                 .arg(rule->once == rules::TriggerEventRule::Once::PerSubject
                                                          ? quintptr(event.subject.data())
-                                                         : quintptr(0));
+                                                         : quintptr(0))
+                                                .append(rule->once == rules::TriggerEventRule::Once::PerDefender
+                                                            // One offer per attacking player and attacked player or planeswalker.
+                                                            ? QStringLiteral("/%1/%2/%3")
+                                                                  .arg(event.controllerId)
+                                                                  .arg(event.defenderPlayerId)
+                                                                  .arg(event.defenderCardId)
+                                                            : QString());
                         if (offeredOnce.contains(key)) {
                             continue;
                         }

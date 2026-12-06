@@ -27,6 +27,7 @@ struct TriggerSpec
         Phase,   ///< a turn phase or step began
         Attacks, ///< a creature was declared as an attacker (Mode$ Attacks)
         AttackersDeclared, ///< the attackers were confirmed (once per declaration; triggers/attackers_declared.cpp)
+        AttackersDeclaredOneTarget, ///< the attackers were confirmed, once per attacked player or planeswalker (triggers/attackers_declared.cpp)
         AttackerBlocked, ///< an attacker became blocked (once per attacker; triggers/attacker_blocked.cpp)
         AttackerBlockedByCreature, ///< one blocker was declared for an attacker (triggers/attacker_blocked_by_creature.cpp)
         AttackerUnblocked, ///< an attacker was left unblocked (triggers/attacker_unblocked.cpp)

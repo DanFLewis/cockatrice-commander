@@ -205,6 +205,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredCardOwner = true;
             break;
         case TriggerSpec::Event::Attacks:
+        case TriggerSpec::Event::AttackersDeclaredOneTarget:
         case TriggerSpec::Event::AttackerBlocked:
         case TriggerSpec::Event::AttackerBlockedByCreature:
         case TriggerSpec::Event::AttackerUnblocked:
@@ -318,6 +319,9 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         }
         if (token.ownerIsTriggeredCardController && !triggerScope.hasTriggeredCardController) {
             reasons.append(QStringLiteral("token-owner:TriggeredCardController"));
+        }
+        if (token.ownerIsTriggeredAttackingPlayer && !triggerScope.hasTriggeredAttackerController) {
+            reasons.append(QStringLiteral("token-owner:TriggeredAttackingPlayer"));
         }
         if (!token.amountExpr.isEmpty() && svars &&
             !triggerValuesAvailable(CountExpr::parseAmount(token.amountExpr, *svars), triggerScope)) {

@@ -32,9 +32,10 @@ PlayerSpec PlayerSpec::parse(const QString &value)
         spec.kind = K::TriggeredCardController;
     } else if (f == QLatin1String("TriggeredCardOwner")) {
         spec.kind = K::TriggeredCardOwner;
-    } else if (f == QLatin1String("TriggeredDefendingPlayer")) {
+    } else if (f == QLatin1String("TriggeredDefendingPlayer") || f == QLatin1String("TriggeredAttackedTarget")) {
+        // TriggeredAttackedTarget names the attacked player, or the controller of the attacked planeswalker.
         spec.kind = K::TriggeredDefendingPlayer;
-    } else if (f == QLatin1String("TriggeredAttackerController")) {
+    } else if (f == QLatin1String("TriggeredAttackerController") || f == QLatin1String("TriggeredAttackingPlayer")) {
         spec.kind = K::TriggeredAttackerController;
     }
     return spec;

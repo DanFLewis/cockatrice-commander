@@ -61,6 +61,8 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
                 effect.ownerIsTargetedController = true;
             } else if (value == QLatin1String("TriggeredCardController")) {
                 effect.ownerIsTriggeredCardController = true; // checkParams: the trigger must record that controller
+            } else if (value == QLatin1String("TriggeredAttackingPlayer")) {
+                effect.ownerIsTriggeredAttackingPlayer = true; // checkParams: the trigger must record the attacker's controller
             } else if (value != QLatin1String("You")) {
                 refuse(QStringLiteral("token-owner:") + value);
             }

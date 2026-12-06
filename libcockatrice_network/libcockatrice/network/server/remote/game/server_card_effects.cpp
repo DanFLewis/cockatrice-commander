@@ -2708,6 +2708,12 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     return QStringLiteral("this effect needs a targeted permanent or spell's controller");
                 }
                 tokenOwner = targetedController;
+            } else if (tokenPlan.ownerIsTriggeredAttackingPlayer) {
+                Server_Player *attackingPlayer = findLivePlayer(game, card->getOfferedEvent().attackerController);
+                if (!attackingPlayer) {
+                    return QStringLiteral("the attacking player is not known or has left the game; create the tokens by hand");
+                }
+                tokenOwner = attackingPlayer;
             } else if (tokenPlan.ownerIsTriggeredCardController) {
                 // The event card's controller as the event happened (last known when it has left), not who is resolving.
                 Server_Player *eventController = findLivePlayer(game, card->getOfferedEvent().cardController);

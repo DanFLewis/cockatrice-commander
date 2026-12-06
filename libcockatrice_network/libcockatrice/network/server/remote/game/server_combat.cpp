@@ -792,6 +792,7 @@ static void offerAttackTriggers(Server_Game *game,
         event.providerId = card->getProviderId();
         event.controllerId = attack.attackerPlayerId;
         event.defenderPlayerId = attack.defenderPlayerId;
+        event.defenderCardId = attack.defenderCardId;
         event.facts = serverrules::factsOf(library, card, true); // EVENT-CARD-AMOUNTS: the attacker as declared
         int declaredAttackers = 0;
         for (const CombatAttack &other : state.getAttacks()) {
@@ -811,6 +812,8 @@ static void offerAttackTriggers(Server_Game *game,
         }
         events.append(event);
         event.kind = rules::TriggerSpec::Event::AttackersDeclared; // the batch trigger offers once per watcher
+        events.append(event);
+        event.kind = rules::TriggerSpec::Event::AttackersDeclaredOneTarget; // once per attacked player or planeswalker
         events.append(event);
     }
     QList<QPair<int, int>> created;

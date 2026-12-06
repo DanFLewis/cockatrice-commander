@@ -54,6 +54,7 @@ struct TriggerEvent
     int turnPlayerId = -1;   ///< Phase and SpellCast events: whose turn it is ("your upkeep")
     // Attacks events: the subject is the attacker; controllerId is its controller.
     int defenderPlayerId = -1;           ///< the attacked player, or the controller of the attacked planeswalker
+    int defenderCardId = -1;             ///< the attacked planeswalker's (or battle's) id on that player's battlefield; -1 for a player
     bool defenderIsPlaneswalker = false; ///< a planeswalker was attacked (a player is the default)
     bool defenderIsBattle = false;       ///< something else was attacked (a battle, or a permanent of unknown type)
     bool attackAlone = false;            ///< the only creature declared as an attacker

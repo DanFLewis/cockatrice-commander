@@ -42,6 +42,7 @@ struct TokenPlan
     bool tapped = false;               ///< they enter tapped
     bool ownerIsTargetedController = false; ///< TokenOwner$ TargetedController
     bool ownerIsTriggeredCardController = false; ///< TokenOwner$ TriggeredCardController
+    bool ownerIsTriggeredAttackingPlayer = false; ///< TokenOwner$ TriggeredAttackingPlayer
     rules::TokenEffect::Attacking attacking = rules::TokenEffect::Attacking::None; ///< TokenAttacking$
     int attackPlayerId = -1;
     bool attackPlaneswalkers = false;

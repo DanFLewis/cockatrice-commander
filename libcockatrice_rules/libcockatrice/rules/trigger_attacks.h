@@ -43,7 +43,7 @@ struct AttacksSpec
         Opponent
     };
 
-    bool declaredBatch = false; ///< Mode$ AttackersDeclared (once per declaration) instead of Mode$ Attacks (per attacker)
+    bool declaredBatch = false; ///< Mode$ AttackersDeclared (once per declaration) or AttackersDeclaredOneTarget (once per attacked target) instead of Mode$ Attacks (per attacker)
     ValidSelector attackers;    ///< `ValidCard$` (Attacks) or `ValidAttackers$` (AttackersDeclared; absent means any card)
     bool selfOnly = false;      ///< `ValidCard$ Card.Self` exactly
     AttackTargets attacked;     ///< `Attacked$` / `AttackedTarget$`

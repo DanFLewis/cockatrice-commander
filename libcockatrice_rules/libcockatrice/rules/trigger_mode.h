@@ -56,7 +56,8 @@ struct TriggerEventRule
     {
         Never,      ///< once per event
         PerWatcher, ///< once however many events match (one declaration, many attackers)
-        PerSubject  ///< once per subject card (an attacker blocked by several creatures)
+        PerSubject, ///< once per subject card (an attacker blocked by several creatures)
+        PerDefender ///< once per (attacking player, attacked player or planeswalker) however many attackers match
     };
     Once once = Once::Never;
     bool subjectIsBlocker = false;  ///< the subject is a declared blocker (live); the event's blocker slot holds the attacker it blocks
