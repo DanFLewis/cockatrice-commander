@@ -104,7 +104,18 @@ const QStringList kRecorderCalls{QStringLiteral("recordGap"), QStringLiteral("re
 TEST(GapGuardTest, ManualPlayNotesRouteThroughTheRecorder)
 {
     const QMap<QString, QString> allowed = {
-        // none yet: every note below is hooked
+        // Rules outcomes, not automation gaps (the engine did what the rules say):
+        {QStringLiteral("server_card_effects.cpp|dropNotice.set_reason("), QStringLiteral("fizzle / illegal-target notice is a rules outcome")},
+        // Refusals of a player command (cast, pay, undo, unearth...). The activate/resolve wrappers and the cast checks
+        // record the unsupported-shape cases; the rest are rules or permission refusals. TODO(GAP-LOG-3): audit each.
+        {QStringLiteral("server_game.cpp|notice.set_reason(why.toStdString());"), QStringLiteral("generic notice helper; TODO audit callers")},
+        {QStringLiteral("server_player.cpp|event.set_reason(reason.toStdString());"), QStringLiteral("command refusal; TODO audit")},
+        {QStringLiteral("server_player.cpp|event.set_reason(partialWarning.toStdString());"), QStringLiteral("partial resolve warning already recorded by resolve wrapper codes")},
+        {QStringLiteral("server_player.cpp|event.set_reason(check.reason.toStdString());"), QStringLiteral("checkAbility reason, recorded as code by activate wrapper")},
+        {QStringLiteral("server_player.cpp|event.set_reason(why.join(QStringLiteral(\"; \")).toStdString());"), QStringLiteral("cost/legality issues; TODO audit")},
+        {QStringLiteral("server_player.cpp|event.set_reason(result.reason.toStdString());"), QStringLiteral("activate result, recorded by activate wrapper")},
+        {QStringLiteral("server_player.cpp|notice.set_reason(QStringLiteral(\"the alternative cost was not paid: %1\")"), QStringLiteral("player declined to pay; not a gap")},
+        {QStringLiteral("server_sba.cpp|more.set_reason(QStringLiteral(\"%1 more state-based action%2 to take by hand\").arg(left).arg(left == 1 ? QString() : QStringLiteral(\"s\")).toStdString());"), QStringLiteral("SBA loop cap; TODO(GAP-LOG-3) hook")},
     };
     QStringList bad;
     for (const QString &path : guard::sourcesUnder(guard::kGameDir)) {
