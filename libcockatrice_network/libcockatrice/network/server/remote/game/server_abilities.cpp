@@ -113,6 +113,16 @@ AbilityActivation activateAbility(Server_Player *player,
         // One loyalty ability per planeswalker per turn; manual play (moving the counters by hand) still works.
         return refused(result, QStringLiteral("%1 already used a loyalty ability this turn").arg(source->getName()), false);
     }
+    const rules::ActivationRestriction restriction = rules::ActivationRestriction::parse(ability);
+    const int epoch = player->getGame()->getTurnEpoch();
+    if (restriction.limit > 0 && source->getActivationCount(abilityIndex, epoch) >= restriction.limit) {
+        // ACTIVATION-LIMIT: refused like the loyalty limit; the counters are not touched, and play by hand still works.
+        return refused(result,
+                       QStringLiteral("%1 can only activate this ability %2 time(s) each turn")
+                           .arg(source->getName())
+                           .arg(restriction.limit),
+                       false);
+    }
     Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
     if (!stack) {
         return refused(result, QStringLiteral("there is no stack to put the ability on"), true);
@@ -123,8 +133,11 @@ AbilityActivation activateAbility(Server_Player *player,
                                                  QString(), QString(), AbilityTokenMark{source, abilityIndex, -1});
     token->setActiveFace(source->getActiveFace());
     result.token = token;
-    if (loyaltyAbility ||
-        ability.param(QStringLiteral("SorcerySpeed")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0) {
+    if (restriction.limit > 0) {
+        source->addActivation(abilityIndex, epoch);
+        token->setActivationCounted(true, epoch); // given back if the token is declined (Server_Player::onCardBeingMoved)
+    }
+    if (loyaltyAbility || restriction.sorcerySpeed) {
         // Advisory only: the ability is on the stack either way.
         const Server_Game *game = player->getGame();
         const int phase = game->getActivePhase();
