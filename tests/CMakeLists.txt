@@ -72,6 +72,9 @@ include_directories(${GTEST_INCLUDE_DIRS})
 # EXTRA_LIBS is appended after the shared libraries so a caller adding a static archive (zlib,
 # lzma) keeps it last, which is where the linker needs it.
 
+# Resolved here, at include time, because CMAKE_CURRENT_SOURCE_DIR inside the function is the caller's.
+set(COCKATRICE_TEST_SUPPORT_DIR ${CMAKE_CURRENT_LIST_DIR})
+
 function(cockatrice_add_test)
   cmake_parse_arguments(
     PARSE_ARGV 0 ARG "MANUAL;NO_SANITIZE" "NAME" "SOURCES;LIBS;LABELS;DEFINITIONS;INCLUDE_DIRS;EXTRA_LIBS"
@@ -82,6 +85,12 @@ function(cockatrice_add_test)
   endif()
 
   add_executable(${ARG_NAME} ${ARG_SOURCES})
+
+  # Windows: no modal CRT/crash dialogs (abort, assert, qFatal) that hang an unattended run. Added as
+  # a source, not a library, so the linker keeps the static initializer.
+  if(WIN32)
+    target_sources(${ARG_NAME} PRIVATE ${COCKATRICE_TEST_SUPPORT_DIR}/test_support/no_crash_dialogs.cpp)
+  endif()
 
   if(ARG_INCLUDE_DIRS)
     target_include_directories(${ARG_NAME} PRIVATE ${ARG_INCLUDE_DIRS})
