@@ -19,8 +19,12 @@
 #include <QMap>
 #include <QRegularExpression>
 #include <QSet>
+#include <QTemporaryDir>
 #include <QXmlStreamReader>
 #include <algorithm>
+#include <functional>
+#include <iostream>
+#include <optional>
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
@@ -84,14 +88,117 @@ Deck parsePriorityDeck(const QString &text, const QString &file)
     return deck;
 }
 
-/// Cockatrice .cod: `main` zone cards, `side` zone is the commander zone.
-Deck parseCodDeck(const QByteArray &xml, const QString &file)
+/// Facts about a card from its Forge script (mirrors card_info in scripts/cod_to_priority_deck.py).
+struct CardInfo
+{
+    bool legal = false; ///< legendary creature, or text saying it can be your commander
+    QString partner; ///< "generic", a variant ("Friends forever"), or empty
+    QStringList partnerWith; ///< folded names
+    bool background = false, chooseBackground = false, doctor = false, companion = false;
+};
+
+/// Path of a card script in a Forge cardsfolder (front face name; punctuation dropped, spaces to _).
+QString forgePath(const QString &folder, const QString &name)
+{
+    QString base = name.section("//", 0, 0).trimmed().toLower();
+    base.replace(' ', '_').replace('-', '_');
+    base.remove(QRegularExpression("[^a-z0-9_]"));
+    return folder + "/" + base.left(1) + "/" + base + ".txt";
+}
+
+std::optional<CardInfo> cardInfo(const QString &folder, const QString &name)
+{
+    if (folder.isEmpty())
+        return std::nullopt;
+    QFile f(forgePath(folder, name));
+    if (!f.open(QIODevice::ReadOnly))
+        return std::nullopt;
+    const QString text = QString::fromUtf8(f.readAll());
+    const QString face = text.split(QRegularExpression("(?m)^ALTERNATE\\s*$")).value(0);
+    QString types;
+    CardInfo info;
+    for (const QString &raw : face.split('\n')) {
+        const QString line = raw.trimmed();
+        if (line.startsWith("Types:"))
+            types = line.mid(6);
+        else if (line == "K:Partner")
+            info.partner = "generic";
+        else if (line.startsWith("K:Partner with:"))
+            info.partnerWith << CardScriptLibrary::foldName(line.mid(15).section(':', 0, 0));
+        else if (line.startsWith("K:Partner:"))
+            info.partner = line.mid(10);
+        else if (line == "K:Choose a Background")
+            info.chooseBackground = true;
+        else if (line == "K:Doctor's companion")
+            info.companion = true;
+    }
+    info.legal = (types.contains("Legendary") && types.contains("Creature")) || face.contains("can be your commander");
+    info.background = types.contains("Background");
+    info.doctor = types.contains("Time Lord Doctor");
+    return info;
+}
+
+using InfoOf = std::function<std::optional<CardInfo>(const QString &)>;
+
+bool pairsLegally(const QString &a, const QString &b, const InfoOf &infoOf)
+{
+    const auto ia = infoOf(a), ib = infoOf(b);
+    if (!ia || !ib)
+        return false;
+    if (!ia->partner.isEmpty() && ia->partner == ib->partner)
+        return true;
+    if (ia->partnerWith.contains(CardScriptLibrary::foldName(b)) || ib->partnerWith.contains(CardScriptLibrary::foldName(a)))
+        return true;
+    if ((ia->chooseBackground && ib->background) || (ib->chooseBackground && ia->background))
+        return true;
+    return (ia->companion && ib->doctor) || (ib->companion && ia->doctor);
+}
+
+/// Commander detection for a .cod side zone, same rules as scripts/cod_to_priority_deck.py: (1) the banner card if
+/// it is in the side zone, plus one side card only if it pairs legally; (2) else the legal commanders in the side
+/// zone; (3) else empty and `warning` is set (never guesses).
+QStringList pickCommanders(const QStringList &side, const QString &banner, const InfoOf &infoOf, QString *warning)
+{
+    QString bannerName;
+    for (const QString &n : side)
+        if (!banner.isEmpty() && CardScriptLibrary::foldName(n) == CardScriptLibrary::foldName(banner))
+            bannerName = n;
+    if (!bannerName.isEmpty()) {
+        QStringList mates;
+        for (const QString &n : side)
+            if (n != bannerName && pairsLegally(bannerName, n, infoOf))
+                mates << n;
+        if (mates.size() > 1 && warning)
+            *warning = "banner card " + bannerName + " pairs with several side cards; took the banner alone";
+        return mates.size() == 1 ? QStringList{bannerName, mates[0]} : QStringList{bannerName};
+    }
+    QStringList legal;
+    for (const QString &n : side)
+        if (const auto i = infoOf(n); i && i->legal)
+            legal << n;
+    if (legal.size() == 1)
+        return legal;
+    if (legal.size() == 2 && pairsLegally(legal[0], legal[1], infoOf))
+        return legal;
+    if (side.size() == 1)
+        return side; // a lone side card is the commander even without card data
+    if (warning)
+        *warning = QString("cannot tell the commander from %1 side cards (no banner card in the side zone, %2 legal)")
+                       .arg(side.size()).arg(legal.size());
+    return {};
+}
+
+/// Cockatrice .cod: `main` zone cards; the `side` zone holds the commander but may also hold sideboard cards, so
+/// the commander comes from pickCommanders (`cardsFolder` supplies card facts). Non-commander side cards are not in
+/// the deck; if the commander cannot be told, a warning is printed and all side cards are kept.
+Deck parseCodDeck(const QByteArray &xml, const QString &file, const QString &cardsFolder = QString())
 {
     Deck deck;
     deck.file = file;
     deck.name = QFileInfo(file).completeBaseName();
     QXmlStreamReader r(xml);
-    QString zone;
+    QString zone, banner;
+    QMap<QString, int> side;
     while (!r.atEnd()) {
         r.readNext();
         if (!r.isStartElement())
@@ -100,22 +207,32 @@ Deck parseCodDeck(const QByteArray &xml, const QString &file)
             const QString n = r.readElementText().trimmed();
             if (!n.isEmpty())
                 deck.name = n;
+        } else if (r.name() == u"bannerCard") {
+            banner = r.readElementText().trimmed();
         } else if (r.name() == u"zone") {
             zone = r.attributes().value("name").toString();
         } else if (r.name() == u"card") {
             const QString name = r.attributes().value("name").toString();
+            const int number = std::max(1, r.attributes().value("number").toInt());
             if (zone == "side")
-                deck.commanders << name;
-            if (zone == "tokens" || isBasic(name))
-                continue;
-            deck.cards[name] += std::max(1, r.attributes().value("number").toInt());
+                side[name] += number;
+            else if (zone != "tokens" && !isBasic(name))
+                deck.cards[name] += number;
         }
     }
+    QString warning;
+    deck.commanders = pickCommanders(side.keys(), banner, [&](const QString &n) { return cardInfo(cardsFolder, n); },
+                                     &warning);
+    if (!warning.isEmpty())
+        std::cerr << "WARNING " << file.toStdString() << ": " << warning.toStdString() << "\n";
+    for (auto it = side.cbegin(); it != side.cend(); ++it)
+        if ((deck.commanders.isEmpty() || deck.commanders.contains(it.key())) && !isBasic(it.key()))
+            deck.cards[it.key()] += it.value();
     deck.commanders.sort();
     return deck;
 }
 
-QList<Deck> loadDecks(const QString &dir)
+QList<Deck> loadDecks(const QString &dir, const QString &cardsFolder = QString())
 {
     QList<Deck> decks;
     QStringList files;
@@ -129,7 +246,7 @@ QList<Deck> loadDecks(const QString &dir)
             continue;
         const QByteArray data = f.readAll();
         if (path.endsWith(".cod"))
-            decks << parseCodDeck(data, path);
+            decks << parseCodDeck(data, path, cardsFolder);
         else if (QFileInfo(path).fileName().compare("README.txt", Qt::CaseInsensitive) != 0)
             decks << parsePriorityDeck(QString::fromUtf8(data), path);
     }
@@ -187,6 +304,20 @@ struct Weight
 bool outranks(const Weight &a, const Weight &b)
 {
     return a.sub != b.sub ? a.sub > b.sub : a.seed > b.seed;
+}
+
+/// Weight of one deck per card it runs: a seed file counts 1 as seed weight and any votes above 1 (people who
+/// submitted the same deck) as submitted weight; a non-seed deck counts all its votes as submitted.
+Weight deckWeight(const Deck &d)
+{
+    Weight w;
+    if (d.seed) {
+        w.seed = 1;
+        w.sub = d.votes - 1;
+    } else {
+        w.sub = d.votes;
+    }
+    return w;
 }
 
 struct CardResult
@@ -298,6 +429,65 @@ TEST(DeckAuditParse, CodDeck)
     EXPECT_EQ(d.cards.size(), 2); // Sol Ring, Boss
 }
 
+TEST(DeckAuditParse, CodCommanderDetection)
+{
+    // Card scripts in a temp cardsfolder: a legend, a Partner pair, and a plain spell.
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    auto card = [&](const QString &name, const QString &body) {
+        QString base = name.toLower();
+        base.replace(' ', '_');
+        QDir().mkpath(dir.path() + "/" + base.left(1));
+        QFile f(dir.path() + "/" + base.left(1) + "/" + base + ".txt");
+        ASSERT_TRUE(f.open(QIODevice::WriteOnly));
+        f.write(("Name:" + name + "\n" + body + "\n").toUtf8());
+    };
+    card("Boss", "Types:Legendary Creature Human");
+    card("Other Legend", "Types:Legendary Creature Elf");
+    card("Pal One", "Types:Legendary Creature Elf\nK:Partner");
+    card("Pal Two", "Types:Legendary Creature Elf\nK:Partner");
+    card("Plain Spell", "Types:Instant");
+    auto cod = [](const QString &banner, const QStringList &side) {
+        QString xml = "<cockatrice_deck><bannerCard>" + banner + "</bannerCard><zone name=\"main\"><card number=\"1\" "
+                      "name=\"Sol Ring\"/></zone><zone name=\"side\">";
+        for (const QString &n : side)
+            xml += "<card number=\"1\" name=\"" + n + "\"/>";
+        return (xml + "</zone></cockatrice_deck>").toUtf8();
+    };
+    // 1. banner in the side zone wins; the sideboard card is dropped from the deck
+    Deck d = parseCodDeck(cod("Boss", {"Boss", "Other Legend", "Plain Spell"}), "a.cod", dir.path());
+    EXPECT_EQ(d.commanders, QStringList{"Boss"});
+    EXPECT_TRUE(d.cards.contains("Boss"));
+    EXPECT_FALSE(d.cards.contains("Plain Spell"));
+    EXPECT_FALSE(d.cards.contains("Other Legend"));
+    // 1b. banner plus a legal Partner
+    d = parseCodDeck(cod("Pal One", {"Plain Spell", "Pal Two", "Pal One"}), "b.cod", dir.path());
+    EXPECT_EQ(d.commanders, (QStringList{"Pal One", "Pal Two"}));
+    // 2. no usable banner: the one legal commander in the side zone
+    d = parseCodDeck(cod("Not In Side", {"Plain Spell", "Boss"}), "c.cod", dir.path());
+    EXPECT_EQ(d.commanders, QStringList{"Boss"});
+    EXPECT_FALSE(d.cards.contains("Plain Spell"));
+    // 3. undecided: no commander, side cards kept for a manual fix (a warning is printed)
+    d = parseCodDeck(cod("", {"Boss", "Other Legend"}), "d.cod", dir.path());
+    EXPECT_TRUE(d.commanders.isEmpty());
+    EXPECT_TRUE(d.cards.contains("Other Legend"));
+}
+
+TEST(DeckAuditRank, SeedVotesAboveOneCountAsSubmitted)
+{
+    // Mirrors the weighting in the report: a seed deck counts 1 seed; extra votes (duplicate submissions) are submitted.
+    Deck seed = parsePriorityDeck("# commander: A\n# tier: seed\n# votes: 3\n1 Sol Ring\n", "s.txt");
+    ASSERT_TRUE(seed.seed);
+    EXPECT_EQ(deckWeight(seed).sub, 2);
+    EXPECT_EQ(deckWeight(seed).seed, 1);
+    Deck plain = parsePriorityDeck("# commander: A\n# votes: 3\n1 Sol Ring\n", "p.txt");
+    EXPECT_EQ(deckWeight(plain).sub, 3);
+    EXPECT_EQ(deckWeight(plain).seed, 0);
+    Deck lone = parsePriorityDeck("# commander: A\n# tier: seed\n1 Sol Ring\n", "l.txt");
+    EXPECT_EQ(deckWeight(lone).sub, 0);
+    EXPECT_EQ(deckWeight(lone).seed, 1);
+}
+
 TEST(DeckAuditParse, TierHeader)
 {
     EXPECT_TRUE(parsePriorityDeck("# commander: A\n# tier: seed\n1 Sol Ring\n", "a.txt").seed);
@@ -338,9 +528,9 @@ TEST(DeckAudit, Report)
     QString decksDir = qEnvironmentVariable("DECK_AUDIT_DECKS");
     if (decksDir.isEmpty())
         decksDir = QFileInfo(QString::fromUtf8(__FILE__)).dir().absoluteFilePath("../../docs/priority-decks");
-    QList<Deck> loaded = loadDecks(decksDir);
+    QList<Deck> loaded = loadDecks(decksDir, folder);
     if (const QString extra = extraDecksDir(); !extra.isEmpty())
-        loaded += loadDecks(extra);
+        loaded += loadDecks(extra, folder);
 
     QList<Deck> decks;
     QMap<QByteArray, int> seen; // signature -> index in decks
@@ -363,7 +553,7 @@ TEST(DeckAudit, Report)
     QMap<QString, Weight> deckCount;
     for (const Deck &d : decks)
         for (auto it = d.cards.cbegin(); it != d.cards.cend(); ++it)
-            (d.seed ? deckCount[it.key()].seed : deckCount[it.key()].sub) += d.votes;
+            deckCount[it.key()] += deckWeight(d);
 
     QMap<QString, CardResult> results;
     QStringList unresolved;
