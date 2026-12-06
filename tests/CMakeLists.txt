@@ -286,6 +286,18 @@ cockatrice_add_test(
 )
 cockatrice_add_test(
   NAME
+  submission_queue_test
+  SOURCES
+  ${CMAKE_SOURCE_DIR}/servatrice/src/submission_queue.cpp
+  ${CMAKE_SOURCE_DIR}/servatrice/src/ratelimiter.cpp
+  submission_queue_test.cpp
+  INCLUDE_DIRS
+  ${CMAKE_SOURCE_DIR}/servatrice/src
+  LABELS
+  server
+)
+cockatrice_add_test(
+  NAME
   issue_reporter_test
   SOURCES
   ${CMAKE_SOURCE_DIR}/servatrice/src/issue_reporter.cpp

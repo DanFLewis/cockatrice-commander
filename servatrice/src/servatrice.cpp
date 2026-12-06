@@ -37,7 +37,9 @@
 
 #include <QDateTime>
 #include <QDebug>
+#include "version_string.h"
 #include <QDir>
+#include <QFileInfo>
 #include <QFile>
 #include <QIODevice>
 #include <QLoggingCategory>
@@ -362,6 +364,17 @@ bool Servatrice::initServer()
                                       {}, this);
     if (issueReporter->config().enabled && !issueReporter->config().isConfigured()) {
         qWarning() << "[issues] is enabled but needs a repo (owner/name) and a token; issue filing stays off";
+    }
+
+    // On by default: the queue lives in a "submissions" directory beside the config file. An explicit empty
+    // [submissions] queue_path turns it off.
+    submissionQueue = std::make_unique<SubmissionQueue>(
+        SubmissionsConfig::fromSettings(
+            [this](const QString &key, const QVariant &fallback) { return settingsCache->value(key, fallback); },
+            QFileInfo(settingsCache->fileName()).absoluteDir().filePath(QStringLiteral("submissions"))),
+        QString::fromUtf8(VERSION_STRING));
+    if (submissionQueue->config().isEnabled()) {
+        qInfo() << "Submission queue directory:" << submissionQueue->config().queuePath;
     }
 
     triggerCapPerCommand = qMax(1, settingsCache->value("game/trigger_cap_per_command", 25).toInt());
