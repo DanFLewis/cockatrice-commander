@@ -217,6 +217,10 @@ struct CanonicalCounter
 constexpr CanonicalCounter CANONICAL_COUNTERS[] = {
     {100, "+1/+1"}, {101, "-1/-1"}, {102, "loyalty"}, {103, "lore"}, {104, "defense"}, {105, "charge"},
     {106, "shield"}, {107, "stun"}, {108, "oil"}, {109, "time"}, {110, "finality"},
+    // CR 122.1b keyword counters, spelled as Forge writes them, lowercased.
+    {111, "flying"}, {112, "first strike"}, {113, "double strike"}, {114, "deathtouch"}, {115, "decayed"},
+    {116, "exalted"}, {117, "haste"}, {118, "hexproof"}, {119, "indestructible"}, {120, "lifelink"},
+    {121, "menace"}, {122, "reach"}, {123, "shadow"}, {124, "trample"}, {125, "vigilance"},
 };
 constexpr int MAX_COUNTER_TYPE_LENGTH = 64;
 constexpr int MAX_DYNAMIC_COUNTER_TYPES = 50;
