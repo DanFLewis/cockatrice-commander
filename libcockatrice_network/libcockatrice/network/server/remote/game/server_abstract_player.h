@@ -48,6 +48,7 @@ private:
     /// Validates the preconditions shared by every reveal and resolves the source zone.
     Response::ResponseCode
     resolveRevealZone(const std::string &zoneName, bool hasRecipient, int recipientId, Server_CardZone *&zone);
+public:
     /// Builds the private and public reveal events for an already chosen set of cards and enqueues them.
     Response::ResponseCode revealCards(Server_CardZone *zone,
                                        const QList<Server_Card *> &cardsToReveal,

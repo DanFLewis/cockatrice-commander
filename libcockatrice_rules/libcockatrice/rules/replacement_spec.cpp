@@ -144,6 +144,17 @@ ReplacementSpec::Kind classifyApplied(const CardFace &face, const ScriptAbility 
             enterTapped.payLife = amount;
             return ReplacementSpec::SelfEntersTapped;
         }
+        // SNARL: `Reveal<1/Type;Type[/description]>`: reveal one hand card of one of the listed types.
+        static const QRegularExpression reveal(QStringLiteral("^Reveal<1/([^/>]+)(?:/[^>]*)?>$"));
+        const QRegularExpressionMatch rm = reveal.match(tap.param(QStringLiteral("UnlessCost")).trimmed());
+        if (rm.hasMatch()) {
+            const ValidSelector selector = ValidSelector::parse(rm.captured(1).trimmed().replace(QLatin1Char(';'), QLatin1Char(',')));
+            if (selector.isSupported()) {
+                enterTapped.mode = ReplacementSpec::EnterTapped::UnlessReveal;
+                enterTapped.selector = selector;
+                return ReplacementSpec::SelfEntersTapped;
+            }
+        }
         return ReplacementSpec::Unsupported;
     }
     return ReplacementSpec::Unsupported;

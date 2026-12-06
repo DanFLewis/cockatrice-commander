@@ -70,6 +70,8 @@ struct ReplacementSpec
      *   (`PlayerCountPlayers$LowestLifeTotal`).
      * - `UnlessPayLife`: prompts the controller (`UNLESS_PAY`) to pay `payLife` life or enter tapped
      *   (shocklands `PayLife<2>`, bolt-land MDFCs `PayLife<3>`).
+     * - `UnlessReveal`: prompts the controller (`UNLESS_PAY`) to reveal a hand card matching `selector` or enter
+     *   tapped (`Reveal<1/Plains;Swamp/...>`, `Reveal<1/Elf>`); with no such card in hand it enters tapped.
      */
     struct EnterTapped
     {
@@ -80,9 +82,10 @@ struct ReplacementSpec
             ConditionOpponents,
             ConditionLowestLife,
             UnlessPayLife,
+            UnlessReveal,
         };
         Mode mode = Unconditional;
-        ValidSelector selector;   ///< ConditionPresent
+        ValidSelector selector;   ///< ConditionPresent; UnlessReveal: the hand cards that may be revealed
         ConditionCompare compare; ///< ConditionPresent / ConditionOpponents / ConditionLowestLife
         int payLife = 0;          ///< UnlessPayLife (> 0)
     } enterTapped;
