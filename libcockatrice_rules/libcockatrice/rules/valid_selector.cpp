@@ -246,7 +246,7 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX)
                                         "Self",    "tapped",  "untapped", "EquippedBy",
                                         "EnchantedBy", "AttachedBy", "YouOwn", "OppOwn", "attacking", "blocking",
                                         "nonToken", "!token", "token", "kicked",
-                                        "IsCommander", "IsNotCommander", "ChosenType", "ChosenColor", "IsRemembered", "!IsRemembered", "StrictlyOther"};
+                                        "IsCommander", "IsNotCommander", "ChosenType", "ChosenColor", "IsRemembered", "!IsRemembered", "StrictlyOther", "TargetedPlayerCtrl"};
     ValidSelector selector;
     for (const QString &alternative : text.trimmed().split(QLatin1Char(','))) {
         const QString part = alternative.trimmed();
@@ -260,7 +260,8 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX)
             selector.unsupported.append(term.base.isEmpty() ? QStringLiteral("(empty)") : term.base);
         }
         for (const QString &prop : term.props) {
-            const bool negatedType = prop.startsWith(QLatin1String("non")) && typeProps().contains(prop.mid(3));
+            const bool negatedType = prop.startsWith(QLatin1String("non")) &&
+                                     (typeProps().contains(prop.mid(3)) || subtypeProps().contains(prop.mid(3)));
             QString stat, keyword, counterOp, counterKind;
             bool flag = false;
             bool isX = false;
@@ -295,6 +296,9 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
             m = card.youControl ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("YouOwn")) {
             m = !card.ownerKnown ? Match::Unknown : card.youOwn ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("TargetedPlayerCtrl")) {
+            // Controlled by the player the effect targets; unanswerable when the effect has no player target.
+            m = !card.targetPlayerKnown ? Match::Unknown : card.controlledByTarget ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("OppOwn")) {
             m = !card.ownerKnown ? Match::Unknown : card.youOwn ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("Other") || prop == QLatin1String("StrictlyOther")) {
@@ -372,7 +376,8 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
                                                          : Match::Unknown;
             } else if (typeProps().contains(prop) || subtypeProps().contains(prop)) {
                 m = hasType(card, prop);
-            } else if (prop.startsWith(QLatin1String("non")) && typeProps().contains(prop.mid(3))) {
+            } else if (prop.startsWith(QLatin1String("non")) &&
+                       (typeProps().contains(prop.mid(3)) || subtypeProps().contains(prop.mid(3)))) {
                 m = notType(hasType(card, prop.mid(3)));
             } else {
                 m = Match::Unknown; // a property the server does not know can't be answered
