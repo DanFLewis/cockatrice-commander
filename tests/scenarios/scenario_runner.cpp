@@ -74,6 +74,9 @@ QString g_dir = QFileInfo(__FILE__).absolutePath(); // the source directory; --d
 QString g_cards;
 QString g_transcripts;
 
+// Notice types any player was sent since the last command started (the runner's per-command log of notices).
+static QSet<int> g_noticeTypes;
+
 class LowestRng : public RNG_Abstract
 {
 public:
@@ -104,8 +107,13 @@ public:
     void sendProtocolItem(const SessionEvent &) override
     {
     }
-    void sendProtocolItem(const GameEventContainer &) override
+    void sendProtocolItem(const GameEventContainer &container) override
     {
+        for (const GameEvent &event : container.event_list()) {
+            if (event.HasExtension(Event_GameLogNotice::ext)) {
+                g_noticeTypes.insert(int(event.GetExtension(Event_GameLogNotice::ext).notice_type()));
+            }
+        }
     }
     void sendProtocolItem(const RoomEvent &) override
     {
@@ -244,6 +252,7 @@ private:
     QMap<QString, QPair<int, int>> refs; ///< "Name#2" -> (owner index, card id) as placed by setup, for the log only
     Event_PromptRequest lastPrompt;
     QString lastRefusal;
+    QSet<int> lastNotices; // notice types the last command sent
     Response::ResponseCode lastCode = Response::RespOk;
 
     // ----- loading -------------------------------------------------------------------------------------------------
@@ -536,14 +545,17 @@ private:
     Response::ResponseCode send(Server_Player *player, const GameCommand &command)
     {
         GameEventStorage ges;
+        g_noticeTypes.clear();
         lastCode = player->processGameCommand(command, rc, ges);
         ges.sendToGame(game);
         lastRefusal.clear();
+        lastNotices = g_noticeTypes;
         lastPrompt = {};
         for (const auto *item : ges.getGameEventList()) {
             const GameEvent &event = item->getGameEvent();
             if (event.HasExtension(Event_GameLogNotice::ext)) {
                 const auto &notice = event.GetExtension(Event_GameLogNotice::ext);
+                lastNotices.insert(int(notice.notice_type()));
                 if (notice.notice_type() == Event_GameLogNotice::RESOLVE_REFUSED && lastRefusal.isEmpty()) {
                     lastRefusal = QString::fromStdString(notice.reason());
                 }
@@ -947,6 +959,16 @@ private:
             Server_Player *p = playerOf(it.key());
             if (!p || p->getConceded() != it.value().toBool()) {
                 return QString("%1 conceded is %2, expected %3").arg(it.key()).arg(p && p->getConceded()).arg(it.value().toBool());
+            }
+        }
+        const QJsonObject noticeExp = e["notices"].toObject(); // {"COMMANDER_DAMAGE_LETHAL": true}: sent by the last command
+        for (auto it = noticeExp.begin(); it != noticeExp.end(); ++it) {
+            Event_GameLogNotice::NoticeType type;
+            if (!Event_GameLogNotice::NoticeType_Parse(it.key().toStdString(), &type)) {
+                return "unknown notice type " + it.key();
+            }
+            if (lastNotices.contains(int(type)) != it.value().toBool()) {
+                return QString("notice %1 sent is %2, expected %3").arg(it.key()).arg(lastNotices.contains(int(type))).arg(it.value().toBool());
             }
         }
         if (e.contains("active")) {
