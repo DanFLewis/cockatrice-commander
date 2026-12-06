@@ -1052,6 +1052,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         for (const rules::AbilitySupport &a : support.abilities) {
             if (a.source == source) {
                 fullReasons = a.reasons;
+                gaplog::recordGaps(game, a.reasons, card->getName(), QStringLiteral("SP"), a.api, QStringLiteral("resolve"));
                 break;
             }
         }
@@ -1564,7 +1565,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             rules::checkAbilityLink(link, playerWasChosen, &face.svars, triggerScope, !targetedIdx.isEmpty());
         if (!linkReasons.isEmpty()) {
             skippedWarnings.append(describeSkippedLink(link, linkReasons));
-            gaplog::recordGaps(game, linkReasons, card->getName(), QStringLiteral("link"), link.api, QStringLiteral("resolve"));
+            gaplog::recordGaps(game, linkReasons, card->getName(), QStringLiteral("SP"), link.api, QStringLiteral("resolve"));
             continue;
         }
         if (link.has(QStringLiteral("ValidTgts"))) {
