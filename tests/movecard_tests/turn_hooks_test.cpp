@@ -2,6 +2,9 @@
 
 #include <QList>
 #include <gtest/gtest.h>
+#include <libcockatrice/rng/rng_abstract.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 namespace
 {
