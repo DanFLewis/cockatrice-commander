@@ -686,6 +686,9 @@ public:
     void setPhaseStops(int playerId, quint32 mask);
     qint64 generateArrowId();
     void removeArrows(int newPhase, bool force = false);
+    /// A player's pass-turn: halts at the first skipped phase another player has a stop on, else nextTurn().
+    /// Returns true when it halted.
+    bool passTurn();
     void nextTurn();
     /// Commander rules: every player rolls a d20 at game start, ties among the highest reroll, and the
     /// winner takes the first turn (#145). Each roll is an ordinary Event_RollDie under the roller's id.
