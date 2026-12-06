@@ -796,6 +796,11 @@ void Server_Game::reseatPlayers(const QList<Server_AbstractParticipant *> &order
     sendGameEventContainer(prepareGameEvent(event, -1));
 }
 
+QByteArray Server_Game::gapSalt() const
+{
+    return room && room->getServer() ? room->getServer()->getGapSalt() : QByteArray();
+}
+
 void Server_Game::flushGaps(const QString &reason)
 {
     if (!automateCardEffects || !gapRecorderPtr || gapRecorderPtr->empty()) {

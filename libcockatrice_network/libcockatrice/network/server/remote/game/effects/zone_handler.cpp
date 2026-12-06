@@ -19,6 +19,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_keyword_statics.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
@@ -491,6 +492,7 @@ public:
         std::optional<int> xValue;
         if (spec.cards.usesX()) {
             int xVal = 0;
+            gaplog::QuietProbe probe; // a probe: an unreadable X just leaves the selector open
             if (effectsupport::evalAmount(QStringLiteral("X"), ctx, &xVal)) {
                 xValue = xVal;
             }

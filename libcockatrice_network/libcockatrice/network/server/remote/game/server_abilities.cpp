@@ -157,7 +157,7 @@ AbilityActivation activateAbility(Server_Player *player,
 {
     // GAP-LOG: every refusal of Command_ActivateAbility passes through here.
     gaplog::GapScope scope(player ? player->getGame() : nullptr, source ? source->getName() : QString(),
-                           QStringLiteral("A:%1").arg(abilityIndex));
+                           QStringLiteral("A:%1").arg(abilityIndex), {}, player);
     const AbilityActivation result = activateAbilityImpl(player, library, source, abilityIndex, ges);
     recordActivationGap(player, library, source, abilityIndex, result);
     return result;

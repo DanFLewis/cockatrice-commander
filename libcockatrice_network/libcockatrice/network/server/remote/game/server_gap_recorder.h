@@ -4,9 +4,12 @@
 #include <QDateTime>
 #include <QHash>
 #include <QList>
+#include <QByteArray>
 #include <QString>
 
 class Server_Game;
+class Server_AbstractParticipant;
+class DeckList;
 
 /**
  * GAP-LOG: a silent, structured record of every place the rules engine could not automate something because it
@@ -26,6 +29,8 @@ struct GapRecord
     QString detail;      ///< script text or the refusal wording, with the card name replaced by CARDNAME
     QString triggerMode; ///< the trigger mode (`ChangesZone`) when a trigger is involved
     QString site;        ///< which hook recorded it (`resolve`, `activate`, `trigger`, `mana`, `selector`, ...)
+    QString deckKey;     ///< stable hash of the decklist of the player whose card hit the gap (no deck name or owner)
+    QString playerKey;   ///< pseudonymous player key: HMAC of the user id under a per-server salt; never a name
     int phase = -1;      ///< the game phase when first seen
     int count = 0;
 };
@@ -38,6 +43,7 @@ struct GapReport
     QDateTime ended;
     bool automation = true;
     QString endReason; ///< `ended` or `shutdown`
+    int players = 0;   ///< how many players were in the game (spectators not counted)
     QList<GapRecord> gaps;
 };
 
@@ -75,6 +81,11 @@ public:
     GapRecorder();
     void record(const GapRecord &gap);
     /// Total recordings so far (counts repeats); lets a caller see whether a nested hook already recorded.
+    /// The number of players in the game, as of the latest recording.
+    void setPlayerCount(int count)
+    {
+        playerCount = count;
+    }
     [[nodiscard]] int total() const
     {
         return recorded;
@@ -94,6 +105,7 @@ private:
     QList<GapRecord> records;
     QHash<QString, int> index;
     int recorded = 0;
+    int playerCount = 0;
 };
 
 /// The one entry every fallback site calls. Records nothing unless @p game automates card effects.
@@ -106,6 +118,17 @@ void recordGap(const Server_Game *game,
                const QString &site = {},
                const QString &triggerMode = {});
 
+/// Reads the per-server salt from @p path, creating it (32 random bytes) when it is missing. Empty when the file
+/// cannot be read or written; with no salt, no player key is recorded.
+QByteArray loadOrCreateSalt(const QString &path);
+
+/// Pseudonymous key for a user: hex HMAC-SHA256 of @p userId (the name when the id is unset) under @p salt, cut to
+/// 16 hex characters. Empty when @p salt is empty.
+QString playerKeyFor(const QByteArray &salt, int userId, const QString &fallbackName);
+
+/// Stable key for a decklist: the hash of its cards (main and side), which carries no deck name or owner.
+QString deckKeyFor(const DeckList *deck);
+
 /// Records each reason of @p reasons (reason codes from checkSupport) as one gap.
 void recordGaps(const Server_Game *game,
                 const QStringList &reasons,
@@ -114,12 +137,30 @@ void recordGaps(const Server_Game *game,
                 const QString &api,
                 const QString &site);
 
+/// Evaluates amounts for a probe that tolerates failure: while one is alive on this thread, the amount
+/// evaluator records no `amount:*` gap. Only a failure that leaves work to the player should be recorded.
+class QuietProbe
+{
+public:
+    QuietProbe();
+    ~QuietProbe();
+    QuietProbe(const QuietProbe &) = delete;
+    QuietProbe &operator=(const QuietProbe &) = delete;
+    static bool active();
+};
+
 /// Names the card and ability a command is working on, so gaps reported from rules code (which has no game in
 /// reach) are attributed. Nest freely; the innermost scope wins.
 class GapScope
 {
 public:
-    GapScope(const Server_Game *game, const QString &card, const QString &ability = {}, const QString &api = {});
+    /// @p player is the player whose card is being worked on, when known; otherwise recordGap looks for the
+    /// player whose decklist holds the card.
+    GapScope(const Server_Game *game,
+             const QString &card,
+             const QString &ability = {},
+             const QString &api = {},
+             const Server_AbstractParticipant *player = nullptr);
     ~GapScope();
     GapScope(const GapScope &) = delete;
     GapScope &operator=(const GapScope &) = delete;

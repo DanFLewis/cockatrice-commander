@@ -1653,6 +1653,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 xCtx.sourcePermanent = sourcePermanent;
                 xCtx.players = players;
                 int xVal = 0;
+                gaplog::QuietProbe probe; // a probe: an unreadable X just leaves the pick open
                 if (effectsupport::evalAmount(QStringLiteral("X"), xCtx, &xVal)) {
                     targetX = xVal;
                 }
@@ -3615,6 +3616,7 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
     std::optional<int> targetX;
     if (spec.cards.usesX()) {
         int xVal = 0;
+        gaplog::QuietProbe probe; // a probe: an unreadable X just leaves the query open
         if (effectsupport::evalAmount(QStringLiteral("X"), queryContext, &xVal)) {
             targetX = xVal;
         }
