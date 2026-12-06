@@ -64,6 +64,22 @@ struct ManaAbility
 /// @p extraTypes are types a static gave the permanent (MANA-S7): a granted basic land type adds its intrinsic ability.
 QList<ManaAbility> manaAbilities(const CardFace &face, const QStringList &extraTypes = {});
 
+/// GRANTED-ABILITIES S2: one `AB$ Mana` line a static grants. @c key is `G:<grantorCardId>:<SVar>` (stable while the
+/// grant lasts), @c grantor the grantor's face (the line's SVars live there).
+struct GrantedManaLine
+{
+    QString key;
+    ScriptAbility line;
+    const CardFace *grantor = nullptr;
+};
+
+/// One granted line as a ManaAbility whose `source` is @p key. A rider (`SubAbility$`) or an activation condition is
+/// reported unsupported: both read the grantor's SVars at tap time and the mana path reads the permanent's own face.
+ManaAbility parseGrantedMana(const CardFace &grantor, const ScriptAbility &line, const QString &key);
+
+/// The face's abilities as above, then @p granted ones (always last, so printed positions never move).
+QList<ManaAbility> manaAbilities(const CardFace &face, const QStringList &extraTypes, const QList<GrantedManaLine> &granted);
+
 /// Why ability @p abilityIndex of the face (an `AB$ Mana` or `ManaReflected` line) is not run by the mana path: a
 /// `mana-cost:<part>` naming the cost part it does not pay (`mana-cost:tapXType<1/Creature>`, `mana-cost:X`), else the
 /// parse reasons. Empty when the server taps it for mana, and

@@ -1849,10 +1849,14 @@ Server_Player::cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &r
         choice << QString::fromStdString(pick);
     }
     const QString cardName = card->getFaceDown() ? QString() : card->getName();
-    const ManaTapResult result = ManaTapper(game, this, *library).tap(card, cmd.ability_index(), choice, ges);
+    const ManaTapResult result = ManaTapper(game, this, *library).tap(card, cmd.ability_index(), choice, ges,
+                                                                       QString::fromStdString(cmd.ability_key()));
 
     auto *re = new Response_TapForMana;
     re->set_ability_index(result.abilityIndex);
+    if (!result.abilityKey.isEmpty()) {
+        re->set_ability_key(result.abilityKey.toStdString());
+    }
     re->set_amount(result.amount);
     re->set_restriction_not_tracked(result.restricted);
     for (const QString &option : result.options) {
@@ -1861,6 +1865,9 @@ Server_Player::cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &r
     for (const ManaChoiceOption &opt : result.detailedOptions) {
         Response_TapForMana::Option *pb = re->add_detailed_options();
         pb->set_ability_index(opt.abilityIndex);
+        if (!opt.abilityKey.isEmpty()) {
+            pb->set_ability_key(opt.abilityKey.toStdString());
+        }
         pb->set_mana(opt.mana.toStdString());
         pb->set_amount(opt.amount);
         if (opt.selfDamage > 0) {
