@@ -893,6 +893,12 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen,
         reasons.append(QStringLiteral("unparsed"));
         return reasons;
     }
+    if (withUnless.kind == QLatin1String("AB") && withUnless.has(QStringLiteral("ReduceCost"))) {
+        // REDUCE-COST: the cost is priced where the ability is paid (checkSupport judges the count); not an effect param.
+        ScriptAbility stripped = withUnless;
+        stripped.params.removeIf([](const QPair<QString, QString> &p) { return p.first == QLatin1String("ReduceCost"); });
+        return checkAbilityLink(stripped, playerChosen, svars, triggerScope, hasTarget);
+    }
     // UnlessCost$ (PROMPT-S6) is a prompt in front of the effect: the effect is judged without it.
     const UnlessSpec unless = UnlessSpec::parse(withUnless);
     if (unless.present && !unless.isSupported()) {
@@ -1148,6 +1154,11 @@ FaceSupport checkSupport(const CardFace &face)
             (a.api == QLatin1String("Mana") || a.api == QLatin1String("ManaReflected"))) {
             entry.reasons = manaAbilityReasons(face, i); // the mana path (MANA-S8), not the effect resolver
         } else {
+            // REDUCE-COST: an activated ability's own ReduceCost$ is priced where the ability is paid, so the effect
+            // is judged without it; a count the server can't read keeps the ability manual.
+            if (a.kind == QLatin1String("AB") && a.has(QStringLiteral("ReduceCost"))) {
+                entry.reasons.append(CostModifier::fromAbilityParam(a, face.svars).reasons);
+            }
             checkChain(face, a, entry.reasons, targeted, playerChosen, flow);
             entry.reasons.append(ActivationRestriction::parse(a).reasons);
         }
