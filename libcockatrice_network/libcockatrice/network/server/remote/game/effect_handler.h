@@ -177,6 +177,12 @@ public:
     /// Cards in the other zones named here pass the resolver's target check and the valid-target query with the
     /// same selector (`ValidTgts$`) matching as battlefield cards, and the controller is the zone's player.
     [[nodiscard]] virtual QStringList targetZones() const;
+    /// targetZones() for one link: a family whose links differ in where the target is chosen (`TgtZone$`) narrows it
+    /// here. A list that does not name the battlefield excludes it.
+    [[nodiscard]] virtual QStringList targetZonesFor(const rules::ScriptAbility &) const
+    {
+        return targetZones();
+    }
     /// Whether this family resolves @p link. A family registered for an API it covers only in part (a RemoveCounter
     /// with a kind pick) says no for the rest, and the built-in effect resolves those.
     [[nodiscard]] virtual bool handles(const rules::ScriptAbility &) const
