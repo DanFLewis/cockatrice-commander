@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/combat_restriction.h>
+#include <libcockatrice/rules/effects/effect_static.h>
 
 using namespace rules;
 
@@ -246,4 +247,60 @@ TEST(CombatRestriction, CombinedWithConditionStaysUnsupported)
 {
     const CombatRestriction r = parse("Mode$ CantAttack,CantBlock | ValidCard$ Card.Self | CheckSVar$ X");
     EXPECT_FALSE(r.isSupported());
+}
+
+// HIDDEN-KW: `AddHiddenKeyword$ CARDNAME can't block.` on a Continuous static is a CantBlock restriction.
+TEST(CombatRestriction, HiddenKeywordCantBlock)
+{
+    const CombatRestriction r = parse("Mode$ Continuous | AffectedZone$ Battlefield | Affected$ Creature.withoutFlying | "
+                                      "AddHiddenKeyword$ CARDNAME can't block. | Description$ Creatures without flying can't block this turn.");
+    EXPECT_EQ(r.kind, CombatRestriction::CantBlock);
+    EXPECT_TRUE(r.isSupported());
+    CardFacts ground = creature();
+    ground.keywordsKnown = true;
+    EXPECT_EQ(r.blocker.matches(ground), Match::Yes);
+    CardFacts flier = ground;
+    flier.keywords = {"Flying"};
+    EXPECT_EQ(r.blocker.matches(flier), Match::No);
+}
+
+TEST(CombatRestriction, HiddenKeywordCantAttackAndBoth)
+{
+    const CombatRestriction a = parse("Mode$ Continuous | Affected$ Creature | AddHiddenKeyword$ CARDNAME can't attack.");
+    EXPECT_EQ(a.kind, CombatRestriction::CantAttack);
+    EXPECT_FALSE(a.alsoCantBlock);
+    EXPECT_TRUE(a.isSupported());
+    const CombatRestriction both = parse("Mode$ Continuous | Affected$ Creature.cmcEQChosen | "
+                                         "AddHiddenKeyword$ CARDNAME can't attack or block.");
+    EXPECT_EQ(both.kind, CombatRestriction::CantAttack);
+    EXPECT_TRUE(both.alsoCantBlock);
+}
+
+TEST(CombatRestriction, HiddenKeywordOtherStaticsStayNone)
+{
+    EXPECT_EQ(parse("Mode$ Continuous | Affected$ Creature | AddHiddenKeyword$ CARDNAME can't be blocked.").kind,
+              CombatRestriction::None);
+    EXPECT_EQ(parse("Mode$ Continuous | Affected$ Creature | AddPower$ 1 | AddHiddenKeyword$ CARDNAME can't block.").kind,
+              CombatRestriction::None);
+    EXPECT_FALSE(parse("Mode$ Continuous | Affected$ Creature | AddHiddenKeyword$ CARDNAME can't block. | IsPresent$ Gate")
+                     .isSupported());
+}
+
+TEST(CombatRestriction, HiddenKeywordReusableByPump)
+{
+    const CombatRestriction r =
+        CombatRestriction::fromHiddenKeyword(QStringLiteral("CARDNAME can't block."), ValidSelector::parse("Card"));
+    EXPECT_EQ(r.kind, CombatRestriction::CantBlock);
+    EXPECT_EQ(CombatRestriction::fromHiddenKeyword(QStringLiteral("Shroud"), ValidSelector::parse("Card")).kind,
+              CombatRestriction::None);
+}
+
+TEST(CombatRestriction, EffectWithHiddenKeywordStaticIsSupported)
+{
+    QMap<QString, QString> svars;
+    svars["KWPump"] = "Mode$ Continuous | AffectedZone$ Battlefield | Affected$ Creature.withoutFlying | "
+                      "AddHiddenKeyword$ CARDNAME can't block. | Description$ x";
+    const EffectStaticSpec spec = EffectStaticSpec::parse(
+        ScriptAbility::parse("DB$ Effect | StaticAbilities$ KWPump | AILogic$ Evasion"), svars);
+    EXPECT_TRUE(spec.supported()) << spec.reasons.join(",").toStdString();
 }

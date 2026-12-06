@@ -71,8 +71,16 @@ struct CombatRestriction
         return kind != None && reasons.isEmpty();
     }
 
-    /// Parses a `Mode$` static; None for any other line.
+    /// Parses a `Mode$` static; None for any other line. A `Mode$ Continuous` static whose only effect is
+    /// `AddHiddenKeyword$ CARDNAME can't block.` (also `can't attack.` / `can't attack or block.`) reads as the
+    /// matching CantBlock / CantAttack restriction on its `Affected$` creatures (HIDDEN-KW).
     static CombatRestriction parse(const ScriptAbility &ability);
+
+    /// HIDDEN-KW: the restriction a hidden keyword text implies for the cards @p affected selects: `CARDNAME can't
+    /// block.` is CantBlock, `CARDNAME can't attack.` CantAttack, `CARDNAME can't attack or block.` CantAttack with
+    /// alsoCantBlock. None for any other text (several keywords, `can't be blocked`, ...). Reusable by the Pump
+    /// path (`KW.HIDDEN CARDNAME can't block.`).
+    static CombatRestriction fromHiddenKeyword(const QString &keywordText, const ValidSelector &affected);
 };
 
 } // namespace rules
