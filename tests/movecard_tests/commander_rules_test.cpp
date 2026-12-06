@@ -30,6 +30,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_player_properties_changed.pb.h>
+#include <libcockatrice/protocol/pb/event_roll_die.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/room_event.pb.h>
@@ -51,6 +52,20 @@ class LowestRng : public RNG_Abstract
 public:
     unsigned int rand(int min, int) override
     {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+// Returns queued values for d20 rolls (the first-player roll-off), the lowest value for everything else.
+class D20Rng : public RNG_Abstract
+{
+public:
+    QList<int> d20;
+    unsigned int rand(int min, int max) override
+    {
+        if (min == 1 && max == 20 && !d20.isEmpty()) {
+            return static_cast<unsigned int>(d20.takeFirst());
+        }
         return static_cast<unsigned int>(min);
     }
 };
@@ -82,6 +97,9 @@ public:
             if (event.HasExtension(Event_GameLogNotice::ext)) {
                 notices.append(event.GetExtension(Event_GameLogNotice::ext).notice_type());
             }
+            if (event.HasExtension(Event_RollDie::ext)) {
+                rolls.append({event.player_id(), static_cast<int>(event.GetExtension(Event_RollDie::ext).value())});
+            }
             if (event.HasExtension(Event_PlayerPropertiesChanged::ext)) {
                 const auto &props = event.GetExtension(Event_PlayerPropertiesChanged::ext).player_properties();
                 if (props.has_monarch()) {
@@ -90,7 +108,8 @@ public:
             }
         }
     }
-    QList<int> notices; // log notices this client was sent, in order
+    QList<int> notices;           // log notices this client was sent, in order
+    QList<QPair<int, int>> rolls; // (player id, value) of each die roll this client was sent
     QList<QPair<int, bool>> monarchChanges;
     void sendProtocolItem(const RoomEvent &) override
     {
@@ -858,6 +877,40 @@ TEST_F(CommanderRulesTest, ActiveMonarchConcedingClearsBeforeAssigningNextPlayer
     ASSERT_GE(uiB->monarchChanges.size(), 2);
     EXPECT_EQ(uiB->monarchChanges[0], (QPair<int, bool>{active->getPlayerId(), false}));
     EXPECT_EQ(uiB->monarchChanges[1], (QPair<int, bool>{game->getActivePlayer(), true}));
+}
+
+TEST_F(CommanderRulesTest, HighestD20RollTakesTheFirstTurn)
+{
+    D20Rng d20Rng;
+    d20Rng.d20 = {7, 15, 12}; // A, B, C in seat order
+    rng = &d20Rng;
+    startGame(true, 3);
+
+    EXPECT_EQ(game->getActivePlayer(), playerB->getPlayerId());
+    const QList<QPair<int, int>> expected = {
+        {playerA->getPlayerId(), 7}, {playerB->getPlayerId(), 15}, {playerC->getPlayerId(), 12}};
+    EXPECT_EQ(uiA->rolls, expected);
+    rng = &testRng;
+}
+
+TEST_F(CommanderRulesTest, TiedHighestRollsRollAgain)
+{
+    D20Rng d20Rng;
+    d20Rng.d20 = {18, 3, 18, 9, 16}; // A and C tie on 18; C wins the reroll
+    rng = &d20Rng;
+    startGame(true, 3);
+
+    EXPECT_EQ(game->getActivePlayer(), playerC->getPlayerId());
+    ASSERT_EQ(uiB->rolls.size(), 5);
+    EXPECT_EQ(uiB->rolls.at(3), qMakePair(playerA->getPlayerId(), 9));
+    EXPECT_EQ(uiB->rolls.at(4), qMakePair(playerC->getPlayerId(), 16));
+    rng = &testRng;
+}
+
+TEST_F(CommanderRulesTest, NoRollOffWithoutCommanderRules)
+{
+    startGame(false);
+    EXPECT_TRUE(uiA->rolls.isEmpty());
 }
 
 } // namespace
