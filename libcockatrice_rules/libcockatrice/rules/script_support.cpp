@@ -313,8 +313,17 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
     if (ability.api == QLatin1String("Token")) {
         const TokenEffect token = TokenEffect::parse(ability, svars);
         reasons.append(token.unsupported);
-        if (token.ownerIsTargetedController && !hasTarget) {
-            reasons.append(QStringLiteral("token-owner:TargetedController"));
+        if (token.owner.kind == PlayerSpec::Kind::TargetedController) {
+            if (!hasTarget) {
+                reasons.append(QStringLiteral("token-owner:TargetedController"));
+            }
+        } else if (token.owner.kind == PlayerSpec::Kind::ChosenPlayer) {
+            if (!playerChosen) {
+                reasons.append(QStringLiteral("token-owner:ChosenPlayer"));
+            }
+        } else if (token.owner.kind != PlayerSpec::Kind::Unsupported &&
+                   !definedPlayerSupported(token.owner.form, triggerScope)) {
+            reasons.append(QStringLiteral("token-owner:") + token.owner.form);
         }
         if (!token.amountExpr.isEmpty() && svars &&
             !triggerValuesAvailable(CountExpr::parseAmount(token.amountExpr, *svars), triggerScope)) {

@@ -49,6 +49,15 @@ QString planPumpArm(PlanArmContext &arm,
     // A counted amount (+X) sees the tokens earlier Token links plan (EffectPlanContext::plannedTokenFacts).
     // Tokens some other link makes (a copy, a played token) aren't modelled, so after those the count would
     // be read without them and the pump would silently do nothing: the resolve is left to the player.
+    auto failOrSkipPump = [&](const QString &reason) -> QString {
+        if (supportedEffects > 0) {
+            arm.skippedWarnings.append(
+                QStringLiteral("Pump: could not work out power or toughness from the board; apply by hand"));
+            outcome = ArmOutcome::Continue;
+            return {};
+        }
+        return reason;
+    };
     if (tokensPlanned > plannedTokenFacts.size()) {
         bool literal = true;
         for (const char *key : {"NumAtt", "NumDef"}) {
@@ -58,15 +67,16 @@ QString planPumpArm(PlanArmContext &arm,
             }
         }
         if (!literal) {
-            return QStringLiteral("a pump counted from the board after a link that creates tokens: resolve it by "
-                                  "hand");
+            return failOrSkipPump(QStringLiteral(
+                "a pump counted from the board after a link that creates tokens: resolve it by hand"));
         }
     }
     if (!effectsupport::amountOf(link, QStringLiteral("NumAtt"), handlerContext, &proto.addPower,
                                  QStringLiteral("0")) ||
         !effectsupport::amountOf(link, QStringLiteral("NumDef"), handlerContext, &proto.addToughness,
                                  QStringLiteral("0"))) {
-        return QStringLiteral("this spell has no power or toughness amount the server can work out; resolve it by hand");
+        return failOrSkipPump(
+            QStringLiteral("this spell has no power or toughness amount the server can work out; resolve it by hand"));
     }
     proto.addKeywords = rules::pumpKeywords(link.param(QStringLiteral("KW")));
     proto.sourceName = nameOf(card);
