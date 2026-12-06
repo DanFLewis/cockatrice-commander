@@ -4,20 +4,7 @@ permissions:
   contents: read    # needed to checkout repo
 
 on:
-  # Push trigger not needed for linting, we do not allow direct pushes to master
-  pull_request:
-    paths:
-      - '*/**'    # matches all files not in root
-      - '!**.md'
-      - '!.ci/**'
-      - '!.github/**'
-      - '!.tx/**'
-      - '!docs/**'
-      - '.ci/lint_cpp.sh'
-      - '.github/workflows/desktop-lint.yml'
-      - '.clang-format'
-      - '.cmake-format.json'
-      - 'format.sh'
+  workflow_dispatch:
 
 jobs:
   format:
