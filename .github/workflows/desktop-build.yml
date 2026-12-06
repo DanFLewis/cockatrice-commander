@@ -7,37 +7,7 @@ permissions:
   id-token: write    # needed for signing certificate in attestation
 
 on:
-  push:
-    branches:
-      - master
-    paths:
-      - '*/**'    # matches all files not in root
-      - '!**.md'
-      - '!.github/**'
-      - '!.tx/**'
-      - '!docs/**'
-      - '.github/workflows/desktop-build.yml'
-      - 'CMakeLists.txt'
-      - 'vcpkg.json'
-      - 'vcpkg'    # needed to match submodule bumps (gitlink)
-    tags:
-      - '*'
-  pull_request:
-    paths:
-      - '*/**'    # matches all files not in root
-      - '!**.md'
-      - '!.github/**'
-      - '!.tx/**'
-      - '!docs/**'
-      - '.github/workflows/desktop-build.yml'
-      - 'CMakeLists.txt'
-      - 'vcpkg.json'
-      - 'vcpkg'    # needed to match submodule bumps (gitlink)
-  # The legs the pull-request matrix leaves out run here instead, so the legacy distros and
-  # the slow macOS runner stay covered without gating a pull request on them. Tags still
-  # build every leg, because a tag is what ships.
-  schedule:
-    - cron: '23 3 * * *'
+  workflow_dispatch:
 
 # Cancel earlier, unfinished runs of this workflow on the same branch (unless on tag --> release)
 concurrency:

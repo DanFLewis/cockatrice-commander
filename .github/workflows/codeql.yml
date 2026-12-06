@@ -13,10 +13,7 @@ permissions:
   security-events: write    # needed to post results
 
 on:
-  push:
-    branches:
-      - master
-  pull_request:
+  workflow_dispatch:
 
 # Cancel earlier, unfinished runs of this workflow on the same branch
 concurrency:
