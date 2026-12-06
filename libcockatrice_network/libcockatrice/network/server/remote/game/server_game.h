@@ -185,6 +185,9 @@ private:
     static constexpr int END_PHASE = 10;
     static constexpr int MAXIMUM_HAND_SIZE = 7;
     void runCleanupHooks(GameEventStorage &ges);
+    /// UntapOtherPlayer statics: untaps what they name during the new active player's untap step (cards on the
+    /// active player's own side untap through the player's own untap).
+    void untapForOtherPlayerStatics();
     int inactivityCounter;
     int startTimeOfThisGame, secondsElapsed;
     bool firstGameStarted;
