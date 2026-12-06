@@ -665,6 +665,10 @@ Response::ResponseCode Server_ProtocolHandler::cmdLogin(const Command_Login &cmd
     for (int i = 0; i < featureCount; ++i) {
         receivedClientFeatures.insert(nameFromStdString(cmd.clientfeatures(i)).simplified(), false);
     }
+    advertisedClientFeatures.clear();
+    for (auto it = receivedClientFeatures.constBegin(); it != receivedClientFeatures.constEnd(); ++it) {
+        advertisedClientFeatures.insert(it.key());
+    }
 
     missingClientFeatures =
         features.identifyMissingFeatures(receivedClientFeatures, server->getServerRequiredFeatureList());
@@ -1140,6 +1144,9 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
 
     QString description = nameFromStdString(cmd.description());
     bool commanderRules = cmd.has_commander_rules() && cmd.commander_rules();
+    if (commanderRules && !hasClientFeature(COMMANDER_RULES_CLIENT_FEATURE)) {
+        return refuseCommanderRulesClient(rc);
+    }
     const bool automateCardEffects = cmd.has_automate_card_effects() && cmd.automate_card_effects();
     if (automateCardEffects && !server->getCardScriptLibrary()) {
         return Response::RespFunctionNotAllowed; // never silently create a manual game instead
