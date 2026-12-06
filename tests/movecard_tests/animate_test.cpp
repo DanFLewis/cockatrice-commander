@@ -94,11 +94,7 @@ const char *kScripts[][2] = {
     {"rally", "Name:Test Rally\nManaCost:2 G\nTypes:Sorcery\nA:SP$ AnimateAll | ValidCards$ Land.YouCtrl | Power$ 2 | Toughness$ 2 | Types$ Creature | Keywords$ Haste\n"},
     {"rallyforever", "Name:Test Rally Forever\nManaCost:2 G\nTypes:Sorcery\nA:SP$ AnimateAll | ValidCards$ Land | Power$ 1 | Toughness$ 1 | Types$ Creature | Duration$ Permanent\n"},
     {"hostly", "Name:Test Hostly\nManaCost:2 G\nTypes:Sorcery\nA:SP$ Animate | ValidTgts$ Land | Power$ 1 | Toughness$ 1 | Duration$ UntilHostLeavesPlay\n"},
-    {"stay", "Name:Test Stay
-ManaCost:1 G
-Types:Instant
-A:SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Types$ Creature | Duration$ UntilYourNextTurn
-"},
+    {"stay", "Name:Test Stay\nManaCost:1 G\nTypes:Instant\nA:SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Types$ Creature | Duration$ UntilYourNextTurn\n"},
     {"meadow", "Name:Test Meadow\nTypes:Land\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -356,7 +352,7 @@ TEST_F(AnimateTest, PermanentDurationSurvivesTheTurnAndLeavesWithThePermanent)
 
 TEST_F(AnimateTest, UntilYourNextTurnSurvivesTheTurnAndLapsesAtYourNextTurn)
 {
-    EXPECT_TRUE(reasons("SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Duration$ UntilYourNextTurn").isEmpty());
+    EXPECT_TRUE(rules::checkAbilityLink(rules::ScriptAbility::parse("SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Duration$ UntilYourNextTurn"), false, nullptr).isEmpty());
     startGame();
     Server_Card *land = put(players[0], "Test Meadow", ZoneNames::TABLE);
     Server_Card *spell = put(players[0], "Test Stay", ZoneNames::STACK);

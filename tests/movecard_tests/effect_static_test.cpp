@@ -94,18 +94,8 @@ const char *kScripts[][2] = {
     {"rally", "Name:Test Rally\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Pump\nSVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
     {"gust", "Name:Test Gust\nManaCost:1 G\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Wings\nSVar:Wings:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Trample\n"},
     {"smoke", "Name:Test Smoke\nManaCost:1 R\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ NoBlock\nSVar:NoBlock:Mode$ CantBlockBy | ValidAttacker$ Creature.YouCtrl\n"},
-    {"bond", "Name:Test Bond
-ManaCost:1 W
-Types:Instant
-A:SP$ Effect | StaticAbilities$ Pump | Duration$ UntilYourNextTurn
-SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1
-"},
-    {"charter", "Name:Test Charter
-ManaCost:1 W
-Types:Instant
-A:SP$ Effect | StaticAbilities$ Pump | Duration$ Permanent
-SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1
-"},
+    {"bond", "Name:Test Bond\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Pump | Duration$ UntilYourNextTurn\nSVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
+    {"charter", "Name:Test Charter\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Pump | Duration$ Permanent\nSVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
     {"junk", "Name:Test Junk\nManaCost:1 R\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Hand | Duration$ Permanent\nSVar:Hand:Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited\n"},
     // FX-S3: an Effect with a trigger, until end of turn (Vow) and for good (Seal, an emblem).
     {"vow", "Name:Test Vow\nManaCost:1 W\nTypes:Sorcery\nA:SP$ Effect | Triggers$ Upkeep | Duration$ EOT\n"
@@ -137,7 +127,7 @@ SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddTough
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Rally", "Test Rally", "Test Rally", "Test Bond", "Test Charter", "Test Vow", "Test Seal", "Test Odd", "Test Smoke", "Test Junk", "Test Gust", "Test Boon", "Test Gift", "Test Pall", "Test Twin", "Test Hush", "Test Spark", "Test Spark", "Test Spark", "Test Spark", "Test Spark", "Test Spark"}) {
+    for (const char *name : {"Test Rally", "Test Rally", "Test Rally", "Test Bond", "Test Bond", "Test Charter", "Test Vow", "Test Seal", "Test Odd", "Test Smoke", "Test Junk", "Test Gust", "Test Boon", "Test Gift", "Test Pall", "Test Twin", "Test Hush", "Test Spark", "Test Spark", "Test Spark", "Test Spark", "Test Spark", "Test Spark"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -520,7 +510,7 @@ TEST_F(EffectStaticTest, TriggersSupportCheck)
     EXPECT_TRUE(emblem.permanent);
     EXPECT_TRUE(parse("SP$ Effect | StaticAbilities$ Pump | Triggers$ Up").supported());
     EXPECT_FALSE(parse("SP$ Effect | StaticAbilities$ Hand | Triggers$ Up").supported());
-    EXPECT_FALSE(parse("SP$ Effect | StaticAbilities$ Pump | Duration$ Permanent").supported()); // a permanent static alone stays manual
+    EXPECT_TRUE(parse("SP$ Effect | StaticAbilities$ Pump | Duration$ Permanent").supported()); // a permanent static is run now (DURATIONS)
     EXPECT_FALSE(parse("SP$ Effect | Triggers$ Bad").supported());
     EXPECT_FALSE(parse("SP$ Effect | Triggers$ Elsewhere").supported());
     EXPECT_FALSE(parse("SP$ Effect | Triggers$ NoChain").supported());
