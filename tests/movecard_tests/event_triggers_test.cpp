@@ -17,6 +17,7 @@
 #include "server_test_helpers.h"
 
 #include <QFile>
+#include <libcockatrice/rules/script_support.h>
 #include <QList>
 #include <QProcessEnvironment>
 #include <iostream>
@@ -210,6 +211,26 @@ const char *kScripts[][2] = {
     {"etb_land", "Name:Test Etb Land\nManaCost:2\nTypes:Artifact\n"
                  "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Land.YouCtrl | "
                  "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"dies_power_gain", "Name:Test Dies Power Gain
+ManaCost:2
+Types:Artifact
+"
+                        "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.YouCtrl | "
+                        "TriggerZones$ Battlefield | Execute$ TrigGain
+SVar:TrigGain:DB$ GainLife | LifeAmount$ X
+"
+                        "SVar:X:TriggeredCard$CardPower
+"},
+    {"etb_power_gain", "Name:Test Etb Power Gain
+ManaCost:2
+Types:Artifact
+"
+                       "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | "
+                       "TriggerZones$ Battlefield | Execute$ TrigGain
+SVar:TrigGain:DB$ GainLife | LifeAmount$ X
+"
+                       "SVar:X:TriggeredCard$CardPower
+"},
     {"hurt", "Name:Test Hurt\nManaCost:B\nTypes:Sorcery\nA:SP$ LoseLife | Defined$ Opponent | LifeAmount$ 3\n"},
     {"mill_spell", "Name:Test Mill Spell\nManaCost:U\nTypes:Sorcery\nA:SP$ Mill | Defined$ Opponent | NumCards$ 2\n"},
 };
@@ -936,3 +957,69 @@ TEST_F(EventTriggersTest, PanharmoniconDoublesNothingWithAutomationOff)
 }
 
 } // namespace
+
+/// EVENT-CARD-AMOUNTS: a Triggered* amount reads the event card's last-known facts, also after the card left.
+TEST_F(EventTriggersTest, TriggeredCardAmountReadsTheDiedCreatureLastKnownPowerAndUndoes)
+{
+    startGame();
+    place(players[0], "Test Dies Power Gain", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_TRUE(offers(players[0]).isEmpty());
+    ASSERT_EQ(moveCmd(players[0], {bear}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    const int life = players[0]->getCounters().value(0)->getCount();
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life + 2)
+        << "the bear is in the graveyard; its power as it died (2) is the amount";
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life) << "undo takes the life back";
+}
+
+TEST_F(EventTriggersTest, TriggeredCardAmountForAnEnteredCreatureThatLeftBeforeResolveUsesItsLastKnownFacts)
+{
+    startGame();
+    place(players[0], "Test Etb Power Gain", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::HAND);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_EQ(moveCmd(players[0], {bear}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(moveCmd(players[0], {bear}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    const int life = players[0]->getCounters().value(0)->getCount();
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life + 2) << "gone from the battlefield: last-known power";
+}
+
+TEST_F(EventTriggersTest, TriggeredCardAmountOffNothingIsOffered)
+{
+    startGame(false);
+    place(players[0], "Test Dies Power Gain", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(moveCmd(players[0], {bear}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+TEST_F(EventTriggersTest, RealTriggeredCardPowerScriptsNoLongerReportTheirAmount)
+{
+    const QByteArray folder = qgetenv("FORGE_CARDSFOLDER");
+    if (folder.isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER is not set";
+    }
+    for (const char *path : {"d/death_watch.txt", "c/cacophony_scamp.txt", "d/dreadhorde_butcher.txt", "d/dying_wish.txt"}) {
+        QFile file(QString::fromLocal8Bit(folder) + QLatin1Char('/') + QLatin1String(path));
+        ASSERT_TRUE(file.open(QIODevice::ReadOnly)) << path;
+        server.library.addScript(QString::fromLatin1(path), QString::fromUtf8(file.readAll()));
+    }
+    for (const char *name : {"Death Watch", "Cacophony Scamp", "Dreadhorde Butcher", "Dying Wish"}) {
+        const auto script = server.library.find(QString::fromLatin1(name)).script;
+        ASSERT_NE(script, nullptr) << name;
+        const rules::FaceSupport support = rules::checkSupport(script->faces.first());
+        for (const rules::AbilitySupport &ab : support.abilities) {
+            for (const QString &reason : ab.reasons) {
+                EXPECT_FALSE(reason.startsWith(QLatin1String("expr:")) && reason.contains(QLatin1String("Amount")))
+                    << name << ": " << ab.reasons.join(", ").toStdString();
+                EXPECT_FALSE(reason.contains(QLatin1String("TriggeredCard$"))) << name << ": " << reason.toStdString();
+            }
+        }
+    }
+}

@@ -67,6 +67,13 @@ struct TriggerEventRecord
     int defendingPlayer = -1;
     /// The controller of the attacking creature (Defined$ TriggeredAttackerController).
     int attackerController = -1;
+    /// EVENT-CARD-AMOUNTS: the event card's last-known facts (power, toughness, mana value, colours, types) as they were
+    /// when the event happened, for `TriggeredCard$CardPower` and kin; unset when the mode supplies none or the card
+    /// was hidden. Survives the card leaving its zone. Z: n/a (lives on the offer token, which is destroyed on resolve
+    /// or decline); R: no (server-only, like every field here); U: yes (the whole record is in the card snapshot).
+    std::optional<rules::CardFacts> cardLki;
+    /// The controller of cardLki's card when the event happened (-1 unknown), so youControl is right for the resolver.
+    int cardLkiController = -1;
 
     [[nodiscard]] Server_Card *cardPtr() const;
     [[nodiscard]] Server_Card *spellPtr() const;
