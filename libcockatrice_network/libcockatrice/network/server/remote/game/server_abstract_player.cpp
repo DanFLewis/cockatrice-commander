@@ -1329,7 +1329,18 @@ Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
                                                     const QString &pt,
                                                     const AbilityTokenMark &mark)
 {
-    auto *card = new Server_Card(cardRef, newCardId(), xCoord, yCoord);
+    int tokenId = -1;
+    if (nextTokenId >= 0) {
+        bool taken = false;
+        for (const Server_CardZone *z : zones) {
+            for (const Server_Card *c : z->getCards()) {
+                taken = taken || c->getId() == nextTokenId;
+            }
+        }
+        tokenId = taken ? -1 : nextTokenId;
+        nextTokenId = -1;
+    }
+    auto *card = new Server_Card(cardRef, tokenId >= 0 ? tokenId : newCardId(), xCoord, yCoord);
     card->moveToThread(thread());
     // Marked before the create event goes out, so clients see an ability and not a copy of its source.
     if (mark.abilityIndex >= 0) {
