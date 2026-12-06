@@ -1,0 +1,111 @@
+#ifndef COCKATRICE_SERVER_PLAY_PERMISSIONS_H
+#define COCKATRICE_SERVER_PLAY_PERMISSIONS_H
+
+#include <QByteArray>
+#include <QHash>
+#include <QList>
+#include <QSet>
+#include <QString>
+
+class Server_Game;
+class GameEventStorage;
+class GameCommand;
+class ServerInfo_PlayState;
+class ServerInfo_PlayerProperties;
+
+namespace rules
+{
+class CardScriptLibrary;
+}
+
+/**
+ * PLAY-PERMISSION: "this player may play this card from zone Z" and the per-turn land-play count.
+ *
+ * Advisory only. Manual play from any zone works exactly as before; the permission list is shown to clients and
+ * consulted when a land is played from a zone other than the hand. Nothing here runs with automation off.
+ *
+ * Two sources feed one list. Statics (`Mode$ Continuous | MayPlay$ True`, read by rules::PlayPermissionStatic) are
+ * recomputed from the board on every call, so they cannot go stale. Grants are stored: an Effect that says "you may
+ * play those cards this turn" calls PlayPermissionBook::add() and nothing else needs wiring.
+ */
+namespace serverrules
+{
+
+enum class PlayDuration
+{
+    ThisTurn = 1,          ///< ends when the turn it was granted in ends
+    UntilYourNextTurn = 2, ///< ends when the permitted player's next turn begins
+    WhileSource = 3,       ///< lasts while the source card stays where it was
+};
+
+/// One permission, derived or stored.
+struct PlayPermission
+{
+    int playerId = -1;       ///< who may play the card
+    int cardPlayerId = -1;   ///< owner of the zone the card is in
+    QString zone;            ///< zone name (ZoneNames::GRAVE, EXILE, DECK)
+    int cardId = -1;
+    int sourcePlayerId = -1;
+    int sourceCardId = -1;   ///< -1: no source card
+    QString sourceZone;      ///< zone the source must stay in for WhileSource (ZoneNames::TABLE for a static)
+    PlayDuration duration = PlayDuration::WhileSource;
+    int epoch = 0;           ///< Server_Game::getTurnHistoryEpoch() when granted (stored grants)
+};
+
+/// Stored grants. One per game, owned by Server_Game. Not serialized itself: clients get the derived list.
+class PlayPermissionBook
+{
+public:
+    /// Adds a grant (the caller sets epoch from the game). Duplicates of the same player+card+source are replaced.
+    void add(const PlayPermission &grant);
+    /// Snapshot and restore, for an effect's undo: restore() puts back exactly what snapshot() returned.
+    [[nodiscard]] QList<PlayPermission> snapshot() const
+    {
+        return grants;
+    }
+    void restore(const QList<PlayPermission> &saved)
+    {
+        grants = saved;
+    }
+    [[nodiscard]] const QList<PlayPermission> &all() const
+    {
+        return grants;
+    }
+
+private:
+    friend QList<PlayPermission> playPermissionsOf(Server_Game *, const rules::CardScriptLibrary &, int);
+    friend void flushPlayState(Server_Game *, GameEventStorage &);
+    QList<PlayPermission> grants;
+    int lastEpoch = 0;
+    QHash<int, QByteArray> sent; ///< last state broadcast per player; delivery dedupe only
+};
+
+/// Most lands @p playerId may play this turn. 1 today; AdjustLandPlays-style statics will raise it here.
+int maxLandPlays(Server_Game *game, int playerId);
+
+/// Everything @p playerId may play from another zone right now: statics read from the board plus stored grants that
+/// are still valid (card still in its zone, source still in place, duration not over). Expired grants are dropped.
+QList<PlayPermission> playPermissionsOf(Server_Game *game, const rules::CardScriptLibrary &library, int playerId);
+
+/// Fills ServerInfo_PlayerProperties.play_state for @p playerId (nothing with automation off).
+void fillPlayState(Server_Game *game, int playerId, ServerInfo_PlayerProperties &props);
+
+/// What a manual Command_MoveCard may be consulted about, captured before it runs (the permission ends once the card
+/// has left its zone).
+struct PlayCheck
+{
+    bool relevant = false;
+    QSet<int> permittedCardIds;
+    QString startZone;
+};
+PlayCheck beginManualPlay(Server_Game *game, int playerId, const GameCommand &command);
+/// After a successful Command_MoveCard: counts lands the player put onto their battlefield from the hand, or from a
+/// zone they had a permission for, and posts LAND_PLAY_LIMIT when that is more than they may play.
+void finishManualPlay(Server_Game *game, int playerId, const PlayCheck &check, GameEventStorage &ges);
+
+/// After every command: sends Event_PlayerPropertiesChanged with the new play_state for each player whose state changed.
+void flushPlayState(Server_Game *game, GameEventStorage &ges);
+
+} // namespace serverrules
+
+#endif
