@@ -160,7 +160,7 @@ const char *kScripts[][2] = {
     {"jab", "Name:Test Jab\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Opponent | NumDmg$ 2\n"},
     {"wardbear", "Name:Test Ward Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Hexproof\n"},
     {"mantle", "Name:Test Mantle\nManaCost:2 W\nTypes:Enchantment\n"
-               "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player | Prevent$ True\n"},
+               "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player | Prevent$ True | PlayerTurn$ True\n"},
     {"churn", "Name:Test Churn\nManaCost:1 U\nTypes:Sorcery\nA:SP$ Mill | ValidTgts$ Player | NumCards$ 2\n"},
     {"grind", "Name:Test Grind\nManaCost:U\nTypes:Sorcery\nA:SP$ Mill | NumCards$ 3 | Defined$ You\n"},
     {"crown", "Name:Test Crown\nManaCost:2 W\nTypes:Sorcery\nA:SP$ BecomeMonarch | Defined$ You\n"},
@@ -219,7 +219,7 @@ const char *kScripts[][2] = {
     {"shrouded", "Name:Test Shrouded\nManaCost:2\nTypes:Creature Elf\nPT:1/1\n"
                  "T:Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw\n"
                  "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"
-                 "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player | Prevent$ True\n"},
+                 "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player | Prevent$ True | PlayerTurn$ True\n"},
     {"flamegale", "Name:Test Flame\nManaCost:R\nTypes:Instant\n"
                   "T:Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw\n"
                   "SVar:TrigDraw:DB$ Draw | NumCards$ 1\nAlternateMode:Split\n\nALTERNATE\n\n"

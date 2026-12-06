@@ -298,31 +298,54 @@ static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r)
         return out;
     }
     out.present = true;
+    // `reasons` rule it out as an Effect's line, `perm` as a permanent's own line.
+    QStringList &reasons = out.reasons;
+    QStringList &perm = out.permanentReasons;
     static const QSet<QString> keys = {"Event", "Prevent", "IsCombat", "ActiveZones", "ValidSource", "ValidTarget",
                                        "Description", "Secondary"};
     for (const auto &[key, value] : r.params) {
         if (!keys.contains(key)) {
-            out.reasons.append(QStringLiteral("prevent:") + key);
+            reasons.append(QStringLiteral("prevent:") + key);
+            perm.append(QStringLiteral("prevent:") + key);
         }
     }
     const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
     if (!zones.isEmpty() && zones != QLatin1String("Command")) {
-        out.reasons.append(QStringLiteral("prevent:ActiveZones"));
+        reasons.append(QStringLiteral("prevent:ActiveZones"));
+    }
+    if (!zones.isEmpty() && zones != QLatin1String("Battlefield")) {
+        perm.append(QStringLiteral("prevent:ActiveZones"));
     }
     const QString isCombat = r.param(QStringLiteral("IsCombat")).trimmed();
     if (isCombat == QLatin1String("True")) {
         out.combatOnly = true;
+    } else if (isCombat == QLatin1String("False")) {
+        out.nonCombatOnly = true;
     } else if (!isCombat.isEmpty()) {
-        out.reasons.append(QStringLiteral("prevent:IsCombat"));
+        reasons.append(QStringLiteral("prevent:IsCombat"));
+        perm.append(QStringLiteral("prevent:IsCombat"));
     }
+    if (out.nonCombatOnly) {
+        // An Effect's `IsCombat$ False` stays unread (the effect path never evaluated it).
+        reasons.append(QStringLiteral("prevent:IsCombat"));
+    }
+    const auto holderRelative = [](const QString &text) {
+        return text.contains(QLatin1String("Remembered")) || text.contains(QLatin1String("Chosen")) ||
+               text.contains(QLatin1String("EffectSource")) || text.contains(QLatin1String("Named"));
+    };
     const QString source = r.param(QStringLiteral("ValidSource")).trimmed();
     if (!source.isEmpty()) {
         out.anySource = false;
         out.source = ValidSelector::parse(source);
-        if (!out.source.isSupported() || source.contains(QLatin1String("Remembered")) || source.contains(QLatin1String("Chosen")) ||
-            source.contains(QLatin1String("Self")) || source.contains(QLatin1String("EffectSource")) ||
-            source.contains(QLatin1String("Player")) || source.contains(QLatin1String("You"))) {
-            out.reasons.append(QStringLiteral("prevent:ValidSource"));
+        if (!out.source.isSupported() || holderRelative(source)) {
+            reasons.append(QStringLiteral("prevent:ValidSource"));
+            perm.append(QStringLiteral("prevent:ValidSource"));
+        } else if (source.contains(QLatin1String("Self")) || source.contains(QLatin1String("Player")) ||
+                   source.contains(QLatin1String("You"))) {
+            reasons.append(QStringLiteral("prevent:ValidSource"));
+            if (source.contains(QLatin1String("Player")) || source.startsWith(QLatin1String("You"))) {
+                perm.append(QStringLiteral("prevent:ValidSource"));
+            }
         }
     }
     const QString target = r.param(QStringLiteral("ValidTarget")).trimmed();
@@ -338,10 +361,15 @@ static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r)
             } else if (alt == QLatin1String("Opponent")) {
                 out.targetOpponent = true;
             } else if (alt.startsWith(QLatin1String("Player.")) || alt.startsWith(QLatin1String("Opponent.")) ||
-                       alt.contains(QLatin1String("Remembered")) || alt.contains(QLatin1String("Chosen")) ||
-                       alt.contains(QLatin1String("Self")) || alt.contains(QLatin1String("EffectSource"))) {
-                out.reasons.append(QStringLiteral("prevent:ValidTarget"));
+                       holderRelative(alt)) {
+                reasons.append(QStringLiteral("prevent:ValidTarget"));
+                perm.append(QStringLiteral("prevent:ValidTarget"));
             } else {
+                if (alt.contains(QLatin1String("Self")) || alt.contains(QLatin1String("EnchantedBy")) ||
+                    alt.contains(QLatin1String("EquippedBy")) || alt.contains(QLatin1String("AttachedBy")) ||
+                    alt.contains(QLatin1String("Other"))) {
+                    reasons.append(QStringLiteral("prevent:ValidTarget"));
+                }
                 cards.append(alt);
             }
         }
@@ -349,12 +377,35 @@ static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r)
             out.hasTargetCard = true;
             out.targetCard = ValidSelector::parse(cards.join(QLatin1Char(',')));
             if (!out.targetCard.isSupported()) {
-                out.reasons.append(QStringLiteral("prevent:ValidTarget"));
+                reasons.append(QStringLiteral("prevent:ValidTarget"));
+                perm.append(QStringLiteral("prevent:ValidTarget"));
             }
         }
     }
-    out.reasons.removeDuplicates();
+    reasons.removeDuplicates();
+    perm.removeDuplicates();
     return out;
+}
+
+/// `Event$ Untap | ValidCard$ <selector> | ValidStepTurnToController$ You | Layer$ CantHappen` on a permanent.
+static bool parseUntapBlock(const ScriptAbility &r, ReplacementSpec::UntapBlock &out)
+{
+    static const QSet<QString> keys = {"ValidCard", "ValidStepTurnToController", "Layer", "ActiveZones", "Secondary"};
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Untap") || r.has(QStringLiteral("ReplaceWith")) ||
+        !onlyKeys(r, keys) || r.param(QStringLiteral("ValidStepTurnToController")).trimmed() != QLatin1String("You") ||
+        r.param(QStringLiteral("Layer")).trimmed() != QLatin1String("CantHappen")) {
+        return false;
+    }
+    const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
+    if (!zones.isEmpty() && zones != QLatin1String("Battlefield")) {
+        return false;
+    }
+    const QString subject = r.param(QStringLiteral("ValidCard")).trimmed();
+    if (subject.isEmpty() || subject.contains(QLatin1String("Remembered")) || subject.contains(QLatin1String("Chosen"))) {
+        return false;
+    }
+    out.validCard = ValidSelector::parse(subject);
+    return out.validCard.isSupported();
 }
 
 ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility &line)
@@ -409,7 +460,16 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         return spec;
     }
 
+    if (parseUntapBlock(line, spec.untapBlock)) {
+        spec.kind = UntapPrevention;
+        return spec;
+    }
+
     spec.prevention = parsePrevention(line);
+    if (spec.prevention.permanentSupported()) {
+        spec.kind = DamagePrevention;
+        return spec;
+    }
 
     // A supported redirect is applied by the server's replacement layer; the others stay Unsupported.
     spec.redirect = parseRedirect(face, line);

@@ -2003,7 +2003,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 }
             }
         }
-        if (const Server_Card *replacer = blockingReplacer(library, players, rules::ReplacementSpec::DamageEvent)) {
+        if (const Server_Card *replacer = blockingReplacer(library, players, rules::ReplacementSpec::DamageEvent, nullptr, {}, {}, true)) {
             return QStringLiteral("%1 changes how damage is dealt; resolve it by hand").arg(nameOf(replacer));
         }
         return QString();
