@@ -54,6 +54,7 @@ add_library(
   game/effects/animate_handler.cpp
   game/effects/copy_permanent_handler.cpp
   game/effects/copy_spell_handler.cpp
+  game/effects/change_targets_handler.cpp
   game/effects/attach_handler.cpp
   game/effects/permanent_handler.cpp
   game/effects/counter_pick_handler.cpp

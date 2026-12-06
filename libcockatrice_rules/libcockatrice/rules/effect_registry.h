@@ -107,6 +107,7 @@ void registerCounterDefinedChecks(EffectRegistry &registry);
 void registerCounterPickChecks(EffectRegistry &registry);
 void registerCopyPermanentChecks(EffectRegistry &registry);
 void registerCopySpellChecks(EffectRegistry &registry);
+void registerChangeTargetsChecks(EffectRegistry &registry);
 void registerDelayedTriggerChecks(EffectRegistry &registry);
 void registerManaChecks(EffectRegistry &registry);
 void registerImmediateTriggerChecks(EffectRegistry &registry);
