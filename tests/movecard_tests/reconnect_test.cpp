@@ -103,6 +103,7 @@ std::string makeCommanderDeck(const char *commanderName)
     deck.setBannerCard(CardRef{commanderName});
     deck.addCard(commanderName, "main");
     deck.addCard("Test Bargain", "main");
+    deck.addCard("Test Rally", "main");
     for (int i = 0; i < 10; ++i) {
         deck.addCard("Forest", "main");
     }
@@ -296,6 +297,57 @@ TEST_F(ReconnectTest, RegisteredAndGuestPlayersPreserveFullStateAcrossDisconnect
 
     // Detach stack-allocated UI before TearDown deletes the game.
     p1->disconnectClient(&reconnectedGuest);
+}
+
+TEST_F(ReconnectTest, SnapshotCarriesTheRecipientsPhaseStopsAndTheActiveEffectStatics)
+{
+    startGame(4);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    Server_CardZone *deck = p0->getZones().value(ZoneNames::DECK);
+    Server_CardZone *stack = p0->getZones().value(ZoneNames::STACK);
+    int rallyPos = -1;
+    for (int i = 0; i < deck->getCards().size(); ++i) {
+        if (deck->getCards()[i]->getName() == QLatin1String("Test Rally")) {
+            rallyPos = i;
+            break;
+        }
+    }
+    ASSERT_GE(rallyPos, 0);
+    CardToMove toStack;
+    toStack.set_card_id(rallyPos);
+    ASSERT_EQ(p0->moveCard(ges, deck, {&toStack}, stack, 0, 0), Response::RespOk);
+    Command_ResolveCard resCmd;
+    resCmd.set_card_id(stack->getCards().first()->getId());
+    ASSERT_EQ(p0->cmdResolveCard(resCmd, rc, ges), Response::RespOk);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    game->setPhaseStops(p0->getPlayerId(), 0x5);
+    game->setPhaseStops(p1->getPlayerId(), 0x6);
+
+    p1->disconnectClient(ui1);
+    QuietUserInterface reconnected(&server, guestUser);
+    ResponseContainer resumeRc(1);
+    reconnected.joinPersistentGames(resumeRc);
+
+    bool sawState = false;
+    for (const auto &item : resumeRc.getPostResponseQueue()) {
+        if (item.first != ServerMessage::GAME_EVENT_CONTAINER) {
+            continue;
+        }
+        const auto *gec = static_cast<const GameEventContainer *>(item.second);
+        for (int i = 0; i < gec->event_list_size(); ++i) {
+            if (!gec->event_list(i).HasExtension(Event_GameStateChanged::ext)) {
+                continue;
+            }
+            const auto &state = gec->event_list(i).GetExtension(Event_GameStateChanged::ext);
+            sawState = true;
+            EXPECT_EQ(state.phase_stops(), 0x6u); // only the reconnecting player's own stops
+            ASSERT_EQ(state.effect_statics_size(), 1);
+            EXPECT_NE(QString::fromStdString(state.effect_statics(0)).indexOf(QLatin1String("Test Rally")), -1);
+        }
+    }
+    EXPECT_TRUE(sawState);
+    p1->disconnectClient(&reconnected);
 }
 
 TEST_F(ReconnectTest, StaleSocketDisconnectDoesNotDetachReconnectedSession)
