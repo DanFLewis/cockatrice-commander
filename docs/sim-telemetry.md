@@ -55,7 +55,7 @@ Reported as XFAIL (in the list):
 Not suppressed, still failing hard (new findings, no XFAIL entry yet):
 - `sim-hang-60-actions`: "1 hang: more than 60 actions in one phase". Seed 3 normal hangs WITHOUT `--probe-undo`, so it is not an undo
   bug. With the probe, seeds 3 normal, 2 and 3 adversarial hang; seed 2 normal hangs only after a probe xfail.
-- `undo-resolve-trigger-lost`: undo of a resolved Eternal Witness drops its stack trigger. Seeds 10 normal, 6 and 10 adversarial.
+- `undo-resolve-trigger-lost` (FIXED in #undo-fix4): the graveyard-origin ChangeZone offered battlefield cards as targets; the answer was refused, the trigger resolve never recorded, and the probe's undo undid the earlier spell resolve.
 - `undo-resolve-izzet-charm`: undo of Izzet Charm leaves life counters changed (A 28 vs 30, B 32 vs 34) and a Guttersnipe trigger on
   the stack. Seed 4 normal.
 - `undo-combat-damage-issues`: undo of combat damage loses `combat.issue` entries (Adanto Vanguard static can't be evaluated).
