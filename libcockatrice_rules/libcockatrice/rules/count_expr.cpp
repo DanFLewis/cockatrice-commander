@@ -37,6 +37,7 @@ struct CountExpr::Node
         Domain,
         Ref,
         TargetPower,
+        ParentTargetPower,
         SourcePower,
         SourceToughness,
         YourLife,
@@ -416,6 +417,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::TargetPower:
             value = board.targetPower;
             break;
+        case Node::ParentTargetPower:
+            value = board.parentTargetPower;
+            break;
         case Node::SourcePower:
             value = board.sourcePower;
             break;
@@ -575,6 +579,11 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (head == QLatin1String("Targeted$CardPower")) {
         node->kind = Node::TargetPower;
+        return node;
+    }
+    if (head == QLatin1String("ParentTargeted$CardPower")) {
+        // TARGET-DAMAGE-SOURCE: the power of the card an earlier targeted link of the chain chose.
+        node->kind = Node::ParentTargetPower;
         return node;
     }
     if (head == QLatin1String("TriggerRemembered$CardManaCost")) {
@@ -1028,6 +1037,21 @@ bool nodeUsesTarget(const Node &node)
     }
     return false;
 }
+bool nodeUsesParentTarget(const Node &node)
+{
+    if (node.kind == Node::ParentTargetPower) {
+        return true;
+    }
+    if (node.ref && nodeUsesParentTarget(*node.ref)) {
+        return true;
+    }
+    for (const Node::Op &op : node.ops) {
+        if (op.operand && nodeUsesParentTarget(*op.operand)) {
+            return true;
+        }
+    }
+    return false;
+}
 bool nodeUsesTriggerRememberedCmc(const Node &node)
 {
     if (node.kind == Node::TriggerRememberedCmc) {
@@ -1104,6 +1128,11 @@ bool nodeUsesSacrificedThisTurn(const Node &node)
     return false;
 }
 } // namespace
+
+bool CountExpr::usesParentTarget() const
+{
+    return root && nodeUsesParentTarget(*root);
+}
 
 bool CountExpr::usesTarget() const
 {
