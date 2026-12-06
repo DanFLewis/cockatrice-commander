@@ -505,18 +505,21 @@ bool isMultiTargetBuiltin(const QString &api)
 }
 
 /// The range of targets @p link takes: `TargetMin$` (default 1) and `TargetMax$` (default 1), as the rules
-/// layer accepts them (plain integers only).
-void targetRange(const rules::ScriptAbility &link, int &min, int &max, int maxOverride = -1)
+/// layer accepts them (plain integers, or amounts the caller works out when the spell resolves and passes as
+/// @p minOverride / @p maxOverride; -1 means "read the plain integer").
+void targetRange(const rules::ScriptAbility &link, int &min, int &max, int maxOverride = -1, int minOverride = -1)
 {
     max = 1;
     min = 1;
     bool ok = false;
     if (maxOverride >= 0) {
-        max = qMax(1, maxOverride); // TargetMax$ X, worked out by the caller when the spell resolves
+        max = maxOverride; // TargetMax$ X, worked out by the caller when the spell resolves; 0 is a real answer
     } else if (const int n = link.param(QStringLiteral("TargetMax")).trimmed().toInt(&ok); ok && n >= 1) {
         max = n;
     }
-    if (const int n = link.param(QStringLiteral("TargetMin")).trimmed().toInt(&ok); ok && n >= 0) {
+    if (minOverride >= 0) {
+        min = minOverride; // TargetMin$ X likewise
+    } else if (const int n = link.param(QStringLiteral("TargetMin")).trimmed().toInt(&ok); ok && n >= 0) {
         min = n;
     }
     min = qMin(min, max);
@@ -579,6 +582,9 @@ Legality readTarget(const rules::CardScriptLibrary &library,
 /// The refusal for @p count arrows on a link that takes @p min..@p max, or an empty string.
 QString arrowCountReason(const rules::ScriptAbility &link, int min, int max, int count)
 {
+    if (count == 0 && max == 0) {
+        return {}; // an amount worked out to no targets: nothing to point at
+    }
     if (count == 0) {
         QString reason = QStringLiteral("draw an arrow from this spell on the stack to its target, then resolve");
         if (link.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0")) {
@@ -1647,32 +1653,36 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 if (const EffectHandler *targetHandler = EffectHandlerRegistry::instance().find(link.api)) {
                     range.otherZones = targetHandler->targetZonesFor(link);
                 }
-                // TargetMax$ X and the like: an amount worked out from the board as the spell resolves.
+                // TargetMax$ X, TargetMin$ X and the like: an amount worked out from the board as the spell resolves.
                 int maxOverride = -1;
-                const QString maxText = link.param(QStringLiteral("TargetMax")).trimmed();
-                if (!maxText.isEmpty()) {
-                    bool plain = false;
-                    maxText.toInt(&plain);
-                    if (!plain) {
-                        EffectPlanContext rangeContext;
-                        rangeContext.game = game;
-                        rangeContext.caster = caster;
-                        rangeContext.library = &library;
-                        rangeContext.spell = card;
-                        rangeContext.svars = &face.svars;
-                        rangeContext.sourcePermanent = sourcePermanent;
-                        rangeContext.players = players;
-                        int computed = 0;
-                        if (!effectsupport::amountOf(link, QStringLiteral("TargetMax"), rangeContext, &computed,
-                                                     QStringLiteral("1"))) {
-                            return QStringLiteral("can't work out how many targets this spell takes (TargetMax$ %1); "
-                                                  "resolve it by hand")
-                                .arg(maxText);
-                        }
-                        maxOverride = qMax(0, computed);
+                int minOverride = -1;
+                for (const QString &key : {QStringLiteral("TargetMax"), QStringLiteral("TargetMin")}) {
+                    const QString text = link.param(key).trimmed();
+                    if (text.isEmpty()) {
+                        continue;
                     }
+                    bool plain = false;
+                    text.toInt(&plain);
+                    if (plain) {
+                        continue;
+                    }
+                    EffectPlanContext rangeContext;
+                    rangeContext.game = game;
+                    rangeContext.caster = caster;
+                    rangeContext.library = &library;
+                    rangeContext.spell = card;
+                    rangeContext.svars = &face.svars;
+                    rangeContext.sourcePermanent = sourcePermanent;
+                    rangeContext.players = players;
+                    int computed = 0;
+                    if (!effectsupport::amountOf(link, key, rangeContext, &computed, QStringLiteral("1"))) {
+                        return QStringLiteral("can't work out how many targets this spell takes (%1$ %2); "
+                                              "resolve it by hand")
+                            .arg(key, text);
+                    }
+                    (key == QLatin1String("TargetMax") ? maxOverride : minOverride) = qMax(0, computed);
                 }
-                targetRange(link, range.min, range.max, maxOverride);
+                targetRange(link, range.min, range.max, maxOverride, minOverride);
                 ranges.append(range);
             }
             const bool allowX = hasComputableX(face.svars);
@@ -1779,7 +1789,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
                         sumMax += range.max;
                         allFixed = allFixed && range.min == range.max;
                     }
-                    if (arrows.isEmpty()) {
+                    if (arrows.isEmpty() && sumMax > 0) {
                         return QStringLiteral("draw an arrow from this spell on the stack to each of its targets, then resolve");
                     }
                     if (arrows.size() < sumMin || arrows.size() > sumMax) {
@@ -1852,7 +1862,12 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     legalTotal += int(found.size());
                     linkTargets[ranges.at(i).index] = found;
                 }
-                if (legalTotal == 0) {
+                // A spell whose amounts worked out to no targets at all has nothing to fizzle on.
+                bool anyTargetsWanted = false;
+                for (const LinkRange &range : ranges) {
+                    anyTargetsWanted = anyTargetsWanted || range.max > 0;
+                }
+                if (legalTotal == 0 && anyTargetsWanted) {
                     fizzled = true;
                 }
             }
@@ -2166,6 +2181,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 handlerContext.targets.append({each.player, each.card, each.controller});
             }
             if (allTargets.isEmpty()) {
+                choiceResolvedToNoOp = true; // an amount that worked out to no targets: a resolution that does nothing
                 continue;
             }
         }
