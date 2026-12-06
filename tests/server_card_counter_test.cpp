@@ -236,6 +236,33 @@ TEST(ServerCardCounter, CounterIdForTypeKeywordAndDynamic)
     EXPECT_GE(card.counterIdForType("Some Unknown Counter"), 200);
 }
 
+TEST(ServerCardCounter, PlainCanonicalIdIsNamedByIdSet)
+{
+    Server_Card card(CardRef{"TestCard", ""}, 1, 0, 0);
+    Event_SetCardCounter event;
+    EXPECT_TRUE(card.setCounter(100, 1, &event));
+    EXPECT_EQ(card.getCounterType(100), QString("+1/+1"));
+    EXPECT_EQ(event.counter_type(), std::string("+1/+1"));
+    EXPECT_TRUE(card.setCounter(100, 0));
+    EXPECT_TRUE(card.getCounterType(100).isEmpty());
+}
+
+TEST(ServerCardCounter, PlainCanonicalIdIsNamedByIncrement)
+{
+    Server_Card card(CardRef{"TestCard", ""}, 1, 0, 0);
+    Event_SetCardCounter event;
+    EXPECT_TRUE(card.incrementCounter(101, 1, &event));
+    EXPECT_EQ(card.getCounterType(101), QString("-1/-1"));
+    EXPECT_EQ(event.counter_type(), std::string("-1/-1"));
+}
+
+TEST(ServerCardCounter, ColourSlotIdsStayUnnamed)
+{
+    Server_Card card(CardRef{"TestCard", ""}, 1, 0, 0);
+    EXPECT_TRUE(card.setCounter(0, 3));
+    EXPECT_TRUE(card.getCounterType(0).isEmpty());
+}
+
 int main(int argc, char **argv)
 {
     ::testing::InitGoogleTest(&argc, argv);

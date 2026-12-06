@@ -408,6 +408,19 @@ int Server_Card::counterIdForType(const QString &type) const
     return next - FIRST_DYNAMIC_COUNTER_ID >= MAX_DYNAMIC_COUNTER_TYPES ? -1 : next;
 }
 
+void Server_Card::nameCanonicalCounter(int id)
+{
+    // A client that adds by canonical id (webatrice's "Add counter" menu sends 100 for +1/+1) never sends a
+    // type. The id is already unambiguous, so name it; otherwise P/T and SBA ignore the counter.
+    if (counterTypes.contains(id)) {
+        return;
+    }
+    const QString type = canonicalCounterType(id);
+    if (!type.isEmpty()) {
+        counterTypes.insert(id, type);
+    }
+}
+
 bool Server_Card::setCounterWithType(int id, const QString &type, int value, Event_SetCardCounter *event)
 {
     if (!type.isEmpty() && value > 0) {
@@ -437,6 +450,7 @@ bool Server_Card::setCounter(int _id, int value, Event_SetCardCounter *event)
 
     if (value) {
         counters.insert(_id, value);
+        nameCanonicalCounter(_id);
     } else {
         counters.remove(_id);
         counterTypes.remove(_id);
@@ -463,6 +477,7 @@ bool Server_Card::incrementCounter(int counterId, int delta, Event_SetCardCounte
 
     if (newValue) {
         counters.insert(counterId, newValue);
+        nameCanonicalCounter(counterId);
     } else {
         counters.remove(counterId);
         counterTypes.remove(counterId);
