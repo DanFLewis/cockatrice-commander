@@ -117,6 +117,9 @@ const char *kScripts[][2] = {
     {"draw_mine", "Name:Test Draw Mine\nManaCost:2\nTypes:Artifact\n"
                   "T:Mode$ Drawn | ValidCard$ Card.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigLife\n"
                   "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"draw_gated", "Name:Test Draw Gated\nManaCost:2\nTypes:Artifact\n"
+                   "T:Mode$ Drawn | ValidCard$ Card.YouCtrl | TriggerZones$ Battlefield | IsPresent$ Creature.YouCtrl | "
+                   "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"draw_any", "Name:Test Draw Any\nManaCost:2\nTypes:Artifact\n"
                  "T:Mode$ Drawn | ValidPlayer$ Player | TriggerZones$ Battlefield | Execute$ TrigLife\n"
                  "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
@@ -212,7 +215,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Draw Mine", "Test Draw Any", "Test Draw Second", "Test Taps Self", "Test Taps Opp",
+    for (const char *name : {"Test Draw Mine", "Test Draw Gated", "Test Draw Any", "Test Draw Second", "Test Taps Self", "Test Taps Opp",
                              "Test Life You", "Test Life Opp", "Test Target Self", "Test Target First", "Test Bolt",
                              "Test Zall Enter", "Test Zall Graveyard", "Test Zall Dies", "Test Zall Limit",
                              "Test Zall Draw Any", "Test Zall Draw Land", "Test Zall Exile", "Test Bear",
@@ -449,6 +452,19 @@ TEST_F(EventTriggersTest, DrawnOffersWatchersByWhoDrew)
     ASSERT_EQ(drawCmd(players[1], 1), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 2) << "an opponent's draw is not 'you draw'";
     EXPECT_EQ(offers(players[1]).size(), 3);
+}
+
+TEST_F(EventTriggersTest, IsPresentGatesAnEventTriggerAtOfferTime)
+{
+    startGame();
+    place(players[0], "Test Draw Gated", ZoneNames::TABLE);
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "no creature you control: the intervening if is false";
+
+    place(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[0])[0]->getName(), "Test Draw Gated");
 }
 
 TEST_F(EventTriggersTest, TapsOffersOnlyWhenAnUntappedPermanentIsTapped)
