@@ -1124,7 +1124,7 @@ Server_Player::cmdNextTurn(const Command_NextTurn & /*cmd*/, ResponseContainer &
         return Response::RespContextError;
     }
 
-    game->nextTurn();
+    game->passTurn();
     return Response::RespOk;
 }
 

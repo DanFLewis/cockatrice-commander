@@ -516,7 +516,7 @@ Response::ResponseCode Server_AbstractParticipant::cmdNextTurn(const Command_Nex
         return Response::RespFunctionNotAllowed;
     }
 
-    game->nextTurn();
+    game->passTurn();
     return Response::RespOk;
 }
 
