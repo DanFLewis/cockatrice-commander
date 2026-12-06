@@ -33,10 +33,67 @@ bool parseCount(const ScriptAbility &ability, const QString &key, int &value, QS
 
 } // namespace
 
+CombatRestriction CombatRestriction::fromHiddenKeyword(const QString &keywordText, const ValidSelector &affected)
+{
+    CombatRestriction result;
+    const QString text = keywordText.trimmed();
+    if (text == QLatin1String("CARDNAME can't block.")) {
+        result.kind = CantBlock;
+        result.blocker = affected;
+    } else if (text == QLatin1String("CARDNAME can't attack.")) {
+        result.kind = CantAttack;
+        result.attacker = affected;
+    } else if (text == QLatin1String("CARDNAME can't attack or block.")) {
+        result.kind = CantAttack;
+        result.attacker = affected;
+        result.blocker = affected;
+        result.alsoCantBlock = true;
+    } else {
+        return result;
+    }
+    for (const QString &part : affected.unsupported) {
+        result.reasons.append(QStringLiteral("selector:") + part);
+    }
+    return result;
+}
+
 CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
 {
     CombatRestriction result;
     if (!ability.isValid() || ability.kind != QLatin1String("Mode")) {
+        return result;
+    }
+    if (ability.api == QLatin1String("Continuous") && ability.has(QStringLiteral("AddHiddenKeyword"))) {
+        // HIDDEN-KW: a static that only grants a combat-restricting hidden keyword. Anything else it also does
+        // (power, keywords, ...) stays with the other parsers.
+        for (const auto &[key, value] : ability.params) {
+            if (key.startsWith(QLatin1String("Add")) || key.startsWith(QLatin1String("Remove")) ||
+                key.startsWith(QLatin1String("Set")) || key == QLatin1String("GainControl") ||
+                key == QLatin1String("CharacteristicDefining")) {
+                if (key != QLatin1String("AddHiddenKeyword")) {
+                    return result;
+                }
+            }
+        }
+        result = fromHiddenKeyword(ability.param(QStringLiteral("AddHiddenKeyword")),
+                                   ValidSelector::parse(ability.param(QStringLiteral("Affected")).trimmed()));
+        if (result.kind == None) {
+            return result;
+        }
+        static const QSet<QString> allowed = {"Affected", "AffectedZone", "AddHiddenKeyword", "EffectZone"};
+        for (const auto &[key, value] : ability.params) {
+            if (!isIgnoredParam(key) && key != QLatin1String("Secondary") && !allowed.contains(key)) {
+                result.reasons.append(QStringLiteral("param:") + key);
+            }
+        }
+        const QString affectedZone = ability.param(QStringLiteral("AffectedZone"), QStringLiteral("Battlefield")).trimmed();
+        if (!ability.has(QStringLiteral("Affected")) || affectedZone != QLatin1String("Battlefield")) {
+            result.reasons.append(QStringLiteral("param:Affected"));
+        }
+        const QString zone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
+        if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Command")) {
+            result.reasons.append(QStringLiteral("zone:") + zone);
+        }
         return result;
     }
     // Which parameter names the attacker and the blocker, and the other keys each mode understands.
