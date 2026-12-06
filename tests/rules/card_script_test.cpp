@@ -479,6 +479,10 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
     EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw | "
                       "OptionalDecider$ Opponent"),
               QStringList{"trigger-param:ChangesZone.OptionalDecider"});
+    // ACTIVATION-LIMIT: the limit is enforced for activated abilities only; nothing limits how often a trigger fires.
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw | "
+                      "ActivationLimit$ 1"),
+              QStringList{"trigger-param:ChangesZone.ActivationLimit"});
     EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ Nope"),
               QStringList{"svar-missing:Nope"});
     EXPECT_EQ(reasons(kSelfEtb, "DB$ Clash"), QStringList{"api:Clash"});

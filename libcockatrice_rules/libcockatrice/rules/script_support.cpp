@@ -266,6 +266,12 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
                (who == QLatin1String("TargetedController") && targetAvailable);
     };
     for (const auto &[key, value] : ability.params) {
+        if (ability.kind != QLatin1String("AB") &&
+            (key == QLatin1String("ActivationLimit") || key == QLatin1String("SorcerySpeed"))) {
+            // ACTIVATION-LIMIT: enforced only where an activated ability is activated
+            reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
+            continue;
+        }
         if (isIgnoredParam(key)) {
             continue;
         }
@@ -915,6 +921,16 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
 {
     const TriggerSpec spec = TriggerSpec::parse(trigger);
     reasons.append(spec.unsupported);
+    // ACTIVATION-LIMIT: isIgnoredParam lets these through for activated abilities. Nothing limits how often a trigger
+    // fires, so a trigger carrying one stays manual; only the final-chapter offer judges its own ActivationLimit$.
+    const bool chapter =
+        spec.event == TriggerSpec::Event::ChapterResolved || spec.event == TriggerSpec::Event::ChapterTriggered;
+    for (const QString &key : {QStringLiteral("ActivationLimit"), QStringLiteral("SorcerySpeed")}) {
+        const QString reason = QStringLiteral("trigger-param:") + trigger.api + QLatin1Char('.') + key;
+        if (trigger.has(key) && !(chapter && key == QLatin1String("ActivationLimit")) && !reasons.contains(reason)) {
+            reasons.append(reason);
+        }
+    }
     // A Phase gate (CheckSVar$) is judged from the board: its SVar and any compare operand must be expressions the
     // evaluator reads. What it can't (a this-turn history count) keeps the trigger manual behind this reason.
     if (spec.event == TriggerSpec::Event::Phase && spec.gate.hasSVarCheck && spec.gate.isSupported() &&
