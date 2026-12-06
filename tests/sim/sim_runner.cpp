@@ -638,9 +638,22 @@ private:
 
     /// Empty when the two dumps agree; library order only counts when @p compareOrder.
     mutable bool lastTokenChurn = false;
+    mutable bool lastPositionOnly = false; ///< the last mismatch differed only in battlefield x/y slots
     QString compareDumps(const Dump &want, const Dump &got, bool compareOrder) const
     {
         QString diff = diffLines(want.lines, got.lines);
+        lastPositionOnly = false;
+        if (!diff.isEmpty()) {
+            static const QRegularExpression pos(" x: -?\\d+ y: -?\\d+");
+            QStringList a = want.lines, b = got.lines;
+            for (QString &l : a) {
+                l.remove(pos);
+            }
+            for (QString &l : b) {
+                l.remove(pos);
+            }
+            lastPositionOnly = diffLines(a, b).isEmpty();
+        }
         if (diff.isEmpty() && want.tokenIds != got.tokenIds) {
             lastTokenChurn = true;
         }
@@ -654,12 +667,17 @@ private:
     /// "<probe kind>:<spell or card name>" prefixes. Each needs a note saying what is wrong and where.
     struct Xfail
     {
-        const char *key;
+        const char *kind;     ///< probe kind prefix, e.g. "undo-resolve"
+        const char *contains; ///< text every mismatch of this bug has in its diff
         const char *note;
+        bool keepProbing;     ///< the leftover state is harmless, so later probes stay valid
     };
     static const QList<Xfail> &knownXfails()
     {
-        static const QList<Xfail> list = {};
+        static const QList<Xfail> list = {
+            {"undo-resolve", "arrow_list",
+             "undoing a resolved targeted spell puts it back on the stack but not its targeting arrow (the target is lost)", true},
+        };
         return list;
     }
 
@@ -681,10 +699,17 @@ private:
             result.promptUndoWarnings << key;
             return;
         }
+        if (lastPositionOnly && kind.startsWith("undo-")) {
+            noteXfailOnce(kind + ":table-position",
+                          "undo gives every card back but not its battlefield slot (x/y swap places), so the layout the player saw changes");
+            return;
+        }
         for (const Xfail &x : knownXfails()) {
-            if (key.startsWith(QString::fromLatin1(x.key))) {
-                result.xfails << key + " -- " + QString::fromLatin1(x.note);
-                probesDisabled = true; // the state may have diverged from a clean run
+            if (kind == QString::fromLatin1(x.kind) && diff.contains(QString::fromLatin1(x.contains))) {
+                noteXfailOnce(kind + ":" + QString::fromLatin1(x.contains), QString::fromLatin1(x.note));
+                if (!x.keepProbing) {
+                    probesDisabled = true; // the state may have diverged from a clean run
+                }
                 return;
             }
         }
@@ -1370,6 +1395,10 @@ private:
                     continue;
                 }
                 if (!plannable(f) || !castableNow(me, card, f)) {
+                    continue;
+                }
+                if (adversarial() && f.isInstant && !skipped.contains(card->getId()) && coin(60)) {
+                    skipped.insert(card->getId()); // held back to answer on someone else's priority
                     continue;
                 }
                 const bool sorcerySpeed = f.isCreature;
