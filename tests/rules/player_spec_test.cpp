@@ -17,6 +17,8 @@ TEST(PlayerSpecTest, ReadsEveryFormTheResolverKnows)
     EXPECT_EQ(PlayerSpec::parse("TriggeredActivator").kind, Kind::TriggeredActivator);
     EXPECT_EQ(PlayerSpec::parse("TriggeredCardController").kind, Kind::TriggeredCardController);
     EXPECT_EQ(PlayerSpec::parse("TriggeredCardOwner").kind, Kind::TriggeredCardOwner);
+    EXPECT_EQ(PlayerSpec::parse("TriggeredDefendingPlayer").kind, Kind::TriggeredDefendingPlayer);
+    EXPECT_EQ(PlayerSpec::parse("TriggeredAttackerController").kind, Kind::TriggeredAttackerController);
 }
 
 TEST(PlayerSpecTest, RememberedPlayerCarriesTheIterationId)

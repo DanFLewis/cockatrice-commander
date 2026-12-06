@@ -140,6 +140,14 @@ const char *kScripts[][2] = {
               "T:Mode$ TapsForMana | ValidCard$ Swamp | Activator$ You | Execute$ TrigMana | TriggerZones$ Battlefield | Static$ True\n"
               "SVar:TrigMana:DB$ Mana | Produced$ B | Amount$ 1\n"},
     {"marsh", "Name:Test Marsh\nTypes:Land Swamp\n"},
+    {"scorch", "Name:Test Scorch
+ManaCost:2
+Types:Artifact
+"
+               "T:Mode$ TapsForMana | ValidCard$ Land | TriggerZones$ Battlefield | Execute$ TrigDmg
+"
+               "SVar:TrigDmg:DB$ DealDamage | Defined$ TriggeredActivator | NumDmg$ 2
+"},
     {"brand", "Name:Test Brand\nTypes:Land\nA:AB$ Mana | Cost$ T PayLife<2> | Produced$ Any\n"},
     {"urn", "Name:Test Urn\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ C | Amount$ X\nSVar:X:Count$Devotion.Red\n"},
 };
@@ -151,7 +159,7 @@ std::string makeDeck()
                              "Test Elf", "Test Cabal", "Test Vault", "Test Pain", "Test Drawland", "Test Verge",
                              "Test Brass", "Test Furnace", "Test Altar", "Test Gate",
                              "Test Leader", "Test Moon", "Test Urn", "Test Fog", "Test Reflector", "Test Cradle",
-                             "Test Crypt", "Test Marsh", "Test Brand", "Test Fount", "Test Bauble", "Test Mill"}) {
+                             "Test Crypt", "Test Marsh", "Test Scorch", "Test Brand", "Test Fount", "Test Bauble", "Test Mill"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -1125,6 +1133,35 @@ TEST_F(ManaTest, TapForManaOffersSelfTapTriggerAndUndoWithdrawsIt)
     GameEventStorage resolveGes;
     ASSERT_EQ(runCommand(players[0], resolveCmd, resolveGes), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore - 1);
+}
+
+// PLAYER-SUBJECTS S2: Defined$ TriggeredActivator on a TapsForMana trigger is the player who tapped, not the watcher.
+TEST_F(ManaTest, TapsForManaTriggeredActivatorIsThePlayerWhoTapped)
+{
+    startGame();
+    put(players[1], "Test Scorch");
+    Server_Card *forest = put(players[0], "Forest");
+    GameCommand tapCmd;
+    auto *tapExt = tapCmd.MutableExtension(Command_TapForMana::ext);
+    tapExt->set_card_id(forest->getId());
+    tapExt->set_ability_index(0);
+    ResponseContainer rc(0);
+    GameEventStorage tapGes;
+    ASSERT_EQ(players[0]->processGameCommand(tapCmd, rc, tapGes), Response::RespOk);
+    ASSERT_EQ(zone(players[1], ZoneNames::STACK)->getCards().size(), 1) << "the watcher's trigger is on its stack";
+    Server_Card *offer = zone(players[1], ZoneNames::STACK)->getCards().first();
+    EXPECT_EQ(offer->getOfferedEvent().activator, players[0]->getPlayerId());
+    EXPECT_EQ(offer->getOfferedEvent().cardController, players[0]->getPlayerId());
+
+    const int tapperLife = players[0]->getLifeTotal();
+    const int watcherLife = players[1]->getLifeTotal();
+    GameCommand resolveCmd;
+    resolveCmd.MutableExtension(Command_ResolveCard::ext)->set_card_id(offer->getId());
+    ResponseContainer rc2(0);
+    GameEventStorage resolveGes;
+    ASSERT_EQ(players[1]->processGameCommand(resolveCmd, rc2, resolveGes), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), tapperLife - 2) << "Defined$ TriggeredActivator is who tapped the land";
+    EXPECT_EQ(players[1]->getLifeTotal(), watcherLife);
 }
 
 } // namespace
