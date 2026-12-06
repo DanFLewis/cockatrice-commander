@@ -18,6 +18,7 @@
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 
+#include <QMutexLocker>
 #include <QTimer>
 
 using effecthandlers::findLivePlayer;
@@ -55,6 +56,8 @@ public:
         Server_Game *g = game;
         const QList<int> ids = concede;
         QTimer::singleShot(0, g, [g, ids]() {
+            // Runs outside the command, so take the game lock the command handlers hold.
+            QMutexLocker locker(&g->gameMutex);
             for (int id : ids) {
                 Server_Player *p = findLivePlayer(g, id);
                 if (!p || !g->getGameStarted()) {
