@@ -1,0 +1,21 @@
+{
+  "name": "valakut-awakening-cast-front-face",
+  "origin": "live play: Valakut Awakening (instant // land) went to the battlefield as a land from drag-to-stack and menu Play. Server half: hand -> stack is a cast; resolving prompts for the cards to put on the bottom.",
+  "automate": true,
+  "cards": [{ "name": "Valakut Awakening", "file": "v/valakut_awakening_valakut_stoneforge.txt" }],
+  "setup": {
+    "active": "A", "phase": "main1",
+    "A": { "hand": ["Valakut Awakening", "Forest", "Forest#2"] },
+    "B": {}
+  },
+  "steps": [
+    { "by": "A", "ui": ["hand-menu:Play", "drag:hand->stack"], "do": "move", "card": "Valakut Awakening",
+      "from": "hand", "to": "stack",
+      "expect": { "zones": { "A.stack": ["Valakut Awakening"], "A.battlefield": [] } } },
+    { "by": "A", "ui": "stack:Resolve", "do": "resolve", "card": "Valakut Awakening",
+      "expect": { "prompt": { "kind": "PICK_CARDS", "min": 0, "max": 2 } } },
+    { "by": "A", "do": "answer_prompt", "pick": ["Forest"],
+      "expect": { "zones": { "A.graveyard": ["Valakut Awakening"], "A.hand": ["Forest", "Forest", "Forest"],
+                             "A.battlefield": [] } } }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "name": "sulu-attack-tap-offers",
+  "origin": "live play: the Taps trigger was not offered when attacking tapped the creature (no event from server_combat.cpp)",
+  "automate": true,
+  "cards": ["Lieutenant Hikaru Sulu"],
+  "setup": {
+    "active": "A", "phase": "declare_attackers",
+    "A": { "battlefield": ["Lieutenant Hikaru Sulu"], "library_top": ["Forest"] },
+    "B": {}
+  },
+  "steps": [
+    { "by": "A", "ui": "board:declare-attacker", "do": "declare_attacker", "card": "Lieutenant Hikaru Sulu",
+      "defender": { "player": "B" } },
+    { "by": "A", "ui": "combat-bar:Confirm", "do": "confirm_combat",
+      "expect": {
+        "cards": [{ "name": "Lieutenant Hikaru Sulu", "tapped": true }],
+        "offers": [{ "owner": "A", "source": "Lieutenant Hikaru Sulu" }] } }
+  ]
+}

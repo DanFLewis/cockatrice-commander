@@ -1,0 +1,17 @@
+{
+  "name": "valakut-awakening-play-land-face",
+  "origin": "Sibling of the cast scenario: playing the land face is hand -> battlefield with active_face, and it enters tapped.",
+  "automate": true,
+  "cards": [{ "name": "Valakut Awakening", "file": "v/valakut_awakening_valakut_stoneforge.txt" }],
+  "setup": {
+    "active": "A", "phase": "main1",
+    "A": { "hand": ["Valakut Awakening"] },
+    "B": {}
+  },
+  "steps": [
+    { "by": "A", "ui": ["hand-menu:Play land"], "do": "move", "card": "Valakut Awakening", "from": "hand",
+      "to": "battlefield", "face": "Valakut Stoneforge",
+      "expect": { "cards": [{ "name": "Valakut Awakening", "zone_is": "battlefield", "tapped": true,
+                              "face": "Valakut Stoneforge" }], "zones": { "A.stack": [] } } }
+  ]
+}
