@@ -205,6 +205,18 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                                         QStringLiteral("%1 can't attack because of %2")
                                             .arg(nameOf(attacker), nameOf(source)));
                             }
+                            if (restriction.alsoCantBlock) {
+                                // `CantAttack,CantBlock`: the same creatures can't block either.
+                                for (const auto &[blockerPlayerId, blockerCardId] : attack.blockers) {
+                                    const Server_Card *blocker = cardOf(game, blockerPlayerId, blockerCardId);
+                                    if (blocker && matches(ctx, restriction.blocker, blocker, source, blockerPlayerId,
+                                                           controllerId, holder.effect)) {
+                                        ctx.add(blockerPlayerId, blockerCardId,
+                                                QStringLiteral("%1 can't block because of %2")
+                                                    .arg(nameOf(blocker), nameOf(source)));
+                                    }
+                                }
+                            }
                             break;
                         case R::AttackCost:
                             if (attackerMatches && defenderMatches(ctx, restriction, attack, controllerId)) {

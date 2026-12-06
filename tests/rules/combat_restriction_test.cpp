@@ -214,3 +214,36 @@ TEST(CombatRestriction, TargetYouAndPlaneswalkerAreSupported)
     EXPECT_FALSE(bad.isSupported());
     EXPECT_TRUE(bad.reasons.contains("defender:Player.IsRemembered"));
 }
+
+// ---- COMBAT-RESTRICT-2: combined modes ----
+
+TEST(CombatRestriction, CantAttackCantBlockCombined)
+{
+    const CombatRestriction r = parse("Mode$ CantAttack,CantBlock | ValidCard$ Creature.EnchantedBy | Description$ x");
+    EXPECT_EQ(r.kind, CombatRestriction::CantAttack);
+    EXPECT_TRUE(r.alsoCantBlock);
+    EXPECT_TRUE(r.manualModes.isEmpty());
+    EXPECT_TRUE(r.isSupported());
+}
+
+TEST(CombatRestriction, CombinedWithCantBeActivatedKeepsActivationManual)
+{
+    const CombatRestriction r = parse("Mode$ CantAttack,CantBlock,CantBeActivated | ValidCard$ Card.EnchantedBy | "
+                                      "ValidSA$ Activated.!ManaAbility | Description$ x");
+    EXPECT_TRUE(r.alsoCantBlock);
+    EXPECT_EQ(r.manualModes, QStringList{"CantBeActivated"});
+    EXPECT_TRUE(r.isSupported());
+}
+
+TEST(CombatRestriction, CombinedWithUnknownModeIsUnsupported)
+{
+    const CombatRestriction r = parse("Mode$ CantAttack,CantBlock,Frobnicate | ValidCard$ Creature");
+    EXPECT_FALSE(r.isSupported());
+    EXPECT_TRUE(r.reasons.contains("mode:Frobnicate"));
+}
+
+TEST(CombatRestriction, CombinedWithConditionStaysUnsupported)
+{
+    const CombatRestriction r = parse("Mode$ CantAttack,CantBlock | ValidCard$ Card.Self | CheckSVar$ X");
+    EXPECT_FALSE(r.isSupported());
+}
