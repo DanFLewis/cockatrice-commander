@@ -388,6 +388,8 @@ protected:
 
 
 
+} // namespace
+
 #define NEED_FORGE()                                                                                                   \
     if (QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER").isEmpty()) {                                                                   \
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";                                                                   \
