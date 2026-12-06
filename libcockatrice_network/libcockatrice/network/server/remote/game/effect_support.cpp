@@ -186,6 +186,12 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
         }
         if (own.countersKnown) {
             board.sourceCounters = own.counters;
+            if (ctx.plannedSourceCounters && ctx.sourcePermanent == source) {
+                const QMap<QString, int> planned = ctx.plannedSourceCounters();
+                for (auto it = planned.cbegin(); it != planned.cend(); ++it) {
+                    (*board.sourceCounters)[it.key().toUpper()] += it.value();
+                }
+            }
         }
     }
     if (ctx.spell && ctx.spell->getXPaid() >= 0) {

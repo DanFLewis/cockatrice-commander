@@ -93,8 +93,39 @@ public:
             return QStringLiteral("how much mana this adds can't be counted; add it by hand");
         }
         QString letters;
-        for (int i = 0; i < qMax(0, amount); ++i) {
-            letters += tokens.join(QString());
+        if (tokens == QStringList{QStringLiteral("Any")}) {
+            // One colour for all of it: the caster picks it (not asked when no mana is added).
+            QString colour;
+            if (amount > 0) {
+                PromptSpec prompt;
+                prompt.kind = PromptSpec::PickMode;
+                prompt.min = 1;
+                prompt.max = 1;
+                prompt.text = QStringLiteral("Choose a color of mana to add");
+                const QList<QPair<QString, QString>> colours = {{"W", "White"}, {"U", "Blue"}, {"B", "Black"},
+                                                                {"R", "Red"},   {"G", "Green"}};
+                for (const auto &c : colours) {
+                    PromptOption o;
+                    o.key = c.first;
+                    o.label = c.second;
+                    prompt.options.append(o);
+                }
+                QStringList keys;
+                if (!ctx.ask) {
+                    return QStringLiteral("the colour of this mana can't be asked here; add it by hand");
+                }
+                if (!ctx.ask(prompt, keys)) {
+                    return {};
+                }
+                colour = keys.value(0);
+            }
+            for (int i = 0; i < amount; ++i) {
+                letters += colour;
+            }
+        } else {
+            for (int i = 0; i < qMax(0, amount); ++i) {
+                letters += tokens.join(QString());
+            }
         }
         for (const QChar c : letters) {
             if (ManaTapper::counterIdFor(ctx.caster, c) < 0) {

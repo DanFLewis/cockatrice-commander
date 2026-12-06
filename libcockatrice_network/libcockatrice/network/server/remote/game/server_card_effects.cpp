@@ -2009,6 +2009,15 @@ QString CardEffectResolver::resolve(Server_Card *card,
         plannedDamage[c] += amount;
     };
     handlerContext.ask = [&](const PromptSpec &spec, QStringList &keys) { return ask(spec, keys); };
+    handlerContext.plannedSourceCounters = [&steps, sourcePermanent]() {
+        QMap<QString, int> planned;
+        for (const Step &s : steps) {
+            if (s.kind == Step::NamedCounter && s.card && s.card == sourcePermanent) {
+                planned[s.counterType.toUpper()] += s.amount;
+            }
+        }
+        return planned;
+    };
     RememberedCards remembered; // planning-time only: never stored past this resolve
     remembered.cards = delayedCards;
     remembered.produced = delayedRemembers;
