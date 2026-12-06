@@ -299,11 +299,12 @@ TEST_F(TapUntapDefinedTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Untap | Defined$ Enchanted")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Untap | Defined$ Equipped")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Tap | Defined$ Remembered")), QStringList{});
+    // ChosenCard is supported since CHOSEN-STATE (#232).
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Untap | Defined$ ChosenCard")), QStringList{});
     // The old forms are unchanged.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ Untap | Cost$ 3 T | ValidTgts$ Creature")), QStringList{});
     // Anything else keeps a reason naming the form.
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Untap | Defined$ TriggeredCardLKICopy")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Untap | Defined$ ChosenCard")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Untap | Defined$ Self | ValidTgts$ Creature")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Untap | UntapUpTo$ True | UntapType$ Land.YouCtrl | Amount$ 3")).isEmpty());
 }
