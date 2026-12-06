@@ -36,6 +36,10 @@ struct ReplacementSpec
         /// whose `redirect` is supported (self "would die", or a global graveyard-to-exile line). The server applies it
         /// to automated moves to a graveyard (blockingReplacer / moveVerdict); manual moves never pass through it.
         GraveyardRedirect,
+        /// `Event$ AddCounter | ValidCard$ <selector> | ReplaceWith$ <SVar: DB$ ReplaceCounter | Amount$ ReplaceCount$CounterNum/Plus.1|Twice|Minus.1>`
+        /// whose `counterAmount` is supported (Hardened Scales, Doubling Season style). The server applies it to every
+        /// counter placement it automates (an effect's PutCounter, enters-with counters, Adapt/Monstrosity, starting loyalty).
+        CounterAmountLine,
     };
 
     /// Events an automated resolve can cause, as a bit set (see events).
@@ -112,6 +116,39 @@ struct ReplacementSpec
     } redirect;
 
     /**
+     * COUNTER-REPLACE: a "that many plus one / twice that many / one fewer counters are put on it instead" line for
+     * counters placed on permanents. Only ValidCard$ (and an optional ValidCounterType$) is read; lines about players
+     * (`ValidPlayer$`, `ValidObject$`), other sources, effect-zone Command lines and other amounts stay Unsupported.
+     */
+    struct CounterAmount
+    {
+        enum Mode
+        {
+            PlusOne,
+            Twice,
+            MinusOne,
+        };
+        Mode mode = PlusOne;
+        ValidSelector validCard;  ///< ValidCard$ with `inZoneBattlefield` dropped (the server only asks about permanents)
+        QString counterType;      ///< ValidCounterType$ verbatim (`P1P1`), empty = every kind
+        bool effectOnly = false;  ///< `EffectOnly$ True`: informational, every placement the server makes is an effect
+
+        /// The new count for @p count counters. PlusOne adds one, Twice doubles, MinusOne takes one away (never below 0).
+        [[nodiscard]] int apply(int count) const
+        {
+            switch (mode) {
+                case PlusOne:
+                    return count + 1;
+                case Twice:
+                    return count * 2;
+                case MinusOne:
+                    return count > 0 ? count - 1 : 0;
+            }
+            return count;
+        }
+    } counterAmount;
+
+    /**
      * FX-PREVENT: a "prevent all damage" line (`Event$ DamageDone | Prevent$ True`), applied only when an Effect holds
      * it (the server's effect replacement list). The kind stays Unsupported for a permanent's own line.
      */
@@ -147,7 +184,7 @@ struct ReplacementSpec
     /// True for the kinds the server applies itself (they do not keep the face manual).
     [[nodiscard]] bool isApplied() const
     {
-        return kind == SelfEntersTapped || kind == SelfDoesntUntap || kind == GraveyardRedirect;
+        return kind == SelfEntersTapped || kind == SelfDoesntUntap || kind == GraveyardRedirect || kind == CounterAmountLine;
     }
     [[nodiscard]] QString reason() const
     {
