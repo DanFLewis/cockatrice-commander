@@ -33,6 +33,7 @@ EffectStatic entryOf(const ResolveUndoStep &step)
     entry.id = step.data.value(QStringLiteral("effectId")).toInt();
     entry.triggers = step.data.value(QStringLiteral("triggers")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
     entry.permanent = step.data.value(QStringLiteral("permanent")).toBool();
+    entry.untilNextTurn = step.data.value(QStringLiteral("untilNextTurn")).toBool();
     return entry; // the remembered set is not part of an entry's identity: the id is
 }
 
@@ -71,6 +72,7 @@ public:
         undoStep.data.insert(QStringLiteral("effectId"), entry.id);
         undoStep.data.insert(QStringLiteral("triggers"), entry.triggers.join(QLatin1Char(',')));
         undoStep.data.insert(QStringLiteral("permanent"), entry.permanent);
+        undoStep.data.insert(QStringLiteral("untilNextTurn"), entry.untilNextTurn);
         undoSteps.append(undoStep);
     }
 
@@ -131,6 +133,7 @@ public:
         entry.replacements = spec.replacements;
         entry.triggers = spec.triggers;
         entry.permanent = spec.permanent;
+        entry.untilNextTurn = spec.untilNextTurn;
         if (spec.rememberObjects.isEmpty()) {
             out.effects.append(std::make_shared<EffectStaticEffect>(ctx.game, entry));
             return {};

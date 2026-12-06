@@ -94,6 +94,8 @@ const char *kScripts[][2] = {
     {"rally", "Name:Test Rally\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Pump\nSVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
     {"gust", "Name:Test Gust\nManaCost:1 G\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Wings\nSVar:Wings:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Trample\n"},
     {"smoke", "Name:Test Smoke\nManaCost:1 R\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ NoBlock\nSVar:NoBlock:Mode$ CantBlockBy | ValidAttacker$ Creature.YouCtrl\n"},
+    {"bond", "Name:Test Bond\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Pump | Duration$ UntilYourNextTurn\nSVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
+    {"charter", "Name:Test Charter\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Pump | Duration$ Permanent\nSVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
     {"junk", "Name:Test Junk\nManaCost:1 R\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Hand | Duration$ Permanent\nSVar:Hand:Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited\n"},
     // FX-S3: an Effect with a trigger, until end of turn (Vow) and for good (Seal, an emblem).
     {"vow", "Name:Test Vow\nManaCost:1 W\nTypes:Sorcery\nA:SP$ Effect | Triggers$ Upkeep | Duration$ EOT\n"
@@ -125,7 +127,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Rally", "Test Rally", "Test Rally", "Test Vow", "Test Seal", "Test Odd", "Test Smoke", "Test Junk", "Test Gust", "Test Boon", "Test Gift", "Test Pall", "Test Twin", "Test Hush", "Test Spark", "Test Spark", "Test Spark", "Test Spark", "Test Spark", "Test Spark"}) {
+    for (const char *name : {"Test Rally", "Test Rally", "Test Rally", "Test Bond", "Test Bond", "Test Charter", "Test Vow", "Test Seal", "Test Odd", "Test Smoke", "Test Junk", "Test Gust", "Test Boon", "Test Gift", "Test Pall", "Test Twin", "Test Hush", "Test Spark", "Test Spark", "Test Spark", "Test Spark", "Test Spark", "Test Spark"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -295,7 +297,9 @@ TEST_F(EffectStaticTest, SupportCheck)
     };
     EXPECT_TRUE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump"), svars).supported());
     EXPECT_TRUE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump | Duration$ EOT"), svars).supported());
-    EXPECT_FALSE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump | Duration$ Permanent"), svars).supported());
+    EXPECT_TRUE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump | Duration$ Permanent"), svars).supported());
+    EXPECT_TRUE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump | Duration$ UntilYourNextTurn"), svars).supported());
+    EXPECT_FALSE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump | Duration$ UntilEndOfNextTurn"), svars).supported());
     EXPECT_FALSE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump | Triggers$ T"), svars).supported());
     EXPECT_FALSE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump | RememberObjects$ Targeted"), svars).supported());
     EXPECT_FALSE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Hand"), svars).supported());
@@ -506,7 +510,7 @@ TEST_F(EffectStaticTest, TriggersSupportCheck)
     EXPECT_TRUE(emblem.permanent);
     EXPECT_TRUE(parse("SP$ Effect | StaticAbilities$ Pump | Triggers$ Up").supported());
     EXPECT_FALSE(parse("SP$ Effect | StaticAbilities$ Hand | Triggers$ Up").supported());
-    EXPECT_FALSE(parse("SP$ Effect | StaticAbilities$ Pump | Duration$ Permanent").supported()); // a permanent static alone stays manual
+    EXPECT_TRUE(parse("SP$ Effect | StaticAbilities$ Pump | Duration$ Permanent").supported()); // a permanent static is run now (DURATIONS)
     EXPECT_FALSE(parse("SP$ Effect | Triggers$ Bad").supported());
     EXPECT_FALSE(parse("SP$ Effect | Triggers$ Elsewhere").supported());
     EXPECT_FALSE(parse("SP$ Effect | Triggers$ NoChain").supported());
@@ -631,6 +635,49 @@ TEST_F(EffectStaticTest, PumpsMyCreaturesUntilTheTurnEndsAndUndoTakesItBack)
     game->recomputeStatics(ges3);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
     EXPECT_EQ(mine->getPT(), QString("2/2"));
+}
+
+TEST_F(EffectStaticTest, UntilYourNextTurnSurvivesTheTurnEndsAndLapsesAtYourNextTurnAndUndoTakesItBack)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Bond", ZoneNames::STACK), ges), Response::RespOk)
+        << refusalOf(ges).toStdString();
+    game->recomputeStatics(ges);
+    EXPECT_EQ(mine->getPT(), QString("3/3"));
+    game->setActivePlayer(1); // the opponent's turn: the pump is still there
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    game->recomputeStatics(ges);
+    EXPECT_EQ(mine->getPT(), QString("3/3"));
+    game->setActivePlayer(0); // their next turn begins: it lapses
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+    EXPECT_EQ(mine->getPT(), QString("2/2"));
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk); // undo of a lapsed effect leaves nothing behind
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Bond", ZoneNames::STACK), ges2), Response::RespOk);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(EffectStaticTest, PermanentStaticNeverLapses)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Charter", ZoneNames::STACK), ges), Response::RespOk)
+        << refusalOf(ges).toStdString();
+    for (int turn : {1, 0, 1, 0}) {
+        game->setActivePlayer(turn);
+    }
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    game->recomputeStatics(ges);
+    EXPECT_EQ(mine->getPT(), QString("3/3"));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 
 TEST_F(EffectStaticTest, GrantsKeywordsAndRestrictsCombat)

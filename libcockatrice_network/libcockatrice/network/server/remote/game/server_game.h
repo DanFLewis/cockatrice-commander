@@ -157,6 +157,7 @@ private:
     Server_TurnHooks turnHooks;
     void registerTurnHooks();
     void clearEotBuffsAtTurnEnd();
+    void clearUntilNextTurnAtTurnStart();
     /// ALT-S2: exiles every permanent that came back with Unearth (the beginning of the end step, or the turn's end
     /// when the end step was skipped). Automation off: nothing.
     void exileUnearthed();

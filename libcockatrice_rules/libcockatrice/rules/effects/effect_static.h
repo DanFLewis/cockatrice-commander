@@ -77,7 +77,8 @@ struct EffectStaticSpec
     QList<ScriptAbility> abilities; ///< those SVars' static lines, parsed, in the same order
     QStringList replacements; ///< the SVars `ReplacementEffects$` names, each a replacement line the server applies
     QStringList triggers;  ///< the SVars `Triggers$` names, each a `Mode$` trigger line the server can offer
-    bool permanent = false; ///< `Duration$ Permanent`: lasts for the rest of the game (only with triggers or replacements)
+    bool permanent = false; ///< `Duration$ Permanent`: lasts for the rest of the game
+    bool untilNextTurn = false; ///< `Duration$ UntilYourNextTurn`: lapses when its controller's next turn begins
     /// FX-S4: `RememberObjects$` (Targeted, Self, Remembered or RememberedCard), the cards the effect's statics read as
     /// `IsRemembered`. Empty when the link remembers nothing.
     QString rememberObjects;

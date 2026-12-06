@@ -30,7 +30,8 @@ struct AnimateSpec
     {
         EndOfTurn,          ///< no `Duration$`, or `UntilEndOfTurn`
         Permanent,          ///< `Permanent`
-        UntilHostLeavesPlay ///< `UntilHostLeavesPlay`
+        UntilHostLeavesPlay, ///< `UntilHostLeavesPlay`
+        UntilYourNextTurn    ///< `UntilYourNextTurn`: lapses when the controller's next turn begins
     };
 
     bool present = false; ///< the line is an Animate or AnimateAll

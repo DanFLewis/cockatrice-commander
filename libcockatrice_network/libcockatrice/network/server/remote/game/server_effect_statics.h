@@ -41,6 +41,7 @@ struct EffectStatic
     QStringList replacements; ///< FX-REPL: the SVars of the source's script that hold the effect's replacement lines
     int id = -1;             ///< FX-S3: assigned by Server_Game::addEffectStatic; offered triggers name their effect by it
     QStringList triggers;    ///< FX-S3: the SVars of the source's script that hold the effect's trigger lines
+    bool untilNextTurn = false; ///< DURATIONS: `UntilYourNextTurn`; dropped when its controller's next turn begins
     bool permanent = false;  ///< FX-S3: an emblem; kept past the end of the turn
     QList<RememberedObject> remembered; ///< FX-S4: `RememberObjects$`, what `IsRemembered` in the static means
     bool exileOnMoved = false;          ///< FX-S4: the effect ends when a remembered card leaves its zone
@@ -58,7 +59,7 @@ struct EffectStatic
     {
         return controllerId == o.controllerId && sourcePlayerId == o.sourcePlayerId &&
                sourceCardId == o.sourceCardId && statics == o.statics && replacements == o.replacements && id == o.id && triggers == o.triggers &&
-               permanent == o.permanent;
+               permanent == o.permanent && untilNextTurn == o.untilNextTurn;
     }
 };
 
