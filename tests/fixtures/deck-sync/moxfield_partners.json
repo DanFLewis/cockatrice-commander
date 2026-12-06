@@ -1,0 +1,11 @@
+{
+  "name": "Partners",
+  "lastUpdatedAtUtc": "2026-12-02T08:00:00.000Z",
+  "commanders": {
+    "a1": {"quantity": 1, "card": {"name": "Thrasios, Triton Hero", "set": "cm2", "cn": "27"}},
+    "a2": {"quantity": 1, "card": {"name": "Tymna the Weaver", "set": "cm2", "cn": "28"}}
+  },
+  "mainboard": {
+    "b1": {"quantity": 1, "card": {"name": "Sol Ring", "set": "c21", "cn": "263"}}
+  }
+}

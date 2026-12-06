@@ -216,6 +216,31 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
     return mod;
 }
 
+CostModifier CostModifier::fromAbilityParam(const ScriptAbility &ability, const QMap<QString, QString> &svars)
+{
+    CostModifier mod;
+    mod.kind = Kind::Reduce;
+    mod.applies = Applies::Ability;
+    if (!ability.has(QStringLiteral("ReduceCost"))) {
+        return mod;
+    }
+    const QString text = ability.param(QStringLiteral("ReduceCost")).section(QLatin1Char(':'), 0, 0).trimmed();
+    bool ok = false;
+    const int value = text.toInt(&ok);
+    if (ok) {
+        mod.amount = qMax(0, value);
+        return mod;
+    }
+    const CountExpr expr = CountExpr::parseAmount(text, svars);
+    if (!svars.contains(text) || !expr.isSupported() || expr.usesTarget()) {
+        mod.reasons.append(QStringLiteral("param:ReduceCost"));
+        return mod;
+    }
+    mod.counted = true;
+    mod.count = expr;
+    return mod;
+}
+
 QList<CostModifier> CostModifier::fromFace(const CardFace &face)
 {
     QList<CostModifier> result;

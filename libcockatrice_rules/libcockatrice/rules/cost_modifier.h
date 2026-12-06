@@ -78,6 +78,12 @@ struct CostModifier
     static CostModifier parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
     static bool isCostModifier(const ScriptAbility &ability);
 
+    /// REDUCE-COST: an activated ability's own `ReduceCost$ X` (an integer, or an SVar naming a count such as
+    /// `Count$Valid Creature.Legendary+YouCtrl`): this ability costs that much generic mana less. Empty
+    /// (no reasons, amount 0) when the ability has no such param; reasons when it can't be read (counts of the
+    /// target, a word such as `Monarch`). The text after a `:` is Forge's description and is ignored.
+    static CostModifier fromAbilityParam(const ScriptAbility &ability, const QMap<QString, QString> &svars);
+
     /// Every ReduceCost/RaiseCost static of a face, in order.
     static QList<CostModifier> fromFace(const CardFace &face);
 };
