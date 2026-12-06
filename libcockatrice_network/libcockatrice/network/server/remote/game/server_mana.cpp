@@ -1076,7 +1076,8 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
             source->setLoyaltyPaidEpoch(record.loyaltyPrevEpoch);
         }
     }
-    if ((record.xRecorded || record.kickRecorded || record.paidRecorded) && record.kind == ManaRecord::PayCost) {
+    if ((record.xRecorded || record.kickRecorded || record.paidRecorded || record.giftRecorded) &&
+        record.kind == ManaRecord::PayCost) {
         if (Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr)) {
             if (Server_Card *spell = stack->getCard(record.cardId)) {
                 if (record.paidRecorded) {
@@ -1087,6 +1088,9 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
                 }
                 if (record.kickRecorded) {
                     spell->setKickerPaid(-1, false);
+                }
+                if (record.giftRecorded) {
+                    spell->setGiftPromisedTo(-2);
                 }
             }
         }
@@ -2000,6 +2004,40 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         result.issues << loyaltyProblem + QStringLiteral("; adjust the counters by hand");
         payNow = false;
     }
+    // GIFT (CR 702.174): "as you cast this spell, you may promise an opponent a gift". Asked once, through the same
+    // opponent pick an alternative cost uses; option -1 is "no gift". A spell whose alt cost already asks a pick stays manual.
+    if (spellFace && !spell->isOfferedAbility() && rules::hasGiftKeyword(*spellFace) && spell->getGiftPromisedTo() == -2 &&
+        !request.preview && !altPickSpec) {
+        QList<Server_Player *> opponents;
+        for (Server_Player *other : serverrules::livePlayers(game)) {
+            if (other != player) {
+                opponents.append(other);
+            }
+        }
+        if (request.hasAltPicks) {
+            bool ok = request.altPicks.size() == 1 && request.altPicks.first() == -1;
+            for (Server_Player *other : opponents) {
+                ok = ok || (request.altPicks.size() == 1 && other->getPlayerId() == request.altPicks.first());
+            }
+            if (!ok) {
+                return refusedPayment(result, QStringLiteral("gift: that player can't be promised the gift"));
+            }
+            result.giftCharged = true;
+            result.giftValue = request.altPicks.first();
+        } else if (!opponents.isEmpty()) {
+            altNeeded.needed = true;
+            altNeeded.players = true;
+            altNeeded.count = 1;
+            altNeeded.text = QStringLiteral("Promise a gift to an opponent as you cast %1?").arg(result.cardName);
+            altNeeded.options.append({-1, QStringLiteral("No gift"), -1, QString()});
+            for (Server_Player *other : opponents) {
+                altNeeded.options.append({other->getPlayerId(), other->getPlayerName(), other->getPlayerId(), QString()});
+            }
+        } else {
+            result.giftCharged = true; // no opponent to promise it to
+            result.giftValue = -1;
+        }
+    }
     if (payNow && altNeeded.needed) {
         // ALT-COST-PICK: everything else is ready; the payer chooses first, and the payment is made with the answer.
         result.altPick = altNeeded;
@@ -2044,6 +2082,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (result.xCharged) {
         spell->setXPaid(result.xValue);
         record.xRecorded = true;
+    }
+    if (result.giftCharged) {
+        spell->setGiftPromisedTo(result.giftValue);
+        record.giftRecorded = true;
     }
     if (result.kickCharged || result.buybackCharged) {
         spell->setKickerPaid(result.kickCharged ? result.kicksValue : spell->getTimesKicked(), result.buybackCharged);
