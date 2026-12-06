@@ -9,6 +9,8 @@
 #include "effects/token_replace.h"
 #include "effects/resolve_arms.h"
 #include "server_arrow.h"
+#include <libcockatrice/protocol/pb/event_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_arrow.pb.h>
 #include "server_card.h"
 #include "server_combat.h"
 #include "server_keyword_statics.h"
@@ -2986,6 +2988,25 @@ QString CardEffectResolver::resolve(Server_Card *card,
     record.originalStackIndex = qMax(0, stack->getCards().indexOf(card));
     record.globalStackIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
     record.spellSnapshot = snapshotCard(card, caster->getPlayerId(), caster->getPlayerId(), ZoneNames::GRAVE, 0);
+    for (const Server_Arrow *arrow : arrowsFrom(caster, card)) {
+        ResolveArrowSnapshot arrowSnap;
+        arrowSnap.id = arrow->getId();
+        arrowSnap.arrowColor = arrow->getColor();
+        arrowSnap.phaseCreated = arrow->getPhaseCreated();
+        arrowSnap.phaseDeleted = arrow->getPhaseDeleted();
+        if (const auto *targetCard = qobject_cast<const Server_Card *>(arrow->getTargetItem())) {
+            if (targetCard->getZone() && targetCard->getZone()->getPlayer()) {
+                arrowSnap.targetPlayerId = targetCard->getZone()->getPlayer()->getPlayerId();
+                arrowSnap.targetZone = targetCard->getZone()->getName();
+                arrowSnap.targetCardId = targetCard->getId();
+            }
+        } else if (const auto *targetPlayer = qobject_cast<const Server_Player *>(arrow->getTargetItem())) {
+            arrowSnap.targetPlayerId = targetPlayer->getPlayerId();
+        }
+        if (arrowSnap.targetPlayerId >= 0) {
+            record.spellArrows.append(arrowSnap);
+        }
+    }
     if (spellVerdict.redirector || flashbackExile || adventureExile || buybackToHand || spellToExile) {
         record.spellZone = spellVerdict.zone;
     }
@@ -3966,6 +3987,8 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
 
     // Phase 2: apply exact inverse operations in reverse order. The offers this resolve made go first.
     effectsupport::withdrawOffers(game, record.offeredTokens, ges);
+    Server_Card *spellBack = nullptr; // the spell once it is back on the stack
+    QMap<QPair<int, int>, int> leftIds; // (controller, id) of a permanent that left -> the id it has again
     if (record.noSpell) {
         // a state-based action: no spell to put back
     } else if (record.spellPlaced) {
@@ -3973,6 +3996,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     } else if (record.spellWasToken) {
         Server_Card *restoredSpell = recreateToken(caster, ZoneNames::STACK, record.spellSnapshot, ges);
         restoreCardState(caster, ZoneNames::STACK, restoredSpell, record.spellSnapshot, ges);
+        spellBack = restoredSpell;
         if (restoredSpell != nullptr) {
             game->setStackSlot(caster->getPlayerId(), restoredSpell->getId(), record.globalStackIndex);
         }
@@ -3983,6 +4007,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         const int stackPos = qMin(record.originalStackIndex, casterStack->getCards().size());
         mutators::moveCard(caster, ges, casterGrave, {&spellReturn}, casterStack, stackPos, 0, false);
         restoreCardState(caster, ZoneNames::STACK, casterStack->getCard(record.spellCardId), record.spellSnapshot, ges);
+        spellBack = casterStack->getCard(record.spellCardId);
         game->setStackSlot(caster->getPlayerId(), record.spellCardId, record.globalStackIndex);
     }
 
@@ -3991,9 +4016,13 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         ResolveUndoStep step = record.steps.at(i);
         remapRestoredIds(step, restoredIds);
         switch (step.kind) {
-            case ResolveUndoStep::LeaveBattlefield:
-                creaturedamage::undoLeaveStep(game, step, ges);
+            case ResolveUndoStep::LeaveBattlefield: {
+                const QMap<QPair<int, int>, int> ids = creaturedamage::undoLeaveStep(game, step, ges);
+                for (auto it = ids.cbegin(); it != ids.cend(); ++it) {
+                    leftIds.insert(it.key(), it.value());
+                }
                 break;
+            }
             case ResolveUndoStep::CounterSpell: {
                 const ResolveSnapshotCard &snap = step.countered;
                 Server_Player *holder = findLivePlayer(game, snap.playerId);
@@ -4124,6 +4153,40 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 }
                 break;
             }
+        }
+    }
+
+    // The spell is back on the stack with the targets it had: draw its arrows again (this only restores them, so
+    // nothing is noted as a new target).
+    if (spellBack && spellBack->getZone() == casterStack) {
+        for (const ResolveArrowSnapshot &arrowSnap : record.spellArrows) {
+            Server_Player *targetPlayer = findLivePlayer(game, arrowSnap.targetPlayerId);
+            if (!targetPlayer) {
+                continue;
+            }
+            Server_ArrowTarget *targetItem = targetPlayer;
+            int targetCardId = arrowSnap.targetCardId;
+            if (!arrowSnap.targetZone.isEmpty()) {
+                if (arrowSnap.targetZone == QLatin1String(ZoneNames::TABLE)) {
+                    targetCardId = leftIds.value({arrowSnap.targetPlayerId, targetCardId}, targetCardId);
+                }
+                Server_CardZone *targetZone = targetPlayer->getZones().value(arrowSnap.targetZone);
+                targetItem = targetZone ? targetZone->getCard(targetCardId) : nullptr;
+            }
+            if (!targetItem) {
+                continue; // the target is gone
+            }
+            int arrowId = arrowSnap.id;
+            if (arrowId < 0 || caster->getArrows().contains(arrowId)) {
+                arrowId = game->generateArrowId();
+            }
+            auto *arrow = new Server_Arrow(arrowId, spellBack, targetItem, arrowSnap.arrowColor, arrowSnap.phaseCreated,
+                                           arrowSnap.phaseDeleted);
+            caster->addArrow(arrow);
+            Event_CreateArrow event;
+            ServerInfo_Arrow *arrowInfo = event.mutable_arrow_info();
+            arrow->getInfo(arrowInfo);
+            ges.enqueueGameEvent(event, caster->getPlayerId());
         }
     }
 
@@ -4453,7 +4516,11 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
             if (!snap.pt.isEmpty()) {
                 ret.set_pt((snap.basePT.isEmpty() ? snap.pt : snap.basePT).toStdString());
             }
-            mutators::moveCard(owner, ges, destZone, {&ret}, controllerTable, snap.x, snap.y, false);
+            {
+                // Back on the slot it had, not the first free slot of its column.
+                Server_CardZone::ExactPlacementScope exact(controllerTable);
+                mutators::moveCard(owner, ges, destZone, {&ret}, controllerTable, snap.x, snap.y, false);
+            }
             for (Server_Card *c : controllerTable->getCards()) {
                 if (!beforeIds.contains(c->getId())) {
                     restored = c;

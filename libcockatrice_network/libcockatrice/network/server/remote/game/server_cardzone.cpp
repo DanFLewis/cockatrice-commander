@@ -220,6 +220,9 @@ int Server_CardZone::getFreeGridColumn(int x, int y, const QString &cardName, bo
             }
         }
     } else if (x >= 0) {
+        if (exactPlacement && !coordMap.contains(x)) {
+            return x;
+        }
         int resultX = 0;
         x = (x / 3) * 3;
         if (!coordMap.contains(x)) {

@@ -11,6 +11,7 @@
 #include <QString>
 #include <QStringList>
 #include <QVariantMap>
+#include <libcockatrice/protocol/pb/color.pb.h>
 #include <memory>
 #include <libcockatrice/rules/turn_history.h>
 
@@ -169,6 +170,18 @@ struct ResolveUndoStep
     std::shared_ptr<CombatState> combatBefore; ///< Handler "Regenerate": the combat as it was before the creature left it
 };
 
+/// An arrow the caster drew from a spell, kept so undo can draw it again when the spell comes back to the stack.
+struct ResolveArrowSnapshot
+{
+    int id = -1;
+    int targetPlayerId = -1;
+    QString targetZone; ///< empty: the arrow points at a player
+    int targetCardId = -1;
+    color arrowColor;
+    int phaseCreated = 0;
+    int phaseDeleted = 0;
+};
+
 /// Complete record of a single resolved spell so Command_UndoResolve can reverse it as a unit.
 /// A CombatDamage record is the same kind of unit for one combat damage deal: casterPlayerId is the active
 /// player (who may undo it), spellName is "Combat damage", and the steps are Life, Counter, Damage and (for the
@@ -201,6 +214,7 @@ struct ResolveRecord
     int originalStackIndex = 0;
     int globalStackIndex = -1; ///< slot in the game-wide stack order, bottom to top; -1 if unknown
     ResolveSnapshotCard spellSnapshot;
+    QList<ResolveArrowSnapshot> spellArrows; ///< the targeting arrows the spell had on the stack, drawn again by undo
     QList<ResolveUndoStep> steps;
     /// DamageDone trigger offers (player id, card id of the stack token) this deal or resolve made; undo removes
     /// the ones still on a stack.
