@@ -377,6 +377,11 @@ bool Servatrice::initServer()
         qInfo() << "Submission queue directory:" << submissionQueue->config().queuePath;
     }
 
+    deckFetcher = new ExternalDeckFetcher(ExternalDeckConfig::fromSettings([this](const QString &key, const QVariant &fallback) {
+                                              return settingsCache->value(key, fallback);
+                                          }),
+                                          {}, this);
+
     triggerCapPerCommand = qMax(1, settingsCache->value("game/trigger_cap_per_command", 25).toInt());
     triggerCapPerPlayer = qMax(1, settingsCache->value("game/trigger_cap_per_player", 50).toInt());
 
