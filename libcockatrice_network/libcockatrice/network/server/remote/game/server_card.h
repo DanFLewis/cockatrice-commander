@@ -31,11 +31,35 @@
 #include <libcockatrice/utility/card_ref.h>
 #include <qtmetamacros.h>
 
+class Server_Card;
 class Server_CardZone;
 class Event_SetCardCounter;
 class Event_SetCardAttr;
 class ServerInfo_Card;
 enum CardAttribute : int;
+
+/// TRIG-CTX: one record of the event that set an offered trigger off, carried by the offer token on the stack.
+/// Each field is -1 / null when the event doesn't supply it. Rules-side, TriggerScope (script_support.h) says which of
+/// these a trigger mode fills, so the support check and the resolver agree.
+struct TriggerEventRecord
+{
+    /// The player the event was about (TriggerEvent::controllerId: who drew, gained life, cast...; for a Ward offer
+    /// the controller of the targeting spell). Defined$ TriggeredPlayer / TriggeredCardController, UnlessPayer$.
+    int player = -1;
+    /// The mana value of the triggering spell (TriggerRemembered$CardManaCost).
+    int cmc = -1;
+    /// The owner of the card the event was about (Defined$ TriggeredCardOwner).
+    int owner = -1;
+    /// Numeric magnitude of the event (life gained or lost: TriggerCount$LifeAmount).
+    int amount = -1;
+    /// The permanent that entered (Defined$ TriggeredCard), or the spell a Ward offer is about. A Server_Card.
+    QPointer<Server_ArrowTarget> card;
+    /// The spell a SpellCast trigger is about (Defined$ TriggeredSpellAbility), while it is on a stack. A Server_Card.
+    QPointer<Server_ArrowTarget> spell;
+
+    [[nodiscard]] Server_Card *cardPtr() const;
+    [[nodiscard]] Server_Card *spellPtr() const;
+};
 
 class Server_Card : public Server_ArrowTarget
 {
@@ -94,19 +118,10 @@ private:
     int offeredTrigger = -1;
     QString offeredTriggerSvar; ///< ImmediateTrigger: Execute$ SVar name on the face (when offeredTrigger == kImmediateTriggerOffer)
     QPointer<Server_ArrowTarget> offeredTriggerSource; // a Server_Card; QPointer needs the complete base type
-    // The player the trigger event was about (TriggerEvent::controllerId: who drew, gained life, ...), or -1.
-    // Read by UnlessPayer$ TriggeredCardController (PROMPT-S6) and Defined$ TriggeredPlayer / TriggeredCardController.
-    int offeredEventPlayer = -1;
-    // The mana value of the triggering spell (TriggerRemembered$CardManaCost), or -1 when none/unknown.
-    int offeredEventCmc = -1;
-    // The owner of the card the trigger event was about (Defined$ TriggeredCardOwner), or -1 when unknown.
-    int offeredEventOwner = -1;
-    // Numeric magnitude of the trigger event (e.g. life gained or lost for TriggerCount$LifeAmount), or -1 when absent.
-    int offeredEventAmount = -1;
-    // The spell a BecomesTarget event was about (a Ward offer counters it unless its controller pays).
-    QPointer<Server_ArrowTarget> offeredEventCard;
-    // COPY-SPELL: the spell a SpellCast trigger is about (Defined$ TriggeredSpellAbility), while it is on a stack.
-    QPointer<Server_ArrowTarget> offeredEventSpell;
+    // TRIG-CTX: what the trigger event was about (player, spell mana value, owner, amount, card, spell), in one
+    // record. Filled where the offer is created (server_trigger_offers.cpp); read through getOfferedEvent() or the
+    // per-field accessors below.
+    TriggerEventRecord offeredEvent;
     // An ability token (Command_ActivateAbility): the index of the `A:` line on the source face, or -1. It
     // shares offeredTriggerSource with a trigger offer, and a token is one or the other.
     int offeredAbility = -1;
@@ -538,53 +553,62 @@ public:
     {
         return static_cast<Server_Card *>(offeredTriggerSource.data());
     }
+    const TriggerEventRecord &getOfferedEvent() const
+    {
+        return offeredEvent;
+    }
+    void setOfferedEvent(const TriggerEventRecord &event)
+    {
+        offeredEvent = event;
+    }
+    // Per-field views of offeredEvent, kept so existing readers need no change.
     int getOfferedEventPlayer() const
     {
-        return offeredEventPlayer;
+        return offeredEvent.player;
     }
     void setOfferedEventPlayer(int playerId)
     {
-        offeredEventPlayer = playerId;
+        offeredEvent.player = playerId;
     }
     int getOfferedEventCmc() const
     {
-        return offeredEventCmc;
+        return offeredEvent.cmc;
     }
     void setOfferedEventCmc(int cmc)
     {
-        offeredEventCmc = cmc;
+        offeredEvent.cmc = cmc;
     }
     int getOfferedEventOwner() const
     {
-        return offeredEventOwner;
+        return offeredEvent.owner;
     }
     void setOfferedEventOwner(int playerId)
     {
-        offeredEventOwner = playerId;
+        offeredEvent.owner = playerId;
     }
     int getOfferedEventAmount() const
     {
-        return offeredEventAmount;
+        return offeredEvent.amount;
     }
     void setOfferedEventAmount(int amount)
     {
-        offeredEventAmount = amount;
+        offeredEvent.amount = amount;
     }
     Server_Card *getOfferedEventCard() const
     {
-        return static_cast<Server_Card *>(offeredEventCard.data());
+        return offeredEvent.cardPtr();
     }
     void setOfferedEventCard(Server_Card *card)
     {
-        offeredEventCard = card;
+        offeredEvent.card = card;
     }
     Server_Card *getOfferedEventSpell() const
     {
-        return static_cast<Server_Card *>(offeredEventSpell.data());
+        return offeredEvent.spellPtr();
     }
     void setOfferedEventSpell(Server_Card *card)
     {
-        offeredEventSpell = card;
+        offeredEvent.spell = card;
     }
     void setOfferedTrigger(int index, Server_Card *source)
     {
@@ -650,5 +674,15 @@ public:
 
     void getInfo(ServerInfo_Card *info);
 };
+
+inline Server_Card *TriggerEventRecord::cardPtr() const
+{
+    return static_cast<Server_Card *>(card.data());
+}
+
+inline Server_Card *TriggerEventRecord::spellPtr() const
+{
+    return static_cast<Server_Card *>(spell.data());
+}
 
 #endif
