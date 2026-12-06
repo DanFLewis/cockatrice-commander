@@ -89,7 +89,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
 const QSet<QString> &commonParams()
 {
     static const QSet<QString> params = {"Cost", "SubAbility", "Optional", "OptionalDecider",
-                                         "ConditionCheckSVar", "ConditionSVarCompare"};
+                                         "ConditionCheckSVar", "ConditionSVarCompare", "ActivationZone"};
     return params;
 }
 
