@@ -14,6 +14,7 @@
 #include "../server_player.h"
 #include "../server_prompt.h"
 #include "../../server_response_containers.h"
+#include "../server_mutators.h"
 
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -92,7 +93,7 @@ public:
     {
         for (Server_Player *p : players) {
             const int before = p->getLifeTotal();
-            p->changeLife(amount - before, ges);
+            mutators::changeLife(p, ges, amount - before);
             const int delta = p->getLifeTotal() - before;
             if (delta != 0) {
                 ResolveUndoStep step;

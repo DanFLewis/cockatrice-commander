@@ -21,6 +21,7 @@
 #include "../server_cardzone.h"
 #include "../server_game.h"
 #include "../server_player.h"
+#include "../server_mutators.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -168,10 +169,7 @@ public:
         step.data.insert(QStringLiteral("dueBack"), dueBack);
         step.data.insert(QStringLiteral("wasTapped"), false);
         if (untap && card->getTapped()) {
-            taker->setCardAttrHelper(ges, takerId, ZoneNames::TABLE, card->getId(), AttrTapped, QStringLiteral("0"));
-            if (!card->getTapped() && !card->getFaceDown() && !card->isOfferedTrigger()) {
-                game->noteCardEvent(rules::TriggerSpec::Event::Untaps, card);
-            }
+            mutators::setCardTapped(taker, ges, card, false, true);
             step.data.insert(QStringLiteral("wasTapped"), true);
         }
         if (untilEndOfTurn) {
@@ -297,7 +295,7 @@ public:
             game->removeEotBuffs({buff});
         }
         if (step.data.value(QStringLiteral("wasTapped")).toBool()) {
-            taker->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrTapped, QStringLiteral("1"));
+            mutators::setCardTapped(taker, ges, step.cardId, true, false);
         }
         if (!step.data.value(QStringLiteral("moved")).toBool()) {
             return;

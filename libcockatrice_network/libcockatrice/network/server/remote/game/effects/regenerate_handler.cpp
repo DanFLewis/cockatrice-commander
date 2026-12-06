@@ -11,6 +11,7 @@
 #include "../server_cardzone.h"
 #include "../server_game.h"
 #include "../server_player.h"
+#include "../server_mutators.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/card_script.h>
@@ -128,11 +129,10 @@ public:
         Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
         const Server_Card *permanent = table->getCard(step.cardId);
         if (!step.tappedBefore && permanent->getTapped()) {
-            p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrTapped, QStringLiteral("0"));
+            mutators::setCardTapped(p, ges, step.cardId, false, false);
         }
         if (step.delta > 0) {
-            p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrDamage,
-                                 QString::number(permanent->getDamage() + step.delta));
+            mutators::setCardDamage(p, ges, step.cardId, permanent->getDamage() + step.delta);
         }
         if (step.combatBefore) {
             game->getCombat() = *step.combatBefore;

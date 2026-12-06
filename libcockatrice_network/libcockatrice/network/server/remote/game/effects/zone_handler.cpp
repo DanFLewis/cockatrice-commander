@@ -24,6 +24,7 @@
 #include "../server_rules_support.h"
 
 #include "server_response_containers.h"
+#include "../server_mutators.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -232,8 +233,7 @@ public:
         if (destination == QLatin1String(ZoneNames::TABLE)) {
             game->applyEnterReplacements(ges);
             if (tapped && !card->getTapped()) {
-                owner->setCardAttrHelper(ges, owner->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrTapped,
-                                         QStringLiteral("1"));
+                mutators::setCardTapped(owner, ges, card->getId(), true, false);
             }
         }
         ResolveUndoStep undoStep;
@@ -286,8 +286,7 @@ public:
         if (destination == QLatin1String(ZoneNames::TABLE)) {
             game->applyEnterReplacements(ges);
             if (tapped && !card->getTapped()) {
-                owner->setCardAttrHelper(ges, owner->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrTapped,
-                                         QStringLiteral("1"));
+                mutators::setCardTapped(owner, ges, card->getId(), true, false);
             }
         }
         ResolveUndoStep undoStep;
@@ -604,7 +603,7 @@ public:
             back.set_card_id(step.cardId);
         }
         const int slot = qMin(step.data.value(QStringLiteral("slot")).toInt(), int(grave->getCards().size()));
-        owner->moveCard(ges, from, {&back}, grave, slot, 0);
+        mutators::moveCard(owner, ges, from, {&back}, grave, slot, 0);
     }
 
 private:

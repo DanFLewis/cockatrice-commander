@@ -9,6 +9,7 @@
 #include "../server_cardzone.h"
 #include "../server_player.h"
 #include "../../server_response_containers.h"
+#include "../server_mutators.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/card_script.h>
@@ -52,8 +53,7 @@ public:
                                                              look.annotation, true, ges, false, look.color, look.pt);
                 token->setTokenScript(batch.script);
                 if (tapped) {
-                    caster->setCardAttrHelper(ges, caster->getPlayerId(), ZoneNames::TABLE, token->getId(), AttrTapped,
-                                              QStringLiteral("1"));
+                    mutators::setCardTapped(caster, ges, token->getId(), true, false);
                 }
                 undoStep.createdTokenIds.append(token->getId());
             }
