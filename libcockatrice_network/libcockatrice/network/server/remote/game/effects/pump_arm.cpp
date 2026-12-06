@@ -87,8 +87,14 @@ QString planPumpArm(PlanArmContext &arm,
     if (api == QLatin1String("Pump") && !targeted) {
         // DEFINED-S1: the card(s) come from Defined$ (Self, Targeted, Enchanted, Equipped, Remembered, Valid ...).
         QList<EffectTarget> subjects;
+        const rules::DefinedSpec definedSpec = rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")));
+        if (definedSpec.hasPlayerPart() && proto.addKeywords.contains(QStringLiteral("Hexproof"))) {
+            // The server keeps no keywords on players (targeting a player is not checked), so the player's
+            // Hexproof stays a manual note; the permanents among the subjects get theirs.
+            arm.skippedWarnings.append(QStringLiteral("Hexproof for the player part of %1").arg(definedSpec.form));
+        }
         if (const QString reason = definedresolver::resolveCards(
-                rules::DefinedSpec::parse(link.param(QStringLiteral("Defined"))), handlerContext,
+                definedSpec, handlerContext,
                 ZoneNames::TABLE, subjects);
             !reason.isEmpty()) {
             return reason;
