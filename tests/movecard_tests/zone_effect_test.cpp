@@ -622,6 +622,8 @@ TEST_F(ZoneEffectTest, CheatPutsThePickedCreatureOntoTheBattlefieldPrivatelyAndU
 
 TEST_F(ZoneEffectTest, HandAmountCountsMatchingHandCardsPicksAnyNumberAndUndoes)
 {
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
     // CHANGEZONE-NUM: ChangeNum$ is a Count$ValidHand amount that looks inside the caster's hand.
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | ChangeNum$ Y"),
                                  false, nullptr).size() > 0); // no SVars: stays manual

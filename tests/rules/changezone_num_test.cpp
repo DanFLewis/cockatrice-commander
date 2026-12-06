@@ -2,6 +2,7 @@
 
 #include <QMap>
 #include <gtest/gtest.h>
+#include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
@@ -67,7 +68,7 @@ TEST(ChangeZoneNum, SupportCheckAcceptsTheAmountsAndStillRefusesUnknownOnes)
 {
     const QMap<QString, QString> svars = {{"Y", "Count$ValidHand Creature.YouCtrl"},
                                           {"X", "PlayerCountPropertywithAtLeast1MoreLandsThanYou$Amount"},
-                                          {"Z", "Count$ValidHand Creature.withFoo"}};
+                                          {"Z", "Count$ValidHand Creature.YouCtrl$Foo"}};
     for (const char *amount : {"Y", "X"}) {
         const ScriptAbility ability = ScriptAbility::parse(
             QStringLiteral("DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | ChangeNum$ %1")
@@ -76,4 +77,29 @@ TEST(ChangeZoneNum, SupportCheckAcceptsTheAmountsAndStillRefusesUnknownOnes)
     }
     const ScriptAbility bad = ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeNum$ Z");
     EXPECT_FALSE(checkChangeNum(bad, &svars).isEmpty());
+}
+
+/// Real scripts: the hand-count and land-comparison amounts no longer block these cards with `expr:ChangeZone.ChangeNum`.
+TEST(ChangeZoneNum, RealCardsLoseTheChangeNumBlocker)
+{
+    const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+    if (folder.isEmpty()) {
+        GTEST_SKIP() << "set FORGE_CARDSFOLDER to read real scripts";
+    }
+    CardScriptLibrary library;
+    ASSERT_GT(library.index(folder), 0);
+    int checked = 0;
+    for (const QString &name : {"Last March of the Ents", "Ghalta, Stampede Tyrant", "Oreskos Explorer"}) {
+        const auto lookup = library.find(name);
+        ASSERT_TRUE(lookup) << name.toStdString();
+        const FaceSupport support = checkSupport(lookup.script->faces[lookup.face]);
+        for (const AbilitySupport &a : support.abilities) {
+            EXPECT_FALSE(a.reasons.contains(QStringLiteral("expr:ChangeZone.ChangeNum"))) << name.toStdString() << " " << a.source.toStdString();
+            if (a.api == QLatin1String("ChangeZone")) {
+                EXPECT_TRUE(a.supported) << name.toStdString() << ": " << a.reasons.join(',').toStdString();
+            }
+        }
+        ++checked;
+    }
+    EXPECT_EQ(checked, 3);
 }
