@@ -205,6 +205,15 @@ QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events
 /// Removes the offered-trigger tokens in @p offers that are still on a stack (an undone deal or resolve).
 void withdrawOffers(Server_Game *game, const QList<QPair<int, int>> &offers, GameEventStorage &ges);
 
+/// Library cards whose characteristics the server can't read (no Forge script for the name) don't refuse a search,
+/// look or dig: they are offered by hand, marked unchecked. A search refuses only when more than a quarter of the
+/// cards it looks through are unchecked: then the list is mostly guesswork and the checked picks would mislead.
+bool tooManyUnchecked(int unchecked, int considered);
+/// The prompt label of an unchecked card. Prompt options reach only the player who may see the card.
+QString uncheckedLabel(const QString &name);
+/// The prompt text addition saying how many listed cards weren't checked; names no card. Empty for 0.
+QString uncheckedNote(int unchecked);
+
 } // namespace effectsupport
 
 #endif

@@ -4,6 +4,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QMutexLocker>
+#include <QRegularExpression>
 
 namespace rules
 {
@@ -38,18 +39,57 @@ void CardScriptLibrary::addScript(const QString &path, const QString &text)
     indexText(path, text);
 }
 
+QString CardScriptLibrary::foldName(const QString &name)
+{
+    // Accents, typographic quotes, case and the spacing around " // " differ between deck sources; none of them tell
+    // two cards apart.
+    const QString decomposed = name.normalized(QString::NormalizationForm_KD);
+    QString folded;
+    folded.reserve(decomposed.size());
+    for (const QChar c : decomposed) {
+        if (c.category() == QChar::Mark_NonSpacing) {
+            continue;
+        }
+        if (c == QChar(0x2018) || c == QChar(0x2019) || c == QChar(0x02BC)) {
+            folded.append(QLatin1Char('\''));
+        } else if (c == QChar(0x201C) || c == QChar(0x201D)) {
+            folded.append(QLatin1Char('"'));
+        } else if (c == QChar(0x00C6) || c == QChar(0x00E6)) {
+            folded.append(QStringLiteral("ae")); // older printings spell "Aether" with the ligature
+        } else if (c == QChar(0x2013) || c == QChar(0x2014)) {
+            folded.append(QLatin1Char('-'));
+        } else {
+            folded.append(c.toLower());
+        }
+    }
+    static const QRegularExpression joiner(QStringLiteral("\\s*//+\\s*"));
+    folded.replace(joiner, QStringLiteral(" // "));
+    return folded.simplified();
+}
+
 void CardScriptLibrary::indexText(const QString &path, const QString &text)
 {
     // Only the names are needed here; the full parse waits for the first find().
     QStringList names;
+    QStringList faceNames; ///< One per face; a face that copies another card's face is named by CopyFaceFrom$.
+    bool faceNamed = false;
     QStringList subtypes;
-    bool split = false;
+    QString mode;
     for (const QString &raw : text.split(QLatin1Char('\n'))) {
         const QString line = raw.trimmed();
-        if (line.startsWith(QLatin1String("Name:"))) {
+        if (line == QLatin1String("ALTERNATE") || line.startsWith(QLatin1String("SPECIALIZE:"))) {
+            faceNamed = false;
+        } else if (line.startsWith(QLatin1String("Name:"))) {
             names.append(line.mid(5).trimmed());
-        } else if (line == QLatin1String("AlternateMode:Split")) {
-            split = true;
+            faceNames.append(names.last());
+            faceNamed = true;
+        } else if (line.startsWith(QLatin1String("CopyFaceFrom:"))) {
+            if (!faceNamed) {
+                faceNames.append(line.mid(13).trimmed());
+                faceNamed = true;
+            }
+        } else if (line.startsWith(QLatin1String("AlternateMode:"))) {
+            mode = line.mid(14).trimmed();
         } else if (line.startsWith(QLatin1String("Types:"))) {
             static const QSet<QString> notSubtypes = {"Artifact", "Battle",   "Creature",  "Enchantment", "Instant",
                                                       "Kindred",  "Land",     "Planeswalker", "Sorcery",   "Tribal",
@@ -73,12 +113,34 @@ void CardScriptLibrary::indexText(const QString &path, const QString &text)
     for (const QString &subtype : subtypes) {
         creatureTypeSet.insert(subtype);
     }
+    auto add = [this](const QString &name, const Entry &entry, bool replace) {
+        if (replace || !byName.contains(name.toLower())) {
+            byName.insert(name.toLower(), entry);
+        }
+        const QString folded = foldName(name);
+        if (replace || !byFoldedName.contains(folded)) {
+            byFoldedName.insert(folded, entry);
+        }
+    };
     for (const QString &name : names) {
-        byName.insert(name.toLower(), {path, name});
+        add(name, {path, name}, true);
     }
-    if (split && names.size() == 2) {
-        byName.insert((names[0] + QStringLiteral(" // ") + names[1]).toLower(), {path, {}});
+    if (mode == QLatin1String("Split") && names.size() == 2) {
+        add(names[0] + QStringLiteral(" // ") + names[1], {path, {}}, true);
+    } else if (faceNames.size() == 2 && twoFacedModes().contains(mode)) {
+        // Deck files name adventures, omens, prepare cards and some double-faced cards "Front // Back". Outside the
+        // stack such a card has only its front face's characteristics, so the joined name is the front face. Never
+        // replaces a card's own name.
+        add(faceNames[0] + QStringLiteral(" // ") + faceNames[1], {path, faceNames[0]}, false);
     }
+}
+
+const QSet<QString> &CardScriptLibrary::twoFacedModes()
+{
+    static const QSet<QString> modes = {QStringLiteral("Adventure"),   QStringLiteral("Omen"),
+                                        QStringLiteral("Prepare"),     QStringLiteral("Modal"),
+                                        QStringLiteral("DoubleFaced"), QStringLiteral("Flip")};
+    return modes;
 }
 
 int CardScriptLibrary::indexTokens(const QString &folder)
@@ -154,9 +216,12 @@ CardScriptLibrary::Lookup CardScriptLibrary::find(const QString &cardName) const
     Entry entry;
     {
         QMutexLocker locker(&mutex);
-        const auto it = byName.constFind(cardName.toLower());
+        auto it = byName.constFind(cardName.toLower());
         if (it == byName.constEnd()) {
-            return {};
+            it = byFoldedName.constFind(foldName(cardName));
+            if (it == byFoldedName.constEnd()) {
+                return {};
+            }
         }
         entry = it.value();
     }

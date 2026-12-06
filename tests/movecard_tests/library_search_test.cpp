@@ -118,6 +118,8 @@ const char *kScripts[][2] = {
                   "ManaCost:G\n"
                   "Types:Instant\n"
                   "A:SP$ ChangeZone | Origin$ Library | Destination$ Library | LibraryPosition$ 0 | ChangeType$ Creature | ChangeNum$ 1\n"},
+    {"instanttutor", "Name:Test Instant Tutor\nManaCost:1 U\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Instant\n"},
+    {"split", "Name:Test Left\nManaCost:1 R\nTypes:Instant\nAlternateMode:Split\nALTERNATE\nName:Test Right\nManaCost:2 G\nTypes:Instant\n"},
     {"forest", "Name:Test Forest\nManaCost:no cost\nTypes:Basic Land Forest\n"},
     {"capped", "Name:Test Capped Tutor\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Artifact.cmcLEX\nSVar:X:Count$Valid Land.YouCtrl\n"},
     {"gem", "Name:Test Gem\nManaCost:2\nTypes:Artifact\n"},
@@ -125,9 +127,16 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
-std::string makeDeck()
+std::string makeDeck(int unscripted = 0, bool split = false)
 {
     DeckList deck;
+    if (split) {
+        deck.addCard("Test Instant Tutor", "main");
+        deck.addCard("Test Left // Test Right", "main");
+    }
+    for (int i = 0; i < unscripted; ++i) {
+        deck.addCard("Test Unscripted Oddity", "main"); // LIB-UNKNOWN: no script under this name
+    }
     for (const char *name : {"Test Ramp", "Test Tutor", "Test Quiet Tutor", "Test Nothing", "Test Two", "Test Mill Tutor",
                              "Test Path", "Test Path", "Test Cultivate", "Test Passage", "Test Worldly", "Test Capped Tutor", "Test Gem", "Test Gem", "Test Idol", "Test Idol"}) {
         deck.addCard(name, "main");
@@ -176,6 +185,8 @@ protected:
     QuietUserInterface *uis[3] = {};
     Server_Game *game = nullptr;
     Server_Player *players[3] = {};
+    int unscriptedCards = 0; ///< copies of a card with no script in every deck
+    bool splitCard = false;  ///< a split card and a tutor for instants in every deck
 
     void SetUp() override
     {
@@ -228,7 +239,7 @@ protected:
             players[i] = qobject_cast<Server_Player *>(all.value(i));
             ASSERT_NE(players[i], nullptr);
             Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck());
+            cmd.set_deck(makeDeck(unscriptedCards, splitCard));
             GameEventStorage ges;
             ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
             players[i]->setReadyStart(true);
@@ -582,6 +593,76 @@ TEST_F(LibrarySearchTest, DefinedPlayerTargetedControllerPromptsOpponentPrivatel
     EXPECT_EQ(p1Table->getCards().first()->getName(), QStringLiteral("Test Forest"));
     EXPECT_TRUE(p1Table->getCards().first()->getTapped());
     EXPECT_TRUE(hasShuffle(done));
+}
+
+// LIB-UNKNOWN: one card the server can't read is offered by hand, marked, instead of refusing the search.
+TEST_F(LibrarySearchTest, AnUncheckedCardIsOfferedMarkedAlongsideTheMatches)
+{
+    unscriptedCards = 1;
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Quiet Tutor");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest full = requestOf(ges);
+    EXPECT_EQ(full.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    EXPECT_EQ(full.prompt().min(), 0u);
+    ASSERT_EQ(full.prompt().options_size(), 31); // 30 bears and the unchecked card
+    int marked = -1;
+    for (int i = 0; i < full.prompt().options_size(); ++i) {
+        if (full.prompt().options(i).label().find("(not checked)") != std::string::npos) {
+            EXPECT_EQ(marked, -1);
+            marked = i;
+        }
+    }
+    ASSERT_GE(marked, 0);
+    EXPECT_NE(full.prompt().text().find("1 card the server can't check"), std::string::npos);
+    EXPECT_EQ(full.prompt().text().find("Oddity"), std::string::npos);
+    EXPECT_EQ(requestOf(ges, true).prompt().options_size(), 0); // the table sees no card
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], full.prompt().prompt_id(), {unsigned(marked)}, done), Response::RespOk);
+    const Server_CardZone *hand = players[0]->getZones().value(ZoneNames::HAND);
+    bool taken = false;
+    for (const Server_Card *card : hand->getCards()) {
+        taken = taken || card->getName() == QLatin1String("Test Unscripted Oddity");
+    }
+    EXPECT_TRUE(taken);
+    for (const auto &notice : noticesOf(done, Event_GameLogNotice::LIBRARY_SEARCHED)) {
+        EXPECT_EQ(notice.reason().find("Oddity"), std::string::npos); // a hidden card is not named
+    }
+}
+
+TEST_F(LibrarySearchTest, MostlyUncheckedLibraryStaysManualWithoutNamingCards)
+{
+    unscriptedCards = 25; // more than a quarter of the library
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Quiet Tutor");
+    const QList<int> before = library(players[0]);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(library(players[0]), before);
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext)) {
+            EXPECT_EQ(event.GetExtension(Event_GameLogNotice::ext).reason().find("Oddity"), std::string::npos);
+        }
+    }
+}
+
+// LIB-UNKNOWN: a split card in the library has both halves' types (709.4), so it is checked, not unknown.
+TEST_F(LibrarySearchTest, ASplitCardInTheLibraryIsCheckedWithBothHalves)
+{
+    splitCard = true;
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Instant Tutor");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest full = requestOf(ges);
+    int split = 0;
+    for (const auto &o : full.prompt().options()) {
+        split += o.label() == "Test Left // Test Right" ? 1 : 0; // unmarked: it was checked
+    }
+    EXPECT_EQ(split, 1);
+    EXPECT_EQ(full.prompt().text().find("not checked"), std::string::npos);
 }
 
 } // namespace

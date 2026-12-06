@@ -101,9 +101,12 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
-std::string makeDeck()
+std::string makeDeck(int unscripted = 0)
 {
     DeckList deck;
+    for (int i = 0; i < unscripted; ++i) {
+        deck.addCard("Test Unscripted Oddity", "main"); // LIB-UNKNOWN: no script under this name
+    }
     for (const char *name : {"Test Dig Hand", "Test Dig Field", "Test Dig Random", "Test Dig None", "Test Dig Remember",
                              "Test Dig Land"}) {
         deck.addCard(name, "main");
@@ -152,6 +155,7 @@ protected:
     QuietUserInterface *uis[3] = {};
     Server_Game *game = nullptr;
     Server_Player *players[3] = {};
+    int unscriptedCards = 0; ///< copies of a card with no script in every deck
 
     void SetUp() override
     {
@@ -204,7 +208,7 @@ protected:
             players[i] = qobject_cast<Server_Player *>(all.value(i));
             ASSERT_NE(players[i], nullptr);
             Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck());
+            cmd.set_deck(makeDeck(unscriptedCards));
             GameEventStorage ges;
             ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
             players[i]->setReadyStart(true);
@@ -236,12 +240,17 @@ protected:
     /// it is moved up. The cards above it are never lands.
     static void forestAt(Server_Player *player, int index)
     {
+        cardAt(player, index, QStringLiteral("Test Forest"));
+    }
+
+    static void cardAt(Server_Player *player, int index, const QString &name)
+    {
         Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
         for (int tries = 0; tries < 20; ++tries) {
             int first = -1;
             const QList<Server_Card *> cards = deck->getCards();
             for (int i = 0; i < cards.size(); ++i) {
-                if (cards[i]->getName() == QLatin1String("Test Forest")) {
+                if (cards[i]->getName() == name) {
                     first = i;
                     break;
                 }
@@ -468,6 +477,77 @@ TEST_F(DigUntilTest, DigWithChangeValidOffersOnlyMatchingCardsAndNamesThePickedO
     const auto notices = noticesOf(done, Event_GameLogNotice::LIBRARY_LOOKED);
     ASSERT_EQ(notices.size(), 1);
     EXPECT_NE(notices[0].reason().find("Test Forest"), std::string::npos);
+}
+
+// LIB-UNKNOWN: a card the server can't read no longer refuses the dig; its player says whether it is the one.
+TEST_F(DigUntilTest, AnUncheckedCardIsAskedAboutAndCanBePassedOver)
+{
+    unscriptedCards = 1;
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Dig Hand");
+    cardAt(players[0], 1, QStringLiteral("Test Unscripted Oddity"));
+    forestAt(players[0], 3);
+    const QList<int> before = library(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest ask = requestOf(ges);
+    EXPECT_EQ(ask.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    EXPECT_EQ(ask.prompt().min(), 0u);
+    ASSERT_EQ(ask.prompt().options_size(), 1);
+    EXPECT_NE(ask.prompt().options(0).label().find("(not checked)"), std::string::npos);
+    EXPECT_EQ(ask.prompt().text().find("Oddity"), std::string::npos);
+    EXPECT_EQ(requestOf(ges, true).prompt().options_size(), 0); // the others don't see the card
+    GameEventStorage next;
+    ASSERT_EQ(answer(players[0], ask.prompt().prompt_id(), {}, next), Response::RespOk);
+    const Event_PromptRequest order = requestOf(next);
+    EXPECT_EQ(order.prompt().kind(), ServerInfo_Prompt::ORDER_CARDS);
+    ASSERT_EQ(order.prompt().options_size(), 3); // two bears and the unchecked card, all passed over
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], order.prompt().prompt_id(), {0, 1, 2}, done), Response::RespOk);
+    EXPECT_NE(players[0]->getZones().value(ZoneNames::HAND)->getCard(before[3]), nullptr);
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(library(players[0]), before);
+}
+
+TEST_F(DigUntilTest, AnUncheckedCardChosenByItsPlayerIsTheFoundCard)
+{
+    unscriptedCards = 1;
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Dig Hand");
+    cardAt(players[0], 1, QStringLiteral("Test Unscripted Oddity"));
+    forestAt(players[0], 3);
+    const QList<int> before = library(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], requestOf(ges).prompt().prompt_id(), {0}, done), Response::RespOk);
+    EXPECT_NE(players[0]->getZones().value(ZoneNames::HAND)->getCard(before[1]), nullptr);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCard(before[3]), nullptr);
+    EXPECT_EQ(library(players[0]).last(), before[0]); // the one bear above it goes to the bottom
+}
+
+TEST_F(DigUntilTest, DigOffersAnUncheckedLookedCardMarkedAndNeverTakesItAlone)
+{
+    unscriptedCards = 1;
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Dig Land");
+    cardAt(players[0], 0, QStringLiteral("Test Unscripted Oddity"));
+    forestAt(players[0], 2);
+    const QList<int> before = library(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest pick = requestOf(ges);
+    EXPECT_EQ(pick.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    ASSERT_EQ(pick.prompt().options_size(), 2); // the forest and the unchecked card
+    EXPECT_EQ(pick.prompt().min(), 1u);
+    EXPECT_EQ(pick.prompt().max(), 1u);
+    int marked = 0;
+    for (const auto &o : pick.prompt().options()) {
+        marked += o.label().find("(not checked)") != std::string::npos ? 1 : 0;
+    }
+    EXPECT_EQ(marked, 1);
+    EXPECT_NE(pick.prompt().text().find("not checked"), std::string::npos);
+    EXPECT_EQ(library(players[0]), before);
 }
 
 } // namespace

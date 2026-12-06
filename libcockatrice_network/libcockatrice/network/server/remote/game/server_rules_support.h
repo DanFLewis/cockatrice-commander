@@ -50,6 +50,11 @@ FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card
 /// The card's script face, or nullptr for cards without one (most tokens) or an unpicked half of a split card.
 const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Server_Card *card);
 
+/// The script of a split card that is away from the stack and the battlefield and has no half picked, whose
+/// characteristics are both halves combined (709.4); else nullptr.
+std::shared_ptr<const rules::CardScript> splitAwayFromStack(const rules::CardScriptLibrary &library,
+                                                            const Server_Card *card);
+
 /// Types that plain `AddType$` statics of face-up permanents give @p card (MANA-S7), e.g. a land type. Empty off the
 /// battlefield and for statics the server cannot read in full (those leave type tests unknown, see
 /// anyTypeChangingStatic).
