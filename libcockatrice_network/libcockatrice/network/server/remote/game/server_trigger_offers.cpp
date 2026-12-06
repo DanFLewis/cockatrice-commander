@@ -105,6 +105,15 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event)
         record.attackerController =
             event.kind == rules::TriggerSpec::Event::Blocks ? event.blockerControllerId : event.controllerId;
     }
+    if (scope.hasTriggeredCardFacts) {
+        // EVENT-CARD-AMOUNTS: the card as it was when the event happened.
+        const rules::CardFacts &seen =
+            event.kind == rules::TriggerSpec::Event::SpellCast ? event.spell.card : event.facts;
+        if (seen.typesKnown || seen.powerKnown || seen.cmcKnown) {
+            record.cardLki = seen;
+            record.cardLkiController = event.controllerId;
+        }
+    }
     if (event.kind == rules::TriggerSpec::Event::Entered) {
         record.card = qobject_cast<Server_Card *>(event.subject.data()); // Defined$ TriggeredCard
     }

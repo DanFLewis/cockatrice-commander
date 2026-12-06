@@ -174,7 +174,7 @@ static bool triggerValuesAvailable(const CountExpr &expr, const TriggerScope &sc
 {
     return (!expr.usesTriggerLifeAmount() || scope.hasLifeAmount) &&
            (!expr.usesTriggerDamageAmount() || scope.hasDamageAmount) &&
-           (!expr.usesTriggeredCard() || scope.hasTriggeredCard);
+           (!expr.usesTriggeredCard() || scope.hasTriggeredCard || scope.hasTriggeredCardFacts);
 }
 
 TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
@@ -182,6 +182,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
     TriggerScope scope;
     switch (event) {
         case TriggerSpec::Event::Entered:
+            scope.hasTriggeredCardFacts = true;
             scope.hasTriggeredCard = true;
             scope.hasTriggeredCardController = true;
             break;
@@ -189,6 +190,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredPlayer = true;
             break;
         case TriggerSpec::Event::SpellCast:
+            scope.hasTriggeredCardFacts = true;
             scope.hasTriggeredActivator = true;
             break;
         case TriggerSpec::Event::LifeGained:
@@ -198,6 +200,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             break;
         case TriggerSpec::Event::Discarded:
         case TriggerSpec::Event::Cycled:
+            scope.hasTriggeredCardFacts = true;
             scope.hasTriggeredPlayer = true;
             scope.hasTriggeredCardOwner = true;
             break;
@@ -205,15 +208,18 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::AttackerBlocked:
         case TriggerSpec::Event::AttackerBlockedByCreature:
         case TriggerSpec::Event::AttackerUnblocked:
+            scope.hasTriggeredCardFacts = true;
             scope.hasTriggeredDefendingPlayer = true;
             scope.hasTriggeredAttackerController = true;
             scope.hasTriggeredCardController = true;
             break;
         case TriggerSpec::Event::Blocks:
+            scope.hasTriggeredCardFacts = true;
             scope.hasTriggeredAttackerController = true;
             scope.hasTriggeredCardController = true;
             break;
         case TriggerSpec::Event::TapsForMana:
+            scope.hasTriggeredCardFacts = true;
             scope.hasTriggeredActivator = true; // the player who tapped it
             scope.hasTriggeredCardController = true;
             break;
@@ -221,6 +227,9 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::Untaps:
         case TriggerSpec::Event::TurnFaceUp:
         case TriggerSpec::Event::BecomeMonstrous:
+            scope.hasTriggeredCardFacts = true;
+            scope.hasTriggeredCardController = true;
+            break;
         case TriggerSpec::Event::BecomesTarget:
             scope.hasTriggeredCardController = true;
             break;
@@ -231,6 +240,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::Dies:
         case TriggerSpec::Event::Sacrificed:
         case TriggerSpec::Event::ZoneChanged:
+            scope.hasTriggeredCardFacts = true; // a hidden move carries none, and then the amount stays manual
             scope.hasTriggeredCardController = true;
             scope.hasTriggeredCardOwner = true;
             break;
