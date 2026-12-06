@@ -143,6 +143,14 @@ const char *kScripts[][2] = {
              "SVar:DBOne:DB$ GainLife | LifeAmount$ 1 | SpellDescription$ You gain 1 life.\n"
              "SVar:DBTwo:DB$ GainLife | LifeAmount$ 2 | SpellDescription$ You gain 2 life.\n"
              "SVar:DBThree:DB$ GainLife | LifeAmount$ 3 | SpellDescription$ You gain 3 life.\n"},
+    {"sagab", "Name:Test Saga B\nManaCost:2 W\nTypes:Enchantment Saga\n"
+              "K:Chapter:2:DBOne,DBTwo\n"
+              "SVar:DBOne:DB$ GainLife | LifeAmount$ 10\n"
+              "SVar:DBTwo:DB$ GainLife | LifeAmount$ 20\n"},
+    {"sagac", "Name:Test Saga C\nManaCost:2 W\nTypes:Enchantment Saga\n"
+              "K:Chapter:2:DBOne,DBTwo\n"
+              "SVar:DBOne:DB$ GainLife | LifeAmount$ 100\n"
+              "SVar:DBTwo:DB$ GainLife | LifeAmount$ 200\n"},
     {"short", "Name:Test Short Saga\nManaCost:W\nTypes:Enchantment Saga\n"
               "K:Chapter:1:DBOne\nSVar:DBOne:DB$ GainLife | LifeAmount$ 1\n"},
     {"ahead", "Name:Test Ahead Saga\nManaCost:W\nTypes:Enchantment Saga\n"
@@ -208,7 +216,7 @@ const char *kScripts[][2] = {
 std::string makeDeck(bool withBinding)
 {
     DeckList deck;
-    for (const char *name : {"Test Saga", "Test Saga", "Test Short Saga", "Test Ahead Saga", "Test Bogus Saga",
+    for (const char *name : {"Test Saga", "Test Saga", "Test Saga B", "Test Saga C", "Test Short Saga", "Test Ahead Saga", "Test Bogus Saga",
                              "Test Plain", "Test Turning Saga", "Test Exiling Saga", "Test Hollow Saga", "Test Chapter Watcher", "Test Chapter Trigger Watcher", "Test Fetch", "Test Binding Saga"}) {
         deck.addCard(name, "main");
     }
@@ -553,6 +561,72 @@ TEST_F(SagaChaptersTest, TheLastChapterIsAnAdvisoryNoticeOnceNothingOfItIsOnTheS
     EXPECT_EQ(saga->getZone(), zone(players[0], ZoneNames::TABLE));
     ASSERT_EQ(phase(players[0], 1), Response::RespOk);
     EXPECT_EQ(noticeCount(Event_GameLogNotice::SBA_SAGA_SACRIFICE), 1);
+}
+
+// 714.3b and 603.3b: three Sagas get their lore counters together as the precombat main phase begins, and the
+// controller picks the order their chapter triggers resolve in; cmdResolveCard takes any stack item, not just the top.
+TEST_F(SagaChaptersTest, ThreeSagasChapterTriggersResolveInAnyOrderFromTheMainPhase)
+{
+    startGame();
+    Server_Card *sagaA = enter(players[0], "Test Saga");
+    Server_Card *sagaB = enter(players[0], "Test Saga B");
+    Server_Card *sagaC = enter(players[0], "Test Saga C");
+    ASSERT_NE(sagaA, nullptr);
+    ASSERT_NE(sagaB, nullptr);
+    ASSERT_NE(sagaC, nullptr);
+    for (Server_Card *token : offers(players[0])) { // chapter I of each, offered on entry
+        zone(players[0], ZoneNames::STACK)->removeCard(token);
+    }
+    ASSERT_EQ(phase(players[0], 3), Response::RespOk);
+    EXPECT_EQ(lore(sagaA), 2);
+    EXPECT_EQ(lore(sagaB), 2);
+    EXPECT_EQ(lore(sagaC), 2);
+    const QList<Server_Card *> tokens = offers(players[0]);
+    ASSERT_EQ(tokens.size(), 3);
+    auto tokenOf = [&](Server_Card *saga) -> Server_Card * {
+        for (Server_Card *token : offers(players[0])) {
+            if (token->getOfferedTriggerSource() == saga) {
+                EXPECT_EQ(token->getOfferedTrigger(), rules::kChapterOfferBase + 1);
+                return token;
+            }
+        }
+        ADD_FAILURE() << "no chapter II offer for " << saga->getName().toStdString();
+        return nullptr;
+    };
+    auto life = [&] { return players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount(); };
+    ASSERT_NE(tokenOf(sagaA), nullptr);
+    ASSERT_NE(tokenOf(sagaB), nullptr);
+    ASSERT_NE(tokenOf(sagaC), nullptr);
+    // Resolve a buried token first (the one that is neither the top nor the bottom of the stack), then the others.
+    const QList<Server_Card *> stack = zone(players[0], ZoneNames::STACK)->getCards();
+    Server_Card *middle = stack[1];
+    Server_Card *middleSaga = middle->getOfferedTriggerSource();
+    Server_Card *order[3] = {middle, nullptr, nullptr};
+    int idx = 1;
+    for (Server_Card *saga : {sagaA, sagaB, sagaC}) {
+        if (saga != middleSaga) {
+            order[idx++] = tokenOf(saga);
+        }
+    }
+    // Last-in first: resolve the stack top-to-bottom reversed relative to the middle pick, so each step is non-top.
+    int expected = life();
+    int gains[3];
+    auto gainOf = [&](Server_Card *saga) { return saga == sagaA ? 2 : saga == sagaB ? 20 : 200; };
+    for (int i = 0; i < 3; ++i) {
+        Server_Card *saga = order[i]->getOfferedTriggerSource();
+        gains[i] = gainOf(saga);
+        ASSERT_EQ(resolve(players[0], order[i]), Response::RespOk) << "step " << i;
+        expected += gains[i];
+        EXPECT_EQ(life(), expected) << "step " << i;
+        EXPECT_EQ(offers(players[0]).size(), 2 - i) << "step " << i;
+        for (Server_Card *left : offers(players[0])) {
+            EXPECT_NE(left->getOfferedTriggerSource(), saga) << "step " << i;
+        }
+    }
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    EXPECT_EQ(lore(sagaA), 2);
+    EXPECT_EQ(lore(sagaB), 2);
+    EXPECT_EQ(lore(sagaC), 2);
 }
 
 TEST_F(SagaChaptersTest, TheMainPhaseAddsALoreCounterOnlyToSagasWithChaptersLeft)
