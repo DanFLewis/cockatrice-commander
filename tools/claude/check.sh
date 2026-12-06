@@ -34,7 +34,7 @@ echo "build ok"
 [[ ${#TARGETS[@]} -eq 0 && -z $REGEX ]] && exit 0
 status=0
 for t in "${TARGETS[@]}"; do
-  bin=$(find "$BUILD_DIR" -type f -name "$t" -perm -u+x 2>/dev/null | head -1)
+  bin=$(find "$BUILD_DIR" -type f \( -name "$t" -o -name "$t.exe" \) -perm -u+x 2>/dev/null | head -1)
   if [[ -n $bin ]]; then
     # gtest_brief prints only failures plus the summary line.
     "$bin" --gtest_brief=1 ${REGEX:+--gtest_filter="$REGEX"} >"$LOG" 2>&1 || status=1
