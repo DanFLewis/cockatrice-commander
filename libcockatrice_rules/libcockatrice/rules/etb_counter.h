@@ -40,6 +40,27 @@ struct EtbCounter
     static EtbCounter parse(const QString &keyword, const QMap<QString, QString> &svars = {});
 };
 
+/**
+ * A card's own `K:Devour:N[:TYPE]` keyword (CR 702.82): as it enters, its controller may sacrifice any number of other
+ * creatures (or other permanents of TYPE: `Artifact`, `Food`, `Land`) and it enters with N +1/+1 counters for each.
+ * A variant the server can't read (`Devour:X::...`, a TYPE with more than letters) is listed in `unsupported` as a
+ * `keyword:Devour.*` reason and stays manual.
+ */
+struct EtbDevour
+{
+    int perCreature = 0; ///< N, the counters per sacrificed permanent
+    QString selector;    ///< ValidSelector text for what may be sacrificed, e.g. `Creature.YouCtrl+Other`
+    QStringList unsupported;
+
+    bool isValid() const
+    {
+        return unsupported.isEmpty() && perCreature > 0 && !selector.isEmpty();
+    }
+
+    /// Parses one `K:` value; an invalid result without reasons for any other keyword.
+    static EtbDevour parse(const QString &keyword);
+};
+
 } // namespace rules
 
 #endif

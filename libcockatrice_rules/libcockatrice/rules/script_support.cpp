@@ -1063,6 +1063,10 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
         } else if (const EtbChooseSpec choose = EtbChooseSpec::parseLine(line, face); choose.present) {
             entry.recognised = true;
             prefixed(choose.unsupported);
+        } else if (entry.family == QLatin1String("Devour")) {
+            entry.recognised = true;
+            const EtbDevour devour = EtbDevour::parse(line);
+            prefixed(devour.unsupported);
         } else if (entry.family == QLatin1String("etbCounter")) {
             entry.recognised = true;
             prefixed(etb.unsupported);
