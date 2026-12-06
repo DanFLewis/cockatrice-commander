@@ -35,6 +35,7 @@
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/room_event.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/protocol/pb/session_event.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/utility/card_ref.h>
@@ -116,6 +117,18 @@ public:
     }
 };
 
+/// A server that can carry a card script library, as Servatrice has when game/forge_cardsfolder is set.
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    bool hasLibrary = false;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return hasLibrary ? &library : nullptr;
+    }
+};
+
 const QString COMMANDER_A = "Atraxa, Praetors' Voice";
 const QString COMMANDER_B = "Kenrith, the Returned King";
 const QString COMMANDER_C = "Edgar Markov";
@@ -153,7 +166,7 @@ class CommanderRulesTest : public ::testing::Test
 {
 protected:
     LowestRng testRng;
-    FakeServer server;
+    ScriptedServer server;
     Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
     ServerInfo_User userA;
     ServerInfo_User userB;
@@ -450,6 +463,72 @@ TEST_F(CommanderRulesTest, UnflaggedDeckStillFallsBackToBannerCard)
     startGame(true);
     ASSERT_EQ(zone(playerA, ZoneNames::COMMAND)->getCards().size(), 1);
     EXPECT_EQ(zone(playerA, ZoneNames::COMMAND)->getCards().first()->getName(), COMMANDER_A);
+}
+
+// Cockatrice decks conventionally keep the commander in the sideboard, unmarked (#141).
+std::string sideboardDeck(const QStringList &sideboard)
+{
+    DeckList deck;
+    for (int i = 0; i < 10; ++i) {
+        deck.addCard("Forest", "main");
+    }
+    for (const QString &name : sideboard) {
+        deck.addCard(name, "side");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+TEST_F(CommanderRulesTest, LoneSideboardCardStartsInCommandZone)
+{
+    playerADeck = sideboardDeck({COMMANDER_A, COMMANDER_A});
+    startGame(true);
+
+    Server_CardZone *command = zone(playerA, ZoneNames::COMMAND);
+    ASSERT_EQ(command->getCards().size(), 1);
+    EXPECT_EQ(command->getCards().first()->getName(), COMMANDER_A);
+    EXPECT_TRUE(command->getCards().first()->isCommander());
+    EXPECT_EQ(zone(playerA, ZoneNames::SIDEBOARD)->getCards().size(), 1); // the second copy stays
+    EXPECT_EQ(zone(playerA, ZoneNames::DECK)->getCards().size(), 10);
+}
+
+TEST_F(CommanderRulesTest, BannerCardInSideboardStartsInCommandZone)
+{
+    DeckList deck;
+    deck.setBannerCard(CardRef{COMMANDER_C});
+    for (int i = 0; i < 10; ++i) {
+        deck.addCard("Forest", "main");
+    }
+    deck.addCard(COMMANDER_C, "side");
+    deck.addCard("Island", "side");
+    playerADeck = deck.writeToString_Native().toStdString();
+    startGame(true);
+
+    ASSERT_EQ(zone(playerA, ZoneNames::COMMAND)->getCards().size(), 1);
+    EXPECT_EQ(zone(playerA, ZoneNames::COMMAND)->getCards().first()->getName(), COMMANDER_C);
+}
+
+TEST_F(CommanderRulesTest, SideboardLegendsAreTheCommandersWhenScriptsSayWhichCanLead)
+{
+    server.hasLibrary = true;
+    server.library.addScript("atraxa",
+                             QString("Name:%1\nTypes:Legendary Creature Phyrexian Angel Horror\n").arg(COMMANDER_A));
+    server.library.addScript("belief", "Name:Resurgent Belief\nTypes:Sorcery\n");
+    playerADeck = sideboardDeck({COMMANDER_A, "Resurgent Belief"});
+    startGame(true);
+
+    Server_CardZone *command = zone(playerA, ZoneNames::COMMAND);
+    ASSERT_EQ(command->getCards().size(), 1);
+    EXPECT_EQ(command->getCards().first()->getName(), COMMANDER_A);
+    EXPECT_EQ(zone(playerA, ZoneNames::SIDEBOARD)->getCards().size(), 1);
+}
+
+TEST_F(CommanderRulesTest, AmbiguousSideboardStaysManual)
+{
+    // Two names and no scripts to tell them apart: nothing is guessed.
+    playerADeck = sideboardDeck({COMMANDER_A, "Resurgent Belief"});
+    startGame(true);
+    EXPECT_TRUE(zone(playerA, ZoneNames::COMMAND)->getCards().isEmpty());
+    EXPECT_EQ(zone(playerA, ZoneNames::SIDEBOARD)->getCards().size(), 2);
 }
 
 TEST_F(CommanderRulesTest, CardMovedIntoCommandZoneBecomesPartner)

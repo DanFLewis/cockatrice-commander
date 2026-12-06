@@ -209,7 +209,7 @@ void Server_Player::setupZones()
     }
 
     if (commandZone) {
-        seedCommanderFromDeck(deckZone, commandZone, flaggedCommanders);
+        seedCommanderFromDeck(deckZone, sbZone, commandZone, flaggedCommanders);
         if (game->getGameStarted()) {
             // Unconcede: this player's counters were reset, so track the opposing commanders again.
             for (Server_AbstractPlayer *other : game->getPlayers()) {
@@ -255,27 +255,41 @@ QStringList commanderNamesFromComments(const QString &comments)
 } // namespace
 
 void Server_Player::seedCommanderFromDeck(Server_CardZone *deckZone,
+                                          Server_CardZone *sbZone,
                                           Server_CardZone *commandZone,
                                           const QStringList &flaggedCommanders)
 {
     // Commanders come from the deck's own marking: cards flagged as commanders (partners and backgrounds
     // included), else the names in the comments trailer, else the banner card (decks imported from
-    // Moxfield/Archidekt or where the player picked one). Anything else is designated by moving it into
-    // the command zone, which registers it in onCardBeingMoved().
+    // Moxfield/Archidekt or where the player picked one), else the sideboard, where Cockatrice decks
+    // conventionally keep the commander (#141). Anything else is designated by moving it into the command
+    // zone, which registers it in onCardBeingMoved().
+    const auto takeFrom = [](Server_CardZone *zone, const QString &name) -> Server_Card * {
+        if (!zone) {
+            return nullptr;
+        }
+        for (int i = 0; i < zone->getCards().size(); ++i) {
+            if (zone->getCards()[i]->getName() == name) {
+                return zone->getCard(i, nullptr, true);
+            }
+        }
+        return nullptr;
+    };
     const auto seedNames = [&](const QStringList &names) {
         bool seeded = false;
         for (const QString &name : names) {
-            for (int i = 0; i < deckZone->getCards().size(); ++i) {
-                if (deckZone->getCards()[i]->getName() == name) {
-                    Server_Card *card = deckZone->getCard(i, nullptr, true);
-                    commandZone->insertCard(card, -1, 0);
-                    // At game start Server_Game links opponents once all players are set up. On unconcede the
-                    // game is already running and the full state is resent afterwards, so link silently now.
-                    registerCommander(card, nullptr, game->getGameStarted());
-                    seeded = true;
-                    break; // one copy per name
-                }
+            Server_Card *card = takeFrom(deckZone, name); // one copy per name
+            if (!card) {
+                card = takeFrom(sbZone, name);
             }
+            if (!card) {
+                continue;
+            }
+            commandZone->insertCard(card, -1, 0);
+            // At game start Server_Game links opponents once all players are set up. On unconcede the
+            // game is already running and the full state is resent afterwards, so link silently now.
+            registerCommander(card, nullptr, game->getGameStarted());
+            seeded = true;
         }
         return seeded;
     };
@@ -283,9 +297,48 @@ void Server_Player::seedCommanderFromDeck(Server_CardZone *deckZone,
         return;
     }
     const QString bannerName = deck->getBannerCard().name;
-    if (!bannerName.isEmpty()) {
-        seedNames({bannerName});
+    if (!bannerName.isEmpty() && seedNames({bannerName})) {
+        return;
     }
+    seedNames(sideboardCommanderNames(sbZone));
+}
+
+QStringList Server_Player::sideboardCommanderNames(const Server_CardZone *sbZone) const
+{
+    if (!sbZone) {
+        return {};
+    }
+    QStringList names;
+    for (const Server_Card *card : sbZone->getCards()) {
+        if (!names.contains(card->getName())) {
+            names.append(card->getName());
+        }
+    }
+    // One name in the sideboard is the commander (or oathbreaker), whatever it is.
+    if (names.size() <= 1) {
+        return names;
+    }
+    // Several: keep the ones whose script says they can lead a deck (legendary creatures and planeswalkers,
+    // backgrounds for a partner pair). Without scripts, or when that is still ambiguous, stay manual.
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return {};
+    }
+    QStringList leaders;
+    for (const QString &name : names) {
+        const rules::CardScriptLibrary::Lookup lookup = library->find(name);
+        if (!lookup || lookup.script->faces.isEmpty()) {
+            continue;
+        }
+        const QStringList types =
+            lookup.script->faces.value(qMax(0, lookup.face)).types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        if (types.contains(QStringLiteral("Legendary")) &&
+            (types.contains(QStringLiteral("Creature")) || types.contains(QStringLiteral("Planeswalker")) ||
+             types.contains(QStringLiteral("Background")))) {
+            leaders.append(name);
+        }
+    }
+    return leaders.size() <= 2 ? leaders : QStringList{};
 }
 
 QString Server_Player::getPlayerName() const

@@ -51,8 +51,10 @@ private:
     void checkLossThresholds(int counterId, int oldValue, int newValue, GameEventStorage &ges);
     void notifyCommanderZoneChange(const Server_Card *card, Server_CardZone *targetzone, GameEventStorage &ges) const;
     void seedCommanderFromDeck(Server_CardZone *deckZone,
+                               Server_CardZone *sbZone,
                                Server_CardZone *commandZone,
                                const QStringList &flaggedCommanders);
+    QStringList sideboardCommanderNames(const Server_CardZone *sbZone) const;
     void detachCommanderDamage(const Server_Player *owner);
 
 protected:
