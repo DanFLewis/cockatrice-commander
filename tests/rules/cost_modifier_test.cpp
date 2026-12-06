@@ -90,7 +90,7 @@ TEST(CostModifierParse, RaiseWithAmountAndWithCost)
     EXPECT_EQ(black.amount, 0);
     const CostModifier life = mod("Mode$ RaiseCost | ValidTarget$ Card.Self | Activator$ Opponent | Type$ Spell | Cost$ PayLife<3>");
     EXPECT_EQ(life.extraParts.size(), 1);
-    EXPECT_FALSE(life.isSupported()); // ValidTarget$
+    EXPECT_TRUE(life.isSupported()); // ValidTarget$ is matched at cast time (COST-COND)
 }
 
 TEST(CostModifierParse, AbilityModifiers)

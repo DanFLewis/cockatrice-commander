@@ -136,6 +136,7 @@ const char *kScripts[][2] = {
               "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 2 | EffectZone$ All | ValidTarget$ Creature.Bear\n"},
     {"taxed", "Name:Test Taxed\nManaCost:W\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1\n"
               "S:Mode$ RaiseCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 2 | EffectZone$ All | ValidTarget$ Creature.Bear\n"},
+    {"wiz", "Name:Test Wizard\nManaCost:1\nTypes:Creature Human Wizard\nPT:1/1\n"},
     {"petal", "Name:Test Petal\nManaCost:0\nTypes:Artifact\n"
               "A:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ R\n"},
     {"edict", "Name:Test Edict\nManaCost:1 B\nTypes:Sorcery\n"
@@ -151,7 +152,7 @@ std::string makeDeck(bool withBanner)
         deck.setBannerCard(CardRef{"Test Leader"});
     }
     for (const char *name : {"Test Charm", "Test Bear", "Test Crowd", "Test Pricey", "Test Tool", "Test Hag",
-                             "Test Demon", "Test Wrecker", "Test Channel", "Test King", "Test Targeted Reducer", "Otawara, Soaring City", "Test Petal", "Test Edict", "Test Mass Sac", "Test Ifbear", "Test Chk", "Test Unk", "Test Aimed", "Test Taxed"}) {
+                             "Test Demon", "Test Wrecker", "Test Channel", "Test King", "Test Targeted Reducer", "Otawara, Soaring City", "Test Petal", "Test Edict", "Test Mass Sac", "Test Ifbear", "Test Chk", "Test Unk", "Test Aimed", "Test Taxed", "Test Wizard", "Academy Journeymage", "Ajani's Response"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -728,4 +729,49 @@ TEST_F(CostChangeTest, ValidTargetRaiseAddsGenericWhenTargetMatches)
     Paid planned = pay(p, spell, g, Pay{.preview = true});
     EXPECT_EQ(planned.response.cost(), "2 W");
     EXPECT_EQ(planned.response.base_cost(), "W");
+}
+
+TEST_F(CostChangeTest, RealCardsIsPresentAndValidTargetReductions)
+{
+    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    QFile a(folder + "/a/academy_journeymage.txt");
+    QFile b(folder + "/a/ajanis_response.txt");
+    if (folder.isEmpty() || !a.open(QIODevice::ReadOnly) || !b.open(QIODevice::ReadOnly)) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    server.library.addScript("a/academy_journeymage.txt", QString::fromUtf8(a.readAll()));
+    server.library.addScript("a/ajanis_response.txt", QString::fromUtf8(b.readAll()));
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *mage = put(p, "Academy Journeymage", ZoneNames::STACK);
+    ASSERT_NE(mage, nullptr);
+    GameEventStorage g1;
+    EXPECT_EQ(pay(p, mage, g1, Pay{.preview = true}).response.cost(), "4 U");
+    put(p, "Test Wizard");
+    GameEventStorage g2;
+    Paid reduced = pay(p, mage, g2, Pay{.preview = true});
+    EXPECT_EQ(reduced.response.cost(), "3 U");
+    EXPECT_FALSE(reduced.hasIssueContaining("may be changed"));
+
+    Server_Card *victim = put(players[1], "Test Bear");
+    Server_Card *response = put(p, "Ajani's Response", ZoneNames::STACK);
+    ASSERT_EQ(aimAt(p, response, victim), Response::RespOk);
+    GameEventStorage g3;
+    EXPECT_EQ(pay(p, response, g3, Pay{.preview = true}).response.cost(), "4 W");
+    victim->setTapped(true);
+    GameEventStorage g4;
+    EXPECT_EQ(pay(p, response, g4, Pay{.preview = true}).response.cost(), "1 W");
+    // Pricing is a read: nothing was spent or moved.
+    EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 2);
+}
+
+TEST_F(CostChangeTest, AutomationOffPricingDoesNotChangeTheBoard)
+{
+    startGame(false, false);
+    Server_Player *p = players[0];
+    put(p, "Test Bear");
+    Server_Card *spell = put(p, "Test Ifbear", ZoneNames::STACK);
+    GameEventStorage g;
+    pay(p, spell, g, Pay{.preview = true});
+    EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 1);
 }
