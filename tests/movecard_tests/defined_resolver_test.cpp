@@ -450,14 +450,14 @@ TEST(DefinedSpecSupport, TheFormsTheResolverReadsAreSupportedAndTheRestNameTheir
     EXPECT_TRUE(reasons("DB$ Fight | Defined$ Self & Targeted").contains("defined:Fight.Self & Targeted") == false);
     EXPECT_TRUE(reasons("DB$ GainControl | Defined$ Valid Creature & Self").contains("defined:GainControl.Valid Creature & Self"));
     EXPECT_TRUE(reasons("DB$ Pump | Defined$ Self & Valid Creature.YouCtrl | NumAtt$ 1").isEmpty());
-    EXPECT_FALSE(reasons("DB$ Pump | Defined$ Self & ChosenCard | NumAtt$ 1").isEmpty());
+    // ChosenCard and Imprinted read chosen/imprinted state (CHOSEN-STATE), so they are supported now.
+    EXPECT_TRUE(reasons("DB$ Pump | Defined$ Self & ChosenCard | NumAtt$ 1").isEmpty());
     EXPECT_TRUE(reasons("DB$ Pump | Defined$ TriggeredAttackerLKICopy | NumAtt$ 1")
                     .contains("defined:Pump.TriggeredAttackerLKICopy"));
     EXPECT_TRUE(reasons("DB$ Pump | Defined$ You | NumAtt$ 1").contains("defined:Pump.You"));
     EXPECT_TRUE(reasons("DB$ Pump | Defined$ Valid Creature.Bogus$ | NumAtt$ 1").size() > 0);
-    EXPECT_TRUE(reasons("DB$ Destroy | Defined$ ChosenCard").contains("defined:Destroy.ChosenCard"));
-    EXPECT_TRUE(reasons("DB$ ChangeZone | Defined$ Imprinted | Origin$ Battlefield | Destination$ Hand")
-                    .contains("defined:ChangeZone.Imprinted"));
+    EXPECT_TRUE(reasons("DB$ Destroy | Defined$ ChosenCard").isEmpty());
+    EXPECT_TRUE(reasons("DB$ ChangeZone | Defined$ Imprinted | Origin$ Battlefield | Destination$ Hand").isEmpty());
     EXPECT_FALSE(reasons("DB$ ChangeZone | Defined$ Self | Origin$ Hand | Destination$ Battlefield").isEmpty());
     EXPECT_TRUE(reasons("DB$ ChangeZone | Defined$ Valid Creature | Origin$ Battlefield | Destination$ Hand")
                     .contains("defined:ChangeZone.Valid Creature"));
