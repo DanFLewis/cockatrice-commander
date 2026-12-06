@@ -9,6 +9,7 @@
 #include <QList>
 #include <QMap>
 #include <QObject>
+#include <QSet>
 #include <QString>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/utility/monotonic_clock.h>
@@ -55,6 +56,7 @@ protected:
     bool passwordChangePending;
     bool acceptsUserListChanges;
     bool acceptsRoomListChanges;
+    QSet<QString> advertisedClientFeatures; ///< features the session sent in Command_Login
     bool idleClientWarningSent;
     QByteArray authNonce;
     QString authNonceUser;
@@ -136,6 +138,11 @@ public:
                            QObject *parent = nullptr,
                            MonotonicClock *_clock = nullptr);
     ~Server_ProtocolHandler() override;
+
+    [[nodiscard]] bool hasClientFeature(const QString &feature) const override
+    {
+        return advertisedClientFeatures.contains(feature);
+    }
 
     [[nodiscard]] bool isDeleted() const
     {

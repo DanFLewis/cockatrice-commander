@@ -53,7 +53,14 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
                                           "Reveal",          "RememberChanged", "RestRandomOrder", "SkipReorder",
                                           "Defined"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
-    checkCount(ability, QStringLiteral("DigNum"), reasons);
+    // DigNum may be an amount the server works out when the Dig resolves (`X`, `Count$...`): it is checked against the cap then.
+    bool digNumIsInteger = false;
+    ability.param(QStringLiteral("DigNum")).trimmed().toInt(&digNumIsInteger);
+    const CountExpr digNum = (!digNumIsInteger && svars) ? CountExpr::parseAmount(ability.param(QStringLiteral("DigNum")), *svars) : CountExpr();
+    if (digNumIsInteger || !digNum.isSupported() || digNum.usesTarget() || digNum.usesTriggerLifeAmount() ||
+        digNum.usesTriggerDamageAmount() || digNum.usesTriggeredCard()) {
+        checkCount(ability, QStringLiteral("DigNum"), reasons);
+    }
     // `All` takes every card looked at and `Any` lets the player take any number of them (both bounded by DigNum); a
     // number, or an amount the server computes (X, Count$...), says how many.
     const QString changeNum = ability.param(QStringLiteral("ChangeNum")).trimmed();
