@@ -205,6 +205,46 @@ bool parseSelfDamageSubAbility(const ScriptAbility &ability, const QMap<QString,
     return true;
 }
 
+/// MANA-SUB: true when the `SubAbility$` chain starting at SVar @p name is one the generic resolver runs at once with no
+/// questions asked: only effects with nothing to choose or target (they would have to be answered after the mana is
+/// already added), judged by the same checks as any ability chain.
+bool riderRunnable(const CardFace &face, const QString &name, bool sacrificesSelf)
+{
+    static const QSet<QString> apis = {"GainLife", "LoseLife", "Draw", "DealDamage", "PutCounter", "Poison", "Effect"};
+    static const QStringList questions = {"ValidTgts", "Optional", "OptionalDecider", "UnlessCost", "TargetMin",
+                                          "TargetMax", "Choices",  "ChooseCounter", "TgtPrompt"};
+    QString next = name;
+    for (int depth = 0; !next.isEmpty(); ++depth) {
+        if (depth > 8 || !face.svars.contains(next)) {
+            return false;
+        }
+        const QString text = face.svars.value(next);
+        const ScriptAbility link = ScriptAbility::parse(text);
+        if (!link.isValid() || link.kind != QLatin1String("DB") || !apis.contains(link.api)) {
+            return false;
+        }
+        for (const QString &key : questions) {
+            if (link.has(key)) {
+                return false;
+            }
+        }
+        const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+        if (defined.contains(QLatin1String("Targeted")) || (sacrificesSelf && text.contains(QLatin1String("Self")))) {
+            return false; // a sacrificed permanent is gone when the rider's undo would look for it
+        }
+        next = link.param(QStringLiteral("SubAbility")).trimmed();
+    }
+    // The chain's own checks, as the resolver judges a reflexive trigger's Execute$ chain.
+    CardFace probe = face;
+    probe.abilities.clear();
+    probe.statics.clear();
+    probe.replacements.clear();
+    probe.triggers.clear();
+    probe.abilities.append(ScriptAbility::parse(QStringLiteral("SP$ ImmediateTrigger | Execute$ %1").arg(name)));
+    const FaceSupport support = checkSupport(probe);
+    return support.abilities.size() == 1 && support.abilities.first().reasons.isEmpty();
+}
+
 void addLetters(const QString &text, QString &letters)
 {
     for (const QChar c : text) {
@@ -269,7 +309,12 @@ QList<ManaAbility> manaAbilities(const CardFace &face, const QStringList &extraT
         }
         if (ability.api == QLatin1String("Mana") && ability.has(QStringLiteral("SubAbility"))) {
             if (!parseSelfDamageSubAbility(ability, face.svars, mana.selfDamage)) {
-                mana.unsupported << QStringLiteral("param:SubAbility");
+                const QString name = ability.param(QStringLiteral("SubAbility")).trimmed();
+                if (riderRunnable(face, name, shape.sacSelf)) {
+                    mana.riderSvar = name;
+                } else {
+                    mana.unsupported << QStringLiteral("param:SubAbility");
+                }
             }
         }
         mana.condition = StaticCondition::parseParams(ability);

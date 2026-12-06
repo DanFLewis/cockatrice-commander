@@ -59,6 +59,10 @@ struct ManaRecord
     int loyaltyDelta = 0;
     int loyaltyBefore = 0;
     int loyaltyPrevEpoch = -1;
+    /// TapForMana (MANA-SUB): the SVar of the `SubAbility$` rider the mana ability ran with the mana (empty: none) and
+    /// the resolver's record of it, so undoing the mana undoes the rider (life, cards drawn, counters) first.
+    QString riderSvar;
+    std::shared_ptr<ResolveRecord> riderRecord;
     /// TapForMana (MANA-S9): the ability's cost had no `T`, so nothing was tapped (and undo untaps nothing).
     bool notTapped = false;
     /// TapForMana (MANA-S9): the cost sacrificed the permanent. The step is the resolver's own LeaveBattlefield undo
@@ -105,6 +109,7 @@ struct ManaTapResult
     /// refuse it, because its payment is not part of paying a spell.
     bool extraCost = false;
     QString produced;          ///< letters added, in order (Done)
+    QString riderNote;         ///< MANA-SUB: why the rider did not run (the mana was added), empty when it ran or has none
     ManaRecord record;
 };
 
@@ -139,7 +144,7 @@ public:
     ManaTapResult checkAny(Server_Card *card, const QStringList &choice) const;
     /// Taps the card and adds the mana of a Done result from check().
     void apply(const ManaTapResult &checked, GameEventStorage &ges) const;
-    /// Like apply(), and records what a sacrifice cost moved in @p record (for undo).
+    /// Like apply(), and records what a sacrifice cost moved and what a `SubAbility$` rider did in @p record (for undo).
     void applyRecording(ManaTapResult &checked, GameEventStorage &ges) const;
 
     /// The player's untapped, face-up permanents with a mana ability the server can use. Empty while a
@@ -153,6 +158,9 @@ public:
     static QString undo(Server_Game *game, Server_Player *player, const ManaRecord &record, GameEventStorage &ges);
 
 private:
+    /// MANA-SUB: resolves the rider through the generic resolver on a throwaway trigger token, filling record.riderRecord.
+    void runRider(ManaTapResult &checked, GameEventStorage &ges) const;
+
     Server_Game *game;
     Server_Player *player;
     const rules::CardScriptLibrary &library;
