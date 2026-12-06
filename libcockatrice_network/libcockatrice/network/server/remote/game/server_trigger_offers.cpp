@@ -88,6 +88,23 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event)
     record.cmc = event.eventCmc;
     record.owner = event.ownerId;
     record.amount = event.eventAmount;
+    // PLAYER-SUBJECTS S2: each Triggered* player name reads its own field, filled only where the mode supplies it
+    // (the rules-side TriggerScope says where; see rules::triggerScopeFor).
+    const rules::TriggerScope scope = rules::triggerScopeFor(event.kind);
+    if (scope.hasTriggeredActivator) {
+        record.activator = event.controllerId;
+    }
+    if (scope.hasTriggeredCardController) {
+        record.cardController = event.controllerId;
+    }
+    if (scope.hasTriggeredDefendingPlayer) {
+        record.defendingPlayer = event.defenderPlayerId;
+    }
+    if (scope.hasTriggeredAttackerController) {
+        // Blocks: the subject is the blocker, so the attacker's controller is the other party.
+        record.attackerController =
+            event.kind == rules::TriggerSpec::Event::Blocks ? event.blockerControllerId : event.controllerId;
+    }
     if (event.kind == rules::TriggerSpec::Event::Entered) {
         record.card = qobject_cast<Server_Card *>(event.subject.data()); // Defined$ TriggeredCard
     }

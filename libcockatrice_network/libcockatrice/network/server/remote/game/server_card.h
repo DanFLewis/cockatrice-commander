@@ -58,6 +58,15 @@ struct TriggerEventRecord
     QPointer<Server_ArrowTarget> card;
     /// The spell a SpellCast trigger is about (Defined$ TriggeredSpellAbility), while it is on a stack. A Server_Card.
     QPointer<Server_ArrowTarget> spell;
+    // PLAYER-SUBJECTS S2: one field per Triggered* player name, so each reads only what its trigger mode supplies.
+    /// Who cast the spell (SpellCast) or tapped the permanent for mana (TapsForMana): Defined$ TriggeredActivator.
+    int activator = -1;
+    /// The controller of the triggering card (Defined$ TriggeredCardController).
+    int cardController = -1;
+    /// The player an attacker is attacking, or the controller of the planeswalker it attacks (Defined$ TriggeredDefendingPlayer).
+    int defendingPlayer = -1;
+    /// The controller of the attacking creature (Defined$ TriggeredAttackerController).
+    int attackerController = -1;
 
     [[nodiscard]] Server_Card *cardPtr() const;
     [[nodiscard]] Server_Card *spellPtr() const;

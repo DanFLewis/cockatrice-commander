@@ -41,8 +41,8 @@ struct ResolveSnapshotCard
     /// source's id and the player whose battlefield it was on, so undo can restore the marker.
     int offeredTrigger = -1;
     QString offeredTriggerSvar;
-    int offeredEventPlayer = -1;
-    int offeredEventCmc = -1;
+    /// The offer's whole TriggerEventRecord (every Triggered* field, S2 included), put back by undo.
+    TriggerEventRecord offeredEvent;
     int offeredAbility = -1; ///< an activated-ability token: the `A:` index on the source face (see Server_Card)
     int offeredTriggerSourceId = -1;
     int offeredTriggerSourcePlayerId = -1;

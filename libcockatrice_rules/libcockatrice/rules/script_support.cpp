@@ -854,6 +854,11 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
 
 } // namespace
 
+TriggerScope triggerScopeFor(TriggerSpec::Event event)
+{
+    return triggerScopeForEvent(event);
+}
+
 TriggerScope triggerScopeFor(const ScriptAbility &trigger)
 {
     return triggerScopeForEvent(TriggerSpec::parse(trigger).event);
