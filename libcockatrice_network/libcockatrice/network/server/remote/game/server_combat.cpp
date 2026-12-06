@@ -1478,6 +1478,7 @@ QString CombatResolver::deal(Server_Player *dealer,
     record.spellName = QStringLiteral("Combat damage");
     record.combatStepBefore = state.getDamageStep();
     record.combatStepAfter = info.step;
+    record.tableSlots = undoslots::capture(game);
     record.dealtFirstStrikeBefore = state.getDealtFirstStrike();
     record.combatBefore = std::make_shared<const CombatState>(state);
 
@@ -1726,6 +1727,7 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
     }
     state.setDamageStep(record.combatStepBefore);
     state.setDealtFirstStrike(dealtFirstStrike);
+    undoslots::restore(game, record.tableSlots, ges);
     combat::sendChanged(game, ges);
     return {};
 }

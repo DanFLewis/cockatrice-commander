@@ -1,5 +1,5 @@
 /** @file undo_fidelity_test.cpp
- *  @brief UNDO-FIDELITY: undo puts a card back as it was: a resolved spell's targeting arrows, an offered trigger's card id, battlefield slots after combat damage. Real Forge scripts need FORGE_CARDSFOLDER.
+ *  @brief UNDO-FIDELITY: undo puts a card back as it was: a resolved spell's targeting arrows, an offered trigger's card id, battlefield cardSlots after combat damage. Real Forge scripts need FORGE_CARDSFOLDER.
  */
 
 #include "game/effect_handler.h"
@@ -346,11 +346,18 @@ TEST_F(UndoFidelityTest, UndoGivesAResolvedOfferedTriggerItsOriginalCardId)
     NEED_FORGE();
     startGame();
     Server_Card *elf = put(players[0], "Elvish Visionary", ZoneNames::HAND);
-    CardToMove move;
-    move.set_card_id(elf->getId());
-    GameEventStorage ges;
-    ASSERT_EQ(players[0]->moveCard(ges, zoneOf(players[0], ZoneNames::HAND), {&move}, zoneOf(players[0], ZoneNames::TABLE), 0, 0),
-              Response::RespOk);
+    GameCommand moveCommand;
+    auto *mc = moveCommand.MutableExtension(Command_MoveCard::ext);
+    mc->set_start_player_id(0);
+    mc->set_start_zone(ZoneNames::HAND);
+    mc->mutable_cards_to_move()->add_card()->set_card_id(elf->getId());
+    mc->set_target_player_id(0);
+    mc->set_target_zone(ZoneNames::TABLE);
+    mc->set_x(0);
+    mc->set_y(0);
+    GameEventStorage cast;
+    ResponseContainer moveRc(0);
+    ASSERT_EQ(players[0]->processGameCommand(moveCommand, moveRc, cast), Response::RespOk); // its enters trigger is offered
     const QList<Server_Card *> offered = stackTokens(players[0]);
     ASSERT_EQ(offered.size(), 1);
     const int tokenId = offered.first()->getId();
@@ -384,10 +391,10 @@ TEST_F(UndoFidelityTest, UndoOfCombatDamageGivesEveryCreatureItsSlotBack)
         bear->setPT("2/2");
         blockers.append(bear);
     }
-    QMap<int, QPair<int, int>> slots; // card id -> (x, y) on both battlefields
+    QMap<int, QPair<int, int>> cardSlots; // card id -> (x, y) on both battlefields
     for (Server_Player *p : players) {
         for (const Server_Card *c : zoneOf(p, ZoneNames::TABLE)->getCards()) {
-            slots.insert(p->getPlayerId() * 1000 + c->getId(), {c->getX(), c->getY()});
+            cardSlots.insert(p->getPlayerId() * 1000 + c->getId(), {c->getX(), c->getY()});
         }
     }
     // The first two attackers are blocked and trade; the third gets through.
@@ -437,11 +444,13 @@ TEST_F(UndoFidelityTest, UndoOfCombatDamageGivesEveryCreatureItsSlotBack)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     for (Server_Player *p : players) {
         for (const Server_Card *c : zoneOf(p, ZoneNames::TABLE)->getCards()) {
-            const auto it = slots.constFind(p->getPlayerId() * 1000 + c->getId());
-            ASSERT_NE(it, slots.constEnd()) << "card " << c->getId() << " came back under a new id";
+            const auto it = cardSlots.constFind(p->getPlayerId() * 1000 + c->getId());
+            ASSERT_NE(it, cardSlots.constEnd()) << "card " << c->getId() << " came back under a new id";
             EXPECT_EQ(qMakePair(c->getX(), c->getY()), it.value()) << "card " << c->getId();
         }
     }
     EXPECT_EQ(zoneOf(players[0], ZoneNames::TABLE)->getCards().size(), 3);
     EXPECT_EQ(zoneOf(players[1], ZoneNames::TABLE)->getCards().size(), 2);
 }
+
+} // namespace

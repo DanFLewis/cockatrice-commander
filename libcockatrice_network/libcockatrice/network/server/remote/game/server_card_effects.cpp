@@ -2988,6 +2988,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     record.originalStackIndex = qMax(0, stack->getCards().indexOf(card));
     record.globalStackIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
     record.spellSnapshot = snapshotCard(card, caster->getPlayerId(), caster->getPlayerId(), ZoneNames::GRAVE, 0);
+    record.tableSlots = undoslots::capture(game);
     for (const Server_Arrow *arrow : arrowsFrom(caster, card)) {
         ResolveArrowSnapshot arrowSnap;
         arrowSnap.id = arrow->getId();
@@ -3799,6 +3800,71 @@ void remapRestoredIds(ResolveUndoStep &step, const QHash<CardIdKey, int> &remap)
 }
 } // namespace
 
+QList<ResolveTableSlot> undoslots::capture(Server_Game *game)
+{
+    QList<ResolveTableSlot> tableSlots;
+    for (Server_AbstractPlayer *p : game->getPlayers()) {
+        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+        if (!table) {
+            continue;
+        }
+        for (const Server_Card *c : table->getCards()) {
+            tableSlots.append({p->getPlayerId(), c->getId(), c->getX(), c->getY()});
+        }
+    }
+    return tableSlots;
+}
+
+void undoslots::restore(Server_Game *game, const QList<ResolveTableSlot> &tableSlots, GameEventStorage &ges)
+{
+    QList<ResolveTableSlot> pending;
+    for (const ResolveTableSlot &slot : tableSlots) {
+        Server_Player *p = findLivePlayer(game, slot.playerId);
+        Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+        const Server_Card *c = table ? table->getCard(slot.cardId) : nullptr;
+        if (c && (c->getX() != slot.x || c->getY() != slot.y)) {
+            pending.append(slot);
+        }
+    }
+    // A card moves once its slot is free. A ring of cards that swapped places is broken by parking one of them on a
+    // far slot first.
+    int parked = 0;
+    const int parkLimit = int(pending.size());
+    for (bool moved = true; !pending.isEmpty();) {
+        if (!moved) {
+            if (parked++ >= parkLimit) {
+                break;
+            }
+            const ResolveTableSlot stuck = pending.first();
+            Server_Player *p = findLivePlayer(game, stuck.playerId);
+            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+            Server_CardZone::ExactPlacementScope exact(table);
+            table->moveCardInRow(ges, table->getCard(stuck.cardId), 3000 + 3 * parked, stuck.y);
+        }
+        moved = false;
+        for (int i = 0; i < pending.size(); ++i) {
+            const ResolveTableSlot slot = pending.at(i);
+            Server_Player *p = findLivePlayer(game, slot.playerId);
+            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+            bool taken = false;
+            for (const Server_Card *other : table->getCards()) {
+                taken = taken || (other->getId() != slot.cardId && other->getX() == slot.x && other->getY() == slot.y);
+            }
+            if (taken) {
+                continue;
+            }
+            Server_Card *card = table->getCard(slot.cardId);
+            {
+                Server_CardZone::ExactPlacementScope exact(table);
+                table->moveCardInRow(ges, card, slot.x, slot.y);
+            }
+            pending.removeAt(i);
+            moved = true;
+            break;
+        }
+    }
+}
+
 QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record, GameEventStorage &ges)
 {
     // Phase 1: check every precondition before mutating anything.
@@ -4155,6 +4221,8 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
             }
         }
     }
+
+    undoslots::restore(game, record.tableSlots, ges);
 
     // The spell is back on the stack with the targets it had: draw its arrows again (this only restores them, so
     // nothing is noted as a new target).
