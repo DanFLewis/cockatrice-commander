@@ -114,6 +114,11 @@ const char *kScripts[][2] = {
                "A:AB$ Draw | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | NumCards$ 1\n"
                "A:AB$ GainLife | Cost$ SubCounter<5/LOYALTY> | Planeswalker$ True | Ultimate$ True | LifeAmount$ 3\n"
                "A:AB$ GainLife | Cost$ SubCounter<2/LOYALTY> | Planeswalker$ True | LifeAmount$ 1\n"},
+    {"limiter", "Name:Test Limiter\nManaCost:2\nTypes:Creature Test\nPT:1/1\n"
+                "A:AB$ Draw | Cost$ 1 | NumCards$ 1 | ActivationLimit$ 2\n"
+                "A:AB$ PutCounter | Cost$ 1 | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | SorcerySpeed$ True\n"
+                "A:AB$ GainLife | Cost$ 1 | LifeAmount$ 1 | ActivationLimit$ lots\n"
+                "A:AB$ Discard | Cost$ 1 | Defined$ You | NumCards$ 1 | Mode$ TgtChoose | SorcerySpeed$ True\n"},
     {"charm", "Name:Test Charm\nManaCost:1\nTypes:Instant\nA:SP$ Draw | Cost$ 1 | NumCards$ 1\n"},
     {"moon", "Name:Test Moon\nManaCost:2 R\nTypes:Enchantment\n"
              "S:Mode$ Continuous | Affected$ Land.nonBasic | RemoveAllAbilities$ True | AddType$ Mountain\n"
@@ -130,7 +135,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Seer", "Test Charm", "Test Moon", "Test Elder", "Test Walker"}) {
+    for (const char *name : {"Test Seer", "Test Charm", "Test Moon", "Test Elder", "Test Walker", "Test Limiter"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -732,6 +737,121 @@ TEST_F(LoyaltyTest, ZeroLoyaltyAdvisory)
     ASSERT_EQ(activate(card, 2, ges, true), Response::RespOk);
     EXPECT_EQ(loyaltyOf(card), 0);
     EXPECT_TRUE(reasonOf(ges, Event_GameLogNotice::ABILITY_ACTIVATED).contains(QStringLiteral("graveyard")));
+}
+
+class LimitTest : public ActivateTest
+{
+protected:
+    Server_Card *limiter()
+    {
+        return put(players[0], QStringLiteral("Test Limiter"));
+    }
+
+    void finish(Server_Card *token)
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(token, ges), Response::RespOk);
+    }
+};
+
+TEST_F(LimitTest, SupportReadsTheTimingParamsOnAnyApi)
+{
+    startGame();
+    Response_CardSupport info;
+    ASSERT_TRUE(serverrules::describeCardSupport(&server.library, QStringLiteral("Test Limiter"), QString(), info));
+    ASSERT_EQ(info.abilities_size(), 4);
+    // Draw with a limit and PutCounter with sorcery speed are automated; a limit that is not a number is not.
+    EXPECT_TRUE(info.abilities(0).automated());
+    EXPECT_TRUE(info.abilities(1).automated());
+    EXPECT_FALSE(info.abilities(2).automated());
+}
+
+TEST_F(LimitTest, LimitRefusesTheThirdActivationAndResetsNextTurn)
+{
+    startGame();
+    Server_Card *card = limiter();
+    for (int i = 0; i < 2; ++i) {
+        GameEventStorage ges;
+        ASSERT_EQ(activate(card, 0, ges), Response::RespOk);
+        finish(stackTop());
+    }
+    GameEventStorage refusedGes;
+    EXPECT_EQ(activate(card, 0, refusedGes), Response::RespContextError);
+    EXPECT_FALSE(reasonOf(refusedGes, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
+    // Another ability of the same card has its own count.
+    GameEventStorage other;
+    EXPECT_EQ(activate(card, 1, other), Response::RespOk);
+    finish(stackTop());
+    // A new turn clears the count.
+    game->nextTurn();
+    GameEventStorage again;
+    EXPECT_EQ(activate(card, 0, again), Response::RespOk);
+}
+
+TEST_F(LimitTest, LeavingAndReturningResetsTheCount)
+{
+    startGame();
+    Server_Card *card = limiter();
+    for (int i = 0; i < 2; ++i) {
+        GameEventStorage ges;
+        ASSERT_EQ(activate(card, 0, ges), Response::RespOk);
+        finish(stackTop());
+    }
+    EXPECT_EQ(card->getActivationCount(0, game->getTurnEpoch()), 2);
+    card->clearActivations();
+    EXPECT_EQ(card->getActivationCount(0, game->getTurnEpoch()), 0);
+}
+
+TEST_F(LimitTest, UndoingAResolveKeepsTheActivationCounted)
+{
+    startGame();
+    Server_Card *card = limiter();
+    GameEventStorage ges;
+    ASSERT_EQ(activate(card, 0, ges), Response::RespOk);
+    finish(stackTop());
+    Command_UndoResolve undo;
+    ResponseContainer rc(0);
+    GameEventStorage undoGes;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, undoGes), Response::RespOk);
+    // The ability is back on the stack: still one activation this turn, so one more is allowed and a third is not.
+    EXPECT_EQ(card->getActivationCount(0, game->getTurnEpoch()), 1);
+    GameEventStorage second;
+    EXPECT_EQ(activate(card, 0, second), Response::RespOk);
+    GameEventStorage third;
+    EXPECT_EQ(activate(card, 0, third), Response::RespContextError);
+}
+
+TEST_F(LimitTest, SorcerySpeedIsAdvisoryOutsideYourMainPhase)
+{
+    startGame();
+    Server_Card *card = limiter();
+    game->setActivePlayer(0);
+    game->setActivePhase(4); // combat
+    GameEventStorage late;
+    ASSERT_EQ(activate(card, 1, late), Response::RespOk);
+    EXPECT_NE(reasonOf(late, Event_GameLogNotice::ABILITY_ACTIVATED).indexOf(QStringLiteral("sorcery speed")), -1);
+    finish(stackTop());
+    game->setActivePhase(3); // first main phase, empty stack
+    GameEventStorage ok;
+    ASSERT_EQ(activate(card, 1, ok), Response::RespOk);
+    EXPECT_EQ(reasonOf(ok, Event_GameLogNotice::ABILITY_ACTIVATED).indexOf(QStringLiteral("sorcery speed")), -1);
+    // With another object on the stack the advisory is back.
+    GameEventStorage stacked;
+    ASSERT_EQ(activate(card, 1, stacked), Response::RespOk);
+    EXPECT_NE(reasonOf(stacked, Event_GameLogNotice::ABILITY_ACTIVATED).indexOf(QStringLiteral("sorcery speed")), -1);
+}
+
+TEST_F(LimitTest, AutomationOffCountsAndRestrictsNothing)
+{
+    startGame(false);
+    Server_Card *card = limiter();
+    for (int i = 0; i < 3; ++i) {
+        GameEventStorage ges;
+        EXPECT_EQ(activate(card, 0, ges), Response::RespFunctionNotAllowed);
+    }
+    EXPECT_EQ(card->getActivationCount(0, game->getTurnEpoch()), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
 }
 
 } // namespace

@@ -1074,12 +1074,38 @@ bool changesTypes(const ScriptAbility &ability)
     return false;
 }
 
+ActivationRestriction ActivationRestriction::parse(const ScriptAbility &ability)
+{
+    ActivationRestriction r;
+    if (ability.has(QStringLiteral("SorcerySpeed"))) {
+        const QString v = ability.param(QStringLiteral("SorcerySpeed")).trimmed();
+        if (v.compare(QLatin1String("True"), Qt::CaseInsensitive) == 0) {
+            r.sorcerySpeed = true;
+        } else if (v.compare(QLatin1String("False"), Qt::CaseInsensitive) != 0) {
+            r.reasons.append(QStringLiteral("param:%1.SorcerySpeed").arg(ability.api));
+        }
+    }
+    if (ability.has(QStringLiteral("ActivationLimit"))) {
+        bool ok = false;
+        const int n = ability.param(QStringLiteral("ActivationLimit")).trimmed().toInt(&ok);
+        if (ok && n >= 1) {
+            r.limit = n;
+        } else {
+            r.reasons.append(QStringLiteral("param:%1.ActivationLimit").arg(ability.api));
+        }
+    }
+    return r;
+}
+
 bool isIgnoredParam(const QString &key)
 {
     static const QSet<QString> ignored = {"TgtPrompt", "PrecostDesc", "CostDesc", "IsCurse", "DeckHints",
                                                   // PW-LOYALTY: marks a loyalty ability; the loyalty cost and the once-per-turn
                                                   // limit are enforced where the ability is activated and paid
-                                                  "Planeswalker", "Ultimate"};
+                                                  "Planeswalker", "Ultimate",
+                                                  // ACTIVATION-LIMIT: timing restrictions, enforced where the ability is
+                                                  // activated (server_abilities.cpp); values judged by ActivationRestriction
+                                                  "ActivationLimit", "SorcerySpeed"};
     return key.startsWith(QLatin1String("AI")) || key.endsWith(QLatin1String("Description")) ||
            key.endsWith(QLatin1String("Desc")) ||
            ignored.contains(key);
@@ -1179,6 +1205,7 @@ FaceSupport checkSupport(const CardFace &face)
             entry.reasons = manaAbilityReasons(face, i); // the mana path (MANA-S8), not the effect resolver
         } else {
             checkChain(face, a, entry.reasons, targeted, playerChosen, flow);
+            entry.reasons.append(ActivationRestriction::parse(a).reasons);
         }
         entry.supported = entry.reasons.isEmpty() && !result.vetoed;
         result.abilities.append(entry);
