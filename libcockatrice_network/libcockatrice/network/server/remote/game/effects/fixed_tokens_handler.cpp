@@ -5,6 +5,7 @@
 
 #include "../effect_handler.h"
 #include "../effect_support.h"
+#include "token_replace.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_player.h"
@@ -104,6 +105,11 @@ public:
         effectsupport::TokenPlan tokenPlan;
         tokenPlan.total = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
         if (const QString reason = effectsupport::planTokens(*ctx.library, token, tokenPlan); !reason.isEmpty()) {
+            return reason;
+        }
+        // DOUBLE-TOKEN: the maker of these tokens is the caster.
+        if (const QString reason = effectsupport::applyTokenReplacements(*ctx.library, ctx.players, ctx.caster, tokenPlan);
+            !reason.isEmpty()) {
             return reason;
         }
         if (ctx.tokensPlanned) {
