@@ -737,10 +737,22 @@ void collectLegalTargets(const rules::CardScriptLibrary &library,
     }
 }
 
-QString describeSkippedLink(const rules::ScriptAbility &link, const QStringList &reasons)
+QString describeSkippedLink(const rules::ScriptAbility &link, const QStringList &reasons, const QString &cardName)
 {
+    QString text = link.param(QStringLiteral("SpellDescription")).trimmed();
+    if (text.isEmpty()) {
+        text = link.param(QStringLiteral("StackDescription")).trimmed();
+    }
+    if (!text.isEmpty()) {
+        text.replace(QLatin1String("CARDNAME"), cardName);
+        text.replace(QLatin1String("NICKNAME"), cardName);
+        if (text.size() > 160) {
+            text = text.left(157) + QStringLiteral("...");
+        }
+        return text;
+    }
     const QString api = link.api.isEmpty() ? QStringLiteral("effect") : link.api;
-    if (reasons.size() == 1 && reasons.first() == QStringLiteral("api:") + api) {
+    if (reasons.isEmpty() || (reasons.size() == 1 && reasons.first() == QStringLiteral("api:") + api)) {
         return api;
     }
     return QStringLiteral("%1 (%2)").arg(api, reasons.join(QStringLiteral(", ")));
@@ -850,7 +862,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
         const int index = card->getOfferedAbility();
         // Numbers past the `A:` lines are the Equip keywords (ATT-S3), whose attach does not depend on the rest of the face.
         const bool equipKeyword = index >= face.abilities.size();
-        if (support.vetoed && !equipKeyword) {
+        if (support.abilitiesVetoed && !equipKeyword) {
             return QStringLiteral("this card has effects the server does not automate (%1)")
                 .arg(support.vetoReasons.join(QStringLiteral(", ")));
         }
@@ -920,7 +932,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
         }
         firstLink = found.typeCyclingLink();
     } else if (card->isOfferedTrigger()) {
-        if (support.vetoed) {
+        if (support.abilitiesVetoed) {
             return QStringLiteral("this card has effects the server does not automate (%1)")
                 .arg(support.vetoReasons.join(QStringLiteral(", ")));
         }
@@ -1069,17 +1081,19 @@ QString CardEffectResolver::resolve(Server_Card *card,
     };
 
     QStringList skippedWarnings;
-    if (support.vetoed && !typeCyclingOffer && !wardOffer) {
+    if (support.vetoed && !typeCyclingOffer && !wardOffer && !card->isOfferedAbility() && !card->isOfferedTrigger()) {
         skippedWarnings.append(support.vetoReasons);
     }
 
     // Expand the ability into the links that will run, asking the caster every choice on the way:
     // optional links (yes/no), Charm modes (their SVar chains are spliced in) and ChoosePlayer.
     // Answers come from the cursor; a missing one stops here, before anything has changed.
+    // Once an unsupported link is reached, stop expanding prompts and record the remaining tail as-is.
     PromptCursor noPrompts;
     PromptCursor &prompts = cursor ? *cursor : noPrompts;
     QList<rules::ScriptAbility> chain;
     bool halted = false;
+    bool stoppedExpand = false;
     bool playerWasChosen = false;
     bool expandedHasTarget = false;
     bool choiceResolvedToNoOp = false;
@@ -1108,6 +1122,26 @@ QString CardEffectResolver::resolve(Server_Card *card,
             prompts.refusal = QStringLiteral("this spell's effect chain can't be read; resolve it by hand");
             return;
         }
+        auto followSubAbility = [&](const rules::ScriptAbility &fromLink) {
+            const QString sub = fromLink.param(QStringLiteral("SubAbility"));
+            if (!sub.isEmpty() && !halted) {
+                if (!face.svars.contains(sub)) {
+                    skippedWarnings.append(QStringLiteral("missing SubAbility %1").arg(sub));
+                    return;
+                }
+                const rules::ScriptAbility next = rules::ScriptAbility::parse(face.svars.value(sub));
+                if (!next.isValid()) {
+                    skippedWarnings.append(QStringLiteral("unparsed SubAbility %1").arg(sub));
+                    return;
+                }
+                self(self, next, depth + 1);
+            }
+        };
+        if (stoppedExpand) {
+            chain.append(rawLink);
+            followSubAbility(rawLink);
+            return;
+        }
         // ALT-S3: `Condition$ Kicked` runs the link only when the server recorded a kick; an unknown count is manual.
         const bool kickedGate = rules::hasKickedCondition(rawLink);
         const rules::ScriptAbility link = kickedGate ? rules::withoutKickedCondition(rawLink) : rawLink;
@@ -1118,16 +1152,19 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 return;
             }
             if (card->getTimesKicked() == 0) {
-                const QString skippedSub = rawLink.param(QStringLiteral("SubAbility"));
-                if (!skippedSub.isEmpty() && face.svars.contains(skippedSub)) {
-                    self(self, rules::ScriptAbility::parse(face.svars.value(skippedSub)), depth + 1);
-                }
+                followSubAbility(rawLink);
                 return;
             }
         }
         QStringList keys;
         const QStringList linkCheck =
             rules::checkAbilityLink(link, playerWasChosen, &face.svars, triggerScope, expandedHasTarget);
+        if (!linkCheck.isEmpty()) {
+            stoppedExpand = true;
+            chain.append(link);
+            followSubAbility(link);
+            return;
+        }
         if (link.api == QLatin1String("RepeatEach") && linkCheck.isEmpty()) {
             // REPEAT-EACH: the sub-ability chain once for each player, the player standing in for Player.IsRemembered.
             const rules::RepeatEachPlan plan = rules::RepeatEachPlan::parse(link, face.svars);
@@ -1527,19 +1564,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 }
             }
         }
-        const QString sub = link.param(QStringLiteral("SubAbility"));
-        if (!sub.isEmpty() && !halted) {
-            if (!face.svars.contains(sub)) {
-                skippedWarnings.append(QStringLiteral("missing SubAbility %1").arg(sub));
-                return;
-            }
-            const rules::ScriptAbility next = rules::ScriptAbility::parse(face.svars.value(sub));
-            if (!next.isValid()) {
-                skippedWarnings.append(QStringLiteral("unparsed SubAbility %1").arg(sub));
-                return;
-            }
-            self(self, next, depth + 1);
-        }
+        followSubAbility(link);
     };
     // A Read ahead Saga's entry offer: the caster picks the chapter to start on, and that many lore counters go on.
     int readAheadChapter = 0; // 1-based, 0 when this is not a read ahead offer
@@ -1600,27 +1625,41 @@ QString CardEffectResolver::resolve(Server_Card *card,
         return prompts.refusal; // empty when cursor->needed holds the question to ask
     }
 
-    // Partition chain into links the server can automate vs. links to finish by hand.
+    // Partition chain into a supported prefix to run and a manual tail to finish by hand.
+    // Once an unsupported link is encountered, stop running links so hidden-zone ordering,
+    // Remembered/ParentTarget dependencies, and target legality cannot desync.
     QList<rules::ScriptAbility> supportedLinks;
     QList<int> targetedIdx; // indexes into supportedLinks of the links with ValidTgts$
-    // TARGET-DAMAGE-SOURCE: for each supported link, whether a skipped link that takes targets sits between it and
-    // the supported link before it. A parent's target would then be the wrong card, so the link is refused.
+    // Kept for TargetDamageSource planning; always false under prefix-stop.
     QList<bool> skippedTargetedBefore;
-    bool skippedTargeted = false;
+    bool stoppedAtUnsupported = false;
+    bool skippedHasTarget = false;
+    const QString spellDisplayName = nameOf(card);
     for (const rules::ScriptAbility &link : chain) {
         const QStringList linkReasons =
             rules::checkAbilityLink(link, playerWasChosen, &face.svars, triggerScope, !targetedIdx.isEmpty());
+        if (stoppedAtUnsupported) {
+            skippedHasTarget = skippedHasTarget || link.has(QStringLiteral("ValidTgts"));
+            if (link.api != QLatin1String("Cleanup")) {
+                skippedWarnings.append(describeSkippedLink(link, linkReasons, spellDisplayName));
+            }
+            continue;
+        }
         if (!linkReasons.isEmpty()) {
-            skippedWarnings.append(describeSkippedLink(link, linkReasons));
-            skippedTargeted = skippedTargeted || link.has(QStringLiteral("ValidTgts"));
+            stoppedAtUnsupported = true;
+            skippedHasTarget = skippedHasTarget || link.has(QStringLiteral("ValidTgts"));
+            skippedWarnings.append(describeSkippedLink(link, linkReasons, spellDisplayName));
             continue;
         }
         if (link.has(QStringLiteral("ValidTgts"))) {
             targetedIdx.append(supportedLinks.size());
         }
-        skippedTargetedBefore.append(skippedTargeted);
-        skippedTargeted = false;
+        skippedTargetedBefore.append(false);
         supportedLinks.append(link);
+    }
+    if (stoppedAtUnsupported && skippedHasTarget && !supportedLinks.isEmpty()) {
+        return QStringLiteral("an unautomated part of this spell takes targets (%1); resolve it by hand")
+            .arg(skippedWarnings.join(QStringLiteral("; ")));
     }
 
     // Targets come from the caster's arrows. Arrows are deleted as soon as their cards move, so the targets are

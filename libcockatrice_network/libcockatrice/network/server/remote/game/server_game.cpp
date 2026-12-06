@@ -1232,8 +1232,8 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
                                                landing);
             }
         }
-        if (rules::checkSupport(*face).vetoed) {
-            continue; // an unsupported static or replacement keeps the face manual
+        if (rules::checkSupport(*face).etbVetoed) {
+            continue; // an unsupported static or replacement that may affect ETB keeps the face manual
         }
         applyEtbCounters(this, *library, controller, card, *face, ges); // ETB-COUNTERS
         bool tap = false;

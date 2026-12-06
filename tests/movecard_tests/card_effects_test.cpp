@@ -402,6 +402,33 @@ const char *kScripts[][2] = {
     {"opt", "Name:Test Opt\nManaCost:U\nTypes:Instant\n"
             "A:SP$ Scry | ScryNum$ X | SubAbility$ DBDraw\n"
             "SVar:DBDraw:DB$ Draw | NumCards$ 1\n"},
+    {"drawscry", "Name:Test Draw Scry\nManaCost:U\nTypes:Sorcery\n"
+                 "A:SP$ Draw | NumCards$ 1 | SubAbility$ DBScry\n"
+                 "SVar:DBScry:DB$ Scry | ScryNum$ X\n"},
+    {"drawscrygain", "Name:Test Draw Scry Gain\nManaCost:1 U\nTypes:Sorcery\n"
+                     "A:SP$ Draw | NumCards$ 1 | SubAbility$ DBScry\n"
+                     "SVar:DBScry:DB$ Scry | ScryNum$ X | SubAbility$ DBGain\n"
+                     "SVar:DBGain:DB$ GainLife | LifeAmount$ 3\n"},
+    {"drawtgttail", "Name:Test Draw Target Tail\nManaCost:1 U\nTypes:Sorcery\n"
+                    "A:SP$ Draw | NumCards$ 1 | SubAbility$ DBTail\n"
+                    "SVar:DBTail:DB$ Frobnicate | ValidTgts$ Creature\n"},
+    {"drawscrydesc", "Name:Test Draw Scry Desc\nManaCost:U\nTypes:Sorcery\n"
+                     "A:SP$ Draw | NumCards$ 1 | SubAbility$ DBScry\n"
+                     "SVar:DBScry:DB$ Scry | ScryNum$ X | SpellDescription$ Scry 2.\n"},
+    {"scryoptdraw", "Name:Test Scry Opt Draw\nManaCost:U\nTypes:Sorcery\n"
+                    "A:SP$ Scry | ScryNum$ X | SubAbility$ DBDraw\n"
+                    "SVar:DBDraw:DB$ Draw | NumCards$ 1 | Optional$ True\n"},
+    {"evendo", "Name:Test Evendo\nManaCost:no cost\nTypes:Land Planet\n"
+               "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
+               "ReplaceWith$ ETBTapped | Description$ This land enters tapped.\n"
+               "SVar:ETBTapped:DB$ Tap | Defined$ Self | ETB$ True\n"
+               "A:AB$ Mana | Cost$ T | Produced$ G | SpellDescription$ Add {G}.\n"
+               "K:Station\n"
+               "S:Mode$ Continuous | AffectedDefined$ Self | Station$ 12 | AddAbility$ EvendoMana\n"
+               "SVar:EvendoMana:AB$ Mana | Cost$ G T | Produced$ G | Amount$ X\n"
+               "SVar:X:Count$Valid Creature.YouCtrl\n"},
+    {"reanimland", "Name:Test Reanimate Land\nManaCost:1 G\nTypes:Sorcery\n"
+                   "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Land | TgtZone$ Graveyard\n"},
     {"plow", "Name:Test Plow\nManaCost:W\nTypes:Instant\n"
              "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature | SubAbility$ DBGain\n"
              "SVar:DBGain:DB$ GainLife | LifeAmount$ X\n"},
@@ -438,7 +465,9 @@ std::string makeDeck()
                              "Test Titan", "Test Phoenix", "Test Wisp", "Test Walker", "Test Siege", "Test Leech",
                              "Test Fang", "Test Sweep", "Test Scorch", "Test Pinch", "Test Zap", "Test Bolt",
                              "Test Bolt", "Test Bolt", "Test Zap", "Test Siege", "Test Muster", "Test Census", "Test Pair",
-                             "Test Study", "Test Ghost", "Test Horde", "Test Opt", "Test Plow", "Test Rollick",
+                             "Test Study", "Test Ghost", "Test Horde", "Test Opt", "Test Draw Scry", "Test Draw Scry Gain",
+                             "Test Draw Target Tail", "Test Draw Scry Desc", "Test Scry Opt Draw", "Test Evendo",
+                             "Test Reanimate Land", "Test Plow", "Test Rollick",
                              "Test Scry Only", "Test Zap Draw", "Test Chime",
                              "Test Chime", "Test Twin", "Test Reaper", "Test Cobbler", "Test Shrouded",
                              "Test Flame // Test Gale", "Test Banner", "Test Captain", "Test Captain", "Test Blight",
@@ -3427,26 +3456,117 @@ TEST_F(TokenEffectsTest, CreatedTokensAreTypedForDestroyAllAndUndoKeepsThemTyped
     EXPECT_EQ(back.first()->getTokenScript(), "w_1_1_test");
 }
 
-TEST_F(CardEffectsTest, PartialResolveRunsSupportedLinksWarnsAndCanBeUndone)
+TEST_F(CardEffectsTest, PartialResolveRefusesWhenFirstLinkIsUnsupported)
 {
     startGame();
     Server_Card *opt = put(players[0], "Test Opt", ZoneNames::STACK);
     const int handBefore = count(players[0], ZoneNames::HAND);
 
     GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], opt, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(resolve(players[0], opt, ges), Response::RespContextError);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), handBefore);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Opt"), 1);
+    EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).size(), 1);
+    EXPECT_TRUE(noticesOf(ges, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED).isEmpty());
+}
+
+TEST_F(CardEffectsTest, PartialResolveRunsSupportedPrefixWarnsAndCanBeUndone)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Draw Scry", ZoneNames::STACK);
+    const int handBefore = count(players[0], ZoneNames::HAND);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(count(players[0], ZoneNames::HAND), handBefore + 1);
-    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Opt"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Draw Scry"), 1);
     EXPECT_TRUE(noticesOf(ges, Event_GameLogNotice::CARD_RESOLVED).isEmpty());
     const auto partial = noticesOf(ges, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
     ASSERT_EQ(partial.size(), 1);
-    EXPECT_EQ(partial.first().card_name(), "Test Opt");
+    EXPECT_EQ(partial.first().card_name(), "Test Draw Scry");
     EXPECT_TRUE(QString::fromStdString(partial.first().reason()).contains("Scry")) << partial.first().reason();
 
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     EXPECT_EQ(count(players[0], ZoneNames::HAND), handBefore);
-    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Opt"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Draw Scry"), 1);
+}
+
+TEST_F(CardEffectsTest, PartialResolveStopsAtFirstUnsupportedLink)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Draw Scry Gain", ZoneNames::STACK);
+    const int handBefore = count(players[0], ZoneNames::HAND);
+    const int lifeBefore = players[0]->getLifeTotal();
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), handBefore + 1);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore); // GainLife after Scry must not run
+    const auto partial = noticesOf(ges, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+    ASSERT_EQ(partial.size(), 1);
+    const QString reason = QString::fromStdString(partial.first().reason());
+    EXPECT_TRUE(reason.contains("Scry")) << reason.toStdString();
+    EXPECT_TRUE(reason.contains("GainLife")) << reason.toStdString();
+}
+
+TEST_F(CardEffectsTest, PartialResolveRefusesWhenSkippedTailHasTargets)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Draw Target Tail", ZoneNames::STACK);
+    const int handBefore = count(players[0], ZoneNames::HAND);
+
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), handBefore);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Draw Target Tail"), 1);
+    EXPECT_TRUE(refusalOf(ges).contains("takes targets")) << refusalOf(ges).toStdString();
+}
+
+TEST_F(CardEffectsTest, PartialResolveUsesSpellDescriptionInWarning)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Draw Scry Desc", ZoneNames::STACK);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const auto partial = noticesOf(ges, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+    ASSERT_EQ(partial.size(), 1);
+    EXPECT_EQ(partial.first().reason(), "finish by hand: Scry 2.");
+}
+
+TEST_F(CardEffectsTest, PartialResolveDoesNotPromptAfterUnsupportedFirstLink)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Scry Opt Draw", ZoneNames::STACK);
+
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Scry Opt Draw"), 1);
+    EXPECT_TRUE(noticesOf(ges, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED).isEmpty());
+}
+
+TEST_F(CardEffectsTest, EvendoStyleLandEntersTappedThroughZoneChangeEffect)
+{
+    startGame();
+    Server_Card *land = put(players[0], "Test Evendo", ZoneNames::GRAVE);
+    Server_Card *reanim = put(players[0], "Test Reanimate Land", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], reanim, land), Response::RespOk);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], reanim, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Evendo"), 0);
+    Server_Card *onTable = nullptr;
+    for (Server_Card *c : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        if (c->getName() == "Test Evendo") {
+            onTable = c;
+            break;
+        }
+    }
+    ASSERT_NE(onTable, nullptr);
+    EXPECT_TRUE(onTable->getTapped());
 }
 
 TEST_F(CardEffectsTest, PartialResolveTargetedSpellExilesWarnsAndStillChecksTarget)
