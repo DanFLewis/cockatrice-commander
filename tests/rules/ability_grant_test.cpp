@@ -1,0 +1,152 @@
+// Made-up Forge-syntax cards (no card names are special-cased); the shapes are the ones Forge's S: lines use.
+
+#include <gtest/gtest.h>
+#include <libcockatrice/rules/ability_grant.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/effect_registry.h>
+
+using namespace rules;
+
+namespace
+{
+CardFace face(const char *text)
+{
+    return CardScript::parse(QString::fromUtf8(text)).faces.value(0);
+}
+
+const char *kLordHead = "Name:Test Lord\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\n";
+
+CardFace lord(const char *body)
+{
+    return face((QByteArray(kLordHead) + body).constData());
+}
+
+AbilityGrant grantOf(const CardFace &f)
+{
+    return AbilityGrant::parse(f.statics.value(0), f);
+}
+
+CardFacts land()
+{
+    CardFacts c;
+    c.typesKnown = true;
+    c.types = {"Land"};
+    c.youControl = true;
+    return c;
+}
+} // namespace
+
+TEST(AbilityGrant, ManaAbilityOnControlledLands)
+{
+    const CardFace f = lord("S:Mode$ Continuous | Affected$ Land.YouCtrl | AddAbility$ Mana | Description$ x\n"
+                            "SVar:Mana:AB$ Mana | Cost$ T | Produced$ G | SpellDescription$ Add {G}.\n");
+    const AbilityGrant g = grantOf(f);
+    EXPECT_TRUE(g.present);
+    EXPECT_TRUE(g.supported()) << g.unsupported.join(",").toStdString();
+    EXPECT_EQ(g.abilities, QStringList({"Mana"}));
+    EXPECT_EQ(g.affected.matches(land()), Match::Yes);
+}
+
+TEST(AbilityGrant, SeveralNamesSplitOnAmpersand)
+{
+    const CardFace f = lord("S:Mode$ Continuous | Affected$ Land.YouCtrl | AddAbility$ A & B\n"
+                            "SVar:A:AB$ Mana | Cost$ T | Produced$ G\n"
+                            "SVar:B:AB$ Mana | Cost$ T | Produced$ R\n");
+    const AbilityGrant g = grantOf(f);
+    EXPECT_EQ(g.abilities, QStringList({"A", "B"}));
+    EXPECT_TRUE(g.supported()) << g.unsupported.join(",").toStdString();
+}
+
+TEST(AbilityGrant, MissingSvarKeepsLegacyReason)
+{
+    const CardFace f = lord("S:Mode$ Continuous | Affected$ Land.YouCtrl | AddAbility$ Nowhere\n");
+    const AbilityGrant g = grantOf(f);
+    EXPECT_FALSE(g.supported());
+    EXPECT_EQ(g.unsupported, QStringList({"static-param:Continuous.AddAbility"}));
+}
+
+TEST(AbilityGrant, UnreadableAbilityNamesItsApi)
+{
+    const CardFace f = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ Weird\n"
+                            "SVar:Weird:AB$ NoSuchApi | Cost$ T\n");
+    const AbilityGrant g = grantOf(f);
+    EXPECT_FALSE(g.supported());
+    EXPECT_EQ(g.unsupported, QStringList({"static-param:Continuous.AddAbility.NoSuchApi"}));
+}
+
+TEST(AbilityGrant, TriggerGrant)
+{
+    const CardFace f = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddTrigger$ Trig | AddSVar$ Draw\n"
+                            "SVar:Trig:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | "
+                            "ValidCard$ Card.Self | Execute$ Draw | TriggerDescription$ When this dies, draw.\n"
+                            "SVar:Draw:DB$ Draw | Defined$ You | NumCards$ 1\n");
+    const AbilityGrant g = grantOf(f);
+    EXPECT_EQ(g.triggers, QStringList({"Trig"}));
+    EXPECT_EQ(g.addSvars, QStringList({"Draw"}));
+    EXPECT_TRUE(g.supported()) << g.unsupported.join(",").toStdString();
+}
+
+TEST(AbilityGrant, AddSvarNeedsTheGrantorsSvar)
+{
+    const CardFace f = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddTrigger$ Trig | AddSVar$ Gone\n"
+                            "SVar:Trig:Mode$ Taps | ValidCard$ Card.Self | Execute$ D\n"
+                            "SVar:D:DB$ Draw | Defined$ You | NumCards$ 1\n");
+    const AbilityGrant g = grantOf(f);
+    EXPECT_TRUE(g.unsupported.contains("svar-missing:Gone"));
+    EXPECT_FALSE(g.supported());
+}
+
+TEST(AbilityGrant, StaticGrantIsOnePassOnly)
+{
+    const CardFace f = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ Inner\n"
+                            "SVar:Inner:Mode$ Continuous | Affected$ Card.Self | AddAbility$ Mana\n"
+                            "SVar:Mana:AB$ Mana | Cost$ T | Produced$ G\n");
+    const AbilityGrant g = grantOf(f);
+    EXPECT_EQ(g.statics, QStringList({"Inner"}));
+    EXPECT_TRUE(g.unsupported.contains("grant:nested"));
+}
+
+TEST(AbilityGrant, PlainStaticGrant)
+{
+    const CardFace f = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ Inner\n"
+                            "SVar:Inner:Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | AddToughness$ 1\n");
+    const AbilityGrant g = grantOf(f);
+    EXPECT_TRUE(g.supported()) << g.unsupported.join(",").toStdString();
+}
+
+TEST(AbilityGrant, UnknownParamAndZoneAndKeywordOnlyLines)
+{
+    EXPECT_TRUE(grantOf(lord("S:Mode$ Continuous | Affected$ Creature | AddKeyword$ Flying\n")).present == false);
+    EXPECT_TRUE(grantOf(lord("S:Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Graveyard | AddAbility$ X\n"
+                             "SVar:X:AB$ Mana | Cost$ T | Produced$ G\n"))
+                    .present == false);
+    const AbilityGrant odd = grantOf(lord("S:Mode$ Continuous | Affected$ Land | AddAbility$ X | Bogus$ 1\n"
+                                          "SVar:X:AB$ Mana | Cost$ T | Produced$ G\n"));
+    EXPECT_TRUE(odd.unsupported.contains("param:Bogus"));
+}
+
+TEST(AbilityGrant, SelfAndEnchantedSelectors)
+{
+    const CardFace f = lord("S:Mode$ Continuous | Affected$ Creature.EnchantedBy | AddAbility$ X\n"
+                            "SVar:X:AB$ Mana | Cost$ T | Produced$ G\n");
+    EXPECT_TRUE(grantOf(f).supported());
+    const CardFace g = lord("S:Mode$ Continuous | AffectedDefined$ Self | AddAbility$ X\n"
+                            "SVar:X:AB$ Mana | Cost$ T | Produced$ G\n");
+    EXPECT_TRUE(grantOf(g).supported());
+}
+
+TEST(AbilityGrant, StillReportsManualWhileTheServerCannotRunGrants)
+{
+    static_assert(!kAbilityGrantsRun, "S1 is behaviour-neutral");
+    const CardFace f = lord("S:Mode$ Continuous | Affected$ Land.YouCtrl | AddAbility$ Mana\n"
+                            "SVar:Mana:AB$ Mana | Cost$ T | Produced$ G\n");
+    ASSERT_TRUE(grantOf(f).supported());
+    EXPECT_EQ(checkStaticLine(f, f.statics.value(0)), QStringList({"static-param:Continuous.AddAbility.Mana"}));
+    const CardFace t = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddTrigger$ Trig\n"
+                            "SVar:Trig:Mode$ Taps | ValidCard$ Card.Self | Execute$ D\n"
+                            "SVar:D:DB$ Draw | Defined$ You | NumCards$ 1\n");
+    EXPECT_EQ(checkStaticLine(t, t.statics.value(0)), QStringList({"static-param:Continuous.AddTrigger"}));
+    const CardFace s = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ Inner\n"
+                            "SVar:Inner:Mode$ Continuous | Affected$ Card.Self | AddPower$ 1\n");
+    EXPECT_EQ(checkStaticLine(s, s.statics.value(0)), QStringList({"static-param:Continuous.AddStaticAbility"}));
+}
