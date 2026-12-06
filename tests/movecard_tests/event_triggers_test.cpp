@@ -16,7 +16,9 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
 #include <QList>
+#include <QProcessEnvironment>
 #include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
@@ -212,6 +214,19 @@ const char *kScripts[][2] = {
     {"mill_spell", "Name:Test Mill Spell\nManaCost:U\nTypes:Sorcery\nA:SP$ Mill | Defined$ Opponent | NumCards$ 2\n"},
 };
 
+/// TRIG-RECHECK: real Forge scripts (FORGE_CARDSFOLDER), by file; the tests skip when it is unset.
+const char *kRealCards[] = {"l/lagonna_band_elder.txt", "s/settlement_blacksmith.txt", "s/saruli_gatekeepers.txt",
+                            "p/pacifism.txt", "s/short_sword.txt", "a/azorius_guildgate.txt"};
+const char *kRealNames[] = {"Lagonna-Band Elder", "Settlement Blacksmith", "Saruli Gatekeepers",
+                            "Pacifism", "Short Sword", "Azorius Guildgate"};
+
+QString realScript(const QString &file)
+{
+    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    QFile f(folder + "/" + file);
+    return !folder.isEmpty() && f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+}
+
 std::string makeDeck()
 {
     DeckList deck;
@@ -223,6 +238,12 @@ std::string makeDeck()
                              "Test Mill Watcher", "Test Leave Gy", "Test Leave Table", "Test Grave Effect",
                              "Test Hurt", "Test Mill Spell", "Test Sting", "Test Panha", "Test Etb Creature", "Test Etb Land", "Test Bear"}) {
         deck.addCard(name, "main");
+    }
+    if (!realScript(kRealCards[0]).isEmpty()) {
+        for (const char *name : kRealNames) {
+            deck.addCard(name, "main");
+        }
+        deck.addCard("Azorius Guildgate", "main");
     }
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Forest", "main");
@@ -247,6 +268,11 @@ protected:
         rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
+        }
+        for (const char *file : kRealCards) {
+            if (const QString text = realScript(file); !text.isEmpty()) {
+                server.library.addScript(file, text);
+            }
         }
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -465,6 +491,72 @@ TEST_F(EventTriggersTest, IsPresentGatesAnEventTriggerAtOfferTime)
     ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1);
     EXPECT_EQ(offers(players[0])[0]->getName(), "Test Draw Gated");
+}
+
+#define NEED_FORGE()                                                                                                       if (realScript(kRealCards[0]).isEmpty()) {                                                                                 GTEST_SKIP() << "FORGE_CARDSFOLDER not set";                                                                       }
+
+TEST_F(EventTriggersTest, RecheckEnchantmentGoneBeforeResolveDoesNothing)
+{
+    NEED_FORGE();
+    startGame();
+    Server_Card *pacifism = place(players[0], "Pacifism", ZoneNames::TABLE);
+    place(players[0], "Lagonna-Band Elder", ZoneNames::TABLE);
+    ASSERT_EQ(offers(players[0]).size(), 1) << "an enchantment you control: offered";
+    const int life = players[0]->getCounters().value(0)->getCount();
+
+    ASSERT_EQ(moveCmd(players[0], {pacifism}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1) << "the offer stays on the stack";
+    Server_Card *offer = offers(players[0])[0];
+    ASSERT_EQ(resolveCmd(players[0], offer), Response::RespOk) << "resolving is not refused";
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "the offer is removed";
+    EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life) << "603.4: the condition is false, no life gained";
+
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk) << "one undo unit";
+    EXPECT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life);
+}
+
+TEST_F(EventTriggersTest, RecheckStillTrueStillResolves)
+{
+    NEED_FORGE();
+    startGame();
+    place(players[0], "Pacifism", ZoneNames::TABLE);
+    place(players[0], "Lagonna-Band Elder", ZoneNames::TABLE);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    const int life = players[0]->getCounters().value(0)->getCount();
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life + 3);
+}
+
+TEST_F(EventTriggersTest, RecheckEquipmentLeavesBeforeTheDrawDoesNothing)
+{
+    NEED_FORGE();
+    startGame();
+    Server_Card *sword = place(players[0], "Short Sword", ZoneNames::TABLE);
+    place(players[0], "Settlement Blacksmith", ZoneNames::TABLE);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
+
+    ASSERT_EQ(moveCmd(players[0], {sword}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand) << "no card drawn";
+}
+
+TEST_F(EventTriggersTest, RecheckCompareGateFlipsWhenAGateLeaves)
+{
+    NEED_FORGE();
+    startGame();
+    Server_Card *first = place(players[0], "Azorius Guildgate", ZoneNames::TABLE);
+    place(players[0], "Azorius Guildgate", ZoneNames::TABLE);
+    place(players[0], "Saruli Gatekeepers", ZoneNames::TABLE);
+    ASSERT_EQ(offers(players[0]).size(), 1) << "two Gates: GE2";
+    const int life = players[0]->getCounters().value(0)->getCount();
+
+    ASSERT_EQ(moveCmd(players[0], {first}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life) << "one Gate is not two";
 }
 
 TEST_F(EventTriggersTest, TapsOffersOnlyWhenAnUntappedPermanentIsTapped)
