@@ -23,6 +23,7 @@
 #include "metrics_registry.h"
 #include "issue_reporter.h"
 #include "submission_queue.h"
+#include "external_deck_fetcher.h"
 #include "ratelimiter.h"
 #include "smtpclient.h"
 
@@ -220,6 +221,7 @@ private:
     RateLimiter rateLimiter;
     IssueReporter *issueReporter = nullptr; ///< lives in the main thread; created by initServer()
     std::unique_ptr<SubmissionQueue> submissionQueue; ///< thread-safe; created by initServer()
+    ExternalDeckFetcher *deckFetcher = nullptr; ///< lives in the main thread; created by initServer()
 
     mutable QMutex serverListMutex;
     QList<ServerProperties> serverList;
@@ -417,6 +419,11 @@ public:
     IssueReporter *getIssueReporter() const
     {
         return issueReporter;
+    }
+    /// Fetches public decks from Archidekt/Moxfield for players; null before initServer().
+    ExternalDeckFetcher *getDeckFetcher() const
+    {
+        return deckFetcher;
     }
     RateLimiter *getRateLimiter()
     {
