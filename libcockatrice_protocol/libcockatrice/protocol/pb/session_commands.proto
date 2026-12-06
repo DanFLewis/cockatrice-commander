@@ -43,6 +43,7 @@ message SessionCommand {
         REPORT_ISSUE = 1038;
         SUBMIT_PRIORITY_DECK = 1039;
         SUBMIT_ISSUE_REPORT = 1040;
+        LIST_SUBMISSIONS = 1041;
         REPLAY_LIST = 1100;
         REPLAY_DOWNLOAD = 1101;
         REPLAY_MODIFY_MATCH = 1102;

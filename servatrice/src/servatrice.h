@@ -24,6 +24,7 @@
 #include "issue_reporter.h"
 #include "queue_gap_sink.h"
 #include "submission_queue.h"
+#include "submission_store_sql.h"
 #include "ratelimiter.h"
 #include "smtpclient.h"
 

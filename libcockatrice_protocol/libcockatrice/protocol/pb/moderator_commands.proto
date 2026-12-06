@@ -22,6 +22,7 @@ message ModeratorCommand {
         REMOVE_USER_AVATAR = 1017;
         REMOVE_USER_BANNER = 1018;
         CLEAR_BLACKLISTED_BANNERS = 1019;
+        ACK_SUBMISSIONS = 1020;
         REPORT_LIST = 1200;
         REPORT_ASSIGN = 1201;
         REPORT_RESOLVE = 1202;

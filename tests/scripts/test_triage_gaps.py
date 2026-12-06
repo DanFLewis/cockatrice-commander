@@ -46,7 +46,7 @@ class Base(unittest.TestCase):
         self.audit = os.path.join(self.d, "audit.md")
         open(self.plan, "w").write("Planned: `api:Phases`\n")
         open(self.audit, "w").write("| 1 | `expr:Draw.NumCards` |\n")
-        self.args = ["--gaps-dir", self.gaps, "--plan", self.plan, "--audit", self.audit,
+        self.args = ["--gaps", self.gaps, "--plan", self.plan, "--audit", self.audit,
                      "--out", os.path.join(self.d, "t.md"), "--state-file", os.path.join(self.d, "s.json")]
 
     def tearDown(self):
@@ -75,6 +75,55 @@ class Grouping(Base):
         gh = FakeGh()
         self.run_main(gh)
         self.assertNotIn("Zorblax", open(self.args[self.args.index("--out") + 1]).read())
+
+
+class ExportFile(Base):
+    """The web page offers a JSON array of payload objects as a download; --gaps accepts it like a folder."""
+
+    def write_export(self, items, name="export.json"):
+        path = os.path.join(self.d, name)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(items, f)
+        return path
+
+    def payload(self, gid, gaps, **extra):
+        rep = {"id": gid, "kind": "gap_report", "submitter": "server", "game_key": gid,
+               "gaps": [{"code": c, "card": k, "count": 1} for c, k in gaps]}
+        rep.update(extra)
+        return rep
+
+    def test_export_array_groups_like_a_folder(self):
+        path = self.write_export([self.payload("g1", [("x:1", "Foo")]), self.payload("g2", [("x:1", "Foo"), ("x:2", "Bar")]),
+                                  {"id": "issue-1", "kind": "issue_report", "title": "t", "body": "b"}])
+        g = tg.load_groups(path)
+        self.assertEqual(set(g), {("x:1", "Foo"), ("x:2", "Bar")})
+        self.assertEqual(len(g[("x:1", "Foo")]["games"]), 2)
+
+    def test_export_item_without_game_key_uses_its_id(self):
+        rep = self.payload("gap-1", [("x:1", "Foo")])
+        del rep["game_key"]
+        g = tg.load_groups(self.write_export([rep]))
+        self.assertEqual(g[("x:1", "Foo")]["games"], {"gap-1"})
+
+    def test_bad_or_missing_export_is_empty(self):
+        bad = os.path.join(self.d, "bad.json")
+        open(bad, "w").write("{not json")
+        self.assertEqual(tg.load_groups(bad), {})
+        self.assertEqual(tg.load_groups(os.path.join(self.d, "nope.json")), {})
+        self.assertEqual(tg.load_groups(self.write_export({"unexpected": 1}, "obj.json")), {})
+
+    def test_main_reads_an_export_file(self):
+        path = self.write_export([self.payload("g%d" % i, [("new:thing", "C")]) for i in range(4)])
+        args = ["--gaps", path] + self.args[2:]
+        gh = FakeGh()
+        self.assertEqual(tg.main(args + ["--file"], gh), 0)
+        self.assertEqual(len(gh.of("create")), 1)
+
+    def test_gaps_dir_alias_still_works(self):
+        write_game(self.gaps, "a", [("x:1", "Foo")])
+        self.assertEqual(len(tg.load_groups(self.gaps)), 1)
+        args = ["--gaps-dir", self.gaps] + self.args[2:]
+        self.assertEqual(tg.main(args, FakeGh()), 0)
 
 
 class Classify(Base):

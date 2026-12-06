@@ -21,6 +21,8 @@ set(servatrice_SOURCES
     src/isl_interface.cpp
     src/issue_reporter.cpp
     src/submission_queue.cpp
+    src/submission_store.cpp
+    src/submission_store_sql.cpp
     src/signalhandler.cpp
     src/trusted_sources.cpp
     ${VERSION_STRING_CPP}

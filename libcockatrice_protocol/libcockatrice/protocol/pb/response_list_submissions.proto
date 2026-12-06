@@ -3,13 +3,17 @@ import "response.proto";
 
 message Response_ListSubmissions {
     extend Response {
-        optional Response_ListSubmissions ext = 1112;
+        optional Response_ListSubmissions ext = 1114;
     }
     enum Kind {
         PRIORITY_DECK = 0;
         ISSUE_REPORT = 1;
         // A finished game's record of card effects the rules engine could not automate (server-generated).
         GAP_REPORT = 2;
+    }
+    enum Status {
+        PENDING = 0;
+        HANDLED = 1;
     }
     message Item {
         // Stable unique id, e.g. deck-20261206T120000Z-1a2b3c4d.
@@ -21,8 +25,14 @@ message Response_ListSubmissions {
         // The full stored item as compact JSON: every submitted field plus the server context
         // (server_version, created, submitter).
         optional string payload_json = 5;
+        optional Status status = 6;
+        // Who acknowledged it and when (seconds since the epoch); set only when HANDLED and only for moderators/admins.
+        optional string handled_by = 7;
+        optional uint64 handled_at = 8;
     }
     repeated Item items = 1;
-    // Pending items beyond `limit`.
+    // Matching items after this page (offset + items.size() .. total).
     optional uint32 more = 2;
+    // All items matching the filters, ignoring limit and offset.
+    optional uint32 total = 3;
 }

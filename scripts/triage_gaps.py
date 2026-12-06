@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Triage gap reports pulled by pull_submissions.py (--gaps-dir) against the plan, the deck audit and GitHub issues.
+"""Triage gap reports (a folder of <id>.json files or one JSON export file) against the plan, the deck audit and GitHub issues.
 
-Input: a folder of <id>.json gap files (the server's GapReport JSON: game_key, gaps[{code, card, count, ...}]).
+Input (--gaps): a folder of <id>.json gap files or a single JSON export file (an array of gap_report payload
+objects, downloaded from the submissions web page); each is the server's GapReport JSON: game_key, gaps[{code, card, count, ...}].
 Entries are grouped by (reason code, card). For each group the script counts games, decks and distinct players
 (decks/players only when the file carries `deck_key`/`deck` and `players`/`player`/`submitter`; the server does not
 record them today, so they show 0). Each group is classified:
@@ -52,18 +53,41 @@ def _names(v):
     return [str(x) for x in v] if isinstance(v, list) else [str(v)]
 
 
-def load_groups(gaps_dir):
-    """{(code, card): {games:set, decks:set, players:set, count:int}} from <gaps_dir>/*.json."""
+def _reports(source):
+    """Yield (default_game_key, report_dict) from a directory of <id>.json files or a single JSON export file
+    (an array of payload objects, as the submissions web page offers for download)."""
+    if os.path.isdir(source):
+        for path in sorted(glob.glob(os.path.join(source, "*.json"))):
+            try:
+                with open(path, encoding="utf-8") as f:
+                    rep = json.load(f)
+            except (OSError, ValueError):
+                continue
+            if isinstance(rep, dict):
+                yield os.path.splitext(os.path.basename(path))[0], rep
+        return
+    try:
+        with open(source, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return
+    if isinstance(data, dict):  # a single payload, or {"items": [...]}
+        data = data.get("items") if isinstance(data.get("items"), list) else [data]
+    if not isinstance(data, list):
+        return
+    for i, rep in enumerate(data):
+        if isinstance(rep, dict):
+            yield str(rep.get("id") or "item-%d" % i), rep
+
+
+def load_groups(source):
+    """{(code, card): {games:set, decks:set, players:set, count:int}} from a directory of <id>.json gap reports or a
+    single JSON export file (array of gap_report payloads). Items of other kinds in an export are skipped."""
     groups = {}
-    for path in sorted(glob.glob(os.path.join(gaps_dir, "*.json"))):
-        try:
-            with open(path, encoding="utf-8") as f:
-                rep = json.load(f)
-        except (OSError, ValueError):
+    for default_game, rep in _reports(source):
+        if rep.get("kind") not in (None, "gap_report"):
             continue
-        if not isinstance(rep, dict):
-            continue
-        game = str(rep.get("game_key") or os.path.splitext(os.path.basename(path))[0])
+        game = str(rep.get("game_key") or default_game)
         decks = _names(rep.get("deck_key") or rep.get("deck"))
         players = _names(rep.get("players") or rep.get("player") or rep.get("submitter"))
         for g in rep.get("gaps") or []:
@@ -206,7 +230,8 @@ def save_state(path, state):
 
 def main(argv=None, gh=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--gaps-dir", default="gaps", help="folder of <id>.json gap reports (default: ./%(default)s)")
+    ap.add_argument("--gaps", "--gaps-dir", dest="gaps", default="gaps",
+                    help="folder of <id>.json gap reports, or one JSON export file (array of payloads) (default: ./%(default)s)")
     ap.add_argument("--plan", default=DEFAULT_PLAN)
     ap.add_argument("--audit", default=DEFAULT_AUDIT)
     ap.add_argument("--repo", default="DanFLewis/cockatrice-commander")
@@ -215,7 +240,7 @@ def main(argv=None, gh=None):
     ap.add_argument("--min-games", type=int, default=3)
     ap.add_argument("--file", action="store_true", help="file issues and comment (default: dry run, report only)")
     a = ap.parse_args(argv)
-    groups = load_groups(a.gaps_dir)
+    groups = load_groups(a.gaps)
     state = load_state(a.state_file)
     try:
         issues = fetch_issues(a.repo, {c for c, _ in groups}, gh)

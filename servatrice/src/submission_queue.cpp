@@ -1,9 +1,6 @@
 #include "submission_queue.h"
 
 #include <QCryptographicHash>
-#include <QDir>
-#include <QFile>
-#include <QFileInfo>
 #include <QJsonDocument>
 #include <QMutexLocker>
 #include <QRandomGenerator>
@@ -25,19 +22,6 @@ SubmissionOutcome invalid(const QString &message)
     return refusal(SubmissionOutcome::Status::Invalid, message);
 }
 
-QString kindName(SubmissionKind kind)
-{
-    switch (kind) {
-        case SubmissionKind::PriorityDeck:
-            return QStringLiteral("priority_deck");
-        case SubmissionKind::IssueReport:
-            return QStringLiteral("issue_report");
-        case SubmissionKind::GapReport:
-            return QStringLiteral("gap_report");
-    }
-    return QStringLiteral("priority_deck");
-}
-
 QString idPrefix(SubmissionKind kind)
 {
     switch (kind) {
@@ -57,19 +41,16 @@ QString foldName(const QString &name)
 }
 } // namespace
 
-SubmissionsConfig SubmissionsConfig::fromSettings(const Getter &get, const QString &defaultPath)
+SubmissionsConfig SubmissionsConfig::fromSettings(const Getter &get)
 {
     SubmissionsConfig config;
-    const QVariant path = get(QStringLiteral("submissions/queue_path"), QVariant());
-    // Unset -> on at the default location. Present but empty -> off.
-    config.queuePath = path.isValid() && !path.isNull() ? path.toString().trimmed() : defaultPath;
     config.maxPerDay = qMax(0, get(QStringLiteral("submissions/max_per_day"), 5).toInt());
     config.maxPendingGaps = qMax(0, get(QStringLiteral("submissions/max_pending_gaps"), 2000).toInt());
     return config;
 }
 
-SubmissionQueue::SubmissionQueue(SubmissionsConfig config, QString version)
-    : cfg(std::move(config)), serverVersion(std::move(version))
+SubmissionQueue::SubmissionQueue(SubmissionsConfig config, QString version, std::shared_ptr<SubmissionStore> storeIn)
+    : cfg(std::move(config)), serverVersion(std::move(version)), store(std::move(storeIn))
 {
 }
 
@@ -132,7 +113,7 @@ bool SubmissionQueue::isValidId(const QString &id)
 SubmissionOutcome SubmissionQueue::refuseIfOff() const
 {
     SubmissionOutcome outcome;
-    if (!cfg.isEnabled()) {
+    if (!isEnabled()) {
         outcome = refusal(SubmissionOutcome::Status::NotConfigured,
                           QStringLiteral("Submissions are not enabled on this server."));
     } else {
@@ -162,7 +143,7 @@ SubmissionQueue::baseItem(SubmissionKind kind, const QString &id, const QString 
 {
     QJsonObject item;
     item.insert(QStringLiteral("id"), id);
-    item.insert(QStringLiteral("kind"), kindName(kind));
+    item.insert(QStringLiteral("kind"), submissionKindName(kind));
     item.insert(QStringLiteral("created"), now.toUTC().toString(Qt::ISODate));
     item.insert(QStringLiteral("created_unix"), static_cast<double>(now.toSecsSinceEpoch()));
     item.insert(QStringLiteral("submitter"), cleanLine(userName));
@@ -172,40 +153,23 @@ SubmissionQueue::baseItem(SubmissionKind kind, const QString &id, const QString 
 
 bool SubmissionQueue::writeItem(const QString &id, const QJsonObject &item) const
 {
-    QDir dir(cfg.queuePath);
-    if (!dir.mkpath(QStringLiteral("."))) {
-        return false;
-    }
-    const QString finalPath = dir.filePath(id + QStringLiteral(".json"));
-    if (QFile::exists(finalPath)) {
-        return false;
-    }
-    const QByteArray data = QJsonDocument(item).toJson(QJsonDocument::Indented);
-    const QString tmpPath = dir.filePath(id + QStringLiteral(".tmp"));
-    QFile tmp(tmpPath);
-    if (!tmp.open(QIODevice::WriteOnly | QIODevice::Truncate) || tmp.write(data) != data.size() || !tmp.flush()) {
-        tmp.close();
-        QFile::remove(tmpPath);
-        return false;
-    }
-    tmp.close();
-    if (!QFile::rename(tmpPath, finalPath)) {
-        QFile::remove(tmpPath);
-        return false;
-    }
-    return true;
+    SubmissionItem row;
+    row.id = id;
+    row.kind = submissionKindFromName(item.value(QStringLiteral("kind")).toString()).value_or(SubmissionKind::PriorityDeck);
+    row.created = static_cast<qint64>(item.value(QStringLiteral("created_unix")).toDouble());
+    row.submitter = item.value(QStringLiteral("submitter")).toString();
+    row.payloadJson = QString::fromUtf8(QJsonDocument(item).toJson(QJsonDocument::Compact));
+    return store && store->insert(row);
 }
 
 bool SubmissionQueue::hasPendingDeckKey(const QString &deckKey) const
 {
-    const QDir dir(cfg.queuePath);
-    for (const QString &name : dir.entryList({QStringLiteral("deck-*.json")}, QDir::Files)) {
-        QFile f(dir.filePath(name));
-        if (!f.open(QIODevice::ReadOnly)) {
-            continue;
-        }
-        const QJsonObject item = QJsonDocument::fromJson(f.readAll()).object();
-        if (item.value(QStringLiteral("deck_key")).toString() == deckKey) {
+    SubmissionFilter filter;
+    filter.kind = SubmissionKind::PriorityDeck;
+    filter.limit = 100000;
+    for (const SubmissionItem &row : store->query(filter)) {
+        if (QJsonDocument::fromJson(row.payloadJson.toUtf8()).object().value(QStringLiteral("deck_key")).toString() ==
+            deckKey) {
             return true;
         }
     }
@@ -395,12 +359,8 @@ SubmissionOutcome SubmissionQueue::enqueueGap(const QJsonObject &payload, const 
     }
 
     QMutexLocker locker(&mutex);
-    const QDir dir(cfg.queuePath);
-    // Make room first: ids start with a UTC timestamp, so name order is age order.
-    QStringList pending = dir.entryList({QStringLiteral("gap-*.json")}, QDir::Files, QDir::Name);
-    while (pending.size() >= cfg.maxPendingGaps) {
-        QFile::remove(dir.filePath(pending.takeFirst()));
-    }
+    // Make room first: the oldest pending gap reports are deleted so at most maxPendingGaps stay.
+    store->pruneOldestPending(SubmissionKind::GapReport, cfg.maxPendingGaps - 1);
 
     const QString id = newId(SubmissionKind::GapReport, now);
     QJsonObject item = baseItem(SubmissionKind::GapReport, id, QStringLiteral("server"), now);
@@ -418,63 +378,29 @@ SubmissionOutcome SubmissionQueue::enqueueGap(const QJsonObject &payload, const 
     return outcome;
 }
 
-SubmissionList SubmissionQueue::list(int limit) const
+SubmissionList SubmissionQueue::list(SubmissionFilter filter) const
 {
     SubmissionList result;
-    if (!cfg.isEnabled()) {
+    if (!isEnabled()) {
         return result;
     }
-    limit = std::clamp(limit, 1, static_cast<int>(maxListLimit));
-
-    QMutexLocker locker(&mutex);
-    const QDir dir(cfg.queuePath);
-    QList<SubmissionItem> all;
-    for (const QString &name : dir.entryList({QStringLiteral("*.json")}, QDir::Files)) {
-        QFile f(dir.filePath(name));
-        if (!f.open(QIODevice::ReadOnly)) {
-            continue;
-        }
-        const QJsonObject item = QJsonDocument::fromJson(f.readAll()).object();
-        SubmissionItem out;
-        out.id = item.value(QStringLiteral("id")).toString();
-        if (out.id.isEmpty() || out.id + QStringLiteral(".json") != name) {
-            continue; // not one of ours
-        }
-        const QString kindText = item.value(QStringLiteral("kind")).toString();
-        out.kind = kindText == kindName(SubmissionKind::IssueReport) ? SubmissionKind::IssueReport
-                   : kindText == kindName(SubmissionKind::GapReport) ? SubmissionKind::GapReport
-                                                                     : SubmissionKind::PriorityDeck;
-        out.created = static_cast<qint64>(item.value(QStringLiteral("created_unix")).toDouble());
-        out.submitter = item.value(QStringLiteral("submitter")).toString();
-        out.payloadJson = QString::fromUtf8(QJsonDocument(item).toJson(QJsonDocument::Compact));
-        all.append(out);
-    }
-    std::sort(all.begin(), all.end(), [](const SubmissionItem &a, const SubmissionItem &b) {
-        return a.created != b.created ? a.created < b.created : a.id < b.id;
-    });
-    result.more = qMax(0, static_cast<int>(all.size()) - limit);
-    result.items = all.mid(0, limit);
+    filter.limit = std::clamp(filter.limit, 1, static_cast<int>(maxListLimit));
+    filter.offset = qMax(0, filter.offset);
+    result.items = store->query(filter, &result.total);
+    result.more = qMax(0, result.total - filter.offset - static_cast<int>(result.items.size()));
     return result;
 }
 
-SubmissionAckResult SubmissionQueue::acknowledge(const QStringList &ids)
+SubmissionAckResult SubmissionQueue::acknowledge(const QStringList &ids, const QString &by, const QDateTime &now)
 {
     SubmissionAckResult result;
-    if (!cfg.isEnabled()) {
+    if (!isEnabled()) {
         result.ignored = static_cast<int>(ids.size());
         return result;
     }
-    QMutexLocker locker(&mutex);
-    const QDir dir(cfg.queuePath);
+    const QString who = cleanLine(by);
     for (const QString &id : ids) {
-        const QString source = dir.filePath(id + QStringLiteral(".json"));
-        if (!isValidId(id) || !QFile::exists(source) || !dir.mkpath(QStringLiteral("handled"))) {
-            ++result.ignored;
-            continue;
-        }
-        const QString target = dir.filePath(QStringLiteral("handled/") + id + QStringLiteral(".json"));
-        QFile::remove(target); // an id is unique, so a leftover can only be a copy of this same item
-        if (QFile::rename(source, target)) {
+        if (isValidId(id) && store->acknowledge(id, who, now.toSecsSinceEpoch())) {
             ++result.acked;
         } else {
             ++result.ignored;

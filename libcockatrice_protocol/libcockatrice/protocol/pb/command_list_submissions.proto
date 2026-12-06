@@ -1,11 +1,27 @@
 syntax = "proto2";
-import "admin_commands.proto";
+import "session_commands.proto";
+import "response_list_submissions.proto";
 
-// Admin only. Lists the pending items of the submission queue, oldest first.
+// Any logged-in user, guests included (the data is not sensitive). Lists items of the submission table, oldest
+// first, with filters and paging. Contains only what the submitter sent plus the submitter's username and the
+// server version: no IPs, emails or internal ids.
 message Command_ListSubmissions {
-    extend AdminCommand {
-        optional Command_ListSubmissions ext = 1017;
+    extend SessionCommand {
+        optional Command_ListSubmissions ext = 1041;
+    }
+    enum StatusFilter {
+        PENDING = 0;
+        HANDLED = 1;
+        ANY = 2;
     }
     // Most items to return (default and maximum 500).
     optional uint32 limit = 1;
+    // Only this kind; absent = all kinds.
+    optional Response_ListSubmissions.Kind kind = 2;
+    // Default PENDING.
+    optional StatusFilter status = 3 [default = PENDING];
+    // Only items created at or after this time (seconds since the epoch, UTC).
+    optional uint64 since = 4;
+    // Items to skip (paging); use with limit.
+    optional uint32 offset = 5;
 }

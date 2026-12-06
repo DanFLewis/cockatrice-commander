@@ -1,11 +1,11 @@
 syntax = "proto2";
-import "admin_commands.proto";
+import "moderator_commands.proto";
 
-// Admin only. Marks items as handled: each is moved to the queue's handled/ subdirectory. An id
-// that is unknown or already handled is not an error, so a rerun is safe.
+// Moderators and admins only (the one privileged submission action). Marks items as handled and records who did it. An id that is unknown or already
+// handled is not an error and changes nothing, so a rerun is safe.
 message Command_AckSubmissions {
-    extend AdminCommand {
-        optional Command_AckSubmissions ext = 1018;
+    extend ModeratorCommand {
+        optional Command_AckSubmissions ext = 1020;
     }
     repeated string ids = 1;
 }
