@@ -87,6 +87,17 @@ class ValidSelector
 public:
     static ValidSelector parse(const QString &text, bool allowX = false);
 
+    /// A selector that names players rather than cards: a bare `You`, `Player` or `Opponent` (Forge's Affected$ of a
+    /// static that changes what a player may do). Anything with properties, or any other word, is None.
+    enum class PlayerWord
+    {
+        None,
+        You,
+        Player,
+        Opponent,
+    };
+    static PlayerWord parsePlayerWord(const QString &text);
+
     [[nodiscard]] bool isSupported() const
     {
         return unsupported.isEmpty();

@@ -225,6 +225,21 @@ bool faceColors(const QString &colorsLine, const QString &manaCost, QStringList 
     return true;
 }
 
+ValidSelector::PlayerWord ValidSelector::parsePlayerWord(const QString &text)
+{
+    const QString word = text.trimmed();
+    if (word == QLatin1String("You")) {
+        return PlayerWord::You;
+    }
+    if (word == QLatin1String("Player")) {
+        return PlayerWord::Player;
+    }
+    if (word == QLatin1String("Opponent")) {
+        return PlayerWord::Opponent;
+    }
+    return PlayerWord::None;
+}
+
 ValidSelector ValidSelector::parse(const QString &text, bool allowX)
 {
     static const QSet<QString> props = {"YouCtrl", "OppCtrl", "YouDontCtrl", "Other",
