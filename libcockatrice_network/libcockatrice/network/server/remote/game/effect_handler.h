@@ -70,7 +70,8 @@ struct RememberedCards
     QSet<const Server_Card *> movedFromLibrary;
     /// RAMP-SEARCH: the search that remembered these cards revealed them (`Reveal$ True`), so moving them to the hand
     /// later is announced by name.
-    bool revealed = false;    /// CHOSEN-STATE: the cards a ChooseCard link of this resolve chose (`Defined$ ChosenCard`); chosenProduced says one
+    bool revealed = false;
+    /// CHOSEN-STATE: the cards a ChooseCard link of this resolve chose (`Defined$ ChosenCard`); chosenProduced says one
     /// ran. Without one, `Defined$ ChosenCard` reads the cards kept on the source permanent from an earlier resolve.
     QList<Server_Card *> chosen;
     bool chosenProduced = false;
