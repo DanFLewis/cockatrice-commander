@@ -2317,6 +2317,7 @@ void Server_Player::getPlayerProperties(ServerInfo_PlayerProperties &result)
         result.set_monarch(game->getDesignationHolder(Command_SetDesignation::MONARCH) == playerId);
         result.set_initiative(game->getDesignationHolder(Command_SetDesignation::INITIATIVE) == playerId);
     }
+    serverrules::fillPlayState(game, playerId, result);
 }
 
 Response::ResponseCode Server_Player::cmdChangeZoneProperties(const Command_ChangeZoneProperties &cmd,
