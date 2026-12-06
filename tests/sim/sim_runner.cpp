@@ -676,8 +676,6 @@ private:
     static const QList<Xfail> &knownXfails()
     {
         static const QList<Xfail> list = {
-            {"redo-resolve", "", 1,
-             "XFAIL redo-trigger-id: redoing a resolve gives its trigger a new card id instead of the one the undone resolve made", true},
             {"refused-undo-changed-state", "", 2,
              "XFAIL refused-undo-combat-pt: a refused undo after combat damage leaves a creature's pt changed (3/1 became 1/1)", false},
         };
