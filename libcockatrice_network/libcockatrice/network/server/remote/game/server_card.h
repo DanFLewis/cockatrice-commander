@@ -105,6 +105,8 @@ private:
     int offeredEventAmount = -1;
     // The spell a BecomesTarget event was about (a Ward offer counters it unless its controller pays).
     QPointer<Server_ArrowTarget> offeredEventCard;
+    // COPY-SPELL: the spell a SpellCast trigger is about (Defined$ TriggeredSpellAbility), while it is on a stack.
+    QPointer<Server_ArrowTarget> offeredEventSpell;
     // An ability token (Command_ActivateAbility): the index of the `A:` line on the source face, or -1. It
     // shares offeredTriggerSource with a trigger offer, and a token is one or the other.
     int offeredAbility = -1;
@@ -522,6 +524,14 @@ public:
     void setOfferedEventCard(Server_Card *card)
     {
         offeredEventCard = card;
+    }
+    Server_Card *getOfferedEventSpell() const
+    {
+        return static_cast<Server_Card *>(offeredEventSpell.data());
+    }
+    void setOfferedEventSpell(Server_Card *card)
+    {
+        offeredEventSpell = card;
     }
     void setOfferedTrigger(int index, Server_Card *source)
     {

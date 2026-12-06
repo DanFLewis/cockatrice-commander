@@ -29,6 +29,7 @@ EffectRegistry::EffectRegistry()
     registerCounterPickChecks(*this);
     registerCounterDefinedChecks(*this);
     registerCopyPermanentChecks(*this);
+    registerCopySpellChecks(*this);
     registerImmediateTriggerChecks(*this);
     registerPlayChecks(*this);
     registerRepeatEachChecks(*this);
