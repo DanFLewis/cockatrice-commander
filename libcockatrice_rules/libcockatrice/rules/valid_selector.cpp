@@ -116,9 +116,9 @@ bool parseCounterProp(const QString &prop, QString &op, int &value, QString &kin
 }
 
 /// `powerGE3`, `toughnessLE2`, `cmcGE4`, or (when @p allowX) `cmcLEX`, `powerGEX`.
-bool parseNumeric(const QString &prop, QString &stat, bool &greater, int &value, bool &isX, bool allowX)
+bool parseNumeric(const QString &prop, QString &stat, QString &op, int &value, bool &isX, bool allowX)
 {
-    static const QRegularExpression shape(QStringLiteral("^(power|toughness|cmc)(GE|LE)([0-9]+|X)$"));
+    static const QRegularExpression shape(QStringLiteral("^(power|toughness|cmc)(GE|LE|EQ)([0-9]+|X)$"));
     const QRegularExpressionMatch m = shape.match(prop);
     if (!m.hasMatch()) {
         return false;
@@ -128,7 +128,7 @@ bool parseNumeric(const QString &prop, QString &stat, bool &greater, int &value,
         return false;
     }
     stat = m.captured(1);
-    greater = m.captured(2) == QLatin1String("GE");
+    op = m.captured(2);
     value = isX ? 0 : m.captured(3).toInt();
     return true;
 }
@@ -165,6 +165,24 @@ Match hasKeywordFact(const CardFacts &card, const QString &keyword)
 Match notType(Match m)
 {
     return m == Match::Yes ? Match::No : m == Match::No ? Match::Yes : Match::Unknown;
+}
+
+/// `nonBlack` style colour exclusions and `MultiColor` (two or more colours).
+bool isColorProp(const QString &prop)
+{
+    static const QSet<QString> names = {"White", "Blue", "Black", "Red", "Green"};
+    return prop == QLatin1String("MultiColor") || (prop.startsWith(QLatin1String("non")) && names.contains(prop.mid(3)));
+}
+
+Match colorPropMatch(const QString &prop, const CardFacts &card)
+{
+    if (!card.colorsKnown) {
+        return Match::Unknown;
+    }
+    if (prop == QLatin1String("MultiColor")) {
+        return card.colors.size() >= 2 ? Match::Yes : Match::No;
+    }
+    return card.colors.contains(prop.mid(3), Qt::CaseInsensitive) ? Match::No : Match::Yes;
 }
 
 } // namespace
@@ -213,7 +231,7 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX)
                                         "Self",    "tapped",  "untapped", "EquippedBy",
                                         "EnchantedBy", "AttachedBy", "YouOwn", "OppOwn", "attacking", "blocking",
                                         "nonToken", "!token", "token", "kicked",
-                                        "IsCommander", "IsNotCommander", "ChosenType", "ChosenColor", "IsRemembered", "!IsRemembered"};
+                                        "IsCommander", "IsNotCommander", "ChosenType", "ChosenColor", "IsRemembered", "!IsRemembered", "StrictlyOther"};
     ValidSelector selector;
     for (const QString &alternative : text.trimmed().split(QLatin1Char(','))) {
         const QString part = alternative.trimmed();
@@ -232,11 +250,12 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX)
             bool flag = false;
             bool isX = false;
             int number = 0;
-            const bool numeric = parseNumeric(prop, stat, flag, number, isX, allowX);
+            QString numOp;
+            const bool numeric = parseNumeric(prop, stat, numOp, number, isX, allowX);
             if (numeric && isX) {
                 selector.hasX = true;
             }
-            if (!props.contains(prop) && !negatedType && !typeProps().contains(prop) && !subtypeProps().contains(prop) &&
+            if (!props.contains(prop) && !negatedType && !isColorProp(prop) && !typeProps().contains(prop) && !subtypeProps().contains(prop) &&
                 !parseCounterProp(prop, counterOp, number, counterKind) && !numeric &&
                 !parseKeywordProp(prop, keyword, flag)) {
                 selector.unsupported.append(prop);
@@ -263,7 +282,7 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
             m = !card.ownerKnown ? Match::Unknown : card.youOwn ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("OppOwn")) {
             m = !card.ownerKnown ? Match::Unknown : card.youOwn ? Match::No : Match::Yes;
-        } else if (prop == QLatin1String("Other")) {
+        } else if (prop == QLatin1String("Other") || prop == QLatin1String("StrictlyOther")) {
             m = card.isSource ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("Self")) {
             m = card.isSource ? Match::Yes : Match::No;
@@ -308,7 +327,10 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
             bool flag = false;
             bool isX = false;
             int number = 0;
-            if (parseNumeric(prop, stat, flag, number, isX, true)) {
+            QString numOp;
+            if (isColorProp(prop)) {
+                m = colorPropMatch(prop, card);
+            } else if (parseNumeric(prop, stat, numOp, number, isX, true)) {
                 const bool known = (stat == QLatin1String("cmc") ? card.cmcKnown : card.powerKnown) &&
                                    (!isX || card.xValue.has_value());
                 const int have = stat == QLatin1String("cmc")     ? card.cmc
@@ -318,7 +340,8 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
                     m = Match::Unknown;
                 } else {
                     const int rhs = isX ? *card.xValue : number;
-                    m = (flag ? have >= rhs : have <= rhs) ? Match::Yes : Match::No;
+                    const bool holds = numOp == QLatin1String("GE") ? have >= rhs : numOp == QLatin1String("LE") ? have <= rhs : have == rhs;
+                    m = holds ? Match::Yes : Match::No;
                 }
             } else if (parseKeywordProp(prop, keyword, flag)) {
                 m = flag ? notType(hasKeywordFact(card, keyword)) : hasKeywordFact(card, keyword);
