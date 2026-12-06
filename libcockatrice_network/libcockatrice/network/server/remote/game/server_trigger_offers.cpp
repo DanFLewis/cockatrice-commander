@@ -433,8 +433,9 @@ void offerTriggers(Server_Game *game,
                 const rules::TriggerSpec &spec = prep.specs[i];
                 if (spec.matches(event.kind) && rule->matches(spec, context) &&
                     watcher.controller->getZones().value(ZoneNames::STACK)) {
-                    // A Phase trigger's CheckSVar$ gate: when it is false the trigger is never offered.
-                    if (spec.gate.hasSVarCheck &&
+                    // The intervening-if gate (CheckSVar$, IsPresent$, Condition$) of any mode: when it is false
+                    // the trigger is never offered. Unknown still offers it.
+                    if (spec.gate.conditional &&
                         serverrules::phaseGateHolds(game, *library, spec, *prep.face, watcher.controller,
                                                     watcher.card.data()) == rules::Match::No) {
                         continue;

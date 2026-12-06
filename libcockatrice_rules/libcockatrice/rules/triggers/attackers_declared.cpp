@@ -1,7 +1,7 @@
 // Mode$ AttackersDeclared: the attackers were confirmed, once per declaration however many creatures attack.
 // ValidAttackers$ (any attacker passing it), AttackingPlayer$ and AttackedTarget$ are judged; the server emits one
 // AttackersDeclared event per declared attacker and the mode's Once::PerWatcher keeps it to one offer. The
-// ValidAttackersAmount$ / CheckSVar$ / IsPresent$ conditions keep the trigger manual.
+// ValidAttackersAmount$ keeps the trigger manual; CheckSVar$ / IsPresent$ are the shared gate in trigger_spec.cpp.
 
 #include "../trigger_mode.h"
 
