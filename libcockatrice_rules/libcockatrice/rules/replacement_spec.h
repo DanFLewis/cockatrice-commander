@@ -47,6 +47,10 @@ struct ReplacementSpec
         /// `Event$ DamageDone | Prevent$ True` on a permanent whose filters the selector code reads (`prevention.permanentSupported()`).
         /// The server applies it to the damage it automates (combat, effect damage, fights).
         DamagePrevention,
+        /// `Event$ CreateToken | ValidToken$ <selector> | ReplaceWith$ <SVar: DB$ ReplaceToken | Type$ Amount [| Amount$ Thrice]>`
+        /// (DOUBLE-TOKEN: "twice / three times that many tokens"). The server applies it to the tokens an effect creates
+        /// under its controller's control; several lines multiply, so their order does not change the result.
+        TokenAmountLine,
     };
 
     /// Events an automated resolve can cause, as a bit set (see events).
@@ -156,6 +160,18 @@ struct ReplacementSpec
     } counterAmount;
 
     /**
+     * DOUBLE-TOKEN: a "creates twice (or three times) that many of those tokens instead" line. Only ValidToken$ is read
+     * (against the planned token, with `YouCtrl` meaning the line's controller); lines about players (`ValidPlayer$`),
+     * other replacement bodies (`AddToken`, `ReplaceToken`), Command-zone effect lines and conditions stay Unsupported.
+     */
+    struct TokenAmount
+    {
+        int factor = 2;          ///< 2 (`Amount` omitted) or 3 (`Amount$ Thrice`)
+        ValidSelector validToken; ///< ValidToken$
+        bool effectOnly = false;  ///< `EffectOnly$ True`: informational, every token the server makes comes from an effect
+    } tokenAmount;
+
+    /**
      * FX-PREVENT: a "prevent all damage" line (`Event$ DamageDone | Prevent$ True`), applied only when an Effect holds
      * it (the server's effect replacement list). The kind stays Unsupported for a permanent's own line.
      */
@@ -206,7 +222,7 @@ struct ReplacementSpec
     [[nodiscard]] bool isApplied() const
     {
         return kind == SelfEntersTapped || kind == SelfDoesntUntap || kind == GraveyardRedirect || kind == CounterAmountLine ||
-               kind == UntapPrevention || kind == DamagePrevention;
+               kind == UntapPrevention || kind == DamagePrevention || kind == TokenAmountLine;
     }
     [[nodiscard]] QString reason() const
     {

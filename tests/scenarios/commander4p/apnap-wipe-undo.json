@@ -1,0 +1,115 @@
+{
+  "name": "apnap-wipe-undo",
+  "origin": "DESTROYALL-DIES: undoing the wrath puts every creature back and withdraws the dies offers it made.",
+  "players": 4,
+  "commander": true,
+  "cards": [
+    "Wrath of God",
+    "Zulaport Cutthroat"
+  ],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {
+      "hand": [
+        "Wrath of God"
+      ],
+      "battlefield": [
+        "Zulaport Cutthroat"
+      ]
+    },
+    "B": {
+      "battlefield": [
+        "Zulaport Cutthroat"
+      ]
+    },
+    "C": {
+      "battlefield": [
+        "Zulaport Cutthroat"
+      ]
+    },
+    "D": {
+      "battlefield": [
+        "Zulaport Cutthroat"
+      ]
+    }
+  },
+  "steps": [
+    {
+      "by": "A",
+      "do": "move",
+      "card": "Wrath of God",
+      "from": "hand",
+      "to": "stack",
+      "expect": {
+        "zones": {
+          "A.stack": [
+            "Wrath of God"
+          ]
+        }
+      }
+    },
+    {
+      "by": "A",
+      "do": "resolve",
+      "card": "Wrath of God",
+      "expect": {
+        "zones": {
+          "A.battlefield": [],
+          "B.battlefield": [],
+          "C.battlefield": [],
+          "D.battlefield": []
+        },
+        "offers": [
+          {
+            "owner": "A",
+            "source": "Zulaport Cutthroat"
+          },
+          {
+            "owner": "B",
+            "source": "Zulaport Cutthroat"
+          },
+          {
+            "owner": "C",
+            "source": "Zulaport Cutthroat"
+          },
+          {
+            "owner": "D",
+            "source": "Zulaport Cutthroat"
+          }
+        ],
+        "offer_order": [
+          "A",
+          "B",
+          "C",
+          "D"
+        ]
+      }
+    },
+    {
+      "by": "A",
+      "do": "undo",
+      "expect": {
+        "zones": {
+          "A.battlefield": [
+            "Zulaport Cutthroat"
+          ],
+          "B.battlefield": [
+            "Zulaport Cutthroat"
+          ],
+          "C.battlefield": [
+            "Zulaport Cutthroat"
+          ],
+          "D.battlefield": [
+            "Zulaport Cutthroat"
+          ],
+          "A.graveyard": []
+        }
+      }
+    },
+    {
+      "by": "A",
+      "do": "assert_reconnect_parity"
+    }
+  ]
+}
