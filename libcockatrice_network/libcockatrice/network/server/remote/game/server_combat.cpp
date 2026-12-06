@@ -499,6 +499,9 @@ QString declareAttacker(Server_Game *game,
         if (game->getActivePhase() != DECLARE_ATTACKERS_PHASE) {
             return QStringLiteral("attackers are declared in the declare attackers step");
         }
+        if (!serverrules::exists(card)) {
+            return QStringLiteral("%1 is phased out").arg(name);
+        }
         if (card->getTapped()) {
             return QStringLiteral("%1 is tapped").arg(name);
         }
@@ -706,6 +709,9 @@ QString declareBlocker(Server_Game *game,
         }
         if (game->getActivePhase() != DECLARE_BLOCKERS_PHASE) {
             return QStringLiteral("blockers are declared in the declare blockers step");
+        }
+        if (!serverrules::exists(card)) {
+            return QStringLiteral("%1 is phased out").arg(name);
         }
         if (card->getTapped()) {
             return QStringLiteral("%1 is tapped").arg(name);
@@ -1149,7 +1155,8 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
             auto *owner = qobject_cast<Server_Player *>(each);
             Server_CardZone *table = (owner && !owner->getConceded()) ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
             for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-                const rules::CardFace *face = permanent->getFaceDown() ? nullptr : faceOf(library, permanent);
+                const rules::CardFace *face =
+                    (permanent->getFaceDown() || !serverrules::exists(permanent)) ? nullptr : faceOf(library, permanent);
                 const bool participant = inCombat(state, owner->getPlayerId(), permanent->getId());
                 for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
                     const rules::ReplacementSpec spec = rules::ReplacementSpec::parse(*face, r);

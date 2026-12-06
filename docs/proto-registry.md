@@ -118,3 +118,4 @@ extendee, so the same number may appear under different extendees.
 - LIFE-END (life-end): NoticeType 65 `GAME_END_EFFECT`. No others.
 - PLAY-PERMISSION (play-permission, 2026-12-06): NoticeType 66 `LAND_PLAY_LIMIT`; ServerInfo_PlayerProperties field 13 `play_state`. Message-local: new serverinfo_play_state.proto (ServerInfo_PlayPermission fields 1-6, ServerInfo_PlayState fields 1-3). No others.
 - IMPULSE (impulse, 2026-12-06): no new numbers. ServerInfo_PlayPermission.Duration value 4 `UNTIL_END_OF_YOUR_NEXT_TURN`.
+- PHASING (phasing, 2026-12-06): CardAttribute AttrPhasedOut = 12; ServerInfo_Card field 42 `phased_out`; NoticeType 70 `PHASED_OUT`, 71 `PHASED_IN`. No others.

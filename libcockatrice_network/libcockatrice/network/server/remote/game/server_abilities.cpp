@@ -113,6 +113,9 @@ AbilityActivation activateAbility(Server_Player *player,
         return refused(result, QStringLiteral("face-down permanents are activated by hand"), true);
     }
     result.cardName = source->getName();
+    if (!serverrules::exists(source)) {
+        return refused(result, QStringLiteral("%1 is phased out").arg(source->getName()), false); // PHASING
+    }
     const serverrules::FaceChoice choice = serverrules::chooseFace(library, source);
     if (!choice.script) {
         return refused(result, QStringLiteral("no card script for this card"), true);

@@ -91,6 +91,7 @@ QStringList checkChangeZoneRememberedFromLibrary(const ScriptAbility &ability, b
 /// Built-in families, one file each under effects/. Called once by EffectRegistry's constructor.
 void registerTapUntapChecks(EffectRegistry &registry);
 void registerTapUntapAllChecks(EffectRegistry &registry);
+void registerPhasesChecks(EffectRegistry &registry);
 void registerProliferateChecks(EffectRegistry &registry);
 void registerAmassChecks(EffectRegistry &registry);
 void registerProtectionChecks(EffectRegistry &registry);

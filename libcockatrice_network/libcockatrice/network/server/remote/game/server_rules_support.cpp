@@ -18,6 +18,29 @@
 namespace serverrules
 {
 
+bool exists(const Server_Card *card)
+{
+    return card && !card->getPhasedOut();
+}
+
+QList<Server_Card *> permanentsOf(const Server_Player *player)
+{
+    QList<Server_Card *> out;
+    for (Server_Card *card : tableCardsOf(player)) {
+        if (exists(card)) {
+            out.append(card);
+        }
+    }
+    return out;
+}
+
+QList<Server_Card *> tableCardsOf(const Server_Player *player)
+{
+    const Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE, nullptr) : nullptr;
+    return table ? table->getCards() : QList<Server_Card *>();
+}
+
+
 QList<Server_Player *> livePlayers(Server_Game *game)
 {
     QList<Server_Player *> players;
@@ -106,7 +129,7 @@ QStringList grantedTypesOf(const rules::CardScriptLibrary &library, const Server
             continue;
         }
         for (const Server_Card *source : table->getCards()) {
-            const rules::CardFace *face = source->getFaceDown() ? nullptr : faceOf(library, source);
+            const rules::CardFace *face = (source->getFaceDown() || !exists(source)) ? nullptr : faceOf(library, source);
             if (!face) {
                 continue;
             }
@@ -351,6 +374,9 @@ rules::BoardView buildBoard(const QList<Server_Player *> &players,
         const bool mine = player == controller;
         if (const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE)) {
             for (const Server_Card *card : table->getCards()) {
+                if (!serverrules::exists(card)) {
+                    continue; // PHASING: a phased-out permanent is not counted or matched
+                }
                 rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == source);
                 if (card->getFaceDown()) {
                     facts.typesKnown = false;
@@ -422,7 +448,8 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
             continue;
         }
         for (const Server_Card *card : table->getCards()) {
-            const rules::CardFace *face = card->getFaceDown() ? nullptr : serverrules::faceOf(library, card);
+            const rules::CardFace *face =
+                (card->getFaceDown() || !serverrules::exists(card)) ? nullptr : serverrules::faceOf(library, card);
             if (!face) {
                 continue;
             }

@@ -156,6 +156,9 @@ SagaLoreWatch::SagaLoreWatch(Server_Game *_game) : game(_game)
     for (Server_Player *player : serverrules::livePlayers(game)) {
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
         for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            if (!serverrules::exists(card)) {
+                continue; // PHASING
+            }
             const int lore = card->getCounter(loreCounterId());
             if (lore > 0) {
                 before.append({card, lore});
@@ -190,6 +193,9 @@ void SagaLoreWatch::offerChapters(GameEventStorage &ges, QList<QPair<int, int>> 
     for (Server_Player *player : serverrules::livePlayers(game)) {
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
         for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            if (!serverrules::exists(card)) {
+                continue; // PHASING
+            }
             const int lore = card->getCounter(loreCounterId());
             const int was = oldLore.value(card, 0);
             if (lore <= was) {
@@ -271,6 +277,9 @@ void offerSagaDrawLore(Server_Game *game, int turnPlayerId, GameEventStorage &ge
         own.emplace(game);
     }
     for (Server_Card *card : table->getCards()) {
+        if (!serverrules::exists(card)) {
+            continue; // PHASING
+        }
         rules::SagaSpec spec;
         if (isSaga(*library, card, &spec) && card->getCounter(loreCounterId()) < spec.chapterCount) {
             addLoreCounter(controller, card, ges);

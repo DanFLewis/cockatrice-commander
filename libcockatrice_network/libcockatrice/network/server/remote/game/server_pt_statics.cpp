@@ -87,7 +87,8 @@ void recomputePtStatics(Server_Game *game,
             continue;
         }
         for (const Server_Card *card : table->getCards()) {
-            const rules::CardFace *face = card->getFaceDown() ? nullptr : serverrules::faceOf(library, card);
+            const rules::CardFace *face =
+                (card->getFaceDown() || !serverrules::exists(card)) ? nullptr : serverrules::faceOf(library, card);
             if (face) {
                 holders.append({player, card, face, face->statics});
             }
@@ -157,8 +158,8 @@ void recomputePtStatics(Server_Game *game,
             continue;
         }
         for (Server_Card *card : table->getCards()) {
-            if (card->getFaceDown() || card->getPtOverride()) {
-                continue;
+            if (card->getFaceDown() || card->getPtOverride() || !serverrules::exists(card)) {
+                continue; // PHASING: a phased-out permanent's P/T is left as it was
             }
             int power = 0;
             int toughness = 0;

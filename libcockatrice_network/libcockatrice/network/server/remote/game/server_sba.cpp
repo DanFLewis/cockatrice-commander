@@ -30,7 +30,7 @@ QList<const Server_Card *> faceUpPermanents(const Server_Player *player)
     QList<const Server_Card *> cards;
     if (const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE)) {
         for (const Server_Card *card : table->getCards()) {
-            if (!card->getFaceDown()) {
+            if (!card->getFaceDown() && serverrules::exists(card)) { // PHASING: skipped
                 cards.append(card);
             }
         }

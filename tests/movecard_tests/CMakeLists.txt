@@ -468,6 +468,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  phasing_test
+  SOURCES
+  phasing_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   sick_state_test
   SOURCES
   sick_state_test.cpp

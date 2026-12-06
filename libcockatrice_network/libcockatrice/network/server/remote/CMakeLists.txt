@@ -80,6 +80,7 @@ add_library(
   game/effects/gain_control_handler.cpp
   game/effects/set_state_handler.cpp
   game/effects/target_only_handler.cpp
+  game/effects/phases_handler.cpp
   game/effects/tap_untap_handler.cpp
   game/effects/tap_untap_all_handler.cpp
   game/effects/proliferate_handler.cpp
@@ -98,6 +99,7 @@ add_library(
   game/server_card_effects.cpp
   game/server_effect_statics.cpp
   game/server_combat.cpp
+  game/server_phasing.cpp
   game/server_combat_restrictions.cpp
   game/server_cardzone.cpp
   game/server_counter.cpp
