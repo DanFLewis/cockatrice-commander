@@ -326,8 +326,8 @@ TEST(TriggerModeTable, ChangesZoneAllReadsZonesAndKeepsLimitsManual)
     EXPECT_TRUE(any.destinationZones.isEmpty());
     const TriggerSpec limited = specOf("Mode$ ChangesZoneAll | ValidCards$ Card.YouOwn | Destination$ Battlefield | "
                                        "ActivationLimit$ 1 | Execute$ X");
-    EXPECT_FALSE(limited.supported());
-    EXPECT_TRUE(limited.unsupported.contains("trigger-param:ChangesZoneAll.ActivationLimit"));
+    // ACTIVATION-LIMIT (#240): the spec lets ActivationLimit$ through; checkTrigger keeps the trigger manual.
+    EXPECT_TRUE(limited.supported());
     const TriggerSpec ante = specOf("Mode$ ChangesZoneAll | ValidCards$ Card | Destination$ Ante | Execute$ X");
     EXPECT_TRUE(ante.unsupported.contains("trigger-zone:Destination.Ante"));
 }
