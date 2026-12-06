@@ -19,6 +19,7 @@
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -345,6 +346,7 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
 {
     if (!checked.record.sacrificed) {
         apply(checked, ges);
+        runRider(checked, ges);
         return;
     }
     // A sacrifice cost (MANA-S9): remember the permanent as it is now, pay the rest, then move it. The undo is the
@@ -355,6 +357,7 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
     if (!card || !effectsupport::findOwner(game, card, player, owner).isEmpty()) {
         apply(checked, ges);
         checked.record.sacrificed = false;
+        runRider(checked, ges);
         return;
     }
     ResolveUndoStep step;
@@ -377,6 +380,7 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
     }
     game->noteSacrificed(card, player->getPlayerId());
     apply(checked, ges);
+    runRider(checked, ges); // while the permanent is still there: the rider's token names it as its source
     game->noteSacrificed(player->getPlayerId(), owner->getPlayerId(), sacFacts);
     Server_CardZone *ownerTable = owner->getZones().value(ZoneNames::TABLE);
     Server_CardZone *grave = owner->getZones().value(ZoneNames::GRAVE);
@@ -388,6 +392,43 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
         step.leftBattlefield.last().movedCardId = card->getId();
     }
     checked.record.leftStep = step;
+}
+
+void ManaTapper::runRider(ManaTapResult &checked, GameEventStorage &ges) const
+{
+    ManaRecord &record = checked.record;
+    if (record.riderSvar.isEmpty()) {
+        return;
+    }
+    Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+    Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
+    Server_Card *source = table ? table->getCard(record.cardId) : nullptr;
+    if (!source || !stack) {
+        checked.riderNote = QStringLiteral("its extra effect could not be put on the stack; do it by hand");
+        return;
+    }
+    // A mana ability uses no stack: the rider is put on the stack as a trigger token only so the generic resolver can run
+    // it, and resolves at once. Nothing else gets priority in between.
+    Server_Card *token = player->createTokenCard(stack, {source->getName(), source->getProviderId()},
+                                                 stack->getCards().size(), 0, QString(), true, ges, false, QString(),
+                                                 QString(), AbilityTokenMark{source, -1, rules::kImmediateTriggerOffer});
+    token->setActiveFace(source->getActiveFace());
+    token->setOfferedTriggerSvar(record.riderSvar);
+    token->setOfferedEventPlayer(player->getPlayerId());
+    const int tokenId = token->getId();
+    auto resolved = std::make_shared<ResolveRecord>();
+    QString warning;
+    const QString reason =
+        CardEffectResolver(game, player, library).resolve(token, stack, ges, resolved.get(), &warning);
+    if (!reason.isEmpty() || (stack->getCard(tokenId) && stack->getCard(tokenId)->isOfferedTrigger())) {
+        effectsupport::withdrawOffers(game, {{player->getPlayerId(), tokenId}}, ges);
+        checked.riderNote = reason.isEmpty() ? QStringLiteral("its extra effect needs an answer; do it by hand") : reason;
+        return;
+    }
+    if (!warning.isEmpty()) {
+        checked.riderNote = warning;
+    }
+    record.riderRecord = resolved;
 }
 
 void ManaTapper::apply(const ManaTapResult &checked, GameEventStorage &ges) const
@@ -581,6 +622,7 @@ ManaTapResult ManaTapper::check(Server_Card *card, int abilityIndex, const QStri
     record.lifePaid = ability.lifeCost + ability.selfDamage + manaPlan.payment.life;
     record.notTapped = !ability.taps;
     record.sacrificed = ability.sacrificesSelf;
+    record.riderSvar = ability.riderSvar;
     for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
         const int spent = manaPlan.payment.spend.at(i);
         if (spent > 0) {
@@ -604,7 +646,7 @@ ManaTapResult ManaTapper::check(Server_Card *card, int abilityIndex, const QStri
     r.abilityIndex = abilityIndex;
     r.amount = produced.size();
     r.restricted = ability.restricted;
-    r.extraCost = ability.hasManaCost || ability.sacrificesSelf;
+    r.extraCost = ability.hasManaCost || ability.sacrificesSelf || !ability.riderSvar.isEmpty();
     r.produced = produced;
     r.record = record;
     return r;
@@ -739,7 +781,8 @@ QList<ManaSource> ManaTapper::sources() const
         for (int i = 0; i < abilities.size(); ++i) {
             const rules::ManaAbility &ability = abilities[i];
             if (!ability.isSupported() || ability.lifeCost > 0 || ability.selfDamage > 0 ||
-                (ability.taps && tapTrigDmg > 0) || ability.hasManaCost || ability.sacrificesSelf || !ability.taps) {
+                (ability.taps && tapTrigDmg > 0) || ability.hasManaCost || ability.sacrificesSelf || !ability.taps ||
+                !ability.riderSvar.isEmpty()) {
                 continue; // paying life, taking damage, mana or a sacrifice is never done for the player by the auto-payer
             }
             if (conditionHolds(ability, face, card, player, game, library) != rules::Match::Yes) {
@@ -853,6 +896,26 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         if (!counter || counter->getCount() < it.value()) {
             return QStringLiteral("the mana is no longer in the pool");
         }
+    }
+    if (record.riderRecord) {
+        // MANA-SUB: the rider goes first (it came last); its undo checks everything before it changes anything.
+        Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
+        QSet<int> before;
+        for (const Server_Card *c : stack->getCards()) {
+            before.insert(c->getId());
+        }
+        const QString problem = CardEffectResolver::undo(game, *record.riderRecord, ges);
+        if (!problem.isEmpty()) {
+            return problem;
+        }
+        // The resolver puts the spent token back on the stack; a mana ability never left anything there.
+        QList<QPair<int, int>> restored;
+        for (const Server_Card *c : stack->getCards()) {
+            if (!before.contains(c->getId())) {
+                restored.append({player->getPlayerId(), c->getId()});
+            }
+        }
+        effectsupport::withdrawOffers(game, restored, ges);
     }
     effectsupport::withdrawOffers(game, record.offeredTokens, ges);
     for (Server_Card *card : toUntap) {

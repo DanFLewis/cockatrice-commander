@@ -111,7 +111,7 @@ const char *kScripts[][2] = {
              "SVar:DBPain:DB$ DealDamage | Defined$ You | NumDmg$ 1\n"},
     {"drawland", "Name:Test Drawland\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ C\n"
                  "A:AB$ Mana | Cost$ T | Produced$ U | SubAbility$ DBDraw\n"
-                 "SVar:DBDraw:DB$ Draw | NumCards$ 1\n"},
+                 "SVar:DBDraw:DB$ Sacrifice | SacValid$ Self\n"},
     {"verge", "Name:Test Verge\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ W\n"
               "A:AB$ Mana | Cost$ T | Produced$ U | IsPresent$ Plains.YouCtrl,Island.YouCtrl\n"},
     {"brass", "Name:Test Brass\nTypes:Land\n"
@@ -842,14 +842,14 @@ TEST(ManaAbilityTest, PainAndConditionalManaAbilitiesParse)
     EXPECT_EQ(pain[0].selfDamage, 1);
 
     const auto badSub = parse("Name:P\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ U | SubAbility$ DBDraw\n"
-                              "SVar:DBDraw:DB$ Draw | NumCards$ 1\n");
+                              "SVar:DBDraw:DB$ Sacrifice | SacValid$ Self\n");
     ASSERT_EQ(badSub.size(), 1);
     EXPECT_FALSE(badSub[0].isSupported());
     EXPECT_TRUE(badSub[0].unsupported.contains(QStringLiteral("param:SubAbility")));
 
     const auto badDmgTarget =
         parse("Name:P\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ R | SubAbility$ DBPing\n"
-              "SVar:DBPing:DB$ DealDamage | NumDmg$ 1 | Defined$ Opponent\n");
+              "SVar:DBPing:DB$ DealDamage | NumDmg$ 1 | ValidTgts$ Player\n");
     ASSERT_EQ(badDmgTarget.size(), 1);
     EXPECT_FALSE(badDmgTarget[0].isSupported());
 
