@@ -1,0 +1,107 @@
+# name: tom bombadil
+# commander: Resurgent Belief / Tom Bombadil
+# url: https://github.com/tasogare-digitalily/mtg-decks/blob/main/tom%20bombadil.cod
+1 Resurgent Belief
+1 Tom Bombadil
+1 "Ach! Hans, Run!"
+1 Adarkar Wastes
+1 An Offer You Can't Refuse
+1 Arcane Signet
+1 Avacyn
+1 Ballad of the Black Flag
+1 Barbara Wright
+1 Battle at the Helvault
+1 Battlefield Forge
+1 Binding the Old Gods
+1 Birds of Paradise
+1 Bloom Tender
+1 Bountiful Promenade
+1 Caves of Koilos
+1 City of Brass
+1 City of Death
+1 Clockspinning
+1 Command Tower
+1 Cultivate
+1 Dance of the Manse
+1 Delighted Halfling
+1 Eidolon of Blossoms
+1 Eivor, Wolf-Kissed
+1 Entity Tracker
+1 Exotic Orchard
+1 Faeburrow Elder
+1 Farseek
+1 Fellwar Stone
+1 Flooded Strand
+1 Forbidden Orchard
+1 Forest
+1 Goldberry, River-Daughter
+1 Heroic Intervention
+1 Hex Parasite
+1 Historian's Boon
+1 In the Darkness Bind Them
+1 Indatha Triome
+1 Island
+1 Ketria Triome
+1 Kodama's Reach
+1 Medomai's Prophecy
+1 Mountain
+1 Narci, Fable Singer
+1 Nature's Lore
+1 O'aka, Traveling Merchant
+1 One Ring to Rule Them All
+1 Overgrown Tomb
+1 Path of Ancestry
+2 Plains
+1 Plaza of Heroes
+1 Power Conduit
+1 Rejuvenating Springs
+1 Replenish
+1 Ripples of Potential
+1 Sanctum Weaver
+1 Satsuki, the Living Lore
+1 Scholar of New Horizons
+1 Sea of Clouds
+1 Setessan Champion
+1 Shattered Sanctum
+1 Shivan Reef
+1 Sigurd, Jarl of Ravensthorpe
+1 Smaug
+1 Smothering Tithe
+1 Sol Ring
+1 Spara's Headquarters
+1 Starting Town
+1 Stomping Ground
+1 Sulfurous Springs
+1 Summon: Bahamut
+1 Summon: Esper Valigarmanda
+1 Summon: G.F. Ifrit
+1 Summon: Primal Odin
+1 Summon: Yojimbo
+1 Sundown Pass
+1 Swamp
+1 Swan Song
+1 Tale of Tinúviel
+1 Temple Garden
+1 Terra, Magical Adept
+1 The Akroan War
+1 The Bath Song
+1 The Eldest Reborn
+1 The First Iroan Games
+1 The Flux
+1 The Kami War
+1 The Mending of Dominaria
+1 The Ring
+1 There and Back Again
+1 Three Visits
+1 Thrull Parasite
+1 Treasure Token
+1 Trial of a Time Lord
+1 Underground River
+1 Undergrowth Stadium
+1 Utopia Sprawl
+1 Verdant Catacombs
+1 Wooded Foothills
+1 Xavier Sal, Infested Captain
+1 Yavimaya Coast
+1 Zagoth Triome
+1 Ziatora's Proving Ground

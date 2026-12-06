@@ -1,0 +1,96 @@
+# name: Priests from Age of Empires:
+# commander: Oloro, Ageless Ascetic
+1 Oloro, Ageless Ascetic
+1 Adventurer's Inn
+1 Alhammarret's Archive
+1 Amalia Benavides Aguirre
+1 Arcane Signet
+1 Authority of the Consuls
+1 Azorius Signet
+1 Black Market Connections
+1 Blind Obedience
+1 Bolas's Citadel
+1 Command Tower
+1 Counterspell
+1 Crawlspace
+1 Damn
+1 Dark Ritual
+1 Darkslick Shores
+1 Decanter of Endless Water
+1 Diabolic Tutor
+1 Dimir Signet
+1 Dismal Backwater
+1 Divinity of Pride
+1 Dovin's Veto
+1 Enduring Tenacity
+1 Exsanguinate
+1 Fact or Fiction
+1 Fell the Profane
+1 Fetid Heath
+1 Fumigate
+1 Ghostly Prison
+1 Godless Shrine
+1 Hall of Heliod's Generosity
+1 Hallowed Fountain
+1 Ishgard, the Holy See // Faith & Grief
+2 Island
+1 Kambal, Consul of Allocation
+1 Karlov of the Ghost Council
+1 Land Tax
+1 Liliana Vess
+1 Lotho, Corrupt Shirriff
+1 Lunar Convocation
+1 Magister Sphinx
+1 Marauding Blight-Priest
+1 Mistrise Village
+1 Morphic Pool
+1 Mystic Gate
+1 No Mercy
+1 Ocelot Pride
+1 Orzhov Signet
+1 Paradox Haze
+1 Peer into the Abyss
+1 Phyrexian Arena
+2 Plains
+1 Pongify
+1 Propaganda
+1 Psychosis Crawler
+1 Queza, Augur of Agonies
+1 Radiant Fountain
+1 Raffine's Tower
+1 Reliquary Tower
+1 Rewind
+1 Sanguine Bond
+1 Savor the Moment
+1 Scoured Barrens
+1 Sea of Clouds
+1 Sejiri Refuge
+1 Serra Ascendant
+1 Shadowy Backstreet
+1 Sheoldred, the Apocalypse
+1 Shipwreck Marsh
+1 Solitude
+1 Spreading Seas
+1 Springleaf Drum
+1 Starscape Cleric
+1 Stroke of Midnight
+1 Sunken Ruins
+1 Supreme Verdict
+5 Swamp
+1 Swords to Plowshares
+1 Temple of Silence
+1 The Wind Crystal
+1 Thought Vessel
+1 Time Wipe
+1 Tranquil Cove
+1 Treasure Cruise
+1 Vault of Champions
+1 Venser's Journal
+1 Vito, Thorn of the Dusk Rose
+1 Void Rend
+1 Watery Grave
+1 White Auracite
+1 Witch Enchanter
+1 Witch of the Moors
+1 Worn Powerstone
+1 Zur the Enchanter

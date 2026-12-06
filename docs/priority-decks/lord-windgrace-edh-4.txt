@@ -1,0 +1,106 @@
+# name: Lord Windgrace EDH (4)
+# commander: Dryad of the Ilysian Grove / Lord Windgrace / Night of Souls' Betrayal / Prismatic Vista / Valakut, the Molten Pinnacle
+1 Dryad of the Ilysian Grove
+1 Lord Windgrace
+1 Night of Souls' Betrayal
+1 Prismatic Vista
+1 Valakut, the Molten Pinnacle
+1 Abrupt Decay
+1 Ancient Tomb
+1 Arid Mesa
+1 Assassin's Trophy
+1 Azusa, Lost but Seeking
+1 Badlands
+1 Barren Moor
+1 Bayou
+1 Bazaar of Baghdad
+1 Blast Zone
+1 Blood Crypt
+1 Bloodstained Mire
+1 Bojuka Bog
+1 Carpet of Flowers
+1 Chrome Mox
+1 Collector Ouphe
+1 Crop Rotation
+1 Crucible of Worlds
+1 Culling Ritual
+1 Dark Depths
+1 Death Cloud
+1 Deathrite Shaman
+1 Demonic Tutor
+1 Dockside Extortionist
+1 Dread Presence
+1 Elvish Reclaimer
+1 Entomb
+1 Eternal Witness
+1 Expedition Map
+1 Exploration
+1 Fire Covenant
+1 Forest
+1 Gaea's Cradle
+1 Gamble
+1 Heartless Summoning
+1 Impending Disaster
+1 Imperial Seal
+1 Jeweled Lotus
+1 Jokulhaups
+1 Kaervek, the Spiteful
+1 Kamahl, Fist of Krosa
+1 Life from the Loam
+1 Liliana of the Veil
+1 Lotus Cobra
+1 Lotus Field
+1 Mana Crypt
+1 Manabond
+1 Marsh Flats
+1 Misty Rainforest
+1 Mountain
+1 Mox Diamond
+1 Null Rod
+1 Nurturing Peatland
+1 Obliterate
+1 Omnath, Locus of Rage
+1 Opposition Agent
+1 Orcish Lumberjack
+1 Overgrown Tomb
+1 Polluted Delta
+1 Ramunap Excavator
+1 Realms Uncharted
+1 Reanimate
+1 Scalding Tarn
+1 Seismic Assault
+1 Shifting Woodland
+1 Sire of Insanity
+1 Sol Ring
+1 Sphere of Resistance
+1 Squee, Goblin Nabob
+1 Stomping Ground
+1 Strip Mine
+1 Survival of the Fittest
+1 Swamp
+1 Sylvan Library
+1 Taiga
+1 Tangle Wire
+1 The Gitrog Monster
+1 Thespian's Stage
+1 Titania, Protector of Argoth
+1 Torpor Orb
+1 Toxic Deluge
+1 Tranquil Thicket
+1 Trinisphere
+1 Urborg, Tomb of Yawgmoth
+1 Urza's Saga
+1 Valakut Exploration
+1 Vampiric Tutor
+1 Verdant Catacombs
+1 Volrath's Stronghold
+1 Wakeroot Elemental
+1 Wasteland
+1 Wheel of Fortune
+1 Wildfire
+1 Windswept Heath
+1 Wooded Foothills
+1 Worldly Tutor
+1 Wrenn and Six
+1 Yavimaya, Cradle of Growth
+1 Ziatora's Proving Ground

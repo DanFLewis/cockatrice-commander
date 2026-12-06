@@ -1,0 +1,127 @@
+# name: Loopholes & Lichcraft: The Fine Art of Pact Evasion
+# commander: Angel's Grace / Domineering Will / Doomskar / Duelist's Heritage / Erebos, God of the Dead / Fractured Identity / Greed's Gambit / Hagra Mauling / Heliod, the Radiant Dawn / Jace, Wielder of Mysteries / Jin-Gitaxias / Koh, the Face Stealer / Legion Loyalty / Mirrormade / Monk Gyatso / Reins of Power / Saw It Coming / Silent Hallcreeper / Sudden Substitution / Summon: Ixion / Talon Gates of Madara / Trickbind / Ultimate Magic: Holy / Unholy Annex // Ritual Chamber / Weftwalking / Zur, Eternal Schemer
+1 Angel's Grace
+1 Domineering Will
+1 Doomskar
+1 Duelist's Heritage
+1 Erebos, God of the Dead
+1 Fractured Identity
+1 Greed's Gambit
+1 Hagra Mauling
+1 Heliod, the Radiant Dawn
+1 Jace, Wielder of Mysteries
+1 Jin-Gitaxias
+1 Koh, the Face Stealer
+1 Legion Loyalty
+1 Mirrormade
+1 Monk Gyatso
+1 Reins of Power
+1 Saw It Coming
+1 Silent Hallcreeper
+1 Sudden Substitution
+1 Summon: Ixion
+1 Talon Gates of Madara
+1 Trickbind
+1 Ultimate Magic: Holy
+1 Unholy Annex // Ritual Chamber
+1 Weftwalking
+1 Zur, Eternal Schemer
+1 Adarkar Wastes
+1 Aetherflux Reservoir
+1 Arcane Signet
+1 Athreos, Shroud-Veiled
+1 Azorius Chancery
+1 Black Market Connections
+1 Blind Obedience
+1 Buster Sword
+1 Caves of Koilos
+1 City of Brass
+1 Command Tower
+1 Court of Vantress
+1 Demon of Fate's Design
+1 Demonic Pact
+1 Doomwake Giant
+1 Dowsing Dagger
+1 Enduring Curiosity
+1 Enduring Tenacity
+1 Entity Tracker
+1 Estrid's Invocation
+1 Exchange of Words
+1 Exotic Orchard
+1 Fear of Sleep Paralysis
+1 Fell the Profane
+1 Fetid Heath
+1 Flooded Strand
+1 Force of Negation
+1 Glasspool Mimic
+1 Godless Shrine
+1 Gogo, Master of Mimicry
+1 Gwenom, Remorseless
+1 Hall of Heliod's Generosity
+1 Hallowed Fountain
+1 Impostor Syndrome
+1 Inquisitive Glimmer
+1 Invasion of Theros
+1 Ishgard, the Holy See // Faith & Grief
+1 Island
+1 Lich's Mastery
+1 Mana Confluence
+1 Mana Drain
+1 Marina Vendrell's Grimoire
+1 Marsh Flats
+1 Meathook Massacre II
+1 Mesa Enchantress
+1 Meticulous Archive
+1 Mirror Room // Fractured Realm
+1 Morphic Pool
+1 Mystic Reflection
+1 Mystic Remora
+1 Nefarious Lich
+1 Nine Lives
+1 Nykthos, Shrine to Nyx
+1 O'aka, Traveling Merchant
+1 Omniscience
+1 One with the Multiverse
+1 Overlord of the Balemurk
+1 Overlord of the Floodpits
+1 Overlord of the Mistmoors
+1 Pact of Negation
+1 Plains
+1 Polluted Delta
+1 Raffine's Tower
+1 Replenish
+1 Rhystic Study
+1 Saw in Half
+1 Scholar of New Horizons
+1 Sea Gate Restoration
+1 Sea of Clouds
+1 Serra's Sanctum
+1 Shadowy Backstreet
+1 Sink into Stupor
+1 Smothering Tithe
+1 Soaring Lightbringer
+1 Sol Ring
+1 Spider-Sense
+1 Staff of Compleation
+1 Starfield of Nyx
+1 Stiltzkin, Moogle Merchant
+1 Summon: Primal Odin
+1 Summon: Shiva
+1 Summon: Valefor
+1 Summon: Yojimbo
+1 Swamp
+1 Talisman of Dominance
+1 Talisman of Hierarchy
+1 Talisman of Progress
+1 Thassa, Deep-Dwelling
+1 The Master of Keys
+1 The Trickster-God's Heist
+1 Undercity Sewers
+1 Underground River
+1 Urborg, Tomb of Yawgmoth
+1 Urza's Saga
+1 Valkyrie's Call
+1 Vault of Champions
+1 Watery Grave
+1 Witch Enchanter
+1 Wrong Turn
