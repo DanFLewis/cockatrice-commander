@@ -538,6 +538,7 @@ struct ChainFlow
     bool remembers = false;        ///< an earlier link of the chain remembers cards (`Remember...$`)
     bool insideSpellCast = false;  ///< the chain is the Execute$ of a Mode$ SpellCast trigger
     bool hasRememberedCmc = false; ///< an ImmediateTrigger carried TriggeredCardLKICopy's mana value into this chain
+    QString earlier;               ///< the first earlier link that may change the board, a hand or a count (Branch reads counts up front)
 };
 
 /// Checks one ability and everything it chains into through SubAbility$. @p targeted counts the
@@ -562,6 +563,15 @@ void checkChain(const CardFace &face,
     reasons.append(checkAbilityLink(ability, playerChosen, &face.svars, triggerScope, targeted > 0));
     if (ability.api == QLatin1String("ChoosePlayer")) {
         playerChosen = true;
+    }
+    // BRANCH-SUB: the resolver works the condition out before any link runs, so a Branch after an effect that may
+    // change what it counts stays manual.
+    if (ability.api == QLatin1String("Branch") && !flow.earlier.isEmpty()) {
+        reasons.append(QStringLiteral("branch:after-") + flow.earlier);
+    }
+    if (flow.earlier.isEmpty() && ability.api != QLatin1String("TargetOnly") && ability.api != QLatin1String("ChoosePlayer") &&
+        ability.api != QLatin1String("Cleanup")) {
+        flow.earlier = ability.api.toLower();
     }
     {
         // The planner reads hands and battlefields before any link runs, so a pick that depends on an

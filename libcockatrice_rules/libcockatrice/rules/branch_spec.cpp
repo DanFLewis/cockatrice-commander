@@ -1,0 +1,151 @@
+#include "branch_spec.h"
+
+#include "effect_registry.h"
+#include "script_support.h"
+#include "count_expr.h"
+#include "static_condition.h"
+
+#include <QSet>
+
+namespace rules
+{
+
+QString BranchPlan::inverted(const QString &compare)
+{
+    static const QList<QPair<QString, QString>> opposite = {{"GE", "LT"}, {"LT", "GE"}, {"GT", "LE"},
+                                                            {"LE", "GT"}, {"EQ", "NE"}, {"NE", "EQ"}};
+    const QString text = compare.trimmed();
+    for (const auto &[from, to] : opposite) {
+        if (text.startsWith(from) && text.size() > 2) {
+            return to + text.mid(2);
+        }
+    }
+    return {};
+}
+
+namespace
+{
+
+/// The links of the chain starting at SVar @p name, flattened and tagged with the condition.
+void addSide(const QString &name,
+             const QMap<QString, QString> &svars,
+             const QString &check,
+             const QString &compare,
+             BranchPlan &plan)
+{
+    QString next = name.trimmed();
+    QSet<QString> seen;
+    while (!next.isEmpty()) {
+        if (seen.contains(next) || seen.size() >= 8) {
+            plan.reasons << QStringLiteral("chain:too-deep");
+            return;
+        }
+        seen.insert(next);
+        if (!svars.contains(next)) {
+            plan.reasons << QStringLiteral("svar-missing:") + next;
+            return;
+        }
+        ScriptAbility sub = ScriptAbility::parse(svars.value(next));
+        if (!sub.isValid()) {
+            plan.reasons << QStringLiteral("unparsed");
+            return;
+        }
+        if (sub.api == QLatin1String("Branch")) {
+            plan.reasons << QStringLiteral("param:Branch.nested");
+            return;
+        }
+        if (sub.has(QStringLiteral("ValidTgts"))) {
+            plan.reasons << QStringLiteral("param:Branch.ValidTgts"); // arrows are read once for the whole chain
+            return;
+        }
+        if (sub.has(QStringLiteral("ConditionCheckSVar")) || sub.has(QStringLiteral("ConditionSVarCompare"))) {
+            plan.reasons << QStringLiteral("param:Branch.nested-condition");
+            return;
+        }
+        next = sub.param(QStringLiteral("SubAbility")).trimmed();
+        QList<QPair<QString, QString>> params;
+        for (const auto &pair : sub.params) {
+            if (pair.first != QLatin1String("SubAbility")) {
+                params.append(pair);
+            }
+        }
+        params.append({QStringLiteral("ConditionCheckSVar"), check});
+        params.append({QStringLiteral("ConditionSVarCompare"), compare});
+        sub.params = params;
+        plan.links.append(sub);
+    }
+}
+
+QStringList checkBranch(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+{
+    if (!svars) {
+        return {QStringLiteral("param:Branch.svars")};
+    }
+    const BranchPlan plan = BranchPlan::parse(ability, *svars);
+    QStringList reasons = plan.reasons;
+    if (reasons.isEmpty()) {
+        bool targeted = false;
+        for (const ScriptAbility &link : plan.links) {
+            reasons.append(checkAbilityLink(link, playerChosen, svars, {}, targeted));
+        }
+    }
+    reasons.removeDuplicates();
+    return reasons;
+}
+
+} // namespace
+
+BranchPlan BranchPlan::parse(const ScriptAbility &branch, const QMap<QString, QString> &svars)
+{
+    BranchPlan plan;
+    QStringList &r = plan.reasons;
+    if (!branch.isValid() || branch.api != QLatin1String("Branch")) {
+        r << QStringLiteral("api:Branch");
+        return plan;
+    }
+    static const QSet<QString> allowed = {"BranchConditionSVar", "BranchConditionSVarCompare", "TrueSubAbility",
+                                          "FalseSubAbility",     "SubAbility",                 "Cost"};
+    for (const auto &[key, value] : branch.params) {
+        if (key.endsWith(QLatin1String("Description")) || key.startsWith(QLatin1String("AI"))) {
+            continue;
+        }
+        if (!allowed.contains(key)) {
+            r << QStringLiteral("param:Branch.%1").arg(key);
+        }
+    }
+    const QString check = branch.param(QStringLiteral("BranchConditionSVar")).trimmed();
+    if (check.isEmpty()) {
+        r << QStringLiteral("param:Branch.BranchConditionSVar:missing");
+    }
+    const QString compare = branch.param(QStringLiteral("BranchConditionSVarCompare"), QStringLiteral("GE1")).trimmed();
+    ConditionCompare parsed;
+    if (!ConditionCompare::parse(compare, parsed) || inverted(compare).isEmpty()) {
+        r << QStringLiteral("param:Branch.BranchConditionSVarCompare:%1").arg(compare);
+    }
+    if (!branch.has(QStringLiteral("TrueSubAbility")) && !branch.has(QStringLiteral("FalseSubAbility"))) {
+        r << QStringLiteral("param:Branch.TrueSubAbility:missing");
+    }
+    if (!r.isEmpty()) {
+        return plan;
+    }
+    // The count must be one the resolver can work out before the chain runs.
+    const CountExpr expr = CountExpr::parseAmount(check, svars);
+    if (!expr.isSupported() || expr.usesTarget()) {
+        r << QStringLiteral("param:Branch.BranchConditionSVar");
+        return plan;
+    }
+    addSide(branch.param(QStringLiteral("TrueSubAbility")), svars, check, compare, plan);
+    addSide(branch.param(QStringLiteral("FalseSubAbility")), svars, check, inverted(compare), plan);
+    r.removeDuplicates();
+    return plan;
+}
+
+void registerBranchChecks(EffectRegistry &registry)
+{
+    EffectCheck check;
+    check.check = [](const ScriptAbility &, bool) { return QStringList{QStringLiteral("param:Branch.svars")}; };
+    check.checkWithSvars = checkBranch;
+    registry.add(QStringLiteral("Branch"), check);
+}
+
+} // namespace rules
