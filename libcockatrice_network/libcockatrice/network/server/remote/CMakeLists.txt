@@ -23,6 +23,7 @@ set(HEADERS
     game/server_abilities.h
     game/server_mana.h
     game/server_keyword_statics.h
+    game/server_play_permissions.h
     game/server_match_game_factory.h
     game/server_player.h
     game/server_pt_statics.h
@@ -103,6 +104,7 @@ add_library(
   game/server_game.cpp
   game/server_mana.cpp
   game/server_keyword_statics.cpp
+  game/server_play_permissions.cpp
   game/server_player.cpp
   game/server_pt_statics.cpp
   game/server_rules_support.cpp

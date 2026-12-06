@@ -238,6 +238,7 @@ set(PROTO_FILES
     serverinfo_prompt.proto
     serverinfo_playerping.proto
     serverinfo_playerproperties.proto
+    serverinfo_play_state.proto
     serverinfo_private_chat_message.proto
     serverinfo_replay.proto
     serverinfo_replay_match.proto

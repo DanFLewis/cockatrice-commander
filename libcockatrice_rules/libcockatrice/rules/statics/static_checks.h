@@ -19,6 +19,7 @@ bool checkHandSize(const CardFace &face, const ScriptAbility &ability, QStringLi
 bool checkUntapOther(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
 bool checkPanharmonicon(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
 bool checkCostModifier(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
+bool checkMayPlay(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
 bool checkAlternativeCost(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
 
 /// Mode$ Continuous (the fall-through): appends every reason the static stays manual.
