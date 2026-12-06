@@ -1717,6 +1717,20 @@ TEST(HandSizeStaticTest, ParsesSupportedAndRejectsUnsupported)
     EXPECT_FALSE(checkSupport(prison.faces[0]).vetoed);
 }
 
+TEST(ScriptSupport, CombinedCombatRestrictionKeepsItsOtherModesManual)
+{
+    // COMBAT-RESTRICT-2: the combat part is applied, but nothing stops activations, so the face stays manual.
+    const CardScript arrest = CardScript::parse(
+        "Name:Test Arrest\nManaCost:2 W\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+        "A:SP$ Attach | Cost$ 2 W | ValidTgts$ Creature | AILogic$ Curse\n"
+        "S:Mode$ CantAttack,CantBlock,CantBeActivated | ValidCard$ Card.EnchantedBy | ValidSA$ Activated.!ManaAbility | "
+        "Description$ x\n");
+    ASSERT_EQ(arrest.faces.size(), 1);
+    const FaceSupport s = checkSupport(arrest.faces[0]);
+    EXPECT_TRUE(s.vetoed);
+    EXPECT_TRUE(s.vetoReasons.contains(QStringLiteral("static:mode.CantBeActivated"))) << s.vetoReasons.join(", ").toStdString();
+}
+
 TEST(ImmediateTriggerAndPlaySupport, ReflexiveSpellCastChainIsSupported)
 {
     const CardScript script = CardScript::parse(

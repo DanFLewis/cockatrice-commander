@@ -43,7 +43,29 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
     QString attackerKey;
     QString blockerKey;
     QSet<QString> allowed = {"EffectZone"};
-    const QString &mode = ability.api;
+    QString mode = ability.api;
+    if (mode.contains(QLatin1Char(','))) {
+        // Combined statics: `CantAttack,CantBlock` (+ CantBeActivated / CantCrew / CantTransform). Only the
+        // combat modes are enforced; the others stay manual.
+        const QStringList modes = mode.split(QLatin1Char(','), Qt::SkipEmptyParts);
+        const bool attack = modes.contains(QLatin1String("CantAttack"));
+        const bool block = modes.contains(QLatin1String("CantBlock"));
+        if (attack || block) {
+            for (const QString &part : modes) {
+                if (part == QLatin1String("CantBeActivated") || part == QLatin1String("CantCrew") ||
+                    part == QLatin1String("CantTransform")) {
+                    result.manualModes.append(part);
+                } else if (part != QLatin1String("CantAttack") && part != QLatin1String("CantBlock")) {
+                    result.reasons.append(QStringLiteral("mode:") + part);
+                }
+            }
+            mode = attack ? QStringLiteral("CantAttack") : QStringLiteral("CantBlock");
+            result.alsoCantBlock = attack && block;
+            if (!result.manualModes.isEmpty()) {
+                allowed |= {"ValidSA", "AffectedZone"};
+            }
+        }
+    }
     if (mode == QLatin1String("CantBlockBy")) {
         result.kind = CantBeBlocked;
         attackerKey = QStringLiteral("ValidAttacker");
@@ -53,6 +75,9 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
         result.kind = CantAttack;
         attackerKey = QStringLiteral("ValidCard");
         allowed |= {"ValidCard", "Target"};
+        if (result.alsoCantBlock) {
+            blockerKey = QStringLiteral("ValidCard");
+        }
     } else if (mode == QLatin1String("CantBlock")) {
         result.kind = CantBlock;
         blockerKey = QStringLiteral("ValidCard");
