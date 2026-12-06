@@ -8,6 +8,7 @@
 // with a notice when it isn't. Generic over every card: it never reads a card name.
 
 #include "../defined_resolver.h"
+#include <libcockatrice/rules/gap_report.h>
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_card.h"
@@ -70,6 +71,7 @@ public:
         }
         Server_Card *top = deck->getCards().isEmpty() ? nullptr : deck->getCards().first();
         if ((topCardId < 0) != (top == nullptr) || (top && top->getId() != topCardId)) {
+            rules::reportGap(QStringLiteral("manual:library-changed"), QStringLiteral("Explore")); // GAP-LOG-2
             notice.set_value(0);
             notice.set_reason(QStringLiteral("explore was skipped because the top of %1's library changed; do it by hand")
                                   .arg(controller->getPlayerName())

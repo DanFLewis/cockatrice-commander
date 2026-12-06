@@ -106,6 +106,11 @@ class GapServer : public FakeServer
 public:
     rules::CardScriptLibrary library;
     gaplog::GapSink *sink = nullptr;
+    QByteArray salt = QByteArrayLiteral("0123456789abcdef0123456789abcdef");
+    QByteArray getGapSalt() const override
+    {
+        return salt;
+    }
     const rules::CardScriptLibrary *getCardScriptLibrary() const override
     {
         return &library;
@@ -159,6 +164,7 @@ protected:
         }
         for (int i = 0; i < 2; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_id(i + 1);
             users[i].set_user_level(ServerInfo_User::IsRegistered);
             uis[i] = new QuietUserInterface(&server, users[i]);
         }
@@ -361,6 +367,42 @@ TEST(GapRecorderTest, FileSinkWritesOneWellFormedFileAndFlushClears)
     EXPECT_EQ(g.value(QStringLiteral("code")).toString(), a.code);
     EXPECT_EQ(g.value(QStringLiteral("card")).toString(), a.card);
     EXPECT_EQ(g.value(QStringLiteral("count")).toInt(), 1);
+}
+
+TEST_F(GapLogTest, GapsCarryDeckKeyPlayerKeyAndPlayerCount)
+{
+    if (!haveCards) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER is not set";
+    }
+    startGame(true);
+    gaplog::recordGap(game, QStringLiteral("expr:Draw.NumCards"), QStringLiteral("Chaos Warp"), QStringLiteral("SP"));
+    gaplog::recordGap(game, QStringLiteral("expr:Draw.NumCards"), QStringLiteral("No Such Card"), QStringLiteral("SP"));
+    const gaplog::GapReport report = game->gapRecorder().snapshot();
+    EXPECT_EQ(report.players, 2);
+    ASSERT_EQ(report.gaps.size(), 2);
+    const gaplog::GapRecord &known = report.gaps[0];
+    EXPECT_EQ(known.deckKey, players[0]->getDeckList()->getDeckHash()); // active player's deck; no name in it
+    EXPECT_EQ(known.playerKey.size(), 16);
+    EXPECT_EQ(known.playerKey, gaplog::playerKeyFor(server.salt, users[game->getActivePlayer()].id(), QString()));
+    EXPECT_NE(gaplog::playerKeyFor(server.salt, 1, QString()), gaplog::playerKeyFor(server.salt, 2, QString()));
+    EXPECT_NE(gaplog::playerKeyFor(server.salt, 1, QString()), gaplog::playerKeyFor(QByteArray("other-salt-other-salt"), 1, QString()));
+    EXPECT_TRUE(report.gaps[1].deckKey.isEmpty() && report.gaps[1].playerKey.isEmpty()); // card in nobody's deck
+    const QByteArray json = gaplog::FileGapSink::toJson(report);
+    EXPECT_TRUE(json.contains("\"deck_key\"") && json.contains("\"player_key\"") && json.contains("\"players\": 2"));
+    server.salt.clear(); // no salt: no player key, deck key still there
+    EXPECT_TRUE(game->gapRecorder().snapshot().gaps[0].playerKey.size() == 16); // already recorded entries keep theirs
+    gaplog::recordGap(game, QStringLiteral("x:y"), QStringLiteral("Forest"));
+    EXPECT_TRUE(game->gapRecorder().snapshot().gaps.last().playerKey.isEmpty());
+}
+
+TEST(GapSaltTest, SaltIsCreatedOnceAndReused)
+{
+    QTemporaryDir tmp;
+    ASSERT_TRUE(tmp.isValid());
+    const QString path = tmp.filePath(QStringLiteral("gap_salt"));
+    const QByteArray first = gaplog::loadOrCreateSalt(path);
+    EXPECT_GE(first.size(), 16);
+    EXPECT_EQ(gaplog::loadOrCreateSalt(path), first);
 }
 
 TEST_F(GapLogTest, LiveGameFlushesOnShutdown)

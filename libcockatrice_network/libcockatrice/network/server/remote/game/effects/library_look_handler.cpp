@@ -6,6 +6,7 @@
 // longer fits the library (a shuffle, a draw) refuses the resolve instead of acting on the wrong card.
 
 #include "../effect_handler.h"
+#include <libcockatrice/rules/gap_report.h>
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
@@ -197,6 +198,7 @@ public:
         notice.set_card_name(spellName.toStdString());
         notice.set_zone_name(ZoneNames::DECK);
         if (!deck || !grave || !hand || libraryIds(deck).mid(0, result.looked.size()) != result.looked) {
+            rules::reportGap(QStringLiteral("manual:library-changed"), spellName); // GAP-LOG-2
             notice.set_value(0);
             notice.set_reason(QStringLiteral("%1 was skipped because the top of %2's library changed; do it by hand")
                                   .arg(result.what, player->getPlayerName())

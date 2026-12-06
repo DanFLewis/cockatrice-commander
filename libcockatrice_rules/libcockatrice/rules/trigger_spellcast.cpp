@@ -1,4 +1,5 @@
 #include "trigger_spellcast.h"
+#include "gap_report.h"
 
 #include "script_support.h"
 #include "trigger_spec.h"
@@ -27,6 +28,7 @@ bool isColorProp(const QString &prop)
 Match colorMatch(const SpellFacts &spell, const QString &prop)
 {
     if (!spell.colorsKnown) {
+        reportGap(QStringLiteral("trigger:spell-colors-unknown"), prop); // GAP-LOG-2
         return Match::Unknown;
     }
     if (prop == QLatin1String("Colorless")) {

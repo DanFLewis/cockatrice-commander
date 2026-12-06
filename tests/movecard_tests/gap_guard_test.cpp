@@ -1,0 +1,233 @@
+/** @file gap_guard_test.cpp
+ *  @brief GAP-LOG-2: source scans that fail when a new refusal / manual-play path bypasses the gap recorder, and the
+ *         amount-left-manual report. No Forge scripts and no game needed; deterministic and cheap.
+ *  @ingroup Tests
+ */
+
+#include "game/effect_handler.h"
+#include "game/effect_support.h"
+#include "game/server_gap_recorder.h"
+
+#include <QDir>
+#include <QDirIterator>
+#include <QFile>
+#include <QFileInfo>
+#include <QMap>
+#include <QRegularExpression>
+#include <QString>
+#include <QStringList>
+#include <gtest/gtest.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/gap_report.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+// GAP-LOG-2: an amount the server cannot read is reported with its own code, whatever effect asked for it.
+namespace
+{
+void collectGap(void *context, const QString &code, const QString &)
+{
+    static_cast<QStringList *>(context)->append(code);
+}
+} // namespace
+
+TEST(GapGuardTest, UnreadableAmountIsReportedWithItsOwnCode)
+{
+    const QMap<QString, QString> svars{{QStringLiteral("X"), QStringLiteral("Count$NoSuchThing")}};
+    EffectPlanContext ctx;
+    ctx.svars = &svars;
+    QStringList codes;
+    rules::GapHandlerScope scope(&collectGap, &codes);
+    int out = -1;
+    EXPECT_TRUE(effectsupport::evalAmount(QStringLiteral("3"), ctx, &out)); // a plain number is no gap
+    EXPECT_EQ(out, 3);
+    EXPECT_TRUE(codes.isEmpty());
+    EXPECT_FALSE(effectsupport::evalAmount(QStringLiteral("X"), ctx, &out));
+    ASSERT_EQ(codes.size(), 1); // a real failure records exactly one entry
+    EXPECT_TRUE(codes[0].startsWith(QLatin1String("amount:"))) << codes[0].toStdString();
+}
+
+// GAP-LOG-3: a probe that tolerates failure records nothing; the same failure outside the probe still does.
+TEST(GapGuardTest, ToleratedProbeRecordsNothing)
+{
+    const QMap<QString, QString> svars{{QStringLiteral("X"), QStringLiteral("Count$NoSuchThing")}};
+    EffectPlanContext ctx;
+    ctx.svars = &svars;
+    QStringList codes;
+    rules::GapHandlerScope scope(&collectGap, &codes);
+    int out = -1;
+    {
+        gaplog::QuietProbe probe;
+        EXPECT_FALSE(effectsupport::evalAmount(QStringLiteral("X"), ctx, &out)); // still fails, quietly
+    }
+    EXPECT_TRUE(codes.isEmpty());
+    EXPECT_FALSE(effectsupport::evalAmount(QStringLiteral("X"), ctx, &out));
+    EXPECT_EQ(codes.size(), 1);
+}
+
+// GAP-LOG-2: the guard. A new refusal / fallback construct must route through the recorder or be listed here with a
+// reason. Reads the sources (located from this file), so it is cheap and deterministic.
+namespace guard
+{
+
+QString repoRoot()
+{
+    QDir dir = QFileInfo(QString::fromUtf8(__FILE__)).absoluteDir(); // tests/movecard_tests
+    dir.cdUp();
+    dir.cdUp();
+    return dir.absolutePath();
+}
+
+QStringList sourcesUnder(const QString &relative)
+{
+    QStringList out;
+    QDirIterator it(QDir(repoRoot()).filePath(relative), QStringList() << QStringLiteral("*.cpp"), QDir::Files,
+                    QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        out << it.next();
+    }
+    out.sort();
+    return out;
+}
+
+QStringList linesOf(const QString &path)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+    return QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'));
+}
+
+bool anyContains(const QStringList &lines, int from, int to, const QStringList &needles)
+{
+    for (int i = qMax(0, from); i <= qMin(int(lines.size()) - 1, to); ++i) {
+        for (const QString &n : needles) {
+            if (lines[i].contains(n)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+const QString kGameDir = QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game");
+const QString kRulesDir = QStringLiteral("libcockatrice_rules/libcockatrice/rules");
+const QStringList kRecorderCalls{QStringLiteral("recordGap"), QStringLiteral("reportGap")};
+
+} // namespace guard
+
+// Every "left for the player by hand" notice (set_reason after a RESOLVE_REFUSED / CARD_PARTIALLY_RESOLVED /
+// ZONE_ALL_CAPPED notice type, or whose text says "by hand") must have a recorder call just before it. Allowlist
+// key: "<file>|<trimmed set_reason line>" with the reason it needs no gap.
+TEST(GapGuardTest, ManualPlayNotesRouteThroughTheRecorder)
+{
+    const QMap<QString, QString> allowed = {
+        // Rules outcomes, not automation gaps (the engine did what the rules say):
+        {QStringLiteral("server_card_effects.cpp|dropNotice.set_reason("), QStringLiteral("fizzle / illegal-target notice is a rules outcome")},
+        // Refusals of a player command (cast, pay, undo, unearth...). The activate/resolve wrappers and the cast checks
+        // record the unsupported-shape cases; the rest are rules or permission refusals. GAP-LOG-3 hooked the generic ones with reason codes.
+        {QStringLiteral("server_player.cpp|event.set_reason(partialWarning.toStdString());"), QStringLiteral("partial resolve warning already recorded by resolve wrapper codes")},
+        {QStringLiteral("server_player.cpp|event.set_reason(check.reason.toStdString());"), QStringLiteral("checkAbility reason, recorded as code by activate wrapper")},
+        {QStringLiteral("server_player.cpp|event.set_reason(result.reason.toStdString());"), QStringLiteral("activate result, recorded by activate wrapper")},
+        {QStringLiteral("server_player.cpp|notice.set_reason(QStringLiteral(\"the alternative cost was not paid: %1\")"), QStringLiteral("player declined to pay; not a gap")},
+    };
+    QStringList bad;
+    for (const QString &path : guard::sourcesUnder(guard::kGameDir)) {
+        const QStringList lines = guard::linesOf(path);
+        const QString name = QFileInfo(path).fileName();
+        for (int i = 0; i < lines.size(); ++i) {
+            if (!lines[i].contains(QLatin1String("set_reason("))) {
+                continue;
+            }
+            const QString stmt = lines[i] + (i + 1 < lines.size() ? lines[i + 1] : QString());
+            const bool manualText = stmt.contains(QLatin1String("by hand"));
+            const bool manualType = guard::anyContains(lines, i - 8, i,
+                                                       {QStringLiteral("RESOLVE_REFUSED"),
+                                                        QStringLiteral("CARD_PARTIALLY_RESOLVED"),
+                                                        QStringLiteral("ZONE_ALL_CAPPED")});
+            if (!manualText && !manualType) {
+                continue;
+            }
+            if (guard::anyContains(lines, i - 25, i, guard::kRecorderCalls)) {
+                continue;
+            }
+            const QString key = name + QLatin1Char('|') + lines[i].trimmed();
+            if (!allowed.contains(key)) {
+                bad << key;
+            }
+        }
+    }
+    EXPECT_TRUE(bad.isEmpty()) << "manual-play notes with no gap recorder call within 25 lines before them "
+                                  "(call gaplog::recordGap / rules::reportGap, or allowlist with a reason):\n"
+                               << bad.join(QLatin1Char('\n')).toStdString();
+}
+
+// Refusal strings (prompts.refusal / refusal =) may only be assigned in files whose callers record them: the resolve
+// wrapper, the activate wrapper or an explicit recorder call. A new file that assigns one must be added here.
+TEST(GapGuardTest, RefusalHelpersLiveOnlyWhereTheWrappersRecord)
+{
+    const QMap<QString, QString> allowed = {
+        {QStringLiteral("server_card_effects.cpp"), QStringLiteral("CardEffectResolver::resolve wrapper records refused:resolve")},
+        {QStringLiteral("server_abilities.cpp"), QStringLiteral("activateAbility wrapper records refused:activate")},
+        {QStringLiteral("server_player.cpp"), QStringLiteral("unearth refusal records refused:unearth")},
+        {QStringLiteral("zone_handler.cpp"), QStringLiteral("runs inside resolve (the wrapper records); undo refusal is not a gap")},
+        {QStringLiteral("server_rules_capabilities.cpp"), QStringLiteral("checkAbility reason codes, recorded by callers via recordGaps")},
+    };
+    QRegularExpression assign(QStringLiteral(R"(\brefusal\s*=[^=])"));
+    QStringList bad;
+    for (const QString &path : guard::sourcesUnder(guard::kGameDir)) {
+        const QString name = QFileInfo(path).fileName();
+        if (name == QLatin1String("server_gap_recorder.cpp")) {
+            continue;
+        }
+        for (const QString &line : guard::linesOf(path)) {
+            if (assign.match(line).hasMatch() && !allowed.contains(name)) {
+                bad << name + QLatin1Char('|') + line.trimmed();
+                break;
+            }
+        }
+    }
+    EXPECT_TRUE(bad.isEmpty()) << "new refusal assignment outside the recorded wrappers:\n"
+                               << bad.join(QLatin1Char('\n')).toStdString();
+    // The wrappers themselves must still record.
+    const auto contains = [](const QString &relative, const QString &needle) {
+        return guard::linesOf(QDir(guard::repoRoot()).filePath(relative)).join(QLatin1Char('\n')).contains(needle);
+    };
+    EXPECT_TRUE(contains(guard::kGameDir + QStringLiteral("/server_card_effects.cpp"), QStringLiteral("refused:resolve")));
+    EXPECT_TRUE(contains(guard::kGameDir + QStringLiteral("/server_abilities.cpp"), QStringLiteral("refused:activate")));
+    EXPECT_TRUE(contains(guard::kGameDir + QStringLiteral("/server_mana.cpp"), QStringLiteral("refused:mana")));
+    EXPECT_TRUE(contains(guard::kRulesDir + QStringLiteral("/valid_selector.cpp"), QStringLiteral("valid:unknown")));
+}
+
+// A producer of Match::Unknown outside the selector's central exit must report it itself.
+TEST(GapGuardTest, MatchUnknownProducersReport)
+{
+    const QMap<QString, QString> allowed = {
+        // none: valid_selector.cpp is the central exit (checked above); everything else reports before returning
+    };
+    QStringList bad;
+    for (const QString &dir : {guard::kRulesDir, guard::kGameDir}) {
+        for (const QString &path : guard::sourcesUnder(dir)) {
+            const QString name = QFileInfo(path).fileName();
+            if (name == QLatin1String("valid_selector.cpp")) {
+                continue;
+            }
+            const QStringList lines = guard::linesOf(path);
+            for (int i = 0; i < lines.size(); ++i) {
+                if (!lines[i].contains(QLatin1String("return Match::Unknown"))) {
+                    continue;
+                }
+                if (guard::anyContains(lines, i - 3, i, guard::kRecorderCalls)) {
+                    continue;
+                }
+                const QString key = name + QLatin1Char('|') + lines[i].trimmed();
+                if (!allowed.contains(key)) {
+                    bad << key + QStringLiteral(" (line %1)").arg(i + 1);
+                }
+            }
+        }
+    }
+    EXPECT_TRUE(bad.isEmpty()) << "Match::Unknown returned without a reportGap just before it:\n"
+                               << bad.join(QLatin1Char('\n')).toStdString();
+}

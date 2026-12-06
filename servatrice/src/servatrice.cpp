@@ -383,11 +383,15 @@ bool Servatrice::initServer()
         if (!dirSet || !setDir.isEmpty()) {
             if (getDBTypeString() == "mysql") {
                 gapSink = std::make_unique<gaplog::QueueGapSink>(submissionQueue.get(), setDir);
+                gapSalt = gaplog::loadOrCreateSalt(
+                    setDir.isEmpty() ? QFileInfo(settingsCache->fileName()).absoluteDir().filePath(QStringLiteral("gap_salt"))
+                                     : QDir::cleanPath(QDir(setDir).absoluteFilePath(QStringLiteral("../gap_salt"))));
                 qDebug() << "Gap records go to the submissions table" << (setDir.isEmpty() ? QString() : "and " + setDir);
             } else {
                 const QString gapsDir =
                     dirSet ? setDir : QFileInfo(settingsCache->fileName()).absoluteDir().filePath(QStringLiteral("gaps"));
                 gapSink = std::make_unique<gaplog::FileGapSink>(gapsDir);
+                gapSalt = gaplog::loadOrCreateSalt(QDir::cleanPath(QDir(gapsDir).absoluteFilePath(QStringLiteral("../gap_salt"))));
                 qDebug() << "Gap records go to" << gapsDir;
             }
         }

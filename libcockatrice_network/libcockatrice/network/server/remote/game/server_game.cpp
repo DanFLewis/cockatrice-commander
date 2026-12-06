@@ -18,6 +18,7 @@
  *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
  ***************************************************************************/
 #include "server_game.h"
+#include "server_gap_recorder.h"
 #include "server_etb_counters.h"
 #include <libcockatrice/rules/effects/effect_static.h>
 
@@ -351,6 +352,11 @@ void Server_Game::closePrompt(int reason, const QString &why, GameEventStorage &
     closed.set_reason(static_cast<Event_PromptClosed::Reason>(reason));
     ges.enqueueGameEvent(closed, pending.casterId);
     if (!why.isEmpty()) {
+        if (reason == Event_PromptClosed::STALE) {
+            // GAP-LOG-3: an answer the board no longer fits; the effect is left to the players
+            gaplog::recordGap(this, QStringLiteral("refused:prompt-stale"), pending.cardName, {}, {}, why,
+                              QStringLiteral("prompt"));
+        }
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
         notice.set_card_name(pending.cardName.toStdString());
@@ -793,6 +799,11 @@ void Server_Game::reseatPlayers(const QList<Server_AbstractParticipant *> &order
     }
     event.set_randomized(randomized);
     sendGameEventContainer(prepareGameEvent(event, -1));
+}
+
+QByteArray Server_Game::gapSalt() const
+{
+    return room && room->getServer() ? room->getServer()->getGapSalt() : QByteArray();
 }
 
 void Server_Game::flushGaps(const QString &reason)
@@ -1326,6 +1337,8 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
             if (!controller->hasLifeCounter() || controller->getLifeTotal() < tapUnlessLife) {
                 tapCard(controller, table, card); // cannot pay the life cost (rule 119.4)
             } else if (pendingResolve) {
+                gaplog::recordGap(this, QStringLiteral("pick:enter-pay-life-busy"), card->getName(), {}, {}, {},
+                                  QStringLiteral("enter")); // GAP-LOG-2
                 Event_GameLogNotice notice;
                 notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
                 notice.set_card_id(card->getId());
@@ -1369,6 +1382,8 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
             if (choices.isEmpty()) {
                 tapCard(controller, table, card); // nothing to reveal
             } else if (pendingResolve) {
+                gaplog::recordGap(this, QStringLiteral("pick:enter-reveal-busy"), card->getName(), {}, {}, {},
+                                  QStringLiteral("enter")); // GAP-LOG-2
                 Event_GameLogNotice notice;
                 notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
                 notice.set_card_id(card->getId());

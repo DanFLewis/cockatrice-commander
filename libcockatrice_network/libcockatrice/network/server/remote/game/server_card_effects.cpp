@@ -800,7 +800,8 @@ QString CardEffectResolver::resolve(Server_Card *card,
 {
     // GAP-LOG: every refusal and partial resolve passes through here. Reasons recorded with codes further in are
     // not repeated as free text.
-    gaplog::GapScope scope(game, card->getName(), card->isOfferedTrigger() ? QStringLiteral("T") : QStringLiteral("SP"));
+    gaplog::GapScope scope(game, card->getName(), card->isOfferedTrigger() ? QStringLiteral("T") : QStringLiteral("SP"), {},
+                           card->getZone() ? card->getZone()->getPlayer() : nullptr);
     const int before = game->gapRecorder().total();
     const QString refusal = resolveImpl(card, stack, ges, recordOut, warningOut, cursor, faceName);
     if (!refusal.isEmpty() && game->gapRecorder().total() == before) {
@@ -1653,6 +1654,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 xCtx.sourcePermanent = sourcePermanent;
                 xCtx.players = players;
                 int xVal = 0;
+                gaplog::QuietProbe probe; // a probe: an unreadable X just leaves the pick open
                 if (effectsupport::evalAmount(QStringLiteral("X"), xCtx, &xVal)) {
                     targetX = xVal;
                 }
@@ -3615,6 +3617,7 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
     std::optional<int> targetX;
     if (spec.cards.usesX()) {
         int xVal = 0;
+        gaplog::QuietProbe probe; // a probe: an unreadable X just leaves the query open
         if (effectsupport::evalAmount(QStringLiteral("X"), queryContext, &xVal)) {
             targetX = xVal;
         }

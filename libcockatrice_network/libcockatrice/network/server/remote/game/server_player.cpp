@@ -1,4 +1,5 @@
 #include "server_player.h"
+#include "server_gap_recorder.h"
 
 #include "../server.h"
 #include "../server_database_interface.h"
@@ -1270,6 +1271,7 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
             Event_GameLogNotice event;
             event.set_card_name(card->getFaceDown() ? std::string() : card->getName().toStdString());
             event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+            gaplog::recordGap(game, QStringLiteral("pick:resolve-busy"), card->getName(), {}, {}, {}, QStringLiteral("resolve")); // GAP-LOG-2
             event.set_reason("another spell is waiting for an answer");
             ges.enqueueGameEvent(event, playerId);
             return Response::RespContextError;
@@ -1297,6 +1299,7 @@ void Server_Player::drawThenManual(const PendingResolve &pending, const QString 
         return; // nothing was drawn: the spell waits on the stack as it did
     }
     game->pushResolveRecord(record);
+    gaplog::recordGap(game, QStringLiteral("pick:unanswered"), pending.cardName, {}, {}, why, QStringLiteral("resolve")); // GAP-LOG-2
     Event_GameLogNotice event;
     event.set_card_name(pending.cardName.toStdString());
     event.set_card_id(card->getId());
@@ -1321,6 +1324,7 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
     ResolveRecord record;
     PromptCursor cursor(answers);
     QString partialWarning;
+    const int gapsBefore = game->gapRecorder().total();
     const QString reason =
         CardEffectResolver(game, this, *library).resolve(card, stack, ges, &record, &partialWarning, &cursor, faceName);
     Event_GameLogNotice event;
@@ -1330,6 +1334,9 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
             // an earlier answer no longer fits the board
             game->closePrompt(Event_PromptClosed::STALE, reason, ges);
             return Response::RespContextError;
+        }
+        if (game->gapRecorder().total() == gapsBefore) { // GAP-LOG-3: the resolve wrapper records; never leave one out
+            gaplog::recordGap(game, QStringLiteral("refused:resolve"), cardName, {}, {}, reason, QStringLiteral("resolve"));
         }
         event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
         event.set_reason(reason.toStdString());
@@ -1529,6 +1536,7 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve & /*cmd*/, ResponseConta
     Event_GameLogNotice event;
     event.set_card_name(spellName.toStdString());
     if (!reason.isEmpty()) {
+        gaplog::recordGap(game, QStringLiteral("refused:undo"), spellName, {}, {}, reason, QStringLiteral("undo")); // GAP-LOG-3
         event.set_notice_type(Event_GameLogNotice::UNDO_RESOLVE_FAILED);
         event.set_reason(reason.toStdString());
         ges.enqueueGameEvent(event, playerId);
@@ -1581,6 +1589,8 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
             if (why.isEmpty()) {
                 why << QStringLiteral("the cycling cost was not paid");
             }
+            gaplog::recordGap(game, QStringLiteral("refused:cost-pay"), card->getName(), {}, {}, why.join(QStringLiteral("; ")),
+                              QStringLiteral("cost")); // GAP-LOG-3
             event.set_reason(why.join(QStringLiteral("; ")).toStdString());
             ges.enqueueGameEvent(event, playerId);
             return Response::RespContextError;
@@ -1688,6 +1698,10 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
         }
     }
     if (!refusal.isEmpty()) {
+        if (unsupported) {
+            gaplog::recordGap(game, QStringLiteral("refused:unearth"), cardName, QStringLiteral("unearth"), {}, refusal,
+                              QStringLiteral("activate")); // GAP-LOG-2
+        }
         event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
         event.set_reason(refusal.toStdString());
         ges.enqueueGameEvent(event, playerId);
@@ -1709,6 +1723,8 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
             if (why.isEmpty()) {
                 why << QStringLiteral("the unearth cost was not paid");
             }
+            gaplog::recordGap(game, QStringLiteral("refused:cost-pay"), card->getName(), {}, {}, why.join(QStringLiteral("; ")),
+                              QStringLiteral("cost")); // GAP-LOG-3
             event.set_reason(why.join(QStringLiteral("; ")).toStdString());
             ges.enqueueGameEvent(event, playerId);
             return Response::RespContextError;

@@ -4,8 +4,9 @@
 Input (--gaps): a folder of <id>.json gap files or a single JSON export file (an array of gap_report payload
 objects, downloaded from the submissions web page); each is the server's GapReport JSON: game_key, gaps[{code, card, count, ...}].
 Entries are grouped by (reason code, card). For each group the script counts games, decks and distinct players
-(decks/players only when the file carries `deck_key`/`deck` and `players`/`player`/`submitter`; the server does not
-record them today, so they show 0). Each group is classified:
+(the server writes `deck_key` and `player_key` on every gap entry; older files may carry report-level
+`deck_key`/`deck` and `players`/`player`/`submitter`, which still count. The report-level `players` integer is the
+game's player count and is not a player list). Each group is classified:
 
   existing-issue   an open or closed issue carries the dedupe marker or mentions the reason code (number reported)
   covered-by-plan  the reason code appears in the wiki Plan or in deck-audit.md
@@ -88,16 +89,19 @@ def load_groups(source):
         if rep.get("kind") not in (None, "gap_report"):
             continue
         game = str(rep.get("game_key") or default_game)
+        # Report-level keys (older files / other producers); the server writes `deck_key` and `player_key` per gap
+        # entry and `players` as the game's player count (an integer, not a list of names).
         decks = _names(rep.get("deck_key") or rep.get("deck"))
-        players = _names(rep.get("players") or rep.get("player") or rep.get("submitter"))
+        legacy = rep.get("players") if isinstance(rep.get("players"), (list, str)) else None
+        players = _names(legacy or rep.get("player") or rep.get("submitter"))
         for g in rep.get("gaps") or []:
             code, card = g.get("code"), g.get("card")
             if not code:
                 continue
             grp = groups.setdefault((code, card or ""), {"games": set(), "decks": set(), "players": set(), "count": 0})
             grp["games"].add(game)
-            grp["decks"].update(decks)
-            grp["players"].update(hashlib.sha1(p.encode()).hexdigest() for p in players)  # counted, never shown
+            grp["decks"].update(decks + _names(g.get("deck_key")))
+            grp["players"].update(hashlib.sha1(p.encode()).hexdigest() for p in players + _names(g.get("player_key")))
             grp["count"] += int(g.get("count") or 1)
     return groups
 
