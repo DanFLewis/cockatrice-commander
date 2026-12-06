@@ -415,7 +415,8 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             }
             continue;
         }
-        if (key == QLatin1String("Duration") && allowed.contains(key)) {
+        if (key == QLatin1String("Duration") && allowed.contains(key) &&
+            (ability.api == QLatin1String("Pump") || ability.api == QLatin1String("PumpAll"))) {
             // DURATIONS-PUMP: Permanent and UntilYourNextTurn run; every other duration stays manual.
             const QString duration = value.trimmed();
             if (duration != QLatin1String("Permanent") && duration != QLatin1String("UntilYourNextTurn")) {
