@@ -1,7 +1,6 @@
 {
   "name": "sulu-attack-tap-offers",
   "origin": "live play: the Taps trigger was not offered when attacking tapped the creature (no event from server_combat.cpp)",
-  "xfail": "TAPS-TRIGGER (PR #247, attackers note a Taps event on confirm) is not merged; remove this line when it is",
   "automate": true,
   "cards": ["Lieutenant Hikaru Sulu"],
   "setup": {

@@ -1,7 +1,6 @@
 {
   "name": "sulu-attack-tap-explores",
   "origin": "Attacking taps Sulu, the offer resolves and explores (land on top goes to hand). Both halves of TAPS-TRIGGER.",
-  "xfail": "TAPS-TRIGGER (PR #247) is not merged; remove this line when it is",
   "automate": true,
   "cards": ["Lieutenant Hikaru Sulu"],
   "setup": {

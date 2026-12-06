@@ -2,7 +2,6 @@
   {
     "name": "taps-by-hand",
     "origin": "matrix/taps: set_attr tapped (drag/click on the battlefield)",
-    "xfail": "on head the Taps trigger is not offered while Explore has no handler; TAPS-TRIGGER (PR #247) adds it; remove this line when merged",
     "automate": true,
     "cards": ["Lieutenant Hikaru Sulu"],
     "setup": { "active": "A", "phase": "main1", "A": { "battlefield": ["Lieutenant Hikaru Sulu"] }, "B": {} },
@@ -14,7 +13,6 @@
   {
     "name": "taps-by-attacking",
     "origin": "matrix/taps: attackers tap when confirmed",
-    "xfail": "TAPS-TRIGGER (PR #247) is not merged; remove this line when it is",
     "automate": true,
     "cards": ["Lieutenant Hikaru Sulu"],
     "setup": { "active": "A", "phase": "declare_attackers", "A": { "battlefield": ["Lieutenant Hikaru Sulu"] }, "B": {} },

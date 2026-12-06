@@ -1,7 +1,6 @@
 {
   "name": "valakut-awakening-land-face-on-stack",
   "origin": "A land face on the stack (a client that sent the back face) still resolves as the cast front face.",
-  "xfail": "VALAKUT-PROMPT (PR #246) is not merged; remove this line when it is",
   "automate": true,
   "cards": [{ "name": "Valakut Awakening", "file": "v/valakut_awakening_valakut_stoneforge.txt" }],
   "setup": {

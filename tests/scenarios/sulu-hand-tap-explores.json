@@ -1,7 +1,6 @@
 {
   "name": "sulu-hand-tap-explores",
   "origin": "Resolving Sulu's Taps offer explores: a land on top goes to hand. Needs the Explore handler from TAPS-TRIGGER.",
-  "xfail": "TAPS-TRIGGER (PR #247, Explore handler) is not merged; remove this line when it is",
   "automate": true,
   "cards": ["Lieutenant Hikaru Sulu"],
   "setup": {
