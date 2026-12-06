@@ -51,6 +51,11 @@ struct CombatRestriction
     /// CantAttackUnless: the cost to pay for each attacker.
     Cost cost;
     bool hasCost = false;
+    /// `Mode$ CantAttack,CantBlock`: the same ValidCard$ can't attack and can't block (`blocker` equals `attacker`).
+    bool alsoCantBlock = false;
+    /// Other modes in a combined `Mode$` (CantBeActivated, CantCrew, CantTransform): not enforced by the server,
+    /// they stay manual and the combat part is applied on its own.
+    QStringList manualModes;
     int minBlockers = 0;
     int maxBlockers = 0;
     bool hasMin = false; ///< Min$ present

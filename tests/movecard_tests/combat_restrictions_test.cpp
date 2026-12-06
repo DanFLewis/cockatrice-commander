@@ -130,6 +130,9 @@ const char *kScripts[][2] = {
     {"selfrock", "Name:Test Self Rock\nManaCost:2\nTypes:Artifact\nS:Mode$ UntapOtherPlayer | ValidCard$ Card.Self | Description$ Untap during each other player's untap step.\n"},
     {"gatedmuse", "Name:Test Gated Muse\nManaCost:2\nTypes:Enchantment\nS:Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl | IsPresent$ Card.Self+counters_GE4_QUEST\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    // COMBAT-RESTRICT-2: combined modes
+    {"stasis", "Name:Test Stasis\nManaCost:2 W\nTypes:Enchantment\nS:Mode$ CantAttack,CantBlock | ValidCard$ Creature.OppCtrl\n"},
+    {"shackle", "Name:Test Shackle\nManaCost:2 W\nTypes:Enchantment\nS:Mode$ CantAttack,CantBlock,CantBeActivated | ValidCard$ Creature.OppCtrl | ValidSA$ Activated.!ManaAbility\n"},
 };
 
 std::string makeDeck()
@@ -141,6 +144,9 @@ std::string makeDeck()
     for (const char *name : {"Test Moat", "Test Fog Bank", "Test Veil", "Test Horde", "Test Rage", "Test Tax",
                               "Test Reach", "Test Cond", "Test Gift", "Test Prison", "Test Annex", "Test Archon",
                               "Test Walker", "Test Tower", "Test Global Library", "Test Small Hand", "Test Shrink", "Test Muse", "Test Self Rock", "Test Gated Muse"}) {
+        deck.addCard(name, "main");
+    }
+    for (const char *name : {"Test Stasis", "Test Shackle"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -612,4 +618,43 @@ TEST_F(RestrictionTest, UntapOtherPlayerDoesNothingWithAutomationOff)
     game->nextTurn();
     ASSERT_EQ(game->getActivePlayer(), 2);
     EXPECT_TRUE(muse->getTapped());
+}
+
+// ---- COMBAT-RESTRICT-2: `Mode$ CantAttack,CantBlock` (+ CantBeActivated) ----
+
+TEST_F(RestrictionTest, CombinedCantAttackCantBlockFlagsBothSides)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear");
+    Server_Card *theirs = put(players[1], "Test Bear");
+    put(players[1], "Test Stasis"); // P1's static: P0's creatures can't attack or block
+    const auto attacking = issues({attack(mine, 0, 1)});
+    ASSERT_EQ(attacking.size(), 1);
+    EXPECT_EQ(attacking[0].cardId, mine->getId());
+    EXPECT_TRUE(attacking[0].reason.contains("can't attack"));
+    // P1's own creature is not OppCtrl for P1's static; P0's creature blocking P1's attacker is flagged.
+    EXPECT_TRUE(issues({attack(theirs, 1, 0)}).isEmpty());
+    const auto blocking = issues({attack(theirs, 1, 0, {{0, mine}})});
+    ASSERT_EQ(blocking.size(), 1);
+    EXPECT_EQ(blocking[0].playerId, 0);
+    EXPECT_EQ(blocking[0].cardId, mine->getId());
+    EXPECT_TRUE(blocking[0].reason.contains("can't block"));
+}
+
+TEST_F(RestrictionTest, CombinedModeWithCantBeActivatedStillAppliesCombatPart)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear");
+    Server_Card *theirs = put(players[1], "Test Bear");
+    put(players[1], "Test Shackle");
+    EXPECT_EQ(issues({attack(mine, 0, 1)}).size(), 1);
+    EXPECT_EQ(issues({attack(theirs, 1, 0, {{0, mine}})}).size(), 1);
+}
+
+TEST_F(RestrictionTest, CombinedModeAutomationOffIsSilent)
+{
+    startGame(false);
+    Server_Card *mine = put(players[0], "Test Bear");
+    put(players[1], "Test Stasis");
+    EXPECT_TRUE(issues({attack(mine, 0, 1)}).isEmpty());
 }
