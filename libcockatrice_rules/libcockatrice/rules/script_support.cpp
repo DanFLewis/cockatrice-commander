@@ -1175,6 +1175,8 @@ FaceSupport checkSupport(const CardFace &face)
         } else {
             checkChain(face, a, entry.reasons, targeted, playerChosen, flow, 0, giftScope);
             if (gifted) {
+                // The server does not run the gift yet (no cast-time promise, no GiftAbility step): stay manual.
+                entry.reasons.append(QStringLiteral("gift:server-unmodelled"));
                 int giftTargeted = 0;
                 bool giftChosen = false;
                 ChainFlow giftFlow;
