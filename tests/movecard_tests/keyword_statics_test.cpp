@@ -121,6 +121,8 @@ const char *kScripts[][2] = {
                "S:Mode$ Continuous | AffectedDefined$ Self | Affected$ Card.counters_GE1_P1P1 | AddKeyword$ Reach\n"},
     {"hive", "Name:Test Hive\nManaCost:2\nTypes:Creature Sliver\nPT:1/1\n"
              "S:Mode$ Continuous | Affected$ Permanent.Sliver | AddKeyword$ Haste\n"},
+    {"riotous", "Name:Test Riotous\nManaCost:2 R\nTypes:Enchantment\n"
+                "S:Mode$ Continuous | Affected$ Creature.!token+YouCtrl | AddKeyword$ Riot & Myriad\n"},
     {"aura", "Name:Test Aura\nManaCost:1 W\nTypes:Enchantment Aura\n"
              "S:Mode$ Continuous | AffectedDefined$ Enchanted | AddKeyword$ Lifelink\n"},
     {"sword", "Name:Test Sword\nManaCost:2\nTypes:Artifact Equipment\n"
@@ -370,6 +372,22 @@ TEST_F(KeywordStaticsTest, AnthemGrantsToYourCreaturesOnly)
     EXPECT_FALSE(got.unknown);
     EXPECT_TRUE(kw(theirs).keywords.isEmpty());
     EXPECT_FALSE(kw(theirs).unknown);
+}
+
+TEST_F(KeywordStaticsTest, DisplayedKeywordsAreGrantedShownAndRemovedWithTheSource)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *source = put(players[0], "Test Riotous", ZoneNames::TABLE);
+    ServerInfo_Card info;
+    bear->getInfo(&info);
+    ASSERT_EQ(info.granted_keywords_size(), 2);
+    EXPECT_EQ(info.granted_keywords(0), "Riot");
+    EXPECT_EQ(info.granted_keywords(1), "Myriad");
+    move(players[0], source, ZoneNames::GRAVE);
+    ServerInfo_Card after;
+    bear->getInfo(&after);
+    EXPECT_EQ(after.granted_keywords_size(), 0);
 }
 
 TEST_F(KeywordStaticsTest, SelfGrantReachesOnlyItself)
