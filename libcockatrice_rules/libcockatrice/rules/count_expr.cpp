@@ -76,6 +76,7 @@ struct CountExpr::Node
     bool battlefield = false;
     bool graveyard = false;
     bool oppHands = false;
+    bool colors = false; ///< `$Colors`: the number of distinct colours among the matching cards instead of their count
     QString counterType; ///< non-empty: add up this counter type (`ALL` for every type) instead of counting cards
     std::shared_ptr<const Node> ref;
     QString cmpOp;  ///< Compare: EQ NE GE GT LE LT
@@ -131,6 +132,7 @@ std::optional<int> listProp(const QList<CardFacts> &cards, const Node &node)
 std::optional<int> countCards(const Node &node, const BoardView &board)
 {
     int total = 0;
+    QSet<QString> colorsSeen;
     const auto scan = [&](const QList<CardFacts> &cards) {
         for (const CardFacts &card : cards) {
             const Match m = node.selector.matches(card);
@@ -138,6 +140,15 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
                 return false;
             }
             if (m != Match::Yes) {
+                continue;
+            }
+            if (node.colors) {
+                if (!card.colorsKnown) {
+                    return false; // the colours can't be told, so the count would be a guess
+                }
+                for (const QString &color : card.colors) {
+                    colorsSeen.insert(color);
+                }
                 continue;
             }
             if (!node.greatest.isEmpty()) {
@@ -165,7 +176,7 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
         (node.graveyard && !scan(board.oppGraveyards))) {
         return std::nullopt;
     }
-    return total;
+    return node.colors ? static_cast<int>(colorsSeen.size()) : total;
 }
 
 std::optional<int> countDomain(const BoardView &board)
@@ -791,6 +802,18 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             return nullptr;
         }
         if (!parseCountSelector(selectorText, false, *node, reasons)) {
+            return nullptr;
+        }
+        return node;
+    }
+    // `Count$Valid Permanent.YouCtrl$Colors`: how many colours the matching permanents have between them.
+    if (arg.endsWith(QLatin1String("$Colors")) && plain) {
+        selectorText = arg.left(arg.size() - 7).trimmed();
+        node->colors = true;
+        if (selectorText.isEmpty() || !parseCountSelector(selectorText, false, *node, reasons)) {
+            if (selectorText.isEmpty()) {
+                reasons.append(QStringLiteral("valid:") + arg);
+            }
             return nullptr;
         }
         return node;
