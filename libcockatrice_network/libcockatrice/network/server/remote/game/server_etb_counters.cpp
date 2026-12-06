@@ -55,6 +55,8 @@ void applyEtbCounters(Server_Game *game,
         if (amount <= 0) {
             continue;
         }
+        // COUNTER-REPLACE: counters already on the battlefield (this card's own lines too) change how many land.
+        amount = effectsupport::replacedCounterCount(library, ctx.players, card, controller, etb.type, amount);
         const int counterId = card->counterIdForType(etb.type);
         Command_SetCardCounter cmd;
         cmd.set_zone(ZoneNames::TABLE);

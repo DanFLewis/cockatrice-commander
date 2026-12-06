@@ -46,6 +46,7 @@
 #include "game/server_match_result_strategy.h"
 #include "game/server_pt_statics.h"
 #include "game/server_rules_support.h"
+#include "game/effect_support.h"
 #include "game/server_rules_capabilities.h"
 #include "game/server_trigger_offers.h"
 #include "libcockatrice/protocol/pb/card_attributes.pb.h"
@@ -1184,7 +1185,10 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
                 Event_SetCardCounter loyaltyEvent;
                 loyaltyEvent.set_zone_name(ZoneNames::TABLE);
                 loyaltyEvent.set_card_id(card->getId());
-                if (card->setCounterByType(QStringLiteral("loyalty"), startLoyalty, &loyaltyEvent)) {
+                // COUNTER-REPLACE: starting loyalty is counters put on it as it enters.
+                const int landing = effectsupport::replacedCounterCount(*library, serverrules::livePlayers(this), card,
+                                                                        controller, QStringLiteral("loyalty"), startLoyalty);
+                if (card->setCounterByType(QStringLiteral("loyalty"), landing, &loyaltyEvent)) {
                     ges.enqueueGameEvent(loyaltyEvent, controller->getPlayerId());
                 }
             }

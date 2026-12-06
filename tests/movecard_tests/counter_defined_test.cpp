@@ -110,6 +110,20 @@ const char *kScripts[][2] = {
     {"remover", "Name:Test Remover\nManaCost:G\nTypes:Sorcery\n"
                 "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | NumDef$ 1 | SubAbility$ DBRem\n"
                 "SVar:DBRem:DB$ RemoveCounter | Defined$ Targeted | CounterType$ P1P1 | CounterNum$ 1\n"},
+    {"scales", "Name:Test Scales\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\n"
+               "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.YouCtrl+inZoneBattlefield | "
+               "ValidCounterType$ P1P1 | ReplaceWith$ AddOneMoreCounters | Description$ one more\n"
+               "SVar:AddOneMoreCounters:DB$ ReplaceCounter | ValidCounterType$ P1P1 | ChooseCounter$ True | Amount$ X\n"
+               "SVar:X:ReplaceCount$CounterNum/Plus.1\n"},
+    {"doubler", "Name:Test Doubler\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\n"
+                "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.inZoneBattlefield | "
+                "ValidCounterType$ P1P1 | ReplaceWith$ DoubleCounters | Description$ twice\n"
+                "SVar:DoubleCounters:DB$ ReplaceCounter | ValidCounterType$ P1P1 | Amount$ X\n"
+                "SVar:X:ReplaceCount$CounterNum/Twice\n"},
+    {"poisoner", "Name:Test Poisoner\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\n"
+                 "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidPlayer$ You | ValidCounterType$ POISON | "
+                 "ReplaceWith$ OnlyOne | Description$ one\n"
+                 "SVar:OnlyOne:DB$ ReplaceCounter | ValidCounterType$ POISON | Amount$ 1\n"},
     {"lifehydra", "Name:Test Lifehydra\nManaCost:2 G\nTypes:Creature Hydra\nPT:5/5\n"
                   "A:AB$ PutCounter | Cost$ 0 | Monstrosity$ 3\n"
                   "T:Mode$ BecomeMonstrous | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigLife\n"
@@ -120,7 +134,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Adapter", "Test Monster", "Test Chooser", "Test Chooser", "Test Twokind", "Test Linker", "Test Remover", "Test Lifehydra"}) {
+    for (const char *name : {"Test Adapter", "Test Monster", "Test Chooser", "Test Chooser", "Test Twokind", "Test Linker", "Test Remover", "Test Scales", "Test Doubler", "Test Poisoner", "Test Lifehydra"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -561,6 +575,72 @@ TEST_F(CounterDefinedTest, DefinedTargetedPutsAndRemovesCountersInTheSameResolve
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(countOf(bear, "+1/+1"), 2);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countOf(bear, "+1/+1"), 0);
+}
+
+// COUNTER-REPLACE: "that many plus one" / doubling lines on battlefield permanents change the counters an automated
+// effect puts on the permanents they cover; the numbers recorded for undo are the real ones.
+TEST_F(CounterDefinedTest, PlusOneLineAddsOneToCountersOnItsControllersCreatures)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Scales", ZoneNames::TABLE);
+    Server_Card *put2 = put(players[0], "Test Linker", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], put2, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put2, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(countOf(bear, "+1/+1"), 3);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countOf(bear, "+1/+1"), 0);
+}
+
+TEST_F(CounterDefinedTest, PlusOneLineIgnoresCreaturesItsControllerDoesNotControl)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[0], "Test Scales", ZoneNames::TABLE);
+    Server_Card *put2 = put(players[0], "Test Linker", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], put2, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put2, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(countOf(bear, "+1/+1"), 2);
+}
+
+TEST_F(CounterDefinedTest, PlusOneThenDoublingGivesTheLargerCount)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Doubler", ZoneNames::TABLE);
+    put(players[1], "Test Scales", ZoneNames::TABLE);
+    Server_Card *put2 = put(players[0], "Test Linker", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], put2, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put2, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(countOf(bear, "+1/+1"), 6); // (2 + 1) * 2
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countOf(bear, "+1/+1"), 0);
+}
+
+TEST_F(CounterDefinedTest, AdaptCountsAreReplacedToo)
+{
+    startGame();
+    put(players[0], "Test Scales", ZoneNames::TABLE);
+    Server_Card *crab = put(players[0], "Test Adapter", ZoneNames::TABLE);
+    Server_Card *token = activate(players[0], crab, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(countOf(crab, "+1/+1"), 2);
+}
+
+TEST_F(CounterDefinedTest, ALineTheServerCannotReadKeepsTheEffectByHand)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Poisoner", ZoneNames::TABLE);
+    Server_Card *put2 = put(players[0], "Test Linker", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], put2, bear), Response::RespOk);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], put2, ges), Response::RespOk);
     EXPECT_EQ(countOf(bear, "+1/+1"), 0);
 }
 
