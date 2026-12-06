@@ -109,14 +109,14 @@ const char *kScripts[][2] = {
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
     {"relic", "Name:Test Relic\nManaCost:2\nTypes:Artifact\n"},
     {"aura", "Name:Test Wall\nManaCost:2 W\nTypes:Enchantment\n"},
-    {"zero", "Name:Test Zero\nManaCost:U\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature | TargetMin$ X | TargetMax$ X\nSVar:X:Count$xPaid\n"},
+    {"zero", "Name:Test Zero\nManaCost:X U\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature | TargetMin$ X | TargetMax$ X\nSVar:X:Count$xPaid\n"},
     {"forest", "Name:Test Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Tear Asunder", "Comet Storm", "Into the Flood Maw", "Test Zero"}) {
+    for (const char *name : {"Tear Asunder", "Comet Storm", "Into the Flood Maw", "Test Zero", "Test Zero"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -379,7 +379,7 @@ TEST_F(TargetsManyTest, AnUnknownKickLeavesTearAsunderManual)
     ASSERT_EQ(arrow(players[0], spell, relic), Response::RespOk);
     GameEventStorage ges;
     EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
-    EXPECT_TRUE(refusalOf(ges).contains("how many targets")) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(refusalOf(ges).contains("isn't known")) << refusalOf(ges).toStdString();
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Relic"), 1);
 }
 
@@ -425,6 +425,7 @@ TEST_F(TargetsManyTest, UnkickedCometStormTakesExactlyOneTarget)
 TEST_F(TargetsManyTest, AnAmountThatWorksOutToZeroTargetsDoesNothingAndIsNotAFizzle)
 {
     startGame();
+    EXPECT_EQ(reasonsOf(server.library, "Test Zero"), QStringList{});
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *spell = put(players[0], "Test Zero", ZoneNames::STACK);
     spell->setXPaid(0);
