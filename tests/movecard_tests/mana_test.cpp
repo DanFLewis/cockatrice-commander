@@ -140,14 +140,9 @@ const char *kScripts[][2] = {
               "T:Mode$ TapsForMana | ValidCard$ Swamp | Activator$ You | Execute$ TrigMana | TriggerZones$ Battlefield | Static$ True\n"
               "SVar:TrigMana:DB$ Mana | Produced$ B | Amount$ 1\n"},
     {"marsh", "Name:Test Marsh\nTypes:Land Swamp\n"},
-    {"scorch", "Name:Test Scorch
-ManaCost:2
-Types:Artifact
-"
-               "T:Mode$ TapsForMana | ValidCard$ Land | TriggerZones$ Battlefield | Execute$ TrigDmg
-"
-               "SVar:TrigDmg:DB$ DealDamage | Defined$ TriggeredActivator | NumDmg$ 2
-"},
+    {"scorch", "Name:Test Scorch\nManaCost:2\nTypes:Artifact\n"
+               "T:Mode$ TapsForMana | ValidCard$ Land | TriggerZones$ Battlefield | Execute$ TrigDmg\n"
+               "SVar:TrigDmg:DB$ DealDamage | Defined$ TriggeredActivator | NumDmg$ 2\n"},
     {"brand", "Name:Test Brand\nTypes:Land\nA:AB$ Mana | Cost$ T PayLife<2> | Produced$ Any\n"},
     {"urn", "Name:Test Urn\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ C | Amount$ X\nSVar:X:Count$Devotion.Red\n"},
 };

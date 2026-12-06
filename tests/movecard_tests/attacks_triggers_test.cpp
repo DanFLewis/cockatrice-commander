@@ -146,14 +146,9 @@ const char *kScripts[][2] = {
     {"odd", "Name:Test Odd Scout\nManaCost:G\nTypes:Creature Elf\nPT:1/1\n"
             "T:Mode$ Attacks | ValidCard$ Card.Self | Bogus$ True | Execute$ TrigLife\n"
             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
-    {"pinger", "Name:Test Pinger
-ManaCost:2
-Types:Artifact
-"
-               "T:Mode$ Attacks | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigDmg
-"
-               "SVar:TrigDmg:DB$ DealDamage | Defined$ TriggeredDefendingPlayer | NumDmg$ 3
-"},
+    {"pinger", "Name:Test Pinger\nManaCost:2\nTypes:Artifact\n"
+               "T:Mode$ Attacks | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigDmg\n"
+               "SVar:TrigDmg:DB$ DealDamage | Defined$ TriggeredDefendingPlayer | NumDmg$ 3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"walker", "Name:Test Walker\nManaCost:2 U\nTypes:Planeswalker Jace\nLoyalty:3\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
