@@ -8,6 +8,7 @@
 #include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -114,6 +115,13 @@ const char *kScripts[][2] = {
                  "AlternateMode:Modal\n\nALTERNATE\n\nName:Test Bear Lord\nManaCost:3 G\nTypes:Creature Bear\nPT:4/4\n"},
     {"werewolf", "Name:Test Villager\nManaCost:1 G\nTypes:Creature Human\nPT:1/1\n"
                  "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Wolf\nTypes:Creature Werewolf\nPT:3/3\n"},
+    // A modal card whose back face is a land that enters tapped (I-006): the land face has no mana cost, no
+    // keywords of the front face and its own replacement.
+    {"monk", "Name:Test Monk\nManaCost:1 R\nTypes:Creature Human Monk\nPT:2/2\nK:Flying\n"
+             "AlternateMode:Modal\n\nALTERNATE\n\nName:Test Peak\nManaCost:no cost\nTypes:Land\n"
+             "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ DBTap | "
+             "ReplacementResult$ Updated\nSVar:DBTap:DB$ Tap | ETB$ True | Defined$ Self\n"
+             "A:AB$ Mana | Cost$ T | Produced$ R\n"},
     {"adventure", "Name:Test Knight\nManaCost:2 W\nTypes:Creature Human Knight\nPT:2/2\n"
                   "AlternateMode:Adventure\n\nALTERNATE\n\nName:Test Errand\nManaCost:W\nTypes:Instant Adventure\n"
                   "A:SP$ GainLife | LifeAmount$ 5\n"},
@@ -122,7 +130,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Fire // Test Ice", "Test Front", "Test Cub", "Test Villager", "Test Knight"}) {
+    for (const char *name : {"Test Fire // Test Ice", "Test Front", "Test Cub", "Test Villager", "Test Knight", "Test Monk"}) {
         for (int copies = 0; copies < 4; ++copies) {
             deck.addCard(name, "main");
         }
@@ -300,6 +308,54 @@ protected:
         }
         ResponseContainer rc(0);
         return me()->cmdResolveCard(cmd, rc, ges);
+    }
+
+    /// Plays the first card called @p name from hand to the battlefield through processGameCommand, as a client
+    /// does (so enters replacements apply), as @p face (nullptr: no face sent). Returns the card on the battlefield.
+    Server_Card *playFromHand(const QString &name, const char *face)
+    {
+        Server_Card *inHand = nullptr;
+        for (Server_Card *card : zone(me(), ZoneNames::HAND)->getCards()) {
+            if (card->getName() == name) {
+                inHand = card;
+            }
+        }
+        if (!inHand) {
+            for (Server_Card *card : zone(me(), ZoneNames::DECK)->getCards()) {
+                if (card->getName() == name) {
+                    inHand = move(card, ZoneNames::HAND);
+                    break;
+                }
+            }
+        }
+        if (!inHand) {
+            ADD_FAILURE() << "no " << name.toStdString();
+            return nullptr;
+        }
+        const QList<Server_Card *> before = zone(me(), ZoneNames::TABLE)->getCards();
+        GameCommand command;
+        Command_MoveCard &cmd = *command.MutableExtension(Command_MoveCard::ext);
+        cmd.set_start_player_id(me()->getPlayerId());
+        cmd.set_start_zone(ZoneNames::HAND);
+        cmd.set_target_player_id(me()->getPlayerId());
+        cmd.set_target_zone(ZoneNames::TABLE);
+        cmd.set_x(0);
+        cmd.set_y(0);
+        CardToMove *card = cmd.mutable_cards_to_move()->add_card();
+        card->set_card_id(inHand->getId());
+        if (face) {
+            card->set_active_face(face);
+        }
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(me()->processGameCommand(command, rc, ges), Response::RespOk);
+        for (Server_Card *moved : zone(me(), ZoneNames::TABLE)->getCards()) {
+            if (!before.contains(moved)) {
+                return moved;
+            }
+        }
+        ADD_FAILURE() << "card did not arrive on the battlefield";
+        return nullptr;
     }
 
     int life() const
@@ -580,6 +636,25 @@ TEST_F(ActiveFaceTest, ValidTargetsReadsTheCastHalf)
     const auto *re = dynamic_cast<const Response_ValidTargets *>(rc.getResponseExtension());
     ASSERT_NE(re, nullptr);
     EXPECT_NE(re->status(), Response_ValidTargets::UNSUPPORTED) << re->reason();
+}
+
+TEST_F(ActiveFaceTest, ModalLandFacePlayedFromHandIsTheLandWithItsOwnReplacement)
+{
+    // I-006: played as its land face, the card is that land: no front-face keywords, and the land's own
+    // "enters tapped" replacement applies.
+    Server_Card *land = playFromHand("Test Monk", "Test Peak");
+    ASSERT_NE(land, nullptr);
+    EXPECT_EQ(land->getActiveFace(), "Test Peak");
+    EXPECT_EQ(faceName(land), "Test Peak");
+    EXPECT_FALSE(combatKeywordsOf(library(), land).contains("Flying"));
+    EXPECT_TRUE(land->getTapped());
+
+    // The front face played the same way is the creature: its keywords, no land replacement.
+    Server_Card *creature = playFromHand("Test Monk", nullptr);
+    ASSERT_NE(creature, nullptr);
+    EXPECT_EQ(faceName(creature), "Test Monk");
+    EXPECT_TRUE(combatKeywordsOf(library(), creature).contains("Flying"));
+    EXPECT_FALSE(creature->getTapped());
 }
 
 } // namespace
