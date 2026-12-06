@@ -670,3 +670,19 @@ max_per_hour=5
 ; Defaults: 200 and 20000
 max_title_length=200
 max_body_length=20000
+
+
+[priority_decks]
+
+; Lets logged-in players submit a Commander deck they play, so the rules work follows
+; what people actually run. Each accepted deck is written here as one text file in the
+; docs/priority-decks format. Empty turns the feature off and the command is refused.
+; The server never touches git: scripts/push_priority_submissions.sh moves these files
+; into a clone of the repository and pushes them (see docs/priority-decks/README.md).
+; Default: empty (off)
+submissions_path=
+
+; How many decks one user may submit per day. The count is kept in memory, so a
+; server restart resets it. A value of 0 disables the limit.
+; Default: 5
+max_per_day=5

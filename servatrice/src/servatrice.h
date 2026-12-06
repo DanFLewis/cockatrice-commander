@@ -22,6 +22,7 @@
 
 #include "metrics_registry.h"
 #include "issue_reporter.h"
+#include "priority_deck_submitter.h"
 #include "ratelimiter.h"
 #include "smtpclient.h"
 
@@ -218,6 +219,7 @@ private:
 
     RateLimiter rateLimiter;
     IssueReporter *issueReporter = nullptr; ///< lives in the main thread; created by initServer()
+    std::unique_ptr<PriorityDeckSubmitter> priorityDeckSubmitter; ///< thread-safe; created by initServer()
 
     mutable QMutex serverListMutex;
     QList<ServerProperties> serverList;
@@ -406,6 +408,11 @@ public:
      */
     void watchWorkerThread(QThread *thread);
 
+    /// Stores player-submitted priority decks; null before initServer().
+    PriorityDeckSubmitter *getPriorityDeckSubmitter() const
+    {
+        return priorityDeckSubmitter.get();
+    }
     /// Files client bug reports as GitHub issues; null before initServer().
     IssueReporter *getIssueReporter() const
     {

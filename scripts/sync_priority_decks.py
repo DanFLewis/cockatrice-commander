@@ -5,6 +5,9 @@ Stdlib + the `gh` CLI only. Default is a dry run (prints what would be written
 and which comments would be posted). `--apply` writes files; `--comment` posts
 comments and closes processed issues (never implied by anything else).
 
+Also folds in decks players submitted through the game server (`--from-branch`): those arrive as
+ready-made deck files on the `priority-deck-submissions` branch (see push_priority_submissions.sh).
+
 Deck file format (shared with deck_audit_driver):
     # name: ...  /  # commander: ...  /  # url: ...  /  # submitted_by: ...
     # issue: owner/repo#N  /  # votes: N (added by this script on duplicates)
@@ -31,6 +34,8 @@ FORM_FIELDS = {
     "decklist": "decklist",
 }
 HEADER_KEYS = ("name", "commander", "url", "submitted_by", "issue", "votes")
+SUBMISSIONS_BRANCH = "priority-deck-submissions"
+DECKS_REL = "docs/priority-decks"
 NO_RESPONSE = {"", "_no response_", "no response", "n/a", "none"}
 CARD_RE = re.compile(r"^(\d+)\s*x?\s+(.+?)\s*$", re.IGNORECASE)
 ARCHIDEKT_RE = re.compile(r"https?://(?:www\.)?archidekt\.com/decks/(\d+)", re.IGNORECASE)
@@ -170,16 +175,40 @@ def slugify(text):
     return (s or "deck")[:60].strip("-")
 
 
-def read_deck_file(path):
-    meta, cards = {}, []
-    with open(path, encoding="utf-8") as f:
-        text = f.read()
+def parse_deck_text(text):
+    meta = {}
     for line in text.splitlines():
         m = re.match(r"^#\s*(\w+)\s*:\s*(.*)$", line)
         if m:
             meta.setdefault(m.group(1).lower(), []).append(m.group(2).strip())
-    cards = parse_decklist(text)
-    return meta, cards
+    return meta, parse_decklist(text)
+
+
+def read_deck_file(path):
+    with open(path, encoding="utf-8") as f:
+        return parse_deck_text(f.read())
+
+
+def add_vote(text, ref, votes):
+    """Set `# votes: N` and record `ref` as a `# issue:` line (kept after the headers)."""
+    if re.search(r"(?m)^# votes:", text):
+        text = re.sub(r"(?m)^# votes:.*$", "# votes: %d" % votes, text, count=1)
+    elif re.search(r"(?m)^# issue:", text):
+        text = re.sub(r"(?m)^(# issue:.*)$", r"\1\n# votes: %d" % votes, text, count=1)
+    else:
+        text = _after_headers(text, "# votes: %d" % votes)
+    if re.search(r"(?m)^# issue:", text):
+        return re.sub(r"(?m)^(# issue:.*)$", r"\1\n# issue: %s" % ref, text, count=1)
+    return _after_headers(text, "# issue: %s" % ref)
+
+
+def _after_headers(text, line):
+    lines = text.split("\n")
+    i = 0
+    while i < len(lines) and lines[i].startswith("#"):
+        i += 1
+    lines.insert(i, line)
+    return "\n".join(lines)
 
 
 def render_deck(name, commanders, url, submitted_by, issue_ref, votes, cards):
@@ -256,12 +285,7 @@ def process_issue(issue, out_dir, existing, fetcher=fetch_archidekt, repo=REPO):
             return {"action": "already", "path": path, "close": True,
                     "comment": None, "reason": "already recorded"}
         votes = int((meta.get("votes") or ["1"])[0] or 1) + 1
-        text = open(path, encoding="utf-8").read()
-        if re.search(r"(?m)^# votes:", text):
-            text = re.sub(r"(?m)^# votes:.*$", "# votes: %d" % votes, text, count=1)
-        else:
-            text = re.sub(r"(?m)^(# issue:.*)$", r"\1\n# votes: %d" % votes, text, count=1)
-        text = re.sub(r"(?m)^(# issue:.*)$", r"\1\n# issue: %s" % ref, text, count=1)
+        text = add_vote(open(path, encoding="utf-8").read(), ref, votes)
         meta.setdefault("issue", []).append(ref)
         meta["votes"] = [str(votes)]
         return {"action": "vote", "path": path, "text": text, "close": True,
@@ -278,6 +302,48 @@ def process_issue(issue, out_dir, existing, fetcher=fetch_archidekt, repo=REPO):
     return {"action": "add", "path": path, "text": text, "close": True,
             "comment": "Added to `docs/priority-decks/%s.txt` (%d cards). It now feeds the rules-implementation "
                        "priority audit. Thanks!" % (slug, sum(n for n, _ in cards))}
+
+
+def process_submission(name, text, out_dir, existing):
+    """Fold one deck file from the submissions branch. Same result shape as process_issue (no comment/close).
+
+    A file with a name already in out_dir was folded before. A deck that matches an existing one (same commanders
+    and card multiset) bumps that deck's votes once per submission file; anything else is copied in unchanged.
+    """
+    ref = "submission:%s" % name
+    meta, cards = parse_deck_text(text)
+    commanders = split_commanders((meta.get("commander") or [""])[0])
+    path = os.path.join(out_dir, name)
+    if not cards or not commanders:
+        return {"action": "skip", "reason": "%s has no commander or no cards" % name, "close": False, "comment": None}
+    if os.path.exists(path):
+        return {"action": "already", "path": path, "close": False, "comment": None, "reason": "already recorded"}
+    h = deck_hash(commanders, cards)
+    if h in existing:
+        epath, emeta, _ = existing[h]
+        if ref in emeta.get("issue", []):
+            return {"action": "already", "path": epath, "close": False, "comment": None, "reason": "already counted"}
+        votes = int((emeta.get("votes") or ["1"])[0] or 1) + 1
+        new_text = add_vote(open(epath, encoding="utf-8").read(), ref, votes)
+        emeta.setdefault("issue", []).append(ref)
+        emeta["votes"] = [str(votes)]
+        return {"action": "vote", "path": epath, "text": new_text, "close": False, "comment": None}
+    existing[h] = (path, meta, cards)
+    return {"action": "add", "path": path, "text": text if text.endswith("\n") else text + "\n",
+            "close": False, "comment": None}
+
+
+def _git(repo_dir, *args):
+    return subprocess.run(["git", "-C", repo_dir, *args], check=True, capture_output=True,
+                          text=True, encoding="utf-8").stdout
+
+
+def branch_submissions(repo_dir, branch_ref, base_ref):
+    """(filename, text) for deck files the submissions branch adds relative to base_ref, oldest path order."""
+    names = _git(repo_dir, "diff", "--name-only", "--diff-filter=A", "%s...%s" % (base_ref, branch_ref),
+                 "--", DECKS_REL).split()
+    return [(os.path.basename(n), _git(repo_dir, "show", "%s:%s" % (branch_ref, n)))
+            for n in sorted(names) if n.endswith(".txt")]
 
 
 TITLE_PREFIX = "priority deck:"
@@ -326,12 +392,21 @@ def main(argv=None, issues=None):
     ap.add_argument("--apply", action="store_true", help="write deck files (default: dry run)")
     ap.add_argument("--comment", action="store_true",
                     help="post comments and close processed issues (never default)")
+    ap.add_argument("--from-branch", metavar="REF",
+                    help="also fold in decks added on this ref (e.g. commander/%s) relative to --base-ref" %
+                    SUBMISSIONS_BRANCH)
+    ap.add_argument("--base-ref", default="commander/commander-rules",
+                    help="ref the submissions branch is compared against (default: %(default)s)")
+    ap.add_argument("--repo-dir", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."),
+                    help="git clone holding --from-branch (default: this checkout)")
+    ap.add_argument("--no-issues", action="store_true", help="skip GitHub issues (only fold --from-branch)")
     ap.add_argument("--audit-driver", help="path to deck_audit_driver; run after --apply")
     ap.add_argument("--audit-args", nargs=argparse.REMAINDER, default=[],
                     help="extra args for the audit driver (must be last)")
     a = ap.parse_args(argv)
     out_dir = os.path.normpath(a.out_dir)
-    issues = gh_list_issues(a.repo) if issues is None else issues
+    if issues is None:
+        issues = [] if a.no_issues else gh_list_issues(a.repo)
     existing = load_existing(out_dir)
     wrote = 0
     for issue in sorted(issues, key=lambda i: i["number"]):
@@ -360,6 +435,18 @@ def main(argv=None, issues=None):
                 print("  would comment%s: %s" % (" + close" if r["close"] else "", r["comment"]))
         elif r["close"] and a.comment:
             gh_comment(a.repo, issue["number"], "Already recorded in `docs/priority-decks/`.", True)
+    if a.from_branch:
+        for name, text in branch_submissions(a.repo_dir, a.from_branch, a.base_ref):
+            r = process_submission(name, text, out_dir, existing)
+            print("%s [%s] %s" % (name, r["action"], r.get("path") or r.get("reason", "")))
+            if r.get("text"):
+                if a.apply:
+                    os.makedirs(out_dir, exist_ok=True)
+                    with open(r["path"], "w", encoding="utf-8", newline="\n") as f:
+                        f.write(r["text"])
+                    wrote += 1
+                else:
+                    print("  would write %s" % r["path"])
     if a.audit_driver:
         cmd = [a.audit_driver] + a.audit_args
         if a.apply:

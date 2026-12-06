@@ -88,6 +88,7 @@ message Response {
         DECK_SHARE_LIST_MINE = 1106;    // Response listing the caller's own shares
         DECK_SYNC_STATUS = 1107;        // Response with changed decks since a timestamp
         REPORT_ISSUE = 1109;            // Response to filing an issue
+        SUBMIT_PRIORITY_DECK = 1110;     // Response to a priority deck submission
         DECK_HISTORY_LIST = 1108;       // Response listing deck versions
         TAP_FOR_MANA = 1310;            // Response asking for the mana choices of a tap for mana
         CARD_ART_RULE_LIST = 1200;      // Response containing a list of card art rules

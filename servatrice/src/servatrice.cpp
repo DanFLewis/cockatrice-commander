@@ -364,6 +364,9 @@ bool Servatrice::initServer()
         qWarning() << "[issues] is enabled but needs a repo (owner/name) and a token; issue filing stays off";
     }
 
+    priorityDeckSubmitter = std::make_unique<PriorityDeckSubmitter>(PriorityDeckConfig::fromSettings(
+        [this](const QString &key, const QVariant &fallback) { return settingsCache->value(key, fallback); }));
+
     triggerCapPerCommand = qMax(1, settingsCache->value("game/trigger_cap_per_command", 25).toInt());
     triggerCapPerPlayer = qMax(1, settingsCache->value("game/trigger_cap_per_player", 50).toInt());
 

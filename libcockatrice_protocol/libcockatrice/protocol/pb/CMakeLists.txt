@@ -18,6 +18,7 @@ set(PROTO_FILES
     command_deck_download_public.proto
     command_deck_history_list.proto
     command_report_issue.proto
+    command_submit_priority_deck.proto
     command_deck_list.proto
     command_deck_list_other_user.proto
     command_deck_new_dir.proto
@@ -174,6 +175,7 @@ set(PROTO_FILES
     response_deck_download.proto
     response_deck_history_list.proto
     response_report_issue.proto
+    response_submit_priority_deck.proto
     response_deck_list.proto
     response_deck_share_create.proto
     response_deck_share_download.proto
