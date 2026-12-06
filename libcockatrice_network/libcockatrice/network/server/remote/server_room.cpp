@@ -373,6 +373,11 @@ Response::ResponseCode Server_Room::processJoinGameCommand(const Command_JoinGam
 
     QMutexLocker gameLocker(&game->gameMutex);
 
+    // Commander-rules games are closed to clients that do not advertise the feature, whatever the role.
+    if (game->getCommanderRules() && !userInterface->hasClientFeature(COMMANDER_RULES_CLIENT_FEATURE)) {
+        return Server_AbstractUserInterface::refuseCommanderRulesClient(rc);
+    }
+
     GameRoleInfo roleInfo{.isJudge = cmd.join_as_judge(), .isSpectator = cmd.spectator()};
     Response::ResponseCode result = game->checkJoin(
         userInterface->getUserInfo(), QString::fromStdString(cmd.password()), roleInfo, cmd.override_restrictions());

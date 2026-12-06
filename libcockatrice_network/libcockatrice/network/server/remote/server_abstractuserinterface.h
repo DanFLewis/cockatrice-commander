@@ -24,6 +24,12 @@ class Message;
 } // namespace protobuf
 } // namespace google
 
+/**
+ * Client feature a session must advertise at login to create or enter a commander-rules game.
+ * The desktop client does not advertise it and is therefore refused for those games.
+ */
+inline constexpr char COMMANDER_RULES_CLIENT_FEATURE[] = "commander_rules_v1";
+
 class Server_AbstractUserInterface : public ServerInfo_User_Container
 {
 private:
@@ -43,6 +49,23 @@ public:
     ~Server_AbstractUserInterface() override
     {
     }
+
+    /**
+     * @brief Whether the session advertised the named client feature at login.
+     *
+     * Interfaces that are not a directly connected client (for example users relayed over ISL)
+     * report true; the connection that owns the real session applies its own gate.
+     */
+    [[nodiscard]] virtual bool hasClientFeature(const QString & /* feature */) const
+    {
+        return true;
+    }
+
+    /**
+     * @brief Refuses a commander-rules create or join: queues a server message with the reason.
+     * @return The response code to return (RespClientUpdateRequired).
+     */
+    static Response::ResponseCode refuseCommanderRulesClient(ResponseContainer &rc);
 
     virtual int getLastCommandTime() const = 0;
     virtual bool addSaidMessageSize(int size) = 0;

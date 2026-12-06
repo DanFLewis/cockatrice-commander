@@ -18,6 +18,7 @@
 #include <QReadLocker>
 #include <QReadWriteLock>
 #include <QString>
+#include <libcockatrice/protocol/pb/event_server_message.pb.h>
 #include <google/protobuf/descriptor.h>
 #include <google/protobuf/message.h>
 #include <qlogging.h>
@@ -144,4 +145,13 @@ void Server_AbstractUserInterface::joinPersistentGames(ResponseContainer &rc)
         game->createGameJoinedEvent(participant, rc, true);
     }
     server->roomsLock.unlock();
+}
+
+Response::ResponseCode Server_AbstractUserInterface::refuseCommanderRulesClient(ResponseContainer &rc)
+{
+    Event_ServerMessage event;
+    event.set_message(std::string("Commander-rules games need a client that supports the \"") +
+                      COMMANDER_RULES_CLIENT_FEATURE + "\" feature. This client does not; use webatrice.");
+    rc.enqueuePostResponseItem(ServerMessage::SESSION_EVENT, prepareSessionEvent(event));
+    return Response::RespClientUpdateRequired;
 }
