@@ -167,7 +167,7 @@ protected:
         rng = nullptr;
     }
 
-    void startGame()
+    void startGame(bool automate = true)
     {
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
@@ -185,7 +185,7 @@ protected:
                           .shareDecklistsOnLoad = false,
                           .shufflePlayers = false,
                           .commanderRules = false,
-                          .automateCardEffects = true};
+                          .automateCardEffects = automate};
         game = new Server_Game(config, &room);
         ResponseContainer rc(0);
         for (auto *ui : uis) {
@@ -342,6 +342,17 @@ TEST_F(PumpDefinedTest, DawnsTruceUnpromisedGivesOnlyHexproof)
     const QStringList kept = game->eotKeywordsOf(players[0]->getPlayerId(), mine->getId());
     EXPECT_TRUE(kept.contains("Hexproof"));
     EXPECT_FALSE(kept.contains("Indestructible"));
+}
+
+TEST_F(PumpDefinedTest, AutomationOffGrantsNothing)
+{
+    NEED_SCRIPTS();
+    startGame(false);
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Dawn's Truce", ZoneNames::STACK);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    EXPECT_TRUE(game->eotKeywordsOf(players[0]->getPlayerId(), mine->getId()).isEmpty());
 }
 
 } // namespace
