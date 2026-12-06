@@ -80,7 +80,8 @@ def parse_decklist(text):
 
 
 def split_commanders(text):
-    parts = re.split(r"\s*(?:\n|;|\+| & )\s*", text.strip())
+    # " / " (single slash) separates partners in the S1 converter's deck files; "//" is a split or MDFC card.
+    parts = re.split(r"\s*(?:\n|;|\+| & |(?<!/)\s/\s(?!/))\s*", text.strip())
     return [normalize_name(p) for p in parts if p.strip()]
 
 
@@ -208,7 +209,7 @@ def load_existing(out_dir):
             continue
         p = os.path.join(out_dir, fn)
         meta, cards = read_deck_file(p)
-        cmds = split_commanders((meta.get("commander") or [""])[0].replace(" + ", "\n"))
+        cmds = split_commanders((meta.get("commander") or [""])[0])
         found[deck_hash(cmds, cards)] = (p, meta, cards)
     return found
 

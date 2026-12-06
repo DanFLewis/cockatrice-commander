@@ -142,6 +142,21 @@ class WebatriceTests(unittest.TestCase):
                          [(1, "Thrasios, Triton Hero"), (1, "Tymna the Weaver"), (1, "Sol Ring")])
         self.assertEqual(p["url"], "")
 
+    def test_slash_partners_from_s1_files(self):
+        self.assertEqual(s.split_commanders("Thrasios, Triton Hero / Tymna the Weaver"),
+                         ["Thrasios, Triton Hero", "Tymna the Weaver"])
+        self.assertEqual(s.split_commanders("Esika, God of the Tree // The Prismatic Bridge"),
+                         ["Esika, God of the Tree // The Prismatic Bridge"])
+
+    def test_s1_partner_file_dedupes(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "p.txt"), "w", encoding="utf-8") as f:
+                f.write("# name: P\n# commander: Thrasios, Triton Hero / Tymna the Weaver\n"
+                        "1 Thrasios, Triton Hero\n1 Tymna the Weaver\n1 Sol Ring\n")
+            i = issue(10, self.BODY, title="Priority deck: Partners")
+            r = s.process_issue(i, d, s.load_existing(d))
+            self.assertEqual(r["action"], "vote")
+
     def test_unlabeled_title_candidate(self):
         self.assertTrue(s.is_candidate({"title": "Priority deck: Partners", "labels": []}))
         self.assertTrue(s.is_candidate({"title": "x", "labels": [{"name": "deck-priority"}]}))
