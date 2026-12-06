@@ -765,6 +765,8 @@ private:
     }
 
     /// Answers every open prompt with the first legal choice. Any seat can be the responder.
+    QHash<int, int> modeRotation;
+
     void answerPrompts()
     {
         for (int guard = 0; guard < 20 && !failed; ++guard) {
@@ -788,7 +790,10 @@ private:
             // Try the first legal choice, then the other options one by one, then cancel.
             QList<GameCommand> attempts;
             const int optionCount = prompt.options_size();
-            for (int first = 0; first < qMax(1, optionCount); ++first) {
+            // A re-asked prompt for the same source rotates the starting option, so a mode with no legal target is not retried forever.
+            const int rotate = modeRotation[int(prompt.source_card_id())]++;
+            for (int k = 0; k < qMax(1, optionCount); ++k) {
+                const int first = (k + rotate) % qMax(1, optionCount);
                 GameCommand c;
                 auto *cmd = c.MutableExtension(Command_PromptResponse::ext);
                 cmd->set_prompt_id(prompt.prompt_id());
@@ -830,6 +835,12 @@ private:
             bool answered = false;
             for (const GameCommand &attempt : attempts) {
                 if (send(seat, attempt, "prompt kind " + QString::number(int(prompt.kind()))) == Response::RespOk) {
+                    answered = true;
+                    break;
+                }
+                // A refused attempt can still close the prompt (no legal target for that mode): treat that as handled.
+                const Event_GameStateChanged after = SimGameAccess::snapshot(game, players[viewerSeat()], true);
+                if (!after.has_pending_prompt() || after.pending_prompt().prompt_id() != prompt.prompt_id()) {
                     answered = true;
                     break;
                 }
