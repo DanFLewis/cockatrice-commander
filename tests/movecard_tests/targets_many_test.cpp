@@ -309,8 +309,8 @@ TEST_F(TargetsManyTest, TheRealScriptsNoLongerReportTargetsMany)
     }
     EXPECT_TRUE(reasonsOf(server.library, "Tear Asunder").isEmpty());
     EXPECT_TRUE(reasonsOf(server.library, "Comet Storm").isEmpty());
-    // The gift is not modelled, so the count that picks the targets stays an expression the audit names.
-    EXPECT_TRUE(reasonsOf(server.library, "Into the Flood Maw").contains("expr:ChangeZone.TargetMin"));
+    // The gift is modelled, so the count that picks the targets is now an expression the server evaluates.
+    EXPECT_FALSE(reasonsOf(server.library, "Into the Flood Maw").contains("expr:ChangeZone.TargetMin"));
 }
 
 TEST_F(TargetsManyTest, UnkickedTearAsunderTakesOneArtifactOrEnchantment)
