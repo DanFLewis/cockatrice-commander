@@ -101,6 +101,10 @@ struct EffectPlanContext
     QList<Server_Player *> players;         ///< the players still in the game
     /// The players a Defined$ value names (You, Player, Opponent, ChosenPlayer...).
     std::function<QList<Server_Player *>(const QString &defined)> definedPlayers;
+    /// PLAYER-SUBJECTS S1: what definedresolver::resolvePlayers reads besides the offered trigger on `spell`. Set by the
+    /// resolver as it plans; null when the chain has no such player yet.
+    Server_Player *chosenPlayer = nullptr;        ///< the player an earlier ChoosePlayer picked
+    Server_Player *targetedController = nullptr;  ///< whose zone the link's single target is in
     /// The link's one target, read from the caster's arrow; set only when the link has ValidTgts$.
     bool targeted = false;
     Server_Player *targetPlayer = nullptr;

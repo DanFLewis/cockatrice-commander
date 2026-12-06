@@ -7,6 +7,7 @@
 
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 #include <algorithm>
@@ -158,6 +159,55 @@ QString resolveCards(const rules::DefinedSpec &spec,
             break;
     }
     return QStringLiteral("Defined$ %1 is not resolved by the server yet").arg(spec.form);
+}
+
+QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &ctx, QList<Server_Player *> &out)
+{
+    using Kind = rules::PlayerSpec::Kind;
+    auto one = [&](Server_Player *p) {
+        if (p && !p->getConceded()) {
+            out.append(p);
+        }
+    };
+    auto byId = [&](int id) { one(effecthandlers::findLivePlayer(ctx.game, id)); };
+    // Triggered*: the offer token's record; resolve reads the token, so nothing here is stored.
+    const Server_Card *offer = ctx.spell;
+    switch (spec.kind) {
+        case Kind::ChosenPlayer:
+            one(ctx.chosenPlayer);
+            return {};
+        case Kind::RememberedPlayer:
+            byId(spec.rememberedId);
+            return {};
+        case Kind::TargetedController:
+            one(ctx.targetedController);
+            return {};
+        case Kind::TriggeredPlayer:
+        case Kind::TriggeredActivator:
+        case Kind::TriggeredCardController:
+            if (offer) {
+                byId(offer->getOfferedEventPlayer());
+            }
+            return {};
+        case Kind::TriggeredCardOwner:
+            if (offer) {
+                byId(offer->getOfferedEventOwner());
+            }
+            return {};
+        case Kind::You:
+        case Kind::Each:
+        case Kind::Opponents:
+            for (Server_Player *p : ctx.players) {
+                const bool you = p == ctx.caster;
+                if (spec.kind == Kind::Each || (spec.kind == Kind::You) == you) {
+                    out.append(p);
+                }
+            }
+            return {};
+        case Kind::Unsupported:
+            break;
+    }
+    return QStringLiteral("Defined$ %1 names players the server does not read; resolve it by hand").arg(spec.form);
 }
 
 } // namespace definedresolver

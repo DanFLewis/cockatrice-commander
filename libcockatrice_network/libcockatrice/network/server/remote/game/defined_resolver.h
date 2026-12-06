@@ -9,6 +9,7 @@
 namespace rules
 {
 struct DefinedSpec;
+struct PlayerSpec;
 }
 
 /**
@@ -27,6 +28,11 @@ QString resolveCards(const rules::DefinedSpec &spec,
                      const EffectPlanContext &ctx,
                      const QString &zoneName,
                      QList<EffectTarget> &out);
+
+/// Players @p spec names, in the order of ctx.players (turn order), conceded players dropped. An empty @p out with an
+/// empty return is not a refusal (the named player left). Returns a refusal reason, with @p out empty, for a form
+/// the parser does not know: an unknown form never means "every opponent".
+QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &ctx, QList<Server_Player *> &out);
 
 } // namespace definedresolver
 
