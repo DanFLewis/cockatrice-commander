@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+#include "game/defined_resolver.h"
 #include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
@@ -34,6 +35,8 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/player_spec.h>
+#include <libcockatrice/rules/repeat_each.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -724,3 +727,69 @@ TEST_F(DefinedResolverTest, AFormTheServerCannotReadChangesNothing)
 }
 
 } // namespace
+
+// PLAYER-SUBJECTS S1: definedresolver::resolvePlayers on a three-player game.
+namespace
+{
+QList<int> idsOf(const QList<Server_Player *> &list)
+{
+    QList<int> result;
+    for (const Server_Player *p : list) {
+        result.append(p->getPlayerId());
+    }
+    return result;
+}
+} // namespace
+
+TEST_F(DefinedResolverTest, ResolvePlayersNamesYouEachAndEveryOpponent)
+{
+    startGame();
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.caster = players[1];
+    ctx.players = {players[0], players[1], players[2]};
+    auto run = [&](const char *form) {
+        QList<Server_Player *> out;
+        EXPECT_TRUE(definedresolver::resolvePlayers(rules::PlayerSpec::parse(form), ctx, out).isEmpty()) << form;
+        return idsOf(out);
+    };
+    EXPECT_EQ(run("You"), QList<int>{players[1]->getPlayerId()});
+    EXPECT_EQ(run("Player").size(), 3);
+    EXPECT_EQ(run("Opponent"), (QList<int>{players[0]->getPlayerId(), players[2]->getPlayerId()}));
+    EXPECT_EQ(run("Player.Opponent"), run("Opponent"));
+}
+
+TEST_F(DefinedResolverTest, ResolvePlayersReadsChosenTargetedControllerAndRememberedPlayers)
+{
+    startGame();
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.caster = players[0];
+    ctx.players = {players[0], players[1], players[2]};
+    QList<Server_Player *> out;
+    EXPECT_TRUE(definedresolver::resolvePlayers(rules::PlayerSpec::parse("ChosenPlayer"), ctx, out).isEmpty());
+    EXPECT_TRUE(out.isEmpty()) << "no player chosen yet";
+    ctx.chosenPlayer = players[2];
+    ctx.targetedController = players[1];
+    EXPECT_TRUE(definedresolver::resolvePlayers(rules::PlayerSpec::parse("ChosenPlayer"), ctx, out).isEmpty());
+    EXPECT_TRUE(definedresolver::resolvePlayers(rules::PlayerSpec::parse("TargetedController"), ctx, out).isEmpty());
+    const QString remembered = QStringLiteral("%1:%2").arg(rules::kRememberedPlayer).arg(players[2]->getPlayerId());
+    EXPECT_TRUE(definedresolver::resolvePlayers(rules::PlayerSpec::parse(remembered), ctx, out).isEmpty());
+    EXPECT_EQ(idsOf(out),
+              (QList<int>{players[2]->getPlayerId(), players[1]->getPlayerId(), players[2]->getPlayerId()}));
+}
+
+TEST_F(DefinedResolverTest, ResolvePlayersRefusesAnUnknownFormInsteadOfNamingEveryOpponent)
+{
+    startGame();
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.caster = players[0];
+    ctx.players = {players[0], players[1], players[2]};
+    for (const char *form : {"Player.Other", "TargetedOwner", "Targeted & You", "Teammate"}) {
+        QList<Server_Player *> out;
+        const QString reason = definedresolver::resolvePlayers(rules::PlayerSpec::parse(form), ctx, out);
+        EXPECT_TRUE(reason.contains(QString(form))) << form;
+        EXPECT_TRUE(out.isEmpty()) << form;
+    }
+}

@@ -1,0 +1,42 @@
+#ifndef RULES_PLAYER_SPEC_H
+#define RULES_PLAYER_SPEC_H
+
+#include <QString>
+
+namespace rules
+{
+
+/**
+ * PLAYER-SUBJECTS S1: the player-valued `Defined$` forms the server resolves, parsed once. The server reads it in
+ * definedresolver::resolvePlayers. Parse-time only: no state, nothing to serialize or undo. A form the parser does
+ * not know is Unsupported and the resolver refuses it (it never means "every opponent").
+ */
+struct PlayerSpec
+{
+    enum class Kind
+    {
+        Unsupported,
+        You,                     ///< `You`
+        Each,                    ///< `Player`
+        Opponents,               ///< `Opponent`, `Player.Opponent`: every player but the caster
+        ChosenPlayer,            ///< the player an earlier ChoosePlayer picked
+        RememberedPlayer,        ///< the player this RepeatEach iteration is on (repeat_each.h)
+        TargetedController,      ///< whose zone the link's single target is in
+        TriggeredPlayer,         ///< the offered trigger's event player
+        TriggeredActivator,      ///< the player who cast the spell or activated the ability
+        TriggeredCardController, ///< the controller of the triggering card
+        TriggeredCardOwner       ///< the owner of the triggering card
+    };
+
+    Kind kind = Kind::Unsupported;
+    QString form;           ///< the value as written, trimmed
+    int rememberedId = -1;  ///< RememberedPlayer: the iteration's player id
+
+    static PlayerSpec parse(const QString &value);
+    /// True for the Triggered* kinds, which read the offered trigger's event record.
+    bool usesTriggered() const;
+};
+
+} // namespace rules
+
+#endif

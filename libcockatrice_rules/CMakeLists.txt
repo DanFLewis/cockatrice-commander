@@ -3,7 +3,7 @@ set(HEADERS libcockatrice/rules/alt_cast_spec.h libcockatrice/rules/animate_spec
             libcockatrice/rules/card_script_library.h libcockatrice/rules/combat_restriction.h libcockatrice/rules/static_condition.h
             libcockatrice/rules/commander_pairing.h libcockatrice/rules/cost.h libcockatrice/rules/cost_modifier.h
             libcockatrice/rules/control_spec.h libcockatrice/rules/copy_spec.h libcockatrice/rules/cost_payment.h
-            libcockatrice/rules/count_expr.h libcockatrice/rules/defined_spec.h libcockatrice/rules/effect_registry.h libcockatrice/rules/effects/effect_static.h
+            libcockatrice/rules/count_expr.h libcockatrice/rules/defined_spec.h libcockatrice/rules/player_spec.h libcockatrice/rules/effect_registry.h libcockatrice/rules/effects/effect_static.h
             libcockatrice/rules/etb_counter.h
             libcockatrice/rules/flow_spec.h libcockatrice/rules/hand_size_static.h libcockatrice/rules/play_permission_static.h libcockatrice/rules/untap_other_static.h libcockatrice/rules/panharmonicon_static.h libcockatrice/rules/keyword_grant.h libcockatrice/rules/ability_grant.h
             libcockatrice/rules/mana_ability.h libcockatrice/rules/pt_static.h libcockatrice/rules/parsed_specs.h libcockatrice/rules/branch_spec.h libcockatrice/rules/repeat_each.h libcockatrice/rules/replacement_spec.h libcockatrice/rules/saga_spec.h
@@ -21,7 +21,7 @@ add_library(
                              libcockatrice/rules/card_script_library.cpp libcockatrice/rules/combat_restriction.cpp libcockatrice/rules/static_condition.cpp
                              libcockatrice/rules/commander_pairing.cpp libcockatrice/rules/cost.cpp
                              libcockatrice/rules/effects/multiply_counter.cpp
-                             libcockatrice/rules/cost_modifier.cpp libcockatrice/rules/count_expr.cpp libcockatrice/rules/defined_spec.cpp
+                             libcockatrice/rules/cost_modifier.cpp libcockatrice/rules/count_expr.cpp libcockatrice/rules/defined_spec.cpp libcockatrice/rules/player_spec.cpp
                              libcockatrice/rules/control_spec.cpp libcockatrice/rules/copy_spec.cpp
                              libcockatrice/rules/effects/amass.cpp libcockatrice/rules/effects/protection.cpp
                              libcockatrice/rules/cost_payment.cpp
