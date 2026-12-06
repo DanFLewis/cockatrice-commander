@@ -2,7 +2,6 @@
 #define SUBMISSION_QUEUE_H
 
 #include "ratelimiter.h"
-#include "submission_features.h"
 #include "submission_store.h"
 
 #include <QDateTime>

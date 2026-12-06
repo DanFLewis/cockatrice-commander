@@ -10,26 +10,14 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <memory>
 #include <QMap>
+#include <QCoreApplication>
+#include <QLibraryInfo>
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTemporaryDir>
 
-
-namespace
-{
-/// The issue pipeline constant is off in the shipped code; these tests exercise the "on" behavior, so force it.
-class IssuePipelineOn : public ::testing::Environment
-{
-public:
-    void SetUp() override
-    {
-        submission_features::issuePipelineOverride() = 1;
-    }
-};
-[[maybe_unused]] ::testing::Environment *const issuePipelineEnv = ::testing::AddGlobalTestEnvironment(new IssuePipelineOn);
-} // namespace
 
 namespace
 {
@@ -174,7 +162,7 @@ TEST_F(SubmissionQueueTest, NoCommanderIsInvalidWithAMessage)
     in.bannerCard.clear();
     in.commander.clear();
     EXPECT_EQ(s.submitDeck(in, t0).status, Status::Invalid);
-    EXPECT_TRUE(files().isEmpty());
+    EXPECT_TRUE(all().isEmpty());
 }
 
 TEST_F(SubmissionQueueTest, PendingExactDuplicateRejectedUntilHandled)
@@ -234,7 +222,7 @@ TEST_F(SubmissionQueueTest, IssueReportValidation)
     EXPECT_EQ(bad([](auto &in) { in.title = QString(121, 't'); }), Status::Invalid);
     EXPECT_EQ(bad([](auto &in) { in.body = "  \n"; }), Status::Invalid);
     EXPECT_EQ(bad([](auto &in) { in.body = QString(8001, 'b'); }), Status::Invalid);
-    EXPECT_TRUE(files().isEmpty());
+    EXPECT_TRUE(all().isEmpty());
     auto edge = issue();
     edge.title = QString(120, 't');
     edge.body = QString(8000, 'b');
@@ -267,7 +255,7 @@ TEST_F(SubmissionQueueTest, InvalidDeckInputs)
     EXPECT_EQ(bad([](auto &in) { in.decklist = "Sol Ring"; }), Status::Invalid);
     EXPECT_EQ(bad([](auto &in) { in.decklist = "0 Sol Ring"; }), Status::Invalid);
     EXPECT_EQ(bad([](auto &in) { in.decklist = "1 # name: x"; }), Status::Invalid);
-    EXPECT_TRUE(files().isEmpty());
+    EXPECT_TRUE(all().isEmpty());
 }
 
 TEST_F(SubmissionQueueTest, CardLineCountBounds)
@@ -304,7 +292,7 @@ TEST_F(SubmissionQueueTest, RateLimitFivePerAccountPerKind)
     const auto sixth = s.submitDeck(sample(9), t0.addSecs(10));
     EXPECT_EQ(sixth.status, Status::RateLimited);
     EXPECT_GT(sixth.retryAfterSeconds, 0);
-    EXPECT_EQ(files().size(), 5);
+    EXPECT_EQ(all().size(), 5);
 
     // Issue reports have their own allowance.
     for (int i = 0; i < 5; ++i) {
@@ -536,6 +524,7 @@ class SqliteSubmissionTest : public ::testing::Test
 protected:
     void SetUp() override
     {
+        QCoreApplication::addLibraryPath(QLibraryInfo::path(QLibraryInfo::PluginsPath)); // gtest_main has no QCoreApplication
         if (!QSqlDatabase::isDriverAvailable("QSQLITE")) {
             GTEST_SKIP() << "QSQLITE driver not available in this build";
         }
@@ -650,46 +639,3 @@ TEST_F(SqliteSubmissionTest, GapCapDropsOldestPending)
     EXPECT_EQ(q.list().total, 4);
 }
 
-// ---- issue pipeline switch ----------------------------------------------------------------------------------
-
-TEST(IssuePipelineSwitchTest, ShippedConstantIsOff)
-{
-    EXPECT_FALSE(kIssueReportPipelineEnabled);
-    auto &forced = submission_features::issuePipelineOverride();
-    const int before = forced.exchange(-1);
-    EXPECT_FALSE(issueReportPipelineEnabled());
-    forced = before;
-}
-
-TEST_F(SubmissionQueueTest, PipelineOffRefusesIssuesAndGapsAndListsDecksOnly)
-{
-    auto s = make(0);
-    const auto deck = s.submitDeck(sample(), t0);
-    const auto issueOut = s.submitIssue(issue(), t0);
-    const auto gap = s.enqueueGap(QJsonObject{{"game_key", "k"}}, t0);
-    ASSERT_EQ(deck.status, Status::Ok);
-    ASSERT_EQ(issueOut.status, Status::Ok);
-    ASSERT_EQ(gap.status, Status::Ok);
-    EXPECT_EQ(s.list().total, 3); // pipeline on: everything is listed
-
-    auto &forced = submission_features::issuePipelineOverride();
-    forced = 0;
-    EXPECT_EQ(s.submitIssue(issue(), t0.addSecs(1)).status, Status::NotConfigured);
-    EXPECT_EQ(s.enqueueGap(QJsonObject{{"game_key", "k"}}, t0.addSecs(1)).status, Status::NotConfigured);
-    EXPECT_EQ(s.submitDeck(sample(7), t0.addSecs(1)).status, Status::Ok); // decks are unaffected
-    EXPECT_EQ(all().size(), 4); // nothing new was written for issues or gaps
-
-    SubmissionList list = s.list();
-    EXPECT_EQ(list.total, 2);
-    for (const SubmissionItem &item : list.items) {
-        EXPECT_EQ(item.kind, SubmissionKind::PriorityDeck);
-    }
-    SubmissionFilter f;
-    f.kind = SubmissionKind::IssueReport;
-    EXPECT_TRUE(s.list(f).items.isEmpty());
-    f.kind = SubmissionKind::GapReport;
-    EXPECT_TRUE(s.list(f).items.isEmpty());
-    f.kind = SubmissionKind::PriorityDeck;
-    EXPECT_EQ(s.list(f).total, 2);
-    forced = 1;
-}

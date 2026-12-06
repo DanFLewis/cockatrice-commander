@@ -39,14 +39,6 @@ public:
 class GapQueueTest : public ::testing::Test
 {
 protected:
-    void SetUp() override
-    {
-        submission_features::issuePipelineOverride() = 1; // the shipped switch is off; most tests need it on
-    }
-    void TearDown() override
-    {
-        submission_features::issuePipelineOverride() = -1;
-    }
     QTemporaryDir dir;
     GapQueueServer server;
     Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
@@ -152,22 +144,6 @@ TEST_F(GapQueueTest, AutomationOffEnqueuesNothing)
     game->flushGaps("ended");
     delete game;
     EXPECT_TRUE(queue.list().items.isEmpty());
-}
-
-TEST_F(GapQueueTest, PipelineSwitchOffWritesNothingToTheTable)
-{
-    submission_features::issuePipelineOverride() = 0;
-    SubmissionQueue queue = makeQueue();
-    gaplog::QueueGapSink sink(&queue);
-    server.sink = &sink;
-    Server_Game *game = makeGame(true);
-    gaplog::recordGap(game, "valid:unknown", "Some Card");
-    delete game;
-    SubmissionFilter any;
-    any.status = SubmissionFilter::Status::Any;
-    EXPECT_TRUE(queue.list(any).items.isEmpty());
-    submission_features::issuePipelineOverride() = 1;
-    EXPECT_TRUE(queue.list(any).items.isEmpty()); // really nothing was stored
 }
 
 TEST_F(GapQueueTest, QueueOffEnqueuesNothingAndFileCopyIsOptional)

@@ -305,9 +305,6 @@ SubmissionOutcome SubmissionQueue::submitIssue(const QueuedIssueInput &input, co
     if (SubmissionOutcome off = refuseIfOff(); off.status != Status::Ok) {
         return off;
     }
-    if (!issueReportPipelineEnabled()) {
-        return refusal(Status::NotConfigured, QStringLiteral("Issue reports are not enabled on this server."));
-    }
 
     const QString title = cleanLine(input.title);
     if (title.isEmpty()) {
@@ -357,9 +354,6 @@ SubmissionOutcome SubmissionQueue::enqueueGap(const QJsonObject &payload, const 
     if (SubmissionOutcome off = refuseIfOff(); off.status != Status::Ok) {
         return off;
     }
-    if (!issueReportPipelineEnabled()) {
-        return refusal(Status::NotConfigured, QStringLiteral("Gap reports are not enabled on this server."));
-    }
     if (payload.isEmpty() || cfg.maxPendingGaps <= 0) {
         return refusal(Status::Invalid, QStringLiteral("Nothing to queue."));
     }
@@ -389,13 +383,6 @@ SubmissionList SubmissionQueue::list(SubmissionFilter filter) const
     SubmissionList result;
     if (!isEnabled()) {
         return result;
-    }
-    if (!issueReportPipelineEnabled()) {
-        // Only decks are listed while the issue pipeline is off.
-        if (filter.kind && *filter.kind != SubmissionKind::PriorityDeck) {
-            return result;
-        }
-        filter.kind = SubmissionKind::PriorityDeck;
     }
     filter.limit = std::clamp(filter.limit, 1, static_cast<int>(maxListLimit));
     filter.offset = qMax(0, filter.offset);
