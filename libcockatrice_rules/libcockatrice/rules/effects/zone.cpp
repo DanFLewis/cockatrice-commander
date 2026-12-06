@@ -283,9 +283,14 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
     }
     static const QSet<QString> allowed = {"ValidTgts", "Origin",    "Destination", "LibraryPosition",
                                           "TargetMin", "TargetMax", "ChangeNum", "RememberChanged", "Imprint", "TgtZone",
-                                          "RememberTargets", "GainControl"};
+                                          "RememberTargets", "GainControl", "RememberLKI"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     reasons.append(imprintReasons(ability));
+    // REANIMATE-LKI: `RememberLKI$ True` remembers the moved cards like RememberTargets; the later links read the
+    // values they had before the move (the plan-time snapshot).
+    if (ability.has(QStringLiteral("RememberLKI")) && ability.param(QStringLiteral("RememberLKI")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:ChangeZone.RememberLKI"));
+    }
     // BLINK: `RememberTargets$ True` remembers the targeted cards for the later links of the resolve (a flicker's
     // return); `GainControl$ True` puts a card from a graveyard onto the battlefield under the caster's control.
     if (ability.has(QStringLiteral("RememberTargets")) &&

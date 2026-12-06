@@ -123,6 +123,19 @@ const char *kScripts[][2] = {
     {"mon", "Name:Test Monument\nManaCost:1\nTypes:Sorcery\nA:SP$ Sacrifice | Defined$ You | SacValid$ Creature | RememberSacrificed$ True | SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ X | SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\nSVar:X:Remembered$CardPower\n"},
     {"shift", "Name:Test Shift\nManaCost:1\nTypes:Sorcery\nA:SP$ Sacrifice | Defined$ You | Amount$ 2 | SacValid$ Creature | RememberSacrificed$ True | Optional$ True | SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ X | SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\nSVar:X:Remembered$Amount\n"},
     {"wind", "Name:Test Wind\nManaCost:1\nTypes:Sorcery\nA:SP$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose | DiscardValid$ Creature | RememberDiscarded$ True | SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ X | SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\nSVar:X:Remembered$CardManaCost\n"},
+    {"rean", "Name:Test Reanimate
+ManaCost:B
+Types:Sorcery
+A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | GainControl$ True | ValidTgts$ Creature | ChangeNum$ 1 | RememberLKI$ True | SubAbility$ DBLose
+SVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ X | SubAbility$ DBCleanup
+SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True
+SVar:X:RememberedLKI$CardManaCost
+"},
+    {"colossus", "Name:Test Colossus
+ManaCost:3 G G
+Types:Creature Golem
+PT:5/5
+"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:3/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -130,7 +143,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Monument", "Test Shift", "Test Wind"}) {
+    for (const char *name : {"Test Monument", "Test Shift", "Test Wind", "Test Reanimate", "Test Colossus"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -351,6 +364,46 @@ TEST(LkiPaidSupportTest, RememberParamsAreSupported)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Sacrifice | SacValid$ Creature | RememberSacrificed$ True")), QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Sacrifice | SacValid$ Creature | RememberSacrificed$ False")).isEmpty());
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Discard | Mode$ Hand | Defined$ You | RememberDiscarded$ True")), QStringList{});
+}
+
+TEST(LkiPaidSupportTest, RememberLKIOnTargetedChangeZoneIsSupported)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    const QString base = "DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | GainControl$ True | ValidTgts$ Creature | RememberLKI$ ";
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(base + "True")), QStringList{});
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(base + "False")).isEmpty());
+}
+
+TEST_F(LkiPaidTest, ReanimatedCreatureLosesLifeEqualToItsManaValue)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Reanimate", ZoneNames::HAND);
+    Server_Card *target = place(players[1], "Test Colossus", ZoneNames::GRAVE);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_NE(target, nullptr);
+    ASSERT_EQ(moveCmd(players[0], {spell}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_CreateArrow::ext);
+        cmd->set_start_player_id(players[0]->getPlayerId());
+        cmd->set_start_zone(ZoneNames::STACK);
+        cmd->set_start_card_id(spell->getId());
+        cmd->set_target_player_id(players[1]->getPlayerId());
+        cmd->set_target_zone(ZoneNames::GRAVE);
+        cmd->set_target_card_id(target->getId());
+        ASSERT_EQ(send(players[0], command), Response::RespOk);
+    }
+    const int life = players[0]->getCounters().value(0)->getCount();
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Colossus"), 1);
+    EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life - 5) << "mana value 5 of the reanimated creature";
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoResolve::ext);
+    ASSERT_EQ(send(players[0], undo), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Colossus"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Colossus"), 0);
+    EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life);
 }
 
 TEST_F(LkiPaidTest, SacrificedCreatureKeepsItsPowerForTheDraw)
