@@ -27,6 +27,7 @@
 #include "server_card_effects.h"
 #include "server_combat.h"
 #include "server_effect_statics.h"
+#include "server_play_permissions.h"
 #include "server_prompt.h"
 #include "server_sba.h"
 #include "server_turn_hooks.h"
@@ -147,6 +148,7 @@ private:
     std::shared_ptr<const rules::TurnHistory> historyAtCommandStart = turnHistory;
     int turnHistoryEpoch = 0; ///< bumped when a turn begins; a record of an earlier turn can't restore the history
     rules::TurnHistory &editTurnHistory();
+    serverrules::PlayPermissionBook playBook; ///< PLAY-PERMISSION: stored grants (statics are derived from the board)
     void recordTurnHistory(const TriggerEvent &event);
     static constexpr int MAX_TURN_CAST_HISTORY = 200;
     QHash<const QObject *, int> sagaReadAhead; ///< see noteSagaReadAhead
@@ -413,6 +415,16 @@ public:
     std::shared_ptr<const rules::TurnHistory> getTurnHistory() const
     {
         return turnHistory;
+    }
+    /// PLAY-PERMISSION: stored play grants, and the count of lands @p playerId has played this turn (in TurnHistory, so it
+    /// resets with the turn). noteLandPlayed returns the new count; it counts nothing with automation off.
+    serverrules::PlayPermissionBook &getPlayBook()
+    {
+        return playBook;
+    }
+    int noteLandPlayed(int playerId)
+    {
+        return automateCardEffects ? ++editTurnHistory().landPlays[playerId] : 0;
     }
     int getTurnHistoryEpoch() const
     {

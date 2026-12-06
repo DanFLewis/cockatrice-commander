@@ -116,3 +116,4 @@ extendee, so the same number may appear under different extendees.
 - ALT-COST-PICK (alt-cost-pick): no new numbers. Reuses ServerInfo_Prompt.Kind PICK_CARDS = 2 / PICK_MODE = 3 and Command_PayCost.alt_cost = 9 (the pick is asked with a prompt, not a new field).
 - ALT-COST-ADVERTISE (alt-cost-advertise): NoticeType 64 `ALT_COST_PAID`. Message-local Response_CardSupport field 6 `alt_costs`, nested Response_CardSupport.AltCost fields 1-5 (index, text, cost, automated, reason).
 - LIFE-END (life-end): NoticeType 65 `GAME_END_EFFECT`. No others.
+- PLAY-PERMISSION (play-permission, 2026-12-06): NoticeType 66 `LAND_PLAY_LIMIT`; ServerInfo_PlayerProperties field 13 `play_state`. Message-local: new serverinfo_play_state.proto (ServerInfo_PlayPermission fields 1-6, ServerInfo_PlayState fields 1-3). No others.

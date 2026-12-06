@@ -679,7 +679,11 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &original, Resp
     const int resolvesBefore = g->getResolvesRecorded();
     const int manaBefore = getManaActionsRecorded();
     QList<QPair<int, int>> sagaOffers; // offers made after a resolve or mana tap; undo withdraws them with the rest
+    const serverrules::PlayCheck playCheck = serverrules::beginManualPlay(g, getPlayerId(), command);
     const Response::ResponseCode response = dispatchGameCommand(command, rc, ges);
+    if (response == Response::RespOk && type == GameCommand::MOVE_CARD) {
+        serverrules::finishManualPlay(g, getPlayerId(), playCheck, ges); // lands played, before triggers clear the entered list
+    }
     if (response == Response::RespOk && type != GameCommand::UNDO_RESOLVE) {
         offerEnterCopies(g, ges); // a card entering as a copy becomes one before its replacements and triggers
     }
@@ -720,6 +724,7 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &original, Resp
     // Leaving removes this participant and may close the game; removeParticipant recomputes and flushes for itself.
     g->recomputeStatics(ges);
     g->applyAdvisorySbas(ges, type == GameCommand::UNDO_RESOLVE);
+    serverrules::flushPlayState(g, ges);
     g->flushRulesState(ges);
     if (response == Response::RespOk) {
         // Step auto-advance, once this command's offers and prompts are in place so "nothing waits" is accurate.

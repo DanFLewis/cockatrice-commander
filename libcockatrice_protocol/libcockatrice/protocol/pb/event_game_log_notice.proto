@@ -154,6 +154,9 @@ message Event_GameLogNotice {
         // Automated card effects (LIFE-END): a LosesGame or WinsGame effect named the sender; card_name is its source and
         // reason is "loses" or "wins". Nothing ends: the player is only offered a concede, which they may decline.
         GAME_END_EFFECT = 65;
+        // Automated card effects (PLAY-PERMISSION): the player has now played more lands this turn than they may; value is
+        // the number played and card_id / card_name the land. Advisory only: the land stays where the player put it.
+        LAND_PLAY_LIMIT = 66;
     }
 
     extend GameEvent {

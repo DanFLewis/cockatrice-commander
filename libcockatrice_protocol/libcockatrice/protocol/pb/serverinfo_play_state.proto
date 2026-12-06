@@ -1,0 +1,32 @@
+syntax = "proto2";
+
+// One permission to play a card from a zone other than the hand (PLAY-PERMISSION). Advisory: a player can still move
+// any card by hand. The permission ends when the card leaves the zone, or sooner per duration.
+message ServerInfo_PlayPermission {
+    enum Duration {
+        // Until the end of the turn the permission was granted in.
+        THIS_TURN = 1;
+        // Until the start of the permitted player's next turn.
+        UNTIL_YOUR_NEXT_TURN = 2;
+        // For as long as the source card stays where it is (a static ability).
+        WHILE_SOURCE = 3;
+    }
+
+    // The player whose zone holds the card, and the zone name (graveyard, rfg, deck).
+    optional sint32 card_player_id = 1 [default = -1];
+    optional string zone = 2;
+    optional sint32 card_id = 3 [default = -1];
+    // The card that grants it; -1 when none is on the table (an effect that has ended its source).
+    optional sint32 source_player_id = 4 [default = -1];
+    optional sint32 source_card_id = 5 [default = -1];
+    optional Duration duration = 6;
+}
+
+// What a player may play beyond the usual (PLAY-PERMISSION). Sent in ServerInfo_PlayerProperties.play_state and replaced
+// whole by Event_PlayerPropertiesChanged whenever it changes. Only produced while automation is on.
+message ServerInfo_PlayState {
+    // Lands the player has played this turn (cleared when a turn begins) and how many they may play.
+    optional sint32 lands_played = 1;
+    optional sint32 max_land_plays = 2;
+    repeated ServerInfo_PlayPermission permissions = 3;
+}
