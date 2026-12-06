@@ -524,9 +524,15 @@ class SqliteSubmissionTest : public ::testing::Test
 protected:
     void SetUp() override
     {
-        QCoreApplication::addLibraryPath(QLibraryInfo::path(QLibraryInfo::PluginsPath)); // gtest_main has no QCoreApplication
+        // gtest_main has no QCoreApplication, and Qt finds SQL driver plugins only through one.
+        static int argc = 1;
+        static char arg0[] = "submission_queue_test";
+        static char *argv[] = {arg0, nullptr};
+        static QCoreApplication app(argc, argv);
         if (!QSqlDatabase::isDriverAvailable("QSQLITE")) {
-            GTEST_SKIP() << "QSQLITE driver not available in this build";
+            GTEST_SKIP() << "QSQLITE driver not available in this build; plugins=" << QLibraryInfo::path(QLibraryInfo::PluginsPath).toStdString()
+                         << " libs=" << QCoreApplication::libraryPaths().join(";").toStdString() << " drivers="
+                         << QSqlDatabase::drivers().join(",").toStdString();
         }
         db = QSqlDatabase::addDatabase("QSQLITE", "submission-test");
         db.setDatabaseName(":memory:");
