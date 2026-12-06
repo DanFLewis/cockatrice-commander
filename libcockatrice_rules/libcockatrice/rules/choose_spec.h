@@ -33,6 +33,26 @@ struct ChooseSpec
     static ChooseSpec parse(const ScriptAbility &link, const QStringList *creatureTypes = nullptr);
 };
 
+/**
+ * CHOSEN-STATE: `ChooseCard` of permanents, the caster choosing: "choose a creature you control" (`Defined$ You` or
+ * none, `ChoiceZone$ Battlefield` or none, `Choices$ <selector>`, `Amount$` / `MinAmount$` integers, `Mandatory$`).
+ * The chosen cards are what later links read as `Defined$ ChosenCard`; they are also kept on the source permanent
+ * for later resolves. `RememberChosen$` adds them to the resolve's remembered cards and `ImprintChosen$` imprints
+ * them on the source. Hidden zones, random choices, another player choosing and the rest leave @ref reasons filled.
+ */
+struct ChooseCardSpec
+{
+    QString choices;     ///< the `Choices$` selector
+    int amount = 1;      ///< most cards chosen
+    int minAmount = -1;  ///< fewest cards chosen; -1 when the script doesn't say (then `Mandatory$` decides)
+    bool mandatory = false;
+    bool rememberChosen = false;
+    bool imprintChosen = false;
+    QStringList reasons; ///< why the choice can't be automated; empty when it can
+
+    static ChooseCardSpec parse(const ScriptAbility &link);
+};
+
 /// The reasons the registered check gives for a ChooseType / ChooseColor @p link (parameters, who chooses, the list).
 QStringList checkChooseLink(const ScriptAbility &link);
 

@@ -44,12 +44,15 @@ struct CardFacts
     bool kicked = false;
     bool commanderKnown = false; ///< isCommander is meaningful (the server knows the card's commander flag)
     bool isCommander = false;
-    /// The source's chosen type and colour (ChooseType / ChooseColor), for `ChosenType`; sourceChosenKnown is false when
-    /// the facts were built without a source, which makes the property unanswerable. ChosenColor needs the card's
-    /// colours, which the facts don't carry, so it stays unsupported.
+    /// The source's chosen type and colour (ChooseType / ChooseColor), for `ChosenType` and `ChosenColor`;
+    /// sourceChosenKnown is false when the facts were built without a source, which makes the property unanswerable.
     bool sourceChosenKnown = false;
     QString sourceChosenType;
     QString sourceChosenColor;
+    /// CHOSEN-STATE: the card's colours as full names ("White", "Blue", ...), from its script's `Color:` line or mana
+    /// cost. colorsKnown is false when the server can't tell (no script, or something may change colours).
+    bool colorsKnown = false;
+    QStringList colors;
     /// FX-S4: `IsRemembered`: the card is among the objects an Effect remembered. rememberedKnown is false everywhere
     /// but when an Effect's own static is judged, which makes the property unanswerable.
     bool rememberedKnown = false;
@@ -60,6 +63,11 @@ struct CardFacts
     std::optional<int> xValue;
     bool countersKnown = false; ///< every counter on the card appears in counters (none unnamed)
 };
+
+/// CHOSEN-STATE: a face's colours as full names in WUBRG order, from its `Colors:` line (`red`, `white,blue`) when it
+/// has one, else from the coloured symbols of its mana cost (hybrid and Phyrexian symbols included). False when the
+/// mana cost can't be read.
+bool faceColors(const QString &colorsLine, const QString &manaCost, QStringList &out);
 
 enum class Match
 {
