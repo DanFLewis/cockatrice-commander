@@ -542,7 +542,6 @@ private:
     {
         QStringList lines;
         QStringList order;    ///< library positions
-        QStringList tokenIds; ///< "seat#id" of every ability token (trigger offer): ids are compared apart from the rest
     };
 
     /// Protobuf text format flattened to one "path.field: value" line per scalar, so a diff names the field.
@@ -568,7 +567,6 @@ private:
     Dump dumpState() const
     {
         Dump d;
-        QSet<int> tokIds;
         for (int p = 0; p < SEATS; ++p) {
             if (players[p]->getConceded()) {
                 d.lines << QString("%1: conceded").arg(seatName(p));
@@ -585,13 +583,6 @@ private:
                         info.clear_y();
                     }
                     QString label = QString::number(card->getId());
-                    if (info.ability_token()) {
-                        // A trigger offer's id is not stable across undo (reported once as an XFAIL); compare it by source.
-                        d.tokenIds << QString("%1#%2").arg(seatName(p)).arg(card->getId());
-                        tokIds.insert(card->getId());
-                        label = QString("tok%1.%2").arg(info.ability_source_id()).arg(info.ability_index());
-                        info.clear_id();
-                    }
                     d.lines << QString("%1.%2#%3 %4").arg(seatName(p), zname, label, QString::fromStdString(info.ShortDebugString()));
                 }
             }
@@ -608,10 +599,6 @@ private:
         snap.clear_seconds_elapsed();
         snap.clear_local_player_id();
         for (const QString &t : flatten("game ", QString::fromStdString(snap.DebugString()))) {
-            const int at = t.indexOf("card_id: ");
-            if (at >= 0 && tokIds.contains(t.mid(at + 9).toInt())) {
-                continue; // a trigger offer in the stack order: see tokenIds
-            }
             d.lines << t;
         }
         return d;
@@ -637,26 +624,9 @@ private:
     }
 
     /// Empty when the two dumps agree; library order only counts when @p compareOrder.
-    mutable bool lastTokenChurn = false;
-    mutable bool lastPositionOnly = false; ///< the last mismatch differed only in battlefield x/y slots
     QString compareDumps(const Dump &want, const Dump &got, bool compareOrder) const
     {
         QString diff = diffLines(want.lines, got.lines);
-        lastPositionOnly = false;
-        if (!diff.isEmpty()) {
-            static const QRegularExpression pos(" x: -?\\d+ y: -?\\d+");
-            QStringList a = want.lines, b = got.lines;
-            for (QString &l : a) {
-                l.remove(pos);
-            }
-            for (QString &l : b) {
-                l.remove(pos);
-            }
-            lastPositionOnly = diffLines(a, b).isEmpty();
-        }
-        if (diff.isEmpty() && want.tokenIds != got.tokenIds) {
-            lastTokenChurn = true;
-        }
         if (compareOrder && want.order != got.order) {
             diff += (diff.isEmpty() ? "" : "\n") + QString("  library order differs");
         }
@@ -675,8 +645,6 @@ private:
     static const QList<Xfail> &knownXfails()
     {
         static const QList<Xfail> list = {
-            {"undo-resolve", "arrow_list",
-             "undoing a resolved targeted spell puts it back on the stack but not its targeting arrow (the target is lost)", true},
         };
         return list;
     }
@@ -697,11 +665,6 @@ private:
         commandLog << "PROBE MISMATCH " + text;
         if (soft) {
             result.promptUndoWarnings << key;
-            return;
-        }
-        if (lastPositionOnly && kind.startsWith("undo-")) {
-            noteXfailOnce(kind + ":table-position",
-                          "undo gives every card back but not its battlefield slot (x/y swap places), so the layout the player saw changes");
             return;
         }
         for (const Xfail &x : knownXfails()) {
@@ -741,15 +704,10 @@ private:
             }
             return;
         }
-        lastTokenChurn = false;
         const QString undone = compareDumps(pre, dumpState(), !usedRng);
         if (!undone.isEmpty()) {
             reportProbe(combat ? "undo-combat-damage" : "undo-resolve", subject, undone, soft);
             return;
-        }
-        if (lastTokenChurn) {
-            noteXfailOnce("undo-resolve:trigger-offer-id",
-                          "undo re-offers a dropped trigger under a new card id (the stack card the client saw vanishes); compared by source here");
         }
         GameCommand redo = command;
         if (tokenSource >= 0 && !combat) {

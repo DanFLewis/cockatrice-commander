@@ -41,8 +41,6 @@ given by `--telemetry <file>`. Fields:
 
 ## Known server bugs the probe reports (XFAIL)
 
-The list is `Sim::knownXfails()` plus the id and position normalisations in `sim_runner.cpp`.
-
-- `undo-resolve:arrow_list`: undoing a resolved targeted spell puts it back on the stack but drops its targeting arrow.
-- `undo-resolve:trigger-offer-id`: undo re-offers a dropped trigger under a new card id.
-- `undo-*:table-position`: undo does not give battlefield cards back their x/y slot (two cards swap places).
+The list is `Sim::knownXfails()` in `sim_runner.cpp`. It is empty: the three earlier XFAILs (resolved targeted spell
+losing its arrow, trigger re-offered under a new card id, battlefield x/y swap on undo) were fixed by #333 and are now
+hard checks (ids and positions are compared exactly).
