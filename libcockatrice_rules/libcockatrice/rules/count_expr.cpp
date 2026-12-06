@@ -550,6 +550,9 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->listProp = prop;
         return node;
     }
+    if (head.startsWith(QLatin1String("Count$Sacrificed$")) || head.startsWith(QLatin1String("Count$Discarded$"))) {
+        return parseHead(head.mid(6), svars, depth, reasons); // written with the Count$ prefix: the same list read
+    }
     if (head.startsWith(QLatin1String("Remembered$")) || head.startsWith(QLatin1String("Targeted$")) ||
         head.startsWith(QLatin1String("Sacrificed$")) || head.startsWith(QLatin1String("Discarded$"))) {
         // `Remembered$CardPower`, `Targeted$CardManaCost`, `Remembered$Valid Card.nonLand`: one value summed over the

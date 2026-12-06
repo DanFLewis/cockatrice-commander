@@ -91,39 +91,14 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"forest", "Name:Forest
-Types:Basic Land Forest
-"},
+    {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     // Made-up cards in Forge syntax: a creature that sacrifices itself, an artifact that sacrifices another creature,
     // an artifact that discards, and a plain 4/4 and a 3-mana card to pay with.
-    {"ouphe", "Name:Test Ouphe
-ManaCost:4 G
-Types:Creature Ouphe
-PT:4/4
-A:AB$ Draw | Cost$ Sac<1/CARDNAME> | NumCards$ X
-SVar:X:Sacrificed$CardPower
-"},
-    {"altar", "Name:Test Altar
-ManaCost:2
-Types:Artifact
-A:AB$ Draw | Cost$ Sac<1/Creature> | NumCards$ X
-SVar:X:Count$Sacrificed$CardPower
-"},
-    {"pit", "Name:Test Pit
-ManaCost:2
-Types:Artifact
-A:AB$ Draw | Cost$ Discard<1/Card> | NumCards$ X
-SVar:X:Discarded$CardManaCost
-"},
-    {"brute", "Name:Test Brute
-ManaCost:3 G
-Types:Creature Brute
-PT:4/4
-"},
-    {"gem", "Name:Test Gem
-ManaCost:3
-Types:Artifact
-"},
+    {"ouphe", "Name:Test Ouphe\nManaCost:4 G\nTypes:Creature Ouphe\nPT:4/4\nA:AB$ Draw | Cost$ Sac<1/CARDNAME> | NumCards$ X\nSVar:X:Sacrificed$CardPower\n"},
+    {"altar", "Name:Test Altar\nManaCost:2\nTypes:Artifact\nA:AB$ Draw | Cost$ Sac<1/Creature> | NumCards$ X\nSVar:X:Count$Sacrificed$CardPower\n"},
+    {"pit", "Name:Test Pit\nManaCost:2\nTypes:Artifact\nA:AB$ Draw | Cost$ Discard<1/Card> | NumCards$ X\nSVar:X:Discarded$CardManaCost\n"},
+    {"brute", "Name:Test Brute\nManaCost:3 G\nTypes:Creature Brute\nPT:4/4\n"},
+    {"gem", "Name:Test Gem\nManaCost:3\nTypes:Artifact\n"},
 };
 
 std::string makeDeck()
@@ -503,3 +478,5 @@ TEST_F(CostPaidLkiTest, ManualPaymentLeavesTheAmountUnknown)
     resolve(p, token, resolveEvents);
     EXPECT_EQ(handSize(p), before) << "an unpaid-by-server sacrifice leaves the amount manual";
 }
+
+} // namespace
