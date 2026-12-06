@@ -193,6 +193,9 @@ const char *kScripts[][2] = {
                      "SVar:EffectTrig:Mode$ ChangesZone | Origin$ Any | Destination$ Graveyard | "
                      "ValidCard$ Card.!token+OppOwn | TriggerZones$ Command | Execute$ TrigLose\n"
                      "SVar:TrigLose:DB$ LoseLife | Defined$ TriggeredCardOwner | LifeAmount$ 1\n"},
+    {"sting", "Name:Test Sting\nManaCost:3 R\nTypes:Enchantment\n"
+              "T:Mode$ SpellCast | ValidCard$ Creature | ValidActivatingPlayer$ Opponent | TriggerZones$ Battlefield | "
+              "Execute$ TrigDmg\nSVar:TrigDmg:DB$ DealDamage | Defined$ TriggeredActivator | NumDmg$ 1\n"},
     {"hurt", "Name:Test Hurt\nManaCost:B\nTypes:Sorcery\nA:SP$ LoseLife | Defined$ Opponent | LifeAmount$ 3\n"},
     {"mill_spell", "Name:Test Mill Spell\nManaCost:U\nTypes:Sorcery\nA:SP$ Mill | Defined$ Opponent | NumCards$ 2\n"},
 };
@@ -206,7 +209,7 @@ std::string makeDeck()
                              "Test Zall Draw Any", "Test Zall Draw Land", "Test Zall Exile", "Test Bear",
                              "Test Untap Mill", "Test Life Lost Mill", "Test Life Lost Your Turn", "Test Magecraft",
                              "Test Mill Watcher", "Test Leave Gy", "Test Leave Table", "Test Grave Effect",
-                             "Test Hurt", "Test Mill Spell"}) {
+                             "Test Hurt", "Test Mill Spell", "Test Sting"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -682,6 +685,24 @@ TEST_F(EventTriggersTest, SpellCastOrCopyOffersOnMatchingCast)
     ASSERT_EQ(moveCmd(players[0], {instant}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1);
     EXPECT_EQ(offers(players[0])[0]->getName(), "Test Magecraft");
+}
+
+TEST_F(EventTriggersTest, TriggeredActivatorTakesDamageFromTheCasterOnly)
+{
+    startGame();
+    place(players[0], "Test Sting", ZoneNames::TABLE);
+    Server_Card *mine = place(players[0], "Test Bear", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {mine}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "ValidActivatingPlayer$ Opponent: your own cast does not trigger";
+
+    Server_Card *theirs = place(players[1], "Test Bear", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[1], {theirs}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    const int casterLife = players[1]->getLifeTotal();
+    const int watcherLife = players[0]->getLifeTotal();
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), casterLife - 1) << "Defined$ TriggeredActivator is the player who cast";
+    EXPECT_EQ(players[0]->getLifeTotal(), watcherLife);
 }
 
 TEST_F(EventTriggersTest, ZoneChangedOffersForMillLeaveGyLeaveTableAndEffectTriggeredOwner)

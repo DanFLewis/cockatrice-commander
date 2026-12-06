@@ -49,11 +49,7 @@ QStringList checkChangeZoneFromHand(const ScriptAbility &ability, bool playerCho
     if (ability.has(QStringLiteral("Hidden")) && ability.param(QStringLiteral("Hidden")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:ChangeZone.Hidden"));
     }
-    if (ability.has(QStringLiteral("ChangeType"))) {
-        for (const QString &part : ValidSelector::parse(ability.param(QStringLiteral("ChangeType"))).unsupported) {
-            reasons.append(QStringLiteral("valid:") + part);
-        }
-    }
+    reasons.append(checkChangeType(ability, svars));
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
     // CHOSEN-STATE: exiling a card from the hand is read only when it is imprinted on the source ("Imprint —").
     const bool imprintExile = destination == QLatin1String("Exile") && imprints(ability);
@@ -86,11 +82,7 @@ QStringList checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool play
     }
     reasons.append(checkChangeNum(ability, svars));
     reasons.append(imprintReasons(ability));
-    if (ability.has(QStringLiteral("ChangeType"))) {
-        for (const QString &part : ValidSelector::parse(ability.param(QStringLiteral("ChangeType"))).unsupported) {
-            reasons.append(QStringLiteral("valid:") + part);
-        }
-    }
+    reasons.append(checkChangeType(ability, svars));
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
     static const QSet<QString> destinations = {"Hand", "Battlefield", "Library", "Exile"};
     if (!destinations.contains(destination)) {
@@ -118,9 +110,7 @@ QStringList checkChangeZoneFromBattlefieldPick(const ScriptAbility &ability, boo
     if (ability.param(QStringLiteral("Hidden")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("targets:none"));
     }
-    for (const QString &part : ValidSelector::parse(ability.param(QStringLiteral("ChangeType"))).unsupported) {
-        reasons.append(QStringLiteral("valid:") + part);
-    }
+    reasons.append(checkChangeType(ability, svars));
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
     static const QSet<QString> destinations = {"Hand", "Graveyard", "Exile", "Library"};
     if (!destinations.contains(destination)) {

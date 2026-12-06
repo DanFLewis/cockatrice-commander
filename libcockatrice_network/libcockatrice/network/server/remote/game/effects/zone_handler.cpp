@@ -724,13 +724,23 @@ private:
             return QStringLiteral("the %1 is unavailable").arg(origin);
         }
         const QString valid = spec.changeType.isEmpty() ? QStringLiteral("Card") : spec.changeType;
-        const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
+        const rules::ValidSelector selector = rules::ValidSelector::parse(valid, true);
         if (!selector.isSupported()) {
             return manual;
+        }
+        // cmcLEX style tests read X from the ability's SVar (xPaid, a sacrificed card's value, a land count, ...).
+        std::optional<int> selectorX;
+        if (selector.usesX()) {
+            int xv = 0;
+            if (!effectsupport::evalAmount(QStringLiteral("X"), ctx, &xv)) {
+                return manual;
+            }
+            selectorX = xv;
         }
         QList<Server_Card *> candidates;
         for (Server_Card *card : source->getCards()) {
             rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true, false);
+            facts.xValue = selectorX;
             facts.ownerKnown = true; // a hand or graveyard holds its owner's cards
             facts.youOwn = true;
             const rules::Match m = selector.matches(facts);
@@ -848,9 +858,18 @@ private:
         if (!effectsupport::amountOf(link, QStringLiteral("ChangeNum"), ctx, &wanted, QStringLiteral("1")) || wanted < 0) {
             return manual;
         }
-        const rules::ValidSelector selector = rules::ValidSelector::parse(spec.changeType);
+        const rules::ValidSelector selector = rules::ValidSelector::parse(spec.changeType, true);
         if (!selector.isSupported()) {
             return manual;
+        }
+        // cmcLEX style tests read X from the ability's SVar (xPaid, a sacrificed card's value, a land count, ...).
+        std::optional<int> selectorX;
+        if (selector.usesX()) {
+            int xv = 0;
+            if (!effectsupport::evalAmount(QStringLiteral("X"), ctx, &xv)) {
+                return manual;
+            }
+            selectorX = xv;
         }
         QList<Server_Card *> candidates;
         for (Server_Player *p : ctx.players) {
@@ -858,6 +877,7 @@ private:
             for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
                 rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, p == ctx.caster,
                                                               ctx.sourcePermanent && card == ctx.sourcePermanent);
+                facts.xValue = selectorX;
                 const rules::Match m = selector.matches(facts);
                 if (m == rules::Match::Unknown) {
                     return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")

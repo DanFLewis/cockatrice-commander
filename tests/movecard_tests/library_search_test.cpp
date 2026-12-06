@@ -119,6 +119,9 @@ const char *kScripts[][2] = {
                   "Types:Instant\n"
                   "A:SP$ ChangeZone | Origin$ Library | Destination$ Library | LibraryPosition$ 0 | ChangeType$ Creature | ChangeNum$ 1\n"},
     {"forest", "Name:Test Forest\nManaCost:no cost\nTypes:Basic Land Forest\n"},
+    {"capped", "Name:Test Capped Tutor\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Artifact.cmcLEX\nSVar:X:Count$Valid Land.YouCtrl\n"},
+    {"gem", "Name:Test Gem\nManaCost:2\nTypes:Artifact\n"},
+    {"idol", "Name:Test Idol\nManaCost:5\nTypes:Artifact\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -126,7 +129,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Ramp", "Test Tutor", "Test Quiet Tutor", "Test Nothing", "Test Two", "Test Mill Tutor",
-                             "Test Path", "Test Path", "Test Cultivate", "Test Passage", "Test Worldly"}) {
+                             "Test Path", "Test Path", "Test Cultivate", "Test Passage", "Test Worldly", "Test Capped Tutor", "Test Gem", "Test Gem", "Test Idol", "Test Idol"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -491,6 +494,24 @@ TEST_F(LibrarySearchTest, SeveralCardsAreChosenUpToTheNumber)
     ASSERT_EQ(notices.size(), 1);
     EXPECT_EQ(notices[0].value(), 2);
     EXPECT_EQ(notices[0].card_id(), -1); // hidden cards are not named
+}
+
+TEST_F(LibrarySearchTest, ManaValueAtMostXOffersOnlyCheapArtifacts)
+{
+    startGame();
+    putOnTable(players[0], "Test Forest");
+    putOnTable(players[0], "Test Forest");
+    putOnTable(players[0], "Test Forest"); // X = 3 lands
+    Server_Card *spell = cast(players[0], "Test Capped Tutor");
+    int cheap = 0;
+    for (const Server_Card *c : players[0]->getZones().value(ZoneNames::DECK)->getCards()) {
+        cheap += c->getName() == QLatin1String("Test Gem") ? 1 : 0; // mana value 2; Test Idol is 5
+    }
+    ASSERT_GT(cheap, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest full = requestOf(ges);
+    EXPECT_EQ(full.prompt().options_size(), cheap) << "Test Idol (mana value 5) is not offered at X = 3";
 }
 
 TEST_F(LibrarySearchTest, SearchToTheGraveyardIsPublic)

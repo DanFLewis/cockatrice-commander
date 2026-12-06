@@ -485,6 +485,40 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
               QStringList{"svar-missing:TrigDraw2"});
 }
 
+TEST(ScriptSupport, DamageToTheActivatorAndManaValueAtMostX)
+{
+    CardFace sting;
+    sting.triggers.append(ScriptAbility::parse(
+        "Mode$ SpellCast | ValidCard$ Creature | ValidActivatingPlayer$ Opponent | TriggerZones$ Battlefield | Execute$ TrigDmg"));
+    sting.svars.insert("TrigDmg", "DB$ DealDamage | Defined$ TriggeredActivator | NumDmg$ 1");
+    EXPECT_TRUE(checkSupport(sting).abilities[0].supported);
+
+    // Only a SpellCast trigger knows who cast; a plain spell has no activator.
+    CardFace spell;
+    spell.abilities.append(ScriptAbility::parse("SP$ DealDamage | Defined$ TriggeredActivator | NumDmg$ 1"));
+    const AbilitySupport spellSupport = checkSupport(spell).abilities[0];
+    EXPECT_FALSE(spellSupport.supported);
+    EXPECT_TRUE(spellSupport.reasons.contains("defined:DealDamage.TriggeredActivator"));
+
+    // ChangeType$ with cmcLEX reads X from the face's SVar.
+    CardFace search;
+    search.abilities.append(ScriptAbility::parse(
+        "SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Creature.cmcLEX | ChangeNum$ 1"));
+    search.svars.insert("X", "Count$xPaid");
+    EXPECT_TRUE(checkSupport(search).abilities[0].supported);
+
+    CardFace noX;
+    noX.abilities.append(ScriptAbility::parse(
+        "SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Creature.cmcLEX | ChangeNum$ 1"));
+    EXPECT_TRUE(checkSupport(noX).abilities[0].reasons.contains("valid:cmcLEX"));
+
+    CardFace hand;
+    hand.abilities.append(ScriptAbility::parse(
+        "SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Permanent.YouCtrl+cmcLEX | Hidden$ True"));
+    hand.svars.insert("X", "Count$xPaid");
+    EXPECT_TRUE(checkSupport(hand).abilities[0].supported);
+}
+
 TEST(ScriptSupport, TriggerScopeGatesTriggeredPlayersAndLifeAmount)
 {
     CardFace untapMill;

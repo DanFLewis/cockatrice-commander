@@ -75,6 +75,10 @@ QStringList checkChangeZoneFromLibrary(const ScriptAbility &ability, bool player
 /// `Count$` amount the server works out when the effect resolves (needs the face's @p svars). Empty when it can.
 QStringList checkChangeNum(const ScriptAbility &ability, const QMap<QString, QString> *svars);
 
+/// `valid:` reasons for the ChangeType$ selector of @p ability. `cmcLEX` style numeric tests against X are allowed
+/// when the face's X SVar is an amount the server can work out at resolve (effectsupport::evalAmount).
+QStringList checkChangeType(const ScriptAbility &ability, const QMap<QString, QString> *svars);
+
 /// RAMP-SEARCH: the reasons a `ChangeZone` of `Defined$ Remembered` out of the caster's library can't be automated
 /// (effects/library_search.cpp). Empty when the server can resolve it.
 QStringList checkChangeZoneRememberedFromLibrary(const ScriptAbility &ability, bool playerChosen);
