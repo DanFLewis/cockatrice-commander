@@ -39,6 +39,14 @@ public:
 class GapQueueTest : public ::testing::Test
 {
 protected:
+    void SetUp() override
+    {
+        submission_features::issuePipelineOverride() = 1; // the shipped switch is off; most tests need it on
+    }
+    void TearDown() override
+    {
+        submission_features::issuePipelineOverride() = -1;
+    }
     QTemporaryDir dir;
     GapQueueServer server;
     Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
@@ -46,10 +54,9 @@ protected:
     SubmissionQueue makeQueue(int maxGaps = 2000)
     {
         SubmissionsConfig cfg;
-        cfg.queuePath = dir.filePath("subs");
         cfg.maxPerDay = 1; // gap items must not be limited by it
         cfg.maxPendingGaps = maxGaps;
-        return SubmissionQueue(cfg, "Servatrice-test");
+        return SubmissionQueue(cfg, "Servatrice-test", std::make_shared<MemorySubmissionStore>());
     }
 
     Server_Game *makeGame(bool automate)
@@ -77,10 +84,7 @@ protected:
         return new Server_Game(config, &room);
     }
 
-    QStringList pendingFiles()
-    {
-        return QDir(dir.filePath("subs")).entryList({"gap-*.json"}, QDir::Files);
-    }
+
 };
 
 TEST_F(GapQueueTest, GameEndEnqueuesOneItemWithTheGapPayload)
@@ -150,10 +154,26 @@ TEST_F(GapQueueTest, AutomationOffEnqueuesNothing)
     EXPECT_TRUE(queue.list().items.isEmpty());
 }
 
+TEST_F(GapQueueTest, PipelineSwitchOffWritesNothingToTheTable)
+{
+    submission_features::issuePipelineOverride() = 0;
+    SubmissionQueue queue = makeQueue();
+    gaplog::QueueGapSink sink(&queue);
+    server.sink = &sink;
+    Server_Game *game = makeGame(true);
+    gaplog::recordGap(game, "valid:unknown", "Some Card");
+    delete game;
+    SubmissionFilter any;
+    any.status = SubmissionFilter::Status::Any;
+    EXPECT_TRUE(queue.list(any).items.isEmpty());
+    submission_features::issuePipelineOverride() = 1;
+    EXPECT_TRUE(queue.list(any).items.isEmpty()); // really nothing was stored
+}
+
 TEST_F(GapQueueTest, QueueOffEnqueuesNothingAndFileCopyIsOptional)
 {
     SubmissionsConfig off;
-    SubmissionQueue offQueue(off, "Servatrice-test");
+    SubmissionQueue offQueue(off, "Servatrice-test"); // no store: off
     gaplog::QueueGapSink sink(&offQueue, dir.filePath("files"));
     server.sink = &sink;
     Server_Game *game = makeGame(true);
@@ -186,7 +206,7 @@ TEST_F(GapQueueTest, EnqueueIsNotRateLimitedButCapDropsTheOldest)
     issue.userName = "alice";
     EXPECT_EQ(queue.submitIssue(issue).status, SubmissionOutcome::Status::Ok);
     EXPECT_EQ(queue.enqueueGap(payload).status, SubmissionOutcome::Status::Ok);
-    EXPECT_EQ(pendingFiles().size(), 3);
+    EXPECT_EQ(queue.list().total, 4);
     EXPECT_EQ(queue.list().items.size(), 4);
 }
 
@@ -204,11 +224,14 @@ TEST_F(GapQueueTest, ListAndAckHandleTheNewKind)
     EXPECT_EQ(list.items[0].id, o.itemId);
     EXPECT_EQ(list.items[0].kind, SubmissionKind::GapReport);
     EXPECT_EQ(list.items[0].submitter, "server");
-    const SubmissionAckResult ack = queue.acknowledge({o.itemId, o.itemId});
+    const SubmissionAckResult ack = queue.acknowledge({o.itemId, o.itemId}, "mod");
     EXPECT_EQ(ack.acked, 1);
     EXPECT_EQ(ack.ignored, 1);
     EXPECT_TRUE(queue.list().items.isEmpty());
-    EXPECT_TRUE(QFile::exists(dir.filePath("subs/handled/" + o.itemId + ".json")));
+    SubmissionFilter handled;
+    handled.status = SubmissionFilter::Status::Handled;
+    ASSERT_EQ(queue.list(handled).items.size(), 1);
+    EXPECT_EQ(queue.list(handled).items[0].handledBy, "mod");
 }
 
 TEST(GapQueueConfigTest, MaxPendingGapsDefaultsAndReads)
@@ -216,8 +239,8 @@ TEST(GapQueueConfigTest, MaxPendingGapsDefaultsAndReads)
     auto get = [](const QMap<QString, QVariant> &m) {
         return [m](const QString &k, const QVariant &d) { return m.value(k, d); };
     };
-    EXPECT_EQ(SubmissionsConfig::fromSettings(get({}), "p").maxPendingGaps, 2000);
-    EXPECT_EQ(SubmissionsConfig::fromSettings(get({{"submissions/max_pending_gaps", 7}}), "p").maxPendingGaps, 7);
+    EXPECT_EQ(SubmissionsConfig::fromSettings(get({})).maxPendingGaps, 2000);
+    EXPECT_EQ(SubmissionsConfig::fromSettings(get({{"submissions/max_pending_gaps", 7}})).maxPendingGaps, 7);
 }
 
 } // namespace

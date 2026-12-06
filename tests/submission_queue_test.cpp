@@ -4,13 +4,32 @@
  *  @ingroup Tests
  */
 #include "submission_queue.h"
+#include "submission_store_sql.h"
 
 #include "gtest/gtest.h"
-#include <QDir>
-#include <QFile>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <memory>
+#include <QMap>
+#include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTemporaryDir>
+
+
+namespace
+{
+/// The issue pipeline constant is off in the shipped code; these tests exercise the "on" behavior, so force it.
+class IssuePipelineOn : public ::testing::Environment
+{
+public:
+    void SetUp() override
+    {
+        submission_features::issuePipelineOverride() = 1;
+    }
+};
+[[maybe_unused]] ::testing::Environment *const issuePipelineEnv = ::testing::AddGlobalTestEnvironment(new IssuePipelineOn);
+} // namespace
 
 namespace
 {
@@ -44,28 +63,34 @@ QueuedIssueInput issue()
 
 const QDateTime t0 = QDateTime::fromSecsSinceEpoch(1796000000, Qt::UTC);
 
-QJsonObject readJson(const QString &path)
-{
-    QFile f(path);
-    EXPECT_TRUE(f.open(QIODevice::ReadOnly));
-    return QJsonDocument::fromJson(f.readAll()).object();
-}
 } // namespace
 
 class SubmissionQueueTest : public ::testing::Test
 {
 protected:
-    QTemporaryDir dir;
+    std::shared_ptr<MemorySubmissionStore> store = std::make_shared<MemorySubmissionStore>();
     SubmissionQueue make(int maxPerDay = 5)
     {
         SubmissionsConfig cfg;
-        cfg.queuePath = dir.filePath("subs");
         cfg.maxPerDay = maxPerDay;
-        return SubmissionQueue(cfg, "Servatrice-test");
+        return SubmissionQueue(cfg, "Servatrice-test", store);
     }
-    QStringList files(const QString &sub = QString())
+    /// Every stored row, any status.
+    QList<SubmissionItem> all()
     {
-        return QDir(dir.filePath("subs/" + sub)).entryList(QDir::Files);
+        SubmissionFilter f;
+        f.status = SubmissionFilter::Status::Any;
+        return store->query(f);
+    }
+    QJsonObject readJson(const QString &id)
+    {
+        for (const SubmissionItem &item : all()) {
+            if (item.id == id) {
+                return QJsonDocument::fromJson(item.payloadJson.toUtf8()).object();
+            }
+        }
+        ADD_FAILURE() << "no row " << id.toStdString();
+        return {};
     }
 };
 
@@ -76,8 +101,8 @@ TEST_F(SubmissionQueueTest, DeckIsStoredAsJsonWithServerContext)
     ASSERT_EQ(out.status, Status::Ok);
     EXPECT_EQ(out.cardLines, 3);
     EXPECT_TRUE(out.itemId.startsWith("deck-2026"));
-    ASSERT_EQ(files(), QStringList{out.itemId + ".json"}); // no leftover .tmp
-    const QJsonObject item = readJson(dir.filePath("subs/" + out.itemId + ".json"));
+    ASSERT_EQ(all().size(), 1);
+    const QJsonObject item = readJson(out.itemId);
     EXPECT_EQ(item["id"].toString(), out.itemId);
     EXPECT_EQ(item["kind"].toString(), "priority_deck");
     EXPECT_EQ(item["submitter"].toString(), "alice");
@@ -98,7 +123,7 @@ TEST_F(SubmissionQueueTest, NotesAndNameStayOneLine)
     in.deckName = "Evil\r\n# tier: 1";
     const auto out = s.submitDeck(in, t0);
     ASSERT_EQ(out.status, Status::Ok);
-    const QJsonObject item = readJson(dir.filePath("subs/" + out.itemId + ".json"));
+    const QJsonObject item = readJson(out.itemId);
     EXPECT_EQ(item["notes"].toString(), "line one # tier: 1 line two");
     EXPECT_EQ(item["deck_name"].toString(), "Evil # tier: 1");
 }
@@ -123,13 +148,13 @@ TEST_F(SubmissionQueueTest, BannerCardWinsWhenInDecklistElseCommanderField)
     in.commander = "Someone Else";
     auto out = s.submitDeck(in, t0);
     ASSERT_EQ(out.status, Status::Ok);
-    EXPECT_EQ(readJson(dir.filePath("subs/" + out.itemId + ".json"))["commander"].toString(), "sol ring");
+    EXPECT_EQ(readJson(out.itemId)["commander"].toString(), "sol ring");
 
     in = sample(1);
     in.bannerCard = "Not In The Deck";
     out = s.submitDeck(in, t0);
     ASSERT_EQ(out.status, Status::Ok);
-    EXPECT_EQ(readJson(dir.filePath("subs/" + out.itemId + ".json"))["commander"].toString(), "Brago, King Eternal");
+    EXPECT_EQ(readJson(out.itemId)["commander"].toString(), "Brago, King Eternal");
 
     in = sample(2);
     in.commander.clear();
@@ -164,13 +189,13 @@ TEST_F(SubmissionQueueTest, PendingExactDuplicateRejectedUntilHandled)
     const auto dup = s.submitDeck(again, t0.addSecs(5));
     EXPECT_EQ(dup.status, Status::Invalid);
     EXPECT_TRUE(dup.message.contains("already"));
-    EXPECT_EQ(files().size(), 1);
+    EXPECT_EQ(all().size(), 1);
 
     again.decklist += "\n1 One More Card"; // a different deck is fine
     EXPECT_EQ(s.submitDeck(again, t0.addSecs(6)).status, Status::Ok);
 
     // Once an admin has handled it the same list may come back.
-    s.acknowledge({first.itemId});
+    s.acknowledge({first.itemId}, "mod");
     EXPECT_EQ(s.submitDeck(sample(), t0.addSecs(7)).status, Status::Ok);
 }
 
@@ -180,7 +205,7 @@ TEST_F(SubmissionQueueTest, IssueReportStoredWithContext)
     const auto out = s.submitIssue(issue(), t0);
     ASSERT_EQ(out.status, Status::Ok);
     EXPECT_TRUE(out.itemId.startsWith("issue-"));
-    const QJsonObject item = readJson(dir.filePath("subs/" + out.itemId + ".json"));
+    const QJsonObject item = readJson(out.itemId);
     EXPECT_EQ(item["kind"].toString(), "issue_report");
     EXPECT_EQ(item["title"].toString(), "Stack shows twice");
     EXPECT_EQ(item["body"].toString(), "Line one\nLine two\twith tab");
@@ -194,7 +219,7 @@ TEST_F(SubmissionQueueTest, IssueReportStoredWithContext)
     noGame.gameId = -1;
     const auto out2 = s.submitIssue(noGame, t0);
     ASSERT_EQ(out2.status, Status::Ok);
-    EXPECT_FALSE(readJson(dir.filePath("subs/" + out2.itemId + ".json")).contains("game_id"));
+    EXPECT_FALSE(readJson(out2.itemId).contains("game_id"));
 }
 
 TEST_F(SubmissionQueueTest, IssueReportValidation)
@@ -216,14 +241,14 @@ TEST_F(SubmissionQueueTest, IssueReportValidation)
     EXPECT_EQ(s.submitIssue(edge, t0).status, Status::Ok);
 }
 
-TEST_F(SubmissionQueueTest, FeatureOffRefusesAndWritesNothing)
+TEST_F(SubmissionQueueTest, NoStoreOrUnreadyStoreRefusesAndWritesNothing)
 {
     SubmissionQueue s{SubmissionsConfig{}, "v"};
     EXPECT_EQ(s.submitDeck(sample(), t0).status, Status::NotConfigured);
     EXPECT_EQ(s.submitIssue(issue(), t0).status, Status::NotConfigured);
     EXPECT_TRUE(s.list().items.isEmpty());
-    EXPECT_EQ(s.acknowledge({"deck-x"}).acked, 0);
-    EXPECT_FALSE(QDir(dir.filePath("subs")).exists());
+    EXPECT_EQ(s.acknowledge({"deck-x"}, "mod").acked, 0);
+    EXPECT_TRUE(all().isEmpty());
 }
 
 TEST_F(SubmissionQueueTest, InvalidDeckInputs)
@@ -266,7 +291,7 @@ TEST_F(SubmissionQueueTest, PartnersJoinedWithPlus)
     in.commander = "Thrasios, Triton Hero  +  Tymna the Weaver";
     const auto out = s.submitDeck(in, t0);
     ASSERT_EQ(out.status, Status::Ok);
-    EXPECT_EQ(readJson(dir.filePath("subs/" + out.itemId + ".json"))["commander"].toString(),
+    EXPECT_EQ(readJson(out.itemId)["commander"].toString(),
               "Thrasios, Triton Hero + Tymna the Weaver");
 }
 
@@ -304,131 +329,367 @@ TEST_F(SubmissionQueueTest, InvalidDoesNotUseAllowance)
     EXPECT_EQ(s.submitDeck(sample(), t0).status, Status::Ok);
 }
 
-TEST_F(SubmissionQueueTest, AdminListShowsPendingOldestFirstWithFullPayload)
+namespace
 {
-    auto s = make(0);
-    const auto issueOut = s.submitIssue(issue(), t0.addSecs(10));
-    const auto deckOut = s.submitDeck(sample(), t0);
-    const auto list = s.list();
-    ASSERT_EQ(list.items.size(), 2);
-    EXPECT_EQ(list.more, 0);
-    EXPECT_EQ(list.items[0].id, deckOut.itemId);
-    EXPECT_EQ(list.items[0].kind, SubmissionKind::PriorityDeck);
-    EXPECT_EQ(list.items[0].created, 1796000000);
-    EXPECT_EQ(list.items[0].submitter, "alice");
-    const QJsonObject payload = QJsonDocument::fromJson(list.items[0].payloadJson.toUtf8()).object();
-    EXPECT_EQ(payload["deck_name"].toString(), "Brago Flicker");
-    EXPECT_EQ(payload["decklist"].toString(), "1 Brago, King Eternal\n1 Sol Ring\n2 Island");
-    EXPECT_EQ(list.items[1].id, issueOut.itemId);
-    EXPECT_EQ(list.items[1].kind, SubmissionKind::IssueReport);
-    EXPECT_FALSE(list.items[1].payloadJson.contains('\n')); // compact
+/// A store whose table could not be created.
+class NotReadyStore : public MemorySubmissionStore
+{
+public:
+    [[nodiscard]] bool isReady() const override
+    {
+        return false;
+    }
+};
+} // namespace
 
-    EXPECT_EQ(s.list(1).items.size(), 1);
-    EXPECT_EQ(s.list(1).more, 1);
+TEST_F(SubmissionQueueTest, NotReadyStoreAnswersNotConfigured)
+{
+    SubmissionQueue s{SubmissionsConfig{}, "v", std::make_shared<NotReadyStore>()};
+    EXPECT_EQ(s.submitDeck(sample(), t0).status, Status::NotConfigured);
+    EXPECT_EQ(s.enqueueGap(QJsonObject{{"game_key", "k"}}, t0).status, Status::NotConfigured);
+    EXPECT_FALSE(s.isEnabled());
 }
 
-TEST_F(SubmissionQueueTest, AckMovesToHandledAndIsIdempotent)
+TEST_F(SubmissionQueueTest, ListShowsPendingOldestFirstWithFullPayload)
 {
     auto s = make(0);
-    const auto a = s.submitDeck(sample(), t0);
-    const auto b = s.submitIssue(issue(), t0);
+    const auto a = s.submitDeck(sample(1), t0.addSecs(10));
+    const auto b = s.submitIssue(issue(), t0.addSecs(5));
+    const auto c = s.submitDeck(sample(2), t0.addSecs(20));
+    const SubmissionList list = s.list();
+    ASSERT_EQ(list.items.size(), 3);
+    EXPECT_EQ(list.total, 3);
+    EXPECT_EQ(list.items[0].id, b.itemId);
+    EXPECT_EQ(list.items[0].kind, SubmissionKind::IssueReport);
+    EXPECT_EQ(list.items[1].id, a.itemId);
+    EXPECT_EQ(list.items[2].id, c.itemId);
+    EXPECT_EQ(list.items[0].created, 1796000005);
+    EXPECT_EQ(QJsonDocument::fromJson(list.items[0].payloadJson.toUtf8()).object()["title"].toString(),
+              "Stack shows twice");
+    // Only what the submitter sent plus the username and server version: no ip/email/internal id fields.
+    const QJsonObject deck = QJsonDocument::fromJson(list.items[1].payloadJson.toUtf8()).object();
+    for (const char *forbidden : {"ip", "ip_address", "email", "user_id", "clientid", "address"}) {
+        EXPECT_FALSE(deck.contains(forbidden)) << forbidden;
+    }
+}
 
-    auto result = s.acknowledge({a.itemId, "deck-unknown-00000000", "../escape", ""});
-    EXPECT_EQ(result.acked, 1);
-    EXPECT_EQ(result.ignored, 3);
-    EXPECT_EQ(files(), QStringList{b.itemId + ".json"});
-    EXPECT_EQ(files("handled"), QStringList{a.itemId + ".json"});
-    ASSERT_EQ(s.list().items.size(), 1);
+TEST_F(SubmissionQueueTest, ListFiltersByKindStatusSinceAndPages)
+{
+    auto s = make(0);
+    std::vector<QString> ids;
+    for (int i = 0; i < 5; ++i) {
+        ids.push_back(s.submitDeck(sample(i), t0.addSecs(i)).itemId);
+    }
+    const auto issueOut = s.submitIssue(issue(), t0.addSecs(2));
+    EXPECT_EQ(s.acknowledge({QString(ids[0])}, "mod", t0).acked, 1);
+
+    SubmissionFilter f;
+    f.kind = SubmissionKind::IssueReport;
+    EXPECT_EQ(s.list(f).items.size(), 1);
+    EXPECT_EQ(s.list(f).items[0].id, issueOut.itemId);
+
+    f = SubmissionFilter();
+    EXPECT_EQ(s.list(f).total, 5); // pending is the default: 4 decks + 1 issue
+    f.status = SubmissionFilter::Status::Handled;
+    ASSERT_EQ(s.list(f).items.size(), 1);
+    EXPECT_EQ(s.list(f).items[0].handledBy, "mod");
+    EXPECT_EQ(s.list(f).items[0].handledAt, t0.toSecsSinceEpoch());
+    EXPECT_TRUE(s.list(f).items[0].handled);
+    f.status = SubmissionFilter::Status::Any;
+    EXPECT_EQ(s.list(f).total, 6);
+
+    f = SubmissionFilter();
+    f.since = 1796000000 + 3;
+    EXPECT_EQ(s.list(f).total, 2); // decks at +3 and +4
+
+    f = SubmissionFilter();
+    f.limit = 2;
+    SubmissionList page = s.list(f);
+    EXPECT_EQ(page.items.size(), 2);
+    EXPECT_EQ(page.more, 3);
+    f.offset = 2;
+    page = s.list(f);
+    EXPECT_EQ(page.items.size(), 2);
+    EXPECT_EQ(page.more, 1);
+    f.offset = 4;
+    page = s.list(f);
+    EXPECT_EQ(page.items.size(), 1);
+    EXPECT_EQ(page.more, 0);
+    f.limit = 100000; // clamped
+    f.offset = 0;
+    EXPECT_EQ(s.list(f).items.size(), 5);
+}
+
+TEST_F(SubmissionQueueTest, AckMarksHandledRecordsWhoAndIsIdempotent)
+{
+    auto s = make(0);
+    const auto a = s.submitDeck(sample(1), t0);
+    const auto b = s.submitIssue(issue(), t0);
+    const auto first = s.acknowledge({a.itemId, "no-such-id", "../evil", a.itemId, ""}, "Mod One", t0.addSecs(60));
+    EXPECT_EQ(first.acked, 1);
+    EXPECT_EQ(first.ignored, 4); // unknown, malformed, repeated, empty
+    EXPECT_EQ(s.list().total, 1);
     EXPECT_EQ(s.list().items[0].id, b.itemId);
 
-    // A rerun with the same ids is safe: nothing moves, nothing fails.
-    result = s.acknowledge({a.itemId, b.itemId});
-    EXPECT_EQ(result.acked, 1);
-    EXPECT_EQ(result.ignored, 1);
-    result = s.acknowledge({a.itemId, b.itemId});
-    EXPECT_EQ(result.acked, 0);
-    EXPECT_EQ(result.ignored, 2);
-    EXPECT_TRUE(s.list().items.isEmpty());
-    EXPECT_EQ(files("handled").size(), 2);
-}
-
-TEST_F(SubmissionQueueTest, ListIgnoresStrayFiles)
-{
-    auto s = make();
-    ASSERT_EQ(s.submitDeck(sample(), t0).status, Status::Ok);
-    QFile stray(dir.filePath("subs/notes.json"));
-    ASSERT_TRUE(stray.open(QIODevice::WriteOnly));
-    stray.write("{ not json");
-    stray.close();
-    QFile partial(dir.filePath("subs/deck-x.tmp"));
-    ASSERT_TRUE(partial.open(QIODevice::WriteOnly));
-    partial.close();
-    EXPECT_EQ(s.list().items.size(), 1);
+    const auto again = s.acknowledge({a.itemId}, "Someone Else", t0.addSecs(120));
+    EXPECT_EQ(again.acked, 0);
+    EXPECT_EQ(again.ignored, 1);
+    SubmissionFilter f;
+    f.status = SubmissionFilter::Status::Handled;
+    const auto handled = s.list(f);
+    ASSERT_EQ(handled.items.size(), 1);
+    EXPECT_EQ(handled.items[0].handledBy, "Mod One"); // the first ack wins
+    EXPECT_EQ(handled.items[0].handledAt, t0.addSecs(60).toSecsSinceEpoch());
 }
 
 TEST_F(SubmissionQueueTest, GapReportsAreListedAckedCappedAndNotRateLimited)
 {
-    SubmissionQueue q = make(1);
-    SubmissionsConfig cfg = q.config();
-    cfg.maxPendingGaps = 2;
-    SubmissionQueue capped(cfg, "Servatrice-test");
-    QJsonObject payload;
-    payload.insert("game_key", "k");
+    SubmissionsConfig cfg;
+    cfg.maxPerDay = 1;
+    cfg.maxPendingGaps = 3;
+    SubmissionQueue q(cfg, "Servatrice-test", store);
+    QJsonObject payload{{"game_key", "k"}, {"id", "attacker"}, {"kind", "priority_deck"}};
     QStringList ids;
-    for (int i = 0; i < 3; ++i) {
-        const SubmissionOutcome o = capped.enqueueGap(payload, t0.addSecs(i));
+    for (int i = 0; i < 5; ++i) {
+        const auto o = q.enqueueGap(payload, t0.addSecs(i));
+        ASSERT_EQ(o.status, Status::Ok);
+        ASSERT_TRUE(o.itemId.startsWith("gap-"));
+        ids << o.itemId;
+    }
+    SubmissionFilter f;
+    f.kind = SubmissionKind::GapReport;
+    const auto list = q.list(f);
+    ASSERT_EQ(list.items.size(), 3);
+    EXPECT_EQ(list.items[0].id, ids[2]); // the two oldest were dropped
+    EXPECT_EQ(list.items[2].id, ids[4]);
+    EXPECT_EQ(readJson(ids[4])["kind"].toString(), "gap_report"); // payload cannot overwrite the queue's fields
+    EXPECT_EQ(q.submitIssue(issue(), t0).status, Status::Ok); // other kinds are untouched by the cap
+    EXPECT_EQ(q.list().total, 4);
+    EXPECT_EQ(q.acknowledge({ids[4]}, "mod").acked, 1);
+    EXPECT_EQ(q.enqueueGap(QJsonObject(), t0).status, Status::Invalid);
+    cfg.maxPendingGaps = 0;
+    EXPECT_EQ(SubmissionQueue(cfg, "v", store).enqueueGap(payload, t0).status, Status::Invalid);
+}
+
+TEST(SubmissionAccessTest, OnlyModeratorsAndAdminsMayAcknowledge)
+{
+    EXPECT_FALSE(SubmissionQueue::canManage(0));
+    EXPECT_FALSE(SubmissionQueue::canManage(ServerInfo_User::IsNothing));
+    EXPECT_FALSE(SubmissionQueue::canManage(ServerInfo_User::IsRegistered));
+    EXPECT_TRUE(SubmissionQueue::canManage(ServerInfo_User::IsModerator));
+    EXPECT_TRUE(SubmissionQueue::canManage(ServerInfo_User::IsModerator | ServerInfo_User::IsRegistered));
+    EXPECT_TRUE(SubmissionQueue::canManage(ServerInfo_User::IsAdmin));
+    EXPECT_TRUE(SubmissionQueue::canManage(ServerInfo_User::IsAdmin | ServerInfo_User::IsModerator));
+}
+
+TEST(SubmissionsConfigTest, DefaultsAndExplicitValues)
+{
+    auto get = [](const QMap<QString, QVariant> &m) {
+        return [m](const QString &k, const QVariant &d) { return m.value(k, d); };
+    };
+    const auto def = SubmissionsConfig::fromSettings(get({}));
+    EXPECT_EQ(def.maxPerDay, 5);
+    EXPECT_EQ(def.maxPendingGaps, 2000);
+    const auto set = SubmissionsConfig::fromSettings(get({{"submissions/max_per_day", 9}, {"submissions/max_pending_gaps", 7}}));
+    EXPECT_EQ(set.maxPerDay, 9);
+    EXPECT_EQ(set.maxPendingGaps, 7);
+    EXPECT_EQ(SubmissionsConfig::fromSettings(get({{"submissions/max_per_day", -3}})).maxPerDay, 0);
+}
+
+// ---- SQL backend ------------------------------------------------------------------------------------------
+
+TEST(SqlSubmissionStoreTest, TableNameAndDdl)
+{
+    EXPECT_EQ(SqlSubmissionStore::tableName("cockatrice"), "cockatrice_submissions");
+    EXPECT_EQ(SqlSubmissionStore::tableName("my_pre1"), "my_pre1_submissions");
+    EXPECT_EQ(SqlSubmissionStore::tableName("bad; drop table x"), "cockatrice_submissions");
+    const QString ddl = SqlSubmissionStore::createStatements("cockatrice_submissions").join(";\n");
+    for (const char *column : {"id VARCHAR", "kind VARCHAR", "created BIGINT", "submitter VARCHAR", "status VARCHAR",
+                               "handled_by", "handled_at", "payload_json", "CREATE TABLE IF NOT EXISTS cockatrice_submissions"}) {
+        EXPECT_TRUE(ddl.contains(column)) << column;
+    }
+}
+
+TEST(SqlSubmissionStoreTest, SqlStrings)
+{
+    SqlSubmissionStore s(nullptr, "cockatrice");
+    EXPECT_EQ(s.insertSql(),
+              "INSERT INTO cockatrice_submissions (id, kind, created, submitter, status, payload_json) VALUES (?, ?, ?, ?, "
+              "'pending', ?)");
+    EXPECT_EQ(s.acknowledgeSql(),
+              "UPDATE cockatrice_submissions SET status = 'handled', handled_by = ?, handled_at = ? WHERE id = ? AND "
+              "status = 'pending'");
+    SubmissionFilter f;
+    EXPECT_EQ(s.whereSql(f), " WHERE 1 = 1 AND status = ?");
+    f.kind = SubmissionKind::GapReport;
+    f.status = SubmissionFilter::Status::Any;
+    f.since = 5;
+    f.limit = 10;
+    f.offset = 20;
+    EXPECT_EQ(s.whereSql(f), " WHERE 1 = 1 AND kind = ? AND created >= ?");
+    EXPECT_TRUE(s.selectSql(f).endsWith("ORDER BY created ASC, id ASC LIMIT 10 OFFSET 20"));
+    EXPECT_EQ(s.countSql(f), "SELECT COUNT(*) FROM cockatrice_submissions WHERE 1 = 1 AND kind = ? AND created >= ?");
+}
+
+class SqliteSubmissionTest : public ::testing::Test
+{
+protected:
+    void SetUp() override
+    {
+        if (!QSqlDatabase::isDriverAvailable("QSQLITE")) {
+            GTEST_SKIP() << "QSQLITE driver not available in this build";
+        }
+        db = QSqlDatabase::addDatabase("QSQLITE", "submission-test");
+        db.setDatabaseName(":memory:");
+        ASSERT_TRUE(db.open());
+        store = std::make_shared<SqlSubmissionStore>([this]() { return db; }, "cockatrice");
+    }
+    void TearDown() override
+    {
+        store.reset();
+        db = QSqlDatabase();
+        QSqlDatabase::removeDatabase("submission-test");
+    }
+    SubmissionQueue queue(int maxPerDay = 5, int maxGaps = 3)
+    {
+        SubmissionsConfig cfg;
+        cfg.maxPerDay = maxPerDay;
+        cfg.maxPendingGaps = maxGaps;
+        return SubmissionQueue(cfg, "Servatrice-test", store);
+    }
+    QSqlDatabase db;
+    std::shared_ptr<SqlSubmissionStore> store;
+};
+
+TEST_F(SqliteSubmissionTest, NotReadyUntilSchemaExistsAndEnsureIsRepeatable)
+{
+    SubmissionQueue q = queue();
+    EXPECT_EQ(q.submitDeck(sample(), t0).status, Status::NotConfigured);
+    EXPECT_TRUE(store->ensureSchema());
+    EXPECT_TRUE(store->ensureSchema()); // CREATE TABLE IF NOT EXISTS
+    EXPECT_EQ(q.submitDeck(sample(), t0).status, Status::Ok);
+}
+
+TEST_F(SqliteSubmissionTest, FailedSchemaStaysNotReady)
+{
+    QSqlDatabase closed = QSqlDatabase::addDatabase("QSQLITE", "submission-closed"); // never opened
+    SqlSubmissionStore broken([closed]() { return closed; }, "cockatrice");
+    EXPECT_FALSE(broken.ensureSchema());
+    EXPECT_FALSE(broken.isReady());
+    SubmissionQueue q{SubmissionsConfig{}, "v", std::make_shared<NotReadyStore>()};
+    EXPECT_EQ(q.submitIssue(issue(), t0).status, Status::NotConfigured);
+    QSqlDatabase::removeDatabase("submission-closed");
+}
+
+TEST_F(SqliteSubmissionTest, StoreListFilterAckAndLimitsEndToEnd)
+{
+    ASSERT_TRUE(store->ensureSchema());
+    SubmissionQueue q = queue(2);
+    const auto d1 = q.submitDeck(sample(1), t0);
+    const auto d2 = q.submitDeck(sample(2), t0.addSecs(1));
+    ASSERT_EQ(d1.status, Status::Ok);
+    ASSERT_EQ(d2.status, Status::Ok);
+    EXPECT_EQ(q.submitDeck(sample(3), t0.addSecs(2)).status, Status::RateLimited); // 2 per day
+    EXPECT_EQ(q.submitDeck(sample(1), t0.addSecs(3)).status, Status::RateLimited);
+    EXPECT_EQ(q.submitIssue(issue(), t0).status, Status::Ok); // separate allowance per kind
+
+    SubmissionList list = q.list();
+    ASSERT_EQ(list.items.size(), 3);
+    EXPECT_EQ(list.items[0].id, d1.itemId);
+    EXPECT_EQ(list.items[0].submitter, "alice");
+    const QJsonObject deck = QJsonDocument::fromJson(list.items[0].payloadJson.toUtf8()).object();
+    EXPECT_EQ(deck["deck_name"].toString(), "Brago Flicker");
+
+    // A duplicate of a pending deck is refused until it is handled.
+    auto other = sample(1);
+    other.userName = "bob";
+    EXPECT_EQ(q.submitDeck(other, t0.addSecs(4)).status, Status::Invalid);
+
+    EXPECT_EQ(q.acknowledge({d1.itemId, d1.itemId, "nope"}, "mod", t0.addSecs(100)).acked, 1);
+    EXPECT_EQ(q.acknowledge({d1.itemId}, "mod2", t0.addSecs(200)).acked, 0);
+    EXPECT_EQ(q.submitDeck(other, t0.addSecs(5)).status, Status::Ok);
+
+    SubmissionFilter f;
+    f.status = SubmissionFilter::Status::Handled;
+    list = q.list(f);
+    ASSERT_EQ(list.items.size(), 1);
+    EXPECT_EQ(list.items[0].handledBy, "mod");
+    EXPECT_EQ(list.items[0].handledAt, t0.addSecs(100).toSecsSinceEpoch());
+
+    f = SubmissionFilter();
+    f.kind = SubmissionKind::IssueReport;
+    EXPECT_EQ(q.list(f).total, 1);
+    f = SubmissionFilter();
+    f.limit = 1;
+    f.offset = 1;
+    list = q.list(f);
+    EXPECT_EQ(list.items.size(), 1);
+    EXPECT_EQ(list.total, 3);
+    EXPECT_EQ(list.more, 1);
+    f = SubmissionFilter();
+    f.since = t0.addSecs(2).toSecsSinceEpoch();
+    EXPECT_EQ(q.list(f).total, 1); // only the second d1 deck (+5) is pending and new enough
+}
+
+TEST_F(SqliteSubmissionTest, GapCapDropsOldestPending)
+{
+    ASSERT_TRUE(store->ensureSchema());
+    SubmissionQueue q = queue(1, 3);
+    QStringList ids;
+    for (int i = 0; i < 5; ++i) {
+        const auto o = q.enqueueGap(QJsonObject{{"game_key", "k"}}, t0.addSecs(i));
         ASSERT_EQ(o.status, Status::Ok);
         ids << o.itemId;
     }
-    const SubmissionList list = capped.list();
-    ASSERT_EQ(list.items.size(), 2);
-    EXPECT_EQ(list.items[0].id, ids[1]);
-    EXPECT_EQ(list.items[0].kind, SubmissionKind::GapReport);
-    EXPECT_EQ(capped.acknowledge({ids[1], ids[0]}).acked, 1); // ids[0] was dropped: ignored
-    EXPECT_TRUE(QFile::exists(dir.filePath("subs/handled/" + ids[1] + ".json")));
-    EXPECT_EQ(files().size(), 1);
+    EXPECT_EQ(q.submitIssue(issue(), t0).status, Status::Ok);
+    SubmissionFilter f;
+    f.kind = SubmissionKind::GapReport;
+    const auto gaps = q.list(f);
+    ASSERT_EQ(gaps.items.size(), 3);
+    EXPECT_EQ(gaps.items[0].id, ids[2]);
+    EXPECT_EQ(q.list().total, 4);
 }
 
-TEST_F(SubmissionQueueTest, GapReportRefusedWhenQueueOffOrPayloadEmpty)
+// ---- issue pipeline switch ----------------------------------------------------------------------------------
+
+TEST(IssuePipelineSwitchTest, ShippedConstantIsOff)
 {
-    SubmissionQueue off{SubmissionsConfig(), "Servatrice-test"};
-    QJsonObject payload;
-    payload.insert("game_key", "k");
-    EXPECT_EQ(off.enqueueGap(payload).status, Status::NotConfigured);
-    SubmissionQueue q = make();
-    EXPECT_NE(q.enqueueGap(QJsonObject()).status, Status::Ok);
-    EXPECT_TRUE(files().isEmpty());
+    EXPECT_FALSE(kIssueReportPipelineEnabled);
+    auto &forced = submission_features::issuePipelineOverride();
+    const int before = forced.exchange(-1);
+    EXPECT_FALSE(issueReportPipelineEnabled());
+    forced = before;
 }
 
-TEST(SubmissionsConfigTest, OnByDefaultAtTheDefaultPath)
+TEST_F(SubmissionQueueTest, PipelineOffRefusesIssuesAndGapsAndListsDecksOnly)
 {
-    const auto cfg =
-        SubmissionsConfig::fromSettings([](const QString &, const QVariant &d) { return d; }, "/srv/cfg/submissions");
-    EXPECT_TRUE(cfg.isEnabled());
-    EXPECT_EQ(cfg.queuePath, "/srv/cfg/submissions");
-    EXPECT_EQ(cfg.maxPerDay, 5);
-}
+    auto s = make(0);
+    const auto deck = s.submitDeck(sample(), t0);
+    const auto issueOut = s.submitIssue(issue(), t0);
+    const auto gap = s.enqueueGap(QJsonObject{{"game_key", "k"}}, t0);
+    ASSERT_EQ(deck.status, Status::Ok);
+    ASSERT_EQ(issueOut.status, Status::Ok);
+    ASSERT_EQ(gap.status, Status::Ok);
+    EXPECT_EQ(s.list().total, 3); // pipeline on: everything is listed
 
-TEST(SubmissionsConfigTest, ExplicitPathAndLimit)
-{
-    auto get = [](const QString &key, const QVariant &fallback) {
-        if (key == "submissions/queue_path") {
-            return QVariant(" /var/queue ");
-        }
-        if (key == "submissions/max_per_day") {
-            return QVariant(2);
-        }
-        return fallback;
-    };
-    const auto cfg = SubmissionsConfig::fromSettings(get, "/srv/cfg/submissions");
-    EXPECT_EQ(cfg.queuePath, "/var/queue");
-    EXPECT_EQ(cfg.maxPerDay, 2);
-}
+    auto &forced = submission_features::issuePipelineOverride();
+    forced = 0;
+    EXPECT_EQ(s.submitIssue(issue(), t0.addSecs(1)).status, Status::NotConfigured);
+    EXPECT_EQ(s.enqueueGap(QJsonObject{{"game_key", "k"}}, t0.addSecs(1)).status, Status::NotConfigured);
+    EXPECT_EQ(s.submitDeck(sample(7), t0.addSecs(1)).status, Status::Ok); // decks are unaffected
+    EXPECT_EQ(all().size(), 4); // nothing new was written for issues or gaps
 
-TEST(SubmissionsConfigTest, ExplicitEmptyTurnsItOff)
-{
-    auto get = [](const QString &key, const QVariant &fallback) {
-        return key == "submissions/queue_path" ? QVariant(QString()) : fallback;
-    };
-    EXPECT_FALSE(SubmissionsConfig::fromSettings(get, "/srv/cfg/submissions").isEnabled());
+    SubmissionList list = s.list();
+    EXPECT_EQ(list.total, 2);
+    for (const SubmissionItem &item : list.items) {
+        EXPECT_EQ(item.kind, SubmissionKind::PriorityDeck);
+    }
+    SubmissionFilter f;
+    f.kind = SubmissionKind::IssueReport;
+    EXPECT_TRUE(s.list(f).items.isEmpty());
+    f.kind = SubmissionKind::GapReport;
+    EXPECT_TRUE(s.list(f).items.isEmpty());
+    f.kind = SubmissionKind::PriorityDeck;
+    EXPECT_EQ(s.list(f).total, 2);
+    forced = 1;
 }

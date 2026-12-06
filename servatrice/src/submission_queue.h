@@ -2,6 +2,7 @@
 #define SUBMISSION_QUEUE_H
 
 #include "ratelimiter.h"
+#include "submission_features.h"
 #include "submission_store.h"
 
 #include <QDateTime>
@@ -127,10 +128,16 @@ public:
     SubmissionOutcome enqueueGap(const QJsonObject &payload, const QDateTime &now = QDateTime::currentDateTimeUtc());
 
     /// Items matching @p filter, oldest first. limit is clamped to 1..maxListLimit. Empty when the queue is off.
-    SubmissionList list(SubmissionFilter filter) const;
+    SubmissionList list(SubmissionFilter filter = SubmissionFilter()) const;
     /// Marks each pending id handled by @p by. Unknown, malformed and already handled ids count as ignored.
     SubmissionAckResult acknowledge(const QStringList &ids, const QString &by,
                                     const QDateTime &now = QDateTime::currentDateTimeUtc());
+
+    /// Who may acknowledge: moderators and admins (ServerInfo_User::UserLevelFlag IsModerator = 4, IsAdmin = 8).
+    static constexpr bool canManage(int userLevel)
+    {
+        return (userLevel & (4 | 8)) != 0;
+    }
 
     /// Removes control characters (newlines and tabs become spaces) and trims.
     static QString cleanLine(const QString &text);

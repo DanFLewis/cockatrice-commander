@@ -524,6 +524,7 @@ cockatrice_add_test(
   SOURCES
   gap_queue_test.cpp
   ${CMAKE_SOURCE_DIR}/servatrice/src/submission_queue.cpp
+  ${CMAKE_SOURCE_DIR}/servatrice/src/submission_store.cpp
   ${CMAKE_SOURCE_DIR}/servatrice/src/ratelimiter.cpp
   INCLUDE_DIRS
   ${CMAKE_SOURCE_DIR}/servatrice/src
