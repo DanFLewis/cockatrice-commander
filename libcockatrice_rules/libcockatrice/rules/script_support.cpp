@@ -54,8 +54,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"ChangeZone", {"ValidTgts", "Origin", "Destination", "LibraryPosition", "TargetMin", "TargetMax"}},
         // Damage prevention is not modelled, so "can't be prevented" changes nothing.
         // DividedAsYouChoose: the caster divides the damage among the targets through a DIVIDE prompt.
-        {"DealDamage", {"ValidTgts", "Defined", "NumDmg", "NoPrevention", "TargetMin", "TargetMax", "DividedAsYouChoose"}},
-        {"DamageAll", {"ValidCards", "ValidPlayers", "NumDmg", "NoPrevention"}},
+        {"DealDamage", {"ValidTgts", "Defined", "NumDmg", "NoPrevention", "TargetMin", "TargetMax", "DividedAsYouChoose", "DamageSource"}},
+        {"DamageAll", {"ValidCards", "ValidPlayers", "NumDmg", "NoPrevention", "DamageSource"}},
         // Fixed-size mill of the library's top cards into the graveyard (Destination$ other than the
         // graveyard is refused as an unknown param).
         // RememberMilled: the cards stay remembered for the later links of the same resolve (FLOW-R1).
@@ -509,6 +509,20 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         if (key == QLatin1String("LibraryPosition") && allowed.contains(key) && value.trimmed() != QLatin1String("0") &&
             value.trimmed() != QLatin1String("-1")) {
             reasons.append(QStringLiteral("expr:%1.%2").arg(ability.api, key));
+            continue;
+        }
+        if (key == QLatin1String("DamageSource") && allowed.contains(key)) {
+            // DAMAGE-SOURCE: which object deals the damage. The effect's own source needs no reading; the permanent
+            // that set an Entered trigger off is read from the event. Any other form (Targeted, ParentTarget,
+            // Remembered, ...) stays manual.
+            const QString who = value.trimmed();
+            const bool own = who == QLatin1String("Self") || who == QLatin1String("EffectSource") ||
+                             who == QLatin1String("OriginalHost");
+            const bool triggered = (who == QLatin1String("TriggeredCard") || who == QLatin1String("TriggeredCardLKICopy")) &&
+                                   triggerScope.hasTriggeredCard;
+            if (!own && !triggered) {
+                reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
+            }
             continue;
         }
         if (key == QLatin1String("DividedAsYouChoose") && allowed.contains(key) && !ability.has(QStringLiteral("ValidTgts"))) {
