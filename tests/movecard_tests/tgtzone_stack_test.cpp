@@ -111,7 +111,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Reprieve", "Sink into Stupor", "Test Banish", "Test Tuck", "Test Topdeck", "Test Second",
-                             "Test Insight", "Test Insight", "Test Decay", "Test Waste"}) {
+                             "Test Insight", "Test Insight", "Test Decay", "Test Waste", "Sink into Stupor"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 60; ++i) {
@@ -227,26 +227,29 @@ protected:
     /// Moves the first card called @p name from the library to @p to and returns it.
     static Server_Card *put(Server_Player *player, const QString &name, const char *to)
     {
-        for (const char *from : {ZoneNames::DECK, ZoneNames::HAND}) {
-            Server_CardZone *src = zone(player, from);
-            const QList<Server_Card *> cards = src->getCards();
+        for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
+            const QList<Server_Card *> cards = zone(player, from)->getCards();
             for (int i = 0; i < cards.size(); ++i) {
-                if (cards[i]->getName() != name) {
-                    continue;
-                }
-                const QList<Server_Card *> before = zone(player, to)->getCards();
-                CardToMove move;
-                move.set_card_id(src->hasCoords() || QString(from) == ZoneNames::HAND ? cards[i]->getId() : i);
-                GameEventStorage ges;
-                EXPECT_EQ(player->moveCard(ges, src, {&move}, zone(player, to), 0, 0), Response::RespOk);
-                for (Server_Card *moved : zone(player, to)->getCards()) {
-                    if (!before.contains(moved)) {
-                        return moved;
+                Server_Card *card = cards[i];
+                if (card->getName() == name) {
+                    // Leaving a hidden zone gives the card a new id, so find it by what's new.
+                    const QList<Server_Card *> before = zone(player, to)->getCards();
+                    CardToMove move;
+                    // A hidden zone (the library) addresses cards by position.
+                    move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : card->getId());
+                    GameEventStorage ges;
+                    EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
+                              Response::RespOk);
+                    for (Server_Card *moved : zone(player, to)->getCards()) {
+                        if (!before.contains(moved)) {
+                            return moved;
+                        }
                     }
+                    ADD_FAILURE() << name.toStdString() << " did not arrive";
+                    return nullptr;
                 }
             }
         }
-        for (auto zn : player->getZones().keys()) { const char *z = zn.toUtf8().constData(); (void)z; } for (auto *zz : player->getZones()) for (auto *c : zz->getCards()) if (c->getName() != "Test Bear") ADD_FAILURE() << zz->getName().toStdString() << ":" << c->getName().toStdString(); if (false) for (const char *z : {ZoneNames::DECK}) for (auto *c : zone(player, z)->getCards()) if (c->getName().size() > 0 && c->getName() != "Test Bear") ADD_FAILURE() << z << ":" << c->getName().toStdString();
         ADD_FAILURE() << "no " << name.toStdString();
         return nullptr;
     }
@@ -440,12 +443,12 @@ TEST_F(TgtZoneStackTest, LibraryPositionNStaysManual)
 TEST_F(TgtZoneStackTest, SinkIntoStuporListsOpponentSpellsAndNonlandPermanentsOnly)
 {
     startGame();
-    Server_Card *sink = put(players[0], "Sink into Stupor", ZoneNames::STACK);
     Server_Card *oppSpell = put(players[1], "Test Insight", ZoneNames::STACK);
     Server_Card *ownSpell = put(players[0], "Test Decay", ZoneNames::STACK);
     Server_Card *oppBear = put(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *oppLand = put(players[1], "Test Waste", ZoneNames::TABLE);
     Server_Card *ownBear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *sink = put(players[0], "Sink into Stupor", ZoneNames::STACK);
     Response_ValidTargets all;
     ASSERT_EQ(query(players[0], sink, all), Response::RespOk);
     EXPECT_EQ(all.status(), Response_ValidTargets::OK);
