@@ -1,0 +1,18 @@
+{
+  "name": "valakut-awakening-land-face-on-stack",
+  "origin": "A land face on the stack (a client that sent the back face) still resolves as the cast front face.",
+  "xfail": "VALAKUT-PROMPT (PR #246) is not merged; remove this line when it is",
+  "automate": true,
+  "cards": [{ "name": "Valakut Awakening", "file": "v/valakut_awakening_valakut_stoneforge.txt" }],
+  "setup": {
+    "active": "A", "phase": "main1",
+    "A": { "hand": ["Valakut Awakening", "Forest", "Forest#2"] },
+    "B": {}
+  },
+  "steps": [
+    { "by": "A", "do": "move", "card": "Valakut Awakening", "from": "hand", "to": "stack", "face": "Valakut Stoneforge",
+      "expect": { "zones": { "A.stack": ["Valakut Awakening"] } } },
+    { "by": "A", "ui": "stack:Resolve", "do": "resolve", "card": "Valakut Awakening",
+      "expect": { "prompt": { "kind": "PICK_CARDS", "min": 0, "max": 2 }, "zones": { "A.battlefield": [] } } }
+  ]
+}

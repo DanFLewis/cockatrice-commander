@@ -1,0 +1,18 @@
+{
+  "name": "sulu-hand-tap-offers",
+  "origin": "Lieutenant Hikaru Sulu: 'Whenever he becomes tapped, he explores'. Tapped by hand, the Taps trigger is offered.",
+  "xfail": "on head the Taps trigger is not offered while Explore has no handler; TAPS-TRIGGER (PR #247) adds it; remove this line when merged",
+  "automate": true,
+  "cards": ["Lieutenant Hikaru Sulu"],
+  "setup": {
+    "active": "A", "phase": "main1",
+    "A": { "battlefield": ["Lieutenant Hikaru Sulu"], "library_top": ["Forest"] },
+    "B": {}
+  },
+  "steps": [
+    { "by": "A", "ui": "board:tap", "do": "set_attr", "card": "Lieutenant Hikaru Sulu", "attr": "tapped", "value": true,
+      "expect": {
+        "cards": [{ "name": "Lieutenant Hikaru Sulu", "tapped": true }],
+        "offers": [{ "owner": "A", "source": "Lieutenant Hikaru Sulu" }] } }
+  ]
+}

@@ -1,0 +1,40 @@
+[
+  {
+    "name": "taps-by-hand",
+    "origin": "matrix/taps: set_attr tapped (drag/click on the battlefield)",
+    "xfail": "on head the Taps trigger is not offered while Explore has no handler; TAPS-TRIGGER (PR #247) adds it; remove this line when merged",
+    "automate": true,
+    "cards": ["Lieutenant Hikaru Sulu"],
+    "setup": { "active": "A", "phase": "main1", "A": { "battlefield": ["Lieutenant Hikaru Sulu"] }, "B": {} },
+    "steps": [
+      { "by": "A", "do": "set_attr", "card": "Lieutenant Hikaru Sulu", "attr": "tapped", "value": true,
+        "expect": { "offers": [{ "owner": "A", "source": "Lieutenant Hikaru Sulu" }] } }
+    ]
+  },
+  {
+    "name": "taps-by-attacking",
+    "origin": "matrix/taps: attackers tap when confirmed",
+    "xfail": "TAPS-TRIGGER (PR #247) is not merged; remove this line when it is",
+    "automate": true,
+    "cards": ["Lieutenant Hikaru Sulu"],
+    "setup": { "active": "A", "phase": "declare_attackers", "A": { "battlefield": ["Lieutenant Hikaru Sulu"] }, "B": {} },
+    "steps": [
+      { "by": "A", "do": "declare_attacker", "card": "Lieutenant Hikaru Sulu", "defender": { "player": "B" } },
+      { "by": "A", "do": "confirm_combat",
+        "expect": { "offers": [{ "owner": "A", "source": "Lieutenant Hikaru Sulu" }] } }
+    ]
+  },
+  {
+    "name": "taps-for-mana",
+    "origin": "matrix/taps: a mana ability with a T cost (City of Brass has a self Taps trigger)",
+    "automate": true,
+    "cards": ["City of Brass"],
+    "setup": { "active": "A", "phase": "main1", "A": { "battlefield": ["City of Brass"] }, "B": {} },
+    "steps": [
+      { "by": "A", "do": "tap_for_mana", "card": "City of Brass", "index": 0, "choice": ["R"],
+        "expect": { "cards": [{ "name": "City of Brass", "tapped": true }],
+                    "offers": [{ "owner": "A", "source": "City of Brass" }] } },
+      { "by": "A", "do": "resolve_offer", "source": "City of Brass", "expect": { "life": { "A": 39 }, "offers": [] } }
+    ]
+  }
+]
