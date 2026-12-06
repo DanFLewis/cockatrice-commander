@@ -41,7 +41,7 @@ struct SubmissionFilter
     std::optional<SubmissionKind> kind;
     Status status = Status::Pending;
     qint64 since = 0; ///< created >= since
-    int limit = 500;
+    int limit = 50;
     int offset = 0;
 };
 

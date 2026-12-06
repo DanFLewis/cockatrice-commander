@@ -14,7 +14,7 @@ message Command_ListSubmissions {
         HANDLED = 1;
         ANY = 2;
     }
-    // Most items to return (default and maximum 500).
+    // Most items to return (default and maximum 50; larger values are clamped).
     optional uint32 limit = 1;
     // Only this kind; absent = all kinds.
     optional Response_ListSubmissions.Kind kind = 2;

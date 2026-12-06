@@ -46,6 +46,7 @@ SubmissionsConfig SubmissionsConfig::fromSettings(const Getter &get)
     SubmissionsConfig config;
     config.maxPerDay = qMax(0, get(QStringLiteral("submissions/max_per_day"), 5).toInt());
     config.maxPendingGaps = qMax(0, get(QStringLiteral("submissions/max_pending_gaps"), 2000).toInt());
+    config.maxListsPerMinute = qMax(0, get(QStringLiteral("submissions/max_lists_per_minute"), 30).toInt());
     return config;
 }
 
@@ -389,6 +390,27 @@ SubmissionList SubmissionQueue::list(SubmissionFilter filter) const
     result.items = store->query(filter, &result.total);
     result.more = qMax(0, result.total - filter.offset - static_cast<int>(result.items.size()));
     return result;
+}
+
+bool SubmissionQueue::allowList(const QString &sessionKey, const QDateTime &now)
+{
+    QMutexLocker locker(&mutex);
+    return !limiter.recordAttemptAt(QStringLiteral("list:") + sessionKey, cfg.maxListsPerMinute, 60,
+                                    now.toSecsSinceEpoch());
+}
+
+QString SubmissionQueue::publicPayload(const QString &payloadJson)
+{
+    QJsonParseError error;
+    QJsonDocument doc = QJsonDocument::fromJson(payloadJson.toUtf8(), &error);
+    if (error.error != QJsonParseError::NoError || !doc.isObject()) {
+        return QString();
+    }
+    QJsonObject object = doc.object();
+    for (const char *key : {"submitter", "ip", "ip_address", "email", "account_id", "user_id", "user"}) {
+        object.remove(QLatin1String(key));
+    }
+    return QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Compact));
 }
 
 SubmissionAckResult SubmissionQueue::acknowledge(const QStringList &ids, const QString &by, const QDateTime &now)

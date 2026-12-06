@@ -1120,6 +1120,10 @@ Response::ResponseCode AbstractServerSocketInterface::cmdListSubmissions(const C
         return Response::RespFunctionNotAllowed; // NOT_CONFIGURED
     }
     const bool manager = SubmissionQueue::canManage(userInfo->user_level());
+    // One allowance per connection (this object lives as long as the session).
+    if (!queue->allowList(QString::number(reinterpret_cast<quintptr>(this), 16))) {
+        return Response::RespTooManyRequests;
+    }
 
     SubmissionFilter filter;
     filter.limit = cmd.has_limit() ? static_cast<int>(qMin<uint32_t>(cmd.limit(), SubmissionQueue::maxListLimit))
@@ -1151,8 +1155,13 @@ Response::ResponseCode AbstractServerSocketInterface::cmdListSubmissions(const C
                       : item.kind == SubmissionKind::GapReport ? Response_ListSubmissions::GAP_REPORT
                                                                : Response_ListSubmissions::PRIORITY_DECK);
         out->set_created(static_cast<uint64_t>(item.created));
-        out->set_submitter(item.submitter.toStdString());
-        out->set_payload_json(item.payloadJson.toStdString());
+        // Only moderators see who submitted; everyone else gets the body with that scrubbed out.
+        if (manager) {
+            out->set_submitter(item.submitter.toStdString());
+            out->set_payload_json(item.payloadJson.toStdString());
+        } else {
+            out->set_payload_json(SubmissionQueue::publicPayload(item.payloadJson).toStdString());
+        }
         out->set_status(item.handled ? Response_ListSubmissions::HANDLED : Response_ListSubmissions::PENDING);
         if (item.handled && manager) {
             out->set_handled_by(item.handledBy.toStdString());

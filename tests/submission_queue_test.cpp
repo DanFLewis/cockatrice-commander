@@ -408,6 +408,62 @@ TEST_F(SubmissionQueueTest, ListFiltersByKindStatusSinceAndPages)
     EXPECT_EQ(s.list(f).items.size(), 5);
 }
 
+TEST_F(SubmissionQueueTest, PageSizeIsCappedAtFifty)
+{
+    EXPECT_EQ(SubmissionQueue::maxListLimit, 50);
+    auto s = make(0);
+    for (int i = 0; i < 60; ++i) {
+        ASSERT_EQ(s.submitDeck(sample(i), t0.addSecs(i)).status, Status::Ok);
+    }
+    SubmissionFilter f;
+    f.limit = 100000;
+    SubmissionList page = s.list(f);
+    EXPECT_EQ(page.items.size(), 50);
+    EXPECT_EQ(page.more, 10);
+    EXPECT_EQ(page.total, 60);
+    f.offset = 50;
+    page = s.list(f);
+    EXPECT_EQ(page.items.size(), 10);
+    EXPECT_EQ(page.more, 0);
+    EXPECT_EQ(s.list().items.size(), 50); // the default page is the cap too
+}
+
+TEST_F(SubmissionQueueTest, PublicPayloadDropsTheSubmitterAndKeepsTheBody)
+{
+    auto s = make();
+    const auto out = s.submitDeck(sample(), t0);
+    ASSERT_EQ(out.status, Status::Ok);
+    const QString pub = SubmissionQueue::publicPayload(all().first().payloadJson);
+    const QJsonObject o = QJsonDocument::fromJson(pub.toUtf8()).object();
+    EXPECT_FALSE(o.contains("submitter"));
+    EXPECT_FALSE(pub.contains("alice"));
+    EXPECT_EQ(o["id"].toString(), out.itemId);
+    EXPECT_TRUE(o.contains("decklist"));
+    EXPECT_TRUE(SubmissionQueue::publicPayload("not json").isEmpty());
+    const QJsonObject withPii = QJsonDocument::fromJson(
+        SubmissionQueue::publicPayload(R"({"ip":"1.2.3.4","email":"a@b.c","account_id":7,"title":"x"})").toUtf8()).object();
+    EXPECT_EQ(withPii.keys(), QStringList{"title"});
+}
+
+TEST_F(SubmissionQueueTest, ListRequestsAreLimitedPerSession)
+{
+    SubmissionsConfig cfg;
+    cfg.maxListsPerMinute = 3;
+    SubmissionQueue q(cfg, "Servatrice-test", store);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_TRUE(q.allowList("a", t0.addSecs(i)));
+    }
+    EXPECT_FALSE(q.allowList("a", t0.addSecs(3)));
+    EXPECT_TRUE(q.allowList("b", t0.addSecs(3))); // another session is independent
+    EXPECT_TRUE(q.allowList("a", t0.addSecs(61))); // the window moved on
+    EXPECT_EQ(SubmissionsConfig().maxListsPerMinute, 30); // on by default, no ini needed
+    cfg.maxListsPerMinute = 0;
+    SubmissionQueue unlimited(cfg, "Servatrice-test", store);
+    for (int i = 0; i < 100; ++i) {
+        EXPECT_TRUE(unlimited.allowList("a", t0));
+    }
+}
+
 TEST_F(SubmissionQueueTest, AckMarksHandledRecordsWhoAndIsIdempotent)
 {
     auto s = make(0);

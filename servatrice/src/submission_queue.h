@@ -19,6 +19,7 @@ struct SubmissionsConfig
 {
     int maxPerDay = 5;         ///< per account and kind; 0 disables the limit
     int maxPendingGaps = 2000; ///< pending gap reports kept; the oldest are dropped beyond this (0 = no new ones)
+    int maxListsPerMinute = 30; ///< List requests per session per minute; 0 disables the limit
 
     using Getter = std::function<QVariant(const QString &key, const QVariant &defaultValue)>;
     static SubmissionsConfig fromSettings(const Getter &get);
@@ -93,7 +94,7 @@ public:
     static constexpr int maxCardCount = 99;
     static constexpr int maxTitleLength = 120;
     static constexpr int maxBodyLength = 8000;
-    static constexpr int maxListLimit = 500;
+    static constexpr int maxListLimit = 50; ///< hard cap on one page; larger requests are clamped
     static constexpr int daySeconds = 24 * 60 * 60;
 
     SubmissionQueue(SubmissionsConfig config, QString serverVersion, std::shared_ptr<SubmissionStore> store = nullptr);
@@ -128,6 +129,12 @@ public:
 
     /// Items matching @p filter, oldest first. limit is clamped to 1..maxListLimit. Empty when the queue is off.
     SubmissionList list(SubmissionFilter filter = SubmissionFilter()) const;
+    /// Counts one List request for @p sessionKey; false when that session is over maxListsPerMinute (nothing is
+    /// recorded then). Same in-memory limiter as the submit limits.
+    bool allowList(const QString &sessionKey, const QDateTime &now = QDateTime::currentDateTimeUtc());
+    /// The listing without anything that identifies the submitter: the "submitter" key (and any ip/email/account
+    /// keys) is removed from the stored JSON. What non-moderators are shown.
+    static QString publicPayload(const QString &payloadJson);
     /// Marks each pending id handled by @p by. Unknown, malformed and already handled ids count as ignored.
     SubmissionAckResult acknowledge(const QStringList &ids, const QString &by,
                                     const QDateTime &now = QDateTime::currentDateTimeUtc());
