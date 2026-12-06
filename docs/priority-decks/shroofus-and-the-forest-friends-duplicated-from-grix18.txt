@@ -1,5 +1,6 @@
 # name: Shroofus and the Forest Friends (duplicated from Grix18)
 # commander: Shroofus Sproutsire
+# tier: seed
 1 Shroofus Sproutsire
 1 Alpha Status
 1 Ancient Tomb

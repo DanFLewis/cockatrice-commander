@@ -1,5 +1,6 @@
 # name: Mr Foxglove
 # commander: Mr. Foxglove
+# tier: seed
 1 Mr. Foxglove
 1 Aesi, Tyrant of Gyre Strait
 1 An Offer You Can't Refuse

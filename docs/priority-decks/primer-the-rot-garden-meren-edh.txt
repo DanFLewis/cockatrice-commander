@@ -1,5 +1,6 @@
 # name: [Primer] The Rot Garden - Meren EDH
 # commander: Meren of Clan Nel Toth
+# tier: seed
 1 Meren of Clan Nel Toth
 1 Accursed Marauder
 1 Activated Sleeper

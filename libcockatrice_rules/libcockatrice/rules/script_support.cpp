@@ -914,8 +914,17 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen,
         registered = nullptr; // the family covers only part of this API; the built-in table has the rest
     }
     if (registered) {
-        reasons.append(registered->checkWithSvars ? registered->checkWithSvars(ability, playerChosen, svars)
-                                                  : registered->check(ability, playerChosen));
+        QStringList registeredReasons = registered->checkWithSvars ? registered->checkWithSvars(ability, playerChosen, svars)
+                                                                   : registered->check(ability, playerChosen);
+        // A Dig's DigNum read from the trigger's event (`TriggeredCard$CardPower`, `TriggerCount$DamageAmount`): the
+        // family can't see the trigger, so it refuses the amount; it stands when this trigger's event fills the value.
+        if (ability.api == QLatin1String("Dig") && svars && registeredReasons.contains(QStringLiteral("expr:Dig.DigNum"))) {
+            const CountExpr digNum = CountExpr::parseAmount(ability.param(QStringLiteral("DigNum")), *svars);
+            if (digNum.isSupported() && !digNum.usesTarget() && triggerValuesAvailable(digNum, triggerScope)) {
+                registeredReasons.removeAll(QStringLiteral("expr:Dig.DigNum"));
+            }
+        }
+        reasons.append(registeredReasons);
         reasons.append(triggeredReasons);
         return reasons;
     }

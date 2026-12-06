@@ -42,6 +42,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeChooseCardHandler());
     add(effecthandlers::makeLibraryLookHandler());
     add(effecthandlers::makeDigUntilHandler());
+    add(effecthandlers::makeDiscoverHandler());
     add(effecthandlers::makeZoneAllHandler());
     add(effecthandlers::makeFixedTokensHandler());
     add(effecthandlers::makeGainControlHandler());

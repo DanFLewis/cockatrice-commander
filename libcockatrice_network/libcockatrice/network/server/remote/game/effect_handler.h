@@ -308,6 +308,7 @@ std::shared_ptr<const EffectHandler> makeChooseCardHandler();
 std::shared_ptr<PlannedEffect> makeImprintEffect(Server_Card *source, const QList<Server_Card *> &cards);
 std::shared_ptr<const EffectHandler> makeLibraryLookHandler();
 std::shared_ptr<const EffectHandler> makeDigUntilHandler();
+std::shared_ptr<const EffectHandler> makeDiscoverHandler();
 std::shared_ptr<const EffectHandler> makeSetStateHandler();
 std::shared_ptr<const EffectHandler> makeCounterPickHandler();
 std::shared_ptr<const EffectHandler> makeCounterDefinedHandler();

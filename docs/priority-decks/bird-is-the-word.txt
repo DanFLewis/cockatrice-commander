@@ -1,5 +1,6 @@
 # name: Bird is the Word
 # commander: Choco, Seeker of Paradise
+# tier: seed
 1 Choco, Seeker of Paradise
 1 Adarkar Wastes
 1 Animal Sanctuary

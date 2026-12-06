@@ -1,5 +1,6 @@
 # name: Old Pants
 # commander: Pantlaza, Sun-Favored
+# tier: seed
 1 Pantlaza, Sun-Favored
 1 Agonasaur Rex
 1 Akroma's Will

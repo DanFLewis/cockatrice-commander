@@ -1118,6 +1118,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  discover_test
+  SOURCES
+  discover_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   mana_sub_test
   SOURCES
   mana_sub_test.cpp
@@ -1304,6 +1317,19 @@ cockatrice_add_test(
   double_token_test
   SOURCES
   double_token_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  undo_fidelity_test
+  SOURCES
+  undo_fidelity_test.cpp
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng

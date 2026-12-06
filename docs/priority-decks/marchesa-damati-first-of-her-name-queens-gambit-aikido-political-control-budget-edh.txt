@@ -1,8 +1,7 @@
 # name: 👑-Marchesa d'Amati, First of her Name: Queens Gambit♟️ (Aikido & Political Control) | Budget EDH💸
-# commander: Make Your Move / Queen Marchesa / Sovereign's Realm
-1 Make Your Move
+# commander: Queen Marchesa
+# tier: seed
 1 Queen Marchesa
-1 Sovereign's Realm
 1 Angel's Grace
 1 Anguished Unmaking
 1 Arcane Signet

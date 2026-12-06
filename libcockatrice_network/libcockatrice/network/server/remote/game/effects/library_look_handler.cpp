@@ -300,8 +300,8 @@ public:
         const bool isDig = api == QLatin1String("Dig");
         const QString countKey = isDig ? QStringLiteral("DigNum")
                                        : (api == QLatin1String("Scry") ? QStringLiteral("ScryNum") : QStringLiteral("Amount"));
-        bool ok = false;
-        const int count = link.param(countKey).trimmed().toInt(&ok);
+        int count = 0;
+        bool ok = effectsupport::amountOf(link, countKey, ctx, &count);
         if (!ok || count < 1) {
             return QStringLiteral("%1 needs a number of cards the server can read; resolve it by hand").arg(api);
         }

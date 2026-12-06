@@ -1,5 +1,6 @@
 # name: Miirym Bracket 3.5 (duplicated from ShadowGiphang)
 # commander: Miirym, Sentinel Wyrm
+# tier: seed
 1 Miirym, Sentinel Wyrm
 1 Ancient Copper Dragon
 1 Ancient Silver Dragon
