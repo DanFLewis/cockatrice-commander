@@ -27,12 +27,28 @@ SubmissionOutcome invalid(const QString &message)
 
 QString kindName(SubmissionKind kind)
 {
-    return kind == SubmissionKind::PriorityDeck ? QStringLiteral("priority_deck") : QStringLiteral("issue_report");
+    switch (kind) {
+        case SubmissionKind::PriorityDeck:
+            return QStringLiteral("priority_deck");
+        case SubmissionKind::IssueReport:
+            return QStringLiteral("issue_report");
+        case SubmissionKind::GapReport:
+            return QStringLiteral("gap_report");
+    }
+    return QStringLiteral("priority_deck");
 }
 
 QString idPrefix(SubmissionKind kind)
 {
-    return kind == SubmissionKind::PriorityDeck ? QStringLiteral("deck") : QStringLiteral("issue");
+    switch (kind) {
+        case SubmissionKind::PriorityDeck:
+            return QStringLiteral("deck");
+        case SubmissionKind::IssueReport:
+            return QStringLiteral("issue");
+        case SubmissionKind::GapReport:
+            return QStringLiteral("gap");
+    }
+    return QStringLiteral("deck");
 }
 
 QString foldName(const QString &name)
@@ -48,6 +64,7 @@ SubmissionsConfig SubmissionsConfig::fromSettings(const Getter &get, const QStri
     // Unset -> on at the default location. Present but empty -> off.
     config.queuePath = path.isValid() && !path.isNull() ? path.toString().trimmed() : defaultPath;
     config.maxPerDay = qMax(0, get(QStringLiteral("submissions/max_per_day"), 5).toInt());
+    config.maxPendingGaps = qMax(0, get(QStringLiteral("submissions/max_pending_gaps"), 2000).toInt());
     return config;
 }
 
@@ -367,6 +384,40 @@ SubmissionOutcome SubmissionQueue::submitIssue(const QueuedIssueInput &input, co
     return outcome;
 }
 
+SubmissionOutcome SubmissionQueue::enqueueGap(const QJsonObject &payload, const QDateTime &now)
+{
+    using Status = SubmissionOutcome::Status;
+    if (SubmissionOutcome off = refuseIfOff(); off.status != Status::Ok) {
+        return off;
+    }
+    if (payload.isEmpty() || cfg.maxPendingGaps <= 0) {
+        return refusal(Status::Invalid, QStringLiteral("Nothing to queue."));
+    }
+
+    QMutexLocker locker(&mutex);
+    const QDir dir(cfg.queuePath);
+    // Make room first: ids start with a UTC timestamp, so name order is age order.
+    QStringList pending = dir.entryList({QStringLiteral("gap-*.json")}, QDir::Files, QDir::Name);
+    while (pending.size() >= cfg.maxPendingGaps) {
+        QFile::remove(dir.filePath(pending.takeFirst()));
+    }
+
+    const QString id = newId(SubmissionKind::GapReport, now);
+    QJsonObject item = baseItem(SubmissionKind::GapReport, id, QStringLiteral("server"), now);
+    for (auto it = payload.constBegin(); it != payload.constEnd(); ++it) {
+        if (!item.contains(it.key())) { // the queue's own fields (id, kind, created, ...) always win
+            item.insert(it.key(), it.value());
+        }
+    }
+    if (!writeItem(id, item)) {
+        return refusal(Status::Failed, QStringLiteral("The server could not store the gap report."));
+    }
+    SubmissionOutcome outcome;
+    outcome.status = Status::Ok;
+    outcome.itemId = id;
+    return outcome;
+}
+
 SubmissionList SubmissionQueue::list(int limit) const
 {
     SubmissionList result;
@@ -389,9 +440,10 @@ SubmissionList SubmissionQueue::list(int limit) const
         if (out.id.isEmpty() || out.id + QStringLiteral(".json") != name) {
             continue; // not one of ours
         }
-        out.kind = item.value(QStringLiteral("kind")).toString() == kindName(SubmissionKind::IssueReport)
-                       ? SubmissionKind::IssueReport
-                       : SubmissionKind::PriorityDeck;
+        const QString kindText = item.value(QStringLiteral("kind")).toString();
+        out.kind = kindText == kindName(SubmissionKind::IssueReport) ? SubmissionKind::IssueReport
+                   : kindText == kindName(SubmissionKind::GapReport) ? SubmissionKind::GapReport
+                                                                     : SubmissionKind::PriorityDeck;
         out.created = static_cast<qint64>(item.value(QStringLiteral("created_unix")).toDouble());
         out.submitter = item.value(QStringLiteral("submitter")).toString();
         out.payloadJson = QString::fromUtf8(QJsonDocument(item).toJson(QJsonDocument::Compact));

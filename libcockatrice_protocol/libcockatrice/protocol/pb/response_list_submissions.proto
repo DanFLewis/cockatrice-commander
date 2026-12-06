@@ -8,6 +8,8 @@ message Response_ListSubmissions {
     enum Kind {
         PRIORITY_DECK = 0;
         ISSUE_REPORT = 1;
+        // A finished game's record of card effects the rules engine could not automate (server-generated).
+        GAP_REPORT = 2;
     }
     message Item {
         // Stable unique id, e.g. deck-20261206T120000Z-1a2b3c4d.

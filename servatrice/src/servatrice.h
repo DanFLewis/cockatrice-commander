@@ -22,6 +22,7 @@
 
 #include "metrics_registry.h"
 #include "issue_reporter.h"
+#include "queue_gap_sink.h"
 #include "submission_queue.h"
 #include "ratelimiter.h"
 #include "smtpclient.h"
@@ -173,7 +174,6 @@ protected:
 
 private:
     std::unique_ptr<rules::CardScriptLibrary> cardScripts;
-    std::unique_ptr<gaplog::GapSink> gapSink; ///< GAP-LOG: one JSON file per finished game, null when switched off
     int triggerCapPerCommand = 25;
     int triggerCapPerPlayer = 50;
     enum DatabaseType
@@ -222,6 +222,7 @@ private:
     RateLimiter rateLimiter;
     IssueReporter *issueReporter = nullptr; ///< lives in the main thread; created by initServer()
     std::unique_ptr<SubmissionQueue> submissionQueue; ///< thread-safe; created by initServer()
+    std::unique_ptr<gaplog::GapSink> gapSink; ///< (after submissionQueue, which it uses) GAP-LOG: a queue item (and optionally a file) per finished game, null when off
 
     mutable QMutex serverListMutex;
     QList<ServerProperties> serverList;

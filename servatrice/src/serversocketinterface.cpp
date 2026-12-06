@@ -1123,6 +1123,7 @@ Response::ResponseCode AbstractServerSocketInterface::cmdListSubmissions(const C
         auto *out = re->add_items();
         out->set_id(item.id.toStdString());
         out->set_kind(item.kind == SubmissionKind::IssueReport ? Response_ListSubmissions::ISSUE_REPORT
+                      : item.kind == SubmissionKind::GapReport ? Response_ListSubmissions::GAP_REPORT
                                                                : Response_ListSubmissions::PRIORITY_DECK);
         out->set_created(static_cast<uint64_t>(item.created));
         out->set_submitter(item.submitter.toStdString());
