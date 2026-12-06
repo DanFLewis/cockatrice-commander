@@ -191,7 +191,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Anthem", "Test Selfish", "Test Charger", "Test Grower", "Test Hive", "Test Aura", "Test Aura", "Test Sword",
+    for (const char *name : {"Test Bear", "Test Bear", "Test Anthem", "Test Selfish", "Test Charger", "Test Grower", "Test Hive", "Test Riotous", "Test Aura", "Test Aura", "Test Sword",
                              "Test Warding", "Test Saga", "Test Saga", "Test Bombadil", "Test Thrall", "Test Banner",
                              "Test Mystery", "Test Lorebanner", "Test Dimbanner", "Test Dasher", "Test Hellbender", "Test Halo"}) {
         deck.addCard(name, "main");
