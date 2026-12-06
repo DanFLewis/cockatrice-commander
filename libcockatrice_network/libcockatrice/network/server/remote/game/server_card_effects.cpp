@@ -2192,6 +2192,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 handlerContext.targets.append({each.player, each.card, each.controller});
             }
             if (allTargets.isEmpty()) {
+                choiceResolvedToNoOp = true; // an amount that worked out to no targets: a resolution that does nothing
                 continue;
             }
         }
