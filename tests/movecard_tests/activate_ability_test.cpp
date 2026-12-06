@@ -842,6 +842,29 @@ TEST_F(LimitTest, SorcerySpeedIsAdvisoryOutsideYourMainPhase)
     EXPECT_NE(reasonOf(stacked, Event_GameLogNotice::ABILITY_ACTIVATED).indexOf(QStringLiteral("sorcery speed")), -1);
 }
 
+TEST_F(LimitTest, DecliningAnActivationGivesTheUseBack)
+{
+    startGame();
+    Server_Card *card = limiter();
+    for (int i = 0; i < 3; ++i) {
+        GameEventStorage ges;
+        ASSERT_EQ(activate(card, 0, ges), Response::RespOk) << i;
+        Server_Card *token = stackTop();
+        CardToMove move;
+        move.set_card_id(token->getId());
+        GameEventStorage ges2;
+        ASSERT_EQ(players[0]->moveCard(ges2, zone(players[0], ZoneNames::STACK), {&move},
+                                       zone(players[0], ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
+        EXPECT_EQ(card->getActivationCount(0, game->getTurnEpoch()), 0);
+    }
+    // Resolving, unlike declining, keeps the use.
+    GameEventStorage ges;
+    ASSERT_EQ(activate(card, 0, ges), Response::RespOk);
+    finish(stackTop());
+    EXPECT_EQ(card->getActivationCount(0, game->getTurnEpoch()), 1);
+}
+
 TEST_F(LimitTest, AutomationOffCountsAndRestrictsNothing)
 {
     startGame(false);

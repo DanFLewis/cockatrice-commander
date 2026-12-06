@@ -133,6 +133,11 @@ private:
     // activationEpoch. A different game epoch means a new turn, so the counts read as zero.
     int activationEpoch = -1;
     QMap<int, int> activationCounts;
+    // On an ability token: its activation was counted against its source and not taken back yet; `resolving` is set
+    // while the resolver runs, so the token leaving the stack then is not a decline.
+    int activationCountedEpoch = -1;
+    bool activationCounted = false;
+    bool resolving = false;
 
 public:
     Server_Card(const CardRef &cardRef, int _id, int _coord_x, int _coord_y, Server_CardZone *_zone = nullptr);
@@ -265,6 +270,27 @@ public:
         } else {
             activationCounts.insert(abilityIndex, now);
         }
+    }
+    bool isActivationCounted() const
+    {
+        return activationCounted;
+    }
+    int getActivationCountedEpoch() const
+    {
+        return activationCountedEpoch;
+    }
+    void setActivationCounted(bool value, int epoch = -1)
+    {
+        activationCounted = value;
+        activationCountedEpoch = epoch;
+    }
+    bool isResolving() const
+    {
+        return resolving;
+    }
+    void setResolving(bool value)
+    {
+        resolving = value;
     }
     void clearActivations()
     {

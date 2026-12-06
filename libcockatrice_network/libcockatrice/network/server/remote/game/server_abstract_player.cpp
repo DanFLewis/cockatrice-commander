@@ -566,6 +566,16 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
     }
 
     if (startzone != targetzone) {
+        // ACTIVATION-LIMIT: an activated ability taken off the stack other than by resolving was declined or taken
+        // back, so its activation does not count for the turn.
+        if (card->isActivationCounted() && !card->isResolving() && startzone->getName() == ZoneNames::STACK &&
+            targetzone->getName() != ZoneNames::STACK) {
+            Server_Card *source = card->getOfferedTriggerSource();
+            if (source && source->getActivationCount(card->getOfferedAbility(), card->getActivationCountedEpoch()) > 0) {
+                source->addActivation(card->getOfferedAbility(), card->getActivationCountedEpoch(), -1);
+            }
+            card->setActivationCounted(false);
+        }
         // A card that leaves the battlefield (or goes to another player's) loses its until-end-of-turn buffs
         if (startzone->getName() == ZoneNames::TABLE && startzone->getPlayer()) {
             game->pruneEotBuffsOf(startzone->getPlayer()->getPlayerId(), card->getId());

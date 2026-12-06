@@ -135,6 +135,7 @@ AbilityActivation activateAbility(Server_Player *player,
     result.token = token;
     if (restriction.limit > 0) {
         source->addActivation(abilityIndex, epoch);
+        token->setActivationCounted(true, epoch); // given back if the token is declined (Server_Player::onCardBeingMoved)
     }
     if (loyaltyAbility || restriction.sorcerySpeed) {
         // Advisory only: the ability is on the stack either way.
