@@ -74,6 +74,9 @@ QString g_dir = QFileInfo(__FILE__).absolutePath(); // the source directory; --d
 QString g_cards;
 QString g_transcripts;
 
+// Notice types any player was sent since the last command started (the runner's per-command log of notices).
+static QSet<int> g_noticeTypes;
+
 class LowestRng : public RNG_Abstract
 {
 public:
@@ -104,8 +107,13 @@ public:
     void sendProtocolItem(const SessionEvent &) override
     {
     }
-    void sendProtocolItem(const GameEventContainer &) override
+    void sendProtocolItem(const GameEventContainer &container) override
     {
+        for (const GameEvent &event : container.event_list()) {
+            if (event.HasExtension(Event_GameLogNotice::ext)) {
+                g_noticeTypes.insert(int(event.GetExtension(Event_GameLogNotice::ext).notice_type()));
+            }
+        }
     }
     void sendProtocolItem(const RoomEvent &) override
     {
@@ -537,10 +545,11 @@ private:
     Response::ResponseCode send(Server_Player *player, const GameCommand &command)
     {
         GameEventStorage ges;
+        g_noticeTypes.clear();
         lastCode = player->processGameCommand(command, rc, ges);
         ges.sendToGame(game);
         lastRefusal.clear();
-        lastNotices.clear();
+        lastNotices = g_noticeTypes;
         lastPrompt = {};
         for (const auto *item : ges.getGameEventList()) {
             const GameEvent &event = item->getGameEvent();
