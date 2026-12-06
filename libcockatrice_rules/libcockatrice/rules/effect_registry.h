@@ -114,6 +114,7 @@ void registerChangeTargetsChecks(EffectRegistry &registry);
 void registerDelayedTriggerChecks(EffectRegistry &registry);
 void registerManaChecks(EffectRegistry &registry);
 void registerImmediateTriggerChecks(EffectRegistry &registry);
+void registerPeekAndRevealChecks(EffectRegistry &registry);
 void registerPlayChecks(EffectRegistry &registry);
 void registerRepeatEachChecks(EffectRegistry &registry);
 void registerBranchChecks(EffectRegistry &registry);

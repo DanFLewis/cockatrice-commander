@@ -40,6 +40,7 @@ EffectRegistry::EffectRegistry()
     registerRepeatEachChecks(*this);
     registerBranchChecks(*this);
     registerShuffleChecks(*this);
+    registerPeekAndRevealChecks(*this);
 }
 
 EffectRegistry &EffectRegistry::instance()
