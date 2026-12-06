@@ -60,9 +60,9 @@ class PlayPermissionBook
 public:
     /// Adds a grant (the caller sets epoch from the game). Duplicates of the same player+card+source are replaced.
     void add(const PlayPermission &grant);
-    /// Snapshot and restore, for an effect's undo: restore() puts back exactly what snapshot() returned.
     /// Removes the grants equal to @p grant by player, card and source (an effect's undo takes back what it added).
     void remove(const PlayPermission &grant);
+    /// Snapshot and restore, for an effect's undo: restore() puts back exactly what snapshot() returned.
     [[nodiscard]] QList<PlayPermission> snapshot() const
     {
         return grants;
