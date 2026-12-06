@@ -86,7 +86,7 @@ rules::BoardView buildBoard(const QList<Server_Player *> &players,
                             const Server_Card *source,
                             bool typesMutable);
 
-/// A Phase trigger's `CheckSVar$` gate (spec.gate) measured from @p controller's side of the table now. Yes when
+/// A trigger's intervening-if gate (spec.gate: `CheckSVar$`, `IsPresent$`, `Condition$`) measured from @p controller's side of the table now. Yes when
 /// the trigger has no gate. Unknown when something it reads can't be known; the caller then still offers or resolves.
 rules::Match phaseGateHolds(Server_Game *game,
                             const rules::CardScriptLibrary &library,
