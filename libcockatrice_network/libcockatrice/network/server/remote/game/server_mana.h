@@ -81,6 +81,7 @@ struct ManaRecord
 struct ManaChoiceOption
 {
     int abilityIndex = 0;
+    QString abilityKey; ///< `G:<grantorId>:<SVar>` for a granted ability (it wins over abilityIndex), else empty
     QString mana;
     int amount = 1;
     int selfDamage = 0;
@@ -104,6 +105,7 @@ struct ManaTapResult
     QList<ManaChoiceOption> detailedOptions; ///< per-option ability index and secondary effects (NeedsChoice)
     int amount = 0;
     int abilityIndex = 0;
+    QString abilityKey;        ///< set when the ability is a granted one
     bool restricted = false;   ///< the ability's mana is restricted; it was added as plain mana
     /// The ability's cost has more than `T` and life (mana from the pool, or a sacrifice): Command_PayCost's taps
     /// refuse it, because its payment is not part of paying a spell.
@@ -136,10 +138,16 @@ public:
     /// @p card must be on the player's battlefield. @p abilityIndex < 0 inspects all currently activatable
     /// tap-mana abilities on @p card (prompting across them when 2+ options exist, or running the sole option).
     /// @p choice is one letter per mana, or a single letter for all of them. Checks everything before changing anything.
-    ManaTapResult tap(Server_Card *card, int abilityIndex, const QStringList &choice, GameEventStorage &ges) const;
+    /// @p abilityKey, when set, names a granted ability and wins over @p abilityIndex.
+    ManaTapResult tap(Server_Card *card,
+                      int abilityIndex,
+                      const QStringList &choice,
+                      GameEventStorage &ges,
+                      const QString &abilityKey = QString()) const;
 
     /// What tap() would do, changing nothing. Done means apply() can make it happen.
-    ManaTapResult check(Server_Card *card, int abilityIndex, const QStringList &choice) const;
+    ManaTapResult
+    check(Server_Card *card, int abilityIndex, const QStringList &choice, const QString &abilityKey = QString()) const;
     /// Evaluates all activatable mana abilities on @p card when no specific abilityIndex was chosen.
     ManaTapResult checkAny(Server_Card *card, const QStringList &choice) const;
     /// Taps the card and adds the mana of a Done result from check().

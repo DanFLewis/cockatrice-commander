@@ -1,0 +1,110 @@
+#include "server_granted_abilities.h"
+
+#include "server_card.h"
+#include "server_cardzone.h"
+#include "server_effect_statics.h"
+#include "server_game.h"
+#include "server_player.h"
+#include "server_rules_support.h"
+
+#include <libcockatrice/rules/ability_grant.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/utility/zone_names.h>
+
+ContinuousWalk::ContinuousWalk(Server_Game *_game, const rules::CardScriptLibrary &_library, const Server_Card *_card)
+    : game(_game), library(_library), card(_card), players(serverrules::livePlayers(_game))
+{
+}
+
+rules::Match ContinuousWalk::gate(const ContinuousStatic &line, const rules::StaticCondition &condition)
+{
+    if (!typesMutable) {
+        typesMutable = serverrules::anyTypeChangingStatic(players, library);
+    }
+    const rules::BoardView board =
+        serverrules::buildBoard(players, library, line.player, line.source, *typesMutable);
+    return condition.evaluate(condition.measure(board, line.face->svars));
+}
+
+rules::Match ContinuousWalk::affects(const ContinuousStatic &line, const rules::ValidSelector &affected) const
+{
+    const bool youControl = card->getZone() && card->getZone()->getPlayer() == line.player;
+    rules::CardFacts facts = serverrules::factsOf(library, card, youControl, line.source == card,
+                                                  line.source->getParentCard() == card, line.source);
+    if (line.effect) {
+        serverrules::markRemembered(facts, *line.effect, card);
+    }
+    return affected.matches(facts);
+}
+
+void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)> &visit)
+{
+    // The statics of every face-up permanent, then those of each Effect that lasts until end of turn (FX-S1).
+    for (const Server_Player *player : players) {
+        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        if (!table) {
+            continue;
+        }
+        for (const Server_Card *source : table->getCards()) {
+            const rules::CardFace *face = (source->getFaceDown() || !serverrules::exists(source)) ? nullptr
+                                                                                   : serverrules::faceOf(library, source);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &ability : face->statics) {
+                visit({player, source, face, &ability, nullptr});
+            }
+        }
+    }
+    const QList<serverrules::EffectStaticSource> effectSources = serverrules::effectStaticSources(game, library);
+    for (const serverrules::EffectStaticSource &effect : effectSources) {
+        visit({effect.controller, effect.card, effect.face, &effect.ability, &effect});
+    }
+}
+
+GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    GrantedManaSet result;
+    if (!game || !card || card->getFaceDown()) {
+        return result;
+    }
+    ContinuousWalk walk(game, library, card);
+    walk.forEach([&](const ContinuousStatic &line) {
+        if (line.effect) {
+            return; // an Effect-hosted grant would be keyed `E:`; none of those is read yet
+        }
+        const rules::AbilityGrant grant = rules::AbilityGrant::parse(*line.ability, *line.face);
+        if (!grant.present) {
+            return;
+        }
+        if (!grant.supported() || !grant.manaOnly) {
+            result.unknown = true;
+            return;
+        }
+        if (grant.condition.conditional) {
+            const rules::Match gate = walk.gate(line, grant.condition);
+            if (gate == rules::Match::Unknown) {
+                result.unknown = true;
+            }
+            if (gate != rules::Match::Yes) {
+                return;
+            }
+        }
+        const rules::Match match = walk.affects(line, grant.affected);
+        if (match == rules::Match::Unknown) {
+            result.unknown = true;
+            return;
+        }
+        if (match != rules::Match::Yes) {
+            return;
+        }
+        for (const QString &name : grant.abilities) {
+            rules::GrantedManaLine granted;
+            granted.key = QStringLiteral("G:%1:%2").arg(line.source->getId()).arg(name);
+            granted.line = rules::ScriptAbility::parse(line.face->svars.value(name));
+            granted.grantor = line.face;
+            result.lines.append(granted);
+        }
+    });
+    return result;
+}

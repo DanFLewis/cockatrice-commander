@@ -15,6 +15,8 @@ message Response_TapForMana {
     // Set when the mana carries a restriction the counters cannot keep; it is added as plain mana.
     optional bool restriction_not_tracked = 5;
     optional string reason = 6;
+    // The key of the granted mana ability this answers (GRANTED-ABILITIES S2); absent for a printed one.
+    optional string ability_key = 8;
 
     // One selectable option when needs_choice is true, carrying which mana ability it invokes and
     // any secondary cost or effect (painland self-damage, life cost, sacrifice, self-tap trigger).
@@ -26,6 +28,8 @@ message Response_TapForMana {
         optional sint32 life_cost = 5 [default = 0];
         optional bool sacrifices_self = 6 [default = false];
         optional sint32 trigger_damage = 7 [default = 0];
+        // Set when this option is a granted ability; send it back as Command_TapForMana.ability_key.
+        optional string ability_key = 8;
     }
     repeated Option detailed_options = 7;
 }

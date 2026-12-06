@@ -4,6 +4,7 @@
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/mana_ability.h>
 
 using namespace rules;
 
@@ -135,13 +136,25 @@ TEST(AbilityGrant, SelfAndEnchantedSelectors)
     EXPECT_TRUE(grantOf(g).supported());
 }
 
-TEST(AbilityGrant, StillReportsManualWhileTheServerCannotRunGrants)
+TEST(AbilityGrant, ManaGrantsRunAndNothingElseDoes)
 {
-    static_assert(!kAbilityGrantsRun, "S1 is behaviour-neutral");
+    static_assert(!kAbilityGrantsRun && kManaGrantsRun, "S2 runs only granted mana abilities");
     const CardFace f = lord("S:Mode$ Continuous | Affected$ Land.YouCtrl | AddAbility$ Mana\n"
                             "SVar:Mana:AB$ Mana | Cost$ T | Produced$ G\n");
     ASSERT_TRUE(grantOf(f).supported());
-    EXPECT_EQ(checkStaticLine(f, f.statics.value(0)), QStringList({"static-param:Continuous.AddAbility.Mana"}));
+    EXPECT_TRUE(grantOf(f).manaOnly);
+    EXPECT_TRUE(checkStaticLine(f, f.statics.value(0)).isEmpty());
+    // A granted mana ability with a rider, or a granted ability that is not mana, stays manual.
+    const CardFace rider = lord("S:Mode$ Continuous | Affected$ Land.YouCtrl | AddAbility$ Mana\n"
+                                "SVar:Mana:AB$ Mana | Cost$ T | Produced$ G | SubAbility$ D\n"
+                                "SVar:D:DB$ Draw | Defined$ You | NumCards$ 1\n");
+    EXPECT_FALSE(grantOf(rider).manaOnly);
+    EXPECT_EQ(checkStaticLine(rider, rider.statics.value(0)), QStringList({"static-param:Continuous.AddAbility.Mana"}));
+    const CardFace draw = lord("S:Mode$ Continuous | Affected$ Land.YouCtrl | AddAbility$ Dr\n"
+                               "SVar:Dr:AB$ Draw | Cost$ T | NumCards$ 1\n");
+    EXPECT_FALSE(grantOf(draw).manaOnly);
+    EXPECT_EQ(checkStaticLine(draw, draw.statics.value(0)), QStringList({"static-param:Continuous.AddAbility.Draw"}));
+    EXPECT_EQ(parseGrantedMana(f, ScriptAbility::parse(f.svars.value("Mana")), "G:7:Mana").source, "G:7:Mana");
     const CardFace t = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddTrigger$ Trig\n"
                             "SVar:Trig:Mode$ Taps | ValidCard$ Card.Self | Execute$ D\n"
                             "SVar:D:DB$ Draw | Defined$ You | NumCards$ 1\n");

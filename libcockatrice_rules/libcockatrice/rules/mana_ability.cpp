@@ -289,57 +289,105 @@ QStringList manaAbilityReasons(const CardFace &face, int abilityIndex)
     return {};
 }
 
+namespace
+{
+/// One `AB$ Mana` / `ManaReflected` line as a ManaAbility; false when its cost has a part the mana path does not read.
+/// @p face supplies the SVars the line names (the grantor's, for a granted line).
+bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QString &source, ManaAbility &mana)
+{
+    static const QStringList vetoed = {QStringLiteral("ActivationLimit"), QStringLiteral("Activation"),
+                                       QStringLiteral("ActivationZone")};
+    const CostShape shape = costShape(ability);
+    if (!shape.blocker.isEmpty()) {
+        return false; // only the cost parts costShape() reads make a mana ability the server runs
+    }
+    mana.source = source;
+    mana.lifeCost = shape.life;
+    mana.taps = shape.tap;
+    mana.sacrificesSelf = shape.sacSelf;
+    mana.hasManaCost = shape.hasMana;
+    mana.manaCost = shape.mana;
+    mana.restricted = ability.has(QStringLiteral("RestrictValid"));
+    for (const QString &key : vetoed) {
+        if (ability.has(key)) {
+            mana.unsupported << QStringLiteral("param:%1").arg(key);
+        }
+    }
+    if (ability.api == QLatin1String("Mana") && ability.has(QStringLiteral("SubAbility"))) {
+        if (!parseSelfDamageSubAbility(ability, face.svars, mana.selfDamage)) {
+            const QString name = ability.param(QStringLiteral("SubAbility")).trimmed();
+            if (riderRunnable(face, name, shape.sacSelf)) {
+                mana.riderSvar = name;
+            } else {
+                mana.unsupported << QStringLiteral("param:SubAbility");
+            }
+        }
+    }
+    mana.condition = StaticCondition::parseParams(ability);
+    if (!mana.condition.isSupported()) {
+        mana.unsupported += mana.condition.reasons;
+    } else if (mana.condition.conditional) {
+        mana.unsupported += mana.condition.unmeasurable(face.svars);
+    }
+    if (ability.api == QLatin1String("ManaReflected")) {
+        parseReflected(ability, mana);
+    } else {
+        parseProduced(ability, face.svars, mana);
+    }
+    mana.unsupported.removeDuplicates();
+    return true;
+}
+} // namespace
+
+ManaAbility parseGrantedMana(const CardFace &grantor, const ScriptAbility &line, const QString &key)
+{
+    ManaAbility mana;
+    if (line.kind != QLatin1String("AB") ||
+        (line.api != QLatin1String("Mana") && line.api != QLatin1String("ManaReflected"))) {
+        mana.unsupported << QStringLiteral("grant:Mana.api");
+        return mana;
+    }
+    if (!parseManaLine(grantor, line, key, mana)) {
+        mana.source = key;
+        mana.unsupported << QStringLiteral("grant:Mana.cost");
+        return mana;
+    }
+    // The grantor's SVars hold the rider and the condition's measure; the server reads neither for a granted line.
+    if (!mana.riderSvar.isEmpty() || line.has(QStringLiteral("SubAbility"))) {
+        mana.unsupported << QStringLiteral("grant:Mana.rider");
+    }
+    if (mana.condition.conditional) {
+        mana.unsupported << QStringLiteral("grant:Mana.condition");
+    }
+    mana.unsupported.removeDuplicates();
+    return mana;
+}
+
+QList<ManaAbility> manaAbilities(const CardFace &face, const QStringList &extraTypes,
+                                 const QList<GrantedManaLine> &granted)
+{
+    QList<ManaAbility> result = manaAbilities(face, extraTypes);
+    for (const GrantedManaLine &line : granted) {
+        if (line.grantor) {
+            result.append(parseGrantedMana(*line.grantor, line.line, line.key));
+        }
+    }
+    return result;
+}
+
 QList<ManaAbility> manaAbilities(const CardFace &face, const QStringList &extraTypes)
 {
     QList<ManaAbility> result;
-    static const QStringList vetoed = {QStringLiteral("ActivationLimit"), QStringLiteral("Activation"),
-                                       QStringLiteral("ActivationZone")};
     for (int i = 0; i < face.abilities.size(); ++i) {
         const ScriptAbility &ability = face.abilities[i];
         if (ability.kind != QLatin1String("AB") ||
             (ability.api != QLatin1String("Mana") && ability.api != QLatin1String("ManaReflected"))) {
             continue;
         }
-        const CostShape shape = costShape(ability);
-        if (!shape.blocker.isEmpty()) {
-            continue; // only the cost parts costShape() reads make a mana ability the server runs
-        }
         ManaAbility mana;
-        mana.source = QStringLiteral("A:%1").arg(i);
-        mana.lifeCost = shape.life;
-        mana.taps = shape.tap;
-        mana.sacrificesSelf = shape.sacSelf;
-        mana.hasManaCost = shape.hasMana;
-        mana.manaCost = shape.mana;
-        mana.restricted = ability.has(QStringLiteral("RestrictValid"));
-        for (const QString &key : vetoed) {
-            if (ability.has(key)) {
-                mana.unsupported << QStringLiteral("param:%1").arg(key);
-            }
+        if (parseManaLine(face, ability, QStringLiteral("A:%1").arg(i), mana)) {
+            result.append(mana);
         }
-        if (ability.api == QLatin1String("Mana") && ability.has(QStringLiteral("SubAbility"))) {
-            if (!parseSelfDamageSubAbility(ability, face.svars, mana.selfDamage)) {
-                const QString name = ability.param(QStringLiteral("SubAbility")).trimmed();
-                if (riderRunnable(face, name, shape.sacSelf)) {
-                    mana.riderSvar = name;
-                } else {
-                    mana.unsupported << QStringLiteral("param:SubAbility");
-                }
-            }
-        }
-        mana.condition = StaticCondition::parseParams(ability);
-        if (!mana.condition.isSupported()) {
-            mana.unsupported += mana.condition.reasons;
-        } else if (mana.condition.conditional) {
-            mana.unsupported += mana.condition.unmeasurable(face.svars);
-        }
-        if (ability.api == QLatin1String("ManaReflected")) {
-            parseReflected(ability, mana);
-        } else {
-            parseProduced(ability, face.svars, mana);
-        }
-        mana.unsupported.removeDuplicates();
-        result.append(mana);
     }
 
     static const QList<QPair<QString, QChar>> basics = {{QStringLiteral("Plains"), QLatin1Char('W')},
