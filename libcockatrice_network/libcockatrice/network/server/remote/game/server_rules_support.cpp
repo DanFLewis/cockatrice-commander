@@ -373,6 +373,9 @@ rules::BoardView buildBoard(const QList<Server_Player *> &players,
     }
     for (const Server_Player *player : players) {
         const bool mine = player == controller;
+        if (controller && !mine) {
+            board.allOpponentIds.append(player->getPlayerId());
+        }
         if (const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE)) {
             for (const Server_Card *card : table->getCards()) {
                 if (!serverrules::exists(card)) {
@@ -385,6 +388,7 @@ rules::BoardView buildBoard(const QList<Server_Player *> &players,
                 }
                 facts.typesMutable = typesMutable;
                 board.battlefield.append(facts);
+                board.battlefieldControllers.append(player->getPlayerId());
             }
         }
         if (const Server_CardZone *grave = player->getZones().value(ZoneNames::GRAVE)) {
