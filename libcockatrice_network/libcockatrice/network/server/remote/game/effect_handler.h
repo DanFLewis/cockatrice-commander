@@ -304,6 +304,7 @@ std::shared_ptr<const EffectHandler> makeDigUntilHandler();
 std::shared_ptr<const EffectHandler> makeSetStateHandler();
 std::shared_ptr<const EffectHandler> makeCounterPickHandler();
 std::shared_ptr<const EffectHandler> makeCounterDefinedHandler();
+std::shared_ptr<const EffectHandler> makeMultiplyCounterHandler();
 std::shared_ptr<const EffectHandler> makeZoneHandler();
 std::shared_ptr<const EffectHandler> makeZoneAllHandler();
 std::shared_ptr<const EffectHandler> makeFixedTokensHandler();
