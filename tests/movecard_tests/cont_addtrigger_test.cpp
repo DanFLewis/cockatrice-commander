@@ -143,6 +143,9 @@ protected:
     {
         rng = &testRng;
         const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+        if (folder.isEmpty()) {
+            GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+        }
         for (const char *file : {"p/plague_sliver.txt", "e/energy_flux.txt", "r/retaliation.txt"}) {
             QFile f(folder + "/" + file);
             ASSERT_TRUE(f.open(QIODevice::ReadOnly)) << "FORGE_CARDSFOLDER missing " << file;
