@@ -151,6 +151,11 @@ struct CardRulesState
     /// its foretell cost on a later turn. Z: cleared on any zone change except exile -> stack (the spell stays foretold
     /// while it is cast); R: no (server-only; the face-down card is all a client sees); U: yes (whole-struct snapshot).
     int foretoldEpoch = -1;
+    /// KW-SUSPEND, server-only: the id of the player who cast this card with suspend (CR 702.62e: the creature has
+    /// haste while that player controls it), -1 otherwise. Set by the suspend Play once the card is on the stack. Z:
+    /// cleared on any zone change except stack -> battlefield; R: no (server-only; grantedKeywordsOf recomputes haste
+    /// for the client from the board); U: yes (whole-struct snapshot; the Play undo moves the card back, which clears it).
+    int suspendCastBy = -1;
     /// KW-ETBCOUNTER, server-only: the zone the permanent was cast from, kept while it is on the battlefield after
     /// resolving from the stack (empty: it was not cast, e.g. put onto the battlefield). Z: set on stack -> battlefield
     /// from castFromZone, cleared on any other zone change; R: no (server-only); U: yes (whole-struct snapshot).
@@ -461,6 +466,14 @@ public:
     int getForetoldEpoch() const
     {
         return rules.foretoldEpoch;
+    }
+    int getSuspendCastBy() const
+    {
+        return rules.suspendCastBy;
+    }
+    void setSuspendCastBy(int playerId)
+    {
+        rules.suspendCastBy = playerId;
     }
     void setForetoldEpoch(int epoch)
     {

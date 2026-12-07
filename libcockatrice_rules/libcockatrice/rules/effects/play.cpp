@@ -44,11 +44,13 @@ bool validPlaySA(const QString &text)
     return true;
 }
 
-QStringList checkPlay(const ScriptAbility &ability, bool playerChosen)
+QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"WithoutManaCost", "Controller", "CopyCard", "Defined",
-                                          "Valid",           "ValidZone",  "ValidSA",  "Amount"};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+                                          "Valid",           "ValidZone",  "ValidSA",  "Amount",
+                                          "SuspendCast"};
+    // KW-SUSPEND: the face's SVars let a ConditionCheckSVar$ gate (the suspend cast's "last counter removed") be read.
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     // Defined$ Remembered is validated below rather than as a player name.
     reasons.removeAll(QStringLiteral("defined:Play.Remembered"));
     // Amount$ All is validated below rather than as an integer.
@@ -62,6 +64,11 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen)
     if (ability.has(QStringLiteral("Controller")) &&
         ability.param(QStringLiteral("Controller")).trimmed() != QLatin1String("You")) {
         reasons.append(QStringLiteral("param:Play.Controller"));
+    }
+    // KW-SUSPEND: the synthetic flag CardScript::parse writes on the suspend cast; it marks the card for haste.
+    if (ability.has(QStringLiteral("SuspendCast")) &&
+        ability.param(QStringLiteral("SuspendCast")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:Play.SuspendCast"));
     }
     if (ability.has(QStringLiteral("CopyCard"))) {
         const QString val = ability.param(QStringLiteral("CopyCard")).trimmed();
@@ -115,7 +122,8 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen)
 void registerPlayChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = checkPlay;
+    check.check = [](const ScriptAbility &ability, bool playerChosen) { return checkPlay(ability, playerChosen, nullptr); };
+    check.checkWithSvars = checkPlay;
     check.changesHand = true;
     check.changesBoard = true;
     registry.add(QStringLiteral("Play"), check);
