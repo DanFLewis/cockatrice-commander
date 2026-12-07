@@ -11,6 +11,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -402,6 +403,33 @@ const char *kScripts[][2] = {
     {"opt", "Name:Test Opt\nManaCost:U\nTypes:Instant\n"
             "A:SP$ Scry | ScryNum$ X | SubAbility$ DBDraw\n"
             "SVar:DBDraw:DB$ Draw | NumCards$ 1\n"},
+    {"drawscry", "Name:Test Draw Scry\nManaCost:U\nTypes:Sorcery\n"
+                 "A:SP$ Draw | NumCards$ 1 | SubAbility$ DBScry\n"
+                 "SVar:DBScry:DB$ Scry | ScryNum$ X\n"},
+    {"drawscrygain", "Name:Test Draw Scry Gain\nManaCost:1 U\nTypes:Sorcery\n"
+                     "A:SP$ Draw | NumCards$ 1 | SubAbility$ DBScry\n"
+                     "SVar:DBScry:DB$ Scry | ScryNum$ X | SubAbility$ DBGain\n"
+                     "SVar:DBGain:DB$ GainLife | LifeAmount$ 3\n"},
+    {"drawtgttail", "Name:Test Draw Target Tail\nManaCost:1 U\nTypes:Sorcery\n"
+                    "A:SP$ Draw | NumCards$ 1 | SubAbility$ DBTail\n"
+                    "SVar:DBTail:DB$ Frobnicate | ValidTgts$ Creature\n"},
+    {"drawscrydesc", "Name:Test Draw Scry Desc\nManaCost:U\nTypes:Sorcery\n"
+                     "A:SP$ Draw | NumCards$ 1 | SubAbility$ DBScry\n"
+                     "SVar:DBScry:DB$ Scry | ScryNum$ X | SpellDescription$ Scry 2.\n"},
+    {"scryoptdraw", "Name:Test Scry Opt Draw\nManaCost:U\nTypes:Sorcery\n"
+                    "A:SP$ Scry | ScryNum$ X | SubAbility$ DBDraw\n"
+                    "SVar:DBDraw:DB$ Draw | NumCards$ 1 | Optional$ True\n"},
+    {"evendo", "Name:Test Evendo\nManaCost:no cost\nTypes:Land Planet\n"
+               "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
+               "ReplaceWith$ ETBTapped | Description$ This land enters tapped.\n"
+               "SVar:ETBTapped:DB$ Tap | Defined$ Self | ETB$ True\n"
+               "A:AB$ Mana | Cost$ T | Produced$ G | SpellDescription$ Add {G}.\n"
+               "K:Station\n"
+               "S:Mode$ Continuous | AffectedDefined$ Self | Station$ 12 | AddAbility$ EvendoMana\n"
+               "SVar:EvendoMana:AB$ Mana | Cost$ G T | Produced$ G | Amount$ X\n"
+               "SVar:X:Count$Valid Creature.YouCtrl\n"},
+    {"reanimland", "Name:Test Reanimate Land\nManaCost:1 G\nTypes:Sorcery\n"
+                   "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Land | TgtZone$ Graveyard\n"},
     {"plow", "Name:Test Plow\nManaCost:W\nTypes:Instant\n"
              "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature | SubAbility$ DBGain\n"
              "SVar:DBGain:DB$ GainLife | LifeAmount$ X\n"},
@@ -421,6 +449,11 @@ const char *kScripts[][2] = {
     {"offer", "Name:Test Offer\nManaCost:U\nTypes:Instant\n"
               "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card.nonCreature | SubAbility$ DBToken\n"
               "SVar:DBToken:DB$ Token | TokenAmount$ 2 | TokenScript$ c_a_rock_test | TokenOwner$ TargetedController\n"},
+    {"giftrock", "Name:Test GiftRock\nManaCost:1 W\nTypes:Sorcery\n"
+                 "A:SP$ Token | TokenAmount$ 1 | TokenScript$ c_a_rock_test | TokenOwner$ Opponent\n"},
+    {"kinbearer", "Name:Test Kinbearer\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\n"
+                  "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature | Execute$ TrigRock\n"
+                  "SVar:TrigRock:DB$ Token | TokenAmount$ 1 | TokenScript$ c_a_rock_test | TokenOwner$ TriggeredCardController\n"},
     {"hulk", "Name:Test Hulk\nManaCost:5\nTypes:Creature Human\nPT:6/6\n"},
     {"elfling", "Name:Test Elfling\nManaCost:1 G\nTypes:Creature Elf\nPT:3/3\n"},
 };
@@ -438,7 +471,9 @@ std::string makeDeck()
                              "Test Titan", "Test Phoenix", "Test Wisp", "Test Walker", "Test Siege", "Test Leech",
                              "Test Fang", "Test Sweep", "Test Scorch", "Test Pinch", "Test Zap", "Test Bolt",
                              "Test Bolt", "Test Bolt", "Test Zap", "Test Siege", "Test Muster", "Test Census", "Test Pair",
-                             "Test Study", "Test Ghost", "Test Horde", "Test Opt", "Test Plow", "Test Rollick",
+                             "Test Study", "Test Ghost", "Test Horde", "Test Opt", "Test Draw Scry", "Test Draw Scry Gain",
+                             "Test Draw Target Tail", "Test Draw Scry Desc", "Test Scry Opt Draw", "Test Evendo",
+                             "Test Reanimate Land", "Test Plow", "Test Rollick",
                              "Test Scry Only", "Test Zap Draw", "Test Chime",
                              "Test Chime", "Test Twin", "Test Reaper", "Test Cobbler", "Test Shrouded",
                              "Test Flame // Test Gale", "Test Banner", "Test Captain", "Test Captain", "Test Blight",
@@ -453,7 +488,7 @@ std::string makeDeck()
                              "Test Mind Rot", "Test Rummage", "Test Loot", "Test Sneer", "Test Cull", "Test Churner",
                              "Test Edict", "Test Mandate", "Test Counterspell", "Test Negate", "Test Denial",
                              "Test Lapse", "Test Decay", "Test Sequester", "Test Volley", "Test Lash", "Test Siphon",
-                             "Test Plowshares", "Test Offer", "Test Hulk", "Test Elfling"}) {
+                             "Test Plowshares", "Test Offer", "Test GiftRock", "Test Kinbearer", "Test Hulk", "Test Elfling"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -3427,26 +3462,188 @@ TEST_F(TokenEffectsTest, CreatedTokensAreTypedForDestroyAllAndUndoKeepsThemTyped
     EXPECT_EQ(back.first()->getTokenScript(), "w_1_1_test");
 }
 
-TEST_F(CardEffectsTest, PartialResolveRunsSupportedLinksWarnsAndCanBeUndone)
+TEST_F(TokenEffectsTest, TokenOwnerOpponentAndTriggeredCardControllerWithUndo)
+{
+    addTokens();
+    startGame();
+
+    // TokenOwner$ Opponent creates the token on the opponent's battlefield and undo removes it.
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test GiftRock", ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(tokensOn(players[0], "Test Rock Token").isEmpty());
+    EXPECT_EQ(tokensOn(players[1], "Test Rock Token").size(), 1);
+    GameEventStorage undoOpp;
+    ASSERT_EQ(undoResolve(players[0], undoOpp), Response::RespOk);
+    EXPECT_TRUE(tokensOn(players[1], "Test Rock Token").isEmpty());
+
+    // TokenOwner$ TriggeredCardController creates the token for whichever player's creature entered.
+    put(players[0], "Test Kinbearer", ZoneNames::TABLE);
+    Server_Card *p1Bear = zone(players[1], ZoneNames::HAND)->getCards().isEmpty()
+                             ? nullptr
+                             : zone(players[1], ZoneNames::HAND)->getCards().first();
+    for (Server_Card *c : zone(players[1], ZoneNames::HAND)->getCards()) {
+        if (c->getName() == "Test Bear") {
+            p1Bear = c;
+            break;
+        }
+    }
+    if (!p1Bear) {
+        const auto deck = zone(players[1], ZoneNames::DECK)->getCards();
+        for (int i = 0; i < deck.size(); ++i) {
+            if (deck[i]->getName() == "Test Bear") {
+                CardToMove drawMove;
+                drawMove.set_card_id(i);
+                GameEventStorage drawGes;
+                ASSERT_EQ(players[1]->moveCard(drawGes, zone(players[1], ZoneNames::DECK), {&drawMove},
+                                               zone(players[1], ZoneNames::HAND), 0, 0),
+                          Response::RespOk);
+                p1Bear = zone(players[1], ZoneNames::HAND)->getCards().last();
+                break;
+            }
+        }
+    }
+    ASSERT_NE(p1Bear, nullptr);
+    GameCommand moveCmd;
+    auto *mv = moveCmd.MutableExtension(Command_MoveCard::ext);
+    mv->set_start_player_id(players[1]->getPlayerId());
+    mv->set_start_zone(ZoneNames::HAND);
+    mv->set_target_player_id(players[1]->getPlayerId());
+    mv->set_target_zone(ZoneNames::TABLE);
+    mv->set_x(0);
+    mv->set_y(2);
+    mv->mutable_cards_to_move()->add_card()->set_card_id(p1Bear->getId());
+    ResponseContainer rc(0);
+    GameEventStorage moveGes;
+    ASSERT_EQ(players[1]->processGameCommand(moveCmd, rc, moveGes), Response::RespOk);
+
+    Server_Card *triggerOffer = nullptr;
+    for (Server_Card *s : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (s->isOfferedTrigger() && s->getName() == "Test Kinbearer") {
+            triggerOffer = s;
+            break;
+        }
+    }
+    ASSERT_NE(triggerOffer, nullptr) << "entering creature should offer Test Kinbearer trigger";
+    GameEventStorage trigGes;
+    ASSERT_EQ(resolve(players[0], triggerOffer, trigGes), Response::RespOk) << refusalOf(trigGes).toStdString();
+    EXPECT_TRUE(tokensOn(players[0], "Test Rock Token").isEmpty());
+    EXPECT_EQ(tokensOn(players[1], "Test Rock Token").size(), 1);
+    GameEventStorage undoTrig;
+    ASSERT_EQ(undoResolve(players[0], undoTrig), Response::RespOk);
+    EXPECT_TRUE(tokensOn(players[1], "Test Rock Token").isEmpty());
+}
+
+TEST_F(CardEffectsTest, PartialResolveRefusesWhenFirstLinkIsUnsupported)
 {
     startGame();
     Server_Card *opt = put(players[0], "Test Opt", ZoneNames::STACK);
     const int handBefore = count(players[0], ZoneNames::HAND);
 
     GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], opt, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(resolve(players[0], opt, ges), Response::RespContextError);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), handBefore);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Opt"), 1);
+    EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).size(), 1);
+    EXPECT_TRUE(noticesOf(ges, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED).isEmpty());
+}
+
+TEST_F(CardEffectsTest, PartialResolveRunsSupportedPrefixWarnsAndCanBeUndone)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Draw Scry", ZoneNames::STACK);
+    const int handBefore = count(players[0], ZoneNames::HAND);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(count(players[0], ZoneNames::HAND), handBefore + 1);
-    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Opt"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Draw Scry"), 1);
     EXPECT_TRUE(noticesOf(ges, Event_GameLogNotice::CARD_RESOLVED).isEmpty());
     const auto partial = noticesOf(ges, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
     ASSERT_EQ(partial.size(), 1);
-    EXPECT_EQ(partial.first().card_name(), "Test Opt");
+    EXPECT_EQ(partial.first().card_name(), "Test Draw Scry");
     EXPECT_TRUE(QString::fromStdString(partial.first().reason()).contains("Scry")) << partial.first().reason();
 
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     EXPECT_EQ(count(players[0], ZoneNames::HAND), handBefore);
-    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Opt"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Draw Scry"), 1);
+}
+
+TEST_F(CardEffectsTest, PartialResolveStopsAtFirstUnsupportedLink)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Draw Scry Gain", ZoneNames::STACK);
+    const int handBefore = count(players[0], ZoneNames::HAND);
+    const int lifeBefore = players[0]->getLifeTotal();
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), handBefore + 1);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore); // GainLife after Scry must not run
+    const auto partial = noticesOf(ges, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+    ASSERT_EQ(partial.size(), 1);
+    const QString reason = QString::fromStdString(partial.first().reason());
+    EXPECT_TRUE(reason.contains("Scry")) << reason.toStdString();
+    EXPECT_TRUE(reason.contains("GainLife")) << reason.toStdString();
+}
+
+TEST_F(CardEffectsTest, PartialResolveRefusesWhenSkippedTailHasTargets)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Draw Target Tail", ZoneNames::STACK);
+    const int handBefore = count(players[0], ZoneNames::HAND);
+
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), handBefore);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Draw Target Tail"), 1);
+    EXPECT_TRUE(refusalOf(ges).contains("takes targets")) << refusalOf(ges).toStdString();
+}
+
+TEST_F(CardEffectsTest, PartialResolveUsesSpellDescriptionInWarning)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Draw Scry Desc", ZoneNames::STACK);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const auto partial = noticesOf(ges, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+    ASSERT_EQ(partial.size(), 1);
+    EXPECT_EQ(partial.first().reason(), "finish by hand: Scry 2.");
+}
+
+TEST_F(CardEffectsTest, PartialResolveDoesNotPromptAfterUnsupportedFirstLink)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Scry Opt Draw", ZoneNames::STACK);
+
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Scry Opt Draw"), 1);
+    EXPECT_TRUE(noticesOf(ges, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED).isEmpty());
+}
+
+TEST_F(CardEffectsTest, EvendoStyleLandEntersTappedThroughZoneChangeEffect)
+{
+    startGame();
+    Server_Card *land = put(players[0], "Test Evendo", ZoneNames::GRAVE);
+    Server_Card *reanim = put(players[0], "Test Reanimate Land", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], reanim, land), Response::RespOk);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], reanim, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Evendo"), 0);
+    Server_Card *onTable = nullptr;
+    for (Server_Card *c : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        if (c->getName() == "Test Evendo") {
+            onTable = c;
+            break;
+        }
+    }
+    ASSERT_NE(onTable, nullptr);
+    EXPECT_TRUE(onTable->getTapped());
 }
 
 TEST_F(CardEffectsTest, PartialResolveTargetedSpellExilesWarnsAndStillChecksTarget)
@@ -6271,8 +6468,6 @@ TEST_F(ColorMassTest, NonColorSelectorDestroysEverythingElse)
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
 }
 
-} // namespace
-
 /// EXPR-GREATEST-POWER: the real script of a charm whose draw mode counts the greatest power among non-Human creatures
 /// you control, registered under the name of a scriptless deck card.
 TEST_F(PromptTest, RealGreatestPowerNonHumanCharmDrawsThatMany)
@@ -6309,3 +6504,167 @@ TEST_F(PromptTest, RealGreatestPowerNonHumanCharmDrawsThatMany)
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     EXPECT_EQ(count(players[0], ZoneNames::HAND), hand);
 }
+
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Golem"), 1);
+    EXPECT_EQ(plusCounters(zone(players[0], ZoneNames::TABLE)->getCard(bear->getId())), 0);
+}
+
+TEST_F(CardEffectsTest, ManualTokenTypesResolveDisambiguatedCustomAndCollisionCases)
+{
+    server.library.addTokenScript("w_1_1_soldier",
+                                  "Name:Soldier Token\nManaCost:no cost\nColors:white\nTypes:Creature Soldier\nPT:1/1\n");
+    server.library.addTokenScript(
+        "w_1_1_e_soldier",
+        "Name:Soldier Token\nManaCost:no cost\nColors:white\nTypes:Enchantment Creature Soldier\nPT:1/1\n");
+    server.library.addTokenScript("c_a_blood_draw",
+                                  "Name:Blood Token\nManaCost:no cost\nTypes:Artifact Blood\n");
+    server.library.addScript("flesh_blood",
+                             "Name:Flesh\nManaCost:3 B G\nTypes:Sorcery\nAlternateMode:Split\n\nALTERNATE\n\n"
+                             "Name:Blood\nManaCost:R G\nTypes:Sorcery\n");
+    server.library.addScript("llanowar_elves",
+                             "Name:Llanowar Elves\nManaCost:G\nTypes:Creature Elf Druid\nPT:1/1\n");
+    server.library.addTokenScript("g_1_1_elf_druid_llanowar",
+                                  "Name:Llanowar Elves\nManaCost:no cost\nColors:green\nTypes:Creature Elf Druid\nPT:1/1\n");
+    startGame();
+
+    auto createManual = [&](const QString &name, const QString &color, const QString &pt, const QString &types,
+                            bool faceDown = false) -> Server_Card * {
+        Command_CreateToken cmd;
+        cmd.set_zone(ZoneNames::TABLE);
+        cmd.set_card_name(name.toStdString());
+        if (!color.isEmpty()) {
+            cmd.set_color(color.toStdString());
+        }
+        if (!pt.isEmpty()) {
+            cmd.set_pt(pt.toStdString());
+        }
+        cmd.set_destroy_on_zone_change(true);
+        cmd.set_face_down(faceDown);
+        if (!types.isEmpty()) {
+            cmd.set_types(types.toStdString());
+        }
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(players[0]->cmdCreateToken(cmd, rc, ges), Response::RespOk);
+        return zone(players[0], ZoneNames::TABLE)->getCards().last();
+    };
+
+    // 1. Ambiguous 1/1 white Soldier without explicit types stays unknown; with types resolves cleanly
+    Server_Card *ambigSoldier = createManual("Soldier", "w", "1/1", "");
+    EXPECT_TRUE(ambigSoldier->getTokenScript().isEmpty());
+    EXPECT_TRUE(ambigSoldier->getManualTypes().isEmpty());
+    EXPECT_FALSE(serverrules::factsOf(server.library, ambigSoldier, true).typesKnown);
+
+    Server_Card *enchSoldier = createManual("Soldier", "w", "1/1",
+                                            QString::fromUtf8("Token Enchantment Creature \u2014 Soldier"));
+    EXPECT_EQ(enchSoldier->getTokenScript(), "w_1_1_e_soldier");
+    const rules::CardFacts enchFacts = serverrules::factsOf(server.library, enchSoldier, true);
+    EXPECT_TRUE(enchFacts.typesKnown);
+    EXPECT_EQ(enchFacts.types, (QStringList{"Enchantment", "Creature", "Soldier"}));
+
+    // 2. Custom unscripted token carries explicit types, colorlessness, and cmc 0
+    Server_Card *widget = createManual("Widget", "", "", "Artifact Contraption");
+    EXPECT_EQ(widget->getManualTypes(), (QStringList{"Artifact", "Contraption"}));
+    const rules::CardFacts widgetFacts = serverrules::factsOf(server.library, widget, true);
+    EXPECT_TRUE(widgetFacts.typesKnown);
+    EXPECT_EQ(widgetFacts.types, (QStringList{"Artifact", "Contraption"}));
+    EXPECT_TRUE(widgetFacts.colorsKnown);
+    EXPECT_TRUE(widgetFacts.colors.isEmpty());
+    EXPECT_TRUE(widgetFacts.cmcKnown);
+    EXPECT_EQ(widgetFacts.cmc, 0);
+
+    // 3. Collision guard: manual "Blood" matches Blood token script rather than split sorcery half "Flesh // Blood"
+    Server_Card *blood = createManual("Blood", "", "", "");
+    EXPECT_EQ(blood->getTokenScript(), "c_a_blood_draw");
+    const rules::CardFacts bloodFacts = serverrules::factsOf(server.library, blood, true);
+    EXPECT_TRUE(bloodFacts.typesKnown);
+    EXPECT_EQ(bloodFacts.types, (QStringList{"Artifact", "Blood"}));
+
+    // 4. Real permanent clone keeps cardsfolder face rather than overriding with token script
+    Server_Card *elfClone = createManual("Llanowar Elves", "g", "1/1", "");
+    EXPECT_TRUE(elfClone->getTokenScript().isEmpty());
+    EXPECT_TRUE(elfClone->getManualTypes().isEmpty());
+    const rules::CardFacts elfFacts = serverrules::factsOf(server.library, elfClone, true);
+    EXPECT_TRUE(elfFacts.typesKnown);
+    EXPECT_EQ(elfFacts.types, (QStringList{"Creature", "Elf", "Druid"}));
+
+    // 5. Face-down manual token ignores types and stays a face-down 2/2 colorless Creature
+    Server_Card *faceDownToken =
+        createManual("Soldier", "w", "1/1", QString::fromUtf8("Artifact Creature \u2014 Soldier"), true);
+    EXPECT_TRUE(faceDownToken->getTokenScript().isEmpty());
+    EXPECT_TRUE(faceDownToken->getManualTypes().isEmpty());
+    const rules::CardFacts downFacts = serverrules::factsOf(server.library, faceDownToken, true);
+    EXPECT_TRUE(downFacts.typesKnown);
+    EXPECT_EQ(downFacts.types, (QStringList{"Creature"}));
+    EXPECT_TRUE(downFacts.colors.isEmpty());
+}
+
+/// PUTCOUNTER-NUM: the real Ruinous Intrusion script (exile an artifact, then put X +1/+1 counters on a creature you
+/// control, X the exiled permanent's mana value) under the deck's scriptless "Mystery Card". Test Golem costs 4.
+class PutCounterNumTest : public CardEffectsTest
+{
+protected:
+    bool loadReal()
+    {
+        const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+        QFile f(folder + "/r/ruinous_intrusion.txt");
+        if (folder.isEmpty() || !f.open(QIODevice::ReadOnly)) {
+            return false;
+        }
+        QString text = QString::fromUtf8(f.readAll());
+        text.replace("Name:Ruinous Intrusion", "Name:Mystery Card");
+        server.library.addScript("r/putcounter_num.txt", text);
+        return true;
+    }
+    static int plusCounters(const Server_Card *card)
+    {
+        const int id = card->counterIdForType(QStringLiteral("+1/+1"));
+        return id < 0 ? 0 : card->getCounter(id);
+    }
+};
+
+TEST_F(PutCounterNumTest, CountersEqualTheExiledPermanentsManaValueAndUndoRestores)
+{
+    if (!loadReal()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    Server_Card *golem = put(players[1], "Test Golem", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Mystery Card", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(arrow(players[0], spell, golem), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Golem"), 0);
+    Server_Card *counted = zone(players[0], ZoneNames::TABLE)->getCard(bear->getId());
+    ASSERT_NE(counted, nullptr);
+    EXPECT_EQ(plusCounters(counted), 4);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Golem"), 1);
+    Server_Card *restored = zone(players[0], ZoneNames::TABLE)->getCard(bear->getId());
+    ASSERT_NE(restored, nullptr);
+    EXPECT_EQ(plusCounters(restored), 0);
+}
+
+TEST_F(PutCounterNumTest, AutomationOffLeavesTheSpellManual)
+{
+    if (!loadReal()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame(false);
+    Server_Card *golem = put(players[1], "Test Golem", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Mystery Card", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(arrow(players[0], spell, golem), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Golem"), 1);
+    EXPECT_EQ(plusCounters(zone(players[0], ZoneNames::TABLE)->getCard(bear->getId())), 0);
+}
+
+} // namespace

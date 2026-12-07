@@ -56,12 +56,15 @@ A wrong number is worse than no number. If the interpreter does not fully unders
 card is affected by something outside what's supported (copy effects, face-down cards, layers beyond
 Layer 7a CDAs, additive P/T, named `+1/+1`/`-1/-1` counters, and EOT buffs, or selectors that need hidden
 information), that card or ability stays manual and the players handle it. Coverage is judged per ability
-chain. Triggers, statics, and replacements stay manual unless the whole chain is supported. For spells,
-when a `SubAbility$` chain has at least one supported non-`Cleanup` link alongside unsupported links (or
-a spell-level static/replacement), `Command_ResolveCard` runs the supported parts, records them for undo,
-and emits `CARD_PARTIALLY_RESOLVED` listing what to finish by hand; spells with zero supported links are
-refused (`RESOLVE_REFUSED`). [forge-coverage.md](forge-coverage.md) tracks the counts and the reasons
-cards stay manual.
+chain, with domain-scoped vetoes (`etbVetoed` for ETB replacements/counters/choices and `abilitiesVetoed`
+for printed abilities and triggers) so an unrelated unsupported static (such as `Station$ 12 | AddAbility$`)
+does not block independent ETB-tapped replacements or mana abilities while still reporting the card as
+`PARTIAL`. Triggers, statics, and replacements stay manual unless the whole chain is supported. For spells,
+`Command_ResolveCard` runs only a safe, in-order supported prefix of the `SubAbility$` chain up to the first
+unsupported link (never skipping past an unsupported link or leaving targeted links in the skipped tail),
+records the prefix for undo, and emits `CARD_PARTIALLY_RESOLVED` listing what to finish by hand; spells
+whose first non-`Cleanup` link is unsupported or whose skipped tail takes targets are refused (`RESOLVE_REFUSED`).
+[forge-coverage.md](forge-coverage.md) tracks the counts and the reasons cards stay manual.
 
 ### 5. Every automated action can be undone as a unit
 

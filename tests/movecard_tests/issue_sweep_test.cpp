@@ -38,6 +38,7 @@
 #include <libcockatrice/utility/zone_names.h>
 
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include "game/server_rules_capabilities.h"
@@ -598,6 +599,76 @@ TEST_F(AeridLiveScenario, MovingTheAbilityAwayDeclinesItAndOffersNothing)
     EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Aerid Konstrari"), 0);
     EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Heartwood"), heartwoodsBefore);
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(IssueSweepScenario, AeridEntersAndDiesTriggersMakeHeartwoodTokens)
+{
+    NEED_SCRIPTS();
+    Server_Card *aerid = put(players[0], "Aerid Konstrari");
+    ASSERT_NE(aerid, nullptr);
+    const QList<Server_Card *> etbOffers = offersOf(players[0]);
+    ASSERT_EQ(etbOffers.size(), 1);
+    ASSERT_EQ(resolveOffer(players[0], etbOffers[0]), Response::RespOk) << refusalText().toStdString();
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Heartwood"), 1);
+
+    move(players[0], aerid, ZoneNames::GRAVE);
+    const QList<Server_Card *> diesOffers = offersOf(players[0]);
+    ASSERT_EQ(diesOffers.size(), 1);
+    ASSERT_EQ(resolveOffer(players[0], diesOffers[0]), Response::RespOk) << refusalText().toStdString();
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Heartwood"), 2);
+}
+
+TEST_F(IssueSweepScenario, AeridActivationCreatesHeartwoodEvenWhenPumpCountUnknown)
+{
+    NEED_SCRIPTS();
+    GameCommand tokenCmd;
+    auto *tok = tokenCmd.MutableExtension(Command_CreateToken::ext);
+    tok->set_zone(ZoneNames::TABLE);
+    tok->set_card_name("Manual Artifact");
+    tok->set_destroy_on_zone_change(true);
+    tok->set_x(0);
+    tok->set_y(1);
+    ASSERT_EQ(send(players[0], tokenCmd), Response::RespOk);
+
+    Server_Card *aerid = put(players[0], "Aerid Konstrari");
+    ASSERT_NE(aerid, nullptr);
+    for (Server_Card *offer : offersOf(players[0])) {
+        ASSERT_EQ(resolveOffer(players[0], offer), Response::RespOk) << refusalText().toStdString();
+    }
+    const int before = countNamed(players[0], ZoneNames::TABLE, "Heartwood");
+    ASSERT_EQ(activate(players[0], aerid, 0), Response::RespOk) << refusalText().toStdString();
+    ASSERT_EQ(offersOf(players[0]).size(), 1);
+    EXPECT_EQ(resolveOffer(players[0], offersOf(players[0])[0]), Response::RespOk) << refusalText().toStdString();
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Heartwood"), before + 1);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    const QList<Event_GameLogNotice> partial = noticesOf(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+    ASSERT_EQ(partial.size(), 1);
+    EXPECT_TRUE(QString::fromStdString(partial.first().reason()).contains("Pump")) << partial.first().reason();
+}
+
+TEST_F(AeridLiveScenario, ManualHeartwoodCarriesArtifactTypesSoActivationComputesExactPump)
+{
+    NEED_SCRIPTS();
+    setUpActivation();
+    const int initialHeartwoods = heartwoodsBefore;
+    // Create a Heartwood manually without sending types (as desktop Cockatrice does).
+    GameCommand createCmd;
+    auto *manualCmd = createCmd.MutableExtension(Command_CreateToken::ext);
+    manualCmd->set_zone(ZoneNames::TABLE);
+    manualCmd->set_card_name("Heartwood");
+    manualCmd->set_color("m");
+    manualCmd->set_destroy_on_zone_change(true);
+    ASSERT_EQ(send(players[0], createCmd), Response::RespOk);
+    heartwoodsBefore = countNamed(players[0], ZoneNames::TABLE, "Heartwood");
+    ASSERT_EQ(heartwoodsBefore, initialHeartwoods + 1);
+
+    ASSERT_NE(abilityToken, nullptr);
+    ASSERT_EQ(resolveOffer(players[0], abilityToken), Response::RespOk) << refusalText().toStdString();
+    expectTheAbilityRan();
+    // All Heartwoods on table (including the manual one and the newly created one) count as artifacts cleanly.
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs().first().addPower, heartwoodsBefore + 1);
+    EXPECT_TRUE(noticesOf(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED).isEmpty());
 }
 
 } // namespace

@@ -103,7 +103,7 @@ QString faceEntersReason(const rules::CardFace *face, const QString &name)
                 .arg(name);
         }
     }
-    if (rules::checkSupport(*face).vetoed) {
+    if (rules::checkSupport(*face).etbVetoed) {
         return QStringLiteral("%1 has a static or replacement the server can't apply; put it onto the "
                               "battlefield by hand")
             .arg(name);

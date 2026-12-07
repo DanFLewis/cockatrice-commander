@@ -38,8 +38,26 @@ TEST(CostModifierParse, SelfReductionIsParsedAndConditionIsFlagged)
     EXPECT_TRUE(plain.isSupported());
     const CostModifier conditional =
         mod("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | EffectZone$ All | IsPresent$ Wizard.YouCtrl");
-    EXPECT_FALSE(conditional.isSupported());
-    EXPECT_TRUE(conditional.reasons.contains("cond:IsPresent"));
+    EXPECT_TRUE(conditional.isSupported()); // COST-COND: measured at cast time
+    EXPECT_TRUE(conditional.condition.conditional);
+    EXPECT_TRUE(conditional.condition.hasPresence);
+    const CostModifier second =
+        mod("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | IsPresent$ Wizard.YouCtrl | IsPresent2$ Elf");
+    EXPECT_FALSE(second.isSupported());
+    EXPECT_TRUE(second.reasons.contains("cond:IsPresent2"));
+}
+
+TEST(CostModifierParse, CheckSVarAndValidTargetAreReadable)
+{
+    const CostModifier check = mod("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 6 | CheckSVar$ X | SVarCompare$ GE7");
+    EXPECT_TRUE(check.isSupported());
+    EXPECT_TRUE(check.condition.hasSVarCheck);
+    const CostModifier target =
+        mod("Mode$ RaiseCost | ValidTarget$ Card.Self | Activator$ Opponent | Type$ Spell | Amount$ 2");
+    EXPECT_TRUE(target.isSupported());
+    EXPECT_TRUE(target.hasValidTarget);
+    const CostModifier odd = mod("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | ValidTarget$ Creature.wasDealtDamageThisTurn");
+    EXPECT_FALSE(odd.isSupported());
 }
 
 TEST(CostModifierParse, CountedAmountIsUnsupported)
@@ -72,7 +90,7 @@ TEST(CostModifierParse, RaiseWithAmountAndWithCost)
     EXPECT_EQ(black.amount, 0);
     const CostModifier life = mod("Mode$ RaiseCost | ValidTarget$ Card.Self | Activator$ Opponent | Type$ Spell | Cost$ PayLife<3>");
     EXPECT_EQ(life.extraParts.size(), 1);
-    EXPECT_FALSE(life.isSupported()); // ValidTarget$
+    EXPECT_TRUE(life.isSupported()); // ValidTarget$ is matched at cast time (COST-COND)
 }
 
 TEST(CostModifierParse, AbilityModifiers)
