@@ -1303,6 +1303,10 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
                 entry.reasons.append(QStringLiteral("keyword:Station.shape"));
             }
             entry.reasons.append(QStringLiteral("keyword:Station-threshold"));
+        } else if (line.trimmed() == QLatin1String("Cascade")) {
+            // KW-CASCADE: CardScript::parse expands the keyword into a synthetic SpellCast trigger (Card.Self) running
+            // `DB$ Cascade`, which the `T:` and effect checks judge like any other trigger.
+            entry.recognised = true;
         } else if (entry.family == QLatin1String("Devour")) {
             entry.recognised = true;
             const EtbDevour devour = EtbDevour::parse(line);

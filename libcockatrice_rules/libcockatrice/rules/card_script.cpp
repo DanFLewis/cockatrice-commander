@@ -342,6 +342,26 @@ CardScript CardScript::parse(const QString &text)
             ++instance;
         }
     }
+    // KW-CASCADE: each plain `K:Cascade` line is the triggered ability it stands for (CR 702.85): when this spell is
+    // cast, its controller exiles from the top of their library until a nonland card with a lesser mana value, may cast
+    // it for free, and puts the rest on the bottom at random. Several instances are separate triggers.
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (keyword.trimmed() != QLatin1String("Cascade")) {
+                continue;
+            }
+            const QString svar = instance == 0 ? QStringLiteral("CascadeTrig") : QStringLiteral("CascadeTrig%1").arg(instance);
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ SpellCast | ValidCard$ Card.Self | Execute$ %1 | TriggerDescription$ Cascade (When "
+                               "you cast this spell, exile cards from the top of your library until you exile a nonland "
+                               "card that costs less. You may cast it without paying its mana cost. Put the exiled cards "
+                               "on the bottom in a random order.)")
+                    .arg(svar)));
+            face.svars.insert(svar, QStringLiteral("DB$ Cascade"));
+            ++instance;
+        }
+    }
     return script;
 }
 
