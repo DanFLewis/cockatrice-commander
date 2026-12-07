@@ -86,6 +86,7 @@ QString planTokens(const rules::CardScriptLibrary &library,
     plan.attackPlayerId = effect.attackPlayerId;
     plan.attackPlaneswalkers = effect.attackPlaneswalkers;
     plan.ownerIsTargetedController = effect.ownerIsTargetedController;
+    plan.ownerIsTriggeredCardController = effect.ownerIsTriggeredCardController;
     if (!effect.amountExpr.isEmpty()) {
         int computed = 0;
         if (!ctx || !amountOf(link, QStringLiteral("TokenAmount"), *ctx, &computed)) {

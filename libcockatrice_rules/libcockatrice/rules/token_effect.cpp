@@ -59,6 +59,8 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
         } else if (key == QLatin1String("TokenOwner")) {
             if (value == QLatin1String("TargetedController")) {
                 effect.ownerIsTargetedController = true;
+            } else if (value == QLatin1String("TriggeredCardController")) {
+                effect.ownerIsTriggeredCardController = true; // checkParams: the trigger must record that controller
             } else if (value != QLatin1String("You")) {
                 refuse(QStringLiteral("token-owner:") + value);
             }

@@ -2834,10 +2834,11 @@ QString CardEffectResolver::resolve(Server_Card *card,
                 Server_Card *entered = card->getOfferedEventCard();
                 Server_CardZone *enteredZone = entered ? entered->getZone() : nullptr;
                 auto *enteredController = enteredZone ? qobject_cast<Server_Player *>(enteredZone->getPlayer()) : nullptr;
-                if (!enteredController || enteredZone->getName() != QLatin1String(ZoneNames::TABLE)) {
-                    return QStringLiteral("the permanent that entered is no longer on a battlefield; put the counters on by hand");
+                // Rule 400.7: a card that has since changed zone is a new object (getOfferedEventCard is null then), so
+                // this part of the effect does nothing; it never lands on a different object.
+                if (enteredController && enteredZone->getName() == QLatin1String(ZoneNames::TABLE)) {
+                    reason = addCounters(entered, enteredController);
                 }
-                reason = addCounters(entered, enteredController);
             } else if (const rules::DefinedSpec named = rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")));
                        named.kind != rules::DefinedSpec::Self && named.kind != rules::DefinedSpec::Unsupported) {
                 // COUNTERS-DEFINED: Targeted, Remembered, Enchanted and Equipped through the Defined resolver.
@@ -2878,6 +2879,13 @@ QString CardEffectResolver::resolve(Server_Card *card,
                     return QStringLiteral("this effect needs a targeted permanent or spell's controller");
                 }
                 tokenOwner = targetedController;
+            } else if (tokenPlan.ownerIsTriggeredCardController) {
+                // The event card's controller as the event happened (last known when it has left), not who is resolving.
+                Server_Player *eventController = findLivePlayer(game, card->getOfferedEvent().cardController);
+                if (!eventController) {
+                    return QStringLiteral("the event card's controller is not known or has left the game; create the tokens by hand");
+                }
+                tokenOwner = eventController;
             }
             // DOUBLE-TOKEN: replacement effects that change how many tokens are created under tokenOwner's control.
             if (const QString reason =
