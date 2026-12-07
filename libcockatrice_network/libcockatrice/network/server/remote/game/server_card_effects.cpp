@@ -2318,7 +2318,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
             }
         }
-        if (const Server_Card *replacer = blockingReplacer(library, players, rules::ReplacementSpec::DamageEvent, nullptr, {}, {}, true)) {
+        if (const Server_Card *replacer = blockingReplacer(library, players, rules::ReplacementSpec::DamageEvent, nullptr, {}, {}, true, true)) {
             return QStringLiteral("%1 changes how damage is dealt; resolve it by hand").arg(nameOf(replacer));
         }
         return QString();
@@ -2339,6 +2339,18 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         effectPrevented.append({victimCard, amount, by});
         return true;
+    };
+    // DAMAGE-AMOUNT: what is left of @p amount after face-up permanents' doubling and "prevent N" lines. A prevented
+    // part gets its notice like an Effect's prevention; the doubling needs none (the Step carries the final amount).
+    auto replacedByPermanents = [&](Server_Player *victim, Server_Card *victimCard, int amount) {
+        int stopped = 0;
+        QString by;
+        const int result = effectsupport::replacedDamageAmount(game, library, effectDamageSource, effectDamageSourceController,
+                                                               victim, victimCard, amount, false, &stopped, &by);
+        if (stopped > 0) {
+            effectPrevented.append({victimCard, stopped, by});
+        }
+        return result;
     };
     // A prevention shield on a player (PreventDamage targeting a player) stops what it can before life is lost.
     // Returns the damage left to deal.
@@ -2362,6 +2374,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         if (amount > 0 && preventedByEffect(battlefield, permanent, amount)) {
             return QString();
         }
+        amount = replacedByPermanents(battlefield, permanent, amount);
         // REPL-S4: prevention shields on the permanent stop what they can before it is marked.
         if (amount > 0) {
             const int stopped = qMin(amount, game->preventShieldOf(battlefield->getPlayerId(), permanent->getId()) -
@@ -2945,7 +2958,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     if (preventedByEffect(p, nullptr, amount)) {
                         continue;
                     }
-                    const int rest = shieldPlayer(p, amount);
+                    const int replaced = replacedByPermanents(p, nullptr, amount);
+                    if (replaced <= 0) {
+                        continue;
+                    }
+                    const int rest = shieldPlayer(p, replaced);
                     if (rest == amount) {
                         hurtNow.append(p);
                     } else if (rest > 0) {
@@ -3057,7 +3074,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         if (preventedByEffect(hit[i].player, nullptr, split[i])) {
                             continue;
                         }
-                        const int rest = shieldPlayer(hit[i].player, split[i]);
+                        const int replaced = replacedByPermanents(hit[i].player, nullptr, split[i]);
+                        if (replaced <= 0) {
+                            continue;
+                        }
+                        const int rest = shieldPlayer(hit[i].player, replaced);
                         if (rest <= 0) {
                             continue;
                         }

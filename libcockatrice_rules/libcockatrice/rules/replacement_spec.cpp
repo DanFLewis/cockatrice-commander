@@ -338,11 +338,17 @@ bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementS
 } // namespace
 
 /// `Event$ DamageDone | Prevent$ True` with filters the selector code reads.
-static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r)
+/// With @p amountForm the line is a `ReplaceWith$` damage amount change (DamageAmountLine) instead: no `Prevent$`, and
+/// `ReplaceWith$` / `PreventionEffect$` are allowed keys. Only the filters are read; the caller reads the body.
+static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r, bool amountForm = false)
 {
     ReplacementSpec::Prevention out;
-    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("DamageDone") ||
-        r.param(QStringLiteral("Prevent")).trimmed() != QLatin1String("True") || r.has(QStringLiteral("ReplaceWith"))) {
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("DamageDone")) {
+        return out;
+    }
+    if (amountForm ? (!r.has(QStringLiteral("ReplaceWith")) || r.has(QStringLiteral("Prevent")))
+                   : (r.param(QStringLiteral("Prevent")).trimmed() != QLatin1String("True") ||
+                      r.has(QStringLiteral("ReplaceWith")))) {
         return out;
     }
     out.present = true;
@@ -352,7 +358,7 @@ static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r)
     static const QSet<QString> keys = {"Event", "Prevent", "IsCombat", "ActiveZones", "ValidSource", "ValidTarget",
                                        "Description", "Secondary"};
     for (const auto &[key, value] : r.params) {
-        if (!keys.contains(key)) {
+        if (!keys.contains(key) && !(amountForm && (key == QLatin1String("ReplaceWith") || key == QLatin1String("PreventionEffect")))) {
             reasons.append(QStringLiteral("prevent:") + key);
             perm.append(QStringLiteral("prevent:") + key);
         }
@@ -373,7 +379,7 @@ static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r)
         reasons.append(QStringLiteral("prevent:IsCombat"));
         perm.append(QStringLiteral("prevent:IsCombat"));
     }
-    if (out.nonCombatOnly) {
+    if (out.nonCombatOnly && !amountForm) {
         // An Effect's `IsCombat$ False` stays unread (the effect path never evaluated it).
         reasons.append(QStringLiteral("prevent:IsCombat"));
     }
@@ -381,7 +387,18 @@ static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r)
         return text.contains(QLatin1String("Remembered")) || text.contains(QLatin1String("Chosen")) ||
                text.contains(QLatin1String("EffectSource")) || text.contains(QLatin1String("Named"));
     };
-    const QString source = r.param(QStringLiteral("ValidSource")).trimmed();
+    QString source = r.param(QStringLiteral("ValidSource")).trimmed();
+    if (amountForm) {
+        // An emblem never deals damage the server automates (no emblem is a source on its board), so the `Emblem`
+        // alternative of `Card,Emblem` only repeats what `Card` says for the sources that exist.
+        QStringList kept;
+        for (const QString &alt : source.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            if (alt.trimmed() != QLatin1String("Emblem") && !alt.trimmed().startsWith(QLatin1String("Emblem."))) {
+                kept.append(alt.trimmed());
+            }
+        }
+        source = kept.join(QLatin1Char(','));
+    }
     if (!source.isEmpty()) {
         out.anySource = false;
         out.source = ValidSelector::parse(source);
@@ -433,6 +450,52 @@ static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r)
     reasons.removeDuplicates();
     perm.removeDuplicates();
     return out;
+}
+
+/// DAMAGE-AMOUNT: a permanent's `Event$ DamageDone | ReplaceWith$ <SVar>` line that doubles the damage or prevents a
+/// literal N of it. Sets @p out and returns true only when the filters and the body are understood.
+static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, ReplacementSpec::DamageAmount &out)
+{
+    out.filter = parsePrevention(r, true);
+    if (!out.filter.present || !out.filter.permanentSupported()) {
+        return false;
+    }
+    const QString body = face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed());
+    if (body.isEmpty()) {
+        return false;
+    }
+    const ScriptAbility replace = ScriptAbility::parse(body);
+    if (!replace.isValid() || replace.kind != QLatin1String("DB")) {
+        return false;
+    }
+    const bool prevention = r.param(QStringLiteral("PreventionEffect")).trimmed() == QLatin1String("True");
+    if (replace.api == QLatin1String("ReplaceEffect")) {
+        static const QSet<QString> keys = {"VarName", "VarValue"};
+        if (prevention || !onlyKeys(replace, keys) || replace.param(QStringLiteral("VarName")).trimmed() != QLatin1String("DamageAmount")) {
+            return false;
+        }
+        QString value = replace.param(QStringLiteral("VarValue")).trimmed();
+        if (!value.startsWith(QLatin1String("ReplaceCount$"))) {
+            value = face.svars.value(value).trimmed();
+        }
+        if (value != QLatin1String("ReplaceCount$DamageAmount/Twice")) {
+            return false;
+        }
+        out.mode = ReplacementSpec::DamageAmount::Double;
+        return true;
+    }
+    if (replace.api == QLatin1String("ReplaceDamage")) {
+        static const QSet<QString> keys = {"Amount"};
+        bool ok = false;
+        const int n = replace.param(QStringLiteral("Amount")).trimmed().toInt(&ok);
+        if (!prevention || !onlyKeys(replace, keys) || !ok || n <= 0) {
+            return false;
+        }
+        out.mode = ReplacementSpec::DamageAmount::PreventN;
+        out.amount = n;
+        return true;
+    }
+    return false;
 }
 
 /// `Event$ Untap | ValidCard$ <selector> | ValidStepTurnToController$ You | Layer$ CantHappen` on a permanent.
@@ -515,6 +578,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     if (parseUntapBlock(line, spec.untapBlock)) {
         spec.kind = UntapPrevention;
+        return spec;
+    }
+
+    if (parseDamageAmount(face, line, spec.damageAmount)) {
+        spec.kind = DamageAmountLine;
         return spec;
     }
 
