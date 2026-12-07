@@ -739,6 +739,8 @@ public:
     /// ANIM-POLISH: runs the card's Animate type changes over @p types in the order they were made (layer 4: removals,
     /// then additions). Returns true when any buff changed the types.
     bool eotApplyTypes(int playerId, int cardId, QStringList &types) const;
+    /// CONT-GRANTS-4: an Animate with `AddAllCreatureTypes$` is on the card (it counts as every creature type).
+    bool eotAllCreatureTypesOf(int playerId, int cardId) const;
     /// ANIM-POLISH: runs the card's Animate colour changes over @p colors in order (layer 5). Returns true when any did.
     bool eotApplyColors(int playerId, int cardId, QStringList &colors, bool *overwrote = nullptr) const;
     /// Regeneration shields (EndOfTurnBuff::regenShield) on the card. A shield is consumed through

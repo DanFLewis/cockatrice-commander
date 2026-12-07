@@ -372,6 +372,9 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
             if (game->eotApplyTypes(playerId, card->getId(), facts.types)) {
                 facts.typesKnown = facts.typesKnown || !card->getFaceDown();
             }
+            if (!card->getFaceDown() && game->eotAllCreatureTypesOf(playerId, card->getId())) {
+                facts.changeling = true; // CONT-GRANTS-4: AddAllCreatureTypes$ (is every creature type)
+            }
             bool overwrote = false;
             if (!card->getFaceDown() && game->eotApplyColors(playerId, card->getId(), facts.colors, &overwrote)) {
                 facts.colorsKnown = facts.colorsKnown || overwrote; // a set colour is known; an added one adds to a known list

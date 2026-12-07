@@ -1820,8 +1820,12 @@ QString Server_Game::eotSummaryOf(int playerId, int cardId) const
     for (const EndOfTurnBuff &buff : eotBuffs) {
         if (buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
             removesCardTypes = removesCardTypes || buff.removeCardTypes;
-            removesSubTypes = removesSubTypes || buff.removeSubTypes || buff.removeCreatureTypes;
+            removesSubTypes =
+                removesSubTypes || buff.removeSubTypes || buff.removeCreatureTypes || buff.removeLandTypes;
         }
+    }
+    if (eotAllCreatureTypesOf(playerId, cardId)) {
+        parts.append(QStringLiteral("is every creature type"));
     }
     if (removesCardTypes) {
         parts.append(QStringLiteral("loses its card types"));
@@ -1855,13 +1859,25 @@ bool Server_Game::eotApplyTypes(int playerId, int cardId, QStringList &types) co
         if (buff.targetPlayerId != playerId || buff.targetCardId != cardId) {
             continue;
         }
-        if (!buff.removeCardTypes && !buff.removeSubTypes && !buff.removeCreatureTypes && buff.addTypes.isEmpty()) {
+        if (!buff.removeCardTypes && !buff.removeSubTypes && !buff.removeCreatureTypes && !buff.removeLandTypes &&
+            buff.addTypes.isEmpty()) {
             continue;
         }
-        rules::applyTypeChange(types, buff.removeCardTypes, buff.removeSubTypes, buff.removeCreatureTypes, buff.addTypes);
+        rules::applyTypeChange(types, buff.removeCardTypes, buff.removeSubTypes, buff.removeCreatureTypes,
+                               buff.addTypes, buff.removeLandTypes);
         changed = true;
     }
     return changed;
+}
+
+bool Server_Game::eotAllCreatureTypesOf(int playerId, int cardId) const
+{
+    for (const EndOfTurnBuff &buff : eotBuffs) {
+        if (buff.allCreatureTypes && buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool Server_Game::eotApplyColors(int playerId, int cardId, QStringList &colors, bool *overwrote) const
