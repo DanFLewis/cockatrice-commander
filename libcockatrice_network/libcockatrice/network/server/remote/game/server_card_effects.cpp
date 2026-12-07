@@ -70,6 +70,7 @@
 #include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/triggers/chapter.h>
 #include <libcockatrice/rules/token_effect.h>
+#include "effects/vote_expand.h"
 #include <libcockatrice/rules/unless_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -1792,6 +1793,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
                 self(self, branchLink, depth + 1);
             }
+        } else if (voteexpand::splice(link, face, caster, players, ask, [&](const auto &b) { self(self, b, depth + 1); }, halted, prompts.refusal)) {
         } else if (link.api == QLatin1String("ChoosePlayer") && linkCheck.isEmpty()) {
             PromptSpec spec;
             spec.kind = PromptSpec::PickPlayer;

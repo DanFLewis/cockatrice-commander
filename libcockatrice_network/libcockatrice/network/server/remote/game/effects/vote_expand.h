@@ -1,0 +1,114 @@
+#ifndef COCKATRICE_EFFECTS_VOTE_EXPAND_H
+#define COCKATRICE_EFFECTS_VOTE_EXPAND_H
+
+// MINIGAMES: Vote ("Will of the council", "Council's dilemma" without vote counts). The resolver expands it while it
+// plans the chain, the way GenericChoice is expanded: starting with the caster and going on in turn order, each player
+// votes for one Choices$ SVar through a PICK_MODE prompt they answer. The SVar with the most votes is spliced in; when
+// several tie for the most, VoteTiedAbility$ is spliced in instead if the link has one, otherwise each of them is, in
+// Choices$ order (Forge's VoteEffect). The votes are prompt answers, so planning again reads the same votes and nothing
+// is stored; undo reverts what the spliced chains did through their own steps. The rules side (which Vote links are
+// supported) is the Vote row of script_support.cpp.
+
+#include "../server_player.h"
+
+#include "../server_prompt.h"
+
+#include <QList>
+#include <QString>
+#include <QStringList>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rules/card_script.h>
+
+namespace voteexpand
+{
+
+/// The voters of a `Defined$ Player` vote: every player still in the game, starting with @p caster.
+inline QList<Server_Player *> votersFrom(Server_Player *caster, const QList<Server_Player *> &players)
+{
+    QList<Server_Player *> voters;
+    const int start = qMax(0, int(players.indexOf(caster)));
+    for (int i = 0; i < players.size(); ++i) {
+        voters.append(players.at((start + i) % players.size()));
+    }
+    return voters;
+}
+
+/// Expands @p link when it is a Vote: asks each vote through @p ask, then hands each SVar link the votes pick to
+/// @p splice. Returns false (doing nothing) for any other API. On an unreadable choice it sets @p halted and
+/// @p refusal; a missing answer stops through @p ask, as every other prompt of the resolve does.
+template <typename Ask, typename Splice>
+bool splice(const rules::ScriptAbility &link,
+            const rules::CardFace &face,
+            Server_Player *caster,
+            const QList<Server_Player *> &players,
+            Ask &&ask,
+            Splice &&spliceLink,
+            bool &halted,
+            QString &refusal)
+{
+    if (link.api != QLatin1String("Vote")) {
+        return false;
+    }
+    QStringList keys;
+    QList<PromptOption> options;
+    for (const QString &name : link.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts)) {
+        const QString key = name.trimmed();
+        const rules::ScriptAbility choice = rules::ScriptAbility::parse(face.svars.value(key));
+        if (!choice.isValid()) {
+            halted = true;
+            refusal = QStringLiteral("this vote's choices can't be read; resolve it by hand");
+            return true;
+        }
+        PromptOption option;
+        option.key = key;
+        option.label = choice.param(QStringLiteral("SpellDescription"), key);
+        options.append(option);
+    }
+    QList<int> votes(options.size(), 0);
+    QStringList cast; // "<player>: <choice>", in voting order, shown to the later voters (open voting)
+    for (Server_Player *voter : votersFrom(caster, players)) {
+        PromptSpec spec;
+        spec.kind = PromptSpec::PickMode;
+        spec.responderId = voter->getPlayerId();
+        spec.text = QStringLiteral("Vote for one");
+        if (!cast.isEmpty()) {
+            spec.text += QStringLiteral(" (votes so far: %1)").arg(cast.join(QStringLiteral(", ")));
+        }
+        spec.options = options;
+        if (!ask(spec, keys)) {
+            return true;
+        }
+        for (int i = 0; i < options.size(); ++i) {
+            if (options.at(i).key == keys.value(0)) {
+                ++votes[i];
+                cast.append(QStringLiteral("%1: %2")
+                                .arg(QString::fromStdString(voter->getUserInfo()->name()), options.at(i).label));
+            }
+        }
+    }
+    int most = 0;
+    for (int count : votes) {
+        most = qMax(most, count);
+    }
+    QStringList winners;
+    for (int i = 0; i < options.size(); ++i) {
+        if (most > 0 && votes.at(i) == most) {
+            winners.append(options.at(i).key);
+        }
+    }
+    const QString tied = link.param(QStringLiteral("VoteTiedAbility")).trimmed();
+    if (winners.size() > 1 && !tied.isEmpty()) {
+        winners = QStringList{tied};
+    }
+    for (const QString &winner : winners) {
+        spliceLink(rules::ScriptAbility::parse(face.svars.value(winner)));
+        if (halted) {
+            return true;
+        }
+    }
+    return true;
+}
+
+} // namespace voteexpand
+
+#endif

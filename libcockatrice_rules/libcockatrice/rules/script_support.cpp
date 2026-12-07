@@ -92,6 +92,9 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // GENERIC-CHOICE: the chooser picks one Choices$ SVar; Defined$ names the chooser (You, Opponent, Player).
         {"GenericChoice", {"Choices", "Defined", "ShowChoice", "ChoicePrompt"}},
         {"ChoosePlayer", {"Defined", "Choices", "ChoiceTitle"}},
+        // MINIGAMES: each player votes for one Choices$ SVar, starting with the caster; the most-voted one runs (ties run
+        // VoteTiedAbility$, or each tied one). Vote counts (StoreVoteNum$), secret, card and player votes stay manual.
+        {"Vote", {"Defined", "Choices", "VoteTiedAbility"}},
         // Prompts, slice S2: the affected player picks the cards to discard from their hand (Mode$ TgtChoose
         // only) or the permanents to sacrifice. Sacrifice needs an explicit SacValid$ (Forge's default is Self).
         {"Discard",
@@ -541,6 +544,16 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             }
             continue;
         }
+        if (ability.api == QLatin1String("Vote") && key == QLatin1String("Defined")) {
+            if (value.trimmed() != QLatin1String("Player")) {
+                reasons.append(QStringLiteral("defined:Vote.") + value.trimmed()); // only "each player votes"
+            }
+            continue;
+        }
+        if ((key == QLatin1String("Choices") || key == QLatin1String("VoteTiedAbility")) &&
+            ability.api == QLatin1String("Vote")) {
+            continue; // the choice SVars are checked as chains
+        }
         if (key == QLatin1String("Choices") && ability.api == QLatin1String("GenericChoice")) {
             continue; // the choice SVars are checked as chains
         }
@@ -854,6 +867,38 @@ void checkChain(const CardFace &face,
              api == QLatin1String("Sacrifice") || (registered && registered->changesBoard)) &&
             flow.board.isEmpty()) {
             flow.board = name;
+        }
+    }
+    if (ability.api == QLatin1String("Vote")) {
+        // MINIGAMES: like GenericChoice, each choice (and the tie choice) is checked on its own. The votes are asked while
+        // the chain is planned, before any arrow could be drawn for a choice, so a targeted choice stays manual.
+        QStringList choices = ability.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts);
+        if (choices.isEmpty()) {
+            reasons.append(QStringLiteral("param:Vote.Choices"));
+        }
+        if (ability.has(QStringLiteral("VoteTiedAbility"))) {
+            choices.append(ability.param(QStringLiteral("VoteTiedAbility")));
+        }
+        for (const QString &choice : choices) {
+            const QString name = choice.trimmed();
+            if (!face.svars.contains(name)) {
+                reasons.append(QStringLiteral("svar-missing:") + name);
+                continue;
+            }
+            const ScriptAbility choiceLink = ScriptAbility::parse(face.svars.value(name));
+            if (choiceLink.has(QStringLiteral("ValidTgts"))) {
+                reasons.append(QStringLiteral("param:Vote.targetedChoice"));
+            }
+            int choiceTargeted = 0;
+            bool choiceChosen = playerChosen;
+            ChainFlow choiceFlow = flow;
+            checkChain(face, choiceLink, reasons, choiceTargeted, choiceChosen, choiceFlow, depth + 1, triggerScope);
+            if (flow.hand.isEmpty()) {
+                flow.hand = choiceFlow.hand;
+            }
+            if (flow.board.isEmpty()) {
+                flow.board = choiceFlow.board;
+            }
         }
     }
     if (ability.api == QLatin1String("Charm") || ability.api == QLatin1String("GenericChoice")) {
