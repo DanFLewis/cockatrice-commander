@@ -2278,6 +2278,7 @@ void Server_Game::setActivePlayer(int _activePlayer)
     offeredPhasesThisTurn = 0;
     stopsNotifiedThisTurn = 0;
     spellsCastThisTurn.clear();
+    lastTurnHistory = turnHistory;
     turnHistory = std::make_shared<rules::TurnHistory>();
     historyAtCommandStart = turnHistory;
     ++turnHistoryEpoch;

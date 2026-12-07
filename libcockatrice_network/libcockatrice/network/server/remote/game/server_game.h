@@ -164,6 +164,9 @@ private:
     /// Per-player spells cast this turn, in cast order, for `ActivatorThisTurnCast$` triggers. Reset in setActivePlayer.
     QHash<int, QList<rules::SpellFacts>> spellsCastThisTurn;
     std::shared_ptr<rules::TurnHistory> turnHistory = std::make_shared<rules::TurnHistory>();
+    /// The previous turn's history as it ended (undone casts already dropped), for the werewolf conditions. Empty
+    /// before the first turn change.
+    std::shared_ptr<const rules::TurnHistory> lastTurnHistory = std::make_shared<rules::TurnHistory>();
     std::shared_ptr<const rules::TurnHistory> historyAtCommandStart = turnHistory;
     int turnHistoryEpoch = 0; ///< bumped when a turn begins; a record of an earlier turn can't restore the history
     rules::TurnHistory &editTurnHistory();
@@ -506,6 +509,24 @@ public:
             history.append(spell);
         }
         return history;
+    }
+    /// Werewolf conditions, read at an upkeep: no spell was cast last turn / some player cast two or more.
+    bool noSpellsCastLastTurn() const
+    {
+        return lastTurnHistory->casts.isEmpty() && !lastTurnHistory->castsTruncated;
+    }
+    bool aPlayerCastTwoSpellsLastTurn() const
+    {
+        if (lastTurnHistory->castsTruncated) {
+            return true; // hundreds of casts: some player cast two
+        }
+        QHash<int, int> perPlayer;
+        for (const rules::TurnCast &cast : lastTurnHistory->casts) {
+            if (++perPlayer[cast.casterId] >= 2) {
+                return true;
+            }
+        }
+        return false;
     }
     void clearTriggerEvents()
     {

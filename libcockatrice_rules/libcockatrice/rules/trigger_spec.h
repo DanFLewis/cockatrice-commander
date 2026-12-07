@@ -74,6 +74,15 @@ struct TriggerSpec
     /// Every mode: `NoResolvingCheck$ True`, the intervening-if is judged when the trigger is put on the stack only
     /// and not again as it resolves.
     bool noResolvingCheck = false;
+    /// Phase: the werewolf transform conditions (`WerewolfTransformCondition$` / `WerewolfUntransformCondition$`),
+    /// judged by the server from the previous turn's spells.
+    enum class WerewolfCondition
+    {
+        None,
+        NoSpellsLastTurn,
+        TwoSpellsLastTurn
+    };
+    WerewolfCondition werewolf = WerewolfCondition::None;
     /// True when a card sitting in @p zone (a server zone name) can set this trigger off.
     bool watchesFrom(const QString &zone) const
     {
