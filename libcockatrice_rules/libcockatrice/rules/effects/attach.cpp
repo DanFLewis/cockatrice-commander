@@ -4,10 +4,10 @@
 // ATTACH-NONSPELL: a `DB$ Attach` step (a trigger's or an ability's sub-step) attaches what `Object$` names (default:
 // the source permanent) to its one target or to the one card `Defined$` names. ATTACH-PARAMS: `TargetMin$ 0` /
 // `TargetMax$ 1` ("up to one target": none chosen does nothing) and `Object$ Targeted` with a `Defined$` host ("attach
-// up to one target Equipment to CARDNAME") are read too. ATTACH-CHOICES: `Choices$` (with ChoiceTitle$, Optional$, Move$) lets
-// the caster pick the host, or the Aura / Equipment, from a battlefield selector. Several targets, player hosts,
-// another player choosing and RememberAttached$ stay manual.
-// SorcerySpeed$ and ActivationLimit$ are advisory and never enforced.
+// up to one target Equipment to CARDNAME") are read too. ATTACH-CHOICES: `Choices$` (with ChoiceTitle$, Optional$,
+// Move$) lets the caster pick the host, or the Aura / Equipment, from a battlefield selector. Several targets, player
+// hosts, another player choosing and RememberAttached$ stay manual. SorcerySpeed$ and ActivationLimit$ are advisory and
+// never enforced.
 
 #include "../attach_spec.h"
 #include "../defined_spec.h"

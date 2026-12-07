@@ -10,10 +10,10 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
-#include "../server_prompt.h"
 #include "../server_keyword_statics.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
+#include "../server_prompt.h"
 #include "../server_rules_support.h"
 #include "server_response_containers.h"
 
@@ -307,8 +307,11 @@ public:
     }
 
     /// The one card `Defined$` names as the host. @p none is set when it names nothing (the step does nothing).
-    static QString resolveDefinedHost(const rules::ScriptAbility &link, const EffectPlanContext &ctx, Server_Card *&host,
-                                      Server_Player *&hostController, bool &none)
+    static QString resolveDefinedHost(const rules::ScriptAbility &link,
+                                      const EffectPlanContext &ctx,
+                                      Server_Card *&host,
+                                      Server_Player *&hostController,
+                                      bool &none)
     {
         const rules::DefinedSpec spec = rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")));
         QList<Server_Card *> hosts;
@@ -342,7 +345,9 @@ public:
 
     /// The objects: Object$ (default the source permanent). With a target of its own, `ParentTarget` is the
     /// earlier link's target.
-    static QString resolveObjects(const rules::ScriptAbility &link, const EffectPlanContext &ctx, bool targetIsObject,
+    static QString resolveObjects(const rules::ScriptAbility &link,
+                                  const EffectPlanContext &ctx,
+                                  bool targetIsObject,
                                   QList<EffectTarget> &objects)
     {
         const QString objectForm = link.param(QStringLiteral("Object"), QStringLiteral("Self")).trimmed();
@@ -363,8 +368,8 @@ public:
     }
 
     /// Why @p attacher can't go onto @p host, or empty: the type rule, protection and CantAttach statics.
-    static QString attachBlocked(const EffectPlanContext &ctx, const Server_Card *attacher, const Server_Card *host,
-                                 bool hostYours)
+    static QString
+    attachBlocked(const EffectPlanContext &ctx, const Server_Card *attacher, const Server_Card *host, bool hostYours)
     {
         if (const QString reason = attachRefusal(*ctx.library, attacher, host, hostYours); !reason.isEmpty()) {
             return reason;
@@ -376,9 +381,12 @@ public:
     }
 
     /// ATTACH-CHOICES: `Choices$` makes the caster pick a card from a valid selector (PickCards; `Optional$ True` is
-    /// the resolver's yes/no question before it). With `Object$` (default Self) the choice is the host; with only `Defined$` the host is
-    /// fixed and the choice is the Aura or Equipment. `Move$ True` skips the object's current host.
-    QString planChoice(const rules::ScriptAbility &link, const EffectPlanContext &ctx, bool targetIsObject,
+    /// the resolver's yes/no question before it). With `Object$` (default Self) the choice is the host; with only
+    /// `Defined$` the host is fixed and the choice is the Aura or Equipment. `Move$ True` skips the object's current
+    /// host.
+    QString planChoice(const rules::ScriptAbility &link,
+                       const EffectPlanContext &ctx,
+                       bool targetIsObject,
                        EffectPlan &out) const
     {
         const QString chooser = link.param(QStringLiteral("Chooser")).trimmed();
@@ -409,7 +417,8 @@ public:
                 return reason;
             }
             if (objects.size() != 1 || !objects.first().card) {
-                return objects.isEmpty() ? QString() : QStringLiteral("this attaches several permanents; attach by hand");
+                return objects.isEmpty() ? QString()
+                                         : QStringLiteral("this attaches several permanents; attach by hand");
             }
             fixed = objects.first().card;
             fixedController = objects.first().controller;
@@ -449,8 +458,9 @@ public:
                 }
                 QString blocked;
                 if (pickAttacher) {
-                    const bool hostYours = fixedController ? fixedController == ctx.caster
-                                                           : fixed->getZone() && fixed->getZone()->getPlayer() == ctx.caster;
+                    const bool hostYours = fixedController
+                                               ? fixedController == ctx.caster
+                                               : fixed->getZone() && fixed->getZone()->getPlayer() == ctx.caster;
                     if (card->getParentCard() == fixed) {
                         continue; // already attached there
                     }
@@ -534,7 +544,8 @@ public:
             hostController = ctx.targetController;
         } else {
             bool none = false;
-            if (const QString reason = resolveDefinedHost(link, ctx, host, hostController, none); !reason.isEmpty() || none) {
+            if (const QString reason = resolveDefinedHost(link, ctx, host, hostController, none);
+                !reason.isEmpty() || none) {
                 return reason;
             }
         }

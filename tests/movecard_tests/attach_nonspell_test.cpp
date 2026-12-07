@@ -187,8 +187,7 @@ std::string makeDeck()
     for (const char *name :
          {"Mithril Coat", "Cloak and Dagger", "Vulshok Battlemaster", "Aura Finesse", "Holy Strength", "Bonesplitter",
           "Isamaru, Hound of Konda", "Amphin Cutthroat", "Wild Growth", "Forest", "Goblin Brawler", "Consecrate Land",
-          "Test Land Aura", "Optional Coat", "Roving Armorer", "Gift Coat", "Forced Coat",
-          "Equipment Heir"}) {
+          "Test Land Aura", "Optional Coat", "Roving Armorer", "Gift Coat", "Forced Coat", "Equipment Heir"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -355,10 +354,8 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
-    static Response::ResponseCode answer(Server_Player *player,
-                                         unsigned promptId,
-                                         std::initializer_list<unsigned> options,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -432,7 +429,9 @@ TEST_F(AttachNonSpellTest, SupportCheck)
                              "DB$ Attach | Choices$ Creature.YouCtrl | RememberAttached$ True",
                              "DB$ Attach | ValidTgts$ Creature | Move$ True | Choices$ Creature | Chooser$ Defined",
                              "DB$ Attach | Choices$ Creature | PlayerChoices$ Player",
-                             "AB$ Attach | Cost$ 1 | ValidTgts$ Aura.AttachedTo Creature | Object$ Targeted | Choices$ Creature | Move$ True", "DB$ Attach | Defined$ Self & Remembered",
+                             "AB$ Attach | Cost$ 1 | ValidTgts$ Aura.AttachedTo Creature | Object$ Targeted | Choices$ "
+                             "Creature | Move$ True",
+                             "DB$ Attach | Defined$ Self & Remembered",
                              "DB$ Attach | ValidTgts$ Creature | Defined$ Self", "DB$ Attach | Defined$ Valid Creature",
                              "DB$ Attach", "DB$ Attach | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ MaxTargets",
                              "DB$ Attach | ValidTgts$ Creature | TargetMax$ 2",
