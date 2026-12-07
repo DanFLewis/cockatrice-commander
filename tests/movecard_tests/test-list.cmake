@@ -67,6 +67,7 @@ set(MOVECARD_STANDARD_TESTS
   event_triggers_test
   evoke_test
   explore_test
+  expr_count_2_test
   fight_test
   fixed_tokens_test
   fizzle_single_target_test
