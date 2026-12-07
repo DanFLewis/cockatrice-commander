@@ -114,7 +114,12 @@ const QSet<QString> &subtypeProps()
         "Pirate",  "Dog",     "Fish",    "Illusion", "Ogre",  "Orc",      "Phyrexian", "Plant",  "Treefolk", "Vedalken",
         "Coward",  "Glimmer", "Ox",      "Scion",   "Wall",    "Equipment", "Aura",  "Vehicle", "Treasure", "Food",   "Clue",    "Saga",     "Shapeshifter",
         "Druid",   "Shaman",  "Warlock", "Monk",    "Peasant", "Noble",   "Scout",   "Advisor",  "Assassin", "Archer",
-        "Bear",    "Boar",    "Elephant", "Frog",   "Lizard", "Rhino",    "Turtle",  "Hound",    "Devil",    "Gnome"};
+        "Bear",    "Boar",    "Elephant", "Frog",   "Lizard", "Rhino",    "Turtle",  "Hound",    "Devil",    "Gnome",
+        // EXPR-AMOUNTS-3: planeswalker subtypes (the "Triumph" cycle counts `Planeswalker.Chandra+YouCtrl`) and Unicorn.
+        "Unicorn", "Ajani",   "Chandra", "Garruk",  "Gideon", "Jace",     "Karn",    "Liliana",  "Nissa",    "Sorin",
+        "Teferi",  "Ugin",    "Vraska",  "Elspeth", "Nahiri", "Kaya",     "Narset",  "Ral",      "Saheeli",  "Sarkhan",
+        "Tezzeret", "Domri",  "Kiora",   "Huatli",  "Koth",   "Nixilis",  "Tamiyo",  "Venser",   "Vivien",   "Xenagos",
+        "Daretti", "Dovin",   "Freyalise", "Oko",   "Samut",  "Tibalt",   "Wrenn",   "Basri",    "Lukka",    "Davriel"};
     return words;
 }
 

@@ -303,7 +303,9 @@ const QSet<QString> &computedAmountParams()
 bool amountIsComputable(const ScriptAbility &ability, const QString &key, const QString &value,
                         const QMap<QString, QString> *svars, const TriggerScope &triggerScope, bool hasTarget)
 {
-    if (!svars || !computedAmountParams().contains(key)) {
+    // EXPR-AMOUNTS-3: a Sacrifice's Amount is read through the same amountOf as the other computed amounts.
+    const bool sacrificeAmount = ability.api == QLatin1String("Sacrifice") && key == QLatin1String("Amount");
+    if (!svars || !(computedAmountParams().contains(key) || sacrificeAmount)) {
         return false;
     }
     const CountExpr expr = CountExpr::parseAmount(value, *svars);
