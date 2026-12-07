@@ -105,6 +105,24 @@ struct CardRulesState
     /// Name of the card this permanent is a copy of (COPY-S1b), empty when it is not a copy. Z: any reset;
     /// R: copy_of; U: yes.
     QString copyOf;
+    /// ETB-CLONE-MODS: the exceptions an enters-as-a-copy replacement applied (CR 707.9), part of the copiable values:
+    /// types and keywords added, and set power/toughness. Empty when there are none. Z: any reset (with copyOf);
+    /// R: through the granted keywords, the "Copy of:" annotation and the copied P/T the server computes; U: yes
+    /// (restore() copies the struct; the Copy undo step puts the before value back).
+    struct CopyMods
+    {
+        QStringList addTypes;
+        QStringList addKeywords;
+        bool setsPower = false;
+        bool setsToughness = false;
+        int power = 0;
+        int toughness = 0;
+        [[nodiscard]] bool isEmpty() const
+        {
+            return addTypes.isEmpty() && addKeywords.isEmpty() && !setsPower && !setsToughness;
+        }
+    };
+    CopyMods copyMods;
     /// ETB-COPY: the server dealt with this card's "enters as a copy" replacement. Z: any reset; R: no; U: yes.
     bool etbReplacementApplied = false;
     /// The card's `etbCounter` keywords were applied for this entry. Z: any reset; R: no; U: yes.
@@ -643,6 +661,14 @@ public:
     void setCopyOf(const QString &value)
     {
         rules.copyOf = value;
+    }
+    const CardRulesState::CopyMods &getCopyMods() const
+    {
+        return rules.copyMods;
+    }
+    void setCopyMods(const CardRulesState::CopyMods &mods)
+    {
+        rules.copyMods = mods;
     }
     bool getEtbReplacementApplied() const
     {

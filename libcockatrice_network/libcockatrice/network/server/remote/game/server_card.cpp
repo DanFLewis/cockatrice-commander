@@ -97,6 +97,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     damage = 0;
     activeFace.clear();
     copyOf.clear();
+    copyMods = {};
     etbReplacementApplied = false;
     etbCountersApplied = false;
     monstrous = false;

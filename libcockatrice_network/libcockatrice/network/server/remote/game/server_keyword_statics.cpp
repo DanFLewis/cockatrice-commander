@@ -23,6 +23,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     if (!game || !card || card->getFaceDown()) {
         return result;
     }
+    result.keywords = card->getCopyMods().addKeywords; // ETB-CLONE-MODS: a copy's "except it has haste"
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
         const rules::KeywordGrant grant = rules::KeywordGrant::parse(*line.ability, line.face->svars);

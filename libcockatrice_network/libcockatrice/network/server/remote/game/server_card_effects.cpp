@@ -199,7 +199,11 @@ bool toughnessOf(const rules::CardScriptLibrary &library, const Server_Card *car
     }
     int power = 0;
     const rules::CardFace *face = faceOf(library, card);
-    return face && face->basePowerToughness(power, toughness);
+    if (!face || !face->basePowerToughness(power, toughness)) {
+        return false;
+    }
+    serverrules::applyCopyPt(card, power, toughness); // ETB-CLONE-MODS
+    return true;
 }
 
 /// The card's own script has an ability that regenerates it.
