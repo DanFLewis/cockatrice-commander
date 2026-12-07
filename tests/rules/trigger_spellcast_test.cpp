@@ -170,8 +170,10 @@ TEST(TriggerSpellCast, UnsupportedShapesNameTheirReason)
 {
     EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card.wasCastFromExile | Execute$ X").unsupported,
               (QStringList{"trigger-valid:Card.wasCastFromExile"}));
-    EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | TriggerZones$ Graveyard | Execute$ X").unsupported,
-              (QStringList{"trigger-zone:TriggerZones.Graveyard"}));
+    EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | TriggerZones$ Exile | Execute$ X").unsupported,
+              (QStringList{"trigger-zone:TriggerZones.Exile"}));
+    EXPECT_TRUE(
+        specOf("Mode$ SpellCast | ValidCard$ Card | TriggerZones$ Graveyard | Execute$ X").unsupported.isEmpty());
     EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | ActivatorThisTurnCast$ EQX | Execute$ X").unsupported,
               (QStringList{"trigger-param:SpellCast.ActivatorThisTurnCast"}));
     EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | TargetsValid$ Creature | ActivatorThisTurnCast$ EQ2 | Execute$ X").unsupported,

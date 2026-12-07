@@ -85,6 +85,16 @@ struct TriggerSpec
     /// Every mode: `NoResolvingCheck$ True`, the intervening-if is judged when the trigger is put on the stack only
     /// and not again as it resolves.
     bool noResolvingCheck = false;
+    /// Every mode but a Saga chapter: `ActivationLimit$ N`, the trigger is offered at most N times in a turn (0: no
+    /// limit). The server counts the offers on the watcher per turn (see activationKey).
+    int activationLimit = 0;
+    /// The key under which a watcher counts offers of its @p triggerIndex-th trigger (Server_Card::addActivation); it
+    /// sits above every activated-ability index, so the two never share a count.
+    static constexpr int kActivationKeyBase = 100000;
+    static int activationKey(int triggerIndex)
+    {
+        return kActivationKeyBase + triggerIndex;
+    }
     /// Phase: the werewolf transform conditions (`WerewolfTransformCondition$` / `WerewolfUntransformCondition$`),
     /// judged by the server from the previous turn's spells.
     enum class WerewolfCondition

@@ -92,7 +92,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // Clears Forge's remembered/imprinted bookkeeping, which the server does not keep.
         {"Cleanup", {}},
         // Prompts (docs/forge-rules.md, step 4): the caster picks modes or a player.
-        {"Charm", {"Choices", "CharmNum", "MinCharmNum"}},
+        {"Charm", {"Choices", "CharmNum", "MinCharmNum", "ChoiceRestriction"}},
         // GENERIC-CHOICE: the chooser picks one Choices$ SVar; Defined$ names the chooser (You, Opponent, Player).
         {"GenericChoice", {"Choices", "Defined", "ShowChoice", "ChoicePrompt"}},
         {"ChoosePlayer", {"Defined", "Choices", "ChoiceTitle"}},
@@ -614,6 +614,16 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         }
         if (key == QLatin1String("Choices") && ability.api == QLatin1String("Charm")) {
             continue; // the mode SVars are checked as chains
+        }
+        if (key == QLatin1String("ChoiceRestriction") && ability.api == QLatin1String("Charm")) {
+            // CHARM-CHOICE-TAIL: "choose one that hasn't been chosen" remembered on the source
+            // (effects/charm_memory_handler.cpp).
+            const QString v = value.trimmed();
+            // YourLastCombat stays unsupported: there is no per-player combat history to read "your last combat".
+            if (v != QLatin1String("ThisGame") && v != QLatin1String("ThisTurn")) {
+                reasons.append(QStringLiteral("param:Charm.ChoiceRestriction"));
+            }
+            continue;
         }
         if (key == QLatin1String("Defined") && allowed.contains(key) && isCounterApi(ability.api)) {
             // Counters go on cards, so only the effect's own permanent can be named without a target.
@@ -1201,13 +1211,17 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
 {
     const TriggerSpec spec = TriggerSpec::parse(trigger);
     reasons.append(spec.unsupported);
-    // ACTIVATION-LIMIT: isIgnoredParam lets these through for activated abilities. Nothing limits how often a trigger
-    // fires, so a trigger carrying one stays manual; only the final-chapter offer judges its own ActivationLimit$.
+    // ACTIVATION-LIMIT: isIgnoredParam lets these through for activated abilities. A whole-number ActivationLimit$ is
+    // counted per turn by the server's offers (TriggerSpec::activationLimit); SorcerySpeed$ and any other limit keep
+    // the trigger manual, and the final-chapter offer judges its own ActivationLimit$.
     const bool chapter =
         spec.event == TriggerSpec::Event::ChapterResolved || spec.event == TriggerSpec::Event::ChapterTriggered;
     for (const QString &key : {QStringLiteral("ActivationLimit"), QStringLiteral("SorcerySpeed")}) {
         const QString reason = QStringLiteral("trigger-param:") + trigger.api + QLatin1Char('.') + key;
-        if (trigger.has(key) && !(chapter && key == QLatin1String("ActivationLimit")) && !reasons.contains(reason)) {
+        const bool counted =
+            key == QLatin1String("ActivationLimit") && spec.activationLimit > 0; // offers counted per turn
+        if (trigger.has(key) && !counted && !(chapter && key == QLatin1String("ActivationLimit")) &&
+            !reasons.contains(reason)) {
             reasons.append(reason);
         }
     }

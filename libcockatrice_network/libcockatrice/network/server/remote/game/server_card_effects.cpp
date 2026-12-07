@@ -1661,7 +1661,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     break;
                 }
                 // A mode can't be chosen when one of its targeted effects has nothing legal to target (rule 700.2a).
-                bool legal = true;
+                bool legal = !effecthandlers::charmModeBarred(sourcePermanent, game, caster->getPlayerId(), link, key);
                 rules::ScriptAbility step = modeLink;
                 for (int hops = 0; hops < 8 && legal && step.isValid(); ++hops) {
                     if (step.has(QStringLiteral("ValidTgts")) && step.param(QStringLiteral("TargetMin")).trimmed() != QLatin1String("0")) {
@@ -1708,6 +1708,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 choiceResolvedToNoOp = true;
             }
             charmModeChosen = charmModeChosen || !keys.isEmpty();
+            self(self, effecthandlers::charmMemoryLink(link, keys), depth + 1);
             for (const PromptOption &o : spec.options) {
                 if (keys.contains(o.key)) {
                     self(self, rules::ScriptAbility::parse(face.svars.value(o.key)), depth + 1);

@@ -156,6 +156,23 @@ struct CardRulesState
     /// `ChosenColor`). Z: any reset except onto the stack; R: chosen (summary); U: yes.
     QString chosenType;
     QString chosenColor;
+    /// CHARM-CHOICE-TAIL: the modes this permanent's `Charm` abilities with `ChoiceRestriction$` chose ("choose one
+    /// that hasn't been chosen"), oldest first. `ability` is the Charm's `Choices$` text, `epoch` the game's turn epoch
+    /// and `playerId` who chose. Z: any reset (a new object remembers nothing); R: no (server-only, the prompt only
+    /// offers the modes still allowed); U: yes (whole-struct snapshot; the CharmMemory step's own undo pops its entry).
+    struct CharmPick
+    {
+        QString ability;
+        int epoch = -1;
+        int playerId = -1;
+        QStringList modes;
+        bool operator==(const CharmPick &other) const
+        {
+            return ability == other.ability && epoch == other.epoch && playerId == other.playerId &&
+                   modes == other.modes;
+        }
+    };
+    QList<CharmPick> charmPicks;
     /// CHOSEN-STATE: the cards a ChooseCard of this permanent chose and the cards imprinted on it. Objects, not ids.
     /// Z: any reset; R: no; U: yes.
     QList<QPointer<Server_ArrowTarget>> chosenCards;
@@ -801,6 +818,15 @@ public:
     const QString &getChosenColor() const
     {
         return rules.chosenColor;
+    }
+    /// CHARM-CHOICE-TAIL: see CardRulesState::charmPicks.
+    QList<CardRulesState::CharmPick> &charmPicks()
+    {
+        return rules.charmPicks;
+    }
+    const QList<CardRulesState::CharmPick> &getCharmPicks() const
+    {
+        return rules.charmPicks;
     }
     void setChosenType(const QString &value)
     {

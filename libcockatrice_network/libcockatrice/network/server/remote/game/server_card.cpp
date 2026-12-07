@@ -90,6 +90,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
         chosenColor.clear();
     }
     chosenCards.clear(); // CHOSEN-STATE: a new object as far as the rules are concerned
+    charmPicks.clear();  // CHARM-CHOICE-TAIL
     imprintedCards.clear();
     summoningSick = false;
     hasteReported = false;

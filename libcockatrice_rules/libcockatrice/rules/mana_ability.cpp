@@ -63,12 +63,20 @@ void parseProduced(const ScriptAbility &ability, const QMap<QString, QString> &s
         } else if (allSymbols(rest)) {
             out.choose = true;
             out.options = rest.join(QString());
+        } else if (rest.size() == 2 && rest.last() == QLatin1String("Chosen") && allSymbols({rest.first()})) {
+            out.choose = true; // `Combo W Chosen`: {W} or one mana of the chosen colour
+            out.options = rest.first();
+            out.chosenColor = true;
         } else {
             out.unsupported << QStringLiteral("produced:%1").arg(produced);
         }
     } else if (tokens == QStringList{QStringLiteral("Any")}) {
         out.choose = true;
         out.options = kColors;
+    } else if (tokens == QStringList{QStringLiteral("Chosen")}) {
+        // CHARM-CHOICE-TAIL: one mana of the colour the permanent's ChooseColor recorded, read at tap time.
+        out.choose = true;
+        out.chosenColor = true;
     } else if (tokens.size() >= 3 && tokens.first() == QLatin1String("Special") &&
                tokens.at(1) == QLatin1String("EachColorAmong_Valid")) {
         out.eachColor = true;
@@ -361,6 +369,9 @@ ManaAbility parseGrantedMana(const CardFace &grantor, const ScriptAbility &line,
     if (mana.condition.conditional) {
         mana.unsupported << QStringLiteral("grant:Mana.condition");
     }
+    if (mana.chosenColor) { // the chosen colour is the permanent's own, not the grantor's
+        mana.unsupported << QStringLiteral("grant:Mana.chosen");
+    }
     mana.unsupported.removeDuplicates();
     return mana;
 }
@@ -557,7 +568,8 @@ QList<ManaBonus> manaBonuses(const CardFace &face)
         ManaAbility parsed;
         parseProduced(effect, face.svars, parsed);
         bonus.unsupported += parsed.unsupported;
-        if (parsed.unsupported.isEmpty() && (parsed.choose || parsed.counted || parsed.fixed.isEmpty())) {
+        if (parsed.unsupported.isEmpty() &&
+            (parsed.choose || parsed.chosenColor || parsed.counted || parsed.fixed.isEmpty())) {
             bonus.unsupported << QStringLiteral("produced:%1").arg(effect.param(QStringLiteral("Produced")));
         }
         for (const QString &key : {QStringLiteral("SubAbility"), QStringLiteral("RestrictValid")}) {
