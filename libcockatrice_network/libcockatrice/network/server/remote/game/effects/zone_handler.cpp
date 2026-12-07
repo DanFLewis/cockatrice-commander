@@ -1130,7 +1130,8 @@ private:
             Server_CardZone *zone = p->getZones().value(ZoneNames::TABLE);
             for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
                 rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, p == ctx.caster,
-                                                              ctx.sourcePermanent && card == ctx.sourcePermanent);
+                                                              ctx.sourcePermanent && card == ctx.sourcePermanent,
+                        ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
                 facts.xValue = selectorX;
                 const rules::Match m = selector.matches(facts);
                 if (m == rules::Match::Unknown) {
