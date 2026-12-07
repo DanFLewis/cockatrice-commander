@@ -248,6 +248,10 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
         facts.typesKnown = true;
         // CHOSEN-STATE: printed colours, for `ChosenColor`.
         facts.colorsKnown = rules::faceColors(face->colors, face->manaCost, facts.colors);
+        if (rules::keywordsHaveDevoid(face->keywords)) {
+            facts.colorsKnown = true; // KW-DEVOID: a characteristic-defining ability, colourless in every zone
+            facts.colors.clear();
+        }
         facts.cmcKnown = true;
         facts.cmc = rules::ManaCost::parse(face->manaCost).manaValue();
         facts.keywordsKnown = true;
@@ -366,6 +370,10 @@ rules::SpellFacts spellFactsOf(const rules::CardScriptLibrary &library, const Se
                 }
             }
         }
+    }
+    if (rules::keywordsHaveDevoid(face->keywords)) {
+        found.clear(); // KW-DEVOID
+        spell.colorsKnown = true;
     }
     for (const QChar letter : order) {
         if (found.contains(colorName(letter))) {
