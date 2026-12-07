@@ -609,3 +609,14 @@ TEST_F(ModesAtCastTest, ManualGameAsksNothingAtCast)
     EXPECT_EQ(requestOf(ges).prompt().prompt_id(), 0u);
     EXPECT_TRUE(spell->getAnnotation().isEmpty());
 }
+
+TEST_F(ModesAtCastTest, CastingAnOrdinaryPermanentSpellOnlyPutsItOnTheStack)
+{
+    startGame();
+    GameEventStorage ges;
+    Server_Card *bear = castFromHand(game, players[0], "Test Bear", ges);
+    ASSERT_NE(bear, nullptr);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1); // the cast-time probe never resolves it
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 0);
+}
