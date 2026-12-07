@@ -1087,6 +1087,8 @@ TEST(TokenEffectParse, EndStepAndRememberedTokens)
         {"Counter", "DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 3 | SubAbility$ Clean"},
         {"Clean", "DB$ Cleanup | ClearRemembered$ True"},
         {"Attach", "DB$ Attach | Defined$ Remembered | SubAbility$ Clean"},
+        {"AttachTo", "DB$ Attach | Object$ Remembered | Defined$ Self | SubAbility$ Clean"},
+        {"AttachOptional", "DB$ Attach | Defined$ Remembered | Optional$ True | SubAbility$ Clean"},
     };
     auto parse = [&](const char *text) { return TokenEffect::parse(ScriptAbility::parse(text), &svars); };
     EXPECT_EQ(parse("SP$ Token | TokenScript$ a | AtEOT$ Sacrifice").atEot, TokenEffect::EndStep::Sacrifice);
@@ -1096,8 +1098,17 @@ TEST(TokenEffectParse, EndStepAndRememberedTokens)
     const TokenEffect counted = parse("DB$ Token | TokenScript$ a | RememberTokens$ True | SubAbility$ Counter");
     EXPECT_TRUE(counted.rememberTokens);
     EXPECT_TRUE(counted.unsupported.isEmpty());
-    EXPECT_EQ(parse("DB$ Token | TokenScript$ a | RememberTokens$ True | SubAbility$ Attach").unsupported,
+    // TOKEN-TAIL: a plain attach of the new token (either direction) is read; a question or a condition is not.
+    const TokenEffect attach = parse("DB$ Token | TokenScript$ a | RememberTokens$ True | SubAbility$ Attach");
+    EXPECT_TRUE(attach.unsupported.isEmpty());
+    EXPECT_TRUE(attach.attachesRemembered);
+    EXPECT_TRUE(parse("DB$ Token | TokenScript$ a | RememberTokens$ True | SubAbility$ AttachTo").unsupported.isEmpty());
+    EXPECT_EQ(parse("DB$ Token | TokenScript$ a | RememberTokens$ True | SubAbility$ AttachOptional").unsupported,
               QStringList{"token-param:RememberTokens"});
+    EXPECT_TRUE(parse("AB$ Token | TokenScript$ a | ActivationZone$ Hand | Cost$ 1").unsupported.isEmpty());
+    EXPECT_TRUE(parse("AB$ Token | TokenScript$ a | ActivationZone$ Graveyard,Exile").unsupported.isEmpty());
+    EXPECT_EQ(parse("AB$ Token | TokenScript$ a | ActivationZone$ Library").unsupported,
+              QStringList{"token-param:ActivationZone"});
 }
 
 TEST(TokenEffectParse, UnsupportedPartsAreNamed)

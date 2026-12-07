@@ -99,6 +99,16 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
             } else {
                 refuse(QStringLiteral("token-param:") + key); // ExileCombat, YourSacrifice, ...
             }
+        } else if (key == QLatin1String("ActivationZone")) {
+            // TOKEN-TAIL: where the ability may be activated from; the server's activation check reads it
+            // (activationZoneAllows). Only the zones that check knows are accepted.
+            for (const QString &part : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                const QString zone = part.trimmed();
+                if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Hand") &&
+                    zone != QLatin1String("Graveyard") && zone != QLatin1String("Exile")) {
+                    refuse(QStringLiteral("token-param:") + key);
+                }
+            }
         } else if (key == QLatin1String("RememberTokens")) {
             if (value == QLatin1String("True")) {
                 effect.rememberTokens = true;
@@ -122,7 +132,23 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
                                                  !link.has(QStringLiteral("ValidTgts"));
                     const bool cleanup = link.api == QLatin1String("Cleanup") &&
                                          link.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True");
-                    if (reads && !counterOnTokens && !cleanup) {
+                    // TOKEN-TAIL: `DB$ Attach | Defined$ Remembered` (the equipment or Aura goes onto the new token) or
+                    // `Object$ Remembered | Defined$ Self` (the new token goes onto this permanent). Anything that asks
+                    // a question or checks a condition (Optional, Choices, Condition*) stays manual.
+                    bool attachesToken = false;
+                    if (link.api == QLatin1String("Attach") && !link.has(QStringLiteral("ValidTgts")) &&
+                        !link.has(QStringLiteral("Optional")) && !link.has(QStringLiteral("Choices")) &&
+                        !link.has(QStringLiteral("ConditionDefined")) && !link.has(QStringLiteral("ConditionPresent")) &&
+                        !link.has(QStringLiteral("Move"))) {
+                        const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+                        const QString object = link.param(QStringLiteral("Object"), QStringLiteral("Self")).trimmed();
+                        attachesToken = (defined == QLatin1String("Remembered") && object != QLatin1String("Remembered")) ||
+                                        (object == QLatin1String("Remembered") && defined != QLatin1String("Remembered"));
+                        if (attachesToken) {
+                            effect.attachesRemembered = true;
+                        }
+                    }
+                    if (reads && !counterOnTokens && !cleanup && !attachesToken) {
                         refuse(QStringLiteral("token-param:") + key);
                         break;
                     }

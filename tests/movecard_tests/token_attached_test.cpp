@@ -95,6 +95,24 @@ const char *kScripts[][2] = {
      "Name:Test Wicked Spell\nManaCost:1 B\nTypes:Sorcery\n"
      "A:SP$ Token | TokenScript$ role_wicked | TokenOwner$ You | AttachedTo$ Targeted | ValidTgts$ Creature | "
      "TgtPrompt$ Select target creature\n"},
+    {"monster",
+     "Name:Test Monster Spell\nManaCost:1 B\nTypes:Sorcery\n"
+     "A:SP$ Token | TokenScript$ role_monster | TokenOwner$ You | AttachedTo$ Targeted | ValidTgts$ Creature | "
+     "TgtPrompt$ Select target creature\n"},
+    {"hammer",
+     "Name:Test Hammer\nManaCost:2\nTypes:Artifact Equipment\nK:Equip:3\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigToken | "
+     "TriggerDescription$ When CARDNAME enters, create a token, then attach CARDNAME to it.\n"
+     "SVar:TrigToken:DB$ Token | TokenScript$ tok_soldier | RememberTokens$ True | SubAbility$ DBAttach\n"
+     "SVar:DBAttach:DB$ Attach | Defined$ Remembered | SubAbility$ DBCleanup\n"
+     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"squire",
+     "Name:Test Squire\nManaCost:2\nTypes:Creature Human\nPT:1/1\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigToken | "
+     "TriggerDescription$ When CARDNAME enters, create a shield token and attach it to CARDNAME.\n"
+     "SVar:TrigToken:DB$ Token | TokenScript$ tok_shield | RememberTokens$ True | SubAbility$ DBAttach\n"
+     "SVar:DBAttach:DB$ Attach | Object$ Remembered | Defined$ Self | SubAbility$ DBCleanup\n"
+     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     {"optional", "Name:Test Optional Role\nManaCost:1 B\nTypes:Sorcery\n"
                  "A:SP$ Token | TokenScript$ role_wicked | TokenOwner$ You | AttachedTo$ ThisTargetedCard | "
                  "ValidTgts$ Creature.YouCtrl | TargetMin$ 0 | TargetMax$ 1\n"},
@@ -112,7 +130,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Wicked Spell", "Test Optional Role", "Test Land Role", "Test Troll", "Test Bear"}) {
+    for (const char *name : {"Test Wicked Spell", "Test Optional Role", "Test Land Role", "Test Troll", "Test Bear",
+                                    "Test Monster Spell", "Test Hammer", "Test Squire"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -148,6 +167,8 @@ protected:
                                                          "AddPower$ 1 | AddToughness$ 1\n")
                                               .arg(QString::fromLatin1(role)));
         }
+        server.library.addTokenScript("tok_soldier", "Name:Soldier\nManaCost:no cost\nTypes:Creature Soldier\nPT:1/1\n");
+        server.library.addTokenScript("tok_shield", "Name:Shield\nManaCost:no cost\nTypes:Artifact Equipment\nK:Equip:1\n");
         server.library.addTokenScript("role_land", "Name:Land Role\nManaCost:no cost\nTypes:Enchantment Aura Role\n"
                                                    "K:Enchant:Land\n");
         for (int i = 0; i < 3; ++i) {
@@ -420,13 +441,79 @@ TEST_F(TokenAttachedTest, UpToOneTargetMakesNothingWhenNoneIsChosen)
     EXPECT_EQ(roles(players[0]).first()->getParentCard(), bear);
 }
 
-TEST_F(TokenAttachedTest, ASecondRoleFromTheSamePlayerIsLeftToThePlayers)
+TEST_F(TokenAttachedTest, ASecondRoleFromTheSamePlayerReplacesTheOlderOneAndUndoBringsItBack)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     ASSERT_EQ(castAt(players[0], "Test Wicked Spell", bear), Response::RespOk);
-    EXPECT_EQ(castAt(players[0], "Test Wicked Spell", bear), Response::RespContextError);
-    EXPECT_EQ(roles(players[0]).size(), 1) << "the older Role goes to the graveyard by hand first";
+    ASSERT_EQ(roles(players[0]).size(), 1);
+    ASSERT_EQ(castAt(players[0], "Test Monster Spell", bear), Response::RespOk); // another Role subtype
+    ASSERT_EQ(roles(players[0]).size(), 1) << "303.7: the older Role went to the graveyard";
+    EXPECT_EQ(roles(players[0]).first()->getTokenScript(), QStringLiteral("role_monster"));
+    EXPECT_EQ(bear->getAttachedCards().size(), 1);
+
+    ResponseContainer joined(1);
+    game->createGameJoinedEvent(players[0], joined, true);
+    EXPECT_EQ(reported(roles(players[0]).first()).attach_card_id(), bear->getId());
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    ASSERT_EQ(roles(players[0]).size(), 1);
+    EXPECT_EQ(roles(players[0]).first()->getTokenScript(), QStringLiteral("role_wicked")) << "undo makes the old Role again";
+    EXPECT_EQ(roles(players[0]).first()->getParentCard(), bear);
+    EXPECT_EQ(bear->getAttachedCards().size(), 1);
+}
+
+TEST_F(TokenAttachedTest, ARoleFromAnotherPlayerStaysOnTheHost)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(castAt(players[0], "Test Wicked Spell", bear), Response::RespOk);
+    ASSERT_EQ(castAt(players[1], "Test Wicked Spell", bear), Response::RespOk);
+    EXPECT_EQ(roles(players[0]).size(), 1);
+    EXPECT_EQ(roles(players[1]).size(), 1);
+    EXPECT_EQ(bear->getAttachedCards().size(), 2);
+}
+
+TEST_F(TokenAttachedTest, AnEquipmentGoesOntoTheTokenItMakes)
+{
+    startGame();
+    Server_Card *hammer = enter(players[0], "Test Hammer");
+    ASSERT_NE(hammer, nullptr);
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    Server_Card *soldier = nullptr;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::TABLE)->getCards()) {
+        if (card->getTokenScript() == QLatin1String("tok_soldier")) {
+            soldier = card;
+        }
+    }
+    ASSERT_NE(soldier, nullptr);
+    EXPECT_EQ(hammer->getParentCard(), soldier);
+
+    ResponseContainer joined(1);
+    game->createGameJoinedEvent(players[0], joined, true);
+    EXPECT_EQ(reported(hammer).attach_card_id(), soldier->getId());
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(hammer->getParentCard(), nullptr);
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::TABLE)->getCards()) {
+        EXPECT_NE(card->getTokenScript(), QStringLiteral("tok_soldier"));
+    }
+}
+
+TEST_F(TokenAttachedTest, ATokenGoesOntoThePermanentThatMadeIt)
+{
+    startGame();
+    Server_Card *squire = enter(players[0], "Test Squire");
+    ASSERT_NE(squire, nullptr);
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    ASSERT_EQ(squire->getAttachedCards().size(), 1);
+    EXPECT_EQ(squire->getAttachedCards().first()->getTokenScript(), QStringLiteral("tok_shield"));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(squire->getAttachedCards().isEmpty());
 }
 
 TEST_F(TokenAttachedTest, AnIllegalHostLeavesTheTokenUnattachedForTheStateBasedAction)
