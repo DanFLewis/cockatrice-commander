@@ -133,4 +133,5 @@ extendee, so the same number may appear under different extendees.
 - HASTE-SICKNESS (HASTE-SICKNESS, 2026-12-06): CardAttribute AttrHasHaste = 13. No others.
 - CONT-ADDABILITY (branch cont-addability, 2026-12-06): message-local only: Command_ActivateAbility field 8 `ability_key`. No global numbers.
 - OPT-ATTACK-COST (opt-attack-cost, 2026-12-06): ServerInfo_Card field 43 `exerted`. No others.
+- ALTER-ATTRIBUTE (alter-attribute, 2026-12-07): ServerInfo_Card field 44 `suspected`. No others.
 - KW-MORPH (kw-morph): message-local only: Command_FlipCard field 5 `pay_cost`. No global numbers.

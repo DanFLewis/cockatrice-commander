@@ -128,7 +128,7 @@ public:
         notice.set_card_name(spellName.toStdString());
         notice.set_zone_name(ZoneNames::DECK);
         if (!deck || topIds(deck, looked.size()) != looked) {
-            rules::reportGap(QStringLiteral("manual:library-changed"), spellName); // GAP-LOG-2
+            rules::reportGap(QStringLiteral("manual:library-changed"), spellName);
             notice.set_value(0);
             notice.set_reason(
                 QStringLiteral("rearranging the top of %1's library was skipped because it changed; do it by hand")
@@ -235,7 +235,6 @@ private:
     QStringList names;
     QString spellName;
 };
-
 class RevealLookHandler : public EffectHandler
 {
 public:
@@ -434,10 +433,13 @@ private:
             if (candidates.isEmpty()) {
                 continue; // no valid card in hand: nothing is revealed
             }
-            QList<Server_Card *> chosen = candidates;
             const int most = revealAll || anyNumber ? int(candidates.size()) : qMin(amount, int(candidates.size()));
+            if (most <= 0) {
+                continue;
+            }
+            QList<Server_Card *> chosen = candidates;
             const bool free = !revealAll && (anyNumber || optional || most < candidates.size());
-            if (free && most > 0) {
+            if (free) {
                 PromptSpec spec;
                 spec.kind = PromptSpec::PickCards;
                 spec.responderId = p->getPlayerId();
@@ -475,7 +477,6 @@ private:
         }
         return {};
     }
-
     static QString planRevealHand(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
     {
         QList<Server_Player *> players;

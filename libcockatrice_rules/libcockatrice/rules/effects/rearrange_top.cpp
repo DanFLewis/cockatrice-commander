@@ -104,7 +104,6 @@ QStringList checkReveal(const ScriptAbility &ability, bool playerChosen, const Q
     reasons.removeDuplicates();
     return reasons;
 }
-
 } // namespace
 
 void registerRearrangeTopChecks(EffectRegistry &registry)

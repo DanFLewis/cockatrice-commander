@@ -503,5 +503,4 @@ TEST_F(RevealLookTest, RevealAnyNumberMayPickNoneAndDoesNothingWithoutAValidCard
     EXPECT_TRUE(noticesOf(ges2, Event_GameLogNotice::LIBRARY_LOOKED).isEmpty());
     EXPECT_EQ(players[1]->getZones().value(ZoneNames::HAND)->getCards().size(), handSize);
 }
-
 } // namespace
