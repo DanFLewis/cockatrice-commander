@@ -325,6 +325,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  crew_test
+  SOURCES
+  crew_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   equip_effect_test
   SOURCES
   equip_effect_test.cpp
