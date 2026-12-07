@@ -38,6 +38,7 @@ public:
     QMenu *mCardCounters;
 
     QAction *aPlay, *aPlayFacedown;
+    QAction *aCastFacedown, *aTurnFaceUpPaid; ///< KW-MORPH
     QAction *aRevealToAll;
     QAction *aHide;
     QAction *aClone;

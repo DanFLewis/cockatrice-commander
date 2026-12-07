@@ -1,0 +1,116 @@
+/**
+ * @file server_morph.cpp
+ * @brief KW-MORPH: turning a face-down Morph or Disguise permanent face up for its cost (CR 702.37e, 702.168d).
+ *
+ * A special action: no stack, any time the player has priority. Command_FlipCard with `pay_cost` pays the card's
+ * turn-face-up cost from the pool with CostPayer (the payment goes on the mana history, so Command_UndoMana refunds it
+ * and turns the permanent face down again), then runs the ordinary flip, which fires TurnFaceUp triggers. Casting the
+ * card face down for {3} is priced by CostPayer itself (a face-down spell of a card with Morph or Disguise).
+ */
+
+#include "../server.h"
+#include "server_card.h"
+#include "server_cardzone.h"
+#include "server_game.h"
+#include "server_gap_recorder.h"
+#include "server_mana.h"
+#include "server_player.h"
+#include "server_room.h"
+#include "server_rules_support.h"
+
+#include <libcockatrice/protocol/pb/command_flip_card.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/rules/alt_cast_spec.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/utility/zone_names.h>
+
+Response::ResponseCode
+Server_Player::cmdFlipCard(const Command_FlipCard &cmd, ResponseContainer &rc, GameEventStorage &ges)
+{
+    if (!cmd.pay_cost()) {
+        return Server_AbstractPlayer::cmdFlipCard(cmd, rc, ges);
+    }
+    if (!game->getAutomateCardEffects()) {
+        return Response::RespFunctionNotAllowed; // automation off: nothing is paid; flip it by hand
+    }
+    if (!game->getGameStarted()) {
+        return Response::RespGameNotStarted;
+    }
+    if (conceded) {
+        return Response::RespContextError;
+    }
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    Server_CardZone *table = zones.value(ZoneNames::TABLE);
+    if (cmd.zone() != ZoneNames::TABLE || cmd.face_down() || !library || !table) {
+        return Response::RespFunctionNotAllowed;
+    }
+    Server_Card *card = table->getCard(cmd.card_id());
+    if (!card) {
+        return Response::RespNameNotFound;
+    }
+    if (!card->getFaceDown()) {
+        return Response::RespContextError;
+    }
+
+    Event_GameLogNotice event;
+    event.set_card_id(card->getId());
+    event.set_zone_name(ZoneNames::TABLE);
+    // The card is still hidden: notices don't name it until the flip succeeds.
+    QString refusal;
+    bool unsupported = false;
+    rules::AltCastSpec spec;
+    const rules::CardFace *face = serverrules::faceOf(*library, card);
+    if (!face) {
+        refusal = QStringLiteral("no card script for this card: turn it face up by hand");
+    } else {
+        spec = rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::Morph);
+        if (spec.kind == rules::AltCastSpec::None) {
+            spec = rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::Disguise);
+        }
+        if (spec.kind == rules::AltCastSpec::None) {
+            for (const QString &line : face->keywords) {
+                const rules::AltCastSpec::Kind kind = rules::AltCastSpec::parse(line).kind;
+                unsupported |= kind == rules::AltCastSpec::Morph || kind == rules::AltCastSpec::Disguise;
+            }
+            refusal = unsupported ? QStringLiteral("this turn-face-up cost is paid by hand")
+                                  : QStringLiteral("this card has no morph or disguise cost");
+        }
+    }
+    if (!refusal.isEmpty()) {
+        if (unsupported) {
+            gaplog::recordGap(game, QStringLiteral("refused:turn-face-up"), card->getName(), QStringLiteral("morph"), {},
+                              refusal, QStringLiteral("activate"));
+        }
+        event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+        event.set_reason(refusal.toStdString());
+        ges.enqueueGameEvent(event, playerId);
+        return unsupported ? Response::RespFunctionNotAllowed : Response::RespContextError;
+    }
+
+    CostPayRequest request;
+    request.hasCost = true;
+    request.cost = spec.cost;
+    CostPayResult paid = CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
+    if (paid.outcome != CostPayResult::Paid) {
+        QStringList why = paid.issues;
+        if (!paid.reason.isEmpty()) {
+            why.prepend(paid.reason);
+        }
+        if (why.isEmpty()) {
+            why << QStringLiteral("the turn-face-up cost was not paid");
+        }
+        event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+        event.set_reason(why.join(QStringLiteral("; ")).toStdString());
+        ges.enqueueGameEvent(event, playerId);
+        return Response::RespContextError;
+    }
+    ManaRecord record = paid.record;
+    record.cardId = card->getId();
+    record.cardName = card->getName();
+    record.turnedUpRecorded = true;
+    manaHistory.append(record);
+    while (manaHistory.size() > MAX_MANA_HISTORY) {
+        manaHistory.removeFirst();
+    }
+    return Server_AbstractPlayer::cmdFlipCard(cmd, rc, ges);
+}

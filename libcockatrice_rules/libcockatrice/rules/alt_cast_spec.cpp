@@ -54,6 +54,10 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         spec.kind = Multikicker;
     } else if (name == QLatin1String("Buyback")) {
         spec.kind = Buyback;
+    } else if (name == QLatin1String("Morph")) {
+        spec.kind = Morph;
+    } else if (name == QLatin1String("Disguise")) {
+        spec.kind = Disguise;
     } else if (name == QLatin1String("Madness")) {
         spec.kind = Madness;
     } else if (name == QLatin1String("Foretell")) {
@@ -81,6 +85,11 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         takeCost(fields.at(2), spec.secondCost, spec.reasons);
     } else if (fields.size() > maxFields) {
         spec.reasons.append(QStringLiteral("field:extra"));
+    }
+
+    // KW-MORPH: the turn-face-up cost is paid from the pool; other parts (Reveal, PayLife, Discard...) stay manual.
+    if ((spec.kind == Morph || spec.kind == Disguise) && !spec.cost.parts.isEmpty()) {
+        spec.reasons.append(QStringLiteral("morph:cost:") + spec.cost.parts.first().kind);
     }
 
     if (spec.kind == Escape) {
