@@ -60,6 +60,7 @@ EffectRegistry::EffectRegistry()
     registerShuffleChecks(*this);
     registerPeekAndRevealChecks(*this);
     registerLifeEndChecks(*this);
+    registerVentureChecks(*this);
     registerDebuffChecks(*this);
     registerFogChecks(*this);
     registerGoadChecks(*this);

@@ -132,6 +132,7 @@ set(MOVECARD_STANDARD_TESTS
   repl_untap_prevent_test
   replace_qw_test
   reverse_card_move_test
+  ring_tempts_test
   rules_integration_test
   sac_discard_mode_test
   saga_chapters_test
@@ -165,6 +166,7 @@ set(MOVECARD_STANDARD_TESTS
   turn_hooks_test
   undo_fidelity_test
   unless_pays_test
+  venture_test
   vote_test
   wheels_test
   x_paid_test
