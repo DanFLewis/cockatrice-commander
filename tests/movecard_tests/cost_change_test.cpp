@@ -624,10 +624,6 @@ TEST_F(CostChangeTest, ReduceCostYouScopeIgnoresOpponentSacrificesAndTracksSacri
     EXPECT_EQ(planned.response.cost(), "4 R");
 }
 
-} // namespace
-
-namespace
-{
 Response::ResponseCode aimAt(Server_Player *player, Server_Card *spell, Server_Card *target)
 {
     Command_CreateArrow cmd;
@@ -641,7 +637,6 @@ Response::ResponseCode aimAt(Server_Player *player, Server_Card *spell, Server_C
     GameEventStorage ges;
     return player->cmdCreateArrow(cmd, rc, ges);
 }
-} // namespace
 
 TEST_F(CostChangeTest, IsPresentConditionIsEvaluatedAtCastTime)
 {
@@ -775,3 +770,5 @@ TEST_F(CostChangeTest, AutomationOffPricingDoesNotChangeTheBoard)
     pay(p, spell, g, Pay{.preview = true});
     EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 1);
 }
+
+} // namespace
