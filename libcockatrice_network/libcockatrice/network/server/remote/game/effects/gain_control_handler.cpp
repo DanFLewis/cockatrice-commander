@@ -156,8 +156,8 @@ bool hasEntry(const Server_Game *game, int holderId, int cardId, bool *whileSour
     return false;
 }
 
-/// The player who takes the card, or null with @p refusal set when the script's NewController$ can't be read.
-Server_Player *newControllerOf(const rules::ControlSpec &spec, const EffectPlanContext &ctx, QString &refusal)
+/// The player who takes the card, or null with @p why set when the script's NewController$ can't be read.
+Server_Player *newControllerOf(const rules::ControlSpec &spec, const EffectPlanContext &ctx, QString &why)
 {
     const QString &who = spec.newController;
     Server_Player *chosen = nullptr;
@@ -174,7 +174,7 @@ Server_Player *newControllerOf(const rules::ControlSpec &spec, const EffectPlanC
         chosen = ctx.chosenPlayer;
     }
     if (!chosen || chosen->getConceded()) {
-        refusal = QStringLiteral("the player who takes control is not known here; change control by hand");
+        why = QStringLiteral("the player who takes control is not known here; change control by hand");
         return nullptr;
     }
     return chosen;
@@ -431,10 +431,10 @@ public:
             return QStringLiteral("this change of control is done by hand");
         }
         const rules::ControlSpec spec = rules::ControlSpec::parse(link);
-        QString refusal;
-        Server_Player *taker = newControllerOf(spec, ctx, refusal);
+        QString why;
+        Server_Player *taker = newControllerOf(spec, ctx, why);
         if (!taker) {
-            return refusal;
+            return why;
         }
         const bool untilEndOfTurn = spec.duration == rules::ControlSpec::Duration::UntilEndOfTurn;
         const bool whileSource = spec.duration == rules::ControlSpec::Duration::WhileSource;
