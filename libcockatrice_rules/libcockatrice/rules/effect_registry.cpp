@@ -9,6 +9,7 @@ namespace rules
 void registerDebuffChecks(EffectRegistry &registry);
 void registerFogChecks(EffectRegistry &registry);
 void registerGoadChecks(EffectRegistry &registry);
+void registerMustBlockChecks(EffectRegistry &registry);
 
 EffectRegistry::EffectRegistry()
 {
@@ -59,6 +60,7 @@ EffectRegistry::EffectRegistry()
     registerDebuffChecks(*this);
     registerFogChecks(*this);
     registerGoadChecks(*this);
+    registerMustBlockChecks(*this);
 }
 
 EffectRegistry &EffectRegistry::instance()

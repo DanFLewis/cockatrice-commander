@@ -5,16 +5,18 @@
 // regenerateCard() in server_card_effects.cpp): the permanent is tapped and healed instead of destroyed, unless the
 // destruction says it can't be regenerated. This handler grants the shield and undoes both that grant and a use.
 
+#include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../server_card.h"
-#include "../server_combat.h"
 #include "../server_cardzone.h"
+#include "../server_combat.h"
 #include "../server_game.h"
-#include "../server_player.h"
 #include "../server_mutators.h"
+#include "../server_player.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -76,26 +78,38 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        Server_Card *card = nullptr;
-        Server_AbstractPlayer *controller = nullptr;
+        QList<EffectTarget> subjects;
         if (link.has(QStringLiteral("ValidTgts"))) {
             if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
                 return QStringLiteral("this effect needs a permanent as its target");
             }
-            card = ctx.targetCard;
-            controller = ctx.targetController;
+            subjects.append({nullptr, ctx.targetCard, ctx.targetController});
+        } else if (link.has(QStringLiteral("Defined")) &&
+                   link.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self")) {
+            // COMBAT-REQS: Enchanted, Equipped, ParentTarget, Remembered, `Valid <selector>`: one shield each.
+            if (const QString reason = definedresolver::resolveCards(
+                    rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")).trimmed()), ctx, ZoneNames::TABLE,
+                    subjects);
+                !reason.isEmpty()) {
+                return reason;
+            }
         } else {
-            card = ctx.sourcePermanent;
+            Server_Card *card = ctx.sourcePermanent;
             if (!card || !card->getZone() || card->getZone()->getName() != ZoneNames::TABLE) {
                 return QStringLiteral("the permanent to regenerate is not on the battlefield; do it by hand");
             }
-            controller = card->getZone()->getPlayer();
-        }
-        if (!controller || (ctx.isLeaving && ctx.isLeaving(card))) {
-            return QStringLiteral("%1 is leaving the battlefield; regenerate it by hand").arg(nameOf(card));
+            subjects.append({nullptr, card, qobject_cast<Server_Player *>(card->getZone()->getPlayer())});
         }
         const QString source = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
-        out.effects.append(std::make_shared<GrantShieldEffect>(ctx.game, card, controller, source));
+        for (const EffectTarget &each : subjects) {
+            if (!each.card || !each.controller) {
+                return QStringLiteral("the permanent to regenerate is not on the battlefield; do it by hand");
+            }
+            if (ctx.isLeaving && ctx.isLeaving(each.card)) {
+                return QStringLiteral("%1 is leaving the battlefield; regenerate it by hand").arg(nameOf(each.card));
+            }
+            out.effects.append(std::make_shared<GrantShieldEffect>(ctx.game, each.card, each.controller, source));
+        }
         return {};
     }
 
