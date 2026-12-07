@@ -1105,6 +1105,18 @@ bool effectPreventsDamage(Server_Game *game,
         }
         return true;
     }
+    // PLAYER-PROTECTION: a player who gained protection from everything (Pump `Defined$ You`) takes no damage.
+    if (!victimCard) {
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            if (buff.targetPlayerId == victim->getPlayerId() && buff.targetCardId == -1 &&
+                buff.addKeywords.contains(QString::fromLatin1(rules::kPlayerProtectionKeyword))) {
+                if (effectName) {
+                    *effectName = QStringLiteral("protection");
+                }
+                return true;
+            }
+        }
+    }
     const auto lineHits = [&](const rules::ReplacementSpec::Prevention &p, const Server_Card *holder, int holderId) {
         return damageLineHits(library, p, holder, holderId, source, sourceControllerId, victim, victimCard, combat);
     };
