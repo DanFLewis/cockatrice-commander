@@ -46,6 +46,38 @@ private:
     QList<Alternative> alternatives;
 };
 
+/// One thing a spell on a stack targets, as a watcher sees it: a permanent (`card`, youControl and isSource set for the
+/// watcher) or a player.
+struct SpellTargetFacts
+{
+    CardFacts card;
+    bool isPlayer = false;
+    bool playerIsYou = false; ///< a player target is the watcher's controller
+};
+
+/// A SpellCast `TargetsValid$`: comma-separated alternatives, each a ValidSelector over permanents or a bare
+/// `You` / `Opponent` / `Player` word for player targets. `inZoneBattlefield` is dropped: the server only notes
+/// targets on a battlefield or players, so it holds for every target it judges.
+class TargetsFilter
+{
+public:
+    static TargetsFilter parse(const QString &text);
+
+    QStringList unsupported;
+    [[nodiscard]] bool isSupported() const
+    {
+        return unsupported.isEmpty();
+    }
+    [[nodiscard]] Match matches(const SpellTargetFacts &target) const;
+
+private:
+    ValidSelector cards;       ///< the permanent alternatives
+    bool hasCards = false;
+    bool anyPlayer = false;    ///< `Player`
+    bool you = false;          ///< `You`
+    bool opponent = false;     ///< `Opponent`
+};
+
 /// Fills the SpellCast half of @p spec from @p trigger (Mode$ SpellCast): ValidCard$, ValidActivatingPlayer$,
 /// TriggerZones$, OptionalDecider$ and the name in Execute$. Called by TriggerSpec::parse. Anything the server cannot
 /// judge is a reason in `unsupported`; with none, the trigger is offered when a matching spell is cast.

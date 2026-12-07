@@ -1746,6 +1746,14 @@ Server_AbstractPlayer::cmdCreateArrow(const Command_CreateArrow &cmd, ResponseCo
         }
     }
 
+    // Automated card effects: the spell's earlier targets, for "whenever you cast a spell that targets ..." (once per spell).
+    QList<Server_ArrowTarget *> priorSpellTargets;
+    for (Server_Arrow *temp : arrows) {
+        if (temp->getStartCard() == startCard) {
+            priorSpellTargets.append(temp->getTargetItem());
+        }
+    }
+
     int currentPhase = game->getActivePhase();
     int deletionPhase = cmd.has_delete_in_phase() ? cmd.delete_in_phase() : currentPhase;
     auto arrow = new Server_Arrow(game->generateArrowId(), startCard, targetItem, cmd.arrow_color(), currentPhase,
@@ -1756,6 +1764,11 @@ Server_AbstractPlayer::cmdCreateArrow(const Command_CreateArrow &cmd, ResponseCo
     if (game->getAutomateCardEffects() && !playerTarget && startZone->getName() == ZoneNames::STACK &&
         targetZone->getName() == ZoneNames::TABLE && !startCard->isOfferedTrigger() && !targetCard->isOfferedTrigger()) {
         game->noteCardEvent(rules::TriggerSpec::Event::BecomesTarget, targetCard, startPlayer->getPlayerId(), startCard);
+    }
+
+    // Only the caster choosing targets for their own spell counts; an arrow another player draws from it does not.
+    if (game->getAutomateCardEffects() && startZone->getName() == ZoneNames::STACK && startPlayer == this) {
+        game->noteSpellTargeted(startCard, targetItem, priorSpellTargets);
     }
 
     Event_CreateArrow event;

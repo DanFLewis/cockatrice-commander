@@ -116,11 +116,54 @@ Match SpellFilter::matches(const SpellFacts &spell) const
     return result;
 }
 
+TargetsFilter TargetsFilter::parse(const QString &text)
+{
+    TargetsFilter filter;
+    QStringList cardParts;
+    for (QString part : text.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        part = part.trimmed();
+        switch (ValidSelector::parsePlayerWord(part)) {
+            case ValidSelector::PlayerWord::You:
+                filter.you = true;
+                continue;
+            case ValidSelector::PlayerWord::Opponent:
+                filter.opponent = true;
+                continue;
+            case ValidSelector::PlayerWord::Player:
+                filter.anyPlayer = true;
+                continue;
+            case ValidSelector::PlayerWord::None:
+                break;
+        }
+        part.replace(QStringLiteral(".inZoneBattlefield+"), QStringLiteral("."));
+        part.remove(QStringLiteral("+inZoneBattlefield"));
+        part.remove(QStringLiteral(".inZoneBattlefield"));
+        cardParts.append(part);
+    }
+    if (!cardParts.isEmpty()) {
+        filter.hasCards = true;
+        filter.cards = ValidSelector::parse(cardParts.join(QLatin1Char(',')));
+        filter.unsupported = filter.cards.unsupported;
+    }
+    if (!filter.hasCards && !filter.you && !filter.opponent && !filter.anyPlayer) {
+        filter.unsupported.append(QStringLiteral("(empty)"));
+    }
+    return filter;
+}
+
+Match TargetsFilter::matches(const SpellTargetFacts &target) const
+{
+    if (target.isPlayer) {
+        return (anyPlayer || (you && target.playerIsYou) || (opponent && !target.playerIsYou)) ? Match::Yes : Match::No;
+    }
+    return hasCards ? cards.matches(target.card) : Match::No;
+}
+
 void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::SpellCast;
     static const QSet<QString> known = {"ValidCard", "ValidActivatingPlayer", "TriggerZones", "OptionalDecider",
-                                        "Execute", "PlayerTurn", "OpponentTurn", "ActivatorThisTurnCast"};
+                                        "Execute", "PlayerTurn", "OpponentTurn", "ActivatorThisTurnCast", "TargetsValid"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || known.contains(key)) {
@@ -136,6 +179,14 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
     static const QRegularExpression attachment(QStringLiteral("EquippedBy|EnchantedBy|AttachedBy"));
     if (!spec.spellFilter.isSupported() || (!valid.isEmpty() && attachment.match(valid).hasMatch())) {
         spec.unsupported.append(QStringLiteral("trigger-valid:") + valid);
+    }
+    // TargetsValid$: judged when a target is chosen (an arrow from the spell), not when the spell is put on the stack.
+    if (trigger.has(QStringLiteral("TargetsValid"))) {
+        spec.targetsValid = TargetsFilter::parse(trigger.param(QStringLiteral("TargetsValid")).trimmed());
+        spec.hasTargetsValid = true;
+        if (!spec.targetsValid.isSupported() || trigger.has(QStringLiteral("ActivatorThisTurnCast"))) {
+            spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.TargetsValid"));
+        }
     }
     const QString who = trigger.param(QStringLiteral("ValidActivatingPlayer")).trimmed();
     if (who.isEmpty() || who == QLatin1String("Player")) {

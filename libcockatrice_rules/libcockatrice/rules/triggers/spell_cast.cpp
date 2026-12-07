@@ -26,6 +26,22 @@ bool spellMatches(const TriggerSpec &spec, const TriggerContext &context)
     if (spec.spellFilter.matches(context.spell) != Match::Yes) {
         return false;
     }
+    // TargetsValid$ triggers wait for a target (a spell with none never matches); the rest judge the cast itself.
+    if (spec.hasTargetsValid != context.spellTargetEvent) {
+        return false;
+    }
+    if (spec.hasTargetsValid) {
+        if (spec.targetsValid.matches(context.spellTarget) != Match::Yes) {
+            return false;
+        }
+        // "Whenever you cast a spell that targets ...": once per spell, so an earlier matching (or unsure) target
+        // means the trigger was already offered (or stays manual).
+        for (const SpellTargetFacts &prior : context.priorTargets) {
+            if (spec.targetsValid.matches(prior) != Match::No) {
+                return false;
+            }
+        }
+    }
     if (spec.hasCastCount) {
         int matched = 0;
         for (const SpellFacts &past : context.castHistory) {
