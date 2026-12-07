@@ -13,6 +13,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/link_condition.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -115,11 +116,115 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("Tap"), QStringLiteral("Untap")};
+        return {QStringLiteral("Tap"), QStringLiteral("Untap"), QStringLiteral("Crew")};
+    }
+
+    /// KW-CREW (CR 702.122): "Tap any number of untapped creatures you control with total power N or greater: this
+    /// Vehicle becomes an artifact creature until end of turn." The controller picks the creatures (any untapped
+    /// creature, summoning-sick ones too, never the Vehicle itself); the server checks their current total power
+    /// (printed or set P/T, counters, statics and pumps, as the P/T compute left it on the card) against N, taps them,
+    /// then runs the same Animate the card scripts use. Undo untaps the crew and drops the animation.
+    QString planCrew(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
+    {
+        Server_Card *vehicle = ctx.sourcePermanent;
+        Server_CardZone *vehicleZone = vehicle ? vehicle->getZone() : nullptr;
+        if (!vehicle || !vehicleZone || vehicleZone->getName() != QLatin1String(ZoneNames::TABLE) ||
+            vehicleZone->getPlayer() != ctx.caster || !ctx.library) {
+            return QStringLiteral("only a Vehicle on your battlefield can be crewed by the server");
+        }
+        if (vehicle->getFaceDown()) {
+            return QStringLiteral("a face-down permanent is crewed by hand");
+        }
+        bool numeric = false;
+        const int needed = link.param(QStringLiteral("CrewPower")).trimmed().toInt(&numeric);
+        if (!numeric || needed < 0) {
+            return QStringLiteral("this Crew number is not one the server reads; crew by hand");
+        }
+        static const rules::ValidSelector creature = rules::ValidSelector::parse(QStringLiteral("Creature.untapped+Other"));
+        Server_CardZone *table = ctx.caster->getZones().value(ZoneNames::TABLE);
+        QList<Server_Card *> candidates;
+        QMap<int, int> powerOf;
+        qint64 available = 0;
+        for (Server_Card *c : table ? table->getCards() : QList<Server_Card *>()) {
+            if (c == vehicle || c->getTapped() || c->getFaceDown() || (ctx.isLeaving && ctx.isLeaving(c)) ||
+                !serverrules::exists(c)) {
+                continue;
+            }
+            rules::CardFacts facts = serverrules::factsOf(*ctx.library, c, true, false);
+            // A creature that is not one yet (an unanimated Vehicle) is not a candidate; the animation of this same
+            // permanent is read through factsOf too (EOT types), so a Vehicle crewed earlier can crew another.
+            const rules::Match m = creature.matches(facts);
+            if (m == rules::Match::Unknown) {
+                return QStringLiteral("can't tell whether %1 is an untapped creature; crew by hand").arg(nameOf(c));
+            }
+            if (m != rules::Match::Yes) {
+                continue;
+            }
+            if (!facts.powerKnown) {
+                return QStringLiteral("can't tell %1's power; crew by hand").arg(nameOf(c));
+            }
+            candidates.append(c);
+            powerOf.insert(c->getId(), qMax(0, facts.power));
+            available += qMax(0, facts.power);
+        }
+        if (available < needed) {
+            return QStringLiteral("your untapped creatures have total power %1; crewing needs %2")
+                .arg(available)
+                .arg(needed);
+        }
+        if (candidates.size() > 100) {
+            return QStringLiteral("too many creatures to list; crew by hand");
+        }
+        PromptSpec prompt;
+        prompt.kind = PromptSpec::PickCards;
+        prompt.responderId = ctx.caster->getPlayerId();
+        prompt.min = needed > 0 ? 1 : 0;
+        prompt.max = int(candidates.size());
+        prompt.text = QStringLiteral("Crew %1: tap untapped creatures with total power %1 or greater").arg(needed);
+        for (Server_Card *c : candidates) {
+            PromptOption o;
+            o.key = QStringLiteral("c%1").arg(c->getId());
+            o.label = QStringLiteral("%1 (power %2)").arg(nameOf(c)).arg(powerOf.value(c->getId()));
+            o.playerId = ctx.caster->getPlayerId();
+            o.zoneName = ZoneNames::TABLE;
+            o.cardId = c->getId();
+            prompt.options.append(o);
+        }
+        QStringList keys;
+        if (!ctx.ask(prompt, keys)) {
+            return {}; // the resolver reports the question, or why the stored answer no longer fits
+        }
+        qint64 total = 0;
+        QList<Server_Card *> crew;
+        for (const QString &key : keys) {
+            for (Server_Card *c : candidates) {
+                if (c->getId() == key.mid(1).toInt() && !crew.contains(c)) {
+                    crew.append(c);
+                    total += powerOf.value(c->getId());
+                }
+            }
+        }
+        if (total < needed) {
+            return QStringLiteral("the chosen creatures have total power %1; crewing needs %2").arg(total).arg(needed);
+        }
+        for (Server_Card *c : crew) {
+            out.effects.append(std::make_shared<TapEffect>(c, ctx.caster, true));
+        }
+        // The animation is the ordinary Animate on this permanent.
+        const EffectHandler *animate = EffectHandlerRegistry::instance().find(QStringLiteral("Animate"));
+        if (!animate) {
+            return QStringLiteral("Animate is not available; crew by hand");
+        }
+        return animate->plan(rules::ScriptAbility::parse(QStringLiteral(
+                                 "DB$ Animate | Defined$ Self | Types$ Creature,Artifact | Duration$ UntilEndOfTurn")),
+                             ctx, out);
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        if (link.api == QLatin1String("Crew")) {
+            return planCrew(link, ctx, out);
+        }
         if (!ctx.targeted && link.api == QLatin1String("Untap") &&
             link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered")) {
             const rules::LinkCondition condition = rules::LinkCondition::parse(link);

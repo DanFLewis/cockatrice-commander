@@ -39,6 +39,24 @@ QStringList checkTapUntap(const ScriptAbility &ability, bool playerChosen)
     return reasons;
 }
 
+/// KW-CREW: the synthetic `AB$ Crew | CrewPower$ N` a `K:Crew:N` keyword expands to. Nothing else is read.
+QStringList checkCrew(const ScriptAbility &ability, bool)
+{
+    static const QSet<QString> allowed = {"CrewPower", "Cost", "SpellDescription", "ActivationLimit"};
+    QStringList reasons;
+    bool numeric = false;
+    ability.param(QStringLiteral("CrewPower")).trimmed().toInt(&numeric);
+    if (!numeric) {
+        reasons.append(QStringLiteral("crew:power"));
+    }
+    for (const auto &[key, value] : ability.params) {
+        if (!allowed.contains(key)) {
+            reasons.append(QStringLiteral("param:Crew.%1").arg(key));
+        }
+    }
+    return reasons;
+}
+
 } // namespace
 
 void registerTapUntapChecks(EffectRegistry &registry)
@@ -47,6 +65,10 @@ void registerTapUntapChecks(EffectRegistry &registry)
     check.check = checkTapUntap;
     registry.add(QStringLiteral("Tap"), check);
     registry.add(QStringLiteral("Untap"), check);
+    EffectCheck crew;
+    crew.check = checkCrew;
+    crew.changesBoard = true;
+    registry.add(QStringLiteral("Crew"), crew);
 }
 
 } // namespace rules
