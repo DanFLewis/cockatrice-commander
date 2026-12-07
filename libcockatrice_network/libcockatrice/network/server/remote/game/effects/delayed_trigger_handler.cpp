@@ -1,10 +1,11 @@
-// DelayedTrigger: the resolve side. The support side is DelayedTriggerSpec in libcockatrice/rules/effects/effect_static.cpp.
-// Resolving the link registers a one-shot trigger owned by the link's controller as an EffectStatic entry marked
-// `delayed` (server_effect_statics.h). The existing trigger offer path offers it when the named phase begins (the
-// trigger line is the link's own SVar, read as a `Mode$ Phase` trigger), the entry then stops offering, and it is
-// removed once that offer has left the stack, at the end of the turn for `ThisTurn$`, or when its controller leaves.
-// The cards `RememberObjects$` names travel on the entry and seed the offer's Execute chain as `Remembered`.
-// Generic over every card: nothing here looks at a card name.
+// DelayedTrigger: the resolve side. The support side is DelayedTriggerSpec in
+// libcockatrice/rules/effects/effect_static.cpp. Resolving the link registers a one-shot trigger owned by the link's
+// controller as an EffectStatic entry marked `delayed` (server_effect_statics.h). The existing trigger offer path
+// offers it when the named phase begins (the trigger line is the link's own SVar, read as a `Mode$ Phase` trigger;
+// DELAYED-TRIGGER: or as a `Mode$ ChangesZone` trigger that only a carried card leaving the battlefield sets off), the
+// entry then stops offering, and it is removed once that offer has left the stack, at the end of the turn for
+// `ThisTurn$`, or when its controller leaves. The cards `RememberObjects$` names travel on the entry and seed the
+// offer's Execute chain as `Remembered`. Generic over every card: nothing here looks at a card name.
 
 #include "../effect_handler.h"
 #include "../server_card.h"
@@ -37,7 +38,7 @@ public:
         for (const Server_Card *card : cards) {
             const Server_CardZone *zone = card->getZone();
             if (zone) {
-                entry.remembered.append({card, card->getId(), zone->getName()});
+                entry.remembered.append({card, card->getId(), zone->getName(), card->getZoneChanges()});
             }
         }
         entry.id = game->addEffectStatic(entry);

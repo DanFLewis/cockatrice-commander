@@ -24,6 +24,7 @@ struct RememberedObject
     const Server_Card *card = nullptr;
     int cardId = -1;
     QString zone; ///< ZoneNames of the zone it is watched in
+    int zoneChanges = -1; ///< DELAYED-TRIGGER: the card's zone-change count when remembered (-1: not recorded)
 };
 
 /**
@@ -88,6 +89,14 @@ bool rememberedObjectPresent(Server_Game *game, const RememberedObject &object);
 /// Marks @p facts for the effect @p source being judged: the card is remembered by it or not. Leaves the property
 /// unanswerable when the effect remembers nothing.
 void markRemembered(rules::CardFacts &facts, const EffectStaticSource &source, const Server_Card *card);
+/// DELAYED-TRIGGER: marks @p facts for the delayed trigger @p effectId judging a card that just left @p originZone:
+/// remembered when it is one of the cards the trigger carries and it left the zone it was remembered in, as the same
+/// object (a card that left and came back is new). Leaves @p facts alone for an entry that remembers nothing.
+void markTriggerRemembered(rules::CardFacts &facts,
+                           Server_Game *game,
+                           int effectId,
+                           const Server_Card *subject,
+                           const QString &originZone);
 
 /// An active effect with triggers (FX-S3), its card and script resolved.
 struct EffectTriggerSource
