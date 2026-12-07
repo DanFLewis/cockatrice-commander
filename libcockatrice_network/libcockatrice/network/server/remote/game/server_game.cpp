@@ -25,6 +25,7 @@
 #include "../server_room.h"
 #include "game/effect_handler.h"
 #include "game/effect_support.h"
+#include "game/effects/gain_control_duration.h"
 #include "game/game_config.h"
 #include "game/server_abstract_participant.h"
 #include "game/server_arrowtarget.h"
@@ -2044,6 +2045,7 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
             eotBuffs.removeAt(i);
         }
     }
+    effecthandlers::endGainedControlWhileSource(*this, ges);
     pruneEffectStatics();
     if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
         recomputePtStatics(this, *library, ges, &sbaState.ptUncertain);
