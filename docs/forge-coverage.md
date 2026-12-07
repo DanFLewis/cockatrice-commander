@@ -233,19 +233,18 @@ Spells, abilities, triggers and statics combined; grouped by the API named in th
 
 ## Keyword lines (`K:`)
 
-18627 `K:` lines on 14633 faces; 4068 have a spec parser, 3851 of those parse completely. Informational: these never veto a face or count toward the automated totals.
+18627 `K:` lines on 14633 faces; 3962 have a spec parser, 3757 of those parse completely. Informational: these never veto a face or count toward the automated totals.
 
 | Lines | Parsed | Keyword | Parser reasons |
 |---:|---:|---|---|
 | 1269 | 1263 | `Enchant` | `keyword:Enchant.selector` 6 |
 | 656 | 625 | `Equip` | `keyword:Equip.selector` 14, `keyword:Equip.cost` 10, `keyword:Equip.reducecost` 7 |
 | 479 | 427 | `etbCounter` | `keyword:etbCounter.count` 39, `keyword:etbCounter.condition` 12, `keyword:etbCounter.type` 1 |
-| 430 | 154 | `ETBReplacement` | `keyword:ETBReplacement.etbcopy:shape` 31, `keyword:ETBReplacement.etbcopy:param:AddTypes` 28, `keyword:ETBReplacement.etbcopy:param:AddKeywords` 13, `keyword:ETBReplacement.etbcopy:param:Clone.AddKeywords` 13 |
+| 430 | 166 | `ETBReplacement` | `keyword:ETBReplacement.etbcopy:param:AddSVars` 11, `keyword:ETBReplacement.etbcopy:param:Clone.AddSVars` 11, `keyword:ETBReplacement.etbcopy:param:ChoiceZone` 10, `keyword:ETBReplacement.etbcopy:param:Clone.ChoiceZone` 10 |
 | 306 | 306 | `Cycling` |  |
 | 241 | 239 | `Kicker` | `keyword:Kicker.cost:unknown:Forage` 1, `keyword:Kicker.cost:unknown:XMin1` 1 |
 | 218 | 212 | `Flashback` | `keyword:Flashback.field:extra` 6, `keyword:Flashback.cost:unknown:XMin1` 1 |
 | 132 | 132 | `Devoid` |  |
-| 106 | 106 | `Convoke` |  |
 | 106 | 106 | `TypeCycling` |  |
 | 79 | 79 | `Affinity` |  |
 | 76 | 30 | `Class` | `keyword:Class.level-trigger` 26, `keyword:Class.gated` 10, `keyword:Class.replacement` 6, `keyword:Class.svar-missing` 4 |
@@ -255,7 +254,7 @@ Spells, abilities, triggers and statics combined; grouped by the API named in th
 | 24 | 23 | `Devour` | `keyword:Devour.count` 1 |
 | 19 | 19 | `Multikicker` |  |
 
-14355 further `K:` lines (236 keyword names) have no spec parser yet.
+14461 further `K:` lines (237 keyword names) have no spec parser yet.
 
 ### Top 25 keyword names without a spec parser
 

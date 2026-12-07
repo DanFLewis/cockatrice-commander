@@ -107,6 +107,9 @@ public:
                 copy->setOfferedTriggerSvar(original->getOfferedTriggerSvar());
                 copy->setOfferedEvent(original->getOfferedEvent()); // the whole record, every Triggered* field
             }
+            if (original->isOfferedAbility()) {
+                copy->setOfferedTriggerSvar(original->getOfferedTriggerSvar()); // a granted ability's line
+            }
             // A copy copies the choices made for the original: X and kicker (707.10).
             copy->setXPaid(original->getXPaid());
             copy->setKickerPaid(original->getTimesKicked(), false);

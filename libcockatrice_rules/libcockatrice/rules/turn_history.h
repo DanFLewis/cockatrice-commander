@@ -80,6 +80,9 @@ struct TurnHistory
                                               int viewerId) const;
     /// Spells cast by anyone this turn that match @p filter as seen by @p viewerId.
     [[nodiscard]] std::optional<int> countCasts(const SpellFilter &filter, int viewerId) const;
+    /// True when no spell cast this turn could have been warped: every cast card's printed keywords are known and none is
+    /// Warp, and no cast was dropped. False when one may have been (the server does not record the cost a spell was cast with).
+    [[nodiscard]] bool noWarpCast() const;
     /// Permanents sacrificed this turn (filtered by @p scope relative to @p viewerId) matching @p selector;
     /// nullopt when an in-scope sacrifice could not be judged or entries were dropped.
     [[nodiscard]] std::optional<int> countSacrifices(const ValidSelector &selector,

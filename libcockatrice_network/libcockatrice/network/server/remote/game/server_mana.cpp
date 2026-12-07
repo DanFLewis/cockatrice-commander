@@ -8,6 +8,7 @@
 #include "server_counter.h"
 #include "server_game.h"
 #include "server_granted_abilities.h"
+#include <libcockatrice/rules/ability_grant.h>
 #include "server_mutators.h"
 #include "server_player.h"
 #include "server_response_containers.h"
@@ -1651,7 +1652,19 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 // An ability token owes the ability's own Cost$; spell cost changes don't apply to it.
                 const int index = spell->getOfferedAbility();
                 rules::ScriptAbility offered;
-                if (rules::AttachSpec::activatedAbility(*spellFace, index, offered)) {
+                bool haveOffered = false;
+                if (index == rules::kGrantedAbilityOffer) {
+                    // CONT-ADDABILITY: the cost is the granted line's, on the grantor's face.
+                    const GrantedAbilityLine granted = grantedAbilityLineOf(*library, spell);
+                    if (granted.face) {
+                        offered = granted.line;
+                        spellFace = granted.face;
+                        haveOffered = true;
+                    }
+                } else {
+                    haveOffered = rules::AttachSpec::activatedAbility(*spellFace, index, offered);
+                }
+                if (haveOffered) {
                     cost = rules::Cost::parse(offered.param(QStringLiteral("Cost")));
                     // COST-S1: ReduceCost / RaiseCost statics that name abilities price it too.
                     changes = costChanges(game, *library, spell, player, *spellFace, false, true);

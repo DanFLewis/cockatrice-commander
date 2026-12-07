@@ -926,20 +926,9 @@ Server_Player::cmdMulligan(const Command_Mulligan &cmd, ResponseContainer & /*rc
     return Response::RespOk;
 }
 
-Response::ResponseCode
-Server_Player::cmdDrawCards(const Command_DrawCards &cmd, ResponseContainer & /*rc*/, GameEventStorage &ges)
+void Server_Player::noteDrawEvents(int drawn)
 {
-    if (!game->getGameStarted()) {
-        return Response::RespGameNotStarted;
-    }
-    if (conceded) {
-        return Response::RespContextError;
-    }
-
-    const int before = zones.value(ZoneNames::HAND)->getCards().size();
-    const Response::ResponseCode response = drawCards(ges, cmd.number());
-    // Automated card effects: each card drawn by hand may set off "whenever you draw a card". The card is not named.
-    const int drawn = zones.value(ZoneNames::HAND)->getCards().size() - before;
+    // Automated card effects: each card drawn may set off "whenever you draw a card". The card is not named.
     // Each event carries which card of the turn it was (`Number$ 2`: the second card drawn this turn), counted from the
     // per-player draw count the turn history keeps; the history is off (and the triggers too) with automation.
     const auto history = game->getTurnHistory();
@@ -962,6 +951,21 @@ Server_Player::cmdDrawCards(const Command_DrawCards &cmd, ResponseContainer & /*
         }
         game->noteZoneBatch(batch);
     }
+}
+
+Response::ResponseCode
+Server_Player::cmdDrawCards(const Command_DrawCards &cmd, ResponseContainer & /*rc*/, GameEventStorage &ges)
+{
+    if (!game->getGameStarted()) {
+        return Response::RespGameNotStarted;
+    }
+    if (conceded) {
+        return Response::RespContextError;
+    }
+
+    const int before = zones.value(ZoneNames::HAND)->getCards().size();
+    const Response::ResponseCode response = drawCards(ges, cmd.number());
+    noteDrawEvents(zones.value(ZoneNames::HAND)->getCards().size() - before);
     return response;
 }
 
@@ -1817,7 +1821,11 @@ Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseCo
         return Response::RespNameNotFound;
     }
 
-    const AbilityActivation result = activateAbility(this, *library, card, static_cast<int>(cmd.ability_index()), ges, cmd.pay_cost());
+    const AbilityActivation result = cmd.has_ability_key() && !cmd.ability_key().empty()
+                                         ? activateGrantedAbility(this, *library, card,
+                                                                  QString::fromStdString(cmd.ability_key()), ges)
+                                         : activateAbility(this, *library, card, static_cast<int>(cmd.ability_index()), ges,
+                                                           cmd.pay_cost());
     Event_GameLogNotice event;
     event.set_card_name(result.cardName.toStdString());
     if (!result.token) {

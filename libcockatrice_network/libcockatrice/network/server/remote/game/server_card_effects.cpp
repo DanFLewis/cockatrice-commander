@@ -14,6 +14,7 @@
 #include "../server.h"
 #include "../server_room.h"
 #include "server_card.h"
+#include "server_granted_abilities.h"
 #include "server_gap_recorder.h"
 #include "server_combat.h"
 #include "server_cant_target.h"
@@ -50,6 +51,7 @@
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
@@ -156,9 +158,16 @@ rules::ManaPool unlessPayment(const rules::Cost &cost, const rules::ManaPool &po
 /// amount can't be known (a manual cast that charged no X). @p free is set when the amount is zero or less: nothing
 /// is owed, so the payer has paid.
 bool unlessOwed(const rules::UnlessSpec &unless, const QString &literalText, const EffectPlanContext &ctx,
-                rules::Cost &cost, QString &text, bool &free)
+                rules::Cost &cost, QString &text, bool &free, int times = 0)
 {
     free = false;
+    if (!unless.perCounter.isEmpty()) {
+        // KW-CUMULATIVE-UPKEEP: the literal mana cost is owed once per counter (@p times, worked out by the caller).
+        free = times <= 0;
+        cost = rules::Cost().plus(unless.cost, qMax(0, times));
+        text = QStringLiteral("%1 x%2").arg(literalText).arg(qMax(0, times));
+        return true;
+    }
     if (!unless.variable) {
         cost = unless.cost;
         text = literalText;
@@ -199,7 +208,11 @@ bool toughnessOf(const rules::CardScriptLibrary &library, const Server_Card *car
     }
     int power = 0;
     const rules::CardFace *face = faceOf(library, card);
-    return face && face->basePowerToughness(power, toughness);
+    if (!face || !face->basePowerToughness(power, toughness)) {
+        return false;
+    }
+    serverrules::applyCopyPt(card, power, toughness); // ETB-CLONE-MODS
+    return true;
 }
 
 /// The card's own script has an ability that regenerates it.
@@ -623,6 +636,28 @@ Legality readTarget(const rules::CardScriptLibrary &library,
     return Legality::Legal;
 }
 
+/// TargetUnique$ True ("another target"): the link may not take an object an earlier link of the same spell or
+/// ability already targets.
+bool wantsUniqueTargets(const rules::ScriptAbility &link)
+{
+    return link.param(QStringLiteral("TargetUnique")).trimmed() == QLatin1String("True");
+}
+
+bool sameTarget(const Target &a, const Target &b)
+{
+    return (a.card && a.card == b.card) || (a.player && a.player == b.player);
+}
+
+bool targetedEarlier(const Target &target, const QList<Target> &earlier)
+{
+    for (const Target &each : earlier) {
+        if (sameTarget(target, each)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// The refusal for @p count arrows on a link that takes @p min..@p max, or an empty string.
 QString arrowCountReason(const rules::ScriptAbility &link, int min, int max, int count)
 {
@@ -907,7 +942,15 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     if (!choice) {
         return QStringLiteral("split card: resolve the half you cast by hand");
     }
-    const rules::CardFace &face = choice.script->faces[choice.face];
+    // CONT-ADDABILITY: a granted ability's line and chain are SVars of the grantor's face, not of the token's own.
+    GrantedAbilityLine grantedLine;
+    if (card->isOfferedAbility() && card->getOfferedAbility() == rules::kGrantedAbilityOffer) {
+        grantedLine = grantedAbilityLineOf(library, card);
+        if (!grantedLine.face || grantedLine.line.kind != QLatin1String("AB")) {
+            return QStringLiteral("the ability this came from is no longer on its card; move it away");
+        }
+    }
+    const rules::CardFace &face = grantedLine.face ? *grantedLine.face : choice.script->faces[choice.face];
     const rules::FaceSupport support = rules::checkSupport(face);
 
     rules::ScriptAbility firstLink;
@@ -920,7 +963,13 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     bool conditionLapsed = false; // TRIG-RECHECK: the trigger's intervening-if is false now; it does nothing
     bool wardOffer = false;
     QString wardCost;
-    if (card->isOfferedAbility()) {
+    if (grantedLine.face) {
+        if (const QStringList why = rules::checkAbilityChain(face, grantedLine.line); !why.isEmpty()) {
+            return QStringLiteral("not automated yet (%1)").arg(why.join(QStringLiteral(", ")));
+        }
+        firstLink = grantedLine.line;
+        sourcePermanent = card->getOfferedTriggerSource();
+    } else if (card->isOfferedAbility()) {
         const int index = card->getOfferedAbility();
         // Numbers past the `A:` lines are the Equip keywords (ATT-S3), whose attach does not depend on the rest of the face.
         const bool equipKeyword = index >= face.abilities.size();
@@ -1397,7 +1446,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             // BRANCH-SUB: both sides join the chain tagged with the condition; the plan loop below keeps the side that holds.
             for (const rules::ScriptAbility &earlier : chain) {
                 if (earlier.api != QLatin1String("TargetOnly") && earlier.api != QLatin1String("ChoosePlayer") &&
-                    earlier.api != QLatin1String("Cleanup")) {
+                    earlier.api != QLatin1String("Cleanup") && earlier.api != QLatin1String("DamageResolve")) {
                     halted = true;
                     prompts.refusal = QStringLiteral("this condition depends on what %1 did first (branch:after-%2); resolve it by hand")
                                           .arg(earlier.api, earlier.api.toLower());
@@ -1711,8 +1760,29 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     rules::Cost owedCost;
                     QString costText;
                     bool owedFree = false;
+                    // KW-CUMULATIVE-UPKEEP: counters of the type on the source now, plus those earlier links of this
+                    // resolve put on it (the age counter goes on first, and counts).
+                    int perCounterTimes = 0;
+                    if (!unless.perCounter.isEmpty() && !sourcePermanent) {
+                        halted = true;
+                        prompts.refusal = QStringLiteral("this permanent is no longer on the battlefield; resolve it by hand");
+                        return;
+                    }
+                    if (!unless.perCounter.isEmpty()) {
+                        const int counterId = sourcePermanent->counterIdForType(unless.perCounter);
+                        perCounterTimes = counterId >= 0 ? sourcePermanent->getCounter(counterId) : 0;
+                        for (const rules::ScriptAbility &earlier : std::as_const(chain)) {
+                            if (earlier.api == QLatin1String("PutCounter") &&
+                                earlier.param(QStringLiteral("Defined"), QStringLiteral("Self")).trimmed() ==
+                                    QLatin1String("Self") &&
+                                Server_Card::normalizeCounterType(earlier.param(QStringLiteral("CounterType"))) ==
+                                    Server_Card::normalizeCounterType(unless.perCounter)) {
+                                perCounterTimes += qMax(0, earlier.param(QStringLiteral("CounterNum"), QStringLiteral("1")).toInt());
+                            }
+                        }
+                    }
                     if (!unlessOwed(unless, link.param(QStringLiteral("UnlessCost")).trimmed(), unlessContext, owedCost,
-                                    costText, owedFree)) {
+                                    costText, owedFree, perCounterTimes)) {
                         halted = true;
                         prompts.refusal = QStringLiteral("can't work out what the payer owes (UnlessCost$ %1); "
                                                          "resolve it by hand")
@@ -1848,7 +1918,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             rules::checkAbilityLink(link, playerWasChosen, &face.svars, triggerScope, !targetedIdx.isEmpty());
         if (stoppedAtUnsupported) {
             skippedHasTarget = skippedHasTarget || link.has(QStringLiteral("ValidTgts"));
-            if (link.api != QLatin1String("Cleanup")) {
+            if (link.api != QLatin1String("Cleanup") && link.api != QLatin1String("DamageResolve")) {
                 skippedWarnings.append(describeSkippedLink(link, linkReasons, spellDisplayName));
                 if (!linkReasons.isEmpty()) {
                     gaplog::recordGaps(game, linkReasons, card->getName(), QStringLiteral("SP"), link.api,
@@ -1981,6 +2051,21 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     bool unknownSeen = false;
                     collectLegalTargets(library, caster, card, sourcePermanent, link, range.otherZones, players,
                                         allowXHere, targetX, candidates, unknownSeen);
+                    if (wantsUniqueTargets(link)) {
+                        // TargetUnique$: leave out what an earlier link already targets.
+                        QList<Target> taken;
+                        for (const LinkRange &before : ranges) {
+                            if (before.index >= range.index) {
+                                break;
+                            }
+                            taken.append(linkTargets.value(before.index));
+                        }
+                        for (int c = int(candidates.size()) - 1; c >= 0; --c) {
+                            if (targetedEarlier(candidates.at(c), taken)) {
+                                candidates.removeAt(c);
+                            }
+                        }
+                    }
                     if (candidates.isEmpty() && unknownSeen) {
                         return QStringLiteral("can't tell which targets are legal (%1); resolve it by hand").arg(valid);
                     }
@@ -2121,6 +2206,18 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                                                allowX, targetX);
                         !reason.isEmpty()) {
                         return reason;
+                    }
+                    if (wantsUniqueTargets(supportedLinks.at(ranges.at(i).index))) {
+                        QList<Target> taken;
+                        for (int before = 0; before < i; ++before) {
+                            taken.append(linkTargets.value(ranges.at(before).index));
+                        }
+                        for (const Target &each : found) {
+                            if (targetedEarlier(each, taken)) {
+                                return QStringLiteral("this spell needs another target: an earlier effect already targets "
+                                                      "it; change an arrow");
+                            }
+                        }
                     }
                     legalTotal += int(found.size());
                     linkTargets[ranges.at(i).index] = found;
@@ -2298,7 +2395,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
             }
         }
-        if (const Server_Card *replacer = blockingReplacer(library, players, rules::ReplacementSpec::DamageEvent, nullptr, {}, {}, true)) {
+        if (const Server_Card *replacer = blockingReplacer(library, players, rules::ReplacementSpec::DamageEvent, nullptr, {}, {}, true, true)) {
             return QStringLiteral("%1 changes how damage is dealt; resolve it by hand").arg(nameOf(replacer));
         }
         return QString();
@@ -2319,6 +2416,18 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         effectPrevented.append({victimCard, amount, by});
         return true;
+    };
+    // DAMAGE-AMOUNT: what is left of @p amount after face-up permanents' doubling and "prevent N" lines. A prevented
+    // part gets its notice like an Effect's prevention; the doubling needs none (the Step carries the final amount).
+    auto replacedByPermanents = [&](Server_Player *victim, Server_Card *victimCard, int amount) {
+        int stopped = 0;
+        QString by;
+        const int result = effectsupport::replacedDamageAmount(game, library, effectDamageSource, effectDamageSourceController,
+                                                               victim, victimCard, amount, false, &stopped, &by);
+        if (stopped > 0) {
+            effectPrevented.append({victimCard, stopped, by});
+        }
+        return result;
     };
     // A prevention shield on a player (PreventDamage targeting a player) stops what it can before life is lost.
     // Returns the damage left to deal.
@@ -2342,6 +2451,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         if (amount > 0 && preventedByEffect(battlefield, permanent, amount)) {
             return QString();
         }
+        amount = replacedByPermanents(battlefield, permanent, amount);
         // REPL-S4: prevention shields on the permanent stop what they can before it is marked.
         if (amount > 0) {
             const int stopped = qMin(amount, game->preventShieldOf(battlefield->getPlayerId(), permanent->getId()) -
@@ -2523,6 +2633,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         const rules::EffectCheck *registeredCheck = rules::EffectRegistry::instance().find(api);
         const QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
         const bool targeted = link.has(QStringLiteral("ValidTgts"));
+        if (api == QLatin1String("DamageResolve")) {
+            continue; // DAMAGE-MAP: damage was already dealt link by link inside this resolve
+        }
         if (api == QLatin1String("Cleanup")) {
             if (link.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True")) {
                 remembered.cards.clear();
@@ -2922,7 +3035,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     if (preventedByEffect(p, nullptr, amount)) {
                         continue;
                     }
-                    const int rest = shieldPlayer(p, amount);
+                    const int replaced = replacedByPermanents(p, nullptr, amount);
+                    if (replaced <= 0) {
+                        continue;
+                    }
+                    const int rest = shieldPlayer(p, replaced);
                     if (rest == amount) {
                         hurtNow.append(p);
                     } else if (rest > 0) {
@@ -3034,7 +3151,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         if (preventedByEffect(hit[i].player, nullptr, split[i])) {
                             continue;
                         }
-                        const int rest = shieldPlayer(hit[i].player, split[i]);
+                        const int replaced = replacedByPermanents(hit[i].player, nullptr, split[i]);
+                        if (replaced <= 0) {
+                            continue;
+                        }
+                        const int rest = shieldPlayer(hit[i].player, replaced);
                         if (rest <= 0) {
                             continue;
                         }
@@ -3702,6 +3823,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                     if (!undoStep.drawnCardIds.isEmpty()) {
                         record.steps.append(undoStep);
+                        // The same Drawn events a hand-made draw raises (offered after the resolve, withdrawn by its undo).
+                        p->noteDrawEvents(undoStep.drawnCardIds.size());
                     }
                 }
                 break;
@@ -3826,7 +3949,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 break;
             }
             case Step::Pump:
-                resolvearms::executePumpStep(game, step, record.steps);
+                resolvearms::executePumpStep(game, step, record.steps, ges);
                 break;
             case Step::Counter: {
                 Server_Player *holder = step.controller;
@@ -4562,7 +4685,18 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
             case ResolveUndoStep::CardCounter: {
                 Server_Player *p = findLivePlayer(game, step.playerId);
                 Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-                if (!table || !table->getCard(step.cardId)) {
+                bool leftLater = false; // a later step of this resolve moved it away; its undo puts it back first
+                for (int later = stepIndex + 1; later < int(record.steps.size()) && !leftLater; ++later) {
+                    const ResolveUndoStep &laterStep = record.steps.at(later);
+                    if (laterStep.kind == ResolveUndoStep::LeaveBattlefield) {
+                        for (const ResolveSnapshotCard &snap : laterStep.leftBattlefield) {
+                            if (snap.playerId == step.playerId && snap.cardId == step.cardId) {
+                                leftLater = true;
+                            }
+                        }
+                    }
+                }
+                if (!leftLater && (!table || !table->getCard(step.cardId))) {
                     return QStringLiteral("a permanent whose counters changed is no longer on the battlefield");
                 }
                 break;
@@ -4725,7 +4859,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 break;
             }
             case ResolveUndoStep::EotBuff:
-                resolvearms::undoPumpStep(game, step);
+                resolvearms::undoPumpStep(game, step, ges);
                 break;
             case ResolveUndoStep::Life: {
                 Server_Player *p = findLivePlayer(game, step.playerId);

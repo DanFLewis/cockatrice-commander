@@ -87,6 +87,8 @@ rules::SpellFacts spellFactsOf(const rules::CardScriptLibrary &library, const Se
 
 /// The card's printed P/T as integers: the script's for a card with one, otherwise the P/T the client
 /// supplied when the card entered. False for a script P/T like `*` or a card with no integer base.
+/// ETB-CLONE-MODS: lets a copy's set power / toughness replace the copied values in @p power / @p toughness.
+void applyCopyPt(const Server_Card *card, int &power, int &toughness);
 bool basePtOf(const rules::CardScriptLibrary &library, const Server_Card *card, int &power, int &toughness);
 
 /// What counts and conditions can see from @p source's side of the table: the battlefield, graveyards and

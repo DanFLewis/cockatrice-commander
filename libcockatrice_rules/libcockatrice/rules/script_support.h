@@ -103,6 +103,13 @@ QStringList checkAbilityLink(const ScriptAbility &ability, bool playerChosen = f
 /// RemoveCardTypes$, AddAllCreatureTypes$ and the like).
 bool changesTypes(const ScriptAbility &ability);
 
+/// PUMP-HIDDEN-KW: the normalised names `pumpKeywords` gives the three hidden keywords a Pump grants.
+inline constexpr const char *kPumpCantBlock = "can't block";
+inline constexpr const char *kPumpNoUntap = "doesn't untap during its controller's next untap step";
+inline constexpr const char *kPumpSwitchPT = "power and toughness switched";
+/// The normalised name of a `HIDDEN ...` Pump keyword the server models, or empty for any other keyword.
+QString hiddenPumpKeyword(const QString &keyword);
+
 /// The simple keywords of a Pump$/PumpAll$ `KW$` list (`Flying & Trample`), in order. Anything else
 /// (protection, `Hexproof:Card.Red`, unknown words) is appended to @p unsupported when given.
 QStringList pumpKeywords(const QString &kw, QStringList *unsupported = nullptr);

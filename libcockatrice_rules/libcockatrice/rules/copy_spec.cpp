@@ -73,7 +73,7 @@ struct Parser
                                                 "PumpKeywords", "AddTypes",    "SetPower",
                                                 "SetToughness", "PumpDuration"};
         static const QSet<QString> clone = {"Choices",  "CloneTarget", "Duration", "AddTypes",
-                                            "SetPower", "SetToughness"};
+                                            "SetPower", "SetToughness", "AddKeywords"};
         static const QSet<QString> spell = {"Amount", "MayChooseTarget", "TargetType"};
         if (common.contains(key)) {
             return true;
@@ -237,6 +237,16 @@ struct Parser
                     break;
                 }
             }
+        } else if (key == QLatin1String("AddKeywords")) {
+            // A plain keyword word or two ("Haste", "First Strike"); one with a parameter or a quote is left alone.
+            static const QRegularExpression word(QStringLiteral("^[A-Za-z]+( [A-Za-z]+)?$"));
+            spec.addKeywords = splitAmp(value);
+            for (const QString &k : spec.addKeywords) {
+                if (!word.match(k).hasMatch()) {
+                    refuse(QStringLiteral("value:%1.AddKeywords").arg(api));
+                    break;
+                }
+            }
         } else if (key == QLatin1String("SetPower")) {
             power(key, value, spec.setsPower, spec.setPower);
         } else if (key == QLatin1String("SetToughness")) {
@@ -340,7 +350,8 @@ EtbCopySpec EtbCopySpec::parse(const CardFace &face)
         out.unsupported.append(QStringLiteral("etbcopy:not-clone"));
         return out;
     }
-    static const QSet<QString> plain = {"Choices", "Optional", "SpellDescription", "StackDescription", "ChoiceTitle"};
+    static const QSet<QString> plain = {"Choices", "Optional", "SpellDescription", "StackDescription", "ChoiceTitle",
+                                           "AddTypes", "AddKeywords", "SetPower", "SetToughness"};
     for (const auto &param : line.params) {
         if (!plain.contains(param.first) && !param.first.startsWith(QLatin1String("AI"))) {
             const QString reason = QStringLiteral("etbcopy:param:%1").arg(param.first);
@@ -357,8 +368,7 @@ EtbCopySpec EtbCopySpec::parse(const CardFace &face)
         out.unsupported.append(QStringLiteral("etbcopy:%1").arg(reason));
     }
     if (out.clone.choices.isEmpty() || !out.clone.defined.isEmpty() || !out.clone.validTgts.isEmpty() ||
-        !out.clone.cloneTarget.isEmpty() || !out.clone.addTypes.isEmpty() || out.clone.setsPower ||
-        out.clone.setsToughness || out.clone.duration != CopySpec::Duration::Permanent) {
+        !out.clone.cloneTarget.isEmpty() || out.clone.duration != CopySpec::Duration::Permanent) {
         out.unsupported.append(QStringLiteral("etbcopy:shape"));
     }
     if (out.clone.optional) {

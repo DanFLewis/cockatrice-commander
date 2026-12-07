@@ -1588,6 +1588,7 @@ void Server_Game::offerZoneBatches(GameEventStorage &ges, QList<QPair<int, int>>
             event.kind == rules::TriggerSpec::Event::Sacrificed ||
             event.kind == rules::TriggerSpec::Event::TapsForMana ||
             event.kind == rules::TriggerSpec::Event::LifeLost ||
+            event.kind == rules::TriggerSpec::Event::Drawn || // a Draw effect's cards
             event.kind == rules::TriggerSpec::Event::Taps ||
             event.kind == rules::TriggerSpec::Event::Untaps ||
             event.kind == rules::TriggerSpec::Event::BecomeMonstrous ||
@@ -1698,6 +1699,18 @@ QStringList Server_Game::eotKeywordsOf(int playerId, int cardId) const
         }
     }
     return keywords;
+}
+
+int Server_Game::eotPtSwitchesOf(int playerId, int cardId) const
+{
+    int count = 0;
+    for (const EndOfTurnBuff &buff : eotBuffs) {
+        if (buff.targetPlayerId == playerId && buff.targetCardId == cardId &&
+            buff.addKeywords.contains(QString::fromLatin1(rules::kPumpSwitchPT))) {
+            ++count;
+        }
+    }
+    return count;
 }
 
 bool Server_Game::eotSetPtOf(int playerId, int cardId, int &power, int &toughness) const

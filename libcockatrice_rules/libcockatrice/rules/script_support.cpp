@@ -20,6 +20,7 @@
 #include "untap_other_static.h"
 #include "panharmonicon_static.h"
 #include "keyword_grant.h"
+#include "protection_spec.h"
 #include "player_spec.h"
 #include "pt_static.h"
 #include "repeat_each.h"
@@ -57,8 +58,12 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"ChangeZone", {"ValidTgts", "Origin", "Destination", "LibraryPosition", "TargetMin", "TargetMax"}},
         // Damage prevention is not modelled, so "can't be prevented" changes nothing.
         // DividedAsYouChoose: the caster divides the damage among the targets through a DIVIDE prompt.
-        {"DealDamage", {"ValidTgts", "Defined", "NumDmg", "NoPrevention", "TargetMin", "TargetMax", "DividedAsYouChoose", "DamageSource"}},
-        {"DamageAll", {"ValidCards", "ValidPlayers", "NumDmg", "NoPrevention", "DamageSource"}},
+        {"DealDamage", {"ValidTgts", "Defined", "NumDmg", "NoPrevention", "TargetMin", "TargetMax", "DividedAsYouChoose", "DamageSource", "DamageMap"}},
+        {"DamageAll", {"ValidCards", "ValidPlayers", "NumDmg", "NoPrevention", "DamageSource", "DamageMap"}},
+        // DAMAGE-MAP: DamageMap$ True batches the chain's damage until a DamageResolve link. The server deals each link's
+        // damage in order inside one resolve, and state-based actions and triggers wait for the resolve to end, so the
+        // batch is unobservable and DamageResolve is a no-op (like Cleanup).
+        {"DamageResolve", {}},
         // Fixed-size mill of the library's top cards into the graveyard (Destination$ other than the
         // graveyard is refused as an unknown param).
         // RememberMilled: the cards stay remembered for the later links of the same resolve (FLOW-R1).
@@ -375,6 +380,9 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             reasons.append(QStringLiteral("param:GenericChoice.") + key); // the planner runs no gate in front of a choice
             continue;
         }
+        if (ability.api == QLatin1String("DamageResolve")) {
+            continue;
+        }
         if (ability.api == QLatin1String("Cleanup")) {
             continue; // every Cleanup parameter clears state the server does not keep
         }
@@ -405,11 +413,18 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             }
             continue;
         }
-        if ((key == QLatin1String("TargetsWithSameController") || key == QLatin1String("TargetsWithDifferentControllers") ||
-             key == QLatin1String("TargetUnique")) &&
+        if (key == QLatin1String("TargetUnique") && ability.has(QStringLiteral("ValidTgts"))) {
+            // TARGET-UNIQUE: "another target"; the server leaves out and refuses what an earlier link of the same spell
+            // or ability already targets, when it reads each link's targets.
+            if (value.trimmed() != QLatin1String("True")) {
+                reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
+            }
+            continue;
+        }
+        if ((key == QLatin1String("TargetsWithSameController") || key == QLatin1String("TargetsWithDifferentControllers")) &&
             takesSeveralTargets(ability.api)) {
-            // Checked when the targets are read (findTargets); TargetUnique holds for one link by itself.
-            if (key != QLatin1String("TargetUnique") && value.trimmed() != QLatin1String("True")) {
+            // Checked when the targets are read (findTargets).
+            if (value.trimmed() != QLatin1String("True")) {
                 reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             }
             continue;
@@ -746,7 +761,7 @@ void checkChain(const CardFace &face,
         reasons.append(QStringLiteral("branch:after-") + flow.earlier);
     }
     if (flow.earlier.isEmpty() && ability.api != QLatin1String("TargetOnly") && ability.api != QLatin1String("ChoosePlayer") &&
-        ability.api != QLatin1String("Cleanup")) {
+        ability.api != QLatin1String("Cleanup") && ability.api != QLatin1String("DamageResolve")) {
         flow.earlier = ability.api.toLower();
     }
     {
@@ -1114,6 +1129,25 @@ QStringList checkLinkParams(const ScriptAbility &ability, const QSet<QString> &a
     return reasons;
 }
 
+QString hiddenPumpKeyword(const QString &keyword)
+{
+    // PUMP-HIDDEN-KW: the three hidden keywords a Pump grants (`KW$ HIDDEN ...`), by their Forge text.
+    if (!keyword.startsWith(QLatin1String("HIDDEN "))) {
+        return {};
+    }
+    const QString text = keyword.mid(7).trimmed();
+    if (text == QLatin1String("CARDNAME can't block.")) {
+        return QString::fromLatin1(kPumpCantBlock);
+    }
+    if (text == QLatin1String("This card doesn't untap during your next untap step.")) {
+        return QString::fromLatin1(kPumpNoUntap);
+    }
+    if (text == QLatin1String("CARDNAME's power and toughness are switched")) {
+        return QString::fromLatin1(kPumpSwitchPT);
+    }
+    return {};
+}
+
 QStringList pumpKeywords(const QString &kw, QStringList *unsupported)
 {
     static const QSet<QString> simple = {"Flying",     "Trample",   "Deathtouch",    "Lifelink",
@@ -1122,7 +1156,11 @@ QStringList pumpKeywords(const QString &kw, QStringList *unsupported)
     QStringList result;
     for (const QString &part : kw.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
         const QString keyword = part.trimmed();
-        if (simple.contains(keyword)) {
+        if (const QString hidden = hiddenPumpKeyword(keyword); !hidden.isEmpty()) {
+            if (!result.contains(hidden)) {
+                result.append(hidden);
+            }
+        } else if (simple.contains(keyword)) {
             if (!result.contains(keyword)) {
                 result.append(keyword);
             }
@@ -1231,6 +1269,10 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
         } else if (const EtbChooseSpec choose = EtbChooseSpec::parseLine(line, face); choose.present) {
             entry.recognised = true;
             prefixed(choose.unsupported);
+        } else if (entry.family == QLatin1String("Cumulative upkeep")) {
+            // KW-CUMULATIVE-UPKEEP: CardScript::parse expands the keyword into an Upkeep trigger, which the `T:` checks
+            // judge like any other (a non-mana cost shows there as `unless:cost:<cost>`).
+            entry.recognised = true;
         } else if (entry.family == QLatin1String("Affinity")) {
             entry.recognised = true;
             prefixed(CostModifier::fromAffinityKeyword(line).reasons);
@@ -1246,10 +1288,36 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             entry.recognised = true;
         } else if (entry.family == QLatin1String("Devoid")) {
             entry.recognised = true; // KW-DEVOID: colourless in all zones, applied where colours are read (factsOf)
+        } else if (line.trimmed() == QLatin1String("Prowess")) {
+            // KW-PROWESS: CardScript::parse expands the keyword into a synthetic SpellCast trigger, which the
+            // `T:` checks judge like any other trigger.
+            entry.recognised = true;
+        } else if (entry.family == QLatin1String("Crew")) {
+            // KW-CREW: `K:Crew:N` is the activated ability `AB$ Crew`; a non-numeric N stays manual.
+            entry.recognised = true;
+            int crewPower = 0;
+            int crewLimit = 0;
+            if (!AttachSpec::parseCrew(line, crewPower, crewLimit)) {
+                entry.reasons.append(QStringLiteral("keyword:Crew.power"));
+            }
+        } else if (entry.family == QLatin1String("Station")) {
+            // KW-STATION: the activated ability `AB$ Station`. The `Station$ N` threshold statics stay manual.
+            entry.recognised = true;
+            if (!AttachSpec::isStation(line)) {
+                entry.reasons.append(QStringLiteral("keyword:Station.shape"));
+            }
+            entry.reasons.append(QStringLiteral("keyword:Station-threshold"));
         } else if (entry.family == QLatin1String("Devour")) {
             entry.recognised = true;
             const EtbDevour devour = EtbDevour::parse(line);
             prefixed(devour.unsupported);
+        } else if (const ProtectionSpec protection = ProtectionSpec::parse(line); protection.present) {
+            // KW-PROTECTION: `Protection from <colour|everything|each color>` and `Protection:<ValidCard>[:<text>]`.
+            entry.family = QStringLiteral("Protection");
+            entry.recognised = true;
+            if (!protection.everything && !protection.eachColor && !protection.selector.isSupported()) {
+                entry.reasons.append(QStringLiteral("keyword:Protection.selector"));
+            }
         } else if (entry.family == QLatin1String("etbCounter")) {
             entry.recognised = true;
             prefixed(etb.unsupported);

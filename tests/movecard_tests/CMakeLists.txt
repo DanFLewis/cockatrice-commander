@@ -156,6 +156,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  cont_addability_test
+  SOURCES
+  cont_addability_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   granted_mana_test
   SOURCES
   granted_mana_test.cpp
@@ -312,6 +325,32 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  crew_test
+  SOURCES
+  crew_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  station_test
+  SOURCES
+  station_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   equip_effect_test
   SOURCES
   equip_effect_test.cpp
@@ -445,6 +484,19 @@ cockatrice_add_test(
   divided_damage_test
   SOURCES
   divided_damage_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  target_unique_test
+  SOURCES
+  target_unique_test.cpp
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng
@@ -785,6 +837,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  prowess_test
+  SOURCES
+  prowess_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   spell_cast_triggers_test
   SOURCES
   spell_cast_triggers_test.cpp
@@ -967,6 +1032,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  cumulative_upkeep_test
+  SOURCES
+  cumulative_upkeep_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   unless_pays_test
   SOURCES
   unless_pays_test.cpp
@@ -1126,6 +1204,19 @@ cockatrice_add_test(
   regenerate_test
   SOURCES
   regenerate_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  damage_amount_test
+  SOURCES
+  damage_amount_test.cpp
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng
@@ -1686,6 +1777,19 @@ cockatrice_add_test(
   class_test
   SOURCES
   class_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  protection_test
+  SOURCES
+  protection_test.cpp
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng

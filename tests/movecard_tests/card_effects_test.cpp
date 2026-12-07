@@ -3357,7 +3357,7 @@ TEST_F(TokenEffectsTest, CreatesTypedFaceUpTokensAndSpellGoesToGraveyard)
         EXPECT_FALSE(token->getFaceDown());
         EXPECT_FALSE(token->getTapped());
         EXPECT_TRUE(token->getDestroyOnZoneChange());
-        EXPECT_EQ(token->getY(), 2);
+        EXPECT_EQ(token->getY(), 0); // creature grid row (TOKEN-PLACEMENT)
         EXPECT_EQ(token->getTokenScript(), "w_1_1_test");
     }
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Muster"), 1);
@@ -3425,8 +3425,8 @@ TEST_F(TokenEffectsTest, ScriptListMakesEachAmountTappedInTheRightRows)
     for (const Server_Card *token : soldiers + rocks) {
         EXPECT_TRUE(token->getTapped());
     }
-    EXPECT_EQ(soldiers.first()->getY(), 2);
-    EXPECT_EQ(rocks.first()->getY(), 1);
+    EXPECT_EQ(soldiers.first()->getY(), 0); // creatures: grid row 0
+    EXPECT_EQ(rocks.first()->getY(), 1);    // noncreature, nonland: grid row 1
     EXPECT_TRUE(rocks.first()->getColor().isEmpty());
     EXPECT_EQ(rocks.first()->getAnnotation(), "A plain rock.");
 }
@@ -6026,8 +6026,9 @@ TEST_F(CardEffectsTest, QueryAppliesShroudHexproofProtectionAndWard)
     EXPECT_TRUE(hasCard(r.legal_cards(), players[0], ownHexproof));
     EXPECT_FALSE(hasCard(r.legal_cards(), players[0], ownShroud));
     EXPECT_FALSE(hasCard(r.unknown_cards(), players[0], ownShroud));
-    EXPECT_FALSE(hasCard(r.legal_cards(), players[1], protection));
-    EXPECT_TRUE(hasCard(r.unknown_cards(), players[1], protection));
+    // KW-PROTECTION: protection from red doesn't stop a black spell, so the bear is a legal target.
+    EXPECT_TRUE(hasCard(r.legal_cards(), players[1], protection));
+    EXPECT_FALSE(hasCard(r.unknown_cards(), players[1], protection));
     // Ward is a trigger, not a restriction: the target is legal and the Ward offer follows (target_keywords_test).
     EXPECT_TRUE(hasCard(r.legal_cards(), players[1], ward));
 }

@@ -303,6 +303,10 @@ void recomputePtStatics(Server_Game *game,
             game->eotDeltaOf(player->getPlayerId(), card->getId(), eotPower, eotToughness);
             power += eotPower;
             toughness += eotToughness;
+            // Layer 7d: switching power and toughness comes after every other change (PUMP-HIDDEN-KW); two switches cancel.
+            if (game->eotPtSwitchesOf(player->getPlayerId(), card->getId()) % 2 == 1) {
+                qSwap(power, toughness);
+            }
             const QString value = QStringLiteral("%1/%2").arg(power).arg(toughness);
             if (value != card->getPT()) {
                 updates.append({player, card, value});

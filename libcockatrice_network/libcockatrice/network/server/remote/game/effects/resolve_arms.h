@@ -77,6 +77,8 @@ struct Step
     int attackCardId = -1;
     /// Pump: the until-end-of-turn buffs to add
     QList<EndOfTurnBuff> buffs = {};
+    /// Pump: (player id, card id) of the permanents marked to skip their controller's next untap step (PUMP-HIDDEN-KW)
+    QList<std::pair<int, int>> noUntap = {};
     /// Handler: an effect planned by a registered EffectHandler
     std::shared_ptr<PlannedEffect> effect = {};
     /// Damage, CardCounter (loyalty), Life: the step is damage dealt by a DealDamage / DamageAll link, so
@@ -144,8 +146,8 @@ QString planPumpArm(PlanArmContext &arm,
                     bool targeted,
                     ArmOutcome &outcome);
 /// The Step::Pump execute case and the ResolveUndoStep::EotBuff undo case.
-void executePumpStep(Server_Game *game, const Step &step, QList<ResolveUndoStep> &recordSteps);
-void undoPumpStep(Server_Game *game, const ResolveUndoStep &step);
+void executePumpStep(Server_Game *game, const Step &step, QList<ResolveUndoStep> &recordSteps, GameEventStorage &ges);
+void undoPumpStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges);
 
 } // namespace resolvearms
 
