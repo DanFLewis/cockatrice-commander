@@ -90,9 +90,9 @@ inline bool moveLibraryCard(Server_Player *player, GameEventStorage &ges, int ca
 /// it will meet, so it is refused rather than guessed.
 inline bool changesLibraryTop(const QString &api)
 {
-    static const QSet<QString> apis = {"Draw",    "Mill",     "Dig",      "DigUntil", "ChangeZone", "ChangeZoneAll",
-                                       "Shuffle", "Scry",     "Surveil",  "Cascade",  "Discover",   "Explore",
-                                       "Seek",    "Play",     "Clash",    "Repeat",   "RepeatEach", "Rearrange"};
+    static const QSet<QString> apis = {"Draw",    "Mill", "Dig",     "DigUntil", "ChangeZone", "ChangeZoneAll",
+                                       "Shuffle", "Scry", "Surveil", "Cascade",  "Discover",   "Explore",
+                                       "Seek",    "Play", "Clash",   "Repeat",   "RepeatEach", "Rearrange"};
     return apis.contains(api);
 }
 
@@ -198,7 +198,8 @@ struct PileState
 class PileNoteEffect : public PlannedEffect
 {
 public:
-    PileNoteEffect(Server_Player *_who, QString _text, QString _name) : who(_who), text(std::move(_text)), name(std::move(_name))
+    PileNoteEffect(Server_Player *_who, QString _text, QString _name)
+        : who(_who), text(std::move(_text)), name(std::move(_name))
     {
     }
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &) override
@@ -235,11 +236,8 @@ public:
 
     /// The player a Defined$/Separator$/Chooser$ word names. A lone opponent is chosen without a question; with several
     /// the caster is asked. Returns false when a question is open (plan must stop) or the word is unsupported (@p why).
-    static bool playerFor(const QString &word,
-                          const EffectPlanContext &ctx,
-                          Server_Player *&out,
-                          QString &why,
-                          bool &waiting)
+    static bool
+    playerFor(const QString &word, const EffectPlanContext &ctx, Server_Player *&out, QString &why, bool &waiting)
     {
         waiting = false;
         if (word.isEmpty() || word == QLatin1String("You")) {
@@ -345,7 +343,8 @@ private:
             split.responderId = separator->getPlayerId();
             split.min = 0;
             split.max = n;
-            split.text = QStringLiteral("Separate the cards into two piles: pick the cards for pile 1, the rest make pile 2");
+            split.text =
+                QStringLiteral("Separate the cards into two piles: pick the cards for pile 1, the rest make pile 2");
             for (Server_Card *c : state.all) {
                 auto *holder = qobject_cast<Server_Player *>(c->getZone()->getPlayer());
                 PromptOption o;
@@ -364,7 +363,8 @@ private:
             }
             for (Server_Card *c : state.all) {
                 auto *holder = qobject_cast<Server_Player *>(c->getZone()->getPlayer());
-                const bool inFirst = picked.contains(QStringLiteral("%1:%2").arg(holder->getPlayerId()).arg(c->getId()));
+                const bool inFirst =
+                    picked.contains(QStringLiteral("%1:%2").arg(holder->getPlayerId()).arg(c->getId()));
                 (inFirst ? state.chosen : state.unchosen).append(c);
             }
             // state.chosen holds pile 1 until the chooser answers.
@@ -386,7 +386,8 @@ private:
             out.effects.append(std::make_shared<PileNoteEffect>(
                 ctx.caster,
                 QStringLiteral("%1 separated the cards into two piles and %2 chose: %3 (the other: %4)")
-                    .arg(playerName(separator), playerName(chooser), pileLabel(state.chosen), pileLabel(state.unchosen)),
+                    .arg(playerName(separator), playerName(chooser), pileLabel(state.chosen),
+                         pileLabel(state.unchosen)),
                 effecthandlers::nameOf(ctx.spell)));
         }
         states.insert(ctx.remembered, state);
@@ -476,7 +477,8 @@ bool expand(const rules::ScriptAbility &link,
     for (const rules::ScriptAbility &earlier : chain) {
         if (changesLibraryTop(earlier.api)) {
             halted = true;
-            refusal = QStringLiteral("an earlier effect of this spell changes the library the clash reveals; resolve the clash by hand");
+            refusal = QStringLiteral(
+                "an earlier effect of this spell changes the library the clash reveals; resolve the clash by hand");
             return true;
         }
     }
@@ -527,7 +529,8 @@ bool expand(const rules::ScriptAbility &link,
             const rules::CardFacts facts = serverrules::factsOf(library, top, p == caster, false);
             if (!facts.cmcKnown) {
                 halted = true;
-                refusal = QStringLiteral("the server can't read the mana value of %1; resolve the clash by hand").arg(top->getName());
+                refusal = QStringLiteral("the server can't read the mana value of %1; resolve the clash by hand")
+                              .arg(top->getName());
                 return true;
             }
             value = facts.cmc;
@@ -543,25 +546,29 @@ bool expand(const rules::ScriptAbility &link,
         PromptSpec spec;
         spec.kind = PromptSpec::PickMode;
         spec.responderId = clashers.at(i)->getPlayerId();
-        spec.text = QStringLiteral("Clash: %1 revealed %2 (mana value %3) and %4 revealed %5 (mana value %6). Put %7 on the top or the bottom of your library?")
+        spec.text = QStringLiteral("Clash: %1 revealed %2 (mana value %3) and %4 revealed %5 (mana value %6). Put %7 "
+                                   "on the top or the bottom of your library?")
                         .arg(playerName(caster), tops.at(0) ? tops.at(0)->getName() : QStringLiteral("nothing"))
                         .arg(values.at(0))
                         .arg(playerName(opponent), tops.at(1) ? tops.at(1)->getName() : QStringLiteral("nothing"))
                         .arg(values.at(1))
                         .arg(tops.at(i)->getName());
-        spec.options = {{QStringLiteral("top"), QStringLiteral("Top")}, {QStringLiteral("bottom"), QStringLiteral("Bottom")}};
+        spec.options = {{QStringLiteral("top"), QStringLiteral("Top")},
+                        {QStringLiteral("bottom"), QStringLiteral("Bottom")}};
         spec.min = 1;
         spec.max = 1;
         if (!ask(spec, keys)) {
             return true;
         }
-        moves.append(QStringLiteral("%1:%2:%3")
-                         .arg(clashers.at(i)->getPlayerId())
-                         .arg(tops.at(i)->getId())
-                         .arg(keys.value(0) == QLatin1String("bottom") ? QStringLiteral("bottom") : QStringLiteral("top")));
+        moves.append(
+            QStringLiteral("%1:%2:%3")
+                .arg(clashers.at(i)->getPlayerId())
+                .arg(tops.at(i)->getId())
+                .arg(keys.value(0) == QLatin1String("bottom") ? QStringLiteral("bottom") : QStringLiteral("top")));
     }
     rules::ScriptAbility clashed = link;
-    clashed.params.append({QStringLiteral("ClashMoves"), moves.isEmpty() ? QStringLiteral("%1:-1:top").arg(caster->getPlayerId()) : moves.join(',')});
+    clashed.params.append({QStringLiteral("ClashMoves"),
+                           moves.isEmpty() ? QStringLiteral("%1:-1:top").arg(caster->getPlayerId()) : moves.join(',')});
     clashed.params.append(
         {QStringLiteral("ClashLog"),
          QStringLiteral("Clash: %1 revealed %2 (%3), %4 revealed %5 (%6); %7")
@@ -569,7 +576,8 @@ bool expand(const rules::ScriptAbility &link,
              .arg(values.at(0))
              .arg(playerName(opponent), tops.at(1) ? tops.at(1)->getName() : QStringLiteral("nothing"))
              .arg(values.at(1))
-             .arg(won ? QStringLiteral("%1 won").arg(playerName(caster)) : QStringLiteral("%1 did not win").arg(playerName(caster)))});
+             .arg(won ? QStringLiteral("%1 won").arg(playerName(caster))
+                      : QStringLiteral("%1 did not win").arg(playerName(caster)))});
     chain.append(clashed);
     rules::ScriptAbility sub;
     if (subLink(won ? QStringLiteral("WinSubAbility") : QStringLiteral("OtherwiseSubAbility"), sub)) {

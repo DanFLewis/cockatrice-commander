@@ -97,18 +97,26 @@ public:
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    {"clash", "Name:Test Clash\nManaCost:B\nTypes:Sorcery\nA:SP$ Clash | WinSubAbility$ DBWin | OtherwiseSubAbility$ DBLose\n"
-              "SVar:DBWin:DB$ GainLife | Defined$ You | LifeAmount$ 3\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 2\n"},
-    {"clashmany", "Name:Test Clash Many\nManaCost:B\nTypes:Sorcery\nA:SP$ Clash | RememberClasher$ True | WinSubAbility$ DBWin\n"
-                  "SVar:DBWin:DB$ GainLife | Defined$ You | LifeAmount$ 3\n"},
-    {"fof", "Name:Test Fof\nManaCost:B\nTypes:Instant\nA:SP$ PeekAndReveal | PeekAmount$ 3 | RememberRevealed$ True | NoPeek$ True | "
-            "SubAbility$ DBTwoPiles\nSVar:DBTwoPiles:DB$ TwoPiles | Defined$ You | DefinedCards$ Remembered | Separator$ Opponent | "
-            "ChosenPile$ DBHand | UnchosenPile$ DBGrave\nSVar:DBHand:DB$ ChangeZone | Defined$ Remembered | Origin$ Library | "
-            "Destination$ Hand\nSVar:DBGrave:DB$ ChangeZone | Defined$ Remembered | Origin$ Library | Destination$ Graveyard\n"},
-    {"fofface", "Name:Test Fof Face\nManaCost:B\nTypes:Instant\nA:SP$ PeekAndReveal | PeekAmount$ 3 | RememberRevealed$ True | "
-                "NoPeek$ True | SubAbility$ DBTwoPiles\nSVar:DBTwoPiles:DB$ TwoPiles | Defined$ You | DefinedCards$ Remembered | "
-                "Separator$ Opponent | FaceDown$ One | ChosenPile$ DBHand\nSVar:DBHand:DB$ ChangeZone | Defined$ Remembered | "
-                "Origin$ Library | Destination$ Hand\n"},
+    {"clash",
+     "Name:Test Clash\nManaCost:B\nTypes:Sorcery\nA:SP$ Clash | WinSubAbility$ DBWin | OtherwiseSubAbility$ DBLose\n"
+     "SVar:DBWin:DB$ GainLife | Defined$ You | LifeAmount$ 3\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ "
+     "2\n"},
+    {"clashmany",
+     "Name:Test Clash Many\nManaCost:B\nTypes:Sorcery\nA:SP$ Clash | RememberClasher$ True | WinSubAbility$ DBWin\n"
+     "SVar:DBWin:DB$ GainLife | Defined$ You | LifeAmount$ 3\n"},
+    {"fof",
+     "Name:Test Fof\nManaCost:B\nTypes:Instant\nA:SP$ PeekAndReveal | PeekAmount$ 3 | RememberRevealed$ True | NoPeek$ "
+     "True | "
+     "SubAbility$ DBTwoPiles\nSVar:DBTwoPiles:DB$ TwoPiles | Defined$ You | DefinedCards$ Remembered | Separator$ "
+     "Opponent | "
+     "ChosenPile$ DBHand | UnchosenPile$ DBGrave\nSVar:DBHand:DB$ ChangeZone | Defined$ Remembered | Origin$ Library | "
+     "Destination$ Hand\nSVar:DBGrave:DB$ ChangeZone | Defined$ Remembered | Origin$ Library | Destination$ "
+     "Graveyard\n"},
+    {"fofface",
+     "Name:Test Fof Face\nManaCost:B\nTypes:Instant\nA:SP$ PeekAndReveal | PeekAmount$ 3 | RememberRevealed$ True | "
+     "NoPeek$ True | SubAbility$ DBTwoPiles\nSVar:DBTwoPiles:DB$ TwoPiles | Defined$ You | DefinedCards$ Remembered | "
+     "Separator$ Opponent | FaceDown$ One | ChosenPile$ DBHand\nSVar:DBHand:DB$ ChangeZone | Defined$ Remembered | "
+     "Origin$ Library | Destination$ Hand\n"},
 };
 
 Event_PromptRequest requestOf(const GameEventStorage &ges)
@@ -375,7 +383,8 @@ TEST_F(MiniTest, TwoPilesOpponentSeparatesCasterChoosesAndEachPileGoesWhereScrip
     ASSERT_NE(game->getPendingResolve(), nullptr);
     EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId()) << "the opponent separates";
     GameEventStorage a1, a2;
-    ASSERT_EQ(answer(players[1], game->getPendingResolve()->promptId, {0}, a1), Response::RespOk); // pile 1 = first card
+    ASSERT_EQ(answer(players[1], game->getPendingResolve()->promptId, {0}, a1),
+              Response::RespOk); // pile 1 = first card
     ASSERT_NE(game->getPendingResolve(), nullptr);
     EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId()) << "the caster chooses";
     EXPECT_EQ(handSize(players[0]), hand0) << "nothing moves before the choice";
