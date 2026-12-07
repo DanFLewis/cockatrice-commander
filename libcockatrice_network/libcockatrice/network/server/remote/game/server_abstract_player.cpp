@@ -673,6 +673,10 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         // The one place the card's per-card state is cleared for this move; a target without coordinates also wipes
         // the board attributes. Only a move between the stack and the battlefield keeps the active face.
         card->resetOnZoneChange(startzone->getName(), targetzone->getName(), !targetzone->hasCoords());
+        // RING-TEMPTS: a Ring-bearer another player gains control of stops being the Ring-bearer (CR 701.54c).
+        if (startzone->getPlayer() != targetzone->getPlayer()) {
+            card->setRingBearer(false);
+        }
 
         targetzone->insertCard(card, newX, yCoord);
         // FREEFORM: a battlefield move may carry where the card sits in freeform view; any other move clears it.
@@ -2289,9 +2293,9 @@ Response::ResponseCode Server_AbstractPlayer::cmdChangeZoneProperties(const Comm
 
     // Neither value changed -> error.
     bool alwaysRevealChanged =
-        cmd.has_always_reveal_top_card() && zone->getAlwaysRevealTopCard() != cmd.always_reveal_top_card();
+        cmd.has_always_reveal_top_card() && zone->getOwnAlwaysRevealTopCard() != cmd.always_reveal_top_card();
     bool alwaysLookAtTopChanged =
-        cmd.has_always_look_at_top_card() && zone->getAlwaysLookAtTopCard() != cmd.always_look_at_top_card();
+        cmd.has_always_look_at_top_card() && zone->getOwnAlwaysLookAtTopCard() != cmd.always_look_at_top_card();
     if (!alwaysRevealChanged && !alwaysLookAtTopChanged) {
         return Response::RespContextError;
     }

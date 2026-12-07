@@ -25,14 +25,15 @@ struct CombatRestriction
 {
     enum Kind
     {
-        None,          ///< not a combat restriction static
-        CantBeBlocked, ///< CantBlockBy: `attacker` can't be blocked by `blocker`
-        CantAttack,    ///< CantAttack: `attacker` can't attack
-        CantBlock,     ///< CantBlock: `blocker` can't block
-        MustAttack,    ///< MustAttack: `attacker` attacks each combat if able
-        AttackCost,    ///< CantAttackUnless: `attacker` can't attack unless `cost` is paid
-        BlockerCount,  ///< MinMaxBlocker: `attacker` needs minBlockers..maxBlockers blockers
+        None,           ///< not a combat restriction static
+        CantBeBlocked,  ///< CantBlockBy: `attacker` can't be blocked by `blocker`
+        CantAttack,     ///< CantAttack: `attacker` can't attack
+        CantBlock,      ///< CantBlock: `blocker` can't block
+        MustAttack,     ///< MustAttack: `attacker` attacks each combat if able
+        AttackCost,     ///< CantAttackUnless: `attacker` can't attack unless `cost` is paid
+        BlockerCount,   ///< MinMaxBlocker: `attacker` needs minBlockers..maxBlockers blockers
         IgnoreDefender, ///< CanAttackDefender: `attacker` can attack despite defender
+        MustBlock,      ///< MustBlock (COMBAT-REQS): `blocker` blocks each combat if able
     };
 
     enum DefenderBit

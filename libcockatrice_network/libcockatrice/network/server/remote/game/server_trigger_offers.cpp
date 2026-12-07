@@ -106,6 +106,14 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event)
     if (scope.hasTriggeredDefendingPlayer) {
         record.defendingPlayer = event.defenderPlayerId;
     }
+    if (scope.hasTriggeredTarget && event.damageToPlayer) {
+        record.damagedPlayer = event.damagedPlayerId;
+    }
+    if (scope.hasTriggeredTargetCard && !event.damageToPlayer) {
+        auto *damaged = qobject_cast<Server_Card *>(event.damagedCard.data());
+        record.damagedCard = damaged;
+        record.damagedCardZoneChanges = damaged ? damaged->getZoneChanges() : -1;
+    }
     if (scope.hasTriggeredAttackerController) {
         // Blocks: the subject is the blocker, so the attacker's controller is the other party.
         record.attackerController =

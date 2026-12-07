@@ -1,5 +1,6 @@
 // Regenerate: the support side. The resolve side is game/effects/regenerate_handler.cpp in the network library.
 
+#include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
 
@@ -9,8 +10,9 @@ namespace rules
 namespace
 {
 
-/// `Regenerate` on the ability's own permanent (no target, or `Defined$ Self`) or on one targeted permanent.
-/// Other Defined$ values (Enchanted, ParentTarget, a group of creatures) stay manual.
+/// `Regenerate` on the ability's own permanent (no target), on one targeted permanent, or on the permanents a
+/// card-valued `Defined$` names (Self, Enchanted, Equipped, ParentTarget, Remembered, `Valid <selector>`: COMBAT-REQS).
+/// The resolve side reads Defined$ through the shared resolver (defined_resolver.h), one shield per permanent.
 QStringList checkRegenerate(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax"};
@@ -24,9 +26,9 @@ QStringList checkRegenerate(const ScriptAbility &ability, bool playerChosen)
         } else if (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
             reasons.append(QStringLiteral("valid:Player"));
         }
-    } else if (ability.has(QStringLiteral("Defined")) &&
-               ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self")) {
-        reasons.append(QStringLiteral("defined:Regenerate"));
+    } else if (ability.has(QStringLiteral("Defined"))) {
+        reasons.append(DefinedSpec::parse(ability.param(QStringLiteral("Defined")).trimmed())
+                           .reasons(QStringLiteral("Regenerate"), true));
     }
     return reasons;
 }
