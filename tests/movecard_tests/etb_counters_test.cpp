@@ -420,7 +420,7 @@ protected:
         for (int value : wubrgc) {
             for (Server_Counter *c : player->getCounters()) {
                 if (c->getName() == QLatin1String(names[i])) {
-                    c->setCount(value);
+                    (void)c->setCount(value); // false when unchanged; the test only needs the value set
                 }
             }
             ++i;
