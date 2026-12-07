@@ -141,6 +141,11 @@ struct CardRulesState
     /// Z: on any move to a zone other than the stack; R: no; U: yes.
     QString castFromZone;
     int castTaxOwed = 0;
+    /// KW-MADNESS (CR 702.35), server-only: 1 while the card sits in exile after a discard waiting for its owner to
+    /// choose whether to cast it for its madness cost; 2 while it is on the stack cast that way (priced at the madness
+    /// cost). Z: Pending on any zone change, Cast on any move off the stack; R: no (server-only, the open prompt is the
+    /// client-visible part); U: yes (whole-struct snapshot; the discard undo also closes the prompt).
+    int madness = 0;
     /// KW-FORETELL, server-only: the game's turn epoch in which this card was foretold (CR 702.143: put face down in
     /// exile from its owner's hand), -1 when it was not. Read when the card is cast from exile, which prices it with
     /// its foretell cost on a later turn. Z: cleared on any zone change except exile -> stack (the spell stays foretold
@@ -420,6 +425,20 @@ public:
     {
         rules.castFromZone = fromZone;
         rules.castTaxOwed = taxOwed;
+    }
+    enum MadnessState
+    {
+        MadnessNone = 0,
+        MadnessPending = 1,
+        MadnessCast = 2,
+    };
+    int getMadness() const
+    {
+        return rules.madness;
+    }
+    void setMadness(int state)
+    {
+        rules.madness = state;
     }
     const QString &getEnteredCastFrom() const
     {

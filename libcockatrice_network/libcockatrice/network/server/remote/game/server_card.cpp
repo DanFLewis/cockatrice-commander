@@ -115,6 +115,10 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         ++zoneChanges; // a new object (rule 400.7)
         vanishedTargets = 0;
     }
+    // KW-MADNESS: waiting in exile ends with any move; a madness cast lasts while the card stays on the stack.
+    if (!toStack || (fromZone != toZone && madness == 1)) {
+        madness = 0;
+    }
     // KW-FORETELL: a foretold card stays foretold in exile and while it is cast from there; any other move ends it.
     if (fromZone != toZone && !(fromZone == ZoneNames::EXILE && toStack)) {
         foretoldEpoch = -1;
