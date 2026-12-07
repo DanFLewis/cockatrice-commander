@@ -1447,6 +1447,12 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
     nextTokenMark = AbilityTokenMark();
 
     const bool isTransformInto = targetCard && cmd.target_mode() == Command_CreateToken::TRANSFORM_INTO;
+    // MANUAL-TOKEN-TRIGGERS: a token made by hand enters the battlefield like one an effect creates, so the command
+    // handler offers the watchers' enters triggers (noteEntered does nothing when automation is off). A token that
+    // replaces another card in place, an ability token on the stack and a face-down one are not noted.
+    if (game->getAutomateCardEffects() && zone->getName() == ZoneNames::TABLE && !isTransformInto && !cmd.face_down()) {
+        game->noteEntered(card);
+    }
     if (!cmd.face_down() && !isTransformInto) {
         const rules::CardScriptLibrary *library =
             game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
