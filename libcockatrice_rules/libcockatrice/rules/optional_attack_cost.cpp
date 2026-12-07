@@ -32,7 +32,7 @@ OptionalAttackCost OptionalAttackCost::parse(const ScriptAbility &ability)
 
 ScriptAbility OptionalAttackCost::resolveLink() const
 {
-    QString text = QStringLiteral("DB$ AttackExert | Defined$ Self");
+    QString text = QStringLiteral("DB$ AttackExert");
     if (!triggerSvar.isEmpty()) {
         text += QStringLiteral(" | SubAbility$ ") + triggerSvar;
     }

@@ -11,12 +11,9 @@ namespace
 
 QStringList checkAttackExert(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"Defined"};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
-    if (ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self")) {
-        reasons.append(QStringLiteral("defined:AttackExert"));
-    }
-    return reasons;
+    // The link names no parameters: it always exerts the offering creature itself.
+    static const QSet<QString> allowed;
+    return checkLinkParams(ability, allowed, playerChosen);
 }
 
 } // namespace

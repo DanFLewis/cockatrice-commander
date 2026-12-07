@@ -52,6 +52,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
+#include "game/server_card_effects.h"
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/rules/script_support.h>
 
@@ -358,7 +359,11 @@ TEST_F(OptionalAttackCostTest, PayingExertsTheAttackerAndRunsTheEffect)
     ASSERT_EQ(resolveOffer(players[0], mine[0], rc, game), Response::RespOk);
     EXPECT_TRUE(warrior->getExerted());
     EXPECT_TRUE(offers(players[0]).isEmpty());
-    EXPECT_NE(warrior->getPT(), QString()); // the pump ran: the creature now shows a buffed P/T or buff text
+    bool pumped = false;
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        pumped = pumped || (buff.targetCardId == warrior->getId() && buff.addPower == 1);
+    }
+    EXPECT_TRUE(pumped) << "the +1/+0 of the when-you-do chain ran";
 }
 
 TEST_F(OptionalAttackCostTest, DecliningJustAttacks)
@@ -412,7 +417,9 @@ TEST_F(OptionalAttackCostTest, AutomationOffOffersNothing)
 {
     startGame(false);
     game->setActivePhase(kDeclareAttackers);
-    attacker("Bitterblade Warrior");
-    ASSERT_EQ(confirm(players[0]), Response::RespOk);
+    // With automation off the combat commands are refused, so there is nothing to offer an exert for.
+    Server_Card *card = place(players[0], "Bitterblade Warrior", ZoneNames::TABLE);
+    declare(players[0], card, 1, -1);
+    confirm(players[0]);
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }

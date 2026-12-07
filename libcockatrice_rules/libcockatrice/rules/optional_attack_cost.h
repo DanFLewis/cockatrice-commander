@@ -30,7 +30,7 @@ struct OptionalAttackCost
         return present && reasons.isEmpty();
     }
 
-    /// The link the resolver runs for the offer: `DB$ AttackExert | Defined$ Self [| SubAbility$ <triggerSvar>]`.
+    /// The link the resolver runs for the offer: `DB$ AttackExert [| SubAbility$ <triggerSvar>]`.
     [[nodiscard]] ScriptAbility resolveLink() const;
 
     static OptionalAttackCost parse(const ScriptAbility &ability);
