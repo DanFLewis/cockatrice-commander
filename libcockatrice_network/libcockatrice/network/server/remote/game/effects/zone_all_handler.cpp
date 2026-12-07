@@ -19,6 +19,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/rules/zone_move_spec.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -241,7 +242,20 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        if (ctx.targeted) {
+        // STAPLES-1: ChangeZoneAll with `ValidTgts$ Player` acts on the targeted player's graveyard only (Bojuka Bog).
+        const bool playerTargeted = link.api == QLatin1String("ChangeZoneAll") && link.has(QStringLiteral("ValidTgts"));
+        if (playerTargeted) {
+            const rules::TargetSpec tspec = rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
+            if (tspec.players == rules::TargetSpec::None || tspec.hasCards || !tspec.isSupported()) {
+                return QStringLiteral("this ChangeZoneAll target is not resolved by the server yet");
+            }
+            if (!ctx.targeted || !ctx.targetPlayer || ctx.targetCard) {
+                return QStringLiteral("ChangeZoneAll needs a targeted player; target one, or resolve it by hand");
+            }
+            if (tspec.players == rules::TargetSpec::OpponentsOnly && ctx.targetPlayer == ctx.caster) {
+                return QStringLiteral("ChangeZoneAll needs an opponent as its target");
+            }
+        } else if (ctx.targeted) {
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
         }
         QString valid;
@@ -257,7 +271,8 @@ public:
                 return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
             }
             fromBattlefield = spec.origins.first() == rules::ZoneMoveSpec::Zone::Battlefield;
-            if (!fromBattlefield && spec.origins.first() != rules::ZoneMoveSpec::Zone::Graveyard) {
+            if ((!fromBattlefield && spec.origins.first() != rules::ZoneMoveSpec::Zone::Graveyard) ||
+                (playerTargeted && fromBattlefield)) {
                 return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
             }
             if (spec.gainControl && (fromBattlefield || destination != ZoneNames::TABLE)) {
@@ -282,7 +297,8 @@ public:
         QList<Move> moves;
         int omitted = 0;
         int auras = 0;
-        for (Server_Player *p : ctx.players) {
+        const QList<Server_Player *> scanned = playerTargeted ? QList<Server_Player *>{ctx.targetPlayer} : ctx.players;
+        for (Server_Player *p : scanned) {
             Server_CardZone *zone = p->getZones().value(fromBattlefield ? ZoneNames::TABLE : ZoneNames::GRAVE);
             for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
                 if (!serverrules::exists(card)) {
