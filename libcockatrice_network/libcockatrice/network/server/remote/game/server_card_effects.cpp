@@ -636,6 +636,28 @@ Legality readTarget(const rules::CardScriptLibrary &library,
     return Legality::Legal;
 }
 
+/// TargetUnique$ True ("another target"): the link may not take an object an earlier link of the same spell or
+/// ability already targets.
+bool wantsUniqueTargets(const rules::ScriptAbility &link)
+{
+    return link.param(QStringLiteral("TargetUnique")).trimmed() == QLatin1String("True");
+}
+
+bool sameTarget(const Target &a, const Target &b)
+{
+    return (a.card && a.card == b.card) || (a.player && a.player == b.player);
+}
+
+bool targetedEarlier(const Target &target, const QList<Target> &earlier)
+{
+    for (const Target &each : earlier) {
+        if (sameTarget(target, each)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// The refusal for @p count arrows on a link that takes @p min..@p max, or an empty string.
 QString arrowCountReason(const rules::ScriptAbility &link, int min, int max, int count)
 {
@@ -2029,6 +2051,21 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     bool unknownSeen = false;
                     collectLegalTargets(library, caster, card, sourcePermanent, link, range.otherZones, players,
                                         allowXHere, targetX, candidates, unknownSeen);
+                    if (wantsUniqueTargets(link)) {
+                        // TargetUnique$: leave out what an earlier link already targets.
+                        QList<Target> taken;
+                        for (const LinkRange &before : ranges) {
+                            if (before.index >= range.index) {
+                                break;
+                            }
+                            taken.append(linkTargets.value(before.index));
+                        }
+                        for (int c = int(candidates.size()) - 1; c >= 0; --c) {
+                            if (targetedEarlier(candidates.at(c), taken)) {
+                                candidates.removeAt(c);
+                            }
+                        }
+                    }
                     if (candidates.isEmpty() && unknownSeen) {
                         return QStringLiteral("can't tell which targets are legal (%1); resolve it by hand").arg(valid);
                     }
@@ -2169,6 +2206,18 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                                                allowX, targetX);
                         !reason.isEmpty()) {
                         return reason;
+                    }
+                    if (wantsUniqueTargets(supportedLinks.at(ranges.at(i).index))) {
+                        QList<Target> taken;
+                        for (int before = 0; before < i; ++before) {
+                            taken.append(linkTargets.value(ranges.at(before).index));
+                        }
+                        for (const Target &each : found) {
+                            if (targetedEarlier(each, taken)) {
+                                return QStringLiteral("this spell needs another target: an earlier effect already targets "
+                                                      "it; change an arrow");
+                            }
+                        }
                     }
                     legalTotal += int(found.size());
                     linkTargets[ranges.at(i).index] = found;
