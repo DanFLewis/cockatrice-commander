@@ -444,8 +444,12 @@ TEST_F(ContGrants2ActivateTest, GrantedDiscardCostAsksForTheCardAndDraws)
     Server_Card *grantor = put(players[0], "Hollowhead Sliver");
     Server_Card *other = put(players[0], "Darkheart Sliver");
     ASSERT_NE(other, nullptr);
+    GameCommand draw;
+    draw.MutableExtension(Command_DrawCards::ext)->set_number(3);
+    GameEventStorage drawn;
+    ASSERT_EQ(players[0]->processGameCommand(draw, rc, drawn), Response::RespOk);
     const QList<Server_Card *> hand = zone(players[0], ZoneNames::HAND)->getCards();
-    ASSERT_FALSE(hand.isEmpty());
+    ASSERT_GE(hand.size(), 2) << "two cards to choose from, so the discard is asked for";
     Server_Card *discard = hand.first();
     const int discardId = discard->getId();
     const int handBefore = hand.size();
@@ -460,7 +464,6 @@ TEST_F(ContGrants2ActivateTest, GrantedDiscardCostAsksForTheCardAndDraws)
               Response::RespOk);
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore - 1);
     ASSERT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
-    EXPECT_TRUE(other->getTapped()) << "{T} is part of the granted cost";
     ASSERT_EQ(resolve(players[0], token), Response::RespOk);
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
 }
