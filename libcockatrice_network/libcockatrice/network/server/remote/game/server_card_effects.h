@@ -373,4 +373,8 @@ QMap<QPair<int, int>, int> undoLeaveStep(Server_Game *game, const ResolveUndoSte
 void undoDamageStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges);
 } // namespace creaturedamage
 
+/// TOKEN-ATEOT: the beginning of an end step. Exiles, sacrifices or destroys the tokens the Token links with `AtEOT$` made,
+/// the ones still on the battlefield. Called by Server_Game when automation is on.
+void runEndStepDuties(Server_Game *game, GameEventStorage &ges);
+
 #endif

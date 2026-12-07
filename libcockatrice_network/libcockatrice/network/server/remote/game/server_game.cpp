@@ -70,6 +70,7 @@
 #include "server_card.h"
 #include "server_phasing.h"
 #include "server_cardzone.h"
+#include "server_card_effects.h"
 #include "server_mutators.h"
 #include "server_player.h"
 #include "server_saga.h"
@@ -482,7 +483,7 @@ void Server_Game::fillRulesGameState(Event_GameStateChanged &event,
     if (recipient && getPhaseStops(recipient->getPlayerId()) != 0) {
         event.set_phase_stops(getPhaseStops(recipient->getPlayerId()));
     }
-    if (automateCardEffects && !effectStatics.isEmpty()) {
+    if (automateCardEffects && (!effectStatics.isEmpty() || !endStepDuties.isEmpty())) {
         if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
             for (const QString &effectText :
                  serverrules::effectDescriptions(const_cast<Server_Game *>(this), *library)) {
@@ -1735,6 +1736,34 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
     }
 }
 
+void Server_Game::addEndStepDuty(EndStepDuty duty)
+{
+    duty.madeInEndStep = activePhase >= END_PHASE;
+    endStepDuties.append(duty);
+}
+
+void Server_Game::removeEndStepDuty(int playerId, int cardId)
+{
+    for (int i = endStepDuties.size() - 1; i >= 0; --i) {
+        if (endStepDuties[i].playerId == playerId && endStepDuties[i].cardId == cardId) {
+            endStepDuties.removeAt(i);
+        }
+    }
+}
+
+QList<EndStepDuty> Server_Game::takeDueEndStepDuties()
+{
+    QList<EndStepDuty> due;
+    for (int i = 0; i < endStepDuties.size();) {
+        if (endStepDuties[i].madeInEndStep) {
+            ++i;
+        } else {
+            due.append(endStepDuties.takeAt(i));
+        }
+    }
+    return due;
+}
+
 void Server_Game::applyAdvisorySbas(GameEventStorage &ges, bool afterUndo)
 {
     if (!automateCardEffects || !gameStarted) {
@@ -1981,6 +2010,9 @@ void Server_Game::clearEotBuffsAtTurnEnd()
 
 void Server_Game::clearEffectStaticsAtTurnEnd()
 {
+    for (EndStepDuty &duty : endStepDuties) {
+        duty.madeInEndStep = false; // the end step it was made in is over; the next one is its
+    }
     if (effectStatics.isEmpty()) {
         return;
     }
@@ -2259,6 +2291,11 @@ void Server_Game::setActivePhase(int newPhase)
 
     if (commanderRules && gameStarted && activePhase == END_PHASE && !endStepHandled) {
         runEndStepHooks();
+    }
+    if (automateCardEffects && gameStarted && activePhase == END_PHASE && !endStepDuties.isEmpty()) {
+        GameEventStorage ges;
+        runEndStepDuties(this, ges);
+        ges.sendToGame(this);
     }
     turnHooks.runPhaseBegan(*this, previousPhase, newPhase);
 }

@@ -92,6 +92,17 @@ struct StackRef
     }
 };
 
+/// TOKEN-ATEOT: `AtEOT$ Exile|Sacrifice|Destroy` on a Token link. Kept by Server_Game by id and object, never in the card.
+struct EndStepDuty
+{
+    int playerId = -1;             ///< whose battlefield the token is on
+    int cardId = -1;
+    const Server_Card *card = nullptr; ///< the token's identity; a token that left is not this object any more
+    int action = 0;                ///< a rules::TokenEffect::EndStep value
+    bool madeInEndStep = false;    ///< made during an end step: it waits for the next one
+    QString source;                ///< the name of the card that made the token, for the game state
+};
+
 class Server_Game : public QObject
 {
     Q_OBJECT
@@ -179,6 +190,7 @@ private:
     // Set once this turn's end-step hooks ran, so phase toggling or skipping the end step can't repeat them.
     bool endStepHandled = false;
     void runEndStepHooks();
+    QList<EndStepDuty> endStepDuties; ///< TOKEN-ATEOT: see EndStepDuty
     /// Bit n set once phase n's triggers were offered this turn, so going back to a phase doesn't offer it again.
     /// Reset in setActivePlayer, like endStepHandled. Which permanents trigger is read from the board each time.
     int offeredPhasesThisTurn = 0;
@@ -604,6 +616,16 @@ public:
     }
     /// Until-end-of-turn buffs from automated Pump/PumpAll (see EndOfTurnBuff). Cleared when the turn changes,
     /// and a card's buffs are dropped when it leaves the battlefield.
+    /// TOKEN-ATEOT: what the next end step does to tokens a Token link made (`AtEOT$`). Bookkeeping only: a duty whose
+    /// token has left the battlefield does nothing and is dropped when the end step comes.
+    const QList<EndStepDuty> &getEndStepDuties() const
+    {
+        return endStepDuties;
+    }
+    void addEndStepDuty(EndStepDuty duty);
+    void removeEndStepDuty(int playerId, int cardId);
+    /// The duties due at this end step (not ones made during it), removed from the list.
+    QList<EndStepDuty> takeDueEndStepDuties();
     const QList<EndOfTurnBuff> &getEotBuffs() const
     {
         return eotBuffs;
