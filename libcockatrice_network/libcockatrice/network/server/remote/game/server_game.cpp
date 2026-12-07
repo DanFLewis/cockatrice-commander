@@ -2276,6 +2276,10 @@ void Server_Game::setActivePlayer(int _activePlayer)
     endStepHandled = false;
     offeredPhasesThisTurn = 0;
     stopsNotifiedThisTurn = 0;
+    spellsCastLastTurn.clear();
+    for (auto it = spellsCastThisTurn.cbegin(); it != spellsCastThisTurn.cend(); ++it) {
+        spellsCastLastTurn.insert(it.key(), it.value().size());
+    }
     spellsCastThisTurn.clear();
     turnHistory = std::make_shared<rules::TurnHistory>();
     historyAtCommandStart = turnHistory;

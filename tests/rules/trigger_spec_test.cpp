@@ -117,7 +117,12 @@ TEST(TriggerSpecPhase, SupportedShapesMatchThePhaseEvent)
 {
     for (const QString &p : QStringList{"Phase$ Upkeep | ValidPlayer$ You", "Phase$ Upkeep | ValidPlayer$ Player",
                                         "Phase$ End of Turn | ValidPlayer$ Opponent", "Phase$ BeginCombat",
-                                        "Phase$ Upkeep | ValidPlayer$ You | OptionalDecider$ You"}) {
+                                        "Phase$ Upkeep | ValidPlayer$ You | OptionalDecider$ You",
+                                        "Phase$ End Of Turn | ValidPlayer$ Player.Opponent",
+                                        "Phase$ Upkeep | TriggerZones$ Graveyard", "Phase$ Upkeep | TriggerZones$ Command",
+                                        "Phase$ Upkeep | TriggerZones$ Exile", "Phase$ Upkeep | TriggerZones$ Battlefield,Graveyard",
+                                        "Phase$ Upkeep | WerewolfTransformCondition$ True | TriggerZones$ Battlefield",
+                                        "Phase$ Upkeep | WerewolfUntransformCondition$ True | TriggerZones$ Battlefield"}) {
         const TriggerSpec s = phaseSpec(p);
         EXPECT_TRUE(s.supported()) << p.toStdString();
         EXPECT_TRUE(s.phaseReady) << p.toStdString();
@@ -136,6 +141,7 @@ TEST(TriggerSpecPhase, UnsupportedShapesKeepAReason)
         {"Phase$ Upkeep | IsPresent$ Creature | PresentCompare$ XX1", "trigger-param:Phase.PresentCompare"},
         {"Phase$ Upkeep | OptionalDecider$ Opponent", "trigger-param:Phase.OptionalDecider"},
         {"Phase$ Upkeep | ValidPlayer$ Player.Other", "trigger-param:Phase.ValidPlayer"},
+        {"Phase$ Upkeep | TriggerZones$ Hand", "trigger-param:Phase.TriggerZones"},
     };
     for (const auto &[p, reason] : cases) {
         const TriggerSpec s = phaseSpec(p);
@@ -160,6 +166,19 @@ TEST(TriggerSpecPhase, YourUpkeepAndPlayerFilters)
     EXPECT_TRUE(opp.phaseReady);
     EXPECT_EQ(opp.phase, 10);
     EXPECT_EQ(opp.player, TriggerSpec::PlayerFilter::Opponent);
+}
+
+TEST(TriggerSpecPhase, WerewolfConditionsAndWatchZones)
+{
+    EXPECT_EQ(phaseSpec("Phase$ Upkeep | WerewolfTransformCondition$ True").werewolf,
+              TriggerSpec::WerewolfCondition::NoSpellsLastTurn);
+    EXPECT_EQ(phaseSpec("Phase$ Upkeep | WerewolfUntransformCondition$ True").werewolf,
+              TriggerSpec::WerewolfCondition::TwoSpellsLastTurn);
+    EXPECT_EQ(phaseSpec("Phase$ Upkeep").werewolf, TriggerSpec::WerewolfCondition::None);
+    const TriggerSpec grave = phaseSpec("Phase$ Upkeep | TriggerZones$ Graveyard");
+    EXPECT_TRUE(grave.watchesFrom(QStringLiteral("grave")));
+    EXPECT_FALSE(grave.watchesFrom(QStringLiteral("table")));
+    EXPECT_EQ(phaseSpec("Phase$ End Of Turn").phase, 10);
 }
 
 TEST(TriggerSpecPhase, PhaseNamesMapToNumbers)
@@ -194,7 +213,8 @@ TEST(TriggerSpecPhase, OtherParametersAreNotReady)
     EXPECT_TRUE(presentSecond.unsupported.contains("trigger-param:Phase.IsPresent2"));
     EXPECT_FALSE(phaseSpec("Phase$ Upkeep | PlayerTurn$ True").phaseReady);
     EXPECT_FALSE(phaseSpec("Phase$ Upkeep | OpponentTurn$ True").phaseReady);
-    EXPECT_FALSE(phaseSpec("Phase$ Upkeep | TriggerZones$ Graveyard").phaseReady);
+    EXPECT_FALSE(phaseSpec("Phase$ Upkeep | TriggerZones$ Hand").phaseReady);
+    EXPECT_TRUE(phaseSpec("Phase$ Upkeep | TriggerZones$ Graveyard").phaseReady);
     EXPECT_FALSE(phaseSpec("Phase$ Upkeep | Bogus$ 1").phaseReady);
     EXPECT_FALSE(phaseSpec("Phase$ Upkeep | ValidPlayer$ Player.Other").phaseReady);
 }
