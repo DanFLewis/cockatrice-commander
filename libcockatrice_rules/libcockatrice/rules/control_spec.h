@@ -71,6 +71,11 @@ struct ControlSpec
     bool staticCommandCheck = false; ///< `StaticCommandCheck`: the static's condition stops holding
     Duration duration = Duration::Indefinite;
 
+    /// ExchangeControl: the two permanents must share a card type (`TargetsWithSameCardType$`) or be controlled by
+    /// different players (`TargetsWithDifferentControllers$`); otherwise the exchange does nothing (CR 701.12b).
+    bool sameCardType = false;
+    bool differentControllers = false;
+
     bool untap = false;         ///< `Untap$ True`: untap the permanent when control changes
     QStringList addKeywords;    ///< `AddKWs$ Haste & Flying`, one entry per keyword
 
