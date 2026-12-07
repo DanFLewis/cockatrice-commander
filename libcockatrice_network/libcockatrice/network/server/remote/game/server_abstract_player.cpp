@@ -2289,9 +2289,9 @@ Response::ResponseCode Server_AbstractPlayer::cmdChangeZoneProperties(const Comm
 
     // Neither value changed -> error.
     bool alwaysRevealChanged =
-        cmd.has_always_reveal_top_card() && zone->getAlwaysRevealTopCard() != cmd.always_reveal_top_card();
+        cmd.has_always_reveal_top_card() && zone->getOwnAlwaysRevealTopCard() != cmd.always_reveal_top_card();
     bool alwaysLookAtTopChanged =
-        cmd.has_always_look_at_top_card() && zone->getAlwaysLookAtTopCard() != cmd.always_look_at_top_card();
+        cmd.has_always_look_at_top_card() && zone->getOwnAlwaysLookAtTopCard() != cmd.always_look_at_top_card();
     if (!alwaysRevealChanged && !alwaysLookAtTopChanged) {
         return Response::RespContextError;
     }

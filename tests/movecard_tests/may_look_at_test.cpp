@@ -442,6 +442,37 @@ TEST_F(MayLookAtTest, TurningTheSettingOffWhileAStaticHoldsItIsAnsweredWithTheEf
     EXPECT_TRUE(uis[1]->zoneEvents.last().always_reveal_top_card());
 }
 
+TEST_F(MayLookAtTest, TurningTheSettingOnWhileAStaticHoldsItIsAcceptedAndStored)
+{
+    startGame();
+    Server_Player *me = players[0];
+    Server_CardZone *deck = zone(me, ZoneNames::DECK);
+
+    // Look-at: Traveling Chocobo forces it on; the player's own request is still accepted and stored.
+    Server_Card *chocobo = cast(me, QStringLiteral("Traveling Chocobo"));
+    ASSERT_NE(chocobo, nullptr);
+    ASSERT_TRUE(deck->getAlwaysLookAtTopCard());
+    ASSERT_FALSE(deck->getOwnAlwaysLookAtTopCard());
+    GameCommand lookCommand;
+    auto *look = lookCommand.MutableExtension(Command_ChangeZoneProperties::ext);
+    look->set_zone_name(ZoneNames::DECK);
+    look->set_always_look_at_top_card(true);
+    ASSERT_EQ(run(me, lookCommand), Response::RespOk);
+    EXPECT_TRUE(deck->getOwnAlwaysLookAtTopCard());
+    ASSERT_EQ(move(me, ZoneNames::TABLE, chocobo->getId(), ZoneNames::GRAVE), Response::RespOk);
+    EXPECT_TRUE(deck->getAlwaysLookAtTopCard());
+
+    // Reveal: the same through Oracle of Mul Daya.
+    Server_Card *oracle = cast(me, QStringLiteral("Oracle of Mul Daya"));
+    ASSERT_NE(oracle, nullptr);
+    ASSERT_TRUE(deck->getAlwaysRevealTopCard());
+    ASSERT_FALSE(deck->getOwnAlwaysRevealTopCard());
+    ASSERT_EQ(setManual(me, true), Response::RespOk);
+    EXPECT_TRUE(deck->getOwnAlwaysRevealTopCard());
+    ASSERT_EQ(move(me, ZoneNames::TABLE, oracle->getId(), ZoneNames::GRAVE), Response::RespOk);
+    EXPECT_TRUE(deck->getAlwaysRevealTopCard());
+}
+
 TEST_F(MayLookAtTest, AutomationOffShowsNothing)
 {
     startGame(false);
