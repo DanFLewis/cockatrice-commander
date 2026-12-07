@@ -105,6 +105,7 @@ set(MOVECARD_STANDARD_TESTS
   morph_test
   multi_targets_test
   multiply_counter_test
+  must_block_test
   mutators_test
   ninjutsu_test
   optional_attack_cost_test

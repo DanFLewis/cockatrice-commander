@@ -94,6 +94,10 @@ struct EndOfTurnBuff
     /// attack a player other than this one if able; the buff lapses when that player's next turn begins
     /// (`untilControllerId` is the same player).
     int goadedBy = -1;
+    /// COMBAT-REQS: MustBlock. The permanent blocks this attacker (player id, card id) this turn if able; -1: not a
+    /// must-block buff. Advisory like goad: combatRestrictionIssues reports a blocker that doesn't meet it.
+    int mustBlockAttackerPlayerId = -1;
+    int mustBlockAttackerCardId = -1;
     /// API-SMALL-1: Fog. All combat damage this turn is prevented. A game-wide buff (card id -1, keyed to the player
     /// whose effect made it), ended with the other buffs at the turn's end.
     bool combatFog = false;
@@ -131,13 +135,15 @@ struct EndOfTurnBuff
     {
         return targetPlayerId == o.targetPlayerId && targetCardId == o.targetCardId && addPower == o.addPower &&
                addToughness == o.addToughness && addKeywords == o.addKeywords && removeKeywords == o.removeKeywords &&
-               goadedBy == o.goadedBy && combatFog == o.combatFog && sourceName == o.sourceName &&
-               regenShield == o.regenShield && preventAmount == o.preventAmount && setsPT == o.setsPT &&
-               setPower == o.setPower && setToughness == o.setToughness && addTypes == o.addTypes &&
-               permanent == o.permanent && untilControllerId == o.untilControllerId && addTriggers == o.addTriggers &&
-               grantProviderId == o.grantProviderId && removeCardTypes == o.removeCardTypes &&
-               removeSubTypes == o.removeSubTypes && removeCreatureTypes == o.removeCreatureTypes &&
-               changesColors == o.changesColors && overwriteColors == o.overwriteColors && colors == o.colors;
+               goadedBy == o.goadedBy && mustBlockAttackerPlayerId == o.mustBlockAttackerPlayerId &&
+               mustBlockAttackerCardId == o.mustBlockAttackerCardId && combatFog == o.combatFog &&
+               sourceName == o.sourceName && regenShield == o.regenShield && preventAmount == o.preventAmount &&
+               setsPT == o.setsPT && setPower == o.setPower && setToughness == o.setToughness &&
+               addTypes == o.addTypes && permanent == o.permanent && untilControllerId == o.untilControllerId &&
+               addTriggers == o.addTriggers && grantProviderId == o.grantProviderId &&
+               removeCardTypes == o.removeCardTypes && removeSubTypes == o.removeSubTypes &&
+               removeCreatureTypes == o.removeCreatureTypes && changesColors == o.changesColors &&
+               overwriteColors == o.overwriteColors && colors == o.colors;
     }
 };
 
