@@ -603,7 +603,9 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             continue;
         }
         if (key == QLatin1String("LibraryPosition") && allowed.contains(key) && value.trimmed() != QLatin1String("0") &&
-            value.trimmed() != QLatin1String("-1")) {
+            value.trimmed() != QLatin1String("-1") &&
+            !(value.trimmed() == QLatin1String("1") && ability.api == QLatin1String("ChangeZone") &&
+              ability.has(QStringLiteral("AlternativeDecider")))) { // CHANGEZONE-V3: zone.cpp checks the rest
             reasons.append(QStringLiteral("expr:%1.%2").arg(ability.api, key));
             continue;
         }
