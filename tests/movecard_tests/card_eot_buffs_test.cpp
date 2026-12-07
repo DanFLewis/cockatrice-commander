@@ -124,11 +124,7 @@ const char *kScripts[][2] = {
               "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | Duration$ UntilHostLeavesPlay\n"},
     {"ward", "Name:Test Warding\nManaCost:W\nTypes:Instant\n"
              "A:SP$ Pump | ValidTgts$ Creature | KW$ Protection from red\n"},
-    {"ogre", "Name:Test Ogre
-ManaCost:2 R
-Types:Creature Ogre
-PT:3/1
-"},
+    {"ogre", "Name:Test Ogre\nManaCost:2 R\nTypes:Creature Ogre\nPT:3/1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"banner", "Name:Test Banner\nManaCost:2 W\nTypes:Enchantment\n"
                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
@@ -671,7 +667,7 @@ TEST_F(EotBuffsTest, RealHiddenKeywordsAreSupportedAndAutomationOffChangesNothin
     EXPECT_FALSE(resolved(ges));
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
     EXPECT_FALSE(ogre->getDoesntUntapOnce());
-    EXPECT_TRUE(reasonsFor("Name:Test Spell\nManaCost:G\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | KW$ HIDDEN CARDNAME can't block.\n\").isEmpty());
+    EXPECT_TRUE(reasonsFor("Name:Test Spell\nManaCost:G\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | KW$ HIDDEN CARDNAME can't block.\n").isEmpty());
 }
 
 TEST_F(EotBuffsTest, RealCantBlockRefusesTheBlockerAndUndoAllowsItAgain)
