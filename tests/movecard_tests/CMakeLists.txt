@@ -1,5 +1,10 @@
 include(${CMAKE_CURRENT_LIST_DIR}/test-list.cmake)
 
+# gap_guard_test scans the sources; give it the tree root so it works from any working directory.
+set_source_files_properties(
+  gap_guard_test.cpp PROPERTIES COMPILE_DEFINITIONS "COCKATRICE_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\""
+)
+
 foreach(movecard_test IN LISTS MOVECARD_STANDARD_TESTS)
   cockatrice_add_test(
     NAME
