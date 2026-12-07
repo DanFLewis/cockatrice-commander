@@ -125,8 +125,10 @@ TEST(TriggerAttacks, UnsupportedShapesNameTheirReason)
               QStringList{"trigger-zone:TriggerZones.Exile"});
     EXPECT_TRUE(
         reasons("Mode$ Attacks | ValidCard$ Card.IsCommander+YouOwn | TriggerZones$ Graveyard | Execute$ X").isEmpty());
-    EXPECT_EQ(reasons("Mode$ AttackersDeclared | ValidAttackers$ Creature | ValidAttackersAmount$ GE3 | Execute$ X"),
+    EXPECT_EQ(reasons("Mode$ AttackersDeclared | ValidAttackers$ Creature | ValidAttackersAmount$ Many | Execute$ X"),
               QStringList{"trigger-param:AttackersDeclared.ValidAttackersAmount"});
+    EXPECT_TRUE(reasons("Mode$ AttackersDeclared | ValidAttackers$ Creature | ValidAttackersAmount$ GE3 | Execute$ X")
+                    .isEmpty());
     EXPECT_EQ(reasons("Mode$ AttackersDeclared | AttackingPlayer$ Player.EnchantedBy | Execute$ X"),
               QStringList{"trigger-param:AttackersDeclared.AttackingPlayer"});
     EXPECT_EQ(reasons("Mode$ AttackersDeclared | AttackedTarget$ Player.hasInitiative | Execute$ X"),
@@ -135,8 +137,9 @@ TEST(TriggerAttacks, UnsupportedShapesNameTheirReason)
 
 TEST(TriggerAttacks, OtherAttackModesStayUnsupported)
 {
-    EXPECT_EQ(specOf("Mode$ AttackersDeclaredOneTarget | Execute$ X").unsupported,
-              QStringList{"trigger:AttackersDeclaredOneTarget"});
+    EXPECT_TRUE(specOf("Mode$ AttackersDeclaredOneTarget | Execute$ X").unsupported.isEmpty());
+    EXPECT_EQ(specOf("Mode$ AttackersDeclaredOneTarget | Execute$ X").event,
+              TriggerSpec::Event::AttackersDeclaredOneTarget);
     EXPECT_EQ(specOf("Mode$ Attacks | ValidCard$ Card.Self | Execute$ X").event, TriggerSpec::Event::Attacks);
 }
 

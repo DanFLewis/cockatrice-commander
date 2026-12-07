@@ -44,13 +44,19 @@ struct AttacksSpec
         Opponent
     };
 
-    bool declaredBatch = false; ///< Mode$ AttackersDeclared (once per declaration) instead of Mode$ Attacks (per attacker)
+    bool declaredBatch = false; ///< Mode$ AttackersDeclared (once per declaration) or AttackersDeclaredOneTarget (once
+                                ///< per attacked target) instead of Mode$ Attacks (per attacker)
     ValidSelector attackers;    ///< `ValidCard$` (Attacks) or `ValidAttackers$` (AttackersDeclared; absent means any card)
     bool selfOnly = false;      ///< `ValidCard$ Card.Self` exactly
     TriggerSelfState selfState; ///< Attacks: `IsSaddled` / `wasCastByYou` lifted out of `ValidCard$`
     AttackTargets attacked;     ///< `Attacked$` / `AttackedTarget$`
     Who attackingPlayer = Who::Any; ///< `AttackingPlayer$` (AttackersDeclared)
     bool alone = false;         ///< `Alone$ True`: the attacker is the only creature declared
+    bool hasAmount =
+        false;        ///< `ValidAttackersAmount$`: how many attackers pass `ValidAttackers$` (EQ/NE/GE/GT/LE/LT + N)
+    QString amountOp; ///< the comparison written, "GE"
+    int amountN = 0;  ///< ...and the number it compares to
+    [[nodiscard]] bool amountHolds(int count) const;
     bool optional = false;      ///< `OptionalDecider$ You`
     QString execute;            ///< the `Execute$` SVar name
 

@@ -106,4 +106,8 @@ message ServerInfo_Card {
     // ALTER-ATTRIBUTE: true for a suspected permanent (it has menace and can't block); omitted otherwise. Reported even
     // when card effects are not automated.
     optional bool suspected = 44;
+
+    // TRIGGER-MODES-4: the names of a Room permanent's unlocked doors (its halves; the others are locked); omitted
+    // while none is unlocked and off the battlefield. Reported even when card effects are not automated.
+    repeated string unlocked_doors = 45;
 }
