@@ -156,9 +156,29 @@ TEST(StaticCondition, UnsupportedShapesReportReasons)
     EXPECT_TRUE(parse("Mode$ Continuous | CheckSVar$ X | SVarCompare$ GE").reasons.contains("compare:GE"));
     EXPECT_TRUE(parse("Mode$ Continuous | IsPresent$ Card | PresentZone$ Stack").reasons.contains("zone:Stack"));
     EXPECT_TRUE(parse("Mode$ Continuous | IsPresent$ Card | IsPresent2$ Card").reasons.contains("param:IsPresent2"));
-    EXPECT_TRUE(parse("Mode$ Continuous | CheckSVar$ X | CheckSecondSVar$ Y").reasons.contains("param:CheckSecondSVar"));
+    EXPECT_TRUE(parse("Mode$ Continuous | CheckSVar$ X | CheckThirdSVar$ Y").reasons.contains("param:CheckThirdSVar"));
     EXPECT_TRUE(parse("Mode$ Continuous | SVarCompare$ GE2").reasons.contains("param:SVarCompare"));
     EXPECT_TRUE(parse("Mode$ Continuous | PresentCompare$ GE2").reasons.contains("param:PresentCompare"));
+}
+
+TEST(StaticCondition, SecondSVarIsAndedWithTheFirst)
+{
+    const StaticCondition c = parse("Mode$ Continuous | CheckSVar$ X | CheckSecondSVar$ Y | SecondSVarCompare$ GE2");
+    EXPECT_TRUE(c.isSupported());
+    EXPECT_TRUE(c.hasSecondSVarCheck);
+    StaticConditionCounts counts;
+    counts.svar = 1;
+    counts.secondSvar = 2;
+    EXPECT_EQ(c.evaluate(counts), Match::Yes);
+    counts.secondSvar = 1;
+    EXPECT_EQ(c.evaluate(counts), Match::No);
+    counts.secondSvar = 2;
+    counts.svar = 0;
+    EXPECT_EQ(c.evaluate(counts), Match::No);
+    counts.svar = 1;
+    counts.secondSvar.reset();
+    EXPECT_EQ(c.evaluate(counts), Match::Unknown);
+    EXPECT_TRUE(parse("Mode$ Continuous | SecondSVarCompare$ GE2").reasons.contains("param:SecondSVarCompare"));
 }
 
 TEST(StaticCondition, CompareHelper)

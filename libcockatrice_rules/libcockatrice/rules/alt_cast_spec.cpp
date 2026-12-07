@@ -271,7 +271,7 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
     out.valid = true;
     static const QStringList known = {"Mode",      "ValidSA",   "ValidCard",  "ValidPlayer",   "Cost",
                                       "EffectZone", "Description", "IsPresent", "PresentCompare", "PresentZone",
-                                      "Condition", "CheckSVar", "SVarCompare"};
+                                      "Condition", "CheckSVar", "SVarCompare", "CheckSecondSVar", "SecondSVarCompare"};
     for (const auto &pair : line.params) {
         if (!known.contains(pair.first)) {
             out.reasons.append(QStringLiteral("param:") + pair.first);

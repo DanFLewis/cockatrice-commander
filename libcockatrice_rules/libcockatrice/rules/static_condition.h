@@ -38,6 +38,8 @@ struct StaticConditionCounts
 {
     std::optional<int> svar;            ///< the value of the CheckSVar$ expression
     std::optional<int> svarOperand;     ///< the SVar named by SVarCompare$, when it names one
+    std::optional<int> secondSvar;        ///< the value of the CheckSecondSVar$ expression
+    std::optional<int> secondSvarOperand; ///< the SVar named by SecondSVarCompare$, when it names one
     std::optional<int> present;         ///< how many objects match the IsPresent$ selector in presentZone
     std::optional<int> presentOperand;  ///< the SVar named by PresentCompare$, when it names one
     std::optional<bool> named;          ///< whether the `Condition$ <name>` holds, when it can be told
@@ -49,7 +51,7 @@ struct StaticConditionCounts
  * matching objects exist). When both are present, both must hold. Pure: the parser only records what to
  * measure; the caller measures it and passes the numbers to evaluate().
  *
- * Anything else that gates a static (any other `Condition$`, `IsPresent2$`, `CheckSecondSVar$`, `PresentPlayer$`,
+ * Anything else that gates a static (any other `Condition$`, `IsPresent2$`, `CheckThirdSVar$`, `PresentPlayer$`,
  * an unparseable compare, an unsupported selector or zone) makes the condition unsupported: evaluate()
  * answers Unknown and the reasons name the parameters for the coverage report.
  */
@@ -59,6 +61,9 @@ struct StaticCondition
     bool hasSVarCheck = false;
     QString svarName; ///< CheckSVar$ as written: an SVar name or a `Count$...` expression
     ConditionCompare svarCompare;
+    bool hasSecondSVarCheck = false; ///< CheckSecondSVar$: a second expression, ANDed with the first
+    QString secondSvarName;
+    ConditionCompare secondSvarCompare;
     bool hasPresence = false;
     ValidSelector presentSelector;
     QString presentZone = QStringLiteral("Battlefield"); ///< Battlefield or Graveyard
