@@ -23,6 +23,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
+#include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <optional>
@@ -855,6 +856,22 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         if (verdict.zone.isEmpty()) {
             verdict.blocker = applied;
             verdict.redirector = nullptr;
+        }
+    }
+    // KW-MADNESS (CR 702.35a): a card with madness that would be discarded is exiled instead, the card's own
+    // replacement from the hand. With another redirect also applying the owner would choose the order: by hand.
+    if (!verdict.blocker && affected && origin == QLatin1String("Hand") && !affected->getFaceDown()) {
+        const rules::CardFace *madnessFace = faceOf(library, affected);
+        if (madnessFace &&
+            rules::AltCastSpec::firstSupported(*madnessFace, rules::AltCastSpec::Madness).kind != rules::AltCastSpec::None) {
+            if (verdict.redirector) {
+                verdict.blocker = verdict.redirector;
+                verdict.redirector = nullptr;
+            } else {
+                verdict.redirector = affected;
+                verdict.zone = QString::fromLatin1(ZoneNames::EXILE);
+                verdict.libraryPosition = 0;
+            }
         }
     }
     // ALT-S2: an unearthed permanent that would go to the graveyard is exiled instead (the card's own replacement).

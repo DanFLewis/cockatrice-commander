@@ -1735,6 +1735,16 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                               : QStringLiteral("priced with its Flashback cost"));
                     }
                 }
+                // KW-MADNESS: a card cast from exile after being discarded is cast for its madness cost (CR 702.35).
+                if (spell->getMadness() == Server_Card::MadnessCast &&
+                    spell->getCastFromZone() == QLatin1String(ZoneNames::EXILE)) {
+                    const rules::AltCastSpec madness =
+                        rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Madness);
+                    if (madness.kind != rules::AltCastSpec::None) {
+                        cost = madness.cost;
+                        result.issues << QStringLiteral("priced with its madness cost");
+                    }
+                }
                 // KW-FORETELL: a foretold card cast from exile is priced with its foretell cost, but not in the turn it
                 // was foretold (CR 702.143a). A payment sent explicitly is only checked against it.
                 if (spell->getCastFromZone() == QLatin1String(ZoneNames::EXILE) && spell->getForetoldEpoch() >= 0) {

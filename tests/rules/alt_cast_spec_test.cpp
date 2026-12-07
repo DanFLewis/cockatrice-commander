@@ -150,6 +150,14 @@ TEST(AltCastSpec, KickerTooManyFieldsIsUnsupported)
     EXPECT_TRUE(parse("Kicker:1:2:3").reasons.contains("field:extra"));
 }
 
+TEST(AltCastSpec, MadnessIsAnAltCastKeyword)
+{
+    const AltCastSpec s = parse("Madness:1 R");
+    EXPECT_EQ(s.kind, AltCastSpec::Madness);
+    EXPECT_TRUE(s.isSupported());
+    EXPECT_FALSE(parse("Madness").isSupported());
+}
+
 TEST(AltCastSpec, MultikickerAndBuyback)
 {
     EXPECT_EQ(parse("Multikicker:1 W").kind, AltCastSpec::Multikicker);

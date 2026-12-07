@@ -367,6 +367,12 @@ void Server_Game::closePrompt(int reason, const QString &why, GameEventStorage &
         notice.set_reason(why.toStdString());
         ges.enqueueGameEvent(notice, pending.casterId);
     }
+    // KW-MADNESS: an unanswered question puts the card into the graveyard (an answer handles its own outcome).
+    if (pending.madness && reason != Event_PromptClosed::ANSWERED) {
+        if (auto *owner = qobject_cast<Server_Player *>(getPlayers().value(pending.casterId, nullptr))) {
+            owner->madnessToGraveyard(pending.cardId, ges);
+        }
+    }
     // KW-CREW-COST: the Crew cost was never paid, so the activation did not happen: the ability leaves the stack.
     if (pending.crewNeeded >= 0 && (reason == Event_PromptClosed::CANCELLED || reason == Event_PromptClosed::TIMEOUT ||
                                     reason == Event_PromptClosed::STALE)) {
