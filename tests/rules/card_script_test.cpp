@@ -285,6 +285,74 @@ TEST(ScriptSupport, ReplacementOrNonAdditiveStaticVetoesTheWholeFace)
     EXPECT_FALSE(s.anythingAutomated(face));
 }
 
+TEST(ScriptSupport, ScopedVetoesAllowEvendoStyleEtbAndManaWhileReportingVeto)
+{
+    CardFace face;
+    face.name = QStringLiteral("Test Evendo");
+    face.types = QStringLiteral("Land Planet");
+    face.replacements.append(ScriptAbility::parse(
+        "Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ ETBTapped"));
+    face.svars.insert("ETBTapped", "DB$ Tap | Defined$ Self | ETB$ True");
+    face.abilities.append(ScriptAbility::parse("AB$ Mana | Cost$ T | Produced$ G"));
+    face.keywords.append("Station");
+    face.statics.append(ScriptAbility::parse(
+        "Mode$ Continuous | AffectedDefined$ Self | Station$ 12 | AddAbility$ EvendoMana | Description$ STATION 12+"));
+    face.svars.insert("EvendoMana", "AB$ Mana | Cost$ G T | Produced$ G | Amount$ X");
+    face.svars.insert("X", "Count$Valid Creature.YouCtrl");
+
+    const FaceSupport s = checkSupport(face);
+    EXPECT_TRUE(s.vetoed);
+    EXPECT_TRUE(s.vetoedByStatic);
+    EXPECT_FALSE(s.etbVetoed);
+    EXPECT_FALSE(s.abilitiesVetoed);
+    EXPECT_TRUE(s.hasAutomatedEtb(face));
+    ASSERT_EQ(s.abilities.size(), 1);
+    EXPECT_TRUE(s.abilities[0].supported);
+}
+
+TEST(ScriptSupport, ScopedVetoesClassifyStaticsAndReplacementsConservatively)
+{
+    // Unsupported Moved -> Battlefield replacement vetoes both ETB and printed abilities.
+    {
+        CardFace face;
+        face.replacements.append(ScriptAbility::parse("Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield"));
+        face.abilities.append(ScriptAbility::parse("AB$ Mana | Cost$ T | Produced$ G"));
+        const FaceSupport s = checkSupport(face);
+        EXPECT_TRUE(s.vetoed);
+        EXPECT_TRUE(s.etbVetoed);
+        EXPECT_TRUE(s.abilitiesVetoed);
+        EXPECT_FALSE(s.hasAutomatedEtb(face));
+        EXPECT_FALSE(s.abilities[0].supported);
+    }
+    // Unsupported AddType$ / SetPower$ / unknown static mode vetoes both ETB and abilities.
+    for (const char *line : {"Mode$ Continuous | Affected$ Creature | SetPower$ 1",
+                             "Mode$ Continuous | Affected$ Land | AddType$ Island | Condition$ Custom",
+                             "Mode$ Frobnicate | Affected$ Creature"}) {
+        CardFace face;
+        face.statics.append(ScriptAbility::parse(line));
+        const FaceSupport s = checkSupport(face);
+        EXPECT_TRUE(s.vetoed) << line;
+        EXPECT_TRUE(s.etbVetoed) << line;
+        EXPECT_TRUE(s.abilitiesVetoed) << line;
+    }
+    // Cost-modifying / activation-blocking statics do not veto ETB, but do veto printed abilities.
+    for (const char *line : {"Mode$ ReduceCost | ValidCard$ Card.Self | Amount$ X",
+                             "Mode$ CantBeActivated | ValidCard$ Card.Self | Condition$ Custom"}) {
+        CardFace face;
+        face.replacements.append(ScriptAbility::parse(
+            "Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ ETBTapped"));
+        face.svars.insert("ETBTapped", "DB$ Tap | Defined$ Self | ETB$ True");
+        face.statics.append(ScriptAbility::parse(line));
+        face.abilities.append(ScriptAbility::parse("AB$ Draw | Cost$ T | NumCards$ 1"));
+        const FaceSupport s = checkSupport(face);
+        EXPECT_TRUE(s.vetoed) << line;
+        EXPECT_FALSE(s.etbVetoed) << line;
+        EXPECT_TRUE(s.abilitiesVetoed) << line;
+        EXPECT_TRUE(s.hasAutomatedEtb(face)) << line;
+        EXPECT_FALSE(s.abilities[0].supported) << line;
+    }
+}
+
 TEST(ScriptSupport, PlainCombatKeywordGrantsDoNotVetoTheFace)
 {
     for (const char *line : {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying & First Strike",
@@ -691,7 +759,7 @@ TEST(ScriptSupport, CleanupNoRegenAndSingleTargetCountsAreSupported)
     const FaceSupport s = checkSupport(face);
     EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(", ").toStdString();
     EXPECT_TRUE(s.abilities[1].supported) << s.abilities[1].reasons.join(", ").toStdString();
-    EXPECT_EQ(s.abilities[2].reasons, QStringList{"targets:many"});
+    EXPECT_EQ(s.abilities[2].reasons, QStringList{"expr:Destroy.TargetMax"});
 }
 
 TEST(ScriptSupport, DefinedPlayersAndValidCardsAreChecked)
@@ -953,13 +1021,42 @@ TEST(TokenEffectParse, UnsupportedPartsAreNamed)
 {
     auto reasons = [](const char *text) { return TokenEffect::parse(ScriptAbility::parse(text)).unsupported; };
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | RememberTokens$ True"), QStringList{"token-param:RememberTokens"});
-    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenOwner$ Opponent"), QStringList{"token-owner:Opponent"});
+    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenOwner$ BogusOwner"), QStringList{"token-owner:BogusOwner"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenAmount$ X"), QStringList{"expr:Token.TokenAmount"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenAmount$ 0"), QStringList{"expr:Token.TokenAmount"});
     EXPECT_EQ(reasons("SP$ Token | TokenAmount$ 2"), QStringList{"token-script:"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a b!"), QStringList{"token-script:a b!"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenPower$ 3 | TokenToughness$ 3"),
               (QStringList{"token-param:TokenPower", "token-param:TokenToughness"}));
+}
+
+TEST(TokenEffectParse, TokenOwnerPlayerSpecFormsAndScope)
+{
+    EXPECT_EQ(TokenEffect::parse(ScriptAbility::parse("SP$ Token | TokenScript$ a")).owner.kind, PlayerSpec::Kind::You);
+    EXPECT_EQ(TokenEffect::parse(ScriptAbility::parse("SP$ Token | TokenScript$ a | TokenOwner$ Opponent")).owner.kind,
+              PlayerSpec::Kind::Opponents);
+    EXPECT_EQ(TokenEffect::parse(ScriptAbility::parse("SP$ Token | TokenScript$ a | TokenOwner$ Player")).owner.kind,
+              PlayerSpec::Kind::Each);
+    EXPECT_EQ(TokenEffect::parse(
+                  ScriptAbility::parse("DB$ Token | TokenScript$ a | TokenOwner$ TriggeredCardController"))
+                  .owner.kind,
+              PlayerSpec::Kind::TriggeredCardController);
+
+    CardFace triggeredFace;
+    triggeredFace.triggers.append(ScriptAbility::parse(
+        "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigTok"));
+    triggeredFace.svars.insert("TrigTok", "DB$ Token | TokenScript$ w_1_1_test | TokenOwner$ TriggeredCardController");
+    const FaceSupport trigSupport = checkSupport(triggeredFace);
+    ASSERT_EQ(trigSupport.abilities.size(), 1);
+    EXPECT_TRUE(trigSupport.abilities[0].supported) << trigSupport.abilities[0].reasons.join(", ").toStdString();
+
+    CardFace spellFace;
+    spellFace.abilities.append(
+        ScriptAbility::parse("SP$ Token | TokenScript$ w_1_1_test | TokenOwner$ TriggeredCardController"));
+    const FaceSupport spellSupport = checkSupport(spellFace);
+    ASSERT_EQ(spellSupport.abilities.size(), 1);
+    EXPECT_FALSE(spellSupport.abilities[0].supported);
+    EXPECT_TRUE(spellSupport.abilities[0].reasons.contains("token-owner:TriggeredCardController"));
 }
 
 TEST(ScriptSupport, TokenSpellIsSupportedAloneAndAfterDraw)
@@ -1884,6 +1981,50 @@ TEST(ImmediateTriggerAndPlaySupport, RejectsMissingRememberedOrInvalidContext)
     EXPECT_FALSE(checkSupport(playNoRem.faces[0]).abilities[0].supported);
 }
 
+TEST(ScriptSupport, PutCounterAmountFromAnEarlierLinksTarget)
+{
+    // PUTCOUNTER-NUM: Exile target permanent; put X +1/+1 counters on target creature you control, X its mana value.
+    CardFace spell;
+    spell.abilities.append(ScriptAbility::parse(
+        "SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Artifact | SubAbility$ DBPut"));
+    spell.svars.insert("DBPut", "DB$ PutCounter | ValidTgts$ Creature.YouCtrl | CounterType$ P1P1 | CounterNum$ X");
+    spell.svars.insert("X", "ParentTargeted$CardManaCost");
+    EXPECT_TRUE(checkSupport(spell).abilities[0].supported);
+
+    // Alone, the link has no earlier target: its own arrow is not the parent's.
+    CardFace alone;
+    alone.abilities.append(ScriptAbility::parse("SP$ PutCounter | ValidTgts$ Creature.YouCtrl | CounterType$ P1P1 | CounterNum$ X"));
+    alone.svars.insert("X", "ParentTargeted$CardManaCost");
+    EXPECT_TRUE(checkSupport(alone).abilities[0].reasons.contains("expr:PutCounter.CounterNum"));
+
+    // Choices$ (counter family) with the exiled creature's power read from the earlier target.
+    CardFace choose;
+    choose.abilities.append(ScriptAbility::parse(
+        "SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | SubAbility$ DBPut"));
+    choose.svars.insert("DBPut", "DB$ PutCounter | Choices$ Creature.YouCtrl | CounterType$ P1P1 | CounterNum$ X");
+    choose.svars.insert("X", "Targeted$CardPower");
+    EXPECT_TRUE(checkSupport(choose).abilities[0].supported);
+}
+
+TEST(ScriptSupport, PutCounterAmountRealScripts)
+{
+    const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+    if (folder.isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    CardScriptLibrary library;
+    ASSERT_GT(library.index(folder), 0);
+    for (const char *name : {"Ruinous Intrusion", "Astarion's Thirst", "Railway Brawler"}) {
+        const auto found = library.find(QString::fromUtf8(name));
+        ASSERT_TRUE(found) << name;
+        const FaceSupport support = checkSupport(found.script->faces[0]);
+        EXPECT_FALSE(support.abilities.isEmpty()) << name;
+        for (const AbilitySupport &a : support.abilities) {
+            EXPECT_FALSE(a.reasons.contains("expr:PutCounter.CounterNum")) << name;
+        }
+    }
+}
+
 TEST(ScriptSupport, TargetedControllerChainedAndStandaloneGating)
 {
     // Exile target creature; its controller gains life equal to its power (Targeted$CardPower across a subability).
@@ -2029,4 +2170,58 @@ TEST(CardScriptLibrary, FoldedNamesFindAccentsQuotesAndSlashSpacing)
     EXPECT_TRUE(library.find("Test Up//Test Down"));
     EXPECT_FALSE(library.find("Test Clouds Edge"));
     EXPECT_EQ(CardScriptLibrary::foldName(QString::fromUtf8("  \u00c6ther  Vial ")), QString::fromUtf8("aether vial"));
+}
+
+TEST(ManualTokenTypes, ParseTypeLineNormalizesDashesTokenAndCase)
+{
+    EXPECT_EQ(parseTypeLine(QString::fromUtf8("Token Artifact \u2014 Heartwood")),
+              (QStringList{"Artifact", "Heartwood"}));
+    EXPECT_EQ(parseTypeLine("token enchantment creature - soldier"),
+              (QStringList{"Enchantment", "Creature", "Soldier"}));
+    EXPECT_EQ(parseTypeLine(QString::fromUtf8("Artifact Creature \u2013 Assembly-Worker")),
+              (QStringList{"Artifact", "Creature", "Assembly-Worker"}));
+    EXPECT_EQ(parseTypeLine("Creature creature Soldier - Token"), (QStringList{"Creature", "Soldier"}));
+    EXPECT_TRUE(parseTypeLine(QString::fromUtf8(" - -- \u2014 \u2013 token ")).isEmpty());
+}
+
+TEST(ManualTokenTypes, MatchManualTokenResolvesUniqueAgreedDisambiguatedAndFallback)
+{
+    CardScriptLibrary library;
+    library.addTokenScript("rg_a_heartwood", "Name:Heartwood\nManaCost:no cost\nColors:red,green\nTypes:Artifact Heartwood\n");
+    library.addTokenScript("c_a_treasure", "Name:Treasure Token\nManaCost:no cost\nTypes:Artifact Treasure\n");
+    library.addTokenScript("r_1_1_goblin", "Name:Goblin\nManaCost:no cost\nColors:red\nTypes:Creature Goblin\nPT:1/1\n");
+    library.addTokenScript("r_1_1_goblin_haste",
+                           "Name:Goblin Token\nManaCost:no cost\nColors:red\nTypes:Creature Goblin\nPT:1/1\nK:Haste\n");
+    library.addTokenScript("w_1_1_soldier", "Name:Soldier Token\nManaCost:no cost\nColors:white\nTypes:Creature Soldier\nPT:1/1\n");
+    library.addTokenScript("w_1_1_e_soldier",
+                           "Name:Soldier Token\nManaCost:no cost\nColors:white\nTypes:Enchantment Creature Soldier\nPT:1/1\n");
+
+    // Unique exact match
+    const auto heartwood = library.matchManualToken("Heartwood", "m", "");
+    EXPECT_EQ(heartwood.scriptKey, "rg_a_heartwood");
+    EXPECT_EQ(heartwood.agreedTypes, (QStringList{"Artifact", "Heartwood"}));
+
+    // "Token" suffix stripped in both directions
+    const auto heartwoodToken = library.matchManualToken("Heartwood Token", "rg", "");
+    EXPECT_EQ(heartwoodToken.scriptKey, "rg_a_heartwood");
+    const auto treasure = library.matchManualToken("Treasure", "", "");
+    EXPECT_EQ(treasure.scriptKey, "c_a_treasure");
+    EXPECT_EQ(treasure.agreedTypes, (QStringList{"Artifact", "Treasure"}));
+
+    // Multiple scripts with identical types but differing keywords/abilities -> agreedTypes only, no scriptKey
+    const auto goblin = library.matchManualToken("Goblin", "r", "1/1");
+    EXPECT_TRUE(goblin.scriptKey.isEmpty());
+    EXPECT_EQ(goblin.agreedTypes, (QStringList{"Creature", "Goblin"}));
+
+    // Ambiguous types: conservative without explicitTypes, exact scriptKey when explicitTypes narrows to 1
+    const auto ambigSoldier = library.matchManualToken("Soldier", "w", "1/1");
+    EXPECT_FALSE(ambigSoldier);
+    const auto enchSoldier = library.matchManualToken("Soldier", "w", "1/1", {"Enchantment", "Creature", "Soldier"});
+    EXPECT_EQ(enchSoldier.scriptKey, "w_1_1_e_soldier");
+    EXPECT_EQ(enchSoldier.agreedTypes, (QStringList{"Enchantment", "Creature", "Soldier"}));
+
+    // Color-mismatch fallback -> agreedTypes only, no scriptKey
+    const auto wrongColorHeartwood = library.matchManualToken("Heartwood", "w", "");
+    EXPECT_TRUE(wrongColorHeartwood.scriptKey.isEmpty());
+    EXPECT_EQ(wrongColorHeartwood.agreedTypes, (QStringList{"Artifact", "Heartwood"}));
 }
