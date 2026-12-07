@@ -32,6 +32,7 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerTapsForManaTrigger(*this);
     registerTurnFaceUpTrigger(*this);
     registerBecomeMonstrousTrigger(*this);
+    registerRingTemptsTrigger(*this);
 }
 
 TriggerModeRegistry &TriggerModeRegistry::instance()

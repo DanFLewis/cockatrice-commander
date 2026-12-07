@@ -64,6 +64,7 @@ TriggerEventRecord playersOf(const TriggerEventRecord &event)
     players.cardController = event.cardController;
     players.defendingPlayer = event.defendingPlayer;
     players.attackerController = event.attackerController;
+    players.damagedPlayer = event.damagedPlayer;
     return players;
 }
 

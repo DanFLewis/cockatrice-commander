@@ -133,6 +133,7 @@ void registerRepeatEachChecks(EffectRegistry &registry);
 void registerBranchChecks(EffectRegistry &registry);
 void registerShuffleChecks(EffectRegistry &registry);
 void registerLifeEndChecks(EffectRegistry &registry);
+void registerVentureChecks(EffectRegistry &registry);
 
 } // namespace rules
 

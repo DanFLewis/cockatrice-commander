@@ -6,6 +6,7 @@ set(MOVECARD_STANDARD_TESTS
   activation_zone_test
   active_face_test
   alt_cost_test
+  alter_attribute_test
   alter_repeat_test
   amass_protect_test
   animate_test
@@ -132,6 +133,7 @@ set(MOVECARD_STANDARD_TESTS
   repl_untap_prevent_test
   replace_qw_test
   reverse_card_move_test
+  ring_tempts_test
   rules_integration_test
   sac_discard_mode_test
   saga_chapters_test
@@ -165,6 +167,7 @@ set(MOVECARD_STANDARD_TESTS
   turn_hooks_test
   undo_fidelity_test
   unless_pays_test
+  venture_test
   vote_test
   wheels_test
   x_paid_test
