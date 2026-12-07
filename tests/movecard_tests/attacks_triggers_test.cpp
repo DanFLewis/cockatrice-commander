@@ -16,7 +16,9 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
 #include <QList>
+#include <QProcessEnvironment>
 #include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
@@ -27,6 +29,8 @@
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
@@ -150,15 +154,30 @@ const char *kScripts[][2] = {
                "T:Mode$ Attacks | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigDmg\n"
                "SVar:TrigDmg:DB$ DealDamage | Defined$ TriggeredDefendingPlayer | NumDmg$ 3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    // LKI-TRIGGERED: Defined$ TriggeredAttackerLKICopy pumps the attacking creature.
+    {"samurai", "Name:Test Samurai\nManaCost:1 W\nTypes:Creature Human Samurai\nPT:2/1\n"
+                "T:Mode$ Attacks | ValidCard$ Samurai.YouCtrl | Alone$ True | TriggerZones$ Battlefield | Execute$ TrigPump\n"
+                "SVar:TrigPump:DB$ Pump | Defined$ TriggeredAttackerLKICopy | NumAtt$ +1 | NumDef$ +1\n"},
     {"walker", "Name:Test Walker\nManaCost:2 U\nTypes:Planeswalker Jace\nLoyalty:3\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
+QString realEiganjo()
+{
+    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    QFile f(folder + "/e/eiganjo_exemplar.txt");
+    return !folder.isEmpty() && f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+}
+
 std::string makeDeck()
 {
     DeckList deck;
+    if (!realEiganjo().isEmpty()) {
+        deck.addCard("Eiganjo Exemplar", "main");
+    }
     for (const char *name : {"Test Scout", "Test Herald", "Test Lone Wolf", "Test Walker Hunter", "Test Guard Post",
-                             "Test Banner", "Test Odd Scout", "Test Swarm Leader", "Test Bear", "Test Walker", "Test Pinger"}) {
+                             "Test Banner", "Test Odd Scout", "Test Swarm Leader", "Test Bear", "Test Walker", "Test Pinger",
+                             "Test Samurai"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 3; ++i) {
@@ -190,6 +209,9 @@ protected:
             server.library.addScript(path, text);
         }
         server.library.addScript("swarm", QString::fromStdString(kSwarm));
+        if (const QString text = realEiganjo(); !text.isEmpty()) {
+            server.library.addScript("e/eiganjo_exemplar.txt", text);
+        }
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -516,6 +538,73 @@ TEST_F(AttacksTriggersTest, OfferCapsApply)
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 25) << "per-player cap";
     EXPECT_EQ(noticeCount(Event_GameLogNotice::TRIGGER_FLOOD_CAPPED), 1);
+}
+
+// LKI-TRIGGERED: Defined$ TriggeredAttackerLKICopy is the attacking creature, read from the offer's event record.
+class AttackerPumpTest : public AttacksTriggersTest
+{
+protected:
+    Response::ResponseCode resolveOffer(Server_Card *offer)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(offer->getId());
+        GameEventStorage ges;
+        const Response::ResponseCode response = players[0]->cmdResolveCard(cmd, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+    Response::ResponseCode undo()
+    {
+        GameCommand command;
+        command.MutableExtension(Command_UndoResolve::ext);
+        GameEventStorage ges;
+        const Response::ResponseCode response = players[0]->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+    void pumpsAndUndoes(const QString &name, const QString &base, const QString &pumped)
+    {
+        startGame();
+        game->setActivePhase(kDeclareAttackers);
+        Server_Card *samurai = attacker(name);
+        ASSERT_NE(samurai, nullptr);
+        ASSERT_EQ(confirm(players[0]), Response::RespOk);
+        ASSERT_EQ(offers(players[0]).size(), 1);
+        EXPECT_EQ(offers(players[0]).first()->getOfferedEvent().attackerPtr(), samurai);
+        ASSERT_EQ(resolveOffer(offers(players[0]).first()), Response::RespOk);
+        EXPECT_EQ(samurai->getPT(), pumped);
+        ASSERT_EQ(undo(), Response::RespOk);
+        EXPECT_EQ(samurai->getPT(), base);
+    }
+};
+
+TEST_F(AttackerPumpTest, TriggeredAttackerPumpsTheAttackerAndUndoes)
+{
+    pumpsAndUndoes("Test Samurai", "2/1", "3/2");
+}
+
+TEST_F(AttackerPumpTest, EiganjoExemplarPumpsItselfAttackingAloneAndUndoes)
+{
+    if (realEiganjo().isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    pumpsAndUndoes("Eiganjo Exemplar", "2/1", "3/2");
+}
+
+TEST_F(AttackerPumpTest, TriggeredAttackerThatLeftBeforeResolveIsNotPumped)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    Server_Card *samurai = attacker("Test Samurai");
+    ASSERT_EQ(confirm(players[0]), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    Server_Card *offer = offers(players[0]).first();
+    ASSERT_EQ(moveCmd(players[0], samurai, ZoneNames::TABLE, ZoneNames::HAND), Response::RespOk);
+    EXPECT_EQ(offer->getOfferedEvent().attackerPtr(), nullptr) << "rule 400.7: the card in hand is a new object";
+    resolveOffer(offer);
+    for (Server_Card *card : zone(players[0], ZoneNames::HAND)->getCards()) {
+        EXPECT_FALSE(card->getName() == "Test Samurai" && card->getPT() == "3/2");
+    }
 }
 
 } // namespace
