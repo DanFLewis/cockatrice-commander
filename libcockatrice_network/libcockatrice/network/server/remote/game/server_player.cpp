@@ -672,19 +672,14 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
         // Automated card effects: a card cast from its owner's hand or command zone may set off "whenever a spell is
         // cast" triggers; they are offered once the command is done. A face-down cast, and anything a script does not
         // describe, offers nothing that names it.
-        if (game->getAutomateCardEffects() && taxOwner == this && targetzone->getPlayer() == this &&
-            (startzone->getName() == ZoneNames::HAND || startzone->getName() == ZoneNames::COMMAND) &&
+        const QString origin = startzone->getName();
+        const bool isCastOrigin = origin == ZoneNames::HAND || origin == ZoneNames::COMMAND ||
+                                  origin == ZoneNames::GRAVE || origin == ZoneNames::DECK ||
+                                  origin == ZoneNames::EXILE;
+        if (game->getAutomateCardEffects() && taxOwner == this && targetzone->getPlayer() == this && isCastOrigin &&
             !card->getFaceDown() && !card->getDestroyOnZoneChange() && !card->isOfferedTrigger()) {
             if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
-                TriggerEvent event;
-                event.kind = rules::TriggerSpec::Event::SpellCast;
-                event.subject = card;
-                event.name = card->getName();
-                event.activeFace = card->getActiveFace();
-                event.providerId = card->getProviderId();
-                event.controllerId = getPlayerId();
-                event.turnPlayerId = game->getActivePlayer();
-                if (const QString why = serverrules::castRestriction(game, *library, getPlayerId(), card, startzone->getName());
+                if (const QString why = serverrules::castRestriction(game, *library, getPlayerId(), card, origin);
                     !why.isEmpty()) {
                     // CAST-RESTRICT: advisory (manual play always works); the spell stays on the stack.
                     Event_GameLogNotice notice;
@@ -694,10 +689,20 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                     notice.set_reason(why.toStdString());
                     ges.enqueueGameEvent(notice, playerId);
                 }
-                event.spell = serverrules::spellFactsOf(*library, card, true);
-                event.eventCmc = event.spell.card.cmcKnown ? event.spell.card.cmc : -1;
-                event.castHistory = game->recordSpellCast(getPlayerId(), event.spell);
-                game->noteTriggerEvent(event);
+                if (origin == ZoneNames::HAND || origin == ZoneNames::COMMAND) {
+                    TriggerEvent event;
+                    event.kind = rules::TriggerSpec::Event::SpellCast;
+                    event.subject = card;
+                    event.name = card->getName();
+                    event.activeFace = card->getActiveFace();
+                    event.providerId = card->getProviderId();
+                    event.controllerId = getPlayerId();
+                    event.turnPlayerId = game->getActivePlayer();
+                    event.spell = serverrules::spellFactsOf(*library, card, true);
+                    event.eventCmc = event.spell.card.cmcKnown ? event.spell.card.cmc : -1;
+                    event.castHistory = game->recordSpellCast(getPlayerId(), event.spell);
+                    game->noteTriggerEvent(event);
+                }
             }
         }
     }
@@ -2028,8 +2033,11 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
     if (library && !cmd.preview() && !spell->getCastFromZone().isEmpty()) {
         // CAST-RESTRICT: the automated cast step refuses a spell a CantBeCast static forbids; the move to the stack
         // itself is never refused (it only posts CAST_RESTRICTED), so manual play still works.
-        if (const QString why = serverrules::castRestriction(game, *library, getPlayerId(), spell,
-                                                             spell->getCastFromZone(), true);
+        const QString &castFrom = spell->getCastFromZone();
+        const bool alreadyCounted =
+            !spell->getFaceDown() && (castFrom == ZoneNames::HAND || castFrom == ZoneNames::COMMAND);
+        if (const QString why =
+                serverrules::castRestriction(game, *library, getPlayerId(), spell, castFrom, alreadyCounted);
             !why.isEmpty()) {
             Event_GameLogNotice refusal;
             refusal.set_notice_type(Event_GameLogNotice::CAST_RESTRICTED);

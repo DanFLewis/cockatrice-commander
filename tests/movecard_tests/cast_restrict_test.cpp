@@ -136,12 +136,21 @@ const char *kScripts[][2] = {
               "S:Mode$ CantAttack,CantBlock,CantBeActivated | ValidCard$ Creature | ValidSA$ Activated | Description$ Creatures can't attack or block and their abilities can't be activated.\n"},
     {"flashy", "Name:Flash Walker\nManaCost:2\nTypes:Creature Human\nPT:2/2\n"
                "S:Mode$ CastWithFlash | ValidCard$ Creature | ValidSA$ Spell | Caster$ You | Description$ You may cast creature spells as though they had flash.\n"},
+    {"cage", "Name:Test Cage\nManaCost:1\nTypes:Artifact\n"
+             "S:Mode$ CantBeCast | Origin$ Graveyard,Library | Description$ Players can't cast spells from graveyards or libraries.\n"},
+    {"sun", "Name:Loyalty Lock\nManaCost:6\nTypes:Artifact\n"
+            "S:Mode$ CantBeActivated | ValidCard$ Planeswalker | ValidSA$ Activated.Loyalty | Description$ Planeswalkers' loyalty abilities can't be activated.\n"},
+    {"pw", "Name:Test Walker\nManaCost:3\nTypes:Planeswalker Test\nLoyalty:3\n"
+           "A:AB$ Draw | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | NumCards$ 1 | SpellDescription$ Draw a card.\n"
+           "A:AB$ Draw | Cost$ T | NumCards$ 1 | SpellDescription$ Draw a card.\n"
+           "S:Mode$ CastWithFlash | ValidCard$ Card.Self | ValidSA$ Activated.Loyalty | Caster$ You | Description$ Flash loyalty.\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Rule of Law", "Null Lock", "Test Rock", "Combo Pin", "Flash Walker"}) {
+    for (const char *name : {"Test Bear", "Test Bear", "Rule of Law", "Null Lock", "Test Rock", "Combo Pin",
+                             "Flash Walker", "Test Cage", "Loyalty Lock", "Test Walker"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 8; ++i) {
@@ -413,6 +422,81 @@ TEST_F(CastRestrictTest, CombinedModeRefusesTheActivationToo)
     EXPECT_TRUE(serverrules::activationRefusal(game, server.library, p->getPlayerId(), bear, nullptr).isEmpty());
     ASSERT_NE(place(p, "Combo Pin", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
     EXPECT_FALSE(serverrules::activationRefusal(game, server.library, p->getPlayerId(), bear, nullptr).isEmpty());
+}
+
+TEST_F(CastRestrictTest, OriginGraveyardRestrictionAdvisesOnMoveAndRefusesPayCost)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    auto *ui = uis[p->getPlayerId()];
+    ASSERT_NE(place(players[1 - p->getPlayerId()], "Test Cage", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    Server_Card *graveBear = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::GRAVE);
+    Server_Card *handBear = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
+    ASSERT_NE(graveBear, nullptr);
+    ASSERT_NE(handBear, nullptr);
+
+    EXPECT_EQ(play(p, ZoneNames::HAND, handBear, ZoneNames::STACK), Response::RespOk);
+    EXPECT_EQ(castNotices(ui), 0);
+
+    EXPECT_EQ(play(p, ZoneNames::GRAVE, graveBear, ZoneNames::STACK), Response::RespOk);
+    EXPECT_EQ(castNotices(ui), 1);
+
+    Command_PayCost pay;
+    pay.set_card_id(graveBear->getId());
+    GameEventStorage ges;
+    EXPECT_EQ(p->cmdPayCost(pay, rc, ges), Response::RespContextError);
+}
+
+TEST_F(CastRestrictTest, NumLimitCountsHandCastAgainstSecondCastFromGraveyard)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    auto *ui = uis[p->getPlayerId()];
+    ASSERT_NE(place(p, "Rule of Law", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    Server_Card *first = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
+    Server_Card *second = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::GRAVE);
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(second, nullptr);
+
+    EXPECT_EQ(play(p, ZoneNames::HAND, first, ZoneNames::STACK), Response::RespOk);
+    EXPECT_EQ(castNotices(ui), 0);
+
+    EXPECT_EQ(play(p, ZoneNames::GRAVE, second, ZoneNames::STACK), Response::RespOk);
+    EXPECT_EQ(castNotices(ui), 1);
+
+    Command_PayCost pay;
+    pay.set_card_id(second->getId());
+    GameEventStorage ges;
+    EXPECT_EQ(p->cmdPayCost(pay, rc, ges), Response::RespContextError);
+}
+
+TEST_F(CastRestrictTest, LoyaltyOnlyRestrictionAndCastWithFlashLoyalty)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Player *opp = players[1 - p->getPlayerId()];
+    Server_Card *pw = place(opp, "Test Walker", ZoneNames::DECK, ZoneNames::TABLE);
+    ASSERT_NE(pw, nullptr);
+
+    // Opponent's turn (p is active): CastWithFlash lets opp activate Test Walker's loyalty ability at instant speed.
+    EXPECT_TRUE(serverrules::activationHasFlash(game, server.library, opp->getPlayerId(), pw));
+    EXPECT_FALSE(serverrules::activationHasFlash(game, server.library, p->getPlayerId(), pw));
+
+    // Loyalty Lock blocks ability 0 (Planeswalker$ True) but leaves ability 1 (non-loyalty) allowed.
+    ASSERT_NE(place(p, "Loyalty Lock", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    Command_ActivateAbility loyaltyCmd;
+    loyaltyCmd.set_zone(ZoneNames::TABLE);
+    loyaltyCmd.set_card_id(pw->getId());
+    loyaltyCmd.set_ability_index(0);
+    GameEventStorage ges0;
+    EXPECT_NE(opp->cmdActivateAbility(loyaltyCmd, rc, ges0), Response::RespOk);
+
+    Command_ActivateAbility tapCmd;
+    tapCmd.set_zone(ZoneNames::TABLE);
+    tapCmd.set_card_id(pw->getId());
+    tapCmd.set_ability_index(1);
+    GameEventStorage ges1;
+    EXPECT_EQ(opp->cmdActivateAbility(tapCmd, rc, ges1), Response::RespOk);
 }
 
 } // namespace

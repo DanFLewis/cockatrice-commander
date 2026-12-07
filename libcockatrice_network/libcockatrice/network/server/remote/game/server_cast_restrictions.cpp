@@ -124,11 +124,13 @@ QString activationRefusal(Server_Game *game,
     }
     using Sa = rules::CastRestrictionStatic::SaKind;
     const bool isMana = !ability || ability->api == QLatin1String("Mana");
+    const bool isLoyalty =
+        ability && ability->param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
     const QString zone = zoneWord(source->getZone()->getName());
     const int sourceControllerId = source->getZone()->getPlayer()->getPlayerId();
     QString reason;
     eachProvider(game, library, rules::CastRestrictionStatic::CantBeActivated, source, [&](const Provider &p) {
-        if (p.spec.sa == Sa::ActivatedNoMana && isMana) {
+        if ((p.spec.sa == Sa::ActivatedNoMana && isMana) || (p.spec.sa == Sa::Loyalty && !isLoyalty)) {
             return false;
         }
         if (!p.spec.affectedZones.contains(zone) || !p.spec.affects(activatorId == p.controller->getPlayerId()) ||
