@@ -2853,6 +2853,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         // another number of targets or a player.
         handlerContext.parentTargetCard = parentTargets.size() == 1 ? parentTargets.first().card : nullptr;
         handlerContext.parentTargetController = parentTargets.size() == 1 ? parentTargets.first().controller : nullptr;
+        handlerContext.parentTargets.clear(); // API-SMALL-2: all of the parent link's targets (EachDamage)
+        for (const Target &each : parentTargets) {
+            handlerContext.parentTargets.append({each.player, each.card, each.controller});
+        }
         const rules::EffectCheck *registeredCheck = rules::EffectRegistry::instance().find(api);
         const QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
         const bool targeted = link.has(QStringLiteral("ValidTgts"));

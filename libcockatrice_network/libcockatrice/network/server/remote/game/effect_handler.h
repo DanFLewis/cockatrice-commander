@@ -124,6 +124,8 @@ struct EffectPlanContext
     /// read while still where the plan found it. Null when there is none or it was not a card. Planning-time only.
     Server_Card *parentTargetCard = nullptr;
     Server_Player *parentTargetController = nullptr;
+    /// Every target of the parent link (the latest targeted link before this one), cards and players, in order.
+    QList<EffectTarget> parentTargets;
     /// Power a card gains or loses from counters earlier links of this resolve plan to put on it (their steps have
     /// not run yet, so the card's power on the board is still the old one). Null: no change.
     std::function<int(const Server_Card *)> plannedPowerDelta;
@@ -354,6 +356,11 @@ std::shared_ptr<const EffectHandler> makeGoadHandler();
 std::shared_ptr<const EffectHandler> makeAlterAttributeHandler();
 /// COMBAT-REQS: MustBlock (effects/must_block_handler.cpp).
 std::shared_ptr<const EffectHandler> makeMustBlockHandler();
+/// API-SMALL-2: Learn, EachDamage and RemoveFromCombat (effects/learn_handler.cpp, each_damage_handler.cpp,
+/// remove_from_combat_handler.cpp).
+std::shared_ptr<const EffectHandler> makeLearnHandler();
+std::shared_ptr<const EffectHandler> makeEachDamageHandler();
+std::shared_ptr<const EffectHandler> makeRemoveFromCombatHandler();
 std::shared_ptr<const EffectHandler> makeAnimateHandler();
 std::shared_ptr<const EffectHandler> makeCopyHandler();
 /// COPY-SPELL (effects/copy_spell_handler.cpp): CopySpellAbility.

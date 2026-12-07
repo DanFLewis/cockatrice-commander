@@ -11,6 +11,9 @@ void registerFogChecks(EffectRegistry &registry);
 void registerGoadChecks(EffectRegistry &registry);
 void registerAlterAttributeChecks(EffectRegistry &registry); // ALTER-ATTRIBUTE
 void registerMustBlockChecks(EffectRegistry &registry);
+void registerLearnChecks(EffectRegistry &registry);
+void registerEachDamageChecks(EffectRegistry &registry);
+void registerRemoveFromCombatChecks(EffectRegistry &registry);
 void registerRepeatChecks(EffectRegistry &registry); // ALTER-REPEAT
 
 EffectRegistry::EffectRegistry()
@@ -69,6 +72,9 @@ EffectRegistry::EffectRegistry()
     registerExtraTurnChecks(*this);
     registerAlterAttributeChecks(*this); // ALTER-ATTRIBUTE
     registerMustBlockChecks(*this);
+    registerLearnChecks(*this);
+    registerEachDamageChecks(*this);
+    registerRemoveFromCombatChecks(*this);
 }
 
 EffectRegistry &EffectRegistry::instance()

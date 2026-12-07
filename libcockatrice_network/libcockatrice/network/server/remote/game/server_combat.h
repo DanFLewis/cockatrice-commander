@@ -246,6 +246,10 @@ QString enterAttacking(Server_Game *game, GameEventStorage &ges, Server_Player *
 /// A card left the battlefield, or a hand edit took it out of combat as an attacker (@p asAttackerOnly).
 void cardLeft(Server_Game *game, GameEventStorage &ges, int playerId, int cardId, bool asAttackerOnly = false);
 void playerLeft(Server_Game *game, GameEventStorage &ges, int playerId);
+/// An effect removes one creature from combat (rule 506.4): it stops attacking and stops blocking, and what it
+/// was blocking stays blocked unless @p unblockSoleBlocked and it was the only blocker. Unlike cardLeft(), attacks
+/// aimed at it as a planeswalker stay. Returns whether it was in combat; the caller snapshots the state for undo.
+bool removeFromCombat(Server_Game *game, GameEventStorage &ges, int playerId, int cardId, bool unblockSoleBlocked);
 /// Ends the combat: forgets it, clears the attacking flag of every declared attacker and tells the clients.
 void reset(Server_Game *game, GameEventStorage &ges);
 /// Ends the combat after the game ended or restarted; nobody is told.
