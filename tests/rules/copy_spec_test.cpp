@@ -9,6 +9,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/copy_spec.h>
+#include <libcockatrice/rules/script_support.h>
 
 using namespace rules;
 
@@ -281,4 +282,64 @@ TEST(CopySpecCorpus, CountsRealFiles)
         std::cout << "COPYSPEC reason " << ranked.at(i).first << " " << ranked.at(i).second.toStdString() << "\n";
     }
     EXPECT_GT(filesWith[0] + filesWith[1] + filesWith[2], 0);
+}
+
+// KW-ETBREPLACEMENT: checkKeywords recognises `K:ETBReplacement:Copy` lines and judges them as the server does.
+TEST(EtbReplacementCopyKeyword, LinesAreRecognisedAndJudgedByEtbCopySpec)
+{
+    CardFace face;
+    face.name = "Cl";
+    face.keywords = {"ETBReplacement:Copy:DBCopy:Optional"};
+    face.svars.insert("DBCopy", "DB$ Clone | Choices$ Creature.Other");
+    FaceSupport s = checkSupport(face);
+    EXPECT_FALSE(s.vetoed);
+    ASSERT_EQ(s.keywordLines.size(), 1);
+    EXPECT_TRUE(s.keywordLines[0].recognised);
+    EXPECT_TRUE(s.keywordLines[0].parsed) << s.keywordLines[0].reasons.join(",").toStdString();
+    EXPECT_EQ(s.keywordLines[0].family, QStringLiteral("ETBReplacement"));
+
+    // A Clone the server cannot read (AddTypes$) stays recognised but unparsed, with the etbcopy reason.
+    face.svars.insert("DBCopy", "DB$ Clone | Choices$ Creature.Other | AddTypes$ Artifact");
+    s = checkSupport(face);
+    EXPECT_TRUE(s.keywordLines[0].recognised);
+    EXPECT_FALSE(s.keywordLines[0].parsed);
+    EXPECT_FALSE(s.keywordLines[0].reasons.isEmpty());
+
+    // Two copy lines: the server refuses the face (etbcopy:several), so neither line counts as parsed.
+    face.svars.insert("DBCopy", "DB$ Clone | Choices$ Creature.Other");
+    face.keywords = {"ETBReplacement:Copy:DBCopy:Optional", "ETBReplacement:Copy:DBCopy:Optional"};
+    s = checkSupport(face);
+    ASSERT_EQ(s.keywordLines.size(), 2);
+    EXPECT_FALSE(s.keywordLines[0].parsed);
+    EXPECT_FALSE(s.keywordLines[1].parsed);
+
+    // Other ETBReplacement kinds are untouched by this branch.
+    face.keywords = {"ETBReplacement:Other:Something"};
+    s = checkSupport(face);
+    EXPECT_FALSE(s.keywordLines[0].recognised);
+}
+
+TEST(EtbReplacementCopyKeyword, RealCards)
+{
+    const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+    if (folder.isEmpty()) {
+        GTEST_SKIP() << "set FORGE_CARDSFOLDER to a Forge cardsfolder to read real cards";
+    }
+    CardScriptLibrary library;
+    ASSERT_GT(library.index(folder), 0);
+    // Clone: plain Choices$ copy, readable. Activated Sleeper: copies from a graveyard with AddTypes$, not readable.
+    for (const auto &[name, parsed] : {std::pair{"Clone", true}, std::pair{"Activated Sleeper", false}}) {
+        const auto found = library.find(QString::fromUtf8(name));
+        ASSERT_TRUE(found) << name;
+        const FaceSupport support = checkSupport(found.script->faces[0]);
+        bool seen = false;
+        for (const KeywordSupport &k : support.keywordLines) {
+            if (k.family == QLatin1String("ETBReplacement")) {
+                seen = true;
+                EXPECT_TRUE(k.recognised) << name;
+                EXPECT_EQ(k.parsed, parsed) << name << " " << k.reasons.join(",").toStdString();
+            }
+        }
+        EXPECT_TRUE(seen) << name;
+    }
 }
