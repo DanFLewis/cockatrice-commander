@@ -79,9 +79,7 @@ AttacksSpec AttacksSpec::parse(const ScriptAbility &trigger)
     }
     spec.selfOnly = valid == QLatin1String("Card.Self");
     spec.attackers = ValidSelector::parse(valid);
-    // The attachment props are about the source of an effect, not the attacker, so they mean nothing here.
-    static const QRegularExpression attachment(QStringLiteral("EquippedBy|EnchantedBy|AttachedBy"));
-    if (valid.isEmpty() || !spec.attackers.isSupported() || attachment.match(valid).hasMatch()) {
+    if (valid.isEmpty() || !spec.attackers.isSupported()) {
         spec.unsupported.append(QStringLiteral("trigger-valid:") + (valid.isEmpty() ? QStringLiteral("(none)") : valid));
     }
 

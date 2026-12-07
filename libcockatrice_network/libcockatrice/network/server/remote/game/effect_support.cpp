@@ -146,7 +146,8 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
                 if (card == ctx.excludeFromBoard) {
                     continue;
                 }
-                rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == source);
+                rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == source,
+                                                              source && source->getParentCard() == card);
                 if (card->getFaceDown()) {
                     facts.typesKnown = false;
                     facts.types.clear();
