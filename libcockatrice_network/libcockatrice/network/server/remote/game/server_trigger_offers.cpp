@@ -438,6 +438,7 @@ void offerTriggers(Server_Game *game,
         rules::TriggerContext context;
         context.phase = event.phase;
         context.produced = event.produced;
+        context.counterType = event.counterType;
         auto *subject = qobject_cast<Server_Card *>(event.subject.data());
         int subjectController = event.controllerId;
         rules::CardFacts subjectFacts = event.facts;
@@ -576,6 +577,9 @@ void offerTriggers(Server_Game *game,
                     context.facts.ownerKnown = true; // it was in its controller's hand
                     context.facts.youOwn = context.facts.youControl;
                 }
+                if (event.kind == rules::TriggerSpec::Event::LandPlayed) {
+                    context.originZone = event.originZone; // the zone the land was played from
+                }
                 if (event.kind == rules::TriggerSpec::Event::ZoneChanged) {
                     context.originZone = event.originZone;
                     context.destinationZone = event.destinationZone;
@@ -617,6 +621,12 @@ void offerTriggers(Server_Game *game,
                     watcher.controller->getZones().value(ZoneNames::STACK)) {
                     // The intervening-if gate (CheckSVar$, IsPresent$, Condition$) of any mode: when it is false
                     // the trigger is never offered. Unknown still offers it.
+                    if ((spec.werewolf == rules::TriggerSpec::WerewolfCondition::NoSpellsLastTurn &&
+                         !game->noSpellsCastLastTurn()) ||
+                        (spec.werewolf == rules::TriggerSpec::WerewolfCondition::TwoSpellsLastTurn &&
+                         !game->aPlayerCastTwoSpellsLastTurn())) {
+                        continue; // a werewolf transforms only on its own condition
+                    }
                     if (spec.gate.conditional &&
                         serverrules::phaseGateHolds(game, *library, spec, *prep.face, watcher.controller,
                                                     watcher.card.data()) == rules::Match::No) {
