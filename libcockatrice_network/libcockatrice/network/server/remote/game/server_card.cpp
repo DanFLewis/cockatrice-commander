@@ -123,6 +123,10 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     if (fromZone != toZone && !(fromZone == ZoneNames::EXILE && toStack)) {
         foretoldEpoch = -1;
     }
+    // KW-SUSPEND: a suspend cast lasts while the spell resolves onto the battlefield; any other move ends it.
+    if (fromZone != toZone && !(fromZone == ZoneNames::STACK && toTable)) {
+        suspendCastBy = -1;
+    }
     // KW-ETBCOUNTER: what a permanent was cast from survives the resolve (castFromZone is cleared just below).
     if (toTable && fromZone == ZoneNames::STACK) {
         enteredCastFrom = castFromZone;

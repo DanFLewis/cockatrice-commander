@@ -130,6 +130,7 @@ set(MOVECARD_STANDARD_TESTS
   station_test
   storm_test
   suspend_prereq_test
+  suspend_test
   tap_untap_all_test
   tap_untap_defined_test
   target_damage_source_test

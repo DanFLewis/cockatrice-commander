@@ -320,23 +320,24 @@ void offerTriggers(Server_Game *game,
         }
         watchers.append(watcher);
     }
-    // TriggerZones$ Graveyard / Command: a card in its owner's graveyard or command zone is a watcher too, but only for
-    // the triggers that name that zone (the candidate loop checks). Cards whose face names neither zone are skipped
-    // before they are prepared.
+    // TriggerZones$ Graveyard / Command / Exile: a card in its owner's graveyard, command zone or exile is a watcher too,
+    // but only for the triggers that name that zone (the candidate loop checks). Cards whose face names none of them are
+    // skipped before they are prepared. A face-down exiled card (foretold, hideaway) has no abilities (KW-SUSPEND).
     for (Server_AbstractPlayer *abstractPlayer : game->getPlayers()) {
         auto *player = qobject_cast<Server_Player *>(abstractPlayer);
         if (!player || player->getConceded()) {
             continue;
         }
-        for (const char *zoneName : {ZoneNames::GRAVE, ZoneNames::COMMAND}) {
+        for (const char *zoneName : {ZoneNames::GRAVE, ZoneNames::COMMAND, ZoneNames::EXILE}) {
             Server_CardZone *zone = player->getZones().value(zoneName);
             if (!zone) {
                 continue;
             }
-            const QString forgeZone = QLatin1String(zoneName) == QLatin1String(ZoneNames::GRAVE) ? QStringLiteral("Graveyard")
-                                                                                                 : QStringLiteral("Command");
+            const QString forgeZone = QLatin1String(zoneName) == QLatin1String(ZoneNames::GRAVE)     ? QStringLiteral("Graveyard")
+                                      : QLatin1String(zoneName) == QLatin1String(ZoneNames::COMMAND) ? QStringLiteral("Command")
+                                                                                                     : QStringLiteral("Exile");
             for (Server_Card *card : zone->getCards()) {
-                if (card->isOfferedTrigger() || !serverrules::exists(card)) {
+                if (card->isOfferedTrigger() || !serverrules::exists(card) || card->getFaceDown()) {
                     continue;
                 }
                 const auto lookup = library->find(card->getName());

@@ -493,6 +493,9 @@ ResolveSnapshotCard snapshotCard(const Server_Card *card,
             snap.offeredTriggerSourceId = source->getId();
             if (source->getZone() && source->getZone()->getPlayer()) {
                 snap.offeredTriggerSourcePlayerId = source->getZone()->getPlayer()->getPlayerId();
+                if (source->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+                    snap.offeredTriggerSourceZone = source->getZone()->getName();
+                }
             }
         }
     }
@@ -625,7 +628,9 @@ Server_Card *recreateToken(Server_Player *owner,
     Server_Card *markSource = nullptr;
     if (snap.offeredTrigger >= 0 || snap.offeredAbility >= 0) {
         if (Server_Player *sourceController = findLivePlayer(owner->getGame(), snap.offeredTriggerSourcePlayerId)) {
-            if (Server_CardZone *table = sourceController->getZones().value(ZoneNames::TABLE)) {
+            const QString sourceZone =
+                snap.offeredTriggerSourceZone.isEmpty() ? QString::fromLatin1(ZoneNames::TABLE) : snap.offeredTriggerSourceZone;
+            if (Server_CardZone *table = sourceController->getZones().value(sourceZone)) {
                 markSource = table->getCard(snap.offeredTriggerSourceId);
             }
         }

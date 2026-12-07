@@ -48,6 +48,9 @@ struct ResolveSnapshotCard
     int offeredAbility = -1; ///< an activated-ability token: the `A:` index on the source face (see Server_Card)
     int offeredTriggerSourceId = -1;
     int offeredTriggerSourcePlayerId = -1;
+    /// KW-SUSPEND: the zone the offer's source sat in (empty: the battlefield). A source outside the battlefield (a
+    /// suspended card in exile) is looked up there, under the id it has again once a later move of it is undone.
+    QString offeredTriggerSourceZone;
     /// The card's CardRulesState when captured (Server_Card::snapshotRules); undo puts back what
     /// CardRulesState::restore says. activeFace, summoningSick and damage below are the copies restoreCardState re-sends.
     CardRulesState rules;

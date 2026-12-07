@@ -417,6 +417,56 @@ CardScript CardScript::parse(const QString &text)
             ++instance;
         }
     }
+    // KW-SUSPEND (CR 702.62): `K:Suspend:<N>:<cost>` is a hand ability (pay <cost>, exile this card with N time
+    // counters; sorcery speed unless the card is an instant or has flash) plus an upkeep trigger the card has while in
+    // exile: remove a time counter, and when that removes the last one, its owner may cast it without paying its mana
+    // cost. The cast is a Play flagged SuspendCast$, which gives a creature haste while its caster controls it. The
+    // hand ability uses the stack (CR 116.2f makes it a special action) and its timing is advisory, like SorcerySpeed$
+    // everywhere. Only an integer N >= 1 and a plain cost are expanded; anything else is reported by checkKeywords.
+    for (CardFace &face : script.faces) {
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            static const QLatin1String prefix("Suspend:");
+            if (!keyword.startsWith(prefix)) {
+                continue;
+            }
+            const QString rest = keyword.mid(prefix.size());
+            const int colon = rest.indexOf(QLatin1Char(':'));
+            if (colon < 0) {
+                break;
+            }
+            bool isInt = false;
+            const int time = rest.left(colon).trimmed().toInt(&isInt);
+            const QString cost = rest.mid(colon + 1).trimmed();
+            if (!isInt || time < 1 || cost.isEmpty() || cost.contains(QLatin1Char('|')) ||
+                cost.contains(QLatin1Char('$')) || face.svars.contains(QStringLiteral("SuspendRemove"))) {
+                break;
+            }
+            const bool instantSpeed =
+                face.types.contains(QLatin1String("Instant")) || face.keywords.contains(QLatin1String("Flash"));
+            face.abilities.append(ScriptAbility::parse(
+                QStringLiteral("AB$ ChangeZone | Cost$ %1 | ActivationZone$ Hand | Defined$ Self | Origin$ Hand | "
+                               "Destination$ Exile | WithCountersType$ TIME | WithCountersAmount$ %2%3 | "
+                               "SpellDescription$ Suspend %2 (Exile this card from your hand with %2 time counters on "
+                               "it.)")
+                    .arg(cost)
+                    .arg(time)
+                    .arg(instantSpeed ? QString() : QStringLiteral(" | SorcerySpeed$ True"))));
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Exile | "
+                               "CheckSVar$ SuspendTime | SVarCompare$ GE1 | Execute$ SuspendRemove | "
+                               "TriggerDescription$ Suspend (At the beginning of your upkeep, remove a time counter. "
+                               "When the last is removed, you may cast it without paying its mana cost.)")));
+            face.svars.insert(QStringLiteral("SuspendTime"), QStringLiteral("Count$CardCounters.TIME"));
+            face.svars.insert(QStringLiteral("SuspendRemove"),
+                              QStringLiteral("DB$ RemoveCounter | Defined$ Self | CounterType$ TIME | CounterNum$ 1 | "
+                                             "SubAbility$ SuspendCast"));
+            face.svars.insert(QStringLiteral("SuspendCast"),
+                              QStringLiteral("DB$ Play | Defined$ Self | WithoutManaCost$ True | Optional$ True | "
+                                             "SuspendCast$ True | ConditionCheckSVar$ SuspendTime | "
+                                             "ConditionSVarCompare$ EQ0"));
+            break;
+        }
+    }
     return script;
 }
 

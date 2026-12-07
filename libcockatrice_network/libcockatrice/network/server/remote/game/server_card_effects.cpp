@@ -1815,8 +1815,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         } else {
             bool run = true;
             // LKI-PAID: an Optional$ Sacrifice with SacValid$ asks its own "up to Amount" pick instead.
+            // KW-SUSPEND: an Optional$ Play gated by ConditionCheckSVar$ asks in PlayHandler::plan, once the condition
+            // is known to hold (the suspend cast is offered only when the last time counter was removed).
             if (linkCheck.isEmpty() && link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") &&
-                !(link.api == QLatin1String("Sacrifice") && link.has(QStringLiteral("SacValid")))) {
+                !(link.api == QLatin1String("Sacrifice") && link.has(QStringLiteral("SacValid"))) &&
+                !(link.api == QLatin1String("Play") && link.has(QStringLiteral("ConditionCheckSVar")))) {
                 PromptSpec spec;
                 spec.kind = PromptSpec::Confirm;
                 const bool forTargetCtrl =
@@ -5164,6 +5167,23 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     }
 
     undoslots::restore(game, record.tableSlots, ges);
+
+    // KW-SUSPEND: an offer whose source sat outside the battlefield and was moved by this resolve (the suspend cast
+    // takes the card from exile) came back before its source did; point it at the card it is again.
+    if (spellBack && spellBack->isOfferedTrigger() && !spellBack->getOfferedTriggerSource() &&
+        !record.spellSnapshot.offeredTriggerSourceZone.isEmpty()) {
+        const ResolveSnapshotCard &snap = record.spellSnapshot;
+        if (Server_Player *holder = findLivePlayer(game, snap.offeredTriggerSourcePlayerId)) {
+            if (Server_CardZone *sourceZone = holder->getZones().value(snap.offeredTriggerSourceZone)) {
+                const int sourceId = restoredIds.value(
+                    cardKey(snap.offeredTriggerSourcePlayerId, snap.offeredTriggerSourceZone, snap.offeredTriggerSourceId),
+                    snap.offeredTriggerSourceId);
+                if (Server_Card *source = sourceZone->getCard(sourceId)) {
+                    spellBack->setOfferedTrigger(snap.offeredTrigger, source);
+                }
+            }
+        }
+    }
 
     // The spell is back on the stack with the targets it had: draw its arrows again (this only restores them, so
     // nothing is noted as a new target).
