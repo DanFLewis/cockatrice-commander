@@ -352,6 +352,11 @@ void Server_Game::closePrompt(int reason, const QString &why, GameEventStorage &
     closed.set_reason(static_cast<Event_PromptClosed::Reason>(reason));
     ges.enqueueGameEvent(closed, pending.casterId);
     if (!why.isEmpty()) {
+        if (reason == Event_PromptClosed::STALE) {
+            // GAP-LOG-3: an answer the board no longer fits; the effect is left to the players
+            gaplog::recordGap(this, QStringLiteral("refused:prompt-stale"), pending.cardName, {}, {}, why,
+                              QStringLiteral("prompt"));
+        }
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
         notice.set_card_name(pending.cardName.toStdString());
@@ -794,6 +799,11 @@ void Server_Game::reseatPlayers(const QList<Server_AbstractParticipant *> &order
     }
     event.set_randomized(randomized);
     sendGameEventContainer(prepareGameEvent(event, -1));
+}
+
+QByteArray Server_Game::gapSalt() const
+{
+    return room && room->getServer() ? room->getServer()->getGapSalt() : QByteArray();
 }
 
 void Server_Game::flushGaps(const QString &reason)

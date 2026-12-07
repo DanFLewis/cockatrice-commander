@@ -1,14 +1,22 @@
 #include "server_gap_recorder.h"
 
+#include "server_abstract_player.h"
 #include "server_game.h"
+#include "server_room.h"
+#include "../server.h"
 
 #include <QDir>
+#include <QMessageAuthenticationCode>
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QCryptographicHash>
+#include <QFileInfo>
 #include <QRandomGenerator>
 #include <QSaveFile>
 #include <QStringList>
+#include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/rules/gap_report.h>
 
 namespace gaplog
@@ -22,7 +30,8 @@ GapRecorder::GapRecorder()
 void GapRecorder::record(const GapRecord &gap)
 {
     ++recorded;
-    const QString id = gap.code + QLatin1Char('\x1f') + gap.card + QLatin1Char('\x1f') + gap.ability;
+    const QString id = gap.code + QLatin1Char('\x1f') + gap.card + QLatin1Char('\x1f') + gap.ability +
+                      QLatin1Char('\x1f') + gap.playerKey;
     const auto it = index.constFind(id);
     if (it != index.constEnd()) {
         records[it.value()].count += 1;
@@ -44,6 +53,7 @@ GapReport GapRecorder::snapshot() const
     report.started = started;
     report.ended = QDateTime::currentDateTimeUtc();
     report.gaps = records;
+    report.players = playerCount;
     return report;
 }
 
@@ -74,6 +84,8 @@ QByteArray FileGapSink::toJson(const GapReport &report)
         o.insert(QStringLiteral("detail"), g.detail);
         o.insert(QStringLiteral("trigger_mode"), g.triggerMode);
         o.insert(QStringLiteral("site"), g.site);
+        o.insert(QStringLiteral("deck_key"), g.deckKey);
+        o.insert(QStringLiteral("player_key"), g.playerKey);
         o.insert(QStringLiteral("phase"), g.phase);
         o.insert(QStringLiteral("automation"), report.automation);
         o.insert(QStringLiteral("count"), g.count);
@@ -86,6 +98,7 @@ QByteArray FileGapSink::toJson(const GapReport &report)
     root.insert(QStringLiteral("ended"), report.ended.toString(Qt::ISODate));
     root.insert(QStringLiteral("automation"), report.automation);
     root.insert(QStringLiteral("end_reason"), report.endReason);
+    root.insert(QStringLiteral("players"), report.players);
     root.insert(QStringLiteral("gaps"), gaps);
     return QJsonDocument(root).toJson(QJsonDocument::Indented);
 }
@@ -115,7 +128,89 @@ QString anonymise(QString text, const QString &card)
     }
     return text.left(300);
 }
+
+thread_local int quietDepth = 0;
+thread_local const Server_AbstractParticipant *scopePlayer = nullptr;
+
+/// The player whose card hit the gap: the scope's player, else the one whose decklist holds @p card (the active
+/// player when several do), else none.
+const Server_AbstractPlayer *playerFor(const Server_Game *game, const QString &card)
+{
+    if (const auto *scoped = dynamic_cast<const Server_AbstractPlayer *>(scopePlayer)) {
+        return scoped;
+    }
+    if (card.isEmpty()) {
+        return nullptr;
+    }
+    const Server_AbstractPlayer *found = nullptr;
+    const auto players = game->getPlayers();
+    for (const Server_AbstractPlayer *p : players) {
+        const DeckList *deck = p->getDeckList();
+        if (!deck || !deck->getCardList().contains(card)) {
+            continue;
+        }
+        if (p->getPlayerId() == game->getActivePlayer()) {
+            return p;
+        }
+        if (!found) {
+            found = p;
+        }
+    }
+    return found;
+}
 } // namespace
+
+QuietProbe::QuietProbe()
+{
+    ++quietDepth;
+}
+
+QuietProbe::~QuietProbe()
+{
+    --quietDepth;
+}
+
+bool QuietProbe::active()
+{
+    return quietDepth > 0;
+}
+
+QByteArray loadOrCreateSalt(const QString &path)
+{
+    QFile in(path);
+    if (in.open(QIODevice::ReadOnly)) {
+        const QByteArray salt = QByteArray::fromHex(in.readAll().trimmed());
+        if (salt.size() >= 16) {
+            return salt;
+        }
+    }
+    QByteArray salt(32, '\0');
+    QRandomGenerator::securelySeeded().fillRange(reinterpret_cast<quint32 *>(salt.data()), salt.size() / 4);
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QSaveFile out(path);
+    if (!out.open(QIODevice::WriteOnly)) {
+        return {};
+    }
+    out.write(salt.toHex() + '\n');
+    return out.commit() ? salt : QByteArray();
+}
+
+QString playerKeyFor(const QByteArray &salt, int userId, const QString &fallbackName)
+{
+    if (salt.isEmpty()) {
+        return {};
+    }
+    const QByteArray subject = userId >= 0 ? QByteArray::number(userId) : "name:" + fallbackName.toUtf8();
+    return QString::fromLatin1(QMessageAuthenticationCode::hash(subject, salt, QCryptographicHash::Sha256).toHex().left(16));
+}
+
+QString deckKeyFor(const DeckList *deck)
+{
+    if (!deck || deck->getCardList().isEmpty()) {
+        return {};
+    }
+    return deck->getDeckHash();
+}
 
 void recordGap(const Server_Game *game,
                const QString &code,
@@ -138,6 +233,12 @@ void recordGap(const Server_Game *game,
     gap.site = site;
     gap.triggerMode = triggerMode;
     gap.phase = game->getActivePhase();
+    if (const Server_AbstractPlayer *who = playerFor(game, card)) {
+        gap.deckKey = deckKeyFor(who->getDeckList());
+        gap.playerKey = playerKeyFor(game->gapSalt(), who->getUserInfo()->id(),
+                                     QString::fromStdString(who->getUserInfo()->name()));
+    }
+    game->gapRecorder().setPlayerCount(int(game->getPlayers().size()));
     game->gapRecorder().record(gap);
 }
 
@@ -159,10 +260,18 @@ struct GapScope::Impl
     QString card;
     QString ability;
     QString api;
+    const Server_AbstractParticipant *previousPlayer;
     rules::GapHandlerScope handlers;
-    Impl(const Server_Game *g, const QString &c, const QString &a, const QString &p)
-        : game(g), card(c), ability(a), api(p), handlers(&Impl::onGap, this)
+    Impl(const Server_Game *g, const QString &c, const QString &a, const QString &p, const Server_AbstractParticipant *who)
+        : game(g), card(c), ability(a), api(p), previousPlayer(scopePlayer), handlers(&Impl::onGap, this)
     {
+        if (who) {
+            scopePlayer = who;
+        }
+    }
+    ~Impl()
+    {
+        scopePlayer = previousPlayer;
     }
     static void onGap(void *context, const QString &code, const QString &detail)
     {
@@ -171,8 +280,12 @@ struct GapScope::Impl
     }
 };
 
-GapScope::GapScope(const Server_Game *game, const QString &card, const QString &ability, const QString &api)
-    : impl(new Impl(game, card, ability, api))
+GapScope::GapScope(const Server_Game *game,
+                   const QString &card,
+                   const QString &ability,
+                   const QString &api,
+                   const Server_AbstractParticipant *player)
+    : impl(new Impl(game, card, ability, api, player))
 {
 }
 

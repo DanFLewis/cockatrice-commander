@@ -335,6 +335,8 @@ public:
     }
     /// Hands the aggregate to the server's gap sink, once. @p reason is `ended` or `shutdown`.
     void flushGaps(const QString &reason);
+    /// GAP-LOG: the per-server salt for pseudonymous player keys (empty when recording is off).
+    QByteArray gapSalt() const;
     void pushResolveRecord(const ResolveRecord &record)
     {
         ++resolvesRecorded;

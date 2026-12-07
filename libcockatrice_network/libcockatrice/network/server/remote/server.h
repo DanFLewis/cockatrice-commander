@@ -3,6 +3,7 @@
 
 #include "server_player_reference.h"
 
+#include <QByteArray>
 #include <QList>
 #include <QMap>
 #include <QMultiMap>
@@ -206,6 +207,11 @@ public:
     virtual gaplog::GapSink *getGapSink() const
     {
         return nullptr;
+    }
+    /// GAP-LOG: random per-server salt for pseudonymous player keys in gap records; empty means no player key.
+    virtual QByteArray getGapSalt() const
+    {
+        return {};
     }
     virtual const rules::CardScriptLibrary *getCardScriptLibrary() const
     {
