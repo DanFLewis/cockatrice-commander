@@ -1,1 +1,3 @@
 scripts/*.sh text eol=lf
+docs/proto-registry.md merge=union
+tests/movecard_tests/test-list.cmake merge=union
