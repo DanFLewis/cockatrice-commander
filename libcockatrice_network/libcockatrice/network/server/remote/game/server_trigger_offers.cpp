@@ -446,6 +446,7 @@ void offerTriggers(Server_Game *game,
         rules::TriggerContext context;
         context.phase = event.phase;
         context.produced = event.produced;
+        context.counterType = event.counterType;
         auto *subject = qobject_cast<Server_Card *>(event.subject.data());
         int subjectController = event.controllerId;
         rules::CardFacts subjectFacts = event.facts;
@@ -583,6 +584,9 @@ void offerTriggers(Server_Game *game,
                 } else if (rule->subjectOwnedByController) {
                     context.facts.ownerKnown = true; // it was in its controller's hand
                     context.facts.youOwn = context.facts.youControl;
+                }
+                if (event.kind == rules::TriggerSpec::Event::LandPlayed) {
+                    context.originZone = event.originZone; // the zone the land was played from
                 }
                 if (event.kind == rules::TriggerSpec::Event::ZoneChanged) {
                     context.originZone = event.originZone;
