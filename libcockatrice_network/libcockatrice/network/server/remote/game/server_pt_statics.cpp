@@ -2,6 +2,7 @@
 
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_control_statics.h"
 #include "server_counter.h"
 #include "server_effect_statics.h"
 #include "server_game.h"
@@ -10,7 +11,6 @@
 
 #include <QList>
 #include <QPair>
-#include <optional>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -18,6 +18,7 @@
 #include <libcockatrice/rules/pt_static.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <optional>
 
 namespace
 {
@@ -69,6 +70,7 @@ void recomputePtStatics(Server_Game *game,
     if (uncertain) {
         uncertain->clear();
     }
+    syncControlStatics(game, library, ges); // layer 2 (control) before layer 7 (P/T)
     const QList<Server_Player *> players = serverrules::livePlayers(game);
     const bool typesMutable = serverrules::anyTypeChangingStatic(players, library);
 
