@@ -1,5 +1,6 @@
-// CHARM-CHOICE-TAIL: Charm's `ChoiceRestriction$` ("choose one that hasn't been chosen [this turn / during your last
-// combat]"). The source permanent remembers the modes each of its restricted Charm abilities chose (CardRulesState::
+// CHARM-CHOICE-TAIL: Charm's `ChoiceRestriction$` ("choose one that hasn't been chosen [this turn]"). `YourLastCombat`
+// is not supported: the server keeps no per-player combat history, so it can't tell which combat was the caster's
+// last. The source permanent remembers the modes each of its restricted Charm abilities chose (CardRulesState::
 // charmPicks, cleared when it changes zone: a new object remembers nothing). The Charm prompt drops the modes the
 // restriction bars (charmModeBarred), and once the answer is in the resolver splices a CharmMemory link ahead of the
 // chosen modes; its effect records the picks and undo takes them back out again. The memory is server-only.
@@ -18,11 +19,10 @@ namespace
 const QString kFamily = QStringLiteral("CharmMemory");
 const QString kThisGame = QStringLiteral("ThisGame");
 const QString kThisTurn = QStringLiteral("ThisTurn");
-const QString kLastCombat = QStringLiteral("YourLastCombat");
 
 bool knownRestriction(const QString &restriction)
 {
-    return restriction == kThisGame || restriction == kThisTurn || restriction == kLastCombat;
+    return restriction == kThisGame || restriction == kThisTurn;
 }
 
 /// The permanent that remembers (the source, while it is on a battlefield), or nullptr.
@@ -127,7 +127,7 @@ public:
 
 bool effecthandlers::charmModeBarred(const Server_Card *source,
                                      const Server_Game *game,
-                                     int casterId,
+                                     int /*casterId*/,
                                      const rules::ScriptAbility &charm,
                                      const QString &mode)
 {
@@ -137,15 +137,6 @@ bool effecthandlers::charmModeBarred(const Server_Card *source,
     }
     const QString ability = charm.param(QStringLiteral("Choices"));
     const QList<CardRulesState::CharmPick> &picks = source->getCharmPicks();
-    if (restriction == kLastCombat) {
-        // "chosen during your last combat": the caster's latest earlier pick of this Charm.
-        for (int i = int(picks.size()) - 1; i >= 0; --i) {
-            if (picks[i].ability == ability && picks[i].playerId == casterId) {
-                return picks[i].modes.contains(mode);
-            }
-        }
-        return false;
-    }
     for (const CardRulesState::CharmPick &pick : picks) {
         if (pick.ability == ability && (restriction == kThisGame || pick.epoch == game->getTurnEpoch()) &&
             pick.modes.contains(mode)) {

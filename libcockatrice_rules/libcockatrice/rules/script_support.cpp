@@ -619,8 +619,8 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             // CHARM-CHOICE-TAIL: "choose one that hasn't been chosen" remembered on the source
             // (effects/charm_memory_handler.cpp).
             const QString v = value.trimmed();
-            if (v != QLatin1String("ThisGame") && v != QLatin1String("ThisTurn") &&
-                v != QLatin1String("YourLastCombat")) {
+            // YourLastCombat stays unsupported: there is no per-player combat history to read "your last combat".
+            if (v != QLatin1String("ThisGame") && v != QLatin1String("ThisTurn")) {
                 reasons.append(QStringLiteral("param:Charm.ChoiceRestriction"));
             }
             continue;

@@ -1,6 +1,6 @@
 /** @file charm_restriction_test.cpp
- *  @brief CHARM-CHOICE-TAIL: Charm ChoiceRestriction$ (ThisGame / ThisTurn / YourLastCombat), remembered on the source
- * permanent, undone with the resolve and forgotten on a zone change.
+ *  @brief CHARM-CHOICE-TAIL: Charm ChoiceRestriction$ (ThisGame / ThisTurn; YourLastCombat stays unsupported),
+ *  remembered on the source permanent, undone with the resolve and forgotten on a zone change.
  *  @ingroup Tests
  */
 
@@ -103,17 +103,13 @@ const char *kScripts[][2] = {
               "A:AB$ Charm | Cost$ 0 | Choices$ DBDraw,DBGain | ChoiceRestriction$ ThisTurn\n"
               "SVar:DBDraw:DB$ Draw | NumCards$ 1 | SpellDescription$ Draw a card.\n"
               "SVar:DBGain:DB$ GainLife | LifeAmount$ 4 | SpellDescription$ Gain 4 life.\n"},
-    {"rhythm", "Name:Test Rhythm\nManaCost:1 B\nTypes:Enchantment\n"
-               "A:AB$ Charm | Cost$ 0 | Choices$ DBDraw,DBGain | ChoiceRestriction$ YourLastCombat\n"
-               "SVar:DBDraw:DB$ Draw | NumCards$ 1 | SpellDescription$ Draw a card.\n"
-               "SVar:DBGain:DB$ GainLife | LifeAmount$ 4 | SpellDescription$ Gain 4 life.\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Pact", "Test Pulse", "Test Rhythm"}) {
+    for (const char *name : {"Test Pact", "Test Pulse"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -378,20 +374,24 @@ protected:
 
 } // namespace
 
-TEST_F(CharmRestrictionTest, SupportCheckAcceptsTheThreeScopesOnly)
+TEST_F(CharmRestrictionTest, SupportCheckAcceptsThisGameAndThisTurnOnly)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
     const QMap<QString, QString> svars{{"DBA", "DB$ GainLife | LifeAmount$ 1"}};
-    for (const char *scope : {"ThisGame", "ThisTurn", "YourLastCombat"}) {
+    for (const char *scope : {"ThisGame", "ThisTurn"}) {
         EXPECT_EQ(checkAbilityLink(
                       ScriptAbility::parse(QString("SP$ Charm | Choices$ DBA | ChoiceRestriction$ %1").arg(scope)),
                       false, &svars),
                   QStringList{});
     }
-    EXPECT_TRUE(
-        checkAbilityLink(ScriptAbility::parse("SP$ Charm | Choices$ DBA | ChoiceRestriction$ Forever"), false, &svars)
-            .contains("param:Charm.ChoiceRestriction"));
+    // YourLastCombat needs a per-player combat history the server doesn't keep.
+    for (const char *scope : {"Forever", "YourLastCombat"}) {
+        EXPECT_TRUE(checkAbilityLink(
+                        ScriptAbility::parse(QString("SP$ Charm | Choices$ DBA | ChoiceRestriction$ %1").arg(scope)),
+                        false, &svars)
+                        .contains("param:Charm.ChoiceRestriction"));
+    }
 }
 
 TEST_F(CharmRestrictionTest, ThisGameBarsEarlierModesAndUndoGivesThemBack)
@@ -455,32 +455,6 @@ TEST_F(CharmRestrictionTest, ThisTurnForgetsOnTheNextTurn)
     GameEventStorage g5;
     ASSERT_EQ(resolve(players[0], third, g5), Response::RespOk) << refusalOf(g5).toStdString();
     EXPECT_EQ(requestOf(g5).prompt().options_size(), 2);
-}
-
-TEST_F(CharmRestrictionTest, YourLastCombatBarsOnlyTheLatestPick)
-{
-    startGame();
-    Server_Card *rhythm = put(players[0], "Test Rhythm", ZoneNames::TABLE);
-    Server_Card *token = activate(players[0], rhythm, 0);
-    GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk);
-    GameEventStorage g2;
-    ASSERT_EQ(answer(players[0], requestOf(ges).prompt().prompt_id(), {0}, g2), Response::RespOk); // Draw
-    Server_Card *again = activate(players[0], rhythm, 0);
-    GameEventStorage g3;
-    ASSERT_EQ(resolve(players[0], again, g3), Response::RespOk);
-    Event_PromptRequest ask = requestOf(g3);
-    ASSERT_EQ(ask.prompt().options_size(), 1);
-    EXPECT_EQ(QString::fromStdString(ask.prompt().options(0).label()), "Gain 4 life.");
-    GameEventStorage g4;
-    ASSERT_EQ(answer(players[0], ask.prompt().prompt_id(), {0}, g4), Response::RespOk); // Gain
-    // The latest pick was Gain, so Draw is allowed again (it was only barred by the pick before it).
-    Server_Card *third = activate(players[0], rhythm, 0);
-    GameEventStorage g5;
-    ASSERT_EQ(resolve(players[0], third, g5), Response::RespOk);
-    ask = requestOf(g5);
-    ASSERT_EQ(ask.prompt().options_size(), 1);
-    EXPECT_EQ(QString::fromStdString(ask.prompt().options(0).label()), "Draw a card.");
 }
 
 TEST_F(CharmRestrictionTest, ANewObjectRemembersNothing)

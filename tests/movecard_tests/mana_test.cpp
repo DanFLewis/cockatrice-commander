@@ -1189,6 +1189,10 @@ TEST_F(ManaTest, ComboWithChosenOffersTheFixedColourAndTheChosenOne)
 {
     startGame();
     Server_Card *banner = put(players[0], "Test Banner");
+    GameEventStorage before;
+    EXPECT_EQ(tap(players[0], banner, before).code, Response::RespOk); // no colour chosen yet: W is the only option
+    EXPECT_EQ(pool(players[0], "w"), 1);
+    banner->setTapped(false);
     banner->setChosenColor(QStringLiteral("Green"));
     GameEventStorage ask;
     const Tapped asked = tap(players[0], banner, ask);

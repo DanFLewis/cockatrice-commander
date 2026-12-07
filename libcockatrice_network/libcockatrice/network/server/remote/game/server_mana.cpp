@@ -119,8 +119,8 @@ QString optionsOf(const rules::ManaAbility &ability,
                   const rules::CardScriptLibrary &library)
 {
     if (ability.chosenColor) {
-        // CHARM-CHOICE-TAIL: `Produced$ Chosen` adds the colour this permanent chose; none chosen leaves nothing to
-        // add.
+        // CHARM-CHOICE-TAIL: `Produced$ Chosen` adds the colour this permanent chose; none chosen adds only the fixed
+        // options.
         static const QHash<QString, QChar> letters = {
             {"White", 'W'}, {"Blue", 'U'}, {"Black", 'B'}, {"Red", 'R'}, {"Green", 'G'}};
         QString options = ability.options;
@@ -134,7 +134,7 @@ QString optionsOf(const rules::ManaAbility &ability,
                 ordered.append(c);
             }
         }
-        return chosen.isNull() ? QString() : ordered;
+        return ordered; // `Combo W Chosen` before a colour is chosen still offers W; plain `Chosen` offers nothing
     }
     if (!ability.commanderIdentity) {
         return ability.options;
