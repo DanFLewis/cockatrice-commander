@@ -2,6 +2,7 @@
 // Casts (or copies and casts) remembered card(s) without paying their mana costs by putting them (or token copies)
 // onto the controller's stack for normal resolution.
 
+#include "../count_expr.h"
 #include "../effect_registry.h"
 #include "../valid_selector.h"
 
@@ -28,8 +29,50 @@ bool validPlayZones(const QString &text)
     return true;
 }
 
-bool validPlaySA(const QString &text)
+} // namespace
+
+/// REMEMBERED-PLAY: one `ValidSA$` alternative (`Spell.cmcLE4`, `Instant.YouOwn`) as a card selector: `Spell` is any
+/// nonland card, another base is that card type. Empty when the base is not a spell kind.
+QString playSASelector(const QString &part)
 {
+    static const QSet<QString> bases = {"Spell",    "Instant",      "Sorcery", "Creature", "Enchantment",
+                                        "Artifact", "Planeswalker", "Battle",  "Kindred"};
+    const QString text = part.trimmed();
+    const int dot = int(text.indexOf(QLatin1Char('.')));
+    const QString base = dot < 0 ? text : text.left(dot);
+    if (!bases.contains(base)) {
+        return {};
+    }
+    const QString props = dot < 0 ? QString() : text.mid(dot + 1);
+    if (base == QLatin1String("Spell")) {
+        return props.isEmpty() ? QStringLiteral("Card.nonLand") : QStringLiteral("Card.nonLand+") + props;
+    }
+    return text;
+}
+
+namespace
+{
+
+bool validPlaySA(const QString &text, const QMap<QString, QString> *svars)
+{
+    // REMEMBERED-PLAY: `Base.props` alternatives read as selectors; X only when the face's SVar X is computable.
+    if (text.contains(QLatin1Char('.'))) {
+        for (const QString &part : text.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            const QString selector = playSASelector(part);
+            if (selector.isEmpty()) {
+                return false;
+            }
+            const ValidSelector sel = ValidSelector::parse(selector, true);
+            if (!sel.isSupported()) {
+                return false;
+            }
+            if (sel.usesX() && (!svars || sel.xVar != QLatin1String("X") || !svars->contains(QStringLiteral("X")) ||
+                                !CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported())) {
+                return false;
+            }
+        }
+        return true;
+    }
     static const QSet<QString> allowed = {"Spell", "Instant", "Sorcery", "Creature", "Enchantment", "Artifact",
                                           "Planeswalker", "Battle", "Kindred"};
     const QStringList parts = text.trimmed().split(QLatin1Char(','), Qt::SkipEmptyParts);
@@ -91,8 +134,24 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
     } else if (hasValid) {
         const QString valid = ability.param(QStringLiteral("Valid")).trimmed();
         const ValidSelector sel = ValidSelector::parse(valid);
-        if (!sel.isSupported() || !valid.contains(QLatin1String("IsRemembered"))) {
+        if (!sel.isSupported()) {
             reasons.append(QStringLiteral("param:Play.Valid"));
+        } else if (!valid.contains(QLatin1String("IsRemembered"))) {
+            // REMEMBERED-PLAY: a zone pool (Baral's Expertise). Only the caster's own hand or graveyard is searched, so
+            // the selector (or every ValidSA$ alternative) has to say the card is theirs. Library and exile pools stay
+            // manual (hidden order; face-down exiled cards).
+            const QString zone = ability.param(QStringLiteral("ValidZone")).trimmed();
+            const QString sa = ability.param(QStringLiteral("ValidSA"));
+            bool own = valid.contains(QLatin1String("YouOwn")) || valid.contains(QLatin1String("YouCtrl"));
+            if (!own && !sa.isEmpty()) {
+                own = true;
+                for (const QString &part : sa.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                    own = own && (part.contains(QLatin1String("YouOwn")) || part.contains(QLatin1String("YouCtrl")));
+                }
+            }
+            if (!own || (zone != QLatin1String("Hand") && zone != QLatin1String("Graveyard"))) {
+                reasons.append(QStringLiteral("param:Play.Valid"));
+            }
         }
     } else {
         reasons.append(QStringLiteral("param:Play.source"));
@@ -101,7 +160,7 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
     if (ability.has(QStringLiteral("ValidZone")) && !validPlayZones(ability.param(QStringLiteral("ValidZone")))) {
         reasons.append(QStringLiteral("param:Play.ValidZone"));
     }
-    if (ability.has(QStringLiteral("ValidSA")) && !validPlaySA(ability.param(QStringLiteral("ValidSA")))) {
+    if (ability.has(QStringLiteral("ValidSA")) && !validPlaySA(ability.param(QStringLiteral("ValidSA")), svars)) {
         reasons.append(QStringLiteral("param:Play.ValidSA"));
     }
     if (ability.has(QStringLiteral("Amount"))) {
