@@ -301,6 +301,24 @@ CardScript CardScript::parse(const QString &text)
             break;
         }
     }
+    // KW-NINJUTSU (CR 702.49): `K:Ninjutsu:<cost>` is "<cost>, return an unblocked attacker you control to hand: put this
+    // card onto the battlefield from your hand tapped and attacking", an activated ability from the hand. Written as the
+    // ChangeZone it stands for; the Return cost part is paid with the usual cost pick (and only an unblocked attacker
+    // qualifies), and `Attacking$ True` joins the defender of the attacker returned. Commander ninjutsu (from the
+    // command zone) is not expanded: it stays manual.
+    for (CardFace &face : script.faces) {
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (!keyword.startsWith(QLatin1String("Ninjutsu:"))) {
+                continue;
+            }
+            face.abilities.append(ScriptAbility::parse(
+                QStringLiteral("AB$ ChangeZone | Cost$ %1 Return<1/Creature.attacking+unblocked/an unblocked attacker you "
+                               "control> | Defined$ Self | Origin$ Hand | Destination$ Battlefield | Tapped$ True | "
+                               "Attacking$ True | ActivationZone$ Hand | SpellDescription$ Ninjutsu")
+                    .arg(keyword.mid(9).trimmed())));
+            break;
+        }
+    }
     // KW-STORM: `K:Storm` is "when you cast this spell, copy it for each other spell you cast before it this turn", a
     // SpellCast trigger the spell has while on the stack (the same shape SPELLCAST-SELF offers). The spell is already
     // in this turn's cast history when the trigger resolves, so the count is one less than the spells cast.

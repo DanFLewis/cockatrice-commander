@@ -2,6 +2,7 @@
 #define SERVER_COMBAT_H
 
 #include <QList>
+#include <QMap>
 #include <QPair>
 #include <QSet>
 #include <QString>
@@ -68,6 +69,9 @@ private:
     QList<CombatIssue> issues_;
     QList<QPair<int, int>> attackOffers_;
     QList<QPair<int, int>> blockOffers_;
+    /// KW-NINJUTSU: ability token id (on the activator's stack) -> (defender player id, defender card id) of the attacker
+    /// returned to pay for it; the card put onto the battlefield attacks the same defender. Per combat, so it clears with it.
+    QMap<int, QPair<int, int>> ninjutsuDefenders_;
 
 public:
     /// The trigger tokens (player id, card id) confirming the attackers offered; unconfirming removes them.
@@ -125,6 +129,18 @@ public:
     const QSet<QPair<int, int>> &getTappedByDeclare() const
     {
         return tappedByDeclare_;
+    }
+    const QMap<int, QPair<int, int>> &getNinjutsuDefenders() const
+    {
+        return ninjutsuDefenders_;
+    }
+    void setNinjutsuDefender(int tokenId, int defenderPlayerId, int defenderCardId)
+    {
+        ninjutsuDefenders_.insert(tokenId, {defenderPlayerId, defenderCardId});
+    }
+    void clearNinjutsuDefender(int tokenId)
+    {
+        ninjutsuDefenders_.remove(tokenId);
     }
     const CombatAttack *findAttack(int attackerPlayerId, int attackerCardId) const;
     /// Adds the attack, or retargets the one by the same attacker.

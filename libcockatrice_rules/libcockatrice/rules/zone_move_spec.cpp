@@ -90,6 +90,8 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             isTrue(key, value, spec.rememberTargets);
         } else if (key == QLatin1String("Tapped")) {
             isTrue(key, value, spec.tapped);
+        } else if (key == QLatin1String("Attacking")) {
+            isTrue(key, value, spec.attacking);
         } else if (key == QLatin1String("GainControl")) {
             isTrue(key, value, spec.gainControl);
         } else if (key == QLatin1String("Transformed") && !spec.all) {
