@@ -122,8 +122,9 @@ private:
 class PlayerCounterEffect : public PlannedEffect
 {
 public:
-    PlayerCounterEffect(QList<Server_Player *> _players, QString _name, int _amount)
-        : players(std::move(_players)), name(std::move(_name)), amount(_amount)
+    /// REPLACE-QW-2: @p _amounts holds each player's own count, after their replacement lines.
+    PlayerCounterEffect(QList<Server_Player *> _players, QString _name, QList<int> _amounts)
+        : players(std::move(_players)), name(std::move(_name)), amounts(std::move(_amounts))
     {
     }
 
@@ -139,7 +140,9 @@ public:
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
-        for (Server_Player *p : players) {
+        for (int i = 0; i < players.size(); ++i) {
+            Server_Player *p = players.at(i);
+            const int amount = amounts.value(i);
             int id = name == QLatin1String("poison") ? p->getPoisonCounterId() : idByName(p, name);
             if (id < 0 && name != QLatin1String("poison")) {
                 Command_CreateCounter create;
@@ -175,7 +178,7 @@ public:
 private:
     QList<Server_Player *> players;
     QString name;
-    int amount;
+    QList<int> amounts;
 };
 
 /// A PutCounter of a player counter kind whose Defined$ is a player form rather than a card form.
@@ -238,8 +241,14 @@ public:
                 return QStringLiteral("%1 has no poison counter").arg(p->getPlayerName());
             }
         }
-        out.effects.append(std::make_shared<PlayerCounterEffect>(
-            who, rules::playerCounterName(link.param(QStringLiteral("CounterType"))), count));
+        // REPLACE-QW-2: "one more" lines about a player (`ValidPlayer$ You`), per player that gets the counters.
+        QList<int> amounts;
+        for (const Server_Player *p : who) {
+            amounts.append(ctx.library ? effectsupport::replacedPlayerCounterCount(*ctx.library, ctx.players, p, kind,
+                                                                                   count, ctx.caster)
+                                       : count);
+        }
+        out.effects.append(std::make_shared<PlayerCounterEffect>(who, kind, amounts));
         return {};
     }
 
@@ -488,9 +497,10 @@ public:
             }
             for (Subject &subject : subjects) {
                 // COUNTER-REPLACE: "that many plus one", doubling and the like, per permanent that gets the counters.
-                subject.count = ctx.library ? effectsupport::replacedCounterCount(*ctx.library, ctx.players, subject.card,
-                                                                                  subject.controller, type, count)
-                                            : count;
+                subject.count = ctx.library
+                                    ? effectsupport::replacedCounterCount(*ctx.library, ctx.players, subject.card,
+                                                                          subject.controller, type, count, ctx.caster)
+                                    : count;
             }
             out.effects.append(std::make_shared<CounterDefinedEffect>(subjects, type, adapt, monstrosity));
         }
