@@ -828,6 +828,10 @@ void Server_AbstractPlayer::onCardBeingMoved(GameEventStorage &ges,
                               AttrActiveFace, card->getActiveFace());
         }
     }
+    // TRIGGER-MODES-4: a Room entering with its half chosen has that door unlocked (after the face is set).
+    if (targetzone->getName() == ZoneNames::TABLE && startzone->getName() != ZoneNames::TABLE) {
+        game->noteDoorUnlocked(card);
+    }
 
     // set card pt
     QString ptString = QString::fromStdString(thisCardProperties->pt());
@@ -1901,6 +1905,12 @@ Server_AbstractPlayer::cmdSetCardAttr(const Command_SetCardAttr &cmd, ResponseCo
     }
     if (response == Response::RespOk && cmd.attribute() == AttrPT) {
         markPtOverride(zoneName, cmd.card_id(), value);
+    }
+    // TRIGGER-MODES-4: switching a Room on the battlefield to a half that was still locked unlocks that door.
+    if (response == Response::RespOk && cmd.attribute() == AttrActiveFace && zoneName == ZoneNames::TABLE) {
+        if (Server_CardZone *table = zones.value(zoneName)) {
+            game->noteDoorUnlocked(table->getCard(cmd.card_id()));
+        }
     }
     return response;
 }

@@ -578,6 +578,10 @@ public:
     /// which "whenever you cast a spell that targets ..." (TargetsValid$) triggers are judged and offered.
     void noteSpellTargeted(Server_Card *spell, Server_ArrowTarget *target, const QList<Server_ArrowTarget *> &priorTargets);
     void noteEntered(QObject *card);
+    /// TRIGGER-MODES-4: a Room on a battlefield showing a door that was still locked has that door unlocked (recorded
+    /// on the card) and a DoorUnlocked event is noted. Does nothing off the battlefield, for a card that is not a Room
+    /// split card, for a showing half that is unknown or already unlocked, or with card effects not automated.
+    void noteDoorUnlocked(QObject *card);
     /// Remembers an event about @p card (a Server_Card) as it is now, e.g. it became tapped or targeted.
     /// @p originZone (LandPlayed: the zone the land was played from) and @p counterType (CounterAddedOnce: the kind put
     /// on).
