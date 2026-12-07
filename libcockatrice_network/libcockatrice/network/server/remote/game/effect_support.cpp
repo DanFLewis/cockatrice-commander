@@ -20,6 +20,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/utility/zone_names.h>
 #include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
@@ -207,6 +208,15 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
     }
     if (ctx.spell && ctx.spell->getTimesKicked() >= 0) {
         board.timesKicked = ctx.spell->getTimesKicked(); // recorded by CostPayer; a manual cast leaves it unknown
+    }
+    if (ctx.spell && ctx.spell->getZone()) {
+        // KW-ETBCOUNTER: where the spell was cast from (on the stack) or the permanent it became was (on the battlefield).
+        const QString &zoneName = ctx.spell->getZone()->getName();
+        if (zoneName == QLatin1String(ZoneNames::STACK) && !ctx.spell->getCastFromZone().isEmpty()) {
+            board.castFromHand = ctx.spell->getCastFromZone() == QLatin1String(ZoneNames::HAND);
+        } else if (zoneName == QLatin1String(ZoneNames::TABLE)) {
+            board.castFromHand = ctx.spell->getEnteredCastFrom() == QLatin1String(ZoneNames::HAND);
+        }
     }
     if (ctx.spell && ctx.spell->getGiftPromisedTo() != -2) {
         board.giftPromised = ctx.spell->getGiftPromisedTo() >= 0; // recorded by CostPayer; a manual cast leaves it unknown

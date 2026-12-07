@@ -110,6 +110,12 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     if (fromZone != toZone) {
         ++zoneChanges; // a new object (rule 400.7)
     }
+    // KW-ETBCOUNTER: what a permanent was cast from survives the resolve (castFromZone is cleared just below).
+    if (toTable && fromZone == ZoneNames::STACK) {
+        enteredCastFrom = castFromZone;
+    } else if (fromZone != toZone) {
+        enteredCastFrom.clear();
+    }
     // A card put on a stack from elsewhere is a new cast: X and the kicker are paid again. (The cast info itself is
     // set by Server_Player once the commander tax is known; any other destination clears it.)
     if (toStack && fromZone != ZoneNames::STACK) {
