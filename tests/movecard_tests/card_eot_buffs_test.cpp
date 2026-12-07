@@ -671,11 +671,7 @@ TEST_F(EotBuffsTest, RealHiddenKeywordsAreSupportedAndAutomationOffChangesNothin
     EXPECT_FALSE(resolved(ges));
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
     EXPECT_FALSE(ogre->getDoesntUntapOnce());
-    EXPECT_TRUE(reasonsFor("Name:Test Spell
-ManaCost:G
-Types:Instant
-A:SP$ Pump | ValidTgts$ Creature | KW$ HIDDEN CARDNAME can't block.
-").isEmpty());
+    EXPECT_TRUE(reasonsFor("Name:Test Spell\nManaCost:G\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | KW$ HIDDEN CARDNAME can't block.\n\").isEmpty());
 }
 
 TEST_F(EotBuffsTest, RealCantBlockRefusesTheBlockerAndUndoAllowsItAgain)
