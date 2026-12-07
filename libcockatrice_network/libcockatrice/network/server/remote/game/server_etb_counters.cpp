@@ -42,6 +42,30 @@ void applyEtbCounters(Server_Game *game,
         if (!etb.isValid()) {
             continue;
         }
+        if (!etb.selfProps.isEmpty()) {
+            const QString &from = card->getEnteredCastFrom();
+            bool holds = true;
+            for (const QString &prop : etb.selfProps) {
+                const bool negate = prop.startsWith(QLatin1Char('!'));
+                const QString name = negate ? prop.mid(1) : prop;
+                bool value = false;
+                if (name == QLatin1String("wasCastByYou")) {
+                    value = !from.isEmpty();
+                } else if (name == QLatin1String("wasCastFromYourHandByYou")) {
+                    value = from == QLatin1String(ZoneNames::HAND);
+                } else { // escaped: cast from the graveyard by a card that has Escape
+                    bool hasEscape = false;
+                    for (const QString &kw : face.keywords) {
+                        hasEscape = hasEscape || kw.startsWith(QLatin1String("Escape"));
+                    }
+                    value = hasEscape && from == QLatin1String(ZoneNames::GRAVE);
+                }
+                holds = holds && value != negate;
+            }
+            if (!holds) {
+                continue;
+            }
+        }
         if (!etb.checkSvar.isEmpty()) {
             int gate = 0;
             if (!effectsupport::evalAmount(etb.checkSvar, ctx, &gate) || !etb.compareHolds(gate)) {

@@ -63,6 +63,8 @@ struct CountExpr::Node
         HistoryAttackers,     ///< Count$AttackersDeclared
         HistoryAttackersAll,  ///< PlayerCountPlayers$AttackersDeclared: creatures declared as attackers by every player
         Party,                ///< Count$Party: how many of Cleric, Rogue, Warrior, Wizard your creatures can fill, one creature each
+        CastFromHand,         ///< Count$wasCastFromYourHandByYou.A.B
+        HistoryRevolt,        ///< Count$Revolt.A.B: a permanent you controlled left the battlefield this turn
         HistoryMorbid,        ///< Count$Morbid.A.B: a creature died this turn
         HistoryEntered,       ///< Count$ThisTurnEntered_<To>[_from_<From>]_<Valid>
         HistoryCast,          ///< Count$ThisTurnCast_<Valid>
@@ -519,6 +521,20 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::Party:
             value = partySize(board);
             break;
+        case Node::CastFromHand:
+            if (board.castFromHand) {
+                value = *board.castFromHand ? node.number : node.number2;
+            }
+            break;
+        case Node::HistoryRevolt:
+            if (board.turnHistory) {
+                const std::optional<bool> left =
+                    board.turnHistory->anyMove(QString(), QStringLiteral("table"), node.selector, board.viewerId);
+                if (left) {
+                    value = *left ? node.number : node.number2;
+                }
+            }
+            break;
         case Node::HistoryMorbid:
             if (board.turnHistory) {
                 const std::optional<bool> died =
@@ -961,6 +977,29 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     if (keyword == QLatin1String("Party") && arg.isEmpty()) {
         node->kind = Node::Party;
         return node;
+    }
+    for (const char *name : {"wasCastFromYourHandByYou.", "Revolt."}) {
+        const QString prefix = QLatin1String(name);
+        if (keyword.startsWith(prefix) && arg.isEmpty()) {
+            // Count$<name>.<if so>.<if not>
+            const QStringList amounts = keyword.mid(prefix.size()).split(QLatin1Char('.'));
+            bool okA = false;
+            bool okB = false;
+            const int a = amounts.size() == 2 ? amounts[0].toInt(&okA) : 0;
+            const int b = amounts.size() == 2 ? amounts[1].toInt(&okB) : 0;
+            if (!okA || !okB) {
+                reasons.append(QStringLiteral("count:") + prefix.chopped(1));
+                return nullptr;
+            }
+            const bool revolt = prefix == QLatin1String("Revolt.");
+            node->kind = revolt ? Node::HistoryRevolt : Node::CastFromHand;
+            node->number = a;
+            node->number2 = b;
+            if (revolt) {
+                node->selector = ValidSelector::parse(QStringLiteral("Card.YouCtrl"));
+            }
+            return node;
+        }
     }
     if (keyword.startsWith(QLatin1String("Morbid.")) && arg.isEmpty()) {
         // Count$Morbid.<if a creature died this turn>.<if not>

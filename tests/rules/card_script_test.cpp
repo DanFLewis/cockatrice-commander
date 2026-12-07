@@ -1784,8 +1784,29 @@ TEST(EtbCounter, ReadsSVarCountsAndCheckSVarConditions)
     EXPECT_TRUE(rules::EtbCounter::parse("etbCounter:P1P1:Q", svars).unsupported.contains("keyword:etbCounter.count"));
     EXPECT_TRUE(rules::EtbCounter::parse("etbCounter:P1P1:1:CheckSVar$ Missing:x", svars)
                     .unsupported.contains("keyword:etbCounter.condition"));
-    EXPECT_TRUE(rules::EtbCounter::parse("etbCounter:P1P1:1:Revolt$ True:x", svars)
+    EXPECT_TRUE(rules::EtbCounter::parse("etbCounter:P1P1:1:Adamant$ Red:x", svars)
                     .unsupported.contains("keyword:etbCounter.condition"));
+    EXPECT_TRUE(rules::EtbCounter::parse("etbCounter:P1P1:1:ValidCard$ Card.Self+foo:x", svars)
+                    .unsupported.contains("keyword:etbCounter.condition"));
+}
+
+TEST(EtbCounter, ReadsRevoltIsPresentAndCastHistoryConditions)
+{
+    const rules::EtbCounter revolt = rules::EtbCounter::parse("etbCounter:P1P1:1:Revolt$ True:x");
+    EXPECT_TRUE(revolt.isValid());
+    EXPECT_EQ(revolt.checkSvar, QString("Count$Revolt.1.0"));
+    const rules::EtbCounter present =
+        rules::EtbCounter::parse("etbCounter:P1P1:1:IsPresent$ Permanent.YouCtrl+cmcGE4 | PresentCompare$ GE2:x");
+    EXPECT_TRUE(present.isValid());
+    EXPECT_EQ(present.checkSvar, QString("Count$Valid Permanent.YouCtrl+cmcGE4"));
+    EXPECT_FALSE(present.compareHolds(1));
+    EXPECT_TRUE(present.compareHolds(2));
+    const rules::EtbCounter cast =
+        rules::EtbCounter::parse("etbCounter:P1P1:2:ValidCard$ Card.Self+escaped+!wasCastFromYourHandByYou:x");
+    EXPECT_TRUE(cast.isValid());
+    EXPECT_EQ(cast.selfProps, QStringList({"escaped", "!wasCastFromYourHandByYou"}));
+    const QMap<QString, QString> svars{{"H", "Count$wasCastFromYourHandByYou.1.0"}};
+    EXPECT_TRUE(rules::EtbCounter::parse("etbCounter:P1P1:2:CheckSVar$ H:x", svars).isValid());
 }
 
 TEST(EtbCounter, ParsesOnlyTheUnconditionalFixedCountForm)

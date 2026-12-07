@@ -113,7 +113,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Fixed", "Test Oil", "Test Count", "Test XPaid", "Test Kicker",
-                             "Test Times Kicked", "Test Revolt"}) {
+                             "Test Times Kicked", "Test Revolt", "Test Adamant", "Test Revolt Two", "Test CastBy", "Test Hand", "Test NotHand",
+                             "Test Present", "Test FromCount"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -357,6 +358,8 @@ protected:
         ASSERT_EQ(send(player, command), Response::RespOk);
     }
 
+    Server_Card *castFrom(Server_Player *player, Server_Card *card, const char *fromZone);
+
     QList<SbaFinding> sbas()
     {
         return computeAdvisorySbas(game, server.library);
@@ -450,9 +453,86 @@ TEST_F(EtbCountersTest, TimesKickedCountsEachKick)
 
 TEST_F(EtbCountersTest, UnreadableConditionStaysManual)
 {
-    Server_Card *elf = put(players[0], "Test Revolt");
+    Server_Card *elf = put(players[0], "Test Adamant");
     ASSERT_NE(elf, nullptr);
     EXPECT_EQ(elf->getCounter(elf->counterIdForType("P1P1")), 0);
+}
+
+/// Hand -> stack -> battlefield, as a cast that resolves.
+Server_Card *EtbCountersTest::castFrom(Server_Player *player, Server_Card *card, const char *fromZone)
+{
+    Server_Card *src = card;
+    if (card->getZone()->getName() != fromZone) {
+        src = move(player, card, fromZone);
+    }
+    Server_Card *onStack = src ? move(player, src, ZoneNames::STACK) : nullptr;
+    return onStack ? move(player, onStack, ZoneNames::TABLE) : nullptr;
+}
+
+TEST_F(EtbCountersTest, WasCastConditionNeedsACast)
+{
+    Server_Card *direct = put(players[0], "Test CastBy"); // not cast: put onto the battlefield
+    ASSERT_NE(direct, nullptr);
+    EXPECT_EQ(direct->getCounter(direct->counterIdForType("P1P1")), 0);
+    Server_Card *inHand = move(players[0], direct, ZoneNames::HAND);
+    ASSERT_NE(inHand, nullptr);
+    Server_Card *cast = castFrom(players[0], inHand, ZoneNames::HAND);
+    ASSERT_NE(cast, nullptr);
+    EXPECT_EQ(cast->getCounter(cast->counterIdForType("P1P1")), 2);
+    EXPECT_EQ(cast->getEnteredCastFrom(), QString(ZoneNames::HAND));
+    // Leaving the battlefield forgets it; undo-style snapshots carry it.
+    const CardRulesState snap = cast->snapshotRules();
+    Server_Card *back = move(players[0], cast, ZoneNames::HAND);
+    ASSERT_NE(back, nullptr);
+    EXPECT_TRUE(back->getEnteredCastFrom().isEmpty());
+    back->restoreRules(snap);
+    EXPECT_EQ(back->getEnteredCastFrom(), QString(ZoneNames::HAND));
+}
+
+TEST_F(EtbCountersTest, CastFromHandCountAndNegatedProp)
+{
+    Server_Card *hand = castFrom(players[0], put(players[0], "Test Hand"), ZoneNames::HAND);
+    ASSERT_NE(hand, nullptr);
+    EXPECT_EQ(hand->getCounter(hand->counterIdForType("P1P1")), 2);
+    Server_Card *grave = castFrom(players[0], hand, ZoneNames::GRAVE);
+    ASSERT_NE(grave, nullptr);
+    EXPECT_EQ(grave->getCounter(grave->counterIdForType("P1P1")), 0);
+    Server_Card *notHand = castFrom(players[0], put(players[0], "Test NotHand"), ZoneNames::GRAVE);
+    ASSERT_NE(notHand, nullptr);
+    EXPECT_EQ(notHand->getCounter(notHand->counterIdForType("P1P1")), 2);
+    Server_Card *notHand2 = castFrom(players[0], notHand, ZoneNames::HAND);
+    ASSERT_NE(notHand2, nullptr);
+    EXPECT_EQ(notHand2->getCounter(notHand2->counterIdForType("P1P1")), 0);
+    Server_Card *count = castFrom(players[0], put(players[0], "Test FromCount"), ZoneNames::HAND);
+    ASSERT_NE(count, nullptr);
+    EXPECT_EQ(count->getCounter(count->counterIdForType("P1P1")), 3);
+}
+
+TEST_F(EtbCountersTest, RevoltNeedsAPermanentToHaveLeft)
+{
+    Server_Card *none = put(players[0], "Test Revolt");
+    ASSERT_NE(none, nullptr);
+    EXPECT_EQ(none->getCounter(none->counterIdForType("P1P1")), 0);
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(move(players[0], bear, ZoneNames::GRAVE), nullptr);
+    Server_Card *two = put(players[0], "Test Revolt Two");
+    ASSERT_NE(two, nullptr);
+    EXPECT_EQ(two->getCounter(two->counterIdForType("P1P1")), 1); // the Bear left the battlefield this turn
+    Server_Card *elf = two;
+    ASSERT_NE(elf, nullptr);
+    EXPECT_EQ(elf->getCounter(elf->counterIdForType("P1P1")), 1);
+}
+
+TEST_F(EtbCountersTest, IsPresentConditionLooksAtTheBoardBeforeItEnters)
+{
+    Server_Card *alone = put(players[0], "Test Present");
+    ASSERT_NE(alone, nullptr);
+    EXPECT_EQ(alone->getCounter(alone->counterIdForType("P1P1")), 0); // it doesn't count itself
+    ASSERT_NE(put(players[0], "Test Bear"), nullptr);
+    Server_Card *second = castFrom(players[0], alone, ZoneNames::HAND);
+    ASSERT_NE(second, nullptr);
+    EXPECT_EQ(second->getCounter(second->counterIdForType("P1P1")), 1);
 }
 
 TEST_F(EtbCountersTest, AutomationOffAutomatesNothing)
