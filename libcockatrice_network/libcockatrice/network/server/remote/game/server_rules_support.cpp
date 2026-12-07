@@ -179,6 +179,9 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     facts.isSource = isSource;
     facts.onStackZone = card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::STACK); // I-009
     facts.sourceAttachedTo = sourceAttachedTo;
+    for (const Server_Card *attached : card->getAttachedCards()) {
+        facts.attachedBy.append(reinterpret_cast<quintptr>(attached)); // identity only, safe after the card is gone
+    }
     facts.attacking = card->getAttacking();
     facts.kickedKnown = card->getTimesKicked() >= 0; // recorded by CostPayer when the kicker was paid or declined
     facts.kicked = card->getTimesKicked() > 0;
@@ -409,7 +412,8 @@ rules::BoardView buildBoard(const QList<Server_Player *> &players,
                 if (!serverrules::exists(card)) {
                     continue; // PHASING: a phased-out permanent is not counted or matched
                 }
-                rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == source);
+                rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == source,
+                                                              source && source->getParentCard() == card);
                 if (card->getFaceDown()) {
                     facts.typesKnown = false;
                     facts.types.clear();

@@ -280,7 +280,8 @@ public:
                     continue; // PHASING: it does not exist
                 }
                 rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, p == ctx.caster,
-                                                              ctx.sourcePermanent && card == ctx.sourcePermanent);
+                                                              ctx.sourcePermanent && card == ctx.sourcePermanent,
+                        ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
                 if (!fromBattlefield) {
                     facts.ownerKnown = true; // a graveyard is its owner's
                     facts.youOwn = p == ctx.caster;

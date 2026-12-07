@@ -133,7 +133,8 @@ QString planPumpArm(PlanArmContext &arm,
             Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
             for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
                 const rules::Match m = selector.matches(
-                    factsOf(library, permanent, p == caster, sourcePermanent && permanent == sourcePermanent));
+                    factsOf(library, permanent, p == caster, sourcePermanent && permanent == sourcePermanent,
+                        sourcePermanent && sourcePermanent->getParentCard() == permanent));
                 if (m == rules::Match::Unknown) {
                     return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
                         .arg(nameOf(permanent), valid);

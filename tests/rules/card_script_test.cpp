@@ -1411,7 +1411,8 @@ TEST(CountExpr, ReportsWhatItCannotCount)
     EXPECT_TRUE(reasonsFor("Count$Valid Creature.YouCtrl/Bogus").contains("count-math:Bogus"));
     EXPECT_TRUE(reasonsFor("Count$Valid Creature.YouCtrl/Plus").contains("count-math:Plus"));
     EXPECT_TRUE(reasonsFor("Count$ValidGraveyard Permanent.YouOwn").contains("valid:Permanent"));
-    EXPECT_TRUE(reasonsFor("Count$Valid Creature.EquippedBy").contains("valid:EquippedBy"));
+    // ATTACHED-BY-STATIC (#376): attachment selectors are countable now.
+    EXPECT_TRUE(reasonsFor("Count$Valid Creature.EquippedBy").isEmpty());
     EXPECT_TRUE(reasonsFor("SVar$Nope").contains("svar-missing:Nope"));
     EXPECT_TRUE(reasonsFor("Count$Valid Land.YouCtrl/Plus.Nope").contains("svar-missing:Nope"));
     EXPECT_TRUE(reasonsFor("SVar$A", {{"A", "SVar$B"}, {"B", "SVar$A"}}).contains("count:svar-depth"));

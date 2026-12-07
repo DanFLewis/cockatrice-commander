@@ -145,7 +145,8 @@ QString resolveCards(const rules::DefinedSpec &spec,
                 for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
                     const rules::Match m = spec.selector.matches(serverrules::factsOf(
                         *ctx.library, permanent, player == ctx.caster,
-                        ctx.sourcePermanent && permanent == ctx.sourcePermanent));
+                        ctx.sourcePermanent && permanent == ctx.sourcePermanent,
+                        ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent));
                     if (m == rules::Match::Unknown) {
                         return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
                             .arg(nameOf(permanent), spec.form);

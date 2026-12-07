@@ -683,11 +683,9 @@ bool parseCountSelector(const QString &arg, bool offBattlefield, Node &node, QSt
         for (const QString &word : words) {
             // These need the card's relationship to the source, which counts don't carry; a graveyard card
             // has no tapped state and isn't a permanent for `Permanent`.
-            const bool relational = word == QLatin1String("EquippedBy") || word == QLatin1String("EnchantedBy") ||
-                                    word == QLatin1String("AttachedBy");
             const bool offOnly = word == QLatin1String("Permanent") || word == QLatin1String("tapped") ||
                                  word == QLatin1String("untapped");
-            if (relational || (offBattlefield && offOnly)) {
+            if (offBattlefield && offOnly) {
                 reasons.append(QStringLiteral("valid:") + word);
                 ok = false;
             }

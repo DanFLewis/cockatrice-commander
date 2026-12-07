@@ -54,9 +54,8 @@ inline void checkParams(const ScriptAbility &trigger, TriggerSpec &spec, const Q
 /// A card selector the server can judge: supported, and not about the trigger's own attachments.
 inline ValidSelector cardSelector(const QString &text, TriggerSpec &spec, const QString &key)
 {
-    static const QRegularExpression attachment(QStringLiteral("EquippedBy|EnchantedBy|AttachedBy|FortifiedBy"));
     const ValidSelector selector = ValidSelector::parse(text.trimmed());
-    if (text.trimmed().isEmpty() || !selector.isSupported() || attachment.match(text).hasMatch()) {
+    if (text.trimmed().isEmpty() || !selector.isSupported()) {
         spec.unsupported.append(QStringLiteral("trigger-valid:") + key + QLatin1Char('.') +
                                 (text.trimmed().isEmpty() ? QStringLiteral("(none)") : text.trimmed()));
     }

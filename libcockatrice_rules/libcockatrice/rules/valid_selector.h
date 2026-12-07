@@ -27,6 +27,9 @@ struct CardFacts
     bool targetPlayerKnown = false;  ///< controlledByTarget is meaningful (the effect has a player target)
     bool controlledByTarget = false; ///< controlled by the effect's targeted player (`TargetedPlayerCtrl`)
     bool sourceAttachedTo = false; ///< the source is attached to this card (EquippedBy, EnchantedBy)
+    /// Identities (opaque, compared only) of the cards attached to this card when the facts were taken. A trigger
+    /// watcher is attached to the card it judges when its identity is in this list (`Card.AttachedBy` and kin).
+    QList<quintptr> attachedBy;
     bool changeling = false;       ///< K:Changeling: is every creature type
     bool typesMutable = false;     ///< a static on the battlefield may change types, so type tests can't be answered
     bool powerKnown = false;       ///< power and toughness are meaningful (not `*`, and the card has a P/T)

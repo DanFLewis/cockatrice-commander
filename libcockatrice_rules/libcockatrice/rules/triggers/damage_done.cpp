@@ -54,9 +54,8 @@ bool parseParty(const QString &text, DamageParty &out)
         const QString joined = cardTerms.join(QLatin1Char(','));
         out.selfOnly = joined == QLatin1String("Card.Self");
         out.card = ValidSelector::parse(joined);
-        // The attachment props are about the trigger's source, not the damage; a Forge source expression using
-        // them is not something the server can judge yet. Emblems are not cards on the battlefield.
-        static const QRegularExpression unjudged(QStringLiteral("EquippedBy|EnchantedBy|AttachedBy|Emblem"));
+        // Emblems are not cards on the battlefield.
+        static const QRegularExpression unjudged(QStringLiteral("Emblem"));
         if (!out.card.isSupported() || unjudged.match(joined).hasMatch()) {
             ok = false;
         }
