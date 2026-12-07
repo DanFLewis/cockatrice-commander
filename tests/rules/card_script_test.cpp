@@ -1876,11 +1876,19 @@ TEST(PanharmoniconStaticTest, ReadsOnlyTheEnteringForm)
         "Mode$ Panharmonicon | ValidMode$ ChangesZone,ChangesZoneAll | ValidCard$ Permanent.YouCtrl | "
         "ValidCause$ Artifact,Creature | Destination$ Battlefield | Description$ x"));
     EXPECT_TRUE(st.isSupported());
-    // Other modes, a leaving form and conditions stay manual.
-    for (const char *line : {"Mode$ Panharmonicon | ValidMode$ Attacks | ValidCard$ Permanent.YouCtrl | ValidCause$ Creature",
+    // Dying, attacking, drawing and the no-ValidMode form are read too.
+    for (const char *line : {"Mode$ Panharmonicon | ValidMode$ Attacks,AttackersDeclared | ValidCard$ Permanent.YouCtrl | ValidCause$ Creature",
                              "Mode$ Panharmonicon | ValidMode$ ChangesZone | ValidCard$ Permanent.YouCtrl | ValidCause$ Creature | "
                              "Origin$ Battlefield | Destination$ Graveyard",
-                             "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl",
+                             "Mode$ Panharmonicon | ValidMode$ Drawn | ValidCard$ Permanent.YouCtrl",
+                             "Mode$ Panharmonicon | ValidCard$ Creature.YouCtrl+powerLE2"}) {
+        EXPECT_TRUE(PanharmoniconStatic::parse(ScriptAbility::parse(line)).isSupported()) << line;
+    }
+    // Other modes, conditions, Secondary$ and a stray ValidCause stay manual.
+    for (const char *line : {"Mode$ Panharmonicon | ValidMode$ LifeGained | ValidPlayer$ You | ValidCard$ Permanent.YouCtrl",
+                             "Mode$ Panharmonicon | ValidMode$ Attacks | ValidCard$ Permanent.YouCtrl | ValidCause$ Creature | Secondary$ True",
+                             "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidCause$ Land",
+                             "Mode$ Panharmonicon | ValidCard$ Dwarf.YouCtrl | Condition$ EnduringStory",
                              "Mode$ Panharmonicon | ValidMode$ ChangesZone | ValidCard$ Permanent.YouCtrl | ValidCause$ Land | "
                              "Destination$ Battlefield | Condition$ EnduringStory"}) {
         EXPECT_FALSE(PanharmoniconStatic::parse(ScriptAbility::parse(line)).isSupported()) << line;

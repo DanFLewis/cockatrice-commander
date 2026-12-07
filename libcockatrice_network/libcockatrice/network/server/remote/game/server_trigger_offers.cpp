@@ -625,19 +625,41 @@ void offerTriggers(Server_Game *game,
                         dealtOnceCandidate.insert(dealtKey, int(candidates.size()));
                     }
                     candidates.append({e, w, i, rankOf(watcher.controller->getPlayerId()), -1, dealtAmount});
-                    // Panharmonicon: the entering card caused this ability to trigger, so it triggers once more.
-                    if (event.kind == rules::TriggerSpec::Event::Entered && watcher.card && !watcher.granted &&
-                        watcher.effectId < 0) {
-                        const rules::CardFacts watcherFacts = serverrules::factsOf(*library, watcher.card.data(), true);
+                    // Panharmonicon: each static whose mode covers this event and whose ValidCard (the watcher) and
+                    // ValidCause (the card that caused it) match adds one more offer.
+                    if (!watcher.granted && watcher.effectId < 0 && (watcher.card || watcher.leaverEvent >= 0)) {
+                        rules::CardFacts watcherFacts;
+                        bool watcherKnown = true;
+                        if (watcher.card) {
+                            watcherFacts = serverrules::factsOf(*library, watcher.card.data(), true);
+                        } else if (watcher.leaverCard >= 0) {
+                            watcherFacts = events[watcher.leaverEvent].batch.value(watcher.leaverCard).facts;
+                        } else {
+                            watcherFacts = events[watcher.leaverEvent].facts;
+                        }
+                        watcherKnown = watcherFacts.typesKnown;
                         for (const Doubler &doubler : doublers) {
+                            using PMode = rules::PanharmoniconStatic::Mode;
+                            const PMode pm = doubler.spec.mode;
+                            const bool covers = pm == PMode::Any ||
+                                                (pm == PMode::Entered && event.kind == rules::TriggerSpec::Event::Entered) ||
+                                                (pm == PMode::Dying && event.kind == rules::TriggerSpec::Event::Dies) ||
+                                                (pm == PMode::Attacks && event.kind == rules::TriggerSpec::Event::Attacks) ||
+                                                (pm == PMode::Drawn && event.kind == rules::TriggerSpec::Event::Drawn);
+                            if (!covers || !watcherKnown) {
+                                continue;
+                            }
                             rules::CardFacts watched = watcherFacts;
                             watched.youControl = watcher.controller == doubler.controller;
-                            watched.isSource = watcher.card.data() == doubler.card;
-                            rules::CardFacts cause = subjectFacts;
-                            cause.youControl = subjectController == doubler.controller->getPlayerId();
-                            cause.isSource = subject == doubler.card;
-                            if (doubler.spec.validCard.matches(watched) == rules::Match::Yes &&
-                                doubler.spec.validCause.matches(cause) == rules::Match::Yes) {
+                            watched.isSource = watcher.card && watcher.card.data() == doubler.card;
+                            bool causeOk = true;
+                            if (pm == PMode::Entered || pm == PMode::Dying || pm == PMode::Attacks) {
+                                rules::CardFacts cause = subjectFacts;
+                                cause.youControl = subjectController == doubler.controller->getPlayerId();
+                                cause.isSource = subject == doubler.card;
+                                causeOk = doubler.spec.validCause.matches(cause) == rules::Match::Yes;
+                            }
+                            if (causeOk && doubler.spec.validCard.matches(watched) == rules::Match::Yes) {
                                 candidates.append({e, w, i, rankOf(watcher.controller->getPlayerId())});
                             }
                         }
