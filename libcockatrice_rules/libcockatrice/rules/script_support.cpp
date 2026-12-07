@@ -1232,6 +1232,12 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
         } else if (entry.family == QLatin1String("Affinity")) {
             entry.recognised = true;
             prefixed(CostModifier::fromAffinityKeyword(line).reasons);
+        } else if (entry.family == QLatin1String("Convoke")) {
+            // KW-CONVOKE: CostPayer lets the caster tap creatures to pay (CR 702.51); only the bare keyword is a shape.
+            entry.recognised = true;
+            if (line.trimmed() != QLatin1String("Convoke")) {
+                entry.reasons.append(QStringLiteral("keyword:Convoke.shape"));
+            }
         } else if (entry.family == QLatin1String("Devoid")) {
             entry.recognised = true; // KW-DEVOID: colourless in all zones, applied where colours are read (factsOf)
         } else if (entry.family == QLatin1String("Devour")) {
