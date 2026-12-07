@@ -46,6 +46,7 @@ struct PtStatic
         None,
         Additive,
         Cda,
+        Set, ///< SET-PT-STATION: sets base P/T of the cards it affects (layer 7b), e.g. Equipped / Station
         Unsupported,
     };
 
@@ -53,12 +54,13 @@ struct PtStatic
     /// Additive and Unsupported: the cards it applies to (every card without an Affected$, only the
     /// card itself for a characteristic-defining static, supported or not).
     ValidSelector affected;
-    PtAmount power;     ///< Additive: bonus to power. Cda: the power, when setsPower
+    PtAmount power;     ///< Additive: bonus to power. Cda / Set: the power, when setsPower
     PtAmount toughness; ///< Additive: bonus to toughness. Cda: the toughness, when setsToughness
-    bool setsPower = false;     ///< Cda: SetPower$ present
-    bool setsToughness = false; ///< Cda: SetToughness$ present
+    bool setsPower = false;     ///< Cda / Set: SetPower$ present
+    bool setsToughness = false; ///< Cda / Set: SetToughness$ present
     bool defining = false;      ///< CharacteristicDefining$ True, whatever the kind
-    /// Additive: the `CheckSVar$` / `IsPresent$` gate (not conditional when the static is unconditional).
+    /// Additive / Set: the `CheckSVar$` / `IsPresent$` / `Station$` gate (not conditional when the static is
+    /// unconditional).
     StaticCondition condition;
     /// Why an amount can't be used (`svar-missing:X`, `count:CardCounters`, ...), for the coverage report.
     QStringList reasons;
