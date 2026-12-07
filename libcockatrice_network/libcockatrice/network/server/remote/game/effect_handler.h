@@ -115,8 +115,8 @@ struct EffectPlanContext
     QList<EffectTarget> targets;
     /// The zone targetCard is in (ZoneNames): the battlefield, or another zone the handler named in targetZones().
     QString targetZone;
-    /// TARGET-DAMAGE-SOURCE: the card an earlier targeted link of the chain chose (`ParentTargeted$CardPower`); null
-    /// when there is none or it was not a card. Planning-time only.
+    /// The card an earlier targeted link of the chain chose (`ParentTargeted$CardPower`, `ParentTargeted$CardManaCost`),
+    /// read while still where the plan found it. Null when there is none or it was not a card. Planning-time only.
     Server_Card *parentTargetCard = nullptr;
     Server_Player *parentTargetController = nullptr;
     /// Power a card gains or loses from counters earlier links of this resolve plan to put on it (their steps have

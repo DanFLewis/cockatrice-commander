@@ -64,6 +64,9 @@ struct BoardView
     /// The effect's targeted card as facts (`Targeted$CardToughness`, `Targeted$CardManaCost`); unset when there is
     /// no card target.
     std::optional<CardFacts> targetedCard;
+    /// The card the previous link of the chain targeted (`ParentTargeted$CardManaCost`), as it was when planned; unset
+    /// when no earlier link had a card target.
+    std::optional<CardFacts> parentTargetedCard;
     /// Counters on the source card by Forge name (`Count$CardCounters.P1P1`); unset when the source isn't known.
     std::optional<QMap<QString, int>> sourceCounters;
     /// The number of players in the game and of the caster's opponents (`PlayerCountPlayers$Amount`,
@@ -116,7 +119,8 @@ public:
     static CountExpr parseAmount(const QString &text, const QMap<QString, QString> &svars);
     /// The expression reads the targeted card (`Targeted$CardPower`), so it needs the effect to have a target.
     [[nodiscard]] bool usesTarget() const;
-    /// The expression reads the card an earlier targeted link chose (`ParentTargeted$CardPower`).
+    /// The expression reads the card an earlier targeted link chose (`ParentTargeted$CardPower`,
+    /// `ParentTargeted$CardManaCost`); its own arrow does not count. Also reported by usesTarget().
     [[nodiscard]] bool usesParentTarget() const;
     /// The expression reads `TriggerRemembered$CardManaCost` from a reflexive trigger's remembered triggering spell.
     [[nodiscard]] bool usesTriggerRememberedCmc() const;

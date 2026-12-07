@@ -1913,6 +1913,50 @@ TEST(ImmediateTriggerAndPlaySupport, RejectsMissingRememberedOrInvalidContext)
     EXPECT_FALSE(checkSupport(playNoRem.faces[0]).abilities[0].supported);
 }
 
+TEST(ScriptSupport, PutCounterAmountFromAnEarlierLinksTarget)
+{
+    // PUTCOUNTER-NUM: Exile target permanent; put X +1/+1 counters on target creature you control, X its mana value.
+    CardFace spell;
+    spell.abilities.append(ScriptAbility::parse(
+        "SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Artifact | SubAbility$ DBPut"));
+    spell.svars.insert("DBPut", "DB$ PutCounter | ValidTgts$ Creature.YouCtrl | CounterType$ P1P1 | CounterNum$ X");
+    spell.svars.insert("X", "ParentTargeted$CardManaCost");
+    EXPECT_TRUE(checkSupport(spell).abilities[0].supported);
+
+    // Alone, the link has no earlier target: its own arrow is not the parent's.
+    CardFace alone;
+    alone.abilities.append(ScriptAbility::parse("SP$ PutCounter | ValidTgts$ Creature.YouCtrl | CounterType$ P1P1 | CounterNum$ X"));
+    alone.svars.insert("X", "ParentTargeted$CardManaCost");
+    EXPECT_TRUE(checkSupport(alone).abilities[0].reasons.contains("expr:PutCounter.CounterNum"));
+
+    // Choices$ (counter family) with the exiled creature's power read from the earlier target.
+    CardFace choose;
+    choose.abilities.append(ScriptAbility::parse(
+        "SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | SubAbility$ DBPut"));
+    choose.svars.insert("DBPut", "DB$ PutCounter | Choices$ Creature.YouCtrl | CounterType$ P1P1 | CounterNum$ X");
+    choose.svars.insert("X", "Targeted$CardPower");
+    EXPECT_TRUE(checkSupport(choose).abilities[0].supported);
+}
+
+TEST(ScriptSupport, PutCounterAmountRealScripts)
+{
+    const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+    if (folder.isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    CardScriptLibrary library;
+    ASSERT_GT(library.index(folder), 0);
+    for (const char *name : {"Ruinous Intrusion", "Astarion's Thirst", "Railway Brawler"}) {
+        const auto found = library.find(QString::fromUtf8(name));
+        ASSERT_TRUE(found) << name;
+        const FaceSupport support = checkSupport(found.script->faces[0]);
+        EXPECT_FALSE(support.abilities.isEmpty()) << name;
+        for (const AbilitySupport &a : support.abilities) {
+            EXPECT_FALSE(a.reasons.contains("expr:PutCounter.CounterNum")) << name;
+        }
+    }
+}
+
 TEST(ScriptSupport, TargetedControllerChainedAndStandaloneGating)
 {
     // Exile target creature; its controller gains life equal to its power (Targeted$CardPower across a subability).
