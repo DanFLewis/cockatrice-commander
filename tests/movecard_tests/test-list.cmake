@@ -30,6 +30,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_duration_test
   changezone_v4_test
   charm_num_test
+  charm_restriction_test
   choose_test
   class_test
   combat_damage_test
