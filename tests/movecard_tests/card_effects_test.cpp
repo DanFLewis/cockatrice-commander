@@ -422,6 +422,11 @@ const char *kScripts[][2] = {
     {"offer", "Name:Test Offer\nManaCost:U\nTypes:Instant\n"
               "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card.nonCreature | SubAbility$ DBToken\n"
               "SVar:DBToken:DB$ Token | TokenAmount$ 2 | TokenScript$ c_a_rock_test | TokenOwner$ TargetedController\n"},
+    {"giftrock", "Name:Test GiftRock\nManaCost:1 W\nTypes:Sorcery\n"
+                 "A:SP$ Token | TokenAmount$ 1 | TokenScript$ c_a_rock_test | TokenOwner$ Opponent\n"},
+    {"kinbearer", "Name:Test Kinbearer\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\n"
+                  "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature | Execute$ TrigRock\n"
+                  "SVar:TrigRock:DB$ Token | TokenAmount$ 1 | TokenScript$ c_a_rock_test | TokenOwner$ TriggeredCardController\n"},
     {"hulk", "Name:Test Hulk\nManaCost:5\nTypes:Creature Human\nPT:6/6\n"},
     {"elfling", "Name:Test Elfling\nManaCost:1 G\nTypes:Creature Elf\nPT:3/3\n"},
 };
@@ -454,7 +459,7 @@ std::string makeDeck()
                              "Test Mind Rot", "Test Rummage", "Test Loot", "Test Sneer", "Test Cull", "Test Churner",
                              "Test Edict", "Test Mandate", "Test Counterspell", "Test Negate", "Test Denial",
                              "Test Lapse", "Test Decay", "Test Sequester", "Test Volley", "Test Lash", "Test Siphon",
-                             "Test Plowshares", "Test Offer", "Test Hulk", "Test Elfling"}) {
+                             "Test Plowshares", "Test Offer", "Test GiftRock", "Test Kinbearer", "Test Hulk", "Test Elfling"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -3426,6 +3431,77 @@ TEST_F(TokenEffectsTest, CreatedTokensAreTypedForDestroyAllAndUndoKeepsThemTyped
     const auto back = tokensOn(players[0], "Test Soldier Token");
     ASSERT_EQ(back.size(), 3);
     EXPECT_EQ(back.first()->getTokenScript(), "w_1_1_test");
+}
+
+TEST_F(TokenEffectsTest, TokenOwnerOpponentAndTriggeredCardControllerWithUndo)
+{
+    addTokens();
+    startGame();
+
+    // TokenOwner$ Opponent creates the token on the opponent's battlefield and undo removes it.
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test GiftRock", ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(tokensOn(players[0], "Test Rock Token").isEmpty());
+    EXPECT_EQ(tokensOn(players[1], "Test Rock Token").size(), 1);
+    GameEventStorage undoOpp;
+    ASSERT_EQ(undoResolve(players[0], undoOpp), Response::RespOk);
+    EXPECT_TRUE(tokensOn(players[1], "Test Rock Token").isEmpty());
+
+    // TokenOwner$ TriggeredCardController creates the token for whichever player's creature entered.
+    put(players[0], "Test Kinbearer", ZoneNames::TABLE);
+    Server_Card *p1Bear = zone(players[1], ZoneNames::HAND)->getCards().isEmpty()
+                             ? nullptr
+                             : zone(players[1], ZoneNames::HAND)->getCards().first();
+    for (Server_Card *c : zone(players[1], ZoneNames::HAND)->getCards()) {
+        if (c->getName() == "Test Bear") {
+            p1Bear = c;
+            break;
+        }
+    }
+    if (!p1Bear) {
+        const auto deck = zone(players[1], ZoneNames::DECK)->getCards();
+        for (int i = 0; i < deck.size(); ++i) {
+            if (deck[i]->getName() == "Test Bear") {
+                CardToMove drawMove;
+                drawMove.set_card_id(i);
+                GameEventStorage drawGes;
+                ASSERT_EQ(players[1]->moveCard(drawGes, zone(players[1], ZoneNames::DECK), {&drawMove},
+                                               zone(players[1], ZoneNames::HAND), 0, 0),
+                          Response::RespOk);
+                p1Bear = zone(players[1], ZoneNames::HAND)->getCards().last();
+                break;
+            }
+        }
+    }
+    ASSERT_NE(p1Bear, nullptr);
+    GameCommand moveCmd;
+    auto *mv = moveCmd.MutableExtension(Command_MoveCard::ext);
+    mv->set_start_player_id(players[1]->getPlayerId());
+    mv->set_start_zone(ZoneNames::HAND);
+    mv->set_target_player_id(players[1]->getPlayerId());
+    mv->set_target_zone(ZoneNames::TABLE);
+    mv->set_x(0);
+    mv->set_y(2);
+    mv->mutable_cards_to_move()->add_card()->set_card_id(p1Bear->getId());
+    ResponseContainer rc(0);
+    GameEventStorage moveGes;
+    ASSERT_EQ(players[1]->processGameCommand(moveCmd, rc, moveGes), Response::RespOk);
+
+    Server_Card *triggerOffer = nullptr;
+    for (Server_Card *s : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (s->isOfferedTrigger() && s->getName() == "Test Kinbearer") {
+            triggerOffer = s;
+            break;
+        }
+    }
+    ASSERT_NE(triggerOffer, nullptr) << "entering creature should offer Test Kinbearer trigger";
+    GameEventStorage trigGes;
+    ASSERT_EQ(resolve(players[0], triggerOffer, trigGes), Response::RespOk) << refusalOf(trigGes).toStdString();
+    EXPECT_TRUE(tokensOn(players[0], "Test Rock Token").isEmpty());
+    EXPECT_EQ(tokensOn(players[1], "Test Rock Token").size(), 1);
+    GameEventStorage undoTrig;
+    ASSERT_EQ(undoResolve(players[0], undoTrig), Response::RespOk);
+    EXPECT_TRUE(tokensOn(players[1], "Test Rock Token").isEmpty());
 }
 
 TEST_F(CardEffectsTest, PartialResolveRunsSupportedLinksWarnsAndCanBeUndone)

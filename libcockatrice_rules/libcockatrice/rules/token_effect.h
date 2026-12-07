@@ -2,6 +2,7 @@
 #define COCKATRICE_RULES_TOKEN_EFFECT_H
 
 #include "card_script.h"
+#include "player_spec.h"
 
 #include <QMap>
 #include <QString>
@@ -31,8 +32,7 @@ struct TokenEffect
     } attacking = Attacking::None;
     int attackPlayerId = -1;       ///< Attacking::Player: the remembered player (-1 until a RepeatEach fills it in)
     bool attackPlaneswalkers = false; ///< "...that player or a planeswalker they control"
-    bool ownerIsTriggeredCardController = false; ///< `TokenOwner$ TriggeredCardController`: the event card's controller (last known).
-    bool ownerIsTargetedController = false; ///< `TokenOwner$ TargetedController`: created for the targeted card/spell's controller.
+    PlayerSpec owner{PlayerSpec::Kind::You, QStringLiteral("You"), -1}; ///< `TokenOwner$` player specification.
     /// Non-empty when `TokenAmount$` is an expression the server computes at resolve time (the text as written);
     /// `amount` is then unused.
     QString amountExpr;

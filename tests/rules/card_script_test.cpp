@@ -953,13 +953,42 @@ TEST(TokenEffectParse, UnsupportedPartsAreNamed)
 {
     auto reasons = [](const char *text) { return TokenEffect::parse(ScriptAbility::parse(text)).unsupported; };
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | RememberTokens$ True"), QStringList{"token-param:RememberTokens"});
-    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenOwner$ Opponent"), QStringList{"token-owner:Opponent"});
+    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenOwner$ BogusOwner"), QStringList{"token-owner:BogusOwner"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenAmount$ X"), QStringList{"expr:Token.TokenAmount"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenAmount$ 0"), QStringList{"expr:Token.TokenAmount"});
     EXPECT_EQ(reasons("SP$ Token | TokenAmount$ 2"), QStringList{"token-script:"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a b!"), QStringList{"token-script:a b!"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenPower$ 3 | TokenToughness$ 3"),
               (QStringList{"token-param:TokenPower", "token-param:TokenToughness"}));
+}
+
+TEST(TokenEffectParse, TokenOwnerPlayerSpecFormsAndScope)
+{
+    EXPECT_EQ(TokenEffect::parse(ScriptAbility::parse("SP$ Token | TokenScript$ a")).owner.kind, PlayerSpec::Kind::You);
+    EXPECT_EQ(TokenEffect::parse(ScriptAbility::parse("SP$ Token | TokenScript$ a | TokenOwner$ Opponent")).owner.kind,
+              PlayerSpec::Kind::Opponents);
+    EXPECT_EQ(TokenEffect::parse(ScriptAbility::parse("SP$ Token | TokenScript$ a | TokenOwner$ Player")).owner.kind,
+              PlayerSpec::Kind::Each);
+    EXPECT_EQ(TokenEffect::parse(
+                  ScriptAbility::parse("DB$ Token | TokenScript$ a | TokenOwner$ TriggeredCardController"))
+                  .owner.kind,
+              PlayerSpec::Kind::TriggeredCardController);
+
+    CardFace triggeredFace;
+    triggeredFace.triggers.append(ScriptAbility::parse(
+        "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigTok"));
+    triggeredFace.svars.insert("TrigTok", "DB$ Token | TokenScript$ w_1_1_test | TokenOwner$ TriggeredCardController");
+    const FaceSupport trigSupport = checkSupport(triggeredFace);
+    ASSERT_EQ(trigSupport.abilities.size(), 1);
+    EXPECT_TRUE(trigSupport.abilities[0].supported) << trigSupport.abilities[0].reasons.join(", ").toStdString();
+
+    CardFace spellFace;
+    spellFace.abilities.append(
+        ScriptAbility::parse("SP$ Token | TokenScript$ w_1_1_test | TokenOwner$ TriggeredCardController"));
+    const FaceSupport spellSupport = checkSupport(spellFace);
+    ASSERT_EQ(spellSupport.abilities.size(), 1);
+    EXPECT_FALSE(spellSupport.abilities[0].supported);
+    EXPECT_TRUE(spellSupport.abilities[0].reasons.contains("token-owner:TriggeredCardController"));
 }
 
 TEST(ScriptSupport, TokenSpellIsSupportedAloneAndAfterDraw)
