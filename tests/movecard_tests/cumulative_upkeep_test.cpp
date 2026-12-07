@@ -461,7 +461,8 @@ TEST(CumulativeUpkeepParse, ExpandsToAnUpkeepTriggerWithAgeCounterThenSacrificeU
     EXPECT_TRUE(support.keywordLines[0].parsed);
     EXPECT_TRUE(support.keywordLines[1].parsed);
     EXPECT_FALSE(support.keywordLines[2].parsed);
-    // The mana-cost trigger is supported; the life-cost one is held with the unless-cost reason.
+    // The mana-cost trigger is supported. UNLESS-COSTS (#447) pays life once, but a life cost per age counter is
+    // still held with the per-counter reason.
     QList<rules::AbilitySupport> triggerSupport;
     for (const rules::AbilitySupport &ability : support.abilities) {
         if (ability.source.startsWith(QStringLiteral("T:"))) {
@@ -470,7 +471,7 @@ TEST(CumulativeUpkeepParse, ExpandsToAnUpkeepTriggerWithAgeCounterThenSacrificeU
     }
     ASSERT_EQ(triggerSupport.size(), 2);
     EXPECT_TRUE(triggerSupport[0].reasons.isEmpty()) << triggerSupport[0].reasons.join(",").toStdString();
-    EXPECT_EQ(triggerSupport[1].reasons, QStringList{QStringLiteral("unless:cost:PayLife<2>")});
+    EXPECT_EQ(triggerSupport[1].reasons, QStringList{QStringLiteral("unless:per-counter")});
 }
 
 TEST(CumulativeUpkeepParse, PerCounterIsStrippedAndNeedsAManaCostForYou)
