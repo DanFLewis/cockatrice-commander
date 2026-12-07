@@ -95,6 +95,8 @@ QString resolveCards(const rules::DefinedSpec &spec,
                 }
             }
             return {};
+        case Kind::PlayerPart:
+            return {}; // a player among the parts: no cards (the effect decides what a player gets)
         case Kind::Remembered:
             if (!ctx.remembered || !ctx.remembered->produced) {
                 return QStringLiteral("this effect reads cards remembered by another resolve, which the server does not "
