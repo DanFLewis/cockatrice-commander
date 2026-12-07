@@ -92,8 +92,9 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // GENERIC-CHOICE: the chooser picks one Choices$ SVar; Defined$ names the chooser (You, Opponent, Player).
         {"GenericChoice", {"Choices", "Defined", "ShowChoice", "ChoicePrompt"}},
         {"ChoosePlayer", {"Defined", "Choices", "ChoiceTitle"}},
-        // MINIGAMES: each player votes for one Choices$ SVar, starting with the caster; the most-voted one runs (ties run
-        // VoteTiedAbility$, or each tied one). Vote counts (StoreVoteNum$), secret, card and player votes stay manual.
+        // MINIGAMES: each player votes for one Choices$ SVar, starting with the caster; the most-voted one runs (ties
+        // run VoteTiedAbility$, or each tied one). Vote counts (StoreVoteNum$), secret, card and player votes stay
+        // manual.
         {"Vote", {"Defined", "Choices", "VoteTiedAbility"}},
         // Prompts, slice S2: the affected player picks the cards to discard from their hand (Mode$ TgtChoose
         // only) or the permanents to sacrifice. Sacrifice needs an explicit SacValid$ (Forge's default is Self).
@@ -870,8 +871,8 @@ void checkChain(const CardFace &face,
         }
     }
     if (ability.api == QLatin1String("Vote")) {
-        // MINIGAMES: like GenericChoice, each choice (and the tie choice) is checked on its own. The votes are asked while
-        // the chain is planned, before any arrow could be drawn for a choice, so a targeted choice stays manual.
+        // MINIGAMES: like GenericChoice, each choice (and the tie choice) is checked on its own. The votes are asked
+        // while the chain is planned, before any arrow could be drawn for a choice, so a targeted choice stays manual.
         QStringList choices = ability.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts);
         if (choices.isEmpty()) {
             reasons.append(QStringLiteral("param:Vote.Choices"));

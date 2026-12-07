@@ -23,19 +23,19 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -98,11 +98,22 @@ public:
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    {"poll", "Name:Test Poll\nManaCost:B\nTypes:Sorcery\nA:SP$ Vote | Defined$ Player | Choices$ DBGain,DBLose | VoteTiedAbility$ DBTie\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ Gain\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 2 | SpellDescription$ Lose\nSVar:DBTie:DB$ GainLife | Defined$ You | LifeAmount$ 10 | SpellDescription$ Tie\n"},
-    {"every", "Name:Test Every\nManaCost:B\nTypes:Sorcery\nA:SP$ Vote | Defined$ Player | Choices$ DBGain,DBLose\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ Gain\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 2 | SpellDescription$ Lose\n"},
-    {"secret", "Name:Test Secret\nManaCost:B\nTypes:Sorcery\nA:SP$ Vote | Defined$ Player | Choices$ DBGain,DBLose | Secretly$ True\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 2\n"},
-    {"count", "Name:Test Count\nManaCost:B\nTypes:Sorcery\nA:SP$ Vote | Defined$ Player | Choices$ DBGain,DBLose | StoreVoteNum$ True\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 2\n"},
-    {"opp", "Name:Test Opp\nManaCost:B\nTypes:Sorcery\nA:SP$ Vote | Defined$ Opponent | Choices$ DBGain,DBLose\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 2\n"},
+    {"poll", "Name:Test Poll\nManaCost:B\nTypes:Sorcery\nA:SP$ Vote | Defined$ Player | Choices$ DBGain,DBLose | "
+             "VoteTiedAbility$ DBTie\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ "
+             "Gain\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 2 | SpellDescription$ Lose\nSVar:DBTie:DB$ "
+             "GainLife | Defined$ You | LifeAmount$ 10 | SpellDescription$ Tie\n"},
+    {"every", "Name:Test Every\nManaCost:B\nTypes:Sorcery\nA:SP$ Vote | Defined$ Player | Choices$ "
+              "DBGain,DBLose\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ "
+              "Gain\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 2 | SpellDescription$ Lose\n"},
+    {"secret", "Name:Test Secret\nManaCost:B\nTypes:Sorcery\nA:SP$ Vote | Defined$ Player | Choices$ DBGain,DBLose | "
+               "Secretly$ True\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3\nSVar:DBLose:DB$ LoseLife | "
+               "Defined$ You | LifeAmount$ 2\n"},
+    {"count", "Name:Test Count\nManaCost:B\nTypes:Sorcery\nA:SP$ Vote | Defined$ Player | Choices$ DBGain,DBLose | "
+              "StoreVoteNum$ True\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3\nSVar:DBLose:DB$ LoseLife | "
+              "Defined$ You | LifeAmount$ 2\n"},
+    {"opp", "Name:Test Opp\nManaCost:B\nTypes:Sorcery\nA:SP$ Vote | Defined$ Opponent | Choices$ "
+            "DBGain,DBLose\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3\nSVar:DBLose:DB$ LoseLife | "
+            "Defined$ You | LifeAmount$ 2\n"},
 };
 
 Event_PromptRequest requestOf(const GameEventStorage &ges)
@@ -129,8 +140,7 @@ std::string makeDeck()
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Forest", "main");
     }
-    return deck.writeToString_Native().toStdString()
-;
+    return deck.writeToString_Native().toStdString();
 }
 
 class VoteTest : public ::testing::Test
@@ -280,10 +290,8 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
-    static Response::ResponseCode answer(Server_Player *player,
-                                         unsigned promptId,
-                                         std::initializer_list<unsigned> options,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -300,7 +308,9 @@ protected:
     }
 };
 
-#define CAST(spell, name, p) Server_Card *spell = put(p, name, ZoneNames::STACK); ASSERT_NE(spell, nullptr)
+#define CAST(spell, name, p)                                                                                           \
+    Server_Card *spell = put(p, name, ZoneNames::STACK);                                                               \
+    ASSERT_NE(spell, nullptr)
 
 static int onTable(Server_Player *p, const QString &name)
 {

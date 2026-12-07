@@ -10,7 +10,6 @@
 // supported) is the Vote row of script_support.cpp.
 
 #include "../server_player.h"
-
 #include "../server_prompt.h"
 
 #include <QList>
@@ -81,8 +80,8 @@ bool splice(const rules::ScriptAbility &link,
         for (int i = 0; i < options.size(); ++i) {
             if (options.at(i).key == keys.value(0)) {
                 ++votes[i];
-                cast.append(QStringLiteral("%1: %2")
-                                .arg(QString::fromStdString(voter->getUserInfo()->name()), options.at(i).label));
+                cast.append(QStringLiteral("%1: %2").arg(QString::fromStdString(voter->getUserInfo()->name()),
+                                                         options.at(i).label));
             }
         }
     }
