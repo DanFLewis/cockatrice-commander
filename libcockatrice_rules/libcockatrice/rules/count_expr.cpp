@@ -48,6 +48,7 @@ struct CountExpr::Node
         TriggerRememberedCmc,
         TriggerLifeAmount,
         TriggerDamageAmount,
+        TriggerStormCount, ///< TriggerCount$CurrentStormCount
         Compare,
         ListProp,
         SourceCounters,
@@ -666,6 +667,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::TriggerDamageAmount:
             value = board.triggerDamageAmount;
             break;
+        case Node::TriggerStormCount:
+            value = board.triggerStormCount;
+            break;
         case Node::Compare: {
             const std::optional<int> tested = evaluateNode(*node.ref, board);
             if (!tested) {
@@ -811,6 +815,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (head == QLatin1String("TriggerCount$DamageAmount")) {
         node->kind = Node::TriggerDamageAmount;
+        return node;
+    }
+    if (head == QLatin1String("TriggerCount$CurrentStormCount")) {
+        node->kind = Node::TriggerStormCount;
         return node;
     }
     if (head.startsWith(QLatin1String("TriggeredCard$"))) {
@@ -1457,6 +1465,21 @@ bool nodeUsesTriggerDamageAmount(const Node &node)
     }
     return false;
 }
+bool nodeUsesTriggerStormCount(const Node &node)
+{
+    if (node.kind == Node::TriggerStormCount) {
+        return true;
+    }
+    if (node.ref && nodeUsesTriggerStormCount(*node.ref)) {
+        return true;
+    }
+    for (const Node::Op &op : node.ops) {
+        if (op.operand && nodeUsesTriggerStormCount(*op.operand)) {
+            return true;
+        }
+    }
+    return false;
+}
 bool nodeUsesTriggeredCard(const Node &node)
 {
     if (node.kind == Node::ListProp && node.listName == QLatin1String("TriggeredCard")) {
@@ -1527,6 +1550,11 @@ bool CountExpr::usesTriggerLifeAmount() const
 bool CountExpr::usesTriggerDamageAmount() const
 {
     return root && nodeUsesTriggerDamageAmount(*root);
+}
+
+bool CountExpr::usesTriggerStormCount() const
+{
+    return root && nodeUsesTriggerStormCount(*root);
 }
 
 bool CountExpr::usesTriggeredCard() const
