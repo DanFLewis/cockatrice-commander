@@ -69,9 +69,9 @@ struct Parser
     bool allowed(const QString &key) const
     {
         static const QSet<QString> common = {"Defined", "ValidTgts", "TargetMin", "TargetMax", "Optional"};
-        static const QSet<QString> permanent = {"NumCopies",   "TokenTapped", "TokenAttacking",
-                                                "PumpKeywords", "AddTypes",    "SetPower",
-                                                "SetToughness", "PumpDuration"};
+        static const QSet<QString> permanent = {"NumCopies",    "TokenTapped",  "TokenAttacking",
+                                                "PumpKeywords", "AddTypes",     "SetPower",
+                                                "SetToughness", "PumpDuration", "Populate"};
         static const QSet<QString> clone = {"Choices",  "CloneTarget", "Duration", "AddTypes",
                                             "SetPower", "SetToughness", "AddKeywords"};
         static const QSet<QString> spell = {"Amount", "MayChooseTarget", "TargetType"};
@@ -218,6 +218,8 @@ struct Parser
             boolFlag(key, value, spec.optional);
         } else if (key == QLatin1String("NumCopies") || key == QLatin1String("Amount")) {
             count(key, value);
+        } else if (key == QLatin1String("Populate")) {
+            boolFlag(key, value, spec.populate);
         } else if (key == QLatin1String("TokenTapped")) {
             boolFlag(key, value, spec.tapped);
         } else if (key == QLatin1String("TokenAttacking")) {
@@ -297,8 +299,9 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
         p.one(key, value);
     }
     p.targets();
-    // Something must say what is copied. Clone may name it with Choices$, CopySpellAbility only with Defined$ or a target.
-    if (out.defined.isEmpty() && out.validTgts.isEmpty() && out.choices.isEmpty()) {
+    // Something must say what is copied. Clone may name it with Choices$, CopySpellAbility only with Defined$ or a
+    // target. POPULATE: `Populate$ True` names it too (a creature token the caster controls, chosen on resolution).
+    if (out.defined.isEmpty() && out.validTgts.isEmpty() && out.choices.isEmpty() && !out.populate) {
         p.refuse(QStringLiteral("source:%1").arg(p.api));
     }
     return true;
