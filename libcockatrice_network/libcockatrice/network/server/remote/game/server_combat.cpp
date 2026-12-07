@@ -20,6 +20,7 @@
 #include "server_trigger_offers.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
@@ -720,6 +721,10 @@ QString declareBlocker(Server_Game *game,
         QStringList types;
         if (typesOf(library, card, types) && !types.contains(QStringLiteral("Creature"))) {
             return QStringLiteral("%1 is not a creature").arg(name);
+        }
+        // PUMP-HIDDEN-KW: a Pump (`KW$ HIDDEN CARDNAME can't block.`) until end of turn.
+        if (hasKeyword(library, card, QString::fromLatin1(rules::kPumpCantBlock))) {
+            return QStringLiteral("%1 can't block this turn").arg(name);
         }
         Server_Player *attackerOwner = findLivePlayer(game, attack->attackerPlayerId);
         Server_CardZone *attackerTable = attackerOwner ? attackerOwner->getZones().value(ZoneNames::TABLE) : nullptr;

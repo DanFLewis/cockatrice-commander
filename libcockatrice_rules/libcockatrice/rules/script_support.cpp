@@ -1114,6 +1114,25 @@ QStringList checkLinkParams(const ScriptAbility &ability, const QSet<QString> &a
     return reasons;
 }
 
+QString hiddenPumpKeyword(const QString &keyword)
+{
+    // PUMP-HIDDEN-KW: the three hidden keywords a Pump grants (`KW$ HIDDEN ...`), by their Forge text.
+    if (!keyword.startsWith(QLatin1String("HIDDEN "))) {
+        return {};
+    }
+    const QString text = keyword.mid(7).trimmed();
+    if (text == QLatin1String("CARDNAME can't block.")) {
+        return QString::fromLatin1(kPumpCantBlock);
+    }
+    if (text == QLatin1String("This card doesn't untap during your next untap step.")) {
+        return QString::fromLatin1(kPumpNoUntap);
+    }
+    if (text == QLatin1String("CARDNAME's power and toughness are switched")) {
+        return QString::fromLatin1(kPumpSwitchPT);
+    }
+    return {};
+}
+
 QStringList pumpKeywords(const QString &kw, QStringList *unsupported)
 {
     static const QSet<QString> simple = {"Flying",     "Trample",   "Deathtouch",    "Lifelink",
@@ -1122,7 +1141,11 @@ QStringList pumpKeywords(const QString &kw, QStringList *unsupported)
     QStringList result;
     for (const QString &part : kw.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
         const QString keyword = part.trimmed();
-        if (simple.contains(keyword)) {
+        if (const QString hidden = hiddenPumpKeyword(keyword); !hidden.isEmpty()) {
+            if (!result.contains(hidden)) {
+                result.append(hidden);
+            }
+        } else if (simple.contains(keyword)) {
             if (!result.contains(keyword)) {
                 result.append(keyword);
             }

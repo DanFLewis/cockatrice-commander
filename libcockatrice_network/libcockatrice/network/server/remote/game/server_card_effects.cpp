@@ -3826,7 +3826,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 break;
             }
             case Step::Pump:
-                resolvearms::executePumpStep(game, step, record.steps);
+                resolvearms::executePumpStep(game, step, record.steps, ges);
                 break;
             case Step::Counter: {
                 Server_Player *holder = step.controller;
@@ -4725,7 +4725,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 break;
             }
             case ResolveUndoStep::EotBuff:
-                resolvearms::undoPumpStep(game, step);
+                resolvearms::undoPumpStep(game, step, ges);
                 break;
             case ResolveUndoStep::Life: {
                 Server_Player *p = findLivePlayer(game, step.playerId);
