@@ -336,13 +336,13 @@ protected:
     static constexpr int kDeclareAttackers = 5;
     static constexpr int kDeclareBlockers = 6;
 
-    /// Puts @p name on player 0's battlefield and declares it against player 1.
-    Server_Card *attack(const QString &name)
+    /// Puts @p name on player 0's battlefield and declares it against player @p defender.
+    Server_Card *attack(const QString &name, int defender = 1)
     {
         Server_Card *card = place(players[0], name, ZoneNames::TABLE);
         Command_DeclareAttacker cmd;
         cmd.set_card_id(card->getId());
-        cmd.set_defender_player_id(1);
+        cmd.set_defender_player_id(players[defender]->getPlayerId());
         cmd.set_defender_card_id(-1);
         GameEventStorage ges;
         EXPECT_EQ(players[0]->cmdDeclareAttacker(cmd, rc, ges), Response::RespOk);
@@ -350,7 +350,7 @@ protected:
     }
 
     /// Confirms the attackers, optionally blocks @p attacker with @p blocker, confirms the blockers.
-    void toDamage(Server_Card *attacker = nullptr, Server_Card *blocker = nullptr)
+    void toDamage(Server_Card *attacker = nullptr, Server_Card *blocker = nullptr, int defender = 1)
     {
         Command_ConfirmCombat confirm;
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
@@ -368,7 +368,7 @@ protected:
         Command_ConfirmCombat blocks;
         blocks.set_step(Command_ConfirmCombat::BLOCKERS);
         GameEventStorage g3;
-        ASSERT_EQ(players[1]->cmdConfirmCombat(blocks, rc, g3), Response::RespOk);
+        ASSERT_EQ(players[defender]->cmdConfirmCombat(blocks, rc, g3), Response::RespOk);
     }
 
     Response::ResponseCode deal()
@@ -575,6 +575,28 @@ TEST_F(DamageDoneOffersTest, TriggeredTargetDiscardHitsTheDamagedPlayer)
     ASSERT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1);
     EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().first()->getName(), "Test Bear");
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), 1) << "the controller discards nothing";
+}
+
+// DISCARD-TRIGGERED: with three players, TriggeredTarget is the player the damage went to, not the first opponent.
+TEST_F(DamageDoneOffersTest, TriggeredTargetDiscardHitsTheThirdPlayerItDamaged)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    place(players[1], "Test Ogre", ZoneNames::HAND);
+    place(players[2], "Test Bear", ZoneNames::HAND);
+    attack("Test Specter", 2);
+    toDamage(nullptr, nullptr, 2);
+    ASSERT_EQ(deal(), Response::RespOk);
+    const QList<Server_Card *> mine = offers(players[0]);
+    ASSERT_EQ(mine.size(), 1);
+    Command_ResolveCard cmd;
+    cmd.set_card_id(mine[0]->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(zone(players[2], ZoneNames::HAND)->getCards().size(), 0);
+    ASSERT_EQ(zone(players[2], ZoneNames::GRAVE)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[2], ZoneNames::GRAVE)->getCards().first()->getName(), "Test Bear");
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), 1) << "the other opponent discards nothing";
 }
 
 TEST_F(DamageDoneOffersTest, CombatDamageIsNotNoncombatDamage)

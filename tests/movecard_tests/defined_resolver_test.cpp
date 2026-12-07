@@ -853,3 +853,22 @@ TEST(DefinedSpecSupport, TriggeredPlayerNamesAreGatedByTheFieldsTheModeFills)
     EXPECT_TRUE(ok("TriggeredPlayer", TriggerSpec::Event::Drawn));
     EXPECT_FALSE(ok("TriggeredPlayer", TriggerSpec::Event::SpellCast));
 }
+
+// DISCARD-TRIGGERED: TriggeredTarget names only a damaged player, so a trigger whose ValidTarget$ also takes permanents
+// (or names none) stays manual, as does DamageDealtOnce (one offer for everything a source hit).
+TEST(DefinedSpecSupport, TriggeredTargetNeedsAPlayerOnlyDamageTarget)
+{
+    auto ok = [](const char *trigger) {
+        const auto scope = rules::triggerScopeFor(rules::ScriptAbility::parse(QString::fromLatin1(trigger)));
+        const auto link =
+            rules::ScriptAbility::parse(QStringLiteral("DB$ DealDamage | Defined$ TriggeredTarget | NumDmg$ 1"));
+        return rules::checkAbilityLink(link, false, nullptr, scope, false).isEmpty();
+    };
+    EXPECT_TRUE(ok("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | Execute$ T"));
+    EXPECT_TRUE(ok("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Opponent | Execute$ T"));
+    EXPECT_TRUE(ok("Mode$ DamageDoneOnce | ValidSource$ Card.Self | ValidTarget$ Player | Execute$ T"));
+    EXPECT_FALSE(ok("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player,Permanent | Execute$ T"));
+    EXPECT_FALSE(ok("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Creature | Execute$ T"));
+    EXPECT_FALSE(ok("Mode$ DamageDone | ValidSource$ Card.Self | Execute$ T"));
+    EXPECT_FALSE(ok("Mode$ DamageDealtOnce | ValidSource$ Card.Self | ValidTarget$ Player | Execute$ T"));
+}
