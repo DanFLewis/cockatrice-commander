@@ -107,6 +107,22 @@ const char *kScripts[][2] = {
               "K:etbCounter:P1P1:X\nSVar:X:Count$TimesKicked\n"},
     {"revolt", "Name:Test Revolt\nManaCost:2\nTypes:Creature Elf\nPT:1/1\n"
               "K:etbCounter:P1P1:1:Revolt$ True:Revolt - it enters with a counter.\n"},
+    {"revolt2", "Name:Test Revolt Two\nManaCost:2\nTypes:Creature Elf\nPT:1/1\n"
+              "K:etbCounter:P1P1:1:Revolt$ True:Revolt - counter.\n"},
+    {"adamant", "Name:Test Adamant\nManaCost:2\nTypes:Creature Elf\nPT:1/1\n"
+              "K:etbCounter:P1P1:1:Adamant$ Red:Adamant counter.\n"},
+    {"castby", "Name:Test CastBy\nManaCost:2\nTypes:Creature Elf\nPT:1/1\n"
+              "K:etbCounter:P1P1:2:ValidCard$ Card.Self+wasCastByYou:If you cast it, two counters.\n"},
+    {"hand", "Name:Test Hand\nManaCost:2\nTypes:Creature Elf\nPT:1/1\n"
+              "K:etbCounter:P1P1:2:CheckSVar$ FromHand:If cast from hand, two counters.\n"
+              "SVar:FromHand:Count$wasCastFromYourHandByYou.1.0\n"},
+    {"notHand", "Name:Test NotHand\nManaCost:2\nTypes:Creature Elf\nPT:1/1\n"
+              "K:etbCounter:P1P1:2:ValidCard$ Card.Self+!wasCastFromYourHandByYou:Not from hand.\n"},
+    {"present", "Name:Test Present\nManaCost:2\nTypes:Creature Elf\nPT:1/1\n"
+              "K:etbCounter:P1P1:1:IsPresent$ Creature.YouCtrl:If you control a creature.\n"},
+    {"fromcount", "Name:Test FromCount\nManaCost:2\nTypes:Creature Elf\nPT:0/0\n"
+              "K:etbCounter:P1P1:X:no Condition:Counters.\n"
+              "SVar:X:Count$wasCastFromYourHandByYou.3.1\n"},
 };
 
 std::string makeDeck()
@@ -466,7 +482,8 @@ Server_Card *EtbCountersTest::castFrom(Server_Player *player, Server_Card *card,
         src = move(player, card, fromZone);
     }
     Server_Card *onStack = src ? move(player, src, ZoneNames::STACK) : nullptr;
-    return onStack ? move(player, onStack, ZoneNames::TABLE) : nullptr;
+    Server_Card *r = onStack ? move(player, onStack, ZoneNames::TABLE) : nullptr;
+    return r;
 }
 
 TEST_F(EtbCountersTest, WasCastConditionNeedsACast)
