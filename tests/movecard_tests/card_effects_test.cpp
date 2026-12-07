@@ -5522,7 +5522,7 @@ TEST_F(PtStaticsTest, ManualPtOnACdaCardSticksUntilCleared)
     EXPECT_EQ(pt(swarm), "2/2");
 }
 
-TEST_F(PtStaticsTest, FaceDownCdaCardIsLeftAlone)
+TEST_F(PtStaticsTest, FaceDownCdaCardIsATwoByTwo)
 {
     startGame();
     GameEventStorage ges;
@@ -5715,7 +5715,7 @@ TEST_F(PtStaticsTest, UnknownTypesStayManualWhenTheSelectorNeedsThem)
     EXPECT_EQ(pt(mystery), "2/2");
 }
 
-TEST_F(PtStaticsTest, FaceDownCardsAreNeitherTargetsNorSources)
+TEST_F(PtStaticsTest, FaceDownCardIsATwoByTwoAndGetsStaticBonuses)
 {
     startGame();
     GameEventStorage ges;
