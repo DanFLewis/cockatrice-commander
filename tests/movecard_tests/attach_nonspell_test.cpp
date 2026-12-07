@@ -139,13 +139,8 @@ const char *kScripts[][2] = {
      "SVar:NonStackingAttachEffect:True\n"},
     // The older Forge Aura shape (an `SP$ Attach` line), which the server attaches on resolve; a K:Enchant-only Aura
     // spell enters unattached and is attached by hand.
-    {"landaura", "Name:Test Land Aura
-ManaCost:G
-Types:Enchantment Aura
-K:Enchant:Land
-"
-                 "A:SP$ Attach | Cost$ G | ValidTgts$ Land | AILogic$ Pump
-"},
+    {"landaura", "Name:Test Land Aura\nManaCost:G\nTypes:Enchantment Aura\nK:Enchant:Land\n"
+                 "A:SP$ Attach | Cost$ G | ValidTgts$ Land | AILogic$ Pump\n"},
     {"bears", "Name:Grizzly Bears\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"brawler", "Name:Goblin Brawler\nManaCost:2 R\nTypes:Creature Goblin Warrior\nPT:2/2\nK:First Strike\n"
                 "S:Mode$ CantAttach | ValidCard$ Card.Equipment | Target$ Card.Self | Description$ CARDNAME can't be "
@@ -419,6 +414,13 @@ TEST_F(AttachNonSpellTest, ConsecrateLandStopsAnotherAuraButNotOnADifferentLand)
     EXPECT_NE(resolve(players[0], growth), Response::RespOk);
     EXPECT_EQ(growth->getParentCard(), nullptr);
     EXPECT_EQ(consecrated->getAttachedCards().size(), 1);
+    EXPECT_EQ(growth->getZone(), players[0]->getZones().value(ZoneNames::STACK)); // refused: nothing moved
+    CardToMove away;
+    away.set_card_id(growth->getId());
+    GameEventStorage moved;
+    ASSERT_EQ(players[0]->moveCard(moved, players[0]->getZones().value(ZoneNames::STACK), {&away},
+                                   players[0]->getZones().value(ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
 
     Server_Card *second = put(players[0], "Test Land Aura", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], second, plain), Response::RespOk);
