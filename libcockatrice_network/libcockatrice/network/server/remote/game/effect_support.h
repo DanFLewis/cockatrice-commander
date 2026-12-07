@@ -8,6 +8,7 @@
 #include <QList>
 #include <QPair>
 #include <QString>
+#include <functional>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/zone_move_spec.h>
@@ -76,6 +77,16 @@ bool amountOf(const rules::ScriptAbility &link,
 
 /// Evaluates an amount string (plain integer, SVar name such as "X", or Count$ expression) against @p ctx.
 bool evalAmount(const QString &text, const EffectPlanContext &ctx, int *out);
+
+/// ALTER-REPEAT (effects/repeat_expand.cpp): runs @p pass on a `Repeat` link's RepeatSubAbility$ head once per pass,
+/// MaxRepeat$ (worked out through @p ctx and the live @p players) times in a row. Sets @p halted and @p refusal when
+/// the count can't be read or is too big to plan.
+void repeatPasses(const rules::ScriptAbility &link,
+                  EffectPlanContext ctx,
+                  const QList<Server_Player *> &players,
+                  bool *halted,
+                  QString *refusal,
+                  const std::function<void(const rules::ScriptAbility &pass)> &pass);
 
 /// Finds the owner of @p permanent on @p battlefield and checks that it can go to one of the owner's
 /// zones. Returns the reason it can't, or an empty string.

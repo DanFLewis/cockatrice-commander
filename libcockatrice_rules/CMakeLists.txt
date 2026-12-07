@@ -37,7 +37,7 @@ add_library(
                              libcockatrice/rules/mana_ability.cpp libcockatrice/rules/pt_static.cpp
                              libcockatrice/rules/effects/peek_reveal.cpp
                              libcockatrice/rules/effects/life_end.cpp
-                             libcockatrice/rules/parsed_specs.cpp libcockatrice/rules/branch_spec.cpp libcockatrice/rules/repeat_each.cpp libcockatrice/rules/replacement_spec.cpp libcockatrice/rules/saga_spec.cpp
+                             libcockatrice/rules/parsed_specs.cpp libcockatrice/rules/branch_spec.cpp libcockatrice/rules/repeat_each.cpp libcockatrice/rules/effects/repeat.cpp libcockatrice/rules/replacement_spec.cpp libcockatrice/rules/saga_spec.cpp
                              libcockatrice/rules/script_support.cpp
                              libcockatrice/rules/cast_restriction.cpp libcockatrice/rules/cant_attach.cpp libcockatrice/rules/cant_target.cpp libcockatrice/rules/statics/cant_attach.cpp libcockatrice/rules/statics/cant_target.cpp libcockatrice/rules/statics/cast_restrict.cpp libcockatrice/rules/statics/alt_cost.cpp libcockatrice/rules/statics/combat.cpp libcockatrice/rules/statics/continuous.cpp libcockatrice/rules/statics/cost_mod.cpp libcockatrice/rules/statics/hand_size.cpp libcockatrice/rules/statics/land_play.cpp libcockatrice/rules/statics/may_play.cpp libcockatrice/rules/statics/panharmonicon.cpp libcockatrice/rules/statics/untap_other.cpp
                              libcockatrice/rules/set_state_spec.cpp libcockatrice/rules/target_spec.cpp
