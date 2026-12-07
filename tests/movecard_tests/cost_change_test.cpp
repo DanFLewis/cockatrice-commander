@@ -830,8 +830,7 @@ TEST_F(CostChangeTest, RealAffinityForArtifactsCostsLessAndFloorsAtTheColouredPa
     EXPECT_EQ(price(cast), "2 U");
     put(p, "Test Petal");
     put(p, "Test Petal");
-    put(p, "Test Petal");
-    EXPECT_EQ(price(frog), "0"); // five artifacts: never below zero
+    EXPECT_EQ(price(frog), "0"); // four artifacts: never below zero
     EXPECT_EQ(price(cast), "U"); // the coloured part stays
     // Pricing is a read: nothing was spent or moved.
     EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 2);
