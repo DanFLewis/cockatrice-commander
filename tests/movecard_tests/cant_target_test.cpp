@@ -121,32 +121,11 @@ public:
     }
 };
 
-/// A server with a card script library, as Servatrice has when game/forge_cardsfolder is set.
-class ScriptedServer : public FakeServer
-{
-public:
-    rules::CardScriptLibrary library;
-    const rules::CardScriptLibrary *getCardScriptLibrary() const override
-    {
-        return &library;
-    }
-};
-
 const char *kScripts[][2] = {
-    {"bear", "Name:Test Bear
-ManaCost:1
-Types:Creature Bear
-PT:2/2
-"},
-    {"forest", "Name:Forest
-Types:Basic Land Forest
-"},
-    {"veil", "Name:Test Veil
-ManaCost:2
-Types:Enchantment
-"
-             "S:Mode$ CantTarget | ValidTarget$ Player.You | ValidSA$ Spell | Activator$ Opponent | Description$ You can't be the target of spells your opponents control.
-"},
+    {"bear", "Name:Test Bear\nManaCost:1\nTypes:Creature Bear\nPT:2/2\n"},
+    {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"veil", "Name:Test Veil\nManaCost:2\nTypes:Enchantment\n"
+             "S:Mode$ CantTarget | ValidTarget$ Player.You | ValidSA$ Spell | Activator$ Opponent | Description$ You cant be the target of spells your opponents control.\n"},
 };
 
 /// The Forge cardsfolder: FORGE_CARDSFOLDER is the folder itself, or the Forge checkout root.
@@ -440,7 +419,7 @@ TEST_F(CantTargetTest, DenseFoliageEndsWhenItLeaves)
     ASSERT_EQ(moveCmd(players[1], {foliage}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
     EXPECT_TRUE(serverrules::cantTargetCardRefusal(game, server.library, players[0], blocked, bear).isEmpty());
     EXPECT_EQ(resolveCmd(players[0], blocked), Response::RespOk);
-    EXPECT_EQ(bear->getDamage(), 2);
+    EXPECT_NE(bear->getZone()->getName(), QString(ZoneNames::TABLE)) << "2 damage kills the 2/2";
 }
 
 TEST_F(CantTargetTest, PlayerTargetAndActivatorRestriction)
