@@ -466,7 +466,15 @@ public:
     QStringList targetZonesFor(const rules::ScriptAbility &link) const override
     {
         const QStringList stackZones = stackLinkZones(link);
-        return stackZones.isEmpty() ? targetZones() : stackZones;
+        if (!stackZones.isEmpty()) {
+            return stackZones;
+        }
+        // A graveyard-origin link picks from graveyards only: a listed battlefield card could be chosen, and the
+        // resolve then refused it ("is not in a graveyard") after the prompt had closed.
+        if (originZone(link) == QLatin1String(ZoneNames::GRAVE)) {
+            return {ZoneNames::GRAVE};
+        }
+        return targetZones();
     }
 
     bool multipleTargets() const override

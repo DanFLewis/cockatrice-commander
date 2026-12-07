@@ -49,13 +49,10 @@ Repro for all: `sim_runner --decks tests/sim/decks/*.cod --cards $FORGE_CARDSFOL
 (4 players).
 
 Reported as XFAIL (in the list):
-- `redo-trigger-id`: redoing a resolve gives its trigger a new card id (undo is exact). Seen on most seeds, e.g. seed 1 normal.
 - `refused-undo-combat-pt`: a refused undo after combat damage changes a creature's pt (3/1 becomes 1/1). Seed 5 normal, seed 8 adversarial.
 
+- `undo-resolve-trigger-lost` (FIXED in #350): the graveyard-origin ChangeZone offered battlefield cards as targets; the answer was refused, the trigger resolve never recorded, and the probe's undo undid the earlier spell resolve.
 Not suppressed, still failing hard (new findings, no XFAIL entry yet):
-- `undo-resolve-trigger-lost`: undo of a resolved Eternal Witness drops its stack trigger. Seeds 10 normal, 6 and 10 adversarial.
-- `undo-resolve-izzet-charm`: undo of Izzet Charm leaves life counters changed (A 28 vs 30, B 32 vs 34) and a Guttersnipe trigger on
-  the stack. Seed 4 normal.
-- `undo-combat-damage-issues`: undo of combat damage loses `combat.issue` entries (Adanto Vanguard static can't be evaluated).
-  Seed 4 adversarial.
-- `redo-combat-damage-trigger`: redo of combat damage loses a Zulaport Cutthroat trigger on the stack. Seed 7 adversarial.
+- `undo-resolve-izzet-charm` (FIXED in #350, probe-side): the probe answered the Charm mode with no legal target; the server correctly refused ("draw an arrow from this spell ... to its target", code 11) and closed the prompt, so no resolve was recorded and the probe's undo undid older work. The probe now skips the undo when an answer was refused and re-resolves the redo with the next option. Seed 4 normal passes.
+- `undo-combat-damage-issues` (FIXED in #350): `CombatResolver::undo` now restores `combat.issue` entries from the recorded combat. Seed 4 adversarial passes.
+- `redo-combat-damage-trigger` and `redo-trigger-id` (FIXED in #350, XFAIL removed): withdrawing an offer on undo releases its id on the owner, and the next offered trigger or ability token that player gets reuses it. Seeds 7 adversarial and 1 normal pass.

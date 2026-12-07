@@ -68,6 +68,7 @@ protected:
     int nextCardId;
     AbilityTokenMark nextTokenMark;
     int nextTokenId = -1;
+    QList<int> releasedOfferIds; ///< ids of offered tokens an undo removed, waiting for the redo
 
     void revealTopCardIfNeeded(Server_CardZone *zone, GameEventStorage &ges);
 
@@ -133,6 +134,18 @@ public:
     void setNextTokenId(int id)
     {
         nextTokenId = id;
+    }
+
+    /// An undo took the offered trigger token @p id off the stack: the next offered trigger or ability this player
+    /// is given (the redo of the same action) gets the id back, in the order the ids were released.
+    void releaseOfferId(int id)
+    {
+        if (!releasedOfferIds.contains(id)) {
+            releasedOfferIds.append(id);
+        }
+        while (releasedOfferIds.size() > 32) {
+            releasedOfferIds.removeFirst();
+        }
     }
 
     /// Creates a token in @p zone and sends the events for it. Returns the token. Color and P/T are ignored
