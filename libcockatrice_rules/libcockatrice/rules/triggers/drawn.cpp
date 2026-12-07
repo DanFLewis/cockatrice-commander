@@ -1,5 +1,6 @@
 // Mode$ Drawn: a player drew a card. The card is never named (it is hidden), so ValidCard$ is read only for whose
-// card it is; Number$ (nth draw this turn) is not tracked and keeps the trigger manual.
+// card it is. Number$ N ("your second card each turn") is the Nth card its drawer drew this turn: the server counts
+// draws per player in the turn history and stamps each Drawn event with its ordinal.
 
 #include "../trigger_mode.h"
 #include "event_params.h"
@@ -15,9 +16,18 @@ void parseDrawn(const ScriptAbility &trigger, TriggerSpec &spec)
     using Filter = TriggerSpec::PlayerFilter;
     spec.event = TriggerSpec::Event::Drawn;
     eventparams::checkParams(trigger, spec, QStringLiteral("Drawn"),
-                             {"ValidCard", "ValidPlayer", "Execute", "TriggerZones", "OptionalDecider"});
+                             {"ValidCard", "ValidPlayer", "Number", "Execute", "TriggerZones", "OptionalDecider"});
     if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
         spec.unsupported.append(QStringLiteral("trigger-param:Drawn.ValidPlayer"));
+    }
+    if (trigger.has(QStringLiteral("Number"))) {
+        bool ok = false;
+        const int n = trigger.param(QStringLiteral("Number")).trimmed().toInt(&ok);
+        if (ok && n >= 1) {
+            spec.drawNumber = n;
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:Drawn.Number"));
+        }
     }
     // A drawn card goes to its drawer's hand, so its owner and controller are the drawer.
     const QString card = trigger.param(QStringLiteral("ValidCard")).trimmed();
@@ -40,8 +50,10 @@ bool filterAccepts(TriggerSpec::PlayerFilter filter, bool isController)
 
 bool drawnMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
+    // An unknown ordinal (-1) never matches a Number$ trigger: it stays quiet rather than fire on the wrong draw.
     return filterAccepts(spec.player, context.subjectIsController) &&
-           filterAccepts(spec.activator, context.subjectIsController);
+           filterAccepts(spec.activator, context.subjectIsController) &&
+           (spec.drawNumber == 0 || spec.drawNumber == context.drawNumber);
 }
 
 } // namespace
