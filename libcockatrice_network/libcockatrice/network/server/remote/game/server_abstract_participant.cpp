@@ -696,6 +696,9 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &original, Resp
     if (response == Response::RespOk && type != GameCommand::UNDO_RESOLVE) {
         offerEnterCopies(g, ges); // a card entering as a copy becomes one before its replacements and triggers
     }
+    if (response == Response::RespOk) {
+        g->openCastChoices(ges); // MODES-AT-CAST: the modes of a Charm spell cast by this command
+    }
     if (commandOffersTriggers(type) && response == Response::RespOk) {
         g->applyEnterReplacements(ges); // the card is tapped before any trigger is offered
         offerSagaEntry(g, g->enteredCards(), ges, &sagaOffers);
