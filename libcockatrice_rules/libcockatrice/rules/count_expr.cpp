@@ -1,5 +1,7 @@
 #include "count_expr.h"
 
+#include "animate_spec.h"
+
 #include <QRegularExpression>
 #include <QSet>
 #include <cmath>
@@ -263,15 +265,14 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
                 if (!card.typesKnown || card.typesMutable || card.changeling) {
                     return false;
                 }
-                static const QStringList notCreatureTypes = {
-                    "Legendary", "Basic",   "Snow", "World",         "Ongoing", "Elite",    "Host",
-                    "Equipment", "Vehicle", "Aura", "Fortification", "Clue",    "Food",     "Treasure",
-                    "Blood",     "Gold",    "Map",  "Powerstone",    "Shard",   "Incubator"};
+                // Card types, supertypes and other types' subtypes (Dryad Arbor's Forest, an Equipment) don't count.
+                static const QStringList otherSupertypes = {"Ongoing", "Elite", "Host"};
                 if (!card.types.contains(QLatin1String("Creature"))) {
                     continue;
                 }
                 for (const QString &word : card.types) {
-                    if (!cardTypeWords().contains(word) && !notCreatureTypes.contains(word)) {
+                    if (!isCardTypeWord(word) && !otherSupertypes.contains(word) &&
+                        subtypeOwner(word) == QLatin1String("Creature")) {
                         typesSeen.insert(word);
                     }
                 }

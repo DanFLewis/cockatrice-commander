@@ -641,6 +641,9 @@ TEST(ExprEval, CreatureTypesAndGraveyardDistinct)
     const QMap<QString, QString> svars = {{"T", "Count$Valid Creature.YouCtrl$CreatureType"},
                                           {"M", "Count$ValidGraveyard Card.YouOwn$DifferentCardManaCost"}};
     EXPECT_EQ(eval("T", svars, board), 4); // Elf, Warrior, Druid, Golem
+    board.battlefield.append(creature({"Land", "Creature", "Forest", "Dryad"}));
+    board.battlefield.append(creature({"Artifact", "Creature", "Equipment", "Lizard"}));
+    EXPECT_EQ(eval("T", svars, board), 6); // + Dryad, Lizard; Forest and Equipment aren't creature types
     board.battlefield[0].changeling = true;
     EXPECT_EQ(eval("T", svars, board), std::nullopt); // has every type
     board.battlefield[0].changeling = false;
