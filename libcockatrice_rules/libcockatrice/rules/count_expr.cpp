@@ -37,6 +37,7 @@ struct CountExpr::Node
         Domain,
         Ref,
         TargetPower,
+        ParentTargetPower,
         SourcePower,
         SourceToughness,
         YourLife,
@@ -50,6 +51,7 @@ struct CountExpr::Node
         ListProp,
         SourceCounters,
         PlayerCount,
+        HighestGraveyard, ///< PlayerCountPlayers$HighestValidGraveyard Card.YouOwn: the biggest graveyard
         HighestDiscarded, ///< PlayerCountPlayers$HighestValid<zones> Card.IsRemembered+YouOwn after a RememberDiscarded Discard
         OpponentCount,
         TargetHand,
@@ -349,6 +351,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::HighestDiscarded:
             value = board.highestDiscarded;
             break;
+        case Node::HighestGraveyard:
+            value = board.highestGraveyard;
+            break;
         case Node::OpponentCount:
             value = board.opponentCount;
             break;
@@ -411,6 +416,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::TargetPower:
             value = board.targetPower;
+            break;
+        case Node::ParentTargetPower:
+            value = board.parentTargetPower;
             break;
         case Node::SourcePower:
             value = board.sourcePower;
@@ -573,6 +581,11 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::TargetPower;
         return node;
     }
+    if (head == QLatin1String("ParentTargeted$CardPower")) {
+        // TARGET-DAMAGE-SOURCE: the power of the card an earlier targeted link of the chain chose.
+        node->kind = Node::ParentTargetPower;
+        return node;
+    }
     if (head == QLatin1String("TriggerRemembered$CardManaCost")) {
         node->kind = Node::TriggerRememberedCmc;
         return node;
@@ -654,6 +667,11 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     if (head.startsWith(QLatin1String("PlayerCountPlayers$HighestValid"))) {
         // The most cards of the remembered (discarded) set any one player owns: Windfall. Only the remembered set is
         // understood; the zone list in front of it names where Forge looks for the cards and does not change the count.
+        if (head == QLatin1String("PlayerCountPlayers$HighestValidGraveyard Card.YouOwn")) {
+            // Every card in a graveyard is its owner's, so the count is the size of the biggest graveyard.
+            node->kind = Node::HighestGraveyard;
+            return node;
+        }
         if (head.endsWith(QLatin1String(" Card.IsRemembered+YouOwn"))) {
             node->kind = Node::HighestDiscarded;
             return node;
@@ -1019,6 +1037,21 @@ bool nodeUsesTarget(const Node &node)
     }
     return false;
 }
+bool nodeUsesParentTarget(const Node &node)
+{
+    if (node.kind == Node::ParentTargetPower) {
+        return true;
+    }
+    if (node.ref && nodeUsesParentTarget(*node.ref)) {
+        return true;
+    }
+    for (const Node::Op &op : node.ops) {
+        if (op.operand && nodeUsesParentTarget(*op.operand)) {
+            return true;
+        }
+    }
+    return false;
+}
 bool nodeUsesTriggerRememberedCmc(const Node &node)
 {
     if (node.kind == Node::TriggerRememberedCmc) {
@@ -1095,6 +1128,11 @@ bool nodeUsesSacrificedThisTurn(const Node &node)
     return false;
 }
 } // namespace
+
+bool CountExpr::usesParentTarget() const
+{
+    return root && nodeUsesParentTarget(*root);
+}
 
 bool CountExpr::usesTarget() const
 {

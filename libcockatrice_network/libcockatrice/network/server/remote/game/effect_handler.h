@@ -115,6 +115,13 @@ struct EffectPlanContext
     QList<EffectTarget> targets;
     /// The zone targetCard is in (ZoneNames): the battlefield, or another zone the handler named in targetZones().
     QString targetZone;
+    /// TARGET-DAMAGE-SOURCE: the card an earlier targeted link of the chain chose (`ParentTargeted$CardPower`); null
+    /// when there is none or it was not a card. Planning-time only.
+    Server_Card *parentTargetCard = nullptr;
+    Server_Player *parentTargetController = nullptr;
+    /// Power a card gains or loses from counters earlier links of this resolve plan to put on it (their steps have
+    /// not run yet, so the card's power on the board is still the old one). Null: no change.
+    std::function<int(const Server_Card *)> plannedPowerDelta;
     /// Every arrow the caster drew from the spell, as drawn (not only the one the link's target came from).
     /// Valid only during plan(); arrows are deleted when their cards move.
     QList<Server_Arrow *> arrows;

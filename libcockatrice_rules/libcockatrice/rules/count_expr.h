@@ -26,6 +26,8 @@ struct BoardView
     /// The power of the effect's one targeted card, for `Targeted$CardPower`; unset when there is no card target
     /// or its power isn't known.
     std::optional<int> targetPower;
+    /// The power of the card an earlier targeted link of the chain chose (`ParentTargeted$CardPower`); unset when none.
+    std::optional<int> parentTargetPower;
     /// The effect's source card's power and toughness (`Count$CardPower`, `Count$CardToughness`); unset when
     /// there is no source or its value isn't known.
     std::optional<int> sourcePower;
@@ -71,6 +73,9 @@ struct BoardView
     /// The most cards any one player discarded in an earlier `RememberDiscarded$ True` Discard of this resolve
     /// (`PlayerCountPlayers$HighestValid... Card.IsRemembered+YouOwn`); unset when none ran, so the amount stays manual.
     std::optional<int> highestDiscarded;
+    /// The most cards any one player has in their graveyard (`PlayerCountPlayers$HighestValidGraveyard Card.YouOwn`);
+    /// unset when the server didn't fill it.
+    std::optional<int> highestGraveyard;
     /// The hand size of the effect's targeted player (`TargetedPlayer$CardsInHand`); unset without a player target.
     std::optional<int> targetPlayerHand;
     /// What happened this turn (`Count$LifeYouGainedThisTurn`, `Count$Morbid`, `Count$ThisTurnEntered_...`, ...), seen
@@ -108,6 +113,8 @@ public:
     static CountExpr parseAmount(const QString &text, const QMap<QString, QString> &svars);
     /// The expression reads the targeted card (`Targeted$CardPower`), so it needs the effect to have a target.
     [[nodiscard]] bool usesTarget() const;
+    /// The expression reads the card an earlier targeted link chose (`ParentTargeted$CardPower`).
+    [[nodiscard]] bool usesParentTarget() const;
     /// The expression reads `TriggerRemembered$CardManaCost` from a reflexive trigger's remembered triggering spell.
     [[nodiscard]] bool usesTriggerRememberedCmc() const;
     /// The expression reads the life gained or lost in a trigger event (`TriggerCount$LifeAmount`).
