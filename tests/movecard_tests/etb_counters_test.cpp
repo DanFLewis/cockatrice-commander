@@ -15,7 +15,9 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
 #include <QList>
+#include <QProcessEnvironment>
 #include <QString>
 #include <gtest/gtest.h>
 #include <memory>
@@ -123,14 +125,26 @@ const char *kScripts[][2] = {
     {"fromcount", "Name:Test FromCount\nManaCost:2\nTypes:Creature Elf\nPT:0/0\n"
               "K:etbCounter:P1P1:X:no Condition:Counters.\n"
               "SVar:X:Count$wasCastFromYourHandByYou.3.1\n"},
+    {"big", "Name:Test Big\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
 };
+
+/// The Forge cardsfolder: FORGE_CARDSFOLDER is the folder itself, or the Forge checkout root.
+QString cardsFolder()
+{
+    QString root = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    if (!root.isEmpty() && QFile::exists(root + QStringLiteral("/forge-gui/res/cardsfolder"))) {
+        root += QStringLiteral("/forge-gui/res/cardsfolder");
+    }
+    return root;
+}
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Fixed", "Test Oil", "Test Count", "Test XPaid", "Test Kicker",
                              "Test Times Kicked", "Test Revolt", "Test Adamant", "Test Revolt Two", "Test CastBy", "Test Hand", "Test NotHand",
-                             "Test Present", "Test FromCount"}) {
+                             "Test Present", "Test FromCount", "Test Big", "Greenwheel Liberator", "Ascendant Packleader",
+                             "Myojin of Blooming Dawn"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -376,6 +390,17 @@ protected:
 
     Server_Card *castFrom(Server_Player *player, Server_Card *card, const char *fromZone);
 
+    /// Adds a real Forge script (relative to the cardsfolder) to the library; skips the test when unset.
+    void loadReal(const char *rel)
+    {
+        if (cardsFolder().isEmpty()) {
+            GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+        }
+        QFile file(cardsFolder() + QStringLiteral("/") + QString::fromLatin1(rel));
+        ASSERT_TRUE(file.open(QIODevice::ReadOnly)) << rel;
+        server.library.addScript(rel, QString::fromUtf8(file.readAll()));
+    }
+
     QList<SbaFinding> sbas()
     {
         return computeAdvisorySbas(game, server.library);
@@ -550,6 +575,59 @@ TEST_F(EtbCountersTest, IsPresentConditionLooksAtTheBoardBeforeItEnters)
     Server_Card *second = castFrom(players[0], alone, ZoneNames::HAND);
     ASSERT_NE(second, nullptr);
     EXPECT_EQ(second->getCounter(second->counterIdForType("P1P1")), 1);
+}
+
+TEST_F(EtbCountersTest, RealRevoltCard)
+{
+    loadReal("g/greenwheel_liberator.txt");
+    if (IsSkipped()) {
+        return;
+    }
+    Server_Card *plain = put(players[0], "Greenwheel Liberator");
+    ASSERT_NE(plain, nullptr);
+    EXPECT_EQ(plain->getCounter(plain->counterIdForType("P1P1")), 0); // nothing has left this turn
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(move(players[0], bear, ZoneNames::GRAVE), nullptr);
+    Server_Card *inHand = move(players[0], plain, ZoneNames::HAND); // it left too, but it is the one entering next
+    ASSERT_NE(inHand, nullptr);
+    Server_Card *back = move(players[0], inHand, ZoneNames::TABLE);
+    ASSERT_NE(back, nullptr);
+    EXPECT_EQ(back->getCounter(back->counterIdForType("P1P1")), 2);
+}
+
+TEST_F(EtbCountersTest, RealIsPresentCard)
+{
+    loadReal("a/ascendant_packleader.txt");
+    if (IsSkipped()) {
+        return;
+    }
+    Server_Card *alone = put(players[0], "Ascendant Packleader");
+    ASSERT_NE(alone, nullptr);
+    EXPECT_EQ(alone->getCounter(alone->counterIdForType("P1P1")), 0);
+    ASSERT_NE(put(players[0], "Test Big"), nullptr); // mana value 4
+    Server_Card *inHand = move(players[0], alone, ZoneNames::HAND);
+    ASSERT_NE(inHand, nullptr);
+    Server_Card *again = move(players[0], inHand, ZoneNames::TABLE);
+    ASSERT_NE(again, nullptr);
+    EXPECT_EQ(again->getCounter(again->counterIdForType("P1P1")), 1);
+}
+
+TEST_F(EtbCountersTest, RealCastFromHandCard)
+{
+    loadReal("m/myojin_of_blooming_dawn.txt");
+    if (IsSkipped()) {
+        return;
+    }
+    Server_Card *direct = put(players[0], "Myojin of Blooming Dawn"); // not cast
+    ASSERT_NE(direct, nullptr);
+    EXPECT_EQ(direct->getCounter(direct->counterIdForType("Indestructible")), 0);
+    Server_Card *cast = castFrom(players[0], direct, ZoneNames::HAND);
+    ASSERT_NE(cast, nullptr);
+    EXPECT_EQ(cast->getCounter(cast->counterIdForType("Indestructible")), 1);
+    Server_Card *fromGrave = castFrom(players[0], cast, ZoneNames::GRAVE);
+    ASSERT_NE(fromGrave, nullptr);
+    EXPECT_EQ(fromGrave->getCounter(fromGrave->counterIdForType("Indestructible")), 0);
 }
 
 TEST_F(EtbCountersTest, AutomationOffAutomatesNothing)
