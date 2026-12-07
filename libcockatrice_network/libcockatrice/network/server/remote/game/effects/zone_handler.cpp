@@ -235,9 +235,17 @@ class LeaveGraveyardEffect : public PlannedEffect
 {
 public:
     /// @p _taker, when set and not the owner, is who gets the card on the battlefield (`GainControl$ True`).
-    LeaveGraveyardEffect(Server_Game *_game, Server_Card *_card, Server_Player *_owner, QString _destination, int _x,
-                         Server_Player *_taker = nullptr)
-        : game(_game), card(_card), owner(_owner), destination(std::move(_destination)), x(_x), taker(_taker)
+    /// @p _counterType / @p _counterAmount (CHANGEZONE-V2): counters the card enters the battlefield with.
+    LeaveGraveyardEffect(Server_Game *_game,
+                         Server_Card *_card,
+                         Server_Player *_owner,
+                         QString _destination,
+                         int _x,
+                         Server_Player *_taker = nullptr,
+                         QString _counterType = QString(),
+                         int _counterAmount = 0)
+        : game(_game), card(_card), owner(_owner), destination(std::move(_destination)), x(_x), taker(_taker),
+          counterType(std::move(_counterType)), counterAmount(_counterAmount)
     {
     }
 
@@ -252,6 +260,11 @@ public:
         const int slot = int(grave->getCards().indexOf(card));
         const QString name = card->getName();
         moveCards(ges, owner, grave, {card}, to, x);
+        if (counterAmount > 0 && !counterType.isEmpty() && destination == QLatin1String(ZoneNames::TABLE)) {
+            // CHANGEZONE-V2: "return it with a +1/+1 counter on it". The counters are state of this battlefield
+            // visit, so undo needs no step of its own: moving the card back to the graveyard clears them.
+            (void)mutators::setCardCounterByType(ges, enterer->getPlayerId(), to, card, counterType, counterAmount);
+        }
         if (destination == QLatin1String(ZoneNames::TABLE)) {
             game->applyEnterReplacements(ges); // enters tapped, as a card put onto the battlefield by hand does
         }
@@ -285,6 +298,8 @@ private:
     QString destination;
     int x;
     Server_Player *taker;
+    QString counterType;
+    int counterAmount;
 };
 
 /// A card leaves the caster's hand for the battlefield or the library. Undo records the destination and the card's
@@ -707,8 +722,12 @@ public:
         // ZONE-COUNTERS: counters on the moved card are read only for the caster's own card named by Defined$ Self
         // leaving the hand; any other shape stays manual rather than moving the card without them.
         const bool handSelf = !ctx.targeted && spec.defined == QLatin1String("Self") && origin == QLatin1String(ZoneNames::HAND);
-        if (spec.withCountersAmount > 0 && (!handSelf || spec.withCountersType.isEmpty())) {
-            return QStringLiteral("a move that adds counters is only resolved for this card leaving your hand; do it by hand");
+        // CHANGEZONE-V2: or for a targeted card returned from a graveyard to the battlefield.
+        const bool graveCounters =
+            ctx.targeted && origin == QLatin1String(ZoneNames::GRAVE) && destination == QLatin1String(ZoneNames::TABLE);
+        if (spec.withCountersAmount > 0 && (!(handSelf || graveCounters) || spec.withCountersType.isEmpty())) {
+            return QStringLiteral("a move that adds counters is only resolved for this card leaving your hand or a "
+                                  "targeted card returned from a graveyard; do it by hand");
         }
         // BLINK: `Origin$ All` is only read for the remembered cards (a flicker's return link); there is no zone name for it.
         const bool anyOrigin = spec.origins.first() == rules::ZoneMoveSpec::Zone::Any;
@@ -813,7 +832,12 @@ public:
         if (!ctx.targeted && !useDefined) {
             return QStringLiteral("a ChangeZone without a target is not resolved by the server yet");
         }
-        const int x = libraryX(spec);
+        const int baseX = libraryX(spec);
+        if (spec.hasAlternative && (useDefined || destination != QLatin1String(ZoneNames::DECK) ||
+                                    spec.alternativeDecider != QLatin1String("TargetedOwner") || baseX != 0 ||
+                                    spec.libraryPositionAlternative != -1)) {
+            return QStringLiteral("this ChangeZone is not resolved by the server yet");
+        }
         Server_Card *untilHost = nullptr;
         if (spec.untilHostLeaves) {
             // CHANGEZONE-DURATION: only a targeted battlefield-to-exile move reads it.
@@ -839,6 +863,13 @@ public:
                 ctx.remembered->cards.append(each.card); // remembered once the move is planned (it may still be refused)
                 ctx.remembered->produced = true;
             }
+            int x = baseX;
+            if (spec.hasAlternative) {
+                // CHANGEZONE-V2: "its owner puts it on the top or bottom of their library".
+                if (const QString reason = askOwnerPosition(spec, ctx, each, x); !reason.isEmpty() || x == kNoAnswer) {
+                    return reason;
+                }
+            }
             if (stackLink && each.card->getZone() && each.card->getZone()->getName() == QLatin1String(ZoneNames::STACK)) {
                 if (const QString reason = planFromStack(link, ctx, each.card, each.controller, destination, x, out);
                     !reason.isEmpty()) {
@@ -858,9 +889,9 @@ public:
                                                                      spec.tapped, spec.withCountersType,
                                                                      spec.withCountersAmount));
             } else if (origin == QLatin1String(ZoneNames::GRAVE)) {
-                if (const QString reason =
-                        planFromGraveyard(ctx, each.card, each.controller, destination, x, out,
-                                          spec.gainControl ? ctx.caster : nullptr);
+                if (const QString reason = planFromGraveyard(ctx, each.card, each.controller, destination, x, out,
+                                                             spec.gainControl ? ctx.caster : nullptr,
+                                                             spec.withCountersType, spec.withCountersAmount);
                     !reason.isEmpty()) {
                     return reason;
                 }
@@ -959,6 +990,49 @@ public:
     }
 
 private:
+    static constexpr int kNoAnswer = -2; ///< askOwnerPosition: the question is pending (no reason, nothing planned)
+
+    /// CHANGEZONE-V2 (`AlternativeDecider$ TargetedOwner`): the target's owner picks the top or the bottom of their
+    /// library. Sets @p x to 0 or -1, or to kNoAnswer while the question is open; returns a reason to refuse.
+    static QString
+    askOwnerPosition(const rules::ZoneMoveSpec &spec, const EffectPlanContext &ctx, const EffectTarget &target, int &x)
+    {
+        Server_Player *owner = target.controller; // a spell's holder is its owner
+        const bool onStack =
+            target.card->getZone() && target.card->getZone()->getName() == QLatin1String(ZoneNames::STACK);
+        if (!onStack) {
+            if (const QString reason = findOwner(ctx.game, target.card, target.controller, owner); !reason.isEmpty()) {
+                return reason;
+            }
+        }
+        if (!owner || owner->getConceded()) {
+            return QStringLiteral("the owner of %1 has left the game; resolve it by hand").arg(nameOf(target.card));
+        }
+        PromptSpec prompt;
+        prompt.kind = PromptSpec::PickMode;
+        prompt.responderId = owner->getPlayerId();
+        prompt.min = 1;
+        prompt.max = 1;
+        prompt.text = QStringLiteral("Put %1 on the top or the bottom of your library?").arg(nameOf(target.card));
+        PromptOption top;
+        top.key = QStringLiteral("top");
+        top.label = QStringLiteral("Top of library");
+        PromptOption bottom;
+        bottom.key = QStringLiteral("bottom");
+        bottom.label = QStringLiteral("Bottom of library");
+        prompt.options = {top, bottom};
+        QStringList keys;
+        if (!ctx.ask(prompt, keys)) {
+            x = kNoAnswer;
+            return {};
+        }
+        if (keys.size() != 1 || (keys.first() != top.key && keys.first() != bottom.key)) {
+            return QStringLiteral("pick the top or the bottom of the library");
+        }
+        x = keys.first() == bottom.key ? spec.libraryPositionAlternative : 0;
+        return {};
+    }
+
     /// Forge's library positions: 0 is the top, -1 the bottom.
     static int libraryX(const rules::ZoneMoveSpec &spec)
     {
@@ -1495,7 +1569,9 @@ private:
                                      const QString &destination,
                                      int x,
                                      EffectPlan &out,
-                                     Server_Player *taker = nullptr)
+                                     Server_Player *taker = nullptr,
+                                     const QString &counterType = QString(),
+                                     int counterAmount = 0)
     {
         Server_CardZone *grave = owner ? owner->getZones().value(ZoneNames::GRAVE) : nullptr;
         if (!card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::GRAVE) || !grave ||
@@ -1521,7 +1597,8 @@ private:
         if (taker && taker->getConceded()) {
             return QStringLiteral("%1 can't take control of %2; resolve it by hand").arg(taker->getPlayerName(), nameOf(card));
         }
-        out.effects.append(std::make_shared<LeaveGraveyardEffect>(ctx.game, card, owner, destination, x, taker));
+        out.effects.append(std::make_shared<LeaveGraveyardEffect>(ctx.game, card, owner, destination, x, taker,
+                                                                  counterType, counterAmount));
         return {};
     }
 };

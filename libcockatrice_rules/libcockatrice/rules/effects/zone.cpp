@@ -33,6 +33,54 @@ QStringList imprintReasons(const ScriptAbility &ability)
     return {};
 }
 
+/// CHANGEZONE-V2: `WithCountersType$` / `WithCountersAmount$` on a move from a graveyard onto the battlefield ("return
+/// it with a +1/+1 counter on it"), on a targeted move. One counter type; the amount is an integer (1 when left out, as
+/// in Forge). A comma list, an X amount and keyword counters (the server does not grant the keyword from the counter)
+/// stay manual. The hand shapes (ZONE-COUNTERS) are checked by checkChangeZoneDefined; untargeted graveyard picks stay
+/// manual.
+QStringList graveyardCounterReasons(const ScriptAbility &ability)
+{
+    if (!ability.has(QStringLiteral("WithCountersType")) && !ability.has(QStringLiteral("WithCountersAmount"))) {
+        return {};
+    }
+    static const QSet<QString> keywordCounters = {
+        "flying",         "firststrike", "doublestrike", "deathtouch", "decayed", "exalted", "haste",    "hexproof",
+        "indestructible", "lifelink",    "menace",       "reach",      "shadow",  "trample", "vigilance"};
+    const QString type = ability.param(QStringLiteral("WithCountersType")).trimmed();
+    bool ok = true;
+    const int amount = ability.has(QStringLiteral("WithCountersAmount"))
+                           ? ability.param(QStringLiteral("WithCountersAmount")).trimmed().toInt(&ok)
+                           : 1;
+    if (type.isEmpty() || type.contains(QLatin1Char(',')) ||
+        keywordCounters.contains(type.toLower().remove(QLatin1Char(' '))) || !ok || amount < 1 ||
+        ability.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Graveyard") ||
+        ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield")) {
+        return {QStringLiteral("param:ChangeZone.WithCounters")};
+    }
+    return {};
+}
+
+/// CHANGEZONE-V2: "its owner puts it on the top or bottom of their library": `AlternativeDecider$ TargetedOwner |
+/// Destination$ Library | DestinationAlternative$ Library | LibraryPositionAlternative$ -1`, on a targeted move. The
+/// target's owner picks. `LibraryPosition$` must be the top (0, or left out): second from the top (1) is not undone at
+/// the right place yet.
+QStringList alternativeReasons(const ScriptAbility &ability)
+{
+    if (!ability.has(QStringLiteral("AlternativeDecider")) && !ability.has(QStringLiteral("DestinationAlternative")) &&
+        !ability.has(QStringLiteral("LibraryPositionAlternative"))) {
+        return {};
+    }
+    const QString position = ability.param(QStringLiteral("LibraryPosition"), QStringLiteral("0")).trimmed();
+    if (ability.param(QStringLiteral("AlternativeDecider")).trimmed() != QLatin1String("TargetedOwner") ||
+        ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Library") ||
+        ability.param(QStringLiteral("DestinationAlternative")).trimmed() != QLatin1String("Library") ||
+        ability.param(QStringLiteral("LibraryPositionAlternative")).trimmed() != QLatin1String("-1") ||
+        position != QLatin1String("0") || !ability.has(QStringLiteral("ValidTgts"))) {
+        return {QStringLiteral("param:ChangeZone.AlternativeDecider")};
+    }
+    return {};
+}
+
 /// The untargeted hand-origin move: one card of the caster's hand, picked by the caster, to the battlefield or the
 /// library (top or bottom). `Optional$ You` and `Mandatory$` only decide whether the caster may decline.
 QStringList checkChangeZoneFromHand(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
@@ -303,11 +351,29 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
         ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library")) {
         return checkChangeZoneFromLibrary(ability, playerChosen, svars);
     }
-    static const QSet<QString> allowed = {"ValidTgts", "Origin",    "Destination", "LibraryPosition",
-                                          "TargetMin", "TargetMax", "ChangeNum", "RememberChanged", "Imprint", "TgtZone",
-                                          "RememberTargets", "GainControl", "RememberLKI",
-                                          "TargetType", "Duration"};
+    static const QSet<QString> allowed = {"ValidTgts",
+                                          "Origin",
+                                          "Destination",
+                                          "LibraryPosition",
+                                          "TargetMin",
+                                          "TargetMax",
+                                          "ChangeNum",
+                                          "RememberChanged",
+                                          "Imprint",
+                                          "TgtZone",
+                                          "RememberTargets",
+                                          "GainControl",
+                                          "RememberLKI",
+                                          "TargetType",
+                                          "Duration",
+                                          "WithCountersType",
+                                          "WithCountersAmount",
+                                          "AlternativeDecider",
+                                          "DestinationAlternative",
+                                          "LibraryPositionAlternative"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    reasons.append(graveyardCounterReasons(ability)); // CHANGEZONE-V2
+    reasons.append(alternativeReasons(ability));
     // CHANGEZONE-DURATION: `Duration$ UntilHostLeavesPlay` on a targeted battlefield-to-exile move (an O-Ring); any other
     // duration, or another move, stays manual.
     if (ability.has(QStringLiteral("Duration")) &&

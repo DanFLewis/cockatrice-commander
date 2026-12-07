@@ -112,6 +112,16 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             } else {
                 refuse(QStringLiteral("expr:ChangeZone.WithCountersAmount"));
             }
+        } else if (key == QLatin1String("AlternativeDecider") && !spec.all) {
+            spec.alternativeDecider = value;
+        } else if (key == QLatin1String("DestinationAlternative") && value == QLatin1String("Library") && !spec.all) {
+            spec.hasAlternative = true;
+        } else if (key == QLatin1String("LibraryPositionAlternative") && !spec.all) {
+            bool ok = false;
+            spec.libraryPositionAlternative = value.toInt(&ok);
+            if (!ok || spec.libraryPositionAlternative < -1) {
+                refuse(QStringLiteral("expr:ChangeZone.LibraryPositionAlternative"));
+            }
         } else if (key == QLatin1String("Hidden")) {
             isTrue(key, value, spec.hidden);
         } else if (key == QLatin1String("ChangeType")) {
@@ -142,6 +152,12 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
     }
     if (!spec.hasDestination) {
         refuse(QStringLiteral("zone-zone:"));
+    }
+    if (!spec.withCountersType.isEmpty() && !ability.has(QStringLiteral("WithCountersAmount"))) {
+        spec.withCountersAmount = 1; // Forge's default amount
+    }
+    if (spec.hasAlternative != !spec.alternativeDecider.isEmpty()) {
+        refuse(QStringLiteral("zone-param:AlternativeDecider"));
     }
     return spec;
 }
