@@ -283,12 +283,36 @@ protected:
         return result;
     }
 
+    /// Puts @p name on the battlefield through a client move so its P/T is set as in play.
+    Server_Card *onTable(Server_Player *player, const QString &name)
+    {
+        Server_Card *card = place(player, name, ZoneNames::HAND);
+        if (!card || moveCmd(player, card, ZoneNames::HAND, ZoneNames::TABLE) != Response::RespOk) {
+            ADD_FAILURE() << "cannot put " << name.toStdString();
+            return nullptr;
+        }
+        return card;
+    }
+
+    void send(Server_Player *player, const GameCommand &command)
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+        ges.sendToGame(game);
+    }
+
+    void undoResolve(Server_Player *player)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_UndoResolve::ext);
+        send(player, command);
+    }
+
     void resolveOffer(Server_Player *player, Server_Card *offer)
     {
-        Command_ResolveCard cmd;
-        cmd.set_card_id(offer->getId());
-        GameEventStorage ges;
-        ASSERT_EQ(player->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(offer->getId());
+        send(player, command);
     }
 };
 
@@ -317,7 +341,7 @@ TEST(ProwessParse, KeywordExpandsToOneTriggerPerInstance)
 TEST_F(ProwessTest, NoncreatureSpellPumpsAndCreatureSpellDoesNot)
 {
     startGame();
-    Server_Card *monk = place(players[0], "Test Double Prowess", ZoneNames::TABLE);
+    Server_Card *monk = onTable(players[0], "Test Double Prowess");
     ASSERT_NE(monk, nullptr);
     ASSERT_EQ(monk->getPT(), "1/1");
 
@@ -342,13 +366,11 @@ TEST_F(ProwessTest, NoncreatureSpellPumpsAndCreatureSpellDoesNot)
 TEST_F(ProwessTest, UndoRestoresThePump)
 {
     startGame();
-    Server_Card *monk = place(players[0], "Test Double Prowess", ZoneNames::TABLE);
+    Server_Card *monk = onTable(players[0], "Test Double Prowess");
     ASSERT_EQ(cast(players[0], "Test Bolt"), Response::RespOk);
     resolveOffer(players[0], offers(players[0])[0]);
     ASSERT_EQ(monk->getPT(), "2/2");
-    Command_UndoResolve undo;
-    GameEventStorage ges;
-    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, ges), Response::RespOk);
+    undoResolve(players[0]);
     EXPECT_EQ(monk->getPT(), "1/1");
     EXPECT_EQ(offers(players[0]).size(), 2) << "the offer is back";
 }
@@ -356,10 +378,10 @@ TEST_F(ProwessTest, UndoRestoresThePump)
 TEST_F(ProwessTest, AutomationOffOffersNothing)
 {
     startGame(false);
-    Server_Card *monk = place(players[0], "Test Double Prowess", ZoneNames::TABLE);
+    Server_Card *monk = onTable(players[0], "Test Double Prowess");
     ASSERT_EQ(cast(players[0], "Test Bolt"), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty());
-    EXPECT_EQ(monk->getPT(), "1/1");
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }
 
 TEST_F(ProwessTest, RealCardMonasterySwiftspear)
@@ -368,7 +390,7 @@ TEST_F(ProwessTest, RealCardMonasterySwiftspear)
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
     }
     startGame();
-    Server_Card *monk = place(players[0], "Monastery Swiftspear", ZoneNames::TABLE);
+    Server_Card *monk = onTable(players[0], "Monastery Swiftspear");
     ASSERT_NE(monk, nullptr);
     ASSERT_EQ(monk->getPT(), "1/2");
     ASSERT_EQ(cast(players[0], "Test Bear"), Response::RespOk);
@@ -377,9 +399,7 @@ TEST_F(ProwessTest, RealCardMonasterySwiftspear)
     ASSERT_EQ(offers(players[0]).size(), 1);
     resolveOffer(players[0], offers(players[0])[0]);
     EXPECT_EQ(monk->getPT(), "2/3");
-    Command_UndoResolve undo;
-    GameEventStorage ges;
-    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, ges), Response::RespOk);
+    undoResolve(players[0]);
     EXPECT_EQ(monk->getPT(), "1/2");
     resolveOffer(players[0], offers(players[0])[0]);
     EXPECT_EQ(monk->getPT(), "2/3");
