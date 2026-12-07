@@ -967,6 +967,24 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         verdict.zone = QString::fromLatin1(ZoneNames::EXILE);
         verdict.libraryPosition = 0;
     }
+    // DAMAGE-PARAMS: a permanent marked by `ReplaceDyingDefined$` (EndOfTurnBuff::exileIfDies, until end of turn) that
+    // would die is exiled instead. Another redirect to somewhere else also applying is the owner's choice: by hand.
+    if (!verdict.blocker && affected && affectedController && affectedController->getGame() &&
+        origin == QLatin1String("Battlefield")) {
+        bool dying = false;
+        for (const EndOfTurnBuff &buff : affectedController->getGame()->getEotBuffs()) {
+            dying = dying || (buff.exileIfDies && buff.targetPlayerId == affectedController->getPlayerId() &&
+                              buff.targetCardId == affected->getId());
+        }
+        if (dying && verdict.redirector && verdict.zone != QLatin1String(ZoneNames::EXILE)) {
+            verdict.blocker = verdict.redirector;
+            verdict.redirector = nullptr;
+        } else if (dying && !verdict.redirector) {
+            verdict.redirector = affected;
+            verdict.zone = QString::fromLatin1(ZoneNames::EXILE);
+            verdict.libraryPosition = 0;
+        }
+    }
     return verdict;
 }
 
@@ -1047,17 +1065,34 @@ bool damageLineHits(const rules::CardScriptLibrary &library,
                     int sourceControllerId,
                     const Server_Player *victim,
                     const Server_Card *victimCard,
-                    bool combat)
+                    bool combat,
+                    int amount,
+                    int activePlayerId)
 {
     if (combat ? p.nonCombatOnly : p.combatOnly) {
         return false;
+    }
+    // DAMAGE-PARAMS-2: `PlayerTurn$ True` is the holder's controller's turn; `DamageAmount$ <op><n>` bounds the damage.
+    if (p.playerTurn && (!holder || activePlayerId != holderId)) {
+        return false;
+    }
+    if (!p.amountOp.isEmpty()) {
+        const bool inRange = p.amountOp == QLatin1String("LE")   ? amount <= p.amountN
+                             : p.amountOp == QLatin1String("LT") ? amount < p.amountN
+                             : p.amountOp == QLatin1String("GE") ? amount >= p.amountN
+                             : p.amountOp == QLatin1String("GT") ? amount > p.amountN
+                                                                 : amount == p.amountN;
+        if (!inRange) {
+            return false;
+        }
     }
     if (!p.anySource) {
         if (!source) {
             return false;
         }
-        rules::CardFacts facts = serverrules::factsOf(library, source, sourceControllerId == holderId, holder && source == holder,
-                                                      holder && holder->getParentCard() == source);
+        rules::CardFacts facts =
+            serverrules::factsOf(library, source, sourceControllerId == holderId, holder && source == holder,
+                                 holder && holder->getParentCard() == source, holder);
         if (combat) {
             facts.attacking = source->getAttacking();
         }
@@ -1070,9 +1105,9 @@ bool damageLineHits(const rules::CardScriptLibrary &library,
         const bool mine = victim->getPlayerId() == holderId;
         if (victimCard) {
             if (p.hasTargetCard) {
-                hit = p.targetCard.matches(serverrules::factsOf(library, victimCard, mine, holder && victimCard == holder,
-                                                                holder && holder->getParentCard() == victimCard)) ==
-                      rules::Match::Yes;
+                hit = p.targetCard.matches(serverrules::factsOf(
+                          library, victimCard, mine, holder && victimCard == holder,
+                          holder && holder->getParentCard() == victimCard, holder)) == rules::Match::Yes;
             }
         } else {
             hit = p.targetPlayer || (p.targetYou && mine) || (p.targetOpponent && !mine);
@@ -1118,7 +1153,8 @@ bool effectPreventsDamage(Server_Game *game,
         }
     }
     const auto lineHits = [&](const rules::ReplacementSpec::Prevention &p, const Server_Card *holder, int holderId) {
-        return damageLineHits(library, p, holder, holderId, source, sourceControllerId, victim, victimCard, combat);
+        return damageLineHits(library, p, holder, holderId, source, sourceControllerId, victim, victimCard, combat,
+                              amount, game->getActivePlayer());
     };
     for (const serverrules::EffectReplacementSource &entry : serverrules::effectReplacementSources(game, library)) {
         for (const rules::ScriptAbility &line : entry.lines) {
@@ -1183,7 +1219,7 @@ int replacedDamageAmount(Server_Game *game,
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
                 if (spec.kind != rules::ReplacementSpec::DamageAmountLine ||
                     !damageLineHits(library, spec.damageAmount.filter, holder, holderPlayer->getPlayerId(), source,
-                                    sourceControllerId, victim, victimCard, combat)) {
+                                    sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer())) {
                     continue;
                 }
                 if (spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::PreventN) {
