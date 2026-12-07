@@ -87,6 +87,16 @@ struct EndOfTurnBuff
     int addPower = 0;
     int addToughness = 0;
     QStringList addKeywords;
+    /// API-SMALL-1: Debuff. Keywords the permanent loses (combatKeywordsOf drops them after every grant); lapses with
+    /// the buff (end of turn, or `untilControllerId`).
+    QStringList removeKeywords;
+    /// API-SMALL-1: Goad. The player who goaded the permanent (-1: not a goad). It must attack each combat if able and
+    /// attack a player other than this one if able; the buff lapses when that player's next turn begins
+    /// (`untilControllerId` is the same player).
+    int goadedBy = -1;
+    /// API-SMALL-1: Fog. All combat damage this turn is prevented. A game-wide buff (card id -1, keyed to the player
+    /// whose effect made it), ended with the other buffs at the turn's end.
+    bool combatFog = false;
     QString sourceName;
     /// REPL-S4: a damage prevention shield: the next this much damage dealt to the permanent this turn is prevented
     /// (PreventDamage; "All" is a very large number). 0 for every other buff.
@@ -120,13 +130,14 @@ struct EndOfTurnBuff
     bool operator==(const EndOfTurnBuff &o) const
     {
         return targetPlayerId == o.targetPlayerId && targetCardId == o.targetCardId && addPower == o.addPower &&
-               addToughness == o.addToughness && addKeywords == o.addKeywords && sourceName == o.sourceName &&
-               regenShield == o.regenShield && preventAmount == o.preventAmount && setsPT == o.setsPT && setPower == o.setPower &&
-               setToughness == o.setToughness && addTypes == o.addTypes && permanent == o.permanent &&
-               untilControllerId == o.untilControllerId && addTriggers == o.addTriggers && grantProviderId == o.grantProviderId &&
-               removeCardTypes == o.removeCardTypes && removeSubTypes == o.removeSubTypes &&
-               removeCreatureTypes == o.removeCreatureTypes && changesColors == o.changesColors &&
-               overwriteColors == o.overwriteColors && colors == o.colors;
+               addToughness == o.addToughness && addKeywords == o.addKeywords && removeKeywords == o.removeKeywords &&
+               goadedBy == o.goadedBy && combatFog == o.combatFog && sourceName == o.sourceName &&
+               regenShield == o.regenShield && preventAmount == o.preventAmount && setsPT == o.setsPT &&
+               setPower == o.setPower && setToughness == o.setToughness && addTypes == o.addTypes &&
+               permanent == o.permanent && untilControllerId == o.untilControllerId && addTriggers == o.addTriggers &&
+               grantProviderId == o.grantProviderId && removeCardTypes == o.removeCardTypes &&
+               removeSubTypes == o.removeSubTypes && removeCreatureTypes == o.removeCreatureTypes &&
+               changesColors == o.changesColors && overwriteColors == o.overwriteColors && colors == o.colors;
     }
 };
 

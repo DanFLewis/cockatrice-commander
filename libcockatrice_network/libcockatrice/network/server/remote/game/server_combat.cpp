@@ -70,6 +70,16 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
                 *unknown = granted.unknown;
             }
         }
+        // API-SMALL-1: Debuff. Keywords lost until end of turn (or until a player's next turn) win over every grant
+        // above.
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            if (!buff.removeKeywords.isEmpty() && buff.targetPlayerId == zone->getPlayer()->getPlayerId() &&
+                buff.targetCardId == card->getId()) {
+                for (const QString &lost : buff.removeKeywords) {
+                    keywords.removeAll(lost);
+                }
+            }
+        }
     }
     return keywords;
 }
@@ -1515,6 +1525,21 @@ QString CombatResolver::deal(Server_Player *dealer,
             // FX-PREVENT: a resolved Effect that prevents this damage (all of it).
             Server_Card *victimCard = a.target_card_id() != -1 ? tableCard(game, a.target_player_id(), a.target_card_id()) : nullptr;
             if (a.target_card_id() != -1 && !victimCard) {
+                continue;
+            }
+            // API-SMALL-1: Fog. "Prevent all combat damage that would be dealt this turn."
+            QString fogBy;
+            bool fogged = false;
+            for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+                if (buff.combatFog) {
+                    fogged = true;
+                    fogBy = buff.sourceName;
+                    break;
+                }
+            }
+            if (fogged) {
+                effectsupport::noticeEffectPrevented(ges, game->getActivePlayer(), victimCard, a.amount(), fogBy);
+                preventedTotal += a.amount();
                 continue;
             }
             QString byEffect;
