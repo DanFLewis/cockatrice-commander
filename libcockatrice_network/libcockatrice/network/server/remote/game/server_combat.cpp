@@ -1729,6 +1729,14 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
             }
         }
     }
+    if (record.combatBefore) {
+        // The notes the combat carried (statics that could not be evaluated) are part of what the deal changed.
+        QList<CombatIssue> issues = record.combatBefore->getIssues();
+        for (CombatIssue &issue : issues) {
+            issue.cardId = restored.value({issue.playerId, issue.cardId}, issue.cardId);
+        }
+        state.setIssues(issues);
+    }
     state.setDamageStep(record.combatStepBefore);
     state.setDealtFirstStrike(dealtFirstStrike);
     undoslots::restore(game, record.tableSlots, ges);
