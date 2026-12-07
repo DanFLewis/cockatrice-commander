@@ -81,7 +81,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // UnlessCost$ (COUNTER-UNLESS) is read by UnlessSpec, not here.
         {"Counter", {"ValidTgts", "TargetType", "Destination", "LibraryPosition", "TargetMin", "TargetMax"}},
         // Named counters on cards (Server_Card::counterIdForType); the player counters (poison, energy) are not.
-        {"PutCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
+        {"PutCounter",
+         {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax", "DividedAsYouChoose"}},
         {"RemoveCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         {"PutCounterAll", {"CounterType", "CounterNum", "ValidCards"}},
         // Until-end-of-turn buffs with fixed amounts and plain keywords; the server keeps them in EndOfTurnBuff.
@@ -98,6 +99,13 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // run VoteTiedAbility$, or each tied one). Vote counts (StoreVoteNum$), secret, card and player votes stay
         // manual.
         {"Vote", {"Defined", "Choices", "VoteTiedAbility"}},
+        // MINIGAMES-2: Clash with one opponent (the winner's WinSubAbility$ or OtherwiseSubAbility$ runs); TwoPiles
+        // separates the cards an earlier link remembered (`DefinedCards$ Remembered`) and runs ChosenPile$ /
+        // UnchosenPile$ on each pile.
+        {"Clash", {"WinSubAbility", "OtherwiseSubAbility", "ClashMoves", "ClashLog"}},
+        {"TwoPiles",
+         {"Defined", "DefinedCards", "Separator", "Chooser", "ChosenPile", "UnchosenPile", "AILogic",
+          "StackDescription", "PileStep"}},
         // Prompts, slice S2: the affected player picks the cards to discard from their hand (Mode$ TgtChoose
         // only) or the permanents to sacrifice. Sacrifice needs an explicit SacValid$ (Forge's default is Self).
         {"Discard",
@@ -188,6 +196,8 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
             return scope.hasTriggeredDefendingPlayer;
         case PlayerSpec::Kind::TriggeredAttackerController:
             return scope.hasTriggeredAttackerController;
+        case PlayerSpec::Kind::TriggeredTarget:
+            return scope.hasTriggeredTarget;
         default:
             return false;
     }
@@ -226,6 +236,9 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredPlayer = true;
             scope.hasLifeAmount = true;
             break;
+        case TriggerSpec::Event::RingTemptsPlayer:
+            scope.hasTriggeredPlayer = true;
+            break;
         case TriggerSpec::Event::Discarded:
         case TriggerSpec::Event::Cycled:
             scope.hasTriggeredCardFacts = true;
@@ -258,7 +271,14 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredCardFacts = true;
             scope.hasTriggeredCardController = true;
             break;
+        case TriggerSpec::Event::Scry:
+        case TriggerSpec::Event::Surveil:
+            scope.hasTriggeredPlayer = true;
+            break;
+        case TriggerSpec::Event::LandPlayed:
+        case TriggerSpec::Event::CounterAddedOnce:
         case TriggerSpec::Event::BecomeMonstrous:
+        case TriggerSpec::Event::RingTempts:
             scope.hasTriggeredCardFacts = true;
             scope.hasTriggeredCardController = true;
             break;
@@ -268,6 +288,8 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::DamageDone:
             scope.hasDamageAmount = true;
             scope.hasTriggeredCardController = true;
+            scope.hasTriggeredTarget = true;
+            scope.hasTriggeredTargetCard = true;
             break;
         case TriggerSpec::Event::Dies:
         case TriggerSpec::Event::Sacrificed:
@@ -297,6 +319,18 @@ TriggerScope triggerScopeForSpec(const TriggerSpec &spec)
     // DamageDealtOnce adds up what its one source dealt, so DamageAmount is known.
     if (spec.event == TriggerSpec::Event::DamageDone && spec.damageDone.once) {
         scope.hasDamageAmount = false;
+    }
+    // TriggeredTarget names a player only (the record is -1 for a permanent), so it is supported only when ValidTarget$
+    // accepts nothing but players; DamageDealtOnce folds every thing one source hit into one offer.
+    if (spec.event == TriggerSpec::Event::DamageDone) {
+        const DamageParty &target = spec.damageDone.target;
+        if (target.any || target.cards || spec.damageDone.dealtOnce) {
+            scope.hasTriggeredTarget = false;
+        }
+        // TRIGGERED-TARGET-2: the card-valued form names the permanent hit; a player hit refuses it at resolve.
+        if (!(target.any || target.cards) || spec.damageDone.dealtOnce) {
+            scope.hasTriggeredTargetCard = false;
+        }
     }
     return scope;
 }
@@ -385,7 +419,10 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
     const bool targetAvailable = hasTarget || ability.has(QStringLiteral("ValidTgts"));
     auto playerSupported = [&](const QString &who) {
         return definedPlayerSupported(who, triggerScope) ||
-               (who == QLatin1String("TargetedController") && targetAvailable);
+               (who == QLatin1String("TargetedController") && targetAvailable) ||
+               (who == QLatin1String("Targeted") && hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
+                (ability.api == QLatin1String("LoseLife") || ability.api == QLatin1String("GainLife") ||
+                 ability.api == QLatin1String("DealDamage")));
     };
     const bool playerProtection = isPlayerProtectionPump(ability);
     for (const auto &[key, value] : ability.params) {
@@ -544,6 +581,19 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         if (ability.api == QLatin1String("GenericChoice") && key == QLatin1String("Defined")) {
             if (!supportedDefinedPlayers().contains(value.trimmed())) {
                 reasons.append(QStringLiteral("defined:GenericChoice.") + value.trimmed());
+            }
+            continue;
+        }
+        if (ability.api == QLatin1String("TwoPiles") && allowed.contains(key)) {
+            // MINIGAMES-2: the player words are You and Opponent; the sub-ability SVars are checked as chains.
+            const QString v = value.trimmed();
+            if (key == QLatin1String("Defined") && v != QLatin1String("You")) {
+                reasons.append(QStringLiteral("defined:TwoPiles.") + v);
+            } else if ((key == QLatin1String("Separator") || key == QLatin1String("Chooser")) &&
+                       v != QLatin1String("You") && v != QLatin1String("Opponent")) {
+                reasons.append(QStringLiteral("defined:TwoPiles.") + v);
+            } else if (key == QLatin1String("DefinedCards") && v != QLatin1String("Remembered")) {
+                reasons.append(QStringLiteral("param:TwoPiles.DefinedCards"));
             }
             continue;
         }
@@ -894,6 +944,46 @@ void checkChain(const CardFace &face,
             flow.board = name;
         }
     }
+    if (ability.api == QLatin1String("Clash") || ability.api == QLatin1String("TwoPiles")) {
+        // MINIGAMES-2: each sub-ability is checked on its own, like a Vote choice. Clash and TwoPiles expand while the
+        // chain is planned, before any arrow could be drawn, so a targeted sub-ability stays manual.
+        const bool clash = ability.api == QLatin1String("Clash");
+        if (!clash && !ability.has(QStringLiteral("DefinedCards"))) {
+            reasons.append(QStringLiteral("param:TwoPiles.DefinedCards"));
+        }
+        if (!clash && !ability.has(QStringLiteral("Separator"))) {
+            reasons.append(QStringLiteral("param:TwoPiles.Separator"));
+        }
+        if (ability.has(QStringLiteral("ValidTgts"))) {
+            reasons.append(QStringLiteral("param:%1.ValidTgts").arg(ability.api));
+        }
+        const QStringList keys =
+            clash ? QStringList{"WinSubAbility", "OtherwiseSubAbility"} : QStringList{"ChosenPile", "UnchosenPile"};
+        for (const QString &key : keys) {
+            if (!ability.has(key)) {
+                continue;
+            }
+            const QString name = ability.param(key).trimmed();
+            if (!face.svars.contains(name)) {
+                reasons.append(QStringLiteral("svar-missing:") + name);
+                continue;
+            }
+            const ScriptAbility subLink = ScriptAbility::parse(face.svars.value(name));
+            if (subLink.has(QStringLiteral("ValidTgts"))) {
+                reasons.append(QStringLiteral("param:%1.targetedSub").arg(ability.api));
+            }
+            int subTargeted = 0;
+            bool subChosen = playerChosen;
+            ChainFlow subFlow = flow;
+            checkChain(face, subLink, reasons, subTargeted, subChosen, subFlow, depth + 1, triggerScope);
+            if (flow.hand.isEmpty()) {
+                flow.hand = subFlow.hand;
+            }
+            if (flow.board.isEmpty()) {
+                flow.board = subFlow.board;
+            }
+        }
+    }
     if (ability.api == QLatin1String("Vote")) {
         // MINIGAMES: like GenericChoice, each choice (and the tie choice) is checked on its own. The votes are asked
         // while the chain is planned, before any arrow could be drawn for a choice, so a targeted choice stays manual.
@@ -1237,7 +1327,8 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen,
         const DefinedSpec named = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
         if ((named.usesTriggered() && !triggerScope.hasTriggeredCard) ||
             (named.usesTriggeredNew() && !triggerScope.hasTriggeredNewCard) ||
-            (named.usesTriggeredAttacker() && !triggerScope.hasTriggeredAttacker)) {
+            (named.usesTriggeredAttacker() && !triggerScope.hasTriggeredAttacker) ||
+            (named.usesTriggeredTargetCard() && !triggerScope.hasTriggeredTargetCard)) {
             triggeredReasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, named.form));
         }
     }

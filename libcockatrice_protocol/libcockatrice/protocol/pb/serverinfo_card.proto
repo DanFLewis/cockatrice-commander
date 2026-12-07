@@ -102,4 +102,8 @@ message ServerInfo_Card {
     // OPT-ATTACK-COST: true for a permanent that was exerted and has not yet skipped its controller's next untap step;
     // omitted otherwise. Reported even when card effects are not automated.
     optional bool exerted = 43;
+
+    // ALTER-ATTRIBUTE: true for a suspected permanent (it has menace and can't block); omitted otherwise. Reported even
+    // when card effects are not automated.
+    optional bool suspected = 44;
 }

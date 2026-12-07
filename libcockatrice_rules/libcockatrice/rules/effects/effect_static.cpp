@@ -368,6 +368,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             if (permission.zone == QLatin1String("Library")) {
                 spec.reasons.append(QStringLiteral("static:MayPlay:effect-library"));
             }
+            if (permission.condition.conditional) {
+                // A stored grant is not re-judged against the board: a gated effect permission stays manual.
+                spec.reasons.append(QStringLiteral("static:MayPlay:effect-condition"));
+            }
             if (spec.rememberObjects.isEmpty() || !ability.param(QStringLiteral("Affected")).contains(QLatin1String("IsRemembered"))) {
                 spec.reasons.append(QStringLiteral("static:MayPlay:not-remembered")); // only the remembered cards are granted
             }
