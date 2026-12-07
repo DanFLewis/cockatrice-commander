@@ -385,7 +385,8 @@ TEST(ReplacementCounterAmount, UnreadableLinesStayManual)
 
 TEST(ReplacementCounterAmount, YourTeamIsYouAndNoTypeMeansEveryKind)
 {
-    // REPLACE-QW: Pir, Imaginative Rascal (real script lines). No teams in commander-rules: YourTeamCtrl reads as YouCtrl.
+    // REPLACE-QW: Pir, Imaginative Rascal (real script lines). No teams in commander-rules: YourTeamCtrl reads as
+    // YouCtrl.
     CardFace f;
     f.replacements.append(ScriptAbility::parse(
         "Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YourTeamCtrl+inZoneBattlefield | "

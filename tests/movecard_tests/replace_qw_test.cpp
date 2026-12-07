@@ -22,15 +22,15 @@
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -94,25 +94,29 @@ public:
 
 const char *kScripts[][2] = {
     // Real Forge scripts (abilities verbatim).
-    {"gametrail", "Name:Game Trail\nManaCost:no cost\nTypes:Land\n"
-                  "A:AB$ Mana | Cost$ T | Produced$ Combo R G | SpellDescription$ Add {R} or {G}.\n"
-                  "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ DBTap | "
-                  "ReplacementResult$ Updated | Description$ As CARDNAME enters, you may reveal a Mountain or Forest card "
-                  "from your hand. If you don't, CARDNAME enters tapped.\n"
-                  "SVar:DBTap:DB$ Tap | ETB$ True | Defined$ Self | UnlessCost$ Reveal<1/Mountain;Forest/Mountain or Forest> "
-                  "| UnlessPayer$ You | StackDescription$ enters tapped.\n"},
-    {"hardenedscales", "Name:Hardened Scales\nManaCost:G\nTypes:Enchantment\n"
-                       "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.YouCtrl+inZoneBattlefield | "
-                       "ValidCounterType$ P1P1 | ReplaceWith$ AddOneMoreCounters | Description$ If one or more +1/+1 counters "
-                       "would be put on a creature you control, that many plus one +1/+1 counters are put on it instead.\n"
-                       "SVar:AddOneMoreCounters:DB$ ReplaceCounter | ValidCounterType$ P1P1 | ChooseCounter$ True | Amount$ X\n"
-                       "SVar:X:ReplaceCount$CounterNum/Plus.1\n"},
-    {"pir", "Name:Pir, Imaginative Rascal\nManaCost:2 G\nTypes:Legendary Creature Human\nPT:1/1\nK:Partner:Toothy, Imaginary Friend\n"
-            "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YourTeamCtrl+inZoneBattlefield | "
-            "ReplaceWith$ AddOneMoreCounters | Description$ If one or more counters would be put on a permanent your team "
-            "controls, that many plus one of each of those kinds of counters are put on it instead.\n"
-            "SVar:AddOneMoreCounters:DB$ ReplaceCounter | ChooseCounter$ True | Amount$ X\n"
-            "SVar:X:ReplaceCount$CounterNum/Plus.1\n"},
+    {"gametrail",
+     "Name:Game Trail\nManaCost:no cost\nTypes:Land\n"
+     "A:AB$ Mana | Cost$ T | Produced$ Combo R G | SpellDescription$ Add {R} or {G}.\n"
+     "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ DBTap | "
+     "ReplacementResult$ Updated | Description$ As CARDNAME enters, you may reveal a Mountain or Forest card "
+     "from your hand. If you don't, CARDNAME enters tapped.\n"
+     "SVar:DBTap:DB$ Tap | ETB$ True | Defined$ Self | UnlessCost$ Reveal<1/Mountain;Forest/Mountain or Forest> "
+     "| UnlessPayer$ You | StackDescription$ enters tapped.\n"},
+    {"hardenedscales",
+     "Name:Hardened Scales\nManaCost:G\nTypes:Enchantment\n"
+     "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.YouCtrl+inZoneBattlefield | "
+     "ValidCounterType$ P1P1 | ReplaceWith$ AddOneMoreCounters | Description$ If one or more +1/+1 counters "
+     "would be put on a creature you control, that many plus one +1/+1 counters are put on it instead.\n"
+     "SVar:AddOneMoreCounters:DB$ ReplaceCounter | ValidCounterType$ P1P1 | ChooseCounter$ True | Amount$ X\n"
+     "SVar:X:ReplaceCount$CounterNum/Plus.1\n"},
+    {"pir",
+     "Name:Pir, Imaginative Rascal\nManaCost:2 G\nTypes:Legendary Creature Human\nPT:1/1\nK:Partner:Toothy, Imaginary "
+     "Friend\n"
+     "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YourTeamCtrl+inZoneBattlefield | "
+     "ReplaceWith$ AddOneMoreCounters | Description$ If one or more counters would be put on a permanent your team "
+     "controls, that many plus one of each of those kinds of counters are put on it instead.\n"
+     "SVar:AddOneMoreCounters:DB$ ReplaceCounter | ChooseCounter$ True | Amount$ X\n"
+     "SVar:X:ReplaceCount$CounterNum/Plus.1\n"},
     {"plusspell", "Name:Test Plusspell\nManaCost:G\nTypes:Instant\n"
                   "A:SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 2\n"},
     {"chargespell", "Name:Test Chargespell\nManaCost:G\nTypes:Instant\n"
@@ -124,8 +128,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Game Trail", "Hardened Scales", "Pir, Imaginative Rascal", "Test Plusspell", "Test Plusspell",
-                             "Test Chargespell", "Forest"}) {
+    for (const char *name : {"Game Trail", "Hardened Scales", "Pir, Imaginative Rascal", "Test Plusspell",
+                             "Test Plusspell", "Test Chargespell", "Forest"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -271,10 +275,8 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
-    static Response::ResponseCode answer(Server_Player *player,
-                                         unsigned promptId,
-                                         std::initializer_list<unsigned> options,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -372,10 +374,8 @@ protected:
         return zone(player, ZoneNames::STACK)->getCards().last();
     }
 
-    static Response::ResponseCode answerAmounts(Server_Player *player,
-                                                unsigned promptId,
-                                                std::initializer_list<int> amounts,
-                                                GameEventStorage &ges)
+    static Response::ResponseCode
+    answerAmounts(Server_Player *player, unsigned promptId, std::initializer_list<int> amounts, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -420,10 +420,6 @@ protected:
     }
 };
 
-
-
-
-
 TEST_F(ReplaceQwTest, GameTrailRevealEntersUntapped)
 {
     startGame();
@@ -466,8 +462,8 @@ TEST_F(ReplaceQwTest, GameTrailDeclineOrNoRevealEntersTappedAndMovesBackClean)
         CardToMove m;
         m.set_card_id(trail->getId());
         GameEventStorage back;
-        ASSERT_EQ(players[0]->moveCard(back, zone(players[0], ZoneNames::TABLE), {&m}, zone(players[0], ZoneNames::HAND),
-                                       0, 0),
+        ASSERT_EQ(players[0]->moveCard(back, zone(players[0], ZoneNames::TABLE), {&m},
+                                       zone(players[0], ZoneNames::HAND), 0, 0),
                   Response::RespOk);
     }
     Server_Card *inHand = nullptr;
@@ -483,8 +479,8 @@ TEST_F(ReplaceQwTest, GameTrailDeclineOrNoRevealEntersTappedAndMovesBackClean)
             CardToMove m;
             m.set_card_id(c->getId());
             GameEventStorage g;
-            ASSERT_EQ(players[0]->moveCard(g, zone(players[0], ZoneNames::HAND), {&m}, zone(players[0], ZoneNames::GRAVE),
-                                           0, 0),
+            ASSERT_EQ(players[0]->moveCard(g, zone(players[0], ZoneNames::HAND), {&m},
+                                           zone(players[0], ZoneNames::GRAVE), 0, 0),
                       Response::RespOk);
         }
     }
