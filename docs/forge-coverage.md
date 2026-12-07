@@ -1,17 +1,17 @@
-Generated 2026-12-06 from commander-rules unknown (FORGE_COVERAGE_SHA) against the Forge cardsfolder. Regenerate with FORGE_CARDSFOLDER, FORGE_COVERAGE_SHA and FORGE_COVERAGE_OUT=docs/forge-coverage.md set, running forge_coverage_test.
+Generated 2026-12-06 from commander-rules 8bbf48a76 (FORGE_COVERAGE_SHA) against the Forge cardsfolder. Regenerate with FORGE_CARDSFOLDER, FORGE_COVERAGE_SHA and FORGE_COVERAGE_OUT=docs/forge-coverage.md set, running forge_coverage_test.
 
 ## Totals
 
-- Fully automated (no blocking reason; includes faces with nothing to do): 18174 (51.2%)
-- Partly automated (something automated, something blocked): 3126 (8.8%)
-- Manual (nothing automated, something blocked): 14171 (40.0%)
+- Fully automated (no blocking reason; includes faces with nothing to do): 18206 (51.3%)
+- Partly automated (something automated, something blocked): 3123 (8.8%)
+- Manual (nothing automated, something blocked): 14142 (39.9%)
 - Files: 34482, faces: 35471
-- Faces with anything automated: 18640 (52.5%)
+- Faces with anything automated: 18669 (52.6%)
 - Faces with no abilities, statics or replacements: 2475 (7.0%)
-- Faces with abilities, all automated: 15699 (44.3%)
+- Faces with abilities, all automated: 15731 (44.3%)
 - Faces vetoed by a static or replacement: 3263 (9.2%)
-- Abilities supported: 18991 / 36319 (52.3%)
-- Spell abilities (SP$) supported: 3903 / 7774 (50.2%)
+- Abilities supported: 19024 / 36319 (52.4%)
+- Spell abilities (SP$) supported: 3927 / 7774 (50.5%)
 
 ## Top 25 refusal reasons by card face
 
@@ -19,7 +19,7 @@ Every blocking reason counted once per face, whether or not it is the only one. 
 
 | Faces | Reason |
 |---:|---|
-| 394 | `targets:none` |
+| 396 | `targets:none` |
 | 313 | `static:count` |
 | 261 | `valid:Player` |
 | 242 | `param:ChangeZone.ChangeType` |
@@ -47,7 +47,7 @@ Every blocking reason counted once per face, whether or not it is the only one. 
 
 ## Sole blockers
 
-8232 faces have exactly one blocking reason (fixing it automates the face); 9065 have two or more. A reason is counted once per face. Counts only, no card names.
+8204 faces have exactly one blocking reason (fixing it automates the face); 9061 have two or more. A reason is counted once per face. Counts only, no card names.
 
 ### Top 40: Spells (SP$ abilities)
 
@@ -74,14 +74,12 @@ Every blocking reason counted once per face, whether or not it is the only one. 
 | 13 | `api:Fog` |
 | 13 | `api:Learn` |
 | 13 | `targets:many` |
-| 13 | `unless:cost:X` |
+| 12 | `api:Clash` |
 | 12 | `api:EachDamage` |
 | 12 | `api:RingTemptsYou` |
 | 12 | `api:Vote` |
 | 12 | `param:ChangeZone.WithCountersType` |
 | 12 | `param:PutCounter.DividedAsYouChoose` |
-| 12 | `unless:cost:Y` |
-| 11 | `api:Clash` |
 | 11 | `api:ExchangeControl` |
 | 11 | `api:TwoPiles` |
 | 11 | `expr:Sacrifice.Amount` |
@@ -93,6 +91,8 @@ Every blocking reason counted once per face, whether or not it is the only one. 
 | 10 | `param:ChangeZone.DefinedPlayer` |
 | 10 | `token-param:AtEOT` |
 | 9 | `api:MakeCard` |
+| 9 | `defined:DealDamage.Targeted` |
+| 9 | `expr:DamageAll.NumDmg` |
 
 ### Top 40: Activated abilities and triggers (A: non-SP, T:)
 
@@ -201,7 +201,7 @@ Spells, abilities, triggers and statics combined; grouped by the API named in th
 | 329 | `(replacement)` | `replacement:DamageDone.DmgTwice` 23, `replacement:Moved.ETBTapped` 22, `replacement:DamageDone.Prevent` 21 |
 | 322 | `(trigger-valid)` | `trigger-valid:Card.AttachedBy` 32, `trigger-valid:Card.Self+IsSaddled` 20, `trigger-valid:Card.EquippedBy` 18 |
 | 302 | `(pump-param)` | `pump-param:KW.HIDDEN CARDNAME can't block.` 74, `pump-param:KW.HIDDEN This card doesn't untap during your next untap step.` 53, `pump-param:KW.HIDDEN CARDNAME's power and toughness are switched` 23 |
-| 184 | `(unless)` | `unless:cost:X` 20, `unless:cost:Discard<1/Card>` 18, `unless:cost:Y` 16 |
+| 150 | `(unless)` | `unless:cost:Discard<1/Card>` 18, `unless:payer:Player` 6, `unless:cost:Return<1/Land.nonLair/non-Lair land>` 5 |
 | 119 | `(mana-cost)` | `mana-cost:SubCounter<X/STORAGE>` 12, `mana-cost:tapXType<1/Creature>` 8, `mana-cost:SubCounter<1/CHARGE>` 7 |
 | 110 | `(animate)` | `animate:colors` 48, `animate:remove-types` 48, `animate:half-pt` 9 |
 | 108 | `Pump` | `param:Pump.Duration` 19, `param:Pump.KWChoice` 19, `param:Pump.AtEOT` 17 |
@@ -217,7 +217,7 @@ Spells, abilities, triggers and statics combined; grouped by the API named in th
 | 48 | `FlipCoin` | `api:FlipCoin` 48 |
 | 46 | `Dig` | `param:Dig.ValidTgts` 17, `param:Dig.Tapped` 10, `param:Dig.Choser` 2 |
 | 44 | `(trigger-zone)` | `trigger-zone:TriggerZones.Graveyard` 31, `trigger-zone:TriggerZones.Command` 9, `trigger-zone:Destination.Ante` 4 |
-| 42 | `Discard` | `param:Discard.UnlessType` 11, `param:Discard.RevealNumber` 9, `param:Discard.AnyNumber` 6 |
+| 43 | `Discard` | `param:Discard.UnlessType` 11, `param:Discard.RevealNumber` 9, `param:Discard.AnyNumber` 7 |
 | 41 | `(count)` | `count:AffectedX` 9, `count:ValidExile` 5, `count:Devotion` 4 |
 | 41 | `(repeat)` | `repeat:DealDamage.NumDmg.expr` 7, `repeat:LoseLife.LifeAmount.expr` 7, `repeat:Sacrifice.Amount.expr` 3 |
 | 39 | `(attach)` | `attach:not-a-spell` 39 |
