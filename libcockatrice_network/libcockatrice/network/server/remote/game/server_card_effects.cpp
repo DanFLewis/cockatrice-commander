@@ -3387,6 +3387,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             if (!reason.isEmpty()) {
                 return reason;
             }
+            if (const QString dying = resolvearms::planDyingExile(armContext, link); !dying.isEmpty()) {
+                return dying;
+            }
             ++supportedEffects;
         } else if (api == QLatin1String("PutCounter") || api == QLatin1String("RemoveCounter") ||
                    api == QLatin1String("PutCounterAll")) {
@@ -3791,7 +3794,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 } else if (hasRegenerate(library, creature)) {
                     flags.append({creature, QStringLiteral("it can regenerate")});
                 } else {
-                    const QString reason = leave(creature, damageController.value(creature), lethal);
+                    const QString reason =
+                        resolvearms::leaveOrExile(armContext, creature, damageController.value(creature), lethal);
                     if (reason.isEmpty()) {
                         killed.insert(creature);
                     } else {
