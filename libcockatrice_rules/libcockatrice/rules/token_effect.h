@@ -21,6 +21,17 @@ struct TokenEffect
     QStringList scripts; ///< Token script names (file base names), trimmed.
     int amount = 1;      ///< How many of each script.
     bool tapped = false;
+    /// `AtEOT$`: the tokens are exiled, sacrificed or destroyed at the beginning of the next end step.
+    enum class EndStep
+    {
+        None,
+        Exile,
+        Sacrifice,
+        Destroy
+    } atEot = EndStep::None;
+    /// `RememberTokens$ True`: later links of the chain read the new tokens as `Defined$ Remembered`. Parsing accepts
+    /// it only when every later link that reads them is a `PutCounter` (or the `Cleanup` that forgets them).
+    bool rememberTokens = false;
     /// `TokenAttacking$`: the tokens enter attacking (rule 508.4) when made during combat.
     enum class Attacking
     {
