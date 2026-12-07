@@ -1,38 +1,30 @@
 #include "server_card_effects.h"
-#include "server_effect_statics.h"
 
-#include <algorithm>
-
+#include "../server.h"
+#include "../server_room.h"
 #include "defined_resolver.h"
 #include "effect_handler.h"
 #include "effect_support.h"
-#include "effects/token_replace.h"
 #include "effects/link_condition_gate.h"
 #include "effects/resolve_arms.h"
-#include "../server.h"
-#include "../server_room.h"
+#include "effects/token_replace.h"
+#include "effects/vote_expand.h"
 #include "server_arrow.h"
-#include <libcockatrice/protocol/pb/event_create_arrow.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_arrow.pb.h>
-#include "../server.h"
-#include "../server_room.h"
-#include "server_card.h"
-#include "server_granted_abilities.h"
-#include "server_gap_recorder.h"
-#include "server_combat.h"
 #include "server_cant_target.h"
-#include "server_keyword_statics.h"
-#include "server_counter.h"
+#include "server_card.h"
 #include "server_cardzone.h"
+#include "server_combat.h"
+#include "server_counter.h"
+#include "server_effect_statics.h"
 #include "server_game.h"
+#include "server_gap_recorder.h"
+#include "server_granted_abilities.h"
+#include "server_keyword_statics.h"
 #include "server_mana.h"
+#include "server_mutators.h"
 #include "server_player.h"
-#include <libcockatrice/rng/rng_abstract.h>
-#include <libcockatrice/rules/dice_spec.h>
-#include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include "server_response_containers.h"
 #include "server_rules_support.h"
-#include "server_mutators.h"
 #include "server_unless_cost.h"
 
 #include <QHash>
@@ -40,36 +32,42 @@
 #include <QPair>
 #include <QRegularExpression>
 #include <QSet>
+#include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
+#include <libcockatrice/protocol/pb/event_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_arrow.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
+#include <libcockatrice/rules/branch_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
-#include <libcockatrice/rules/optional_attack_cost.h>
 #include <libcockatrice/rules/defined_spec.h>
-#include <libcockatrice/rules/effects/effect_static.h>
-#include <libcockatrice/rules/ability_grant.h>
+#include <libcockatrice/rules/dice_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/optional_attack_cost.h>
 #include <libcockatrice/rules/parsed_specs.h>
-#include <libcockatrice/rules/branch_spec.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/repeat_each.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/target_spec.h>
-#include <libcockatrice/rules/triggers/chapter.h>
 #include <libcockatrice/rules/token_effect.h>
+#include <libcockatrice/rules/triggers/chapter.h>
 #include <libcockatrice/rules/unless_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -449,6 +447,7 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
         facts.youOwn = controller == caster;
     }
     facts.xValue = xValue;
+    effectsupport::applyTriggeredTargetFacts(facts, targeting, controller->getPlayerId());
     const rules::Match m = spec.cards.matches(facts);
     if (m == rules::Match::No) {
         reason = QStringLiteral("%1 is not a legal target (%2)").arg(nameOf(card), valid);
@@ -1577,6 +1576,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                 }
             }
+        } else if (link.api == QLatin1String("Repeat") && linkCheck.isEmpty()) { // ALTER-REPEAT
+            effectsupport::repeatPasses(link, {game, caster, &library, card, &face.svars, sourcePermanent}, players,
+                                        &halted, &prompts.refusal,
+                                        [&](const rules::ScriptAbility &pass) { self(self, pass, depth + 1); });
         } else if (link.api == QLatin1String("Branch") && linkCheck.isEmpty()) {
             // BRANCH-SUB: both sides join the chain tagged with the condition; the plan loop below keeps the side that holds.
             for (const rules::ScriptAbility &earlier : chain) {
@@ -1764,7 +1767,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     return;
                 }
             }
-        } else if ((link.api == QLatin1String("RollDice") || link.api == QLatin1String("FlipCoin")) && linkCheck.isEmpty()) {
+        } else if ((link.api == QLatin1String("RollDice") || link.api == QLatin1String("FlipCoin")) &&
+                   linkCheck.isEmpty()) {
             // DICE-AND-COINS: roll now, because the result picks the sub-ability that is spliced in (like a Charm mode). The
             // result is kept on the spell, so planning again after a prompt answer reads the same roll instead of rolling anew.
             const rules::DiceSpec dice = rules::DiceSpec::parse(link);
@@ -1792,6 +1796,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
                 self(self, branchLink, depth + 1);
             }
+        } else if (voteexpand::splice(
+                       link, face, caster, players, ask, [&](const auto &b) { self(self, b, depth + 1); }, halted,
+                       prompts.refusal)) {
         } else if (link.api == QLatin1String("ChoosePlayer") && linkCheck.isEmpty()) {
             PromptSpec spec;
             spec.kind = PromptSpec::PickPlayer;
@@ -3681,7 +3688,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             resolvearms::ArmOutcome outcome;
             const QString armReason = resolvearms::planPumpArm(armContext, link, api, targeted, outcome);
             if (outcome == resolvearms::ArmOutcome::Return) {
-                return armReason;
+                return halted ? prompts.refusal : armReason; // PUMP-PARAMS: KWChoice asked a question
             }
             if (outcome == resolvearms::ArmOutcome::Break) {
                 break;

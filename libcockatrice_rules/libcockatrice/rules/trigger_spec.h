@@ -54,6 +54,10 @@ struct TriggerSpec
         Surveil,          ///< a player surveilled (triggers/library_look.cpp)
         LandPlayed,       ///< a land was played as a land drop (triggers/land_played.cpp)
         CounterAddedOnce, ///< counters of one kind were put on a permanent (triggers/counter_added_once.cpp)
+        RingTempts,       ///< the Ring tempted a player; the subject is the creature chosen as Ring-bearer
+                          ///< (triggers/ring_tempts.cpp)
+        RingTemptsPlayer, ///< the Ring tempted a player, whether or not they chose a Ring-bearer (no ValidCard$;
+                          ///< triggers/ring_tempts.cpp)
     };
     enum class PlayerFilter
     {

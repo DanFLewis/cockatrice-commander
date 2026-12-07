@@ -281,7 +281,7 @@ TEST_F(RegenerateTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Regenerate | ValidTgts$ Creature")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ Regenerate | Cost$ B")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ Regenerate | Cost$ B | Defined$ Self")), QStringList{});
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("AB$ Regenerate | Cost$ B | Defined$ Enchanted")).isEmpty());
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ Regenerate | Cost$ B | Defined$ Enchanted")), QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Regenerate | ValidTgts$ Any")).isEmpty());
 }
 

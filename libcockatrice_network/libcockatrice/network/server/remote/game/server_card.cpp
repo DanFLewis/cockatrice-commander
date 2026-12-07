@@ -101,6 +101,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     etbReplacementApplied = false;
     etbCountersApplied = false;
     monstrous = false;
+    ringBearer = false;
     phasedOut = false;
     phasedOutIndirectly = false;
     exerted = false;

@@ -6,6 +6,7 @@ set(MOVECARD_STANDARD_TESTS
   activation_zone_test
   active_face_test
   alt_cost_test
+  alter_repeat_test
   amass_protect_test
   animate_test
   animate_triggers_test
@@ -101,9 +102,11 @@ set(MOVECARD_STANDARD_TESTS
   mana_sub_test
   mana_test
   manual_token_trigger_test
+  may_look_at_test
   morph_test
   multi_targets_test
   multiply_counter_test
+  must_block_test
   mutators_test
   ninjutsu_test
   optional_attack_cost_test
@@ -120,6 +123,7 @@ set(MOVECARD_STANDARD_TESTS
   protection_test
   prowess_test
   pump_defined_test
+  pump_params_test
   reconnect_test
   regenerate_test
   remembered_play_test
@@ -127,6 +131,7 @@ set(MOVECARD_STANDARD_TESTS
   repl_untap_prevent_test
   replace_qw_test
   reverse_card_move_test
+  ring_tempts_test
   rules_integration_test
   sac_discard_mode_test
   saga_chapters_test
@@ -161,6 +166,8 @@ set(MOVECARD_STANDARD_TESTS
   turn_hooks_test
   undo_fidelity_test
   unless_pays_test
+  venture_test
+  vote_test
   wheels_test
   x_paid_test
   zone_all_test

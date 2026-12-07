@@ -208,8 +208,11 @@ ControlSpec parseExchangeControl(const ScriptAbility &line)
     s.kind = line.kind;
     flagUnknownParams(line,
                       {QStringLiteral("ValidTgts"), QStringLiteral("Defined"), QStringLiteral("TargetMin"),
-                       QStringLiteral("TargetMax")},
+                       QStringLiteral("TargetMax"), QStringLiteral("TargetUnique"),
+                       QStringLiteral("TargetsWithSameCardType"), QStringLiteral("TargetsWithDifferentControllers")},
                       s);
+    s.sameCardType = isTrue(line, "TargetsWithSameCardType");
+    s.differentControllers = isTrue(line, "TargetsWithDifferentControllers");
     readValidTgts(line, s);
     readTargetCounts(line, s);
     s.defined = line.param(QStringLiteral("Defined")).trimmed();

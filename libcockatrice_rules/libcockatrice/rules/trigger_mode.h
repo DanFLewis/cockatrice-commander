@@ -138,6 +138,7 @@ void registerBecomeMonstrousTrigger(TriggerModeRegistry &registry);
 void registerLibraryLookTriggers(TriggerModeRegistry &registry);
 void registerLandPlayedTrigger(TriggerModeRegistry &registry);
 void registerCounterAddedOnceTrigger(TriggerModeRegistry &registry);
+void registerRingTemptsTrigger(TriggerModeRegistry &registry);
 
 } // namespace rules
 

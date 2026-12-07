@@ -49,6 +49,8 @@ private:
     QSet<int> playersWithWritePermission;
     bool alwaysRevealTopCard;
     bool alwaysLookAtTopCard;
+    bool staticRevealTopCard = false; ///< MAYLOOKAT-TOPLIB: a MayLookAt$ Player static reveals the top card
+    bool staticLookAtTopCard = false; ///< MAYLOOKAT-TOPLIB: a MayLookAt$ You static lets the owner look at it
     QList<Server_Card *> cards;
     QMap<int, QMap<int, Server_Card *>> coordinateMap; // y -> (x -> card)
     QMap<int, QMultiMap<QString, int>> freePilesMap;   // y -> (cardName -> x)
@@ -136,21 +138,38 @@ public:
     {
         return playersWithWritePermission;
     }
+    /// The player's own setting OR a MayLookAt static in play (MAYLOOKAT-TOPLIB).
     [[nodiscard]] bool getAlwaysRevealTopCard() const
     {
-        return alwaysRevealTopCard;
+        return alwaysRevealTopCard || staticRevealTopCard;
     }
     void setAlwaysRevealTopCard(bool _alwaysRevealTopCard)
     {
         alwaysRevealTopCard = _alwaysRevealTopCard;
     }
-    [[nodiscard]] bool getAlwaysLookAtTopCard() const
+    /// The player's own stored setting, without the MayLookAt statics.
+    [[nodiscard]] bool getOwnAlwaysRevealTopCard() const
+    {
+        return alwaysRevealTopCard;
+    }
+    [[nodiscard]] bool getOwnAlwaysLookAtTopCard() const
     {
         return alwaysLookAtTopCard;
+    }
+    [[nodiscard]] bool getAlwaysLookAtTopCard() const
+    {
+        return alwaysLookAtTopCard || staticLookAtTopCard;
     }
     void setAlwaysLookAtTopCard(bool _alwaysLookAtTopCard)
     {
         alwaysLookAtTopCard = _alwaysLookAtTopCard;
+    }
+    /// MAYLOOKAT-TOPLIB: what the MayLookAt statics in play say, set by serverrules::applyTopCardStatics after every
+    /// command. Derived from the board each time, never stored state of its own: the player's setting is kept apart.
+    void setStaticTopCard(bool reveal, bool lookAt)
+    {
+        staticRevealTopCard = reveal;
+        staticLookAtTopCard = lookAt;
     }
 };
 

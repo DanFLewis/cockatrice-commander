@@ -1633,6 +1633,8 @@ void Server_Game::offerZoneBatches(GameEventStorage &ges, QList<QPair<int, int>>
             event.kind == rules::TriggerSpec::Event::BecomeMonstrous ||
             event.kind == rules::TriggerSpec::Event::CounterAddedOnce || // counters an effect or an ability put on
             event.kind == rules::TriggerSpec::Event::Scry || event.kind == rules::TriggerSpec::Event::Surveil ||
+            event.kind == rules::TriggerSpec::Event::RingTempts ||
+            event.kind == rules::TriggerSpec::Event::RingTemptsPlayer ||
             // TOKEN-ETB: a token an effect created entered the battlefield; a card an effect moved there does not
             // offer enters triggers yet.
             (event.kind == rules::TriggerSpec::Event::Entered && event.token)) {
