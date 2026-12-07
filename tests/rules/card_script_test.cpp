@@ -1017,10 +1017,30 @@ TEST(TokenEffectParse, ListAmountAndTapped)
     EXPECT_TRUE(effect.tapped);
 }
 
+TEST(TokenEffectParse, EndStepAndRememberedTokens)
+{
+    const QMap<QString, QString> svars = {
+        {"Counter", "DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 3 | SubAbility$ Clean"},
+        {"Clean", "DB$ Cleanup | ClearRemembered$ True"},
+        {"Attach", "DB$ Attach | Defined$ Remembered | SubAbility$ Clean"},
+    };
+    auto parse = [&](const char *text) { return TokenEffect::parse(ScriptAbility::parse(text), &svars); };
+    EXPECT_EQ(parse("SP$ Token | TokenScript$ a | AtEOT$ Sacrifice").atEot, TokenEffect::EndStep::Sacrifice);
+    EXPECT_EQ(parse("SP$ Token | TokenScript$ a | AtEOT$ Exile").atEot, TokenEffect::EndStep::Exile);
+    EXPECT_EQ(parse("SP$ Token | TokenScript$ a | AtEOT$ Destroy").atEot, TokenEffect::EndStep::Destroy);
+    EXPECT_TRUE(parse("SP$ Token | TokenScript$ a | AtEOT$ Exile").unsupported.isEmpty());
+    const TokenEffect counted = parse("DB$ Token | TokenScript$ a | RememberTokens$ True | SubAbility$ Counter");
+    EXPECT_TRUE(counted.rememberTokens);
+    EXPECT_TRUE(counted.unsupported.isEmpty());
+    EXPECT_EQ(parse("DB$ Token | TokenScript$ a | RememberTokens$ True | SubAbility$ Attach").unsupported,
+              QStringList{"token-param:RememberTokens"});
+}
+
 TEST(TokenEffectParse, UnsupportedPartsAreNamed)
 {
     auto reasons = [](const char *text) { return TokenEffect::parse(ScriptAbility::parse(text)).unsupported; };
-    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | RememberTokens$ True"), QStringList{"token-param:RememberTokens"});
+    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | RememberTokens$ True | SubAbility$ X"), QStringList{"token-param:RememberTokens"});
+    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | AtEOT$ ExileCombat"), QStringList{"token-param:AtEOT"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenOwner$ BogusOwner"), QStringList{"token-owner:BogusOwner"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenAmount$ X"), QStringList{"expr:Token.TokenAmount"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenAmount$ 0"), QStringList{"expr:Token.TokenAmount"});

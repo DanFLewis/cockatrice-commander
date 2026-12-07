@@ -45,6 +45,8 @@ struct TokenPlan
     rules::TokenEffect::Attacking attacking = rules::TokenEffect::Attacking::None; ///< TokenAttacking$
     int attackPlayerId = -1;
     bool attackPlaneswalkers = false;
+    rules::TokenEffect::EndStep atEot = rules::TokenEffect::EndStep::None; ///< AtEOT$
+    bool rememberTokens = false;                                           ///< RememberTokens$ True
     int total = 0;
 };
 

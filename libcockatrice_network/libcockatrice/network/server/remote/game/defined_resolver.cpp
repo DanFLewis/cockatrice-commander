@@ -98,6 +98,10 @@ QString resolveCards(const rules::DefinedSpec &spec,
         case Kind::PlayerPart:
             return {}; // a player among the parts: no cards (the effect decides what a player gets)
         case Kind::Remembered:
+            if (ctx.remembered && !ctx.remembered->pendingTokenGroups.isEmpty()) {
+                return QStringLiteral("this effect acts on tokens made earlier in this resolve, which the server does not "
+                                      "do for this effect yet; resolve it by hand");
+            }
             if (!ctx.remembered || !ctx.remembered->produced) {
                 return QStringLiteral("this effect reads cards remembered by another resolve, which the server does not "
                                       "keep; resolve it by hand");

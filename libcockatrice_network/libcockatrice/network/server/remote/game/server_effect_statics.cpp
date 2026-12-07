@@ -7,6 +7,8 @@
 #include "server_rules_support.h"
 
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/token_effect.h>
+#include <libcockatrice/utility/zone_names.h>
 
 namespace serverrules
 {
@@ -181,6 +183,19 @@ QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary
                    : source.permanent ? QStringLiteral("emblem") : QStringLiteral("trigger until end of turn");
         }
         lines.append(QStringLiteral("%1: %2").arg(source.card->getName(), what));
+    }
+    for (const EndStepDuty &duty : game->getEndStepDuties()) {
+        auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(duty.playerId, nullptr));
+        Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+        const Server_Card *token = table ? table->getCard(duty.cardId) : nullptr;
+        if (token && token == duty.card) {
+            const char *what = duty.action == int(rules::TokenEffect::EndStep::Exile)       ? "exiled"
+                               : duty.action == int(rules::TokenEffect::EndStep::Sacrifice) ? "sacrificed"
+                                                                                            : "destroyed";
+            lines.append(QStringLiteral("%1: %2 (from %3) is %4 at the beginning of the next end step")
+                             .arg(token->getName())
+                             .arg(token->getName(), duty.source, QLatin1String(what)));
+        }
     }
     return lines;
 }
