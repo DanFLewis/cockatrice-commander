@@ -23,6 +23,7 @@
 #include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/cost_payment.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/gap_report.h>
@@ -232,6 +233,13 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
     }
     if (ctx.spell && ctx.spell->getXPaid() >= 0) {
         board.xPaid = ctx.spell->getXPaid(); // the server charged it; a manual cast leaves X unknown
+    }
+    if (ctx.spell && !ctx.spell->getManaSpent().isEmpty()) {
+        board.manaSpent = ctx.spell->getManaSpent(); // recorded by CostPayer; a manual cast leaves it unknown
+    } else if (ctx.spell && ctx.spell->getZone() &&
+               ctx.spell->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
+               ctx.spell->getEnteredCastFrom().isEmpty()) {
+        board.manaSpent = QList<int>(rules::ManaPool::TypeCount, 0); // a permanent that was not cast: no mana was spent
     }
     if (ctx.spell && ctx.spell->getTimesKicked() >= 0) {
         board.timesKicked = ctx.spell->getTimesKicked(); // recorded by CostPayer; a manual cast leaves it unknown

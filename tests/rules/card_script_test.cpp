@@ -1336,6 +1336,15 @@ TEST(CountExpr, AmountsNameAnSvarOrAreInline)
     EXPECT_FALSE(CountExpr::parseAmount("Q", svars).evaluate(noX).has_value());
     noX.xPaid = 4;
     EXPECT_EQ(CountExpr::parseAmount("Q", svars).evaluate(noX), 4);
+    // K-TAIL: the mana spent to cast it, known only once the server charged the cost.
+    const CountExpr converge = CountExpr::parseAmount("Count$Converge", svars);
+    const CountExpr total = CountExpr::parseAmount("Count$CastTotalManaSpent", svars);
+    ASSERT_TRUE(converge.isSupported());
+    ASSERT_TRUE(total.isSupported());
+    EXPECT_FALSE(converge.evaluate(noX).has_value());
+    noX.manaSpent = QList<int>({1, 0, 2, 0, 0, 3}); // white, black and colourless
+    EXPECT_EQ(converge.evaluate(noX), 2);
+    EXPECT_EQ(total.evaluate(noX), 6);
     EXPECT_FALSE(CountExpr::parseAmount("L", svars).isSupported());     // library contents are hidden
     EXPECT_FALSE(CountExpr::parseAmount("Missing", svars).isSupported());
 }
@@ -1825,7 +1834,9 @@ TEST(EtbCounter, ReadsSVarCountsAndCheckSVarConditions)
     EXPECT_TRUE(rules::EtbCounter::parse("etbCounter:P1P1:Q", svars).unsupported.contains("keyword:etbCounter.count"));
     EXPECT_TRUE(rules::EtbCounter::parse("etbCounter:P1P1:1:CheckSVar$ Missing:x", svars)
                     .unsupported.contains("keyword:etbCounter.condition"));
-    EXPECT_TRUE(rules::EtbCounter::parse("etbCounter:P1P1:1:Adamant$ Red:x", svars)
+    EXPECT_EQ(rules::EtbCounter::parse("etbCounter:P1P1:1:Adamant$ Red:x", svars).adamant, QString("R"));
+    EXPECT_EQ(rules::EtbCounter::parse("etbCounter:P1P1:1:Adamant$ Any:x", svars).adamant, QString("*"));
+    EXPECT_TRUE(rules::EtbCounter::parse("etbCounter:P1P1:1:Adamant$ Purple:x", svars)
                     .unsupported.contains("keyword:etbCounter.condition"));
     EXPECT_TRUE(rules::EtbCounter::parse("etbCounter:P1P1:1:ValidCard$ Card.Self+foo:x", svars)
                     .unsupported.contains("keyword:etbCounter.condition"));
