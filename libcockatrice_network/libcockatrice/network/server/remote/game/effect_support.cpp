@@ -45,7 +45,8 @@ static const QMap<QString, QString> *svarsOf(const EffectPlanContext &ctx);
 rules::CardFacts plannedTokenFacts(const rules::CardScriptLibrary &library,
                                    const QString &script,
                                    bool youControl,
-                                   bool tapped)
+                                   bool tapped,
+                                   const QString &pt)
 {
     rules::CardFacts facts;
     facts.tapped = tapped;
@@ -68,6 +69,15 @@ rules::CardFacts plannedTokenFacts(const rules::CardScriptLibrary &library,
         facts.powerKnown = true;
         facts.power = p;
         facts.toughness = t;
+    }
+    if (bool okP = false, okT = false; !pt.isEmpty()) {
+        const int p = pt.section(QLatin1Char('/'), 0, 0).toInt(&okP);
+        const int t = pt.section(QLatin1Char('/'), 1, 1).toInt(&okT);
+        if (okP && okT) {
+            facts.powerKnown = true;
+            facts.power = p;
+            facts.toughness = t;
+        }
     }
     for (const QString &keyword : face.keywords) {
         facts.changeling = facts.changeling || (keyword.trimmed() == QLatin1String("Changeling") &&
@@ -99,6 +109,21 @@ QString planTokens(const rules::CardScriptLibrary &library,
             return QStringLiteral("Token with a computed amount is not resolved by the server yet");
         }
         effect.amount = qMax(0, computed); // a count below one makes no tokens
+    }
+    if (!effect.powerExpr.isEmpty()) {
+        // EXPR-COUNT-2: an X/X token. Worked out once, now, for every token this link makes (undo removes them).
+        auto amount = [&](const QString &key, const QString &text, int *out) {
+            bool ok = false;
+            *out = text.trimmed().toInt(&ok);
+            return ok || (ctx && amountOf(link, key, *ctx, out));
+        };
+        int power = 0;
+        int toughness = 0;
+        if (!amount(QStringLiteral("TokenPower"), effect.powerExpr, &power) ||
+            !amount(QStringLiteral("TokenToughness"), effect.toughnessExpr, &toughness)) {
+            return QStringLiteral("the token's power or toughness can't be worked out; create the tokens by hand");
+        }
+        plan.pt = QStringLiteral("%1/%2").arg(qMax(0, power)).arg(qMax(0, toughness));
     }
     for (const QString &name : effect.scripts) {
         if (effect.amount == 0) {

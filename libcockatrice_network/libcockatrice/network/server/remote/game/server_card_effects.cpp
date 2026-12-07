@@ -3525,8 +3525,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 runningTotal = perOwnerPlan.total;
                 for (const auto &made : perOwnerPlan.tokens) {
                     for (int n = 0; n < made.second; ++n) {
-                        plannedTokenFacts.append(
-                            effectsupport::plannedTokenFacts(library, made.first, tokenOwner == caster, perOwnerPlan.tapped));
+                        plannedTokenFacts.append(effectsupport::plannedTokenFacts(library, made.first, tokenOwner == caster,
+                                                                                  perOwnerPlan.tapped, perOwnerPlan.pt));
                     }
                 }
                 Step step{Step::CreateTokens, {}, 0};
@@ -3636,6 +3636,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                 }
                 step.tokens = perOwnerPlan.tokens;
+                step.tokenPt = perOwnerPlan.pt;
                 steps.append(step);
             }
             tokensPlanned = runningTotal;
@@ -4072,7 +4073,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         x = qMax(0, x);
                         Server_Card *token = owner->createTokenCard(table, {look.name, QString()}, x, look.row,
                                                                     look.annotation, true, ges, false, look.color,
-                                                                    look.pt);
+                                                                    step.tokenPt.isEmpty() ? look.pt : step.tokenPt);
                         token->setTokenScript(name);
                         if (step.tapped) {
                             mutators::setCardTapped(owner, ges, token->getId(), true, false);

@@ -47,6 +47,11 @@ struct TokenEffect
     /// Non-empty when `TokenAmount$` is an expression the server computes at resolve time (the text as written);
     /// `amount` is then unused.
     QString amountExpr;
+    /// EXPR-COUNT-2: `TokenPower$` / `TokenToughness$` set the tokens' power and toughness (an X/X token script): an
+    /// integer or an amount CountExpr can read, worked out at resolve. Empty when the script's own P/T stands. Both are
+    /// given together or the effect stays manual.
+    QString powerExpr;
+    QString toughnessExpr;
     QStringList unsupported;
 
     /// @p svars lets `TokenAmount$` name an SVar or `Count$...` expression CountExpr can read; without it only

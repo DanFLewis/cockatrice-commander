@@ -72,17 +72,21 @@ QString planPumpArm(PlanArmContext &arm,
                 "a pump counted from the board after a link that creates tokens: resolve it by hand"));
         }
     }
-    if (!effectsupport::amountOf(link, QStringLiteral("NumAtt"), handlerContext, &proto.addPower,
-                                 QStringLiteral("0")) ||
-        !effectsupport::amountOf(link, QStringLiteral("NumDef"), handlerContext, &proto.addToughness,
-                                 QStringLiteral("0"))) {
+    // EXPR-COUNT-2: `NumAtt$ Double` / `NumDef$ Double` ("double its power"): each subject gets +X where X is its own
+    // power (toughness) as the pump resolves, worked out per card below. Pump only; PumpAll stays manual.
+    const bool doubleAtt = api == QLatin1String("Pump") && link.param(QStringLiteral("NumAtt")).trimmed() == QLatin1String("Double");
+    const bool doubleDef = api == QLatin1String("Pump") && link.param(QStringLiteral("NumDef")).trimmed() == QLatin1String("Double");
+    if ((!doubleAtt && !effectsupport::amountOf(link, QStringLiteral("NumAtt"), handlerContext, &proto.addPower,
+                                                QStringLiteral("0"))) ||
+        (!doubleDef && !effectsupport::amountOf(link, QStringLiteral("NumDef"), handlerContext, &proto.addToughness,
+                                                QStringLiteral("0")))) {
         return failOrSkipPump(
             QStringLiteral("this spell has no power or toughness amount the server can work out; resolve it by hand"));
     }
     proto.addKeywords = rules::pumpKeywords(link.param(QStringLiteral("KW")));
     // PUMP-HIDDEN-KW: "doesn't untap during its controller's next untap step" is a mark on the card, not a buff.
     const bool noUntap = proto.addKeywords.removeAll(QString::fromLatin1(rules::kPumpNoUntap)) > 0;
-    const bool hasBuff = proto.addPower != 0 || proto.addToughness != 0 || !proto.addKeywords.isEmpty();
+    bool hasBuff = proto.addPower != 0 || proto.addToughness != 0 || !proto.addKeywords.isEmpty();
     proto.sourceName = nameOf(card);
     {
         // DURATIONS-PUMP: `Duration$ Permanent` is never undone; `UntilYourNextTurn` lapses when the
@@ -98,7 +102,33 @@ QString planPumpArm(PlanArmContext &arm,
         }
     }
     Step step{Step::Pump, {}, 0};
+    QString doubleFailure;
     auto addSubject = [&]() {
+        if (doubleAtt || doubleDef) {
+            // The subject's power and toughness now, plus what earlier links of this resolve already planned for it.
+            Server_Card *subject = nullptr;
+            for (Server_Player *p : players) {
+                if (p && p->getPlayerId() == proto.targetPlayerId) {
+                    if (Server_CardZone *table = p->getZones().value(ZoneNames::TABLE)) {
+                        subject = table->getCard(proto.targetCardId);
+                    }
+                }
+            }
+            const rules::CardFacts facts =
+                subject ? serverrules::factsOf(library, subject, false) : rules::CardFacts{};
+            if (!subject || subject->getFaceDown() || !facts.powerKnown) {
+                doubleFailure = QStringLiteral("its power or toughness is not known; double it by hand");
+                return;
+            }
+            const int planned = handlerContext.plannedPowerDelta ? handlerContext.plannedPowerDelta(subject) : 0;
+            if (doubleAtt) {
+                proto.addPower = qMax(0, facts.power + planned); // doubling a negative power changes nothing
+            }
+            if (doubleDef) {
+                proto.addToughness = qMax(0, facts.toughness);
+            }
+            hasBuff = proto.addPower != 0 || proto.addToughness != 0 || !proto.addKeywords.isEmpty();
+        }
         if (hasBuff) {
             step.buffs.append(proto);
         }
@@ -159,8 +189,11 @@ QString planPumpArm(PlanArmContext &arm,
             }
         }
     }
+    if (!doubleFailure.isEmpty()) {
+        return failOrSkipPump(doubleFailure);
+    }
     // A pump with something to give counts as done even when nothing matches (PumpAll over no creatures).
-    if (hasBuff || noUntap) {
+    if (hasBuff || noUntap || !step.buffs.isEmpty() || doubleAtt || doubleDef) {
         steps.append(step);
         ++supportedEffects;
     }

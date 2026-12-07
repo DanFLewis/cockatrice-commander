@@ -1062,8 +1062,27 @@ TEST(TokenEffectParse, UnsupportedPartsAreNamed)
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenAmount$ 0"), QStringList{"expr:Token.TokenAmount"});
     EXPECT_EQ(reasons("SP$ Token | TokenAmount$ 2"), QStringList{"token-script:"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a b!"), QStringList{"token-script:a b!"});
-    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenPower$ 3 | TokenToughness$ 3"),
+    // EXPR-COUNT-2: integer power and toughness parse; one without the other, or a computed one without SVars, doesn't.
+    EXPECT_TRUE(reasons("SP$ Token | TokenScript$ a | TokenPower$ 3 | TokenToughness$ 3").isEmpty());
+    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenPower$ 3"), QStringList{"token-param:TokenToughness"});
+    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenPower$ X | TokenToughness$ X"),
               (QStringList{"token-param:TokenPower", "token-param:TokenToughness"}));
+}
+
+TEST(TokenEffectParse, ComputedPowerAndToughness)
+{
+    // Abzan Monument: "Create an X/X white Spirit creature token, where X is the greatest toughness among creatures you control."
+    const QMap<QString, QString> svars{{"X", "Count$Valid Creature.YouCtrl$GreatestCardToughness"},
+                                       {"Y", "Count$UnknownThing"}};
+    auto parse = [&](const char *text) { return TokenEffect::parse(ScriptAbility::parse(text), &svars); };
+    const TokenEffect xx = parse("AB$ Token | Cost$ T | TokenPower$ X | TokenToughness$ X | TokenScript$ w_x_x_spirit");
+    EXPECT_TRUE(xx.unsupported.isEmpty()) << xx.unsupported.join(',').toStdString();
+    EXPECT_EQ(xx.powerExpr, QStringLiteral("X"));
+    EXPECT_EQ(xx.toughnessExpr, QStringLiteral("X"));
+    EXPECT_EQ(parse("SP$ Token | TokenPower$ Y | TokenToughness$ X | TokenScript$ a").unsupported,
+              QStringList{"token-param:TokenPower"});
+    EXPECT_EQ(parse("SP$ Token | TokenPower$ Targeted$CardPower | TokenToughness$ 1 | TokenScript$ a").unsupported,
+              QStringList{"token-param:TokenPower"}); // one amount for every token: no per-target read
 }
 
 TEST(TokenEffectParse, TokenOwnerPlayerSpecFormsAndScope)
@@ -1329,6 +1348,10 @@ TEST(CountExpr, ComputedAmountsPassTheLinkCheckOnlyWhenTheServerCanWorkThemOut)
     EXPECT_TRUE(check("SP$ GainLife | LifeAmount$ X").isEmpty());
     EXPECT_TRUE(check("SP$ Draw | NumCards$ X").isEmpty());
     EXPECT_TRUE(check("SP$ Pump | ValidTgts$ Creature | NumAtt$ X | NumDef$ X").isEmpty());
+    // EXPR-COUNT-2: Bulk Up "double target creature's power"; PumpAll's Double stays manual.
+    EXPECT_TRUE(check("SP$ Pump | ValidTgts$ Creature | NumAtt$ Double").isEmpty());
+    EXPECT_TRUE(check("SP$ Pump | Defined$ Self | NumAtt$ Double | NumDef$ Double").isEmpty());
+    EXPECT_TRUE(check("SP$ PumpAll | ValidCards$ Creature.YouCtrl | NumAtt$ Double").contains("expr:PumpAll.NumAtt"));
     EXPECT_TRUE(check("SP$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X").isEmpty());
     EXPECT_TRUE(check("SP$ DealDamage | ValidTgts$ Creature | NumDmg$ P").isEmpty());
     EXPECT_EQ(check("SP$ DealDamage | Defined$ Player.Opponent | NumDmg$ P"),
