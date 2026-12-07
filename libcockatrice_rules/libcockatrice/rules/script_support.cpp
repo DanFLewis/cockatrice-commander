@@ -78,6 +78,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"Cleanup", {}},
         // Prompts (docs/forge-rules.md, step 4): the caster picks modes or a player.
         {"Charm", {"Choices", "CharmNum", "MinCharmNum"}},
+        // GENERIC-CHOICE: the chooser picks one Choices$ SVar; Defined$ names the chooser (You, Opponent, Player).
+        {"GenericChoice", {"Choices", "Defined", "ShowChoice", "ChoicePrompt"}},
         {"ChoosePlayer", {"Defined", "Choices", "ChoiceTitle"}},
         // Prompts, slice S2: the affected player picks the cards to discard from their hand (Mode$ TgtChoose
         // only) or the permanents to sacrifice. Sacrifice needs an explicit SacValid$ (Forge's default is Self).
@@ -354,6 +356,12 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         if (isIgnoredParam(key)) {
             continue;
         }
+        if (ability.api == QLatin1String("GenericChoice") &&
+            (key == QLatin1String("Optional") || key == QLatin1String("OptionalDecider") ||
+             key == QLatin1String("ConditionCheckSVar") || key == QLatin1String("ConditionSVarCompare"))) {
+            reasons.append(QStringLiteral("param:GenericChoice.") + key); // the planner runs no gate in front of a choice
+            continue;
+        }
         if (ability.api == QLatin1String("Cleanup")) {
             continue; // every Cleanup parameter clears state the server does not keep
         }
@@ -468,6 +476,15 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
                 reasons.append(QStringLiteral("defined:%1.ChosenPlayer").arg(ability.api));
             }
             continue;
+        }
+        if (ability.api == QLatin1String("GenericChoice") && key == QLatin1String("Defined")) {
+            if (!supportedDefinedPlayers().contains(value.trimmed())) {
+                reasons.append(QStringLiteral("defined:GenericChoice.") + value.trimmed());
+            }
+            continue;
+        }
+        if (key == QLatin1String("Choices") && ability.api == QLatin1String("GenericChoice")) {
+            continue; // the choice SVars are checked as chains
         }
         if (key == QLatin1String("Choices") && ability.api == QLatin1String("Charm")) {
             continue; // the mode SVars are checked as chains
@@ -746,12 +763,12 @@ void checkChain(const CardFace &face,
             flow.board = name;
         }
     }
-    if (ability.api == QLatin1String("Charm")) {
+    if (ability.api == QLatin1String("Charm") || ability.api == QLatin1String("GenericChoice")) {
         // Each mode is checked on its own; which one runs is only known after the caster picks,
         // and the one-arrow rule is enforced then.
         const QStringList modes = ability.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts);
         if (modes.isEmpty()) {
-            reasons.append(QStringLiteral("param:Charm.Choices"));
+            reasons.append(QStringLiteral("param:%1.Choices").arg(ability.api));
         }
         for (const QString &mode : modes) {
             const QString name = mode.trimmed();
@@ -953,6 +970,11 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen,
         ScriptAbility stripped = withUnless;
         stripped.params.removeIf([](const QPair<QString, QString> &p) { return p.first == QLatin1String("ReduceCost"); });
         return checkAbilityLink(stripped, playerChosen, svars, triggerScope, hasTarget);
+    }
+    // GENERIC-CHOICE: the choice is spliced in by the planner, which has no payment step in front of it.
+    if (withUnless.api == QLatin1String("GenericChoice") && withUnless.has(QStringLiteral("UnlessCost"))) {
+        reasons.append(QStringLiteral("param:GenericChoice.UnlessCost"));
+        return reasons;
     }
     // UnlessCost$ (PROMPT-S6) is a prompt in front of the effect: the effect is judged without it.
     const UnlessSpec unless = UnlessSpec::parse(withUnless, svars);
