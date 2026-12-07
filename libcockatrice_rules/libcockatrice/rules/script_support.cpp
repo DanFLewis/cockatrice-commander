@@ -1407,7 +1407,10 @@ bool isIgnoredParam(const QString &key)
                                           "Planeswalker", "Ultimate",
                                           // ACTIVATION-LIMIT: timing restrictions, enforced where the ability is
                                           // activated (server_abilities.cpp); values judged by ActivationRestriction
-                                          "ActivationLimit", "SorcerySpeed"};
+                                          "ActivationLimit", "SorcerySpeed",
+                                          // RING-VENTURE: a dungeon room's name and the rooms it leads to,
+                                          // read by the Venture handler from the dungeon token script
+                                          "RoomName", "NextRoom"};
     return key.startsWith(QLatin1String("AI")) || key.endsWith(QLatin1String("Description")) ||
            key.endsWith(QLatin1String("Desc")) ||
            ignored.contains(key);

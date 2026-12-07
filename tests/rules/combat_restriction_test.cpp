@@ -42,6 +42,15 @@ TEST(CombatRestriction, CantBlockByWithPresenceConditionIsSupported)
     EXPECT_TRUE(r.condition.hasPresence);
 }
 
+TEST(CombatRestriction, CantBlockByDefenderCtrlPresenceIsSupported)
+{
+    const CombatRestriction r =
+        parse("Mode$ CantBlockBy | ValidAttacker$ Card.Self | IsPresent$ Artifact.DefenderCtrl | "
+              "PresentCompare$ GE3 | Description$ x");
+    EXPECT_TRUE(r.isSupported());
+    EXPECT_TRUE(r.condition.presentSelector.usesDefender());
+}
+
 TEST(CombatRestriction, CantBlockByCheckSVarIsSupported)
 {
     const CombatRestriction r = parse("Mode$ CantBlockBy | ValidAttacker$ Card.Self | CheckSVar$ JoinedParty | "
