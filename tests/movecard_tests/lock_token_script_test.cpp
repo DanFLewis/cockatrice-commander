@@ -147,7 +147,13 @@ protected:
                 server.library.addScript(key, text);
             }
         }
-        server.library.addTokenScript("c_a_treasure_sac", "Name:Treasure Token\nManaCost:no cost\nTypes:Artifact Treasure\nOracle:\n");
+        server.library.addTokenScript("u_1_1_fish", "Name:Fish Token
+ManaCost:no cost
+Types:Creature Fish
+Colors:blue
+PT:1/1
+Oracle:
+");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
