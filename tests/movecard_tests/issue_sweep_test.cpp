@@ -646,4 +646,29 @@ TEST_F(IssueSweepScenario, AeridActivationCreatesHeartwoodEvenWhenPumpCountUnkno
     EXPECT_TRUE(QString::fromStdString(partial.first().reason()).contains("Pump")) << partial.first().reason();
 }
 
+TEST_F(AeridLiveScenario, ManualHeartwoodCarriesArtifactTypesSoActivationComputesExactPump)
+{
+    NEED_SCRIPTS();
+    setUpActivation();
+    const int initialHeartwoods = heartwoodsBefore;
+    // Create a Heartwood manually without sending types (as desktop Cockatrice does).
+    GameCommand createCmd;
+    auto *manualCmd = createCmd.MutableExtension(Command_CreateToken::ext);
+    manualCmd->set_zone(ZoneNames::TABLE);
+    manualCmd->set_card_name("Heartwood");
+    manualCmd->set_color("m");
+    manualCmd->set_destroy_on_zone_change(true);
+    ASSERT_EQ(send(players[0], createCmd), Response::RespOk);
+    heartwoodsBefore = countNamed(players[0], ZoneNames::TABLE, "Heartwood");
+    ASSERT_EQ(heartwoodsBefore, initialHeartwoods + 1);
+
+    ASSERT_NE(abilityToken, nullptr);
+    ASSERT_EQ(resolveOffer(players[0], abilityToken), Response::RespOk) << refusalText().toStdString();
+    expectTheAbilityRan();
+    // All Heartwoods on table (including the manual one and the newly created one) count as artifacts cleanly.
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs().first().addPower, heartwoodsBefore + 1);
+    EXPECT_TRUE(noticesOf(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED).isEmpty());
+}
+
 } // namespace

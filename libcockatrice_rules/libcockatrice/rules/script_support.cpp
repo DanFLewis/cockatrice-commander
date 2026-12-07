@@ -226,6 +226,10 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::Taps:
         case TriggerSpec::Event::Untaps:
         case TriggerSpec::Event::TurnFaceUp:
+            scope.hasTriggeredCard = true; // the subject is the permanent itself (noteCardEvent), still checked as the same object
+            scope.hasTriggeredCardFacts = true;
+            scope.hasTriggeredCardController = true;
+            break;
         case TriggerSpec::Event::BecomeMonstrous:
             scope.hasTriggeredCardFacts = true;
             scope.hasTriggeredCardController = true;
