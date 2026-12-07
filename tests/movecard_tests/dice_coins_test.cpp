@@ -20,11 +20,8 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_counter.pb.h>
-#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/event_roll_die.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -203,46 +200,6 @@ protected:
         return nullptr;
     }
 
-    static void counters(Server_Card *card, const QString &type, int value)
-    {
-        EXPECT_TRUE(card->setCounterByType(type, value));
-    }
-
-    static Server_Counter *makeCounter(Server_Player *player, const char *name, int value)
-    {
-        Command_CreateCounter cmd;
-        cmd.set_counter_name(name);
-        cmd.set_value(value);
-        ResponseContainer rc(0);
-        GameEventStorage ges;
-        EXPECT_EQ(player->cmdCreateCounter(cmd, rc, ges), Response::RespOk);
-        return player->getCounters().last();
-    }
-
-    static Response::ResponseCode answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options,
-                                         GameEventStorage &ges)
-    {
-        Command_PromptResponse cmd;
-        cmd.set_prompt_id(promptId);
-        for (unsigned o : options) {
-            cmd.add_option(o);
-        }
-        ResponseContainer rc(0);
-        return player->cmdPromptResponse(cmd, rc, ges);
-    }
-
-    static Event_PromptRequest requestOf(const GameEventStorage &ges, bool toOthers = false)
-    {
-        for (const auto *item : ges.getGameEventList()) {
-            const GameEvent &event = item->getGameEvent();
-            if (event.HasExtension(Event_PromptRequest::ext) &&
-                item->getRecipients().testFlag(GameEventStorageItem::SendToOthers) == toOthers) {
-                return event.GetExtension(Event_PromptRequest::ext);
-            }
-        }
-        return {};
-    }
-
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
     {
         Command_ResolveCard cmd;
@@ -259,6 +216,8 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 };
+
+} // namespace
 
 
 /// The rolls announced in @p ges, as `sides:value`.

@@ -9,6 +9,8 @@
 #include "../effect_handler.h"
 #include "../server_player.h"
 
+#include "server_response_containers.h"
+
 #include <libcockatrice/protocol/pb/event_roll_die.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/dice_spec.h>
