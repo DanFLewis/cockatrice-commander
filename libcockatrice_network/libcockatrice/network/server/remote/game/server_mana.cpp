@@ -13,6 +13,7 @@
 #include "server_response_containers.h"
 #include "server_rules_support.h"
 
+#include <QHash>
 #include <QSet>
 #include <optional>
 #include <tuple>
@@ -530,7 +531,7 @@ void ManaTapper::apply(const ManaTapResult &checked, GameEventStorage &ges) cons
         mutators::changeLife(player, ges, -checked.record.lifePaid);
     }
     // Whenever a permanent is tapped for mana (the mana itself, and any triggered mana ability, is already added).
-    if (!checked.produced.isEmpty() && !checked.record.notTapped && !checked.record.sacrificed) {
+    if (!checked.produced.isEmpty() && !checked.record.notTapped && !checked.record.sacrificed && !checked.convoke) {
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
         if (Server_Card *tapped = table ? table->getCard(checked.record.cardId) : nullptr) {
             game->noteTappedForMana(tapped, player->getPlayerId(), checked.produced);
@@ -760,6 +761,62 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &choice
     r.extraCost = ability.hasManaCost || ability.sacrificesSelf || !ability.riderSvar.isEmpty();
     r.produced = produced;
     r.record = record;
+    return r;
+}
+
+ManaTapResult ManaTapper::checkConvoke(Server_Card *card, QChar letter, const QString &preferred) const
+{
+    if (!serverrules::exists(card)) {
+        return refused(QStringLiteral("%1 is phased out").arg(card->getName()));
+    }
+    if (card->getFaceDown()) {
+        return refused(QStringLiteral("face-down creatures are tapped to convoke by hand"), true);
+    }
+    if (card->getTapped()) {
+        return refused(QStringLiteral("%1 is tapped").arg(card->getName()));
+    }
+    const rules::CardFacts facts = serverrules::factsOf(library, card, true);
+    if (!facts.typesKnown || !facts.types.contains(QStringLiteral("Creature"))) {
+        return refused(QStringLiteral("%1 is not a creature the server can see").arg(card->getName()), !facts.typesKnown);
+    }
+    if (!facts.colorsKnown) {
+        return refused(QStringLiteral("the colours of %1 are not known: tap it by hand").arg(card->getName()), true);
+    }
+    // A creature pays {1} (any mana of its colour covers that) or one mana of its colour; a colourless one pays {1} only.
+    static const QHash<QString, QChar> letters = {{"White", 'W'}, {"Blue", 'U'}, {"Black", 'B'}, {"Red", 'R'}, {"Green", 'G'}};
+    QString allowed;
+    for (const QString &name : facts.colors) {
+        allowed.append(letters.value(name, QChar()));
+    }
+    if (allowed.isEmpty()) {
+        allowed = QStringLiteral("C");
+    }
+    if (letter.isNull()) {
+        // The server picks: a coloured pip the cost still needs if the creature can pay one, else its first colour.
+        letter = allowed.at(0);
+        for (const QChar wanted : preferred) {
+            if (allowed.contains(wanted)) {
+                letter = wanted;
+                break;
+            }
+        }
+    }
+    if (!allowed.contains(letter)) {
+        return refused(QStringLiteral("%1 can pay %2, not %3").arg(card->getName(), allowed, QString(letter)));
+    }
+    const int id = counterIdFor(player, letter);
+    if (id < 0) {
+        return refused(QStringLiteral("this player has no %1 mana counter").arg(letter));
+    }
+    ManaTapResult r;
+    r.status = ManaTapResult::Done;
+    r.abilityIndex = CostPayRequest::kConvokeAbilityIndex;
+    r.amount = 1;
+    r.convoke = true;
+    r.produced = QString(letter);
+    r.record.cardId = card->getId();
+    r.record.cardName = card->getName();
+    r.record.counterDeltas[id] += 1;
     return r;
 }
 
@@ -1110,7 +1167,8 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
 namespace
 {
 const QStringList kCostKeywords = {
-    QStringLiteral("Convoke"),   QStringLiteral("Delve"),    QStringLiteral("Affinity"),
+    // Convoke is priced by CostPayer itself (KW-CONVOKE): the creatures tapped are chosen with the payment.
+    QStringLiteral("Delve"),     QStringLiteral("Affinity"),
     QStringLiteral("Improvise"), QStringLiteral("Emerge"),   QStringLiteral("Kicker"),
     QStringLiteral("Multikicker"), QStringLiteral("Buyback"), QStringLiteral("Flashback"),
     QStringLiteral("Evoke"),     QStringLiteral("Overload"), QStringLiteral("Escape"),
@@ -1950,7 +2008,33 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     QList<ManaTapResult> taps;
     QSet<int> tapIds;
     Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
-    for (const CostPayRequest::Tap &tap : request.taps) {
+    // KW-CONVOKE (CR 702.51): `K:Convoke` on a spell; each creature tapped pays {1} or one mana of its colour. The
+    // creature adds that one mana to the pool for this payment (it is not mana: nothing triggers on it).
+    bool hasConvoke = false;
+    if (spellFace && !spell->isOfferedAbility() && !request.hasCost) {
+        for (const QString &line : spellFace->keywords) {
+            hasConvoke = hasConvoke || line.trimmed() == QLatin1String("Convoke");
+        }
+    }
+    QList<CostPayRequest::Tap> requestedTaps = request.taps;
+    for (const int id : request.convokePicks) {
+        CostPayRequest::Tap pick;
+        pick.cardId = id;
+        pick.abilityIndex = CostPayRequest::kConvokeAbilityIndex;
+        requestedTaps.append(pick);
+    }
+    int convokeCount = 0;
+    QString convokeNeeds; // coloured pips the cost still needs after the pool (one letter each), for the server's pick
+    if (hasConvoke && costProblems.isEmpty()) {
+        const rules::ManaPool have = poolOf(player);
+        for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+            const QChar letter = rules::ManaPool::letter(i);
+            if (letter != QLatin1Char('C')) {
+                convokeNeeds.append(QString(qMax(0, cost.mana.coloredCount(letter) - have.at(i)), letter));
+            }
+        }
+    }
+    for (const CostPayRequest::Tap &tap : requestedTaps) {
         if (!library) {
             return refusedPayment(result, QStringLiteral("no card scripts: tap sources by hand"));
         }
@@ -1962,7 +2046,30 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             return refusedPayment(result, QStringLiteral("%1 is listed twice").arg(source->getName()));
         }
         tapIds.insert(tap.cardId);
-        const ManaTapResult checked = ManaTapper(game, player, *library).check(source, tap.abilityIndex, tap.choice);
+        const bool convokeTap = tap.abilityIndex == CostPayRequest::kConvokeAbilityIndex;
+        if (convokeTap && !hasConvoke) {
+            return refusedPayment(result, QStringLiteral("this spell has no convoke"));
+        }
+        if (convokeTap && tap.choice.size() > 1) {
+            return refusedPayment(result, QStringLiteral("%1 pays one mana: send one colour").arg(source->getName()));
+        }
+        ManaTapResult checked;
+        if (convokeTap) {
+            const QChar chosen = tap.choice.isEmpty() || tap.choice.first().size() != 1 ? QChar() : tap.choice.first().at(0);
+            if (!tap.choice.isEmpty() && chosen.isNull()) {
+                return refusedPayment(result, QStringLiteral("%1: send one colour letter").arg(source->getName()));
+            }
+            checked = ManaTapper(game, player, *library).checkConvoke(source, chosen, convokeNeeds);
+            if (checked.status == ManaTapResult::Done) {
+                ++convokeCount;
+                const qsizetype covered = convokeNeeds.indexOf(checked.produced.at(0));
+                if (covered >= 0) {
+                    convokeNeeds.remove(covered, 1); // one coloured pip is now covered
+                }
+            }
+        } else {
+            checked = ManaTapper(game, player, *library).check(source, tap.abilityIndex, tap.choice);
+        }
         if (checked.status == ManaTapResult::Done && checked.extraCost) {
             return refusedPayment(result, QStringLiteral("%1: its ability costs more than {T}; use it first, by itself")
                                               .arg(source->getName()));
@@ -2114,6 +2221,34 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             result.giftCharged = true; // no opponent to promise it to
             result.giftValue = -1;
         }
+    }
+    // KW-CONVOKE: asked once (any number, none included) when the payment is ready, or short by no more than the
+    // creatures that could be tapped. A payment sent explicitly, or convoke taps already sent, is never asked.
+    if (hasConvoke && !request.convokeAnswered && convokeCount == 0 && !request.preview && !request.hasPayment &&
+        !altNeeded.needed && !altPickSpec && costProblems.isEmpty() && library && table && !result.costMayChange &&
+        loyaltyProblem.isEmpty()) {
+        CostPayResult::AltPickNeeded convokeNeeded;
+        for (Server_Card *candidate : table->getCards()) {
+            if (!tapIds.contains(candidate->getId()) &&
+                ManaTapper(game, player, *library).checkConvoke(candidate, QChar(), QString()).status == ManaTapResult::Done) {
+                convokeNeeded.options.append({candidate->getId(), candidate->getName(), player->getPlayerId(), QString(ZoneNames::TABLE)});
+            }
+        }
+        const bool shortBy = plan.status == rules::PaymentPlan::Insufficient;
+        if (!convokeNeeded.options.isEmpty() && (payNow || (shortBy && convokeNeeded.options.size() >= plan.shortfall))) {
+            convokeNeeded.needed = true;
+            convokeNeeded.convoke = true;
+            convokeNeeded.count = convokeNeeded.options.size();
+            convokeNeeded.text = QStringLiteral("Tap creatures to convoke %1 (each pays {1} or one mana of its colour)?")
+                                     .arg(result.cardName);
+            result.altPick = convokeNeeded;
+            result.issues << QStringLiteral("choose the creatures to convoke");
+            payNow = false;
+        }
+    }
+    if (convokeCount > 0 && payNow && result.spend.spend.total() < pool.total()) {
+        // A tapped creature's mana must be spent here: it can't be left floating in the pool.
+        return refusedPayment(result, QStringLiteral("the payment leaves mana unspent: don't tap more creatures than the cost needs"));
     }
     if (payNow && altNeeded.needed) {
         // ALT-COST-PICK: everything else is ready; the payer chooses first, and the payment is made with the answer.

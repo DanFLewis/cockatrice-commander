@@ -110,6 +110,7 @@ struct ManaTapResult
     int abilityIndex = 0;
     QString abilityKey;        ///< set when the ability is a granted one
     bool restricted = false;   ///< the ability's mana is restricted; it was added as plain mana
+    bool convoke = false;      ///< KW-CONVOKE: a creature tapped to help cast a spell; its "mana" is not mana (no tapped-for-mana event)
     /// The ability's cost has more than `T` and life (mana from the pool, or a sacrifice): Command_PayCost's taps
     /// refuse it, because its payment is not part of paying a spell.
     bool extraCost = false;
@@ -153,6 +154,9 @@ public:
     check(Server_Card *card, int abilityIndex, const QStringList &choice, const QString &abilityKey = QString()) const;
     /// Evaluates all activatable mana abilities on @p card when no specific abilityIndex was chosen.
     ManaTapResult checkAny(Server_Card *card, const QStringList &choice) const;
+    /// KW-CONVOKE (CR 702.51): an untapped creature the player controls, tapped to pay {1} or one mana of its colour.
+    /// @p letter is the pool type the payment gets (`WUBRG`, or `C` for a colourless creature); null: the server picks, taking the first of @p preferred the creature can pay. Done means it can be tapped.
+    ManaTapResult checkConvoke(Server_Card *card, QChar letter, const QString &preferred = QString()) const;
     /// Taps the card and adds the mana of a Done result from check().
     void apply(const ManaTapResult &checked, GameEventStorage &ges) const;
     /// Like apply(), and records what a sacrifice cost moved and what a `SubAbility$` rider did in @p record (for undo).
@@ -188,6 +192,10 @@ struct CostAdjustment
 /// What Command_PayCost asks for, independent of the protocol.
 struct CostPayRequest
 {
+    /// A Tap whose abilityIndex is this taps the creature to convoke instead of tapping it for mana; `choice` is then
+    /// the one colour letter it pays (absent: the server picks, preferring a coloured pip the cost still needs).
+    static constexpr int kConvokeAbilityIndex = -2;
+
     struct Tap
     {
         int cardId = -1;
@@ -211,6 +219,10 @@ struct CostPayRequest
     /// permanents) or one player id. Not a protocol field: the server asks with a prompt and fills this from the answer.
     bool hasAltPicks = false;
     QList<int> altPicks;
+    /// KW-CONVOKE: the creatures the payer chose in the convoke prompt (none is a valid answer). Not a protocol field.
+    bool convokeAnswered = false;
+    QList<int> convokePicks;
+    bool convokePrompt = false; ///< the pending prompt asks for convoke creatures, not an alternative-cost pick
     bool hasCost = false;     ///< pay @c cost instead of the card's own (a keyword cost such as Cycling)
     rules::Cost cost;
 };
@@ -254,6 +266,7 @@ struct CostPayResult
     {
         bool needed = false;
         bool players = false;  ///< pick an opponent, not cards
+        bool convoke = false;  ///< KW-CONVOKE: choose any number (0..count) of creatures to tap
         int count = 1;
         QString text;
         QList<AltPickOption> options;
