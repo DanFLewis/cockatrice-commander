@@ -1,6 +1,7 @@
 #include "server_abilities.h"
 
 #include "server_card.h"
+#include "server_cast_restrictions.h"
 #include "server_game.h"
 #include "server_cardzone.h"
 #include "server_player.h"
@@ -141,6 +142,11 @@ AbilityActivation activateAbility(Server_Player *player,
                                     : ability.param(QStringLiteral("ActivationZone")).trimmed().toLower()),
                        false);
     }
+    if (const QString forbidden = serverrules::activationRefusal(player->getGame(), library, player->getPlayerId(), source, &ability);
+        !forbidden.isEmpty()) {
+        // CAST-RESTRICT: CantBeActivated. Manual play still works; only the automated activation is refused.
+        return refused(result, forbidden, false);
+    }
     const bool loyaltyAbility =
         ability.param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
     if (loyaltyAbility && source->getLoyaltyPaidEpoch() == player->getGame()->getTurnEpoch()) {
@@ -179,7 +185,10 @@ AbilityActivation activateAbility(Server_Player *player,
         for (const StackRef &ref : game->getStackOrder()) {
             otherOnStack |= !(ref.playerId == player->getPlayerId() && ref.cardId == token->getId());
         }
-        if (game->getActivePlayer() != player->getPlayerId() || (phase != 3 && phase != 9) || otherOnStack) {
+        const bool instantSpeed = loyaltyAbility && serverrules::activationHasFlash(player->getGame(), library,
+                                                                                    player->getPlayerId(), source);
+        if (!instantSpeed &&
+            (game->getActivePlayer() != player->getPlayerId() || (phase != 3 && phase != 9) || otherOnStack)) {
             result.advisory = QStringLiteral("sorcery speed: normally only in your main phase with an empty stack");
         }
     }
