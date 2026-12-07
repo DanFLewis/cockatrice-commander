@@ -1575,6 +1575,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                 }
             }
+        } else if (link.api == QLatin1String("Repeat") && linkCheck.isEmpty()) { // ALTER-REPEAT
+            effectsupport::repeatPasses(link, {game, caster, &library, card, &face.svars, sourcePermanent}, players,
+                                        &halted, &prompts.refusal,
+                                        [&](const rules::ScriptAbility &pass) { self(self, pass, depth + 1); });
         } else if (link.api == QLatin1String("Branch") && linkCheck.isEmpty()) {
             // BRANCH-SUB: both sides join the chain tagged with the condition; the plan loop below keeps the side that holds.
             for (const rules::ScriptAbility &earlier : chain) {
