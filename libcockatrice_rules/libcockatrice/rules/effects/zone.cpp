@@ -166,7 +166,7 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability, bool playerC
 QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> allowed = {"Origin", "Destination", "LibraryPosition", "Defined", "Tapped", "RememberChanged",
-                                          "Imprint"};
+                                          "Imprint", "Attacking"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     reasons.append(imprintReasons(ability));
     const QString origin = ability.param(QStringLiteral("Origin"), QStringLiteral("(none)")).trimmed();
@@ -186,6 +186,11 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
         }
     } else if (origin == QLatin1String("Graveyard")) {
         if (!fromGraveyard.contains(destination)) {
+            reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
+        }
+    } else if (origin == QLatin1String("Hand") && ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self")) {
+        // KW-NINJUTSU: the card puts itself from the hand onto the battlefield (zone_handler planSelfFromHand).
+        if (destination != QLatin1String("Battlefield")) {
             reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
         }
     } else {

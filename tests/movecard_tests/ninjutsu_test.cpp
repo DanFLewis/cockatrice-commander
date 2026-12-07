@@ -388,9 +388,10 @@ protected:
 
     static int handSize(Server_Player *player)
     {
+        return zone(player, ZoneNames::HAND)->getCards().size();
+    }
+};
 
-namespace
-{
 Response::ResponseCode combatStep(Server_Player *p, Command_ConfirmCombat::Step step, GameEventStorage &ges)
 {
     Command_ConfirmCombat cmd;
@@ -422,6 +423,17 @@ Response::ResponseCode combatStep(Server_Player *p, Command_ConfirmCombat::Step 
         ASSERT_EQ(combatStep(players[1], Command_ConfirmCombat::BLOCKERS, gesd), Response::RespOk);                    \
     }
 
+static QString refusalOf(const GameEventStorage &ges)
+{
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext)) {
+            return QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
+        }
+    }
+    return {};
+}
+
 static Server_Card *inHand(Server_Player *p, const QString &name)
 {
     for (Server_Card *card : p->getZones().value(ZoneNames::HAND)->getCards()) {
@@ -443,8 +455,8 @@ TEST_F(NinjutsuTest, TheKeywordBecomesAnActivatedAbilityFromTheHand)
     cmd.set_zone(ZoneNames::HAND);
     ResponseContainer rc(0);
     GameEventStorage ges;
-    EXPECT_NE(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk)
-        << "no attacker has been declared, so there is nothing to return";
+    ASSERT_EQ(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1) << "the ability is on the stack";
 }
 
 TEST_F(NinjutsuTest, ReturnsTheUnblockedAttackerAndEntersTappedAttackingTheSameDefender)
@@ -459,7 +471,7 @@ TEST_F(NinjutsuTest, ReturnsTheUnblockedAttackerAndEntersTappedAttackingTheSameD
     act.set_zone(ZoneNames::HAND);
     ResponseContainer rc(0);
     GameEventStorage ges;
-    ASSERT_EQ(p->cmdActivateAbility(act, rc, ges), Response::RespOk);
+    ASSERT_EQ(p->cmdActivateAbility(act, rc, ges), Response::RespOk) << refusalOf(ges).toStdString();
     Server_Card *token = zone(p, ZoneNames::STACK)->getCards().last();
     setPool(p, "u", 1);
     setPool(p, "g", 1);
@@ -471,7 +483,7 @@ TEST_F(NinjutsuTest, ReturnsTheUnblockedAttackerAndEntersTappedAttackingTheSameD
     EXPECT_NE(inHand(p, "Test Bear"), nullptr);
     EXPECT_EQ(game->getCombat().findAttack(0, bear->getId()), nullptr);
     GameEventStorage resolveGes;
-    ASSERT_EQ(resolve(p, token, resolveGes), Response::RespOk);
+    ASSERT_EQ(resolve(p, token, resolveGes), Response::RespOk) << refusalOf(resolveGes).toStdString();
     ASSERT_EQ(zone(p, ZoneNames::TABLE)->getCards().size(), 1);
     Server_Card *entered = zone(p, ZoneNames::TABLE)->getCards().first();
     EXPECT_EQ(entered->getName(), QString("Test Ninja"));
@@ -493,7 +505,7 @@ TEST_F(NinjutsuTest, UndoingThePaymentPutsTheAttackerBack)
     act.set_zone(ZoneNames::HAND);
     ResponseContainer rc(0);
     GameEventStorage ges;
-    ASSERT_EQ(p->cmdActivateAbility(act, rc, ges), Response::RespOk);
+    ASSERT_EQ(p->cmdActivateAbility(act, rc, ges), Response::RespOk) << refusalOf(ges).toStdString();
     Server_Card *token = zone(p, ZoneNames::STACK)->getCards().last();
     setPool(p, "u", 1);
     setPool(p, "g", 1);
