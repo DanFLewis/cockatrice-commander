@@ -447,6 +447,7 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
         facts.youOwn = controller == caster;
     }
     facts.xValue = xValue;
+    effectsupport::applyTriggeredTargetFacts(facts, targeting, controller->getPlayerId());
     const rules::Match m = spec.cards.matches(facts);
     if (m == rules::Match::No) {
         reason = QStringLiteral("%1 is not a legal target (%2)").arg(nameOf(card), valid);
@@ -1575,6 +1576,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                 }
             }
+        } else if (link.api == QLatin1String("Repeat") && linkCheck.isEmpty()) { // ALTER-REPEAT
+            effectsupport::repeatPasses(link, {game, caster, &library, card, &face.svars, sourcePermanent}, players,
+                                        &halted, &prompts.refusal,
+                                        [&](const rules::ScriptAbility &pass) { self(self, pass, depth + 1); });
         } else if (link.api == QLatin1String("Branch") && linkCheck.isEmpty()) {
             // BRANCH-SUB: both sides join the chain tagged with the condition; the plan loop below keeps the side that holds.
             for (const rules::ScriptAbility &earlier : chain) {
@@ -1762,7 +1767,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     return;
                 }
             }
-        } else if ((link.api == QLatin1String("RollDice") || link.api == QLatin1String("FlipCoin")) && linkCheck.isEmpty()) {
+        } else if ((link.api == QLatin1String("RollDice") || link.api == QLatin1String("FlipCoin")) &&
+                   linkCheck.isEmpty()) {
             // DICE-AND-COINS: roll now, because the result picks the sub-ability that is spliced in (like a Charm mode). The
             // result is kept on the spell, so planning again after a prompt answer reads the same roll instead of rolling anew.
             const rules::DiceSpec dice = rules::DiceSpec::parse(link);

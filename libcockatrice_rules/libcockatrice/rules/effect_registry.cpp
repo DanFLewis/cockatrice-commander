@@ -10,6 +10,7 @@ void registerDebuffChecks(EffectRegistry &registry);
 void registerFogChecks(EffectRegistry &registry);
 void registerGoadChecks(EffectRegistry &registry);
 void registerMustBlockChecks(EffectRegistry &registry);
+void registerRepeatChecks(EffectRegistry &registry); // ALTER-REPEAT
 
 EffectRegistry::EffectRegistry()
 {
@@ -53,10 +54,12 @@ EffectRegistry::EffectRegistry()
     registerAttackExertChecks(*this);
     registerPlayChecks(*this);
     registerRepeatEachChecks(*this);
+    registerRepeatChecks(*this);
     registerBranchChecks(*this);
     registerShuffleChecks(*this);
     registerPeekAndRevealChecks(*this);
     registerLifeEndChecks(*this);
+    registerVentureChecks(*this);
     registerDebuffChecks(*this);
     registerFogChecks(*this);
     registerGoadChecks(*this);
