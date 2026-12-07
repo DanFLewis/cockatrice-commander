@@ -153,6 +153,82 @@ TEST(ExprEval, GreatestOfSelection)
     EXPECT_EQ(eval("X", svars, board), 6);
 }
 
+TEST(ExprEval, SumOfPowerToughnessAndManaValue)
+{
+    CardFacts a, b, c;
+    for (CardFacts *f : {&a, &b, &c}) {
+        f->youControl = true;
+        f->typesKnown = true;
+        f->types = {"Creature"};
+        f->powerKnown = true;
+        f->cmcKnown = true;
+    }
+    a.power = 2, a.toughness = 3, a.cmc = 1;
+    b.power = 6, b.toughness = 1, b.cmc = 4;
+    c.types = {"Land"};
+    c.power = 9;
+    BoardView board;
+    board.battlefield = {a, b, c};
+    const QMap<QString, QString> svars = {{"P", "Count$Valid Creature.YouCtrl$CardPower"},
+                                          {"T", "Count$Valid Creature.YouCtrl$CardToughness"},
+                                          {"M", "Count$Valid Creature.YouCtrl$CardManaCost"},
+                                          {"G", "Count$ValidGraveyard Creature.YouOwn$CardPower"}};
+    EXPECT_EQ(eval("P", svars, board), 8);
+    EXPECT_EQ(eval("T", svars, board), 4);
+    EXPECT_EQ(eval("M", svars, board), 5);
+    board.battlefield[1].powerKnown = false; // a `*` power can't be added up
+    EXPECT_EQ(eval("P", svars, board), std::nullopt);
+    EXPECT_FALSE(CountExpr::parseAmount("G", svars).isSupported()); // only battlefield sums are modelled
+}
+
+TEST(ExprEval, PartyFillsEachRoleOnceAndChangelingFillsAny)
+{
+    auto creature = [](const QStringList &subtypes, bool changeling = false) {
+        CardFacts f;
+        f.youControl = true;
+        f.typesKnown = true;
+        f.types = QStringList{"Creature"} + subtypes;
+        f.changeling = changeling;
+        return f;
+    };
+    const QMap<QString, QString> svars = {{"X", "Count$Party"}};
+    BoardView board;
+    EXPECT_EQ(eval("X", svars, board), 0);
+    board.battlefield = {creature({"Wizard"}), creature({"Wizard"})};
+    EXPECT_EQ(eval("X", svars, board), 1);
+    // A Cleric-Rogue and a second Rogue fill two roles (the multi-role creature takes Cleric).
+    board.battlefield = {creature({"Cleric", "Rogue"}), creature({"Rogue"})};
+    EXPECT_EQ(eval("X", svars, board), 2);
+    board.battlefield = {creature({"Cleric", "Rogue"}), creature({"Rogue"}), creature({"Warrior"}),
+                         creature({}, true)};
+    EXPECT_EQ(eval("X", svars, board), 4);
+    board.battlefield.append(creature({"Wizard"})); // never more than four
+    EXPECT_EQ(eval("X", svars, board), 4);
+    CardFacts theirs = creature({"Warrior"});
+    theirs.youControl = false;
+    board.battlefield = {theirs};
+    EXPECT_EQ(eval("X", svars, board), 0);
+    board.battlefield = {creature({"Wizard"})};
+    board.battlefield[0].typesMutable = true;
+    EXPECT_EQ(eval("X", svars, board), std::nullopt);
+}
+
+TEST(ExprEval, AttackersDeclaredByAnyPlayer)
+{
+    const QMap<QString, QString> svars = {{"X", "PlayerCountPlayers$AttackersDeclared"},
+                                          {"Y", "Count$AttackersDeclared"}};
+    BoardView board;
+    EXPECT_EQ(eval("X", svars, board), std::nullopt);
+    auto history = std::make_shared<TurnHistory>();
+    history->attackersDeclared = {{1, 2}, {2, 3}};
+    board.turnHistory = history;
+    board.viewerId = 1;
+    EXPECT_EQ(eval("X", svars, board), 5);
+    EXPECT_EQ(eval("Y", svars, board), 2);
+    // Per-opponent attack tracking isn't modelled, so those forms still veto.
+    EXPECT_FALSE(CountExpr::parseAmount("PlayerCountPropertyYou$OpponentsAttackedThisTurn", {}).isSupported());
+}
+
 TEST(ExprEval, SacrificedThisTurnScopesSelectorsAndTruncation)
 {
     auto makeSac = [](int playerId, const QStringList &types, bool token = false) {

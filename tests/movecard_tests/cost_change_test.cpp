@@ -136,6 +136,8 @@ const char *kScripts[][2] = {
               "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 2 | EffectZone$ All | ValidTarget$ Creature.Bear\n"},
     {"taxed", "Name:Test Taxed\nManaCost:W\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1\n"
               "S:Mode$ RaiseCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 2 | EffectZone$ All | ValidTarget$ Creature.Bear\n"},
+    {"warrior", "Name:Test Warrior\nManaCost:1\nTypes:Creature Orc Warrior\nPT:3/1\n"},
+    {"shifter", "Name:Test Shifter\nManaCost:1\nTypes:Creature Shapeshifter\nPT:1/2\nK:Changeling\n"},
     {"wiz", "Name:Test Wizard\nManaCost:1\nTypes:Creature Human Wizard\nPT:1/1\n"},
     {"petal", "Name:Test Petal\nManaCost:0\nTypes:Artifact\n"
               "A:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ R\n"},
@@ -152,7 +154,7 @@ std::string makeDeck(bool withBanner)
         deck.setBannerCard(CardRef{"Test Leader"});
     }
     for (const char *name : {"Test Charm", "Test Bear", "Test Crowd", "Test Pricey", "Test Tool", "Test Hag",
-                             "Test Demon", "Test Wrecker", "Test Channel", "Test King", "Test Targeted Reducer", "Otawara, Soaring City", "Test Petal", "Test Edict", "Test Mass Sac", "Test Ifbear", "Test Chk", "Test Unk", "Test Aimed", "Test Taxed", "Test Wizard", "Academy Journeymage", "Ajani's Response"}) {
+                             "Test Demon", "Test Wrecker", "Test Channel", "Test King", "Test Targeted Reducer", "Otawara, Soaring City", "Test Petal", "Test Edict", "Test Mass Sac", "Test Ifbear", "Test Chk", "Test Unk", "Test Aimed", "Test Taxed", "Test Wizard", "Test Warrior", "Test Shifter", "Coveted Prize", "Ghalta, Primal Hunger", "Academy Journeymage", "Ajani's Response"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -756,6 +758,42 @@ TEST_F(CostChangeTest, RealCardsIsPresentAndValidTargetReductions)
     victim->setTapped(true);
     GameEventStorage g4;
     EXPECT_EQ(pay(p, response, g4, Pay{.preview = true}).response.cost(), "1 W");
+    // Pricing is a read: nothing was spent or moved.
+    EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 2);
+}
+
+TEST_F(CostChangeTest, RealPartyAndTotalPowerReductionsAreCountedByTheServer)
+{
+    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    QFile a(folder + "/c/coveted_prize.txt");
+    QFile b(folder + "/g/ghalta_primal_hunger.txt");
+    if (folder.isEmpty() || !a.open(QIODevice::ReadOnly) || !b.open(QIODevice::ReadOnly)) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    server.library.addScript("c/coveted_prize.txt", QString::fromUtf8(a.readAll()));
+    server.library.addScript("g/ghalta_primal_hunger.txt", QString::fromUtf8(b.readAll()));
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *prize = put(p, "Coveted Prize", ZoneNames::STACK);
+    Server_Card *ghalta = put(p, "Ghalta, Primal Hunger", ZoneNames::STACK);
+    ASSERT_NE(prize, nullptr);
+    ASSERT_NE(ghalta, nullptr);
+    auto price = [&](Server_Card *c) {
+        GameEventStorage preview;
+        return pay(p, c, preview, Pay{.preview = true}).response.cost();
+    };
+    EXPECT_EQ(price(prize), "4 B");
+    EXPECT_EQ(price(ghalta), "10 G G");
+    put(p, "Test Wizard");
+    put(p, "Test Wizard"); // a second Wizard fills no new role
+    EXPECT_EQ(price(prize), "3 B");
+    EXPECT_EQ(price(ghalta), "8 G G"); // powers 1 + 1
+    put(p, "Test Warrior");
+    put(players[1], "Test Bear"); // an opponent's creature is neither in the party nor in the total
+    EXPECT_EQ(price(prize), "2 B");
+    EXPECT_EQ(price(ghalta), "5 G G");
+    put(p, "Test Shifter"); // a changeling fills a role nothing else does
+    EXPECT_EQ(price(prize), "1 B");
     // Pricing is a read: nothing was spent or moved.
     EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 2);
 }
