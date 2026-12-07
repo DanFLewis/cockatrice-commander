@@ -160,6 +160,9 @@ struct CardRulesState
     /// number, so planning again after a prompt answer keeps them instead of re-rolling. Z: any zone change; R: no (server-only,
     /// the roll is announced when the effect runs); U: nothing to undo (undo never rolls, and the spell has left the stack).
     QMap<int, int> rolledResults;
+    /// FIZZLE-SINGLE-TARGET: targets of this stack object that were legal when their arrows were drawn and then left
+    /// their zone (the arrow is deleted with them). Server-side only; reset on any zone change.
+    int vanishedTargets = 0;
     bool buybackPaid = false;
     /// COST-PAID-LKI, server-only, on an ability token: the permanents its cost sacrificed and the cards it discarded,
     /// as they were when the cost was paid (`Sacrificed$CardPower`, `Discarded$CardManaCost`). Empty/unset: the server
@@ -481,6 +484,14 @@ public:
     void setRolledResult(int rollNumber, int value)
     {
         rules.rolledResults.insert(rollNumber, value);
+    }
+    int getVanishedTargets() const
+    {
+        return rules.vanishedTargets;
+    }
+    void setVanishedTargets(int count)
+    {
+        rules.vanishedTargets = count;
     }
     int getGiftPromisedTo() const
     {
