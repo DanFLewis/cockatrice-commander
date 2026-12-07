@@ -86,6 +86,7 @@ QString planTokens(const rules::CardScriptLibrary &library,
     plan.attackPlayerId = effect.attackPlayerId;
     plan.attackPlaneswalkers = effect.attackPlaneswalkers;
     plan.ownerIsTargetedController = effect.ownerIsTargetedController;
+    plan.ownerIsTriggeredCardController = effect.ownerIsTriggeredCardController;
     if (!effect.amountExpr.isEmpty()) {
         int computed = 0;
         if (!ctx || !amountOf(link, QStringLiteral("TokenAmount"), *ctx, &computed)) {
@@ -171,12 +172,21 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
                 facts.youOwn = mine;
                 (mine ? board.yourGraveyard : board.oppGraveyards).append(facts);
             }
+            board.highestGraveyard = std::max(board.highestGraveyard.value_or(0), static_cast<int>(grave->getCards().size()));
         }
         // Only the size of a hand is public, never its cards.
         const Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
         const int handSize = hand ? hand->getCards().size() : 0;
         if (mine) {
             board.yourHandSize = handSize;
+            QList<rules::CardFacts> handFacts; // CHANGEZONE-NUM: the caster sees their own hand, so amounts may look inside it
+            for (const Server_Card *card : hand ? hand->getCards() : QList<Server_Card *>()) {
+                rules::CardFacts facts = serverrules::factsOf(library, card, true);
+                facts.ownerKnown = true;
+                facts.youOwn = true;
+                handFacts.append(facts);
+            }
+            board.yourHand = handFacts;
         } else {
             board.oppHandSizes.append(handSize);
         }
@@ -271,7 +281,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
         }
         board.targetedCard = target;
         if (target.powerKnown) {
-            board.targetPower = target.power;
+            board.targetPower = target.power + (ctx.plannedPowerDelta ? ctx.plannedPowerDelta(ctx.targetCard) : 0);
         }
     }
     if (ctx.parentTargetCard) {
@@ -283,6 +293,10 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
             parent.cmcKnown = false;
         }
         board.parentTargetedCard = parent;
+        if (parent.powerKnown) {
+            board.parentTargetPower =
+                parent.power + (ctx.plannedPowerDelta ? ctx.plannedPowerDelta(ctx.parentTargetCard) : 0);
+        }
     }
     return board;
 }
@@ -566,7 +580,11 @@ Server_Card *recreateToken(Server_Player *owner,
                              snap.offeredAbility >= 0 ? -1 : snap.offeredTrigger});
     }
     ResponseContainer rc(0);
+    // Back under the id and on the slot it had.
+    owner->setNextTokenId(snap.cardId);
+    Server_CardZone::ExactPlacementScope exact(zone);
     const Response::ResponseCode created = owner->cmdCreateToken(cmd, rc, ges);
+    owner->setNextTokenId(-1);
     owner->setNextTokenMark(AbilityTokenMark());
     if (created != Response::RespOk) {
         return nullptr;

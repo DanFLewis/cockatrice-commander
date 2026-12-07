@@ -226,6 +226,10 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::Taps:
         case TriggerSpec::Event::Untaps:
         case TriggerSpec::Event::TurnFaceUp:
+            scope.hasTriggeredCard = true; // the subject is the permanent itself (noteCardEvent), still checked as the same object
+            scope.hasTriggeredCardFacts = true;
+            scope.hasTriggeredCardController = true;
+            break;
         case TriggerSpec::Event::BecomeMonstrous:
             scope.hasTriggeredCardFacts = true;
             scope.hasTriggeredCardController = true;
@@ -288,16 +292,16 @@ bool amountIsComputable(const ScriptAbility &ability, const QString &key, const 
     if (!triggerValuesAvailable(expr, triggerScope)) {
         return false;
     }
-    // PUTCOUNTER-NUM: the previous link's target (`ParentTargeted$...`) must be an earlier link's; this link's arrow is not it.
+    // A count of the target needs an arrow to a card, either on this link or an earlier link in the chain.
+    // PUTCOUNTER-NUM / TARGET-DAMAGE-SOURCE: a parent's target needs an earlier targeted link, not this link's own arrows.
     if (expr.usesParentTarget() && !hasTarget) {
         return false;
     }
-    // A count of the target needs an arrow to a card, either on this link or an earlier link in the chain.
     return !expr.usesTarget() || hasTarget || ability.has(QStringLiteral("ValidTgts"));
 }
 
-/// A `TargetMax$` that is not an integer: an amount expression the server evaluates at resolve (`X`, `Count$...`).
-bool targetMaxIsComputable(const ScriptAbility &ability, const QString &value, const QMap<QString, QString> *svars)
+/// A `TargetMax$` or `TargetMin$` that is not an integer: an amount expression the server evaluates at resolve (`X`, `Count$...`).
+bool targetBoundIsComputable(const ScriptAbility &ability, const QString &value, const QMap<QString, QString> *svars)
 {
     if (!svars || !ability.has(QStringLiteral("ValidTgts"))) {
         return false;
@@ -315,6 +319,9 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         reasons.append(token.unsupported);
         if (token.ownerIsTargetedController && !hasTarget) {
             reasons.append(QStringLiteral("token-owner:TargetedController"));
+        }
+        if (token.ownerIsTriggeredCardController && !triggerScope.hasTriggeredCardController) {
+            reasons.append(QStringLiteral("token-owner:TriggeredCardController"));
         }
         if (!token.amountExpr.isEmpty() && svars &&
             !triggerValuesAvailable(CountExpr::parseAmount(token.amountExpr, *svars), triggerScope)) {
@@ -343,12 +350,20 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         if ((key == QLatin1String("TargetMax") && value.trimmed() != QLatin1String("1")) ||
             (key == QLatin1String("TargetMin") && value.trimmed() != QLatin1String("0") &&
              value.trimmed() != QLatin1String("1"))) {
-            // Several arrows are read for the effects that act on each target. TargetMax may also be an amount the
-            // server works out when the spell resolves (`X`, `Count$...`); anything else stays manual (targets:many).
-            bool countOk = takesSeveralTargets(ability.api) && isInteger(value) && value.trimmed().toInt() >= 1;
-            if (takesSeveralTargets(ability.api) && key == QLatin1String("TargetMax") && !isInteger(value)) {
-                countOk = targetMaxIsComputable(ability, value, svars);
+            // Several arrows are read for the effects that act on each target. Either bound may also be an amount
+            // the server works out when the spell resolves (`X`, `Count$...`): a bound it can't count is an
+            // expression the audit names; anything else stays manual (targets:many).
+            if (!takesSeveralTargets(ability.api)) {
+                reasons.append(QStringLiteral("targets:many"));
+                continue;
             }
+            if (!isInteger(value)) {
+                if (!targetBoundIsComputable(ability, value, svars)) {
+                    reasons.append(QStringLiteral("expr:%1.%2").arg(ability.api, key));
+                }
+                continue;
+            }
+            bool countOk = value.trimmed().toInt() >= (key == QLatin1String("TargetMax") ? 1 : 0);
             const QString maxText = ability.has(QStringLiteral("TargetMax")) ? ability.param(QStringLiteral("TargetMax")).trimmed()
                                                                              : QStringLiteral("1");
             if (countOk && isInteger(maxText) && ability.param(QStringLiteral("TargetMin")).trimmed().toInt() > maxText.toInt()) {
@@ -513,14 +528,17 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         }
         if (key == QLatin1String("DamageSource") && allowed.contains(key)) {
             // DAMAGE-SOURCE: which object deals the damage. The effect's own source needs no reading; the permanent
-            // that set an Entered trigger off is read from the event. Any other form (Targeted, ParentTarget,
-            // Remembered, ...) stays manual.
+            // that set an Entered trigger off is read from the event. Any other form (Remembered, ...) stays manual.
             const QString who = value.trimmed();
             const bool own = who == QLatin1String("Self") || who == QLatin1String("EffectSource") ||
                              who == QLatin1String("OriginalHost");
             const bool triggered = (who == QLatin1String("TriggeredCard") || who == QLatin1String("TriggeredCardLKICopy")) &&
                                    triggerScope.hasTriggeredCard;
-            if (!own && !triggered) {
+            // TARGET-DAMAGE-SOURCE: a card an earlier targeted link of the chain chose (a bite: "target creature you
+            // control deals damage equal to its power to ..."). The link's own arrows never name its source.
+            const bool chosen = hasTarget && (who == QLatin1String("ParentTarget") ||
+                                              (who == QLatin1String("Targeted") && !ability.has(QStringLiteral("ValidTgts"))));
+            if (!own && !triggered && !chosen) {
                 reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             }
             continue;

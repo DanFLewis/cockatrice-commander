@@ -11,6 +11,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -6271,8 +6272,6 @@ TEST_F(ColorMassTest, NonColorSelectorDestroysEverythingElse)
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
 }
 
-} // namespace
-
 /// EXPR-GREATEST-POWER: the real script of a charm whose draw mode counts the greatest power among non-Human creatures
 /// you control, registered under the name of a scriptless deck card.
 TEST_F(PromptTest, RealGreatestPowerNonHumanCharmDrawsThatMany)
@@ -6308,6 +6307,100 @@ TEST_F(PromptTest, RealGreatestPowerNonHumanCharmDrawsThatMany)
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     EXPECT_EQ(count(players[0], ZoneNames::HAND), hand);
+}
+
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Golem"), 1);
+    EXPECT_EQ(plusCounters(zone(players[0], ZoneNames::TABLE)->getCard(bear->getId())), 0);
+}
+
+TEST_F(CardEffectsTest, ManualTokenTypesResolveDisambiguatedCustomAndCollisionCases)
+{
+    server.library.addTokenScript("w_1_1_soldier",
+                                  "Name:Soldier Token\nManaCost:no cost\nColors:white\nTypes:Creature Soldier\nPT:1/1\n");
+    server.library.addTokenScript(
+        "w_1_1_e_soldier",
+        "Name:Soldier Token\nManaCost:no cost\nColors:white\nTypes:Enchantment Creature Soldier\nPT:1/1\n");
+    server.library.addTokenScript("c_a_blood_draw",
+                                  "Name:Blood Token\nManaCost:no cost\nTypes:Artifact Blood\n");
+    server.library.addScript("flesh_blood",
+                             "Name:Flesh\nManaCost:3 B G\nTypes:Sorcery\nAlternateMode:Split\n\nALTERNATE\n\n"
+                             "Name:Blood\nManaCost:R G\nTypes:Sorcery\n");
+    server.library.addScript("llanowar_elves",
+                             "Name:Llanowar Elves\nManaCost:G\nTypes:Creature Elf Druid\nPT:1/1\n");
+    server.library.addTokenScript("g_1_1_elf_druid_llanowar",
+                                  "Name:Llanowar Elves\nManaCost:no cost\nColors:green\nTypes:Creature Elf Druid\nPT:1/1\n");
+    startGame();
+
+    auto createManual = [&](const QString &name, const QString &color, const QString &pt, const QString &types,
+                            bool faceDown = false) -> Server_Card * {
+        Command_CreateToken cmd;
+        cmd.set_zone(ZoneNames::TABLE);
+        cmd.set_card_name(name.toStdString());
+        if (!color.isEmpty()) {
+            cmd.set_color(color.toStdString());
+        }
+        if (!pt.isEmpty()) {
+            cmd.set_pt(pt.toStdString());
+        }
+        cmd.set_destroy_on_zone_change(true);
+        cmd.set_face_down(faceDown);
+        if (!types.isEmpty()) {
+            cmd.set_types(types.toStdString());
+        }
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(players[0]->cmdCreateToken(cmd, rc, ges), Response::RespOk);
+        return zone(players[0], ZoneNames::TABLE)->getCards().last();
+    };
+
+    // 1. Ambiguous 1/1 white Soldier without explicit types stays unknown; with types resolves cleanly
+    Server_Card *ambigSoldier = createManual("Soldier", "w", "1/1", "");
+    EXPECT_TRUE(ambigSoldier->getTokenScript().isEmpty());
+    EXPECT_TRUE(ambigSoldier->getManualTypes().isEmpty());
+    EXPECT_FALSE(serverrules::factsOf(server.library, ambigSoldier, true).typesKnown);
+
+    Server_Card *enchSoldier = createManual("Soldier", "w", "1/1",
+                                            QString::fromUtf8("Token Enchantment Creature \u2014 Soldier"));
+    EXPECT_EQ(enchSoldier->getTokenScript(), "w_1_1_e_soldier");
+    const rules::CardFacts enchFacts = serverrules::factsOf(server.library, enchSoldier, true);
+    EXPECT_TRUE(enchFacts.typesKnown);
+    EXPECT_EQ(enchFacts.types, (QStringList{"Enchantment", "Creature", "Soldier"}));
+
+    // 2. Custom unscripted token carries explicit types, colorlessness, and cmc 0
+    Server_Card *widget = createManual("Widget", "", "", "Artifact Contraption");
+    EXPECT_EQ(widget->getManualTypes(), (QStringList{"Artifact", "Contraption"}));
+    const rules::CardFacts widgetFacts = serverrules::factsOf(server.library, widget, true);
+    EXPECT_TRUE(widgetFacts.typesKnown);
+    EXPECT_EQ(widgetFacts.types, (QStringList{"Artifact", "Contraption"}));
+    EXPECT_TRUE(widgetFacts.colorsKnown);
+    EXPECT_TRUE(widgetFacts.colors.isEmpty());
+    EXPECT_TRUE(widgetFacts.cmcKnown);
+    EXPECT_EQ(widgetFacts.cmc, 0);
+
+    // 3. Collision guard: manual "Blood" matches Blood token script rather than split sorcery half "Flesh // Blood"
+    Server_Card *blood = createManual("Blood", "", "", "");
+    EXPECT_EQ(blood->getTokenScript(), "c_a_blood_draw");
+    const rules::CardFacts bloodFacts = serverrules::factsOf(server.library, blood, true);
+    EXPECT_TRUE(bloodFacts.typesKnown);
+    EXPECT_EQ(bloodFacts.types, (QStringList{"Artifact", "Blood"}));
+
+    // 4. Real permanent clone keeps cardsfolder face rather than overriding with token script
+    Server_Card *elfClone = createManual("Llanowar Elves", "g", "1/1", "");
+    EXPECT_TRUE(elfClone->getTokenScript().isEmpty());
+    EXPECT_TRUE(elfClone->getManualTypes().isEmpty());
+    const rules::CardFacts elfFacts = serverrules::factsOf(server.library, elfClone, true);
+    EXPECT_TRUE(elfFacts.typesKnown);
+    EXPECT_EQ(elfFacts.types, (QStringList{"Creature", "Elf", "Druid"}));
+
+    // 5. Face-down manual token ignores types and stays a face-down 2/2 colorless Creature
+    Server_Card *faceDownToken =
+        createManual("Soldier", "w", "1/1", QString::fromUtf8("Artifact Creature \u2014 Soldier"), true);
+    EXPECT_TRUE(faceDownToken->getTokenScript().isEmpty());
+    EXPECT_TRUE(faceDownToken->getManualTypes().isEmpty());
+    const rules::CardFacts downFacts = serverrules::factsOf(server.library, faceDownToken, true);
+    EXPECT_TRUE(downFacts.typesKnown);
+    EXPECT_EQ(downFacts.types, (QStringList{"Creature"}));
+    EXPECT_TRUE(downFacts.colors.isEmpty());
 }
 
 /// PUTCOUNTER-NUM: the real Ruinous Intrusion script (exile an artifact, then put X +1/+1 counters on a creature you
@@ -6377,3 +6470,5 @@ TEST_F(PutCounterNumTest, AutomationOffLeavesTheSpellManual)
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Golem"), 1);
     EXPECT_EQ(plusCounters(zone(players[0], ZoneNames::TABLE)->getCard(bear->getId())), 0);
 }
+
+} // namespace
