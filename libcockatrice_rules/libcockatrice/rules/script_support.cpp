@@ -1276,6 +1276,14 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // KW-PROWESS: CardScript::parse expands the keyword into a synthetic SpellCast trigger, which the
             // `T:` checks judge like any other trigger.
             entry.recognised = true;
+        } else if (entry.family == QLatin1String("Crew")) {
+            // KW-CREW: `K:Crew:N` is the activated ability `AB$ Crew`; a non-numeric N stays manual.
+            entry.recognised = true;
+            int crewPower = 0;
+            int crewLimit = 0;
+            if (!AttachSpec::parseCrew(line, crewPower, crewLimit)) {
+                entry.reasons.append(QStringLiteral("keyword:Crew.power"));
+            }
         } else if (entry.family == QLatin1String("Devour")) {
             entry.recognised = true;
             const EtbDevour devour = EtbDevour::parse(line);
