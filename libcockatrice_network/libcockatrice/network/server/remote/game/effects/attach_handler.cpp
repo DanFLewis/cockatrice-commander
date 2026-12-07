@@ -309,7 +309,8 @@ public:
         // ATTACH-PARAMS: `TargetMin$ 0` is "up to one target": with none chosen the step does nothing. `Object$
         // Targeted` makes the target the attached card and `Defined$` names the host.
         const bool hasTargetClause = link.has(QStringLiteral("ValidTgts"));
-        if (hasTargetClause && !ctx.targetCard && link.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0")) {
+        if (hasTargetClause && !ctx.targetCard &&
+            link.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0")) {
             return {};
         }
         const QString objectParam = link.param(QStringLiteral("Object")).trimmed();
@@ -374,7 +375,7 @@ public:
             }
             objects.append({nullptr, ctx.parentTargetCard, ctx.parentTargetController});
         } else if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(objectForm), ctx,
-                                                                         ZoneNames::TABLE, objects);
+                                                                        ZoneNames::TABLE, objects);
                    !reason.isEmpty()) {
             return reason;
         }

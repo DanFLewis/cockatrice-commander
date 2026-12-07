@@ -163,9 +163,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Mithril Coat", "Cloak and Dagger", "Vulshok Battlemaster", "Aura Finesse",
-                             "Holy Strength", "Bonesplitter", "Isamaru, Hound of Konda", "Amphin Cutthroat",
-                             "Wild Growth", "Forest", "Goblin Brawler", "Consecrate Land", "Test Land Aura", "Optional Coat", "Roving Armorer"}) {
+    for (const char *name :
+         {"Mithril Coat", "Cloak and Dagger", "Vulshok Battlemaster", "Aura Finesse", "Holy Strength", "Bonesplitter",
+          "Isamaru, Hound of Konda", "Amphin Cutthroat", "Wild Growth", "Forest", "Goblin Brawler", "Consecrate Land",
+          "Test Land Aura", "Optional Coat", "Roving Armorer"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -339,13 +340,14 @@ TEST_F(AttachNonSpellTest, SupportCheck)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
-    for (const char *line : {"DB$ Attach | ValidTgts$ Creature.YouCtrl+Legendary",
-                             "DB$ Attach | Defined$ TriggeredCardLKICopy", "DB$ Attach | Object$ Valid Equipment | Defined$ Self",
-                             "DB$ Attach | Object$ ParentTarget | ValidTgts$ Creature", "DB$ Attach | Defined$ Remembered",
-                             "DB$ Attach | Object$ ParentTarget | Defined$ Self",
-                             "DB$ Attach | ValidTgts$ Creature.YouCtrl | TargetMin$ 0 | TargetMax$ 1",
-                             "DB$ Attach | ValidTgts$ Equipment.YouCtrl | TargetMin$ 0 | TargetMax$ 1 | Object$ Targeted | Defined$ Self",
-                             "DB$ Attach | ValidTgts$ Equipment | Object$ ThisTargetedCard | Defined$ Self"}) {
+    for (const char *line :
+         {"DB$ Attach | ValidTgts$ Creature.YouCtrl+Legendary", "DB$ Attach | Defined$ TriggeredCardLKICopy",
+          "DB$ Attach | Object$ Valid Equipment | Defined$ Self",
+          "DB$ Attach | Object$ ParentTarget | ValidTgts$ Creature", "DB$ Attach | Defined$ Remembered",
+          "DB$ Attach | Object$ ParentTarget | Defined$ Self",
+          "DB$ Attach | ValidTgts$ Creature.YouCtrl | TargetMin$ 0 | TargetMax$ 1",
+          "DB$ Attach | ValidTgts$ Equipment.YouCtrl | TargetMin$ 0 | TargetMax$ 1 | Object$ Targeted | Defined$ Self",
+          "DB$ Attach | ValidTgts$ Equipment | Object$ ThisTargetedCard | Defined$ Self"}) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(line)), QStringList{}) << line;
     }
     // Players, a chosen host, moving an Aura, several hosts and a host the ability both targets and names stay manual.

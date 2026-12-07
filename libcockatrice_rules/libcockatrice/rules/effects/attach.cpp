@@ -4,7 +4,8 @@
 // ATTACH-NONSPELL: a `DB$ Attach` step (a trigger's or an ability's sub-step) attaches what `Object$` names (default:
 // the source permanent) to its one target or to the one card `Defined$` names. ATTACH-PARAMS: `TargetMin$ 0` /
 // `TargetMax$ 1` ("up to one target": none chosen does nothing) and `Object$ Targeted` with a `Defined$` host ("attach
-// up to one target Equipment to CARDNAME") are read too. Choices$, Move$, several targets and player hosts stay manual. SorcerySpeed$ and ActivationLimit$ are advisory and never enforced.
+// up to one target Equipment to CARDNAME") are read too. Choices$, Move$, several targets and player hosts stay manual.
+// SorcerySpeed$ and ActivationLimit$ are advisory and never enforced.
 
 #include "../attach_spec.h"
 #include "../defined_spec.h"
@@ -31,7 +32,8 @@ QStringList checkAttachStep(const ScriptAbility &ability, bool playerChosen)
     // ATTACH-PARAMS: one target at most, and zero only when TargetMin$ says so.
     const QString targetMin = ability.param(QStringLiteral("TargetMin")).trimmed();
     const QString targetMax = ability.param(QStringLiteral("TargetMax")).trimmed();
-    if ((ability.has(QStringLiteral("TargetMin")) && targetMin != QLatin1String("0") && targetMin != QLatin1String("1")) ||
+    if ((ability.has(QStringLiteral("TargetMin")) && targetMin != QLatin1String("0") &&
+         targetMin != QLatin1String("1")) ||
         (ability.has(QStringLiteral("TargetMax")) && targetMax != QLatin1String("1")) ||
         ((ability.has(QStringLiteral("TargetMin")) || ability.has(QStringLiteral("TargetMax"))) && valid.isEmpty())) {
         reasons.append(QStringLiteral("attach:targets"));
