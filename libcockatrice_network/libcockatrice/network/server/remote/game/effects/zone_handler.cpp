@@ -19,7 +19,11 @@
 #include "../server_cant_target.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_card_effects.h"
+#include "../server_exile_links.h"
 #include "../server_game.h"
+#include "../../server.h"
+#include "../../server_room.h"
 #include "../server_gap_recorder.h"
 #include "../server_keyword_statics.h"
 #include "../server_player.h"
@@ -168,6 +172,60 @@ private:
     Server_Player *owner;
     QString destination;
     int x;
+};
+
+/// CHANGEZONE-DURATION: after the exile, the card is linked to the host (`Duration$ UntilHostLeavesPlay`). Skipped when
+/// the card did not reach exile or the host has left. Undo (a step of the resolver's undo, run before the move back)
+/// drops the link.
+class ExileLinkEffect : public PlannedEffect
+{
+public:
+    ExileLinkEffect(Server_Game *_game, Server_Card *_host, Server_Card *_card) : game(_game), host(_host), card(_card)
+    {
+    }
+
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_Player *hostController = nullptr;
+        for (Server_AbstractPlayer *each : game->getPlayers()) {
+            auto *player = qobject_cast<Server_Player *>(each);
+            const Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+            if (table && table->getCards().contains(host)) {
+                hostController = player;
+            }
+        }
+        RememberedObject exiled;
+        for (Server_AbstractPlayer *each : game->getPlayers()) {
+            const Server_CardZone *exile = each->getZones().value(ZoneNames::EXILE);
+            if (exile && exile->getCards().contains(card)) {
+                exiled = {card, card->getId(), ZoneNames::EXILE};
+            }
+        }
+        if (!hostController || exiled.card == nullptr) {
+            return; // the host left meanwhile (the card stays exiled) or the move did not happen
+        }
+        EffectStatic entry;
+        entry.controllerId = hostController->getPlayerId();
+        entry.sourcePlayerId = hostController->getPlayerId();
+        entry.sourceCardId = host->getId();
+        entry.sourceCard = host;
+        entry.exileLink = true;
+        entry.exileOnMoved = true;
+        entry.remembers = true;
+        entry.permanent = true;
+        entry.remembered.append(exiled);
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::Handler;
+        undoStep.handler = kFamily;
+        undoStep.playerId = hostController->getPlayerId();
+        undoStep.data.insert(QStringLiteral("exileLinkId"), game->addEffectStatic(entry));
+        undoSteps.append(undoStep);
+    }
+
+private:
+    Server_Game *game;
+    Server_Card *host;
+    Server_Card *card;
 };
 
 /// A card leaves a graveyard. Undo records the destination and the card's slot in the graveyard, and is refused
@@ -699,6 +757,19 @@ public:
             return QStringLiteral("a ChangeZone without a target is not resolved by the server yet");
         }
         const int x = libraryX(spec);
+        Server_Card *untilHost = nullptr;
+        if (spec.untilHostLeaves) {
+            // CHANGEZONE-DURATION: only a targeted battlefield-to-exile move reads it.
+            if (!ctx.targeted || useDefined || origin != QLatin1String(ZoneNames::TABLE) ||
+                destination != QLatin1String(ZoneNames::EXILE)) {
+                return QStringLiteral("this ChangeZone is not resolved by the server yet");
+            }
+            untilHost = ctx.sourcePermanent;
+            if (!untilHost || !untilHost->getZone() || untilHost->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+                return QStringLiteral("the source has left the battlefield, so nothing is exiled (it would never return); "
+                                      "resolve it by hand");
+            }
+        }
         const QList<EffectTarget> targets =
             useDefined ? named
                        : (!ctx.targets.isEmpty() ? ctx.targets
@@ -734,6 +805,13 @@ public:
                     .arg(link.param(QStringLiteral("Origin")));
             }
         }
+        if (untilHost) {
+            for (const EffectTarget &each : targets) {
+                if (each.card != untilHost) {
+                    out.effects.append(std::make_shared<ExileLinkEffect>(ctx.game, untilHost, each.card));
+                }
+            }
+        }
         if (imprintOn) {
             QList<Server_Card *> moved;
             for (const EffectTarget &each : targets) {
@@ -753,6 +831,9 @@ public:
 
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
+        if (step.data.contains(QStringLiteral("exileLinkId"))) {
+            return {}; // a link already returned or dropped leaves nothing to take back
+        }
         if (const QString refusal = effecthandlers::libraryUndoRefusal(step); !refusal.isEmpty()) {
             return refusal; // a library search shuffled
         }
@@ -780,6 +861,10 @@ public:
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
+        if (step.data.contains(QStringLiteral("exileLinkId"))) {
+            game->removeEffectStaticById(step.data.value(QStringLiteral("exileLinkId")).toInt());
+            return;
+        }
         Server_Player *owner = findLivePlayer(game, step.playerId);
         Server_Player *holder = findLivePlayer(game, step.data.value(QStringLiteral("holder"), step.playerId).toInt());
         const QString zoneName = step.data.value(QStringLiteral("zone")).toString();
@@ -1371,4 +1456,70 @@ QString effecthandlers::entersBattlefieldReason(const EffectPlanContext &ctx, co
 std::shared_ptr<const EffectHandler> effecthandlers::makeZoneHandler()
 {
     return std::make_shared<ZoneHandler>();
+}
+
+void exilelinks::returnOrphaned(Server_Game *game, GameEventStorage &ges)
+{
+    if (!game || !game->getAutomateCardEffects() || !game->getGameStarted()) {
+        return;
+    }
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    ResolveRecord record;
+    record.noSpell = true;
+    record.spellName = QStringLiteral("Exiled until the source left the battlefield");
+    int casterId = -1;
+    const QList<EffectStatic> entries = game->getEffectStatics(); // a copy: the loop drops entries
+    for (const EffectStatic &entry : entries) {
+        if (!entry.exileLink || entry.remembered.isEmpty()) {
+            continue;
+        }
+        bool hostOnBattlefield = false;
+        for (Server_AbstractPlayer *each : game->getPlayers()) {
+            const Server_CardZone *table = each->getZones().value(ZoneNames::TABLE);
+            if (table && table->getCards().contains(const_cast<Server_Card *>(entry.sourceCard))) {
+                hostOnBattlefield = true;
+            }
+        }
+        if (hostOnBattlefield) {
+            continue;
+        }
+        game->removeEffectStaticById(entry.id);
+        Server_Card *card = nullptr;
+        Server_Player *owner = nullptr;
+        for (Server_AbstractPlayer *each : game->getPlayers()) {
+            const Server_CardZone *exile = each->getZones().value(ZoneNames::EXILE);
+            if (!exile) {
+                continue;
+            }
+            for (Server_Card *candidate : exile->getCards()) {
+                if (candidate == entry.remembered.first().card && candidate->getId() == entry.remembered.first().cardId) {
+                    card = candidate;
+                    owner = qobject_cast<Server_Player *>(each);
+                }
+            }
+        }
+        if (!card || !owner || owner->getConceded()) {
+            continue;
+        }
+        const rules::CardFace *face = library ? serverrules::faceOf(*library, card) : nullptr;
+        if (!face || !faceEntersReason(face, nameOf(card)).isEmpty()) {
+            continue; // needs a choice to enter (an Aura, a planeswalker): the player returns it by hand
+        }
+        Server_CardZone *from = owner->getZones().value(ZoneNames::EXILE);
+        Server_CardZone *to = owner->getZones().value(ZoneNames::TABLE);
+        if (!from || !to) {
+            continue;
+        }
+        LeaveRememberedEffect effect(game, card, owner, ZoneNames::EXILE, ZoneNames::TABLE, 0, false);
+        effect.execute(ges, record.steps);
+        if (casterId < 0) {
+            casterId = entry.controllerId; // the host's last controller owns the effect, so theirs is the undo
+        }
+    }
+    if (!record.steps.isEmpty()) {
+        record.casterPlayerId = casterId;
+        game->pushResolveRecord(record);
+        game->recomputeStatics(ges);
+        game->offerTriggers(ges); // enter triggers of what just returned
+    }
 }

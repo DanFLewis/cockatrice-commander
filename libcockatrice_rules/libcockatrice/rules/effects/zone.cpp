@@ -284,8 +284,16 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
     static const QSet<QString> allowed = {"ValidTgts", "Origin",    "Destination", "LibraryPosition",
                                           "TargetMin", "TargetMax", "ChangeNum", "RememberChanged", "Imprint", "TgtZone",
                                           "RememberTargets", "GainControl", "RememberLKI",
-                                          "TargetType"};
+                                          "TargetType", "Duration"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    // CHANGEZONE-DURATION: `Duration$ UntilHostLeavesPlay` on a targeted battlefield-to-exile move (an O-Ring); any other
+    // duration, or another move, stays manual.
+    if (ability.has(QStringLiteral("Duration")) &&
+        (ability.param(QStringLiteral("Duration")).trimmed() != QLatin1String("UntilHostLeavesPlay") ||
+         ability.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Battlefield") ||
+         ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile"))) {
+        reasons.append(QStringLiteral("param:ChangeZone.Duration"));
+    }
     reasons.append(imprintReasons(ability));
     // REANIMATE-LKI: `RememberLKI$ True` remembers the moved cards like RememberTargets; the later links read the
     // values they had before the move (the plan-time snapshot).
