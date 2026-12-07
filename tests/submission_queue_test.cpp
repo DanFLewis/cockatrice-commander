@@ -579,7 +579,11 @@ protected:
         static int argc = 1;
         static char arg0[] = "submission_queue_test";
         static char *argv[] = {arg0, nullptr};
-        static QCoreApplication app(argc, argv);
+        // Heap-allocated and deliberately never destroyed: a function-local static QCoreApplication is torn down
+        // during static destruction on Linux, after Qt/plugin globals are gone, and the process exits with SIGSEGV
+        // even though every test passed.
+        static QCoreApplication *app = new QCoreApplication(argc, argv);
+        Q_UNUSED(app);
         if (!QSqlDatabase::isDriverAvailable("QSQLITE")) {
             GTEST_SKIP() << "QSQLITE driver not available in this build; plugins=" << QLibraryInfo::path(QLibraryInfo::PluginsPath).toStdString()
                          << " libs=" << QCoreApplication::libraryPaths().join(";").toStdString() << " drivers="
@@ -618,12 +622,14 @@ TEST_F(SqliteSubmissionTest, NotReadyUntilSchemaExistsAndEnsureIsRepeatable)
 
 TEST_F(SqliteSubmissionTest, FailedSchemaStaysNotReady)
 {
-    QSqlDatabase closed = QSqlDatabase::addDatabase("QSQLITE", "submission-closed"); // never opened
-    SqlSubmissionStore broken([closed]() { return closed; }, "cockatrice");
-    EXPECT_FALSE(broken.ensureSchema());
-    EXPECT_FALSE(broken.isReady());
-    SubmissionQueue q{SubmissionsConfig{}, "v", std::make_shared<NotReadyStore>()};
-    EXPECT_EQ(q.submitIssue(issue(), t0).status, Status::NotConfigured);
+    {
+        QSqlDatabase closed = QSqlDatabase::addDatabase("QSQLITE", "submission-closed"); // never opened
+        SqlSubmissionStore broken([closed]() { return closed; }, "cockatrice");
+        EXPECT_FALSE(broken.ensureSchema());
+        EXPECT_FALSE(broken.isReady());
+        SubmissionQueue q{SubmissionsConfig{}, "v", std::make_shared<NotReadyStore>()};
+        EXPECT_EQ(q.submitIssue(issue(), t0).status, Status::NotConfigured);
+    }
     QSqlDatabase::removeDatabase("submission-closed");
 }
 
