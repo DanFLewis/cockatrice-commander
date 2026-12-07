@@ -13,6 +13,7 @@
 #include "count_expr.h"
 #include "combat_restriction.h"
 #include "defined_spec.h"
+#include "dice_spec.h"
 #include "effect_registry.h"
 #include "etb_counter.h"
 #include "hand_size_static.h"
@@ -796,6 +797,28 @@ void checkChain(const CardFace &face,
             }
             if (flow.board.isEmpty()) {
                 flow.board = modeFlow.board;
+            }
+        }
+    }
+    if (ability.api == QLatin1String("RollDice") || ability.api == QLatin1String("FlipCoin")) {
+        // DICE-AND-COINS: like Charm modes, each result branch is checked on its own; the server rolls while it plans the
+        // chain and splices in the one the result picks.
+        const DiceSpec dice = DiceSpec::parse(ability);
+        for (const QString &name : dice.branchNames()) {
+            if (!face.svars.contains(name)) {
+                reasons.append(QStringLiteral("svar-missing:") + name);
+                continue;
+            }
+            int branchTargeted = 0;
+            bool branchChosen = playerChosen;
+            ChainFlow branchFlow = flow;
+            checkChain(face, ScriptAbility::parse(face.svars.value(name)), reasons, branchTargeted, branchChosen,
+                       branchFlow, depth + 1, triggerScope);
+            if (flow.hand.isEmpty()) {
+                flow.hand = branchFlow.hand;
+            }
+            if (flow.board.isEmpty()) {
+                flow.board = branchFlow.board;
             }
         }
     }

@@ -1,0 +1,145 @@
+// RollDice and FlipCoin: the support side. The resolve side is game/effects/dice_handler.cpp in the network library.
+
+#include "../dice_spec.h"
+#include "../effect_registry.h"
+
+namespace rules
+{
+
+namespace
+{
+
+bool parseInt(const QString &text, int &value)
+{
+    bool ok = false;
+    value = text.trimmed().toInt(&ok);
+    return ok;
+}
+
+} // namespace
+
+DiceSpec DiceSpec::parse(const ScriptAbility &ability)
+{
+    DiceSpec spec;
+    spec.isCoin = ability.api == QLatin1String("FlipCoin");
+    const QString api = ability.api;
+    auto veto = [&](const QString &key) { spec.reasons.append(QStringLiteral("param:%1.%2").arg(api, key)); };
+    for (const auto &[key, value] : ability.params) {
+        Q_UNUSED(value);
+        static const QSet<QString> shared = {"SubAbility", "Cost", "SpellDescription", "StackDescription", "AILogic",
+                                             "PrecostDesc", "Planeswalker", "Ultimate", "InstantSpeed", "LockInText"};
+        static const QSet<QString> dice = {"Sides", "ResultSubAbilities", "Defined", "Amount", rolledParam()};
+        static const QSet<QString> coin = {"WinSubAbility", "LoseSubAbility", "HeadsSubAbility", "TailsSubAbility",
+                                           "NoCall", "Defined"};
+        if (shared.contains(key) || (spec.isCoin ? coin : dice).contains(key)) {
+            continue;
+        }
+        // Everything else (ResultSVar, Modifier, Flipper, FlipUntilYouLose, ValidTgts, Remember*, ...) is manual.
+        veto(key);
+    }
+    if (ability.has(QStringLiteral("Defined")) && ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
+        veto(QStringLiteral("Defined"));
+    }
+    if (ability.has(QStringLiteral("Amount")) && ability.param(QStringLiteral("Amount")).trimmed() != QLatin1String("1")) {
+        veto(QStringLiteral("Amount"));
+    }
+    if (spec.isCoin) {
+        spec.sides = 2;
+        const bool noCall = ability.param(QStringLiteral("NoCall")).trimmed() == QLatin1String("True");
+        const bool hasWinLose = ability.has(QStringLiteral("WinSubAbility")) || ability.has(QStringLiteral("LoseSubAbility"));
+        const bool hasHeadsTails = ability.has(QStringLiteral("HeadsSubAbility")) || ability.has(QStringLiteral("TailsSubAbility"));
+        if (ability.has(QStringLiteral("NoCall")) && !noCall) {
+            veto(QStringLiteral("NoCall"));
+        }
+        if (hasWinLose && hasHeadsTails) {
+            veto(QStringLiteral("HeadsSubAbility"));
+        }
+        if (hasHeadsTails && !noCall) {
+            veto(QStringLiteral("HeadsSubAbility")); // heads and tails branches without NoCall depend on a call
+        }
+        const QString first = hasHeadsTails ? QStringLiteral("HeadsSubAbility") : QStringLiteral("WinSubAbility");
+        const QString second = hasHeadsTails ? QStringLiteral("TailsSubAbility") : QStringLiteral("LoseSubAbility");
+        if (ability.has(first)) {
+            spec.ranges.append({1, 1, ability.param(first).trimmed()});
+        }
+        if (ability.has(second)) {
+            spec.ranges.append({2, 2, ability.param(second).trimmed()});
+        }
+        return spec;
+    }
+    if (ability.has(QStringLiteral("Sides"))) {
+        if (!parseInt(ability.param(QStringLiteral("Sides")), spec.sides) || spec.sides < 2 || spec.sides > 1000) {
+            veto(QStringLiteral("Sides"));
+            spec.sides = 6;
+        }
+    }
+    const QString results = ability.param(QStringLiteral("ResultSubAbilities")).trimmed();
+    for (const QString &part : results.split(',', Qt::SkipEmptyParts)) {
+        const int colon = part.indexOf(':');
+        const QString range = part.left(colon).trimmed();
+        const QString name = part.mid(colon + 1).trimmed();
+        if (colon < 0 || name.isEmpty()) {
+            veto(QStringLiteral("ResultSubAbilities"));
+            continue;
+        }
+        if (range == QLatin1String("Else")) {
+            spec.elseName = name;
+            continue;
+        }
+        const int dash = range.indexOf('-', 1);
+        int low = 0;
+        int high = 0;
+        const bool ok = dash < 0 ? (parseInt(range, low) && (high = low, true))
+                                 : (parseInt(range.left(dash), low) && parseInt(range.mid(dash + 1), high));
+        if (!ok || low > high || low < 1) {
+            veto(QStringLiteral("ResultSubAbilities"));
+            continue;
+        }
+        spec.ranges.append({low, high, name});
+    }
+    return spec;
+}
+
+QString DiceSpec::branchFor(int result) const
+{
+    for (const Range &r : ranges) {
+        if (result >= r.low && result <= r.high) {
+            return r.name;
+        }
+    }
+    return elseName;
+}
+
+QStringList DiceSpec::branchNames() const
+{
+    QStringList names;
+    for (const Range &r : ranges) {
+        names.append(r.name);
+    }
+    if (!elseName.isEmpty()) {
+        names.append(elseName);
+    }
+    return names;
+}
+
+namespace
+{
+
+QStringList checkDice(const ScriptAbility &ability, bool)
+{
+    QStringList reasons = DiceSpec::parse(ability).reasons;
+    return reasons;
+}
+
+} // namespace
+
+void registerDiceChecks(EffectRegistry &registry)
+{
+    EffectCheck check;
+    check.check = checkDice;
+    check.changesBoard = true;
+    registry.add(QStringLiteral("RollDice"), check);
+    registry.add(QStringLiteral("FlipCoin"), check);
+}
+
+} // namespace rules
