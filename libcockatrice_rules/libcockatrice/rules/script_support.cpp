@@ -651,8 +651,12 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             continue;
         }
         if (key == QLatin1String("RememberDamaged") && allowed.contains(key)) {
-            // DAMAGE-PARAMS: only read together with ReplaceDyingDefined$ Remembered (checked there); alone it is
-            // inert.
+            // DAMAGE-PARAMS: the server reads the damaged creatures only for ReplaceDyingDefined$ Remembered; it
+            // fills no Remembered list, so any other use (a later link's Defined$ Remembered) stays manual.
+            const QString who = ability.param(QStringLiteral("ReplaceDyingDefined")).trimmed();
+            if (who != QLatin1String("Remembered") && who != QLatin1String("Remembered.Creature")) {
+                reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
+            }
             continue;
         }
         if (key == QLatin1String("ReplaceDyingDefined") && allowed.contains(key)) {
@@ -1018,7 +1022,9 @@ void checkChain(const CardFace &face,
         }
     }
     for (const auto &[key, value] : ability.params) {
-        if (key.startsWith(QLatin1String("Remember")) && value.trimmed() != QLatin1String("False")) {
+        // RememberDamaged fills no Remembered list (DAMAGE-PARAMS reads the damage directly), so it is no producer.
+        if (key.startsWith(QLatin1String("Remember")) && key != QLatin1String("RememberDamaged") &&
+            value.trimmed() != QLatin1String("False")) {
             flow.remembers = true;
         }
     }

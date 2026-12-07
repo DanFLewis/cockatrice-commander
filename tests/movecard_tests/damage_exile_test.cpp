@@ -362,6 +362,37 @@ TEST_F(ExileTest, SupportCheckReadsTheParameter)
             .isEmpty());
 }
 
+TEST_F(ExileTest, RememberDamagedFillsNoRememberedList)
+{
+    auto reasonsFor = [](const QString &abilities) {
+        rules::CardScriptLibrary library;
+        library.addScript("x", ("Name:Test Spell\nManaCost:R\nTypes:Instant\n" + abilities).toUtf8().constData());
+        const auto lookup = library.find(QStringLiteral("Test Spell"));
+        if (!lookup) {
+            return QStringList{QStringLiteral("no script")};
+        }
+        const rules::FaceSupport support = rules::checkSupport(lookup.script->faces[lookup.face]);
+        QStringList reasons = support.vetoReasons;
+        for (const rules::AbilitySupport &a : support.abilities) {
+            reasons += a.reasons;
+        }
+        return reasons;
+    };
+    // RememberDamaged without ReplaceDyingDefined$ Remembered: the server keeps no list of the damaged creatures.
+    EXPECT_TRUE(reasonsFor("A:SP$ DamageAll | ValidCards$ Creature | NumDmg$ 1 | RememberDamaged$ True\n")
+                    .contains(QStringLiteral("param:DamageAll.RememberDamaged")));
+    // A later link reading Remembered has no producer even when the exile mark uses the damage.
+    EXPECT_TRUE(reasonsFor("A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 1 | RememberDamaged$ True | "
+                           "ReplaceDyingDefined$ Remembered | SubAbility$ B\n"
+                           "SVar:B:DB$ Pump | Defined$ Remembered | NumAtt$ 1\n")
+                    .contains(QStringLiteral("defined:Pump.Remembered-without-producer")));
+    // The supported shape still passes.
+    EXPECT_TRUE(
+        reasonsFor("A:SP$ DamageAll | ValidCards$ Creature | NumDmg$ 3 | RememberDamaged$ True | "
+                   "ReplaceDyingDefined$ Remembered | SubAbility$ C\nSVar:C:DB$ Cleanup | ClearRemembered$ True\n")
+            .isEmpty());
+}
+
 TEST_F(ExileTest, AgateAssaultExilesALethallyDamagedCreatureAndUndoReturnsIt)
 {
     if (!haveReal()) {
