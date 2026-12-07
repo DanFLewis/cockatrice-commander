@@ -93,7 +93,7 @@ Match hasPermanentType(const CardFacts &card)
 }
 
 /// Type words that may follow a dot as a property (`Land.Snow`, `Creature.Legendary`). Colours and
-/// anything the server doesn't know (Token, Historic, Colorless, subtypes) stay unsupported.
+/// anything the server doesn't know (Token, Colorless, subtypes) stay unsupported; Historic is a property of its own.
 const QSet<QString> &typeProps()
 {
     static const QSet<QString> words = {"Basic",   "Legendary", "Snow",     "World",  "Artifact", "Creature",

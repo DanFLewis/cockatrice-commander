@@ -814,8 +814,8 @@ bool parseCountSelector(const QString &arg, bool offBattlefield, Node &node, QSt
             words.append(part.mid(dot + 1).split(QLatin1Char('+')));
         }
         for (const QString &word : words) {
-            // These need the card's relationship to the source, which counts don't carry; a graveyard card
-            // has no tapped state and isn't a permanent for `Permanent`.
+            // A graveyard or hand card has no tapped state. (`Permanent` off the battlefield means a card with a
+            // permanent type; see CardFacts::offBattlefield.)
             const bool offOnly = word == QLatin1String("tapped") || word == QLatin1String("untapped");
             if (offBattlefield && offOnly) {
                 reasons.append(QStringLiteral("valid:") + word);
