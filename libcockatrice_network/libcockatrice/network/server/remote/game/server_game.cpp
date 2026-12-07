@@ -1032,6 +1032,60 @@ void Server_Game::noteCardEvent(rules::TriggerSpec::Event kind, QObject *card, i
     noteTriggerEvent(event);
 }
 
+void Server_Game::noteSpellTargeted(Server_Card *spell,
+                                    Server_ArrowTarget *target,
+                                    const QList<Server_ArrowTarget *> &priorTargets)
+{
+    const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
+    const Server_CardZone *stack = spell ? spell->getZone() : nullptr;
+    auto *caster = stack ? qobject_cast<Server_Player *>(stack->getPlayer()) : nullptr;
+    const QString &origin = spell ? spell->getCastFromZone() : QString();
+    // The same spells the cast event covers: cast from the caster's own hand or command zone, face up, not an offer.
+    if (!automateCardEffects || !library || !caster || stack->getName() != ZoneNames::STACK ||
+        (origin != ZoneNames::HAND && origin != ZoneNames::COMMAND) || spell->getFaceDown() ||
+        spell->getDestroyOnZoneChange() || spell->isOfferedTrigger()) {
+        return;
+    }
+    auto record = [&](Server_ArrowTarget *item, SpellTargetRecord &out) {
+        if (auto *player = qobject_cast<Server_AbstractPlayer *>(item)) {
+            out.isPlayer = true;
+            out.playerId = player->getPlayerId();
+            return true;
+        }
+        auto *card = qobject_cast<Server_Card *>(item);
+        const Server_CardZone *zone = card ? card->getZone() : nullptr;
+        // Only permanents are judged (inZoneBattlefield); a target anywhere else leaves the trigger manual.
+        if (!card || !zone || zone->getName() != ZoneNames::TABLE || card->isOfferedTrigger()) {
+            return false;
+        }
+        out.card = card;
+        out.controllerId = zone->getPlayer() ? zone->getPlayer()->getPlayerId() : -1;
+        out.facts = serverrules::factsOf(*library, card, out.controllerId == caster->getPlayerId());
+        return true;
+    };
+    TriggerEvent event;
+    event.kind = rules::TriggerSpec::Event::SpellCast;
+    event.spellTargetEvent = true;
+    if (!record(target, event.target)) {
+        return;
+    }
+    for (Server_ArrowTarget *prior : priorTargets) {
+        SpellTargetRecord earlier;
+        if (record(prior, earlier)) {
+            event.priorTargets.append(earlier);
+        }
+    }
+    event.subject = spell;
+    event.name = spell->getName();
+    event.activeFace = spell->getActiveFace();
+    event.providerId = spell->getProviderId();
+    event.controllerId = caster->getPlayerId();
+    event.turnPlayerId = getActivePlayer();
+    event.spell = serverrules::spellFactsOf(*library, spell, true);
+    event.eventCmc = event.spell.card.cmcKnown ? event.spell.card.cmc : -1;
+    noteTriggerEvent(event);
+}
+
 void Server_Game::noteDiscard(QObject *card, int playerId)
 {
     const auto *c = qobject_cast<const Server_Card *>(card);
@@ -1151,6 +1205,9 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
             ++editTurnHistory().attackersDeclared[event.controllerId];
             break;
         case rules::TriggerSpec::Event::SpellCast: {
+            if (event.spellTargetEvent) {
+                break; // a target chosen for a spell already counted when it was cast
+            }
             rules::TurnCast cast;
             cast.casterId = event.controllerId;
             cast.spell = event.spell;
