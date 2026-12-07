@@ -1392,6 +1392,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  cast_restrict_test
+  SOURCES
+  cast_restrict_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   undo_fidelity_test
   SOURCES
   undo_fidelity_test.cpp

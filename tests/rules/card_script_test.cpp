@@ -1902,14 +1902,24 @@ TEST(HandSizeStaticTest, ParsesSupportedAndRejectsUnsupported)
 
 TEST(ScriptSupport, CombinedCombatRestrictionKeepsItsOtherModesManual)
 {
-    // COMBAT-RESTRICT-2: the combat part is applied, but nothing stops activations, so the face stays manual.
+    // COMBAT-RESTRICT-2 + CAST-RESTRICT: Arrest's CantBeActivated (Activated.!ManaAbility) is now supported,
+    // so Test Arrest is no longer vetoed, while an unsupported combined mode still stays manual.
     const CardScript arrest = CardScript::parse(
         "Name:Test Arrest\nManaCost:2 W\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
         "A:SP$ Attach | Cost$ 2 W | ValidTgts$ Creature | AILogic$ Curse\n"
         "S:Mode$ CantAttack,CantBlock,CantBeActivated | ValidCard$ Card.EnchantedBy | ValidSA$ Activated.!ManaAbility | "
         "Description$ x\n");
     ASSERT_EQ(arrest.faces.size(), 1);
-    const FaceSupport s = checkSupport(arrest.faces[0]);
+    const FaceSupport arrestSupport = checkSupport(arrest.faces[0]);
+    EXPECT_FALSE(arrestSupport.vetoed) << arrestSupport.vetoReasons.join(", ").toStdString();
+
+    const CardScript unsupported = CardScript::parse(
+        "Name:Test Pin\nManaCost:2 W\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+        "A:SP$ Attach | Cost$ 2 W | ValidTgts$ Creature | AILogic$ Curse\n"
+        "S:Mode$ CantAttack,CantBlock,CantBeActivated | ValidCard$ Card.EnchantedBy | ValidSA$ Activated.Equip | "
+        "Description$ x\n");
+    ASSERT_EQ(unsupported.faces.size(), 1);
+    const FaceSupport s = checkSupport(unsupported.faces[0]);
     EXPECT_TRUE(s.vetoed);
     EXPECT_TRUE(s.vetoReasons.contains(QStringLiteral("static:mode.CantBeActivated"))) << s.vetoReasons.join(", ").toStdString();
 }
