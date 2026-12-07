@@ -1034,9 +1034,15 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         // A payment is undone only while its spell is still on the stack it was paid on. KW-MORPH: a turn-face-up
         // payment, while its permanent is still on the battlefield face up.
         Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
+        Server_CardZone *foretoldIn =
+            record.foretoldRecorded ? player->getZones().value(ZoneNames::EXILE, nullptr) : nullptr;
         const Server_Card *spell = record.turnedUpRecorded ? (table ? table->getCard(record.cardId) : nullptr)
+                                   : foretoldIn            ? foretoldIn->getCard(record.cardId)
                                    : stack                 ? stack->getCard(record.cardId)
                                                            : nullptr;
+        if (record.foretoldRecorded && (!spell || !spell->getFaceDown() || spell->getForetoldEpoch() < 0)) {
+            return QStringLiteral("the foretold card is no longer in exile");
+        }
         if (record.turnedUpRecorded && (!spell || spell->getName() != record.cardName)) {
             return QStringLiteral("the permanent turned face up is no longer on the battlefield");
         }
@@ -1171,6 +1177,16 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
     }
     if (record.lifePaid != 0) {
         mutators::changeLife(player, ges, record.lifePaid);
+    }
+    if (record.foretoldRecorded && record.kind == ManaRecord::PayCost) {
+        // FORETELL-PAY: foretelling is undone as a whole: the card goes back to hand (which ends it being foretold).
+        Server_CardZone *exiled = player->getZones().value(ZoneNames::EXILE, nullptr);
+        Server_CardZone *hand = player->getZones().value(ZoneNames::HAND, nullptr);
+        if (exiled && hand && exiled->getCard(record.cardId)) {
+            CardToMove back;
+            back.set_card_id(record.cardId);
+            mutators::moveCard(player, ges, exiled, {&back}, hand, int(hand->getCards().size()), 0);
+        }
     }
     if (record.loyaltyRecorded && record.kind == ManaRecord::PayCost && table) {
         if (Server_Card *source = table->getCard(record.loyaltySourceId)) {

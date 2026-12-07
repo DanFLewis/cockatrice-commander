@@ -653,8 +653,9 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
 
     // KW-FORETELL (CR 702.143): a card with `K:Foretell` that its owner puts from their hand into exile face down
     // during their own turn (CR 702.143a) is foretold; cast from exile on a later turn it is priced with its foretell
-    // cost (CostPayer). The {2} that foretelling costs is not charged here: pay it by hand. Any other move of the card
-    // ends it (CardRulesState::resetOnZoneChange).
+    // cost (CostPayer). FORETELL-PAY: the {2} that foretelling costs is spent from the pool when it can be paid one
+    // way; otherwise a notice says to pay it by hand (the move is never refused). Command_UndoMana refunds it and
+    // returns the card to hand. Any other move of the card ends it (CardRulesState::resetOnZoneChange).
     if (game->getAutomateCardEffects() && game->getActivePlayer() == playerId &&
         startzone->getName() == ZoneNames::HAND && targetzone->getName() == ZoneNames::EXILE &&
         startzone->getPlayer() == this && targetzone->getPlayer() == this && card->getFaceDown() &&
@@ -665,6 +666,55 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                                                              rules::AltCastSpec::Foretell)
                                   .kind != rules::AltCastSpec::None) {
                 card->setForetoldEpoch(game->getTurnEpoch());
+                // A foretelling cost changer (ReduceCost `Type$ Foretell` or `ValidSpell$ ...Foretelling`) is left to
+                // the player: the server does not price it.
+                bool changed = false;
+                for (Server_AbstractPlayer *participant : game->getPlayers()) {
+                    Server_CardZone *table = participant->getZones().value(ZoneNames::TABLE, nullptr);
+                    for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                        const rules::CardFace *face =
+                            permanent->getFaceDown() ? nullptr : serverrules::faceOf(*library, permanent);
+                        for (const rules::ScriptAbility &st : face ? face->statics : QList<rules::ScriptAbility>()) {
+                            changed |= st.param(QStringLiteral("Type")) == QLatin1String("Foretell") ||
+                                       st.param(QStringLiteral("ValidSpell")).contains(QLatin1String("Foretelling"));
+                        }
+                    }
+                }
+                CostPayRequest request;
+                request.hasCost = true;
+                request.cost = rules::Cost::parse(QStringLiteral("2"));
+                const CostPayResult paid =
+                    changed ? CostPayResult() : CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
+                Event_GameLogNotice notice; // the card is face down: no notice names it
+                notice.set_card_id(card->getId());
+                notice.set_zone_name(ZoneNames::EXILE);
+                if (paid.outcome == CostPayResult::Paid) {
+                    ManaRecord record = paid.record;
+                    record.cardId = card->getId();
+                    record.cardName.clear();
+                    record.foretoldRecorded = true;
+                    manaHistory.append(record);
+                    ++manaActionsRecorded;
+                    while (manaHistory.size() > MAX_MANA_HISTORY) {
+                        manaHistory.removeFirst();
+                    }
+                    notice.set_notice_type(Event_GameLogNotice::COST_PAID);
+                    notice.set_value(paid.spend.spend.total());
+                    notice.set_reason(QStringLiteral("foretold: %1").arg(paid.spend.spend.toString()).toStdString());
+                } else {
+                    QStringList why = paid.issues;
+                    if (!paid.reason.isEmpty()) {
+                        why.prepend(paid.reason);
+                    }
+                    if (changed) {
+                        why << QStringLiteral("a foretelling cost change applies");
+                    }
+                    notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+                    notice.set_reason(QStringLiteral("foretold: pay {2} by hand (%1)")
+                                          .arg(why.join(QStringLiteral("; ")))
+                                          .toStdString());
+                }
+                ges.enqueueGameEvent(notice, playerId);
             }
         }
     }
