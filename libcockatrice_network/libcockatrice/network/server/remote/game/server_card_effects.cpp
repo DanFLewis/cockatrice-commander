@@ -202,7 +202,7 @@ bool toughnessOf(const rules::CardScriptLibrary &library, const Server_Card *car
     if (!face || !face->basePowerToughness(power, toughness)) {
         return false;
     }
-    applyCopyPt(card, power, toughness); // ETB-CLONE-MODS
+    serverrules::applyCopyPt(card, power, toughness); // ETB-CLONE-MODS
     return true;
 }
 
