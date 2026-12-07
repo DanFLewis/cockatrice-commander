@@ -142,8 +142,8 @@ struct CardRulesState
     QString castFromZone;
     int castTaxOwed = 0;
     /// KW-FORETELL, server-only: the game's turn epoch in which this card was foretold (CR 702.143: put face down in
-    /// exile from its owner's hand), -1 when it was not. Read when the card is cast from exile, which prices it with its
-    /// foretell cost on a later turn. Z: cleared on any zone change except exile -> stack (the spell stays foretold
+    /// exile from its owner's hand), -1 when it was not. Read when the card is cast from exile, which prices it with
+    /// its foretell cost on a later turn. Z: cleared on any zone change except exile -> stack (the spell stays foretold
     /// while it is cast); R: no (server-only; the face-down card is all a client sees); U: yes (whole-struct snapshot).
     int foretoldEpoch = -1;
     /// KW-ETBCOUNTER, server-only: the zone the permanent was cast from, kept while it is on the battlefield after

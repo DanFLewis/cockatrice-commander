@@ -397,6 +397,23 @@ TEST_F(ForetellTest, AutomationOffRecordsNothing)
     EXPECT_EQ(card->getForetoldEpoch(), -1);
 }
 
+TEST_F(ForetellTest, OnlyTheActivePlayerCanForetell)
+{
+    startGame();
+    game->setActivePlayer(1);
+    Server_Card *card = foretell();
+    ASSERT_NE(card, nullptr);
+    EXPECT_TRUE(card->getFaceDown());
+    EXPECT_EQ(card->getForetoldEpoch(), -1); // CR 702.143a: not foretold on another player's turn
+    game->setActivePlayer(0);
+    Server_Card *spell = move(card, ZoneNames::EXILE, ZoneNames::STACK, false);
+    ASSERT_NE(spell, nullptr);
+    EXPECT_EQ(spell->getForetoldEpoch(), -1);
+    Response::ResponseCode code = Response::RespOk;
+    const Response_PayCost re = preview(spell, &code);
+    EXPECT_FALSE(hasIssue(re, "Foretell cost")); // no foretell cost on a later turn either
+}
+
 TEST_F(ForetellTest, CannotBeCastTheTurnItWasForetold)
 {
     startGame();

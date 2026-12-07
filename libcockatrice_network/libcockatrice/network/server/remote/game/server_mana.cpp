@@ -1735,14 +1735,15 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                               : QStringLiteral("priced with its Flashback cost"));
                     }
                 }
-                // KW-FORETELL: a foretold card cast from exile is priced with its foretell cost, but not in the turn it was
-                // foretold (CR 702.143a). A payment sent explicitly is only checked against it.
+                // KW-FORETELL: a foretold card cast from exile is priced with its foretell cost, but not in the turn it
+                // was foretold (CR 702.143a). A payment sent explicitly is only checked against it.
                 if (spell->getCastFromZone() == QLatin1String(ZoneNames::EXILE) && spell->getForetoldEpoch() >= 0) {
                     const rules::AltCastSpec foretell =
                         rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Foretell);
                     if (foretell.kind != rules::AltCastSpec::None) {
                         if (spell->getForetoldEpoch() >= game->getTurnEpoch()) {
-                            return refusedPayment(result, QStringLiteral("foretold this turn: it can be cast on a later turn"));
+                            return refusedPayment(
+                                result, QStringLiteral("foretold this turn: it can be cast on a later turn"));
                         }
                         cost = foretell.cost;
                         result.issues << QStringLiteral("priced with its Foretell cost");

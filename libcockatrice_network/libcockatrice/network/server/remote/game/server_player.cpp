@@ -651,16 +651,19 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
 
     Server_Card *card = cardStruct.card;
 
-    // KW-FORETELL (CR 702.143): a card with `K:Foretell` that its owner puts from their hand into exile face down is
-    // foretold; cast from exile on a later turn it is priced with its foretell cost (CostPayer). The {2} that foretelling
-    // costs is not charged here: pay it by hand. Any other move of the card ends it (CardRulesState::resetOnZoneChange).
-    if (game->getAutomateCardEffects() && startzone->getName() == ZoneNames::HAND &&
-        targetzone->getName() == ZoneNames::EXILE && startzone->getPlayer() == this && targetzone->getPlayer() == this &&
-        card->getFaceDown() && !card->getDestroyOnZoneChange() && !card->isOfferedTrigger()) {
+    // KW-FORETELL (CR 702.143): a card with `K:Foretell` that its owner puts from their hand into exile face down
+    // during their own turn (CR 702.143a) is foretold; cast from exile on a later turn it is priced with its foretell
+    // cost (CostPayer). The {2} that foretelling costs is not charged here: pay it by hand. Any other move of the card
+    // ends it (CardRulesState::resetOnZoneChange).
+    if (game->getAutomateCardEffects() && game->getActivePlayer() == playerId &&
+        startzone->getName() == ZoneNames::HAND && targetzone->getName() == ZoneNames::EXILE &&
+        startzone->getPlayer() == this && targetzone->getPlayer() == this && card->getFaceDown() &&
+        !card->getDestroyOnZoneChange() && !card->isOfferedTrigger()) {
         if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
             const serverrules::FaceChoice choice = serverrules::chooseFace(*library, card);
-            if (choice && rules::AltCastSpec::firstSupported(choice.script->faces[choice.face], rules::AltCastSpec::Foretell).kind !=
-                                   rules::AltCastSpec::None) {
+            if (choice && rules::AltCastSpec::firstSupported(choice.script->faces[choice.face],
+                                                             rules::AltCastSpec::Foretell)
+                                  .kind != rules::AltCastSpec::None) {
                 card->setForetoldEpoch(game->getTurnEpoch());
             }
         }
