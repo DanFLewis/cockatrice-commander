@@ -84,7 +84,7 @@ void readTargetCounts(const ScriptAbility &line, ControlSpec &s)
     }
 }
 
-void readValidTgts(const ScriptAbility &line, ControlSpec &s)
+void readValidTgts(const ScriptAbility &line, ControlSpec &s, bool allowX = false)
 {
     s.validTgts = line.param(QStringLiteral("ValidTgts")).trimmed();
     if (s.validTgts.isEmpty()) {
@@ -95,7 +95,7 @@ void readValidTgts(const ScriptAbility &line, ControlSpec &s)
         s.opponentOnly = s.validTgts == QLatin1String("Opponent");
         return;
     }
-    s.tgts = ValidSelector::parse(s.validTgts);
+    s.tgts = ValidSelector::parse(s.validTgts, allowX);
     for (const QString &u : s.tgts.unsupported) {
         addReason(s, QStringLiteral("valid:") + u);
     }
@@ -151,7 +151,7 @@ void flagUnknownParams(const ScriptAbility &line, const QStringList &known, Cont
     }
 }
 
-ControlSpec parseGainControl(const ScriptAbility &line)
+ControlSpec parseGainControl(const ScriptAbility &line, bool allowX)
 {
     ControlSpec s;
     s.api = ControlSpec::Api::GainControl;
@@ -161,7 +161,7 @@ ControlSpec parseGainControl(const ScriptAbility &line)
                        QStringLiteral("LoseControl"), QStringLiteral("Untap"), QStringLiteral("AddKWs"),
                        QStringLiteral("TargetMin"), QStringLiteral("TargetMax")},
                       s);
-    readValidTgts(line, s);
+    readValidTgts(line, s, allowX);
     readTargetCounts(line, s);
     s.defined = line.param(QStringLiteral("Defined")).trimmed();
     readLoseControl(line, s);
@@ -296,7 +296,7 @@ ControlSpec parseStatic(const ScriptAbility &line)
 }
 } // namespace
 
-ControlSpec ControlSpec::parse(const ScriptAbility &line)
+ControlSpec ControlSpec::parse(const ScriptAbility &line, bool allowX)
 {
     if (!line.isValid()) {
         return {};
@@ -311,7 +311,7 @@ ControlSpec ControlSpec::parse(const ScriptAbility &line)
         return {};
     }
     if (line.api == QLatin1String("GainControl")) {
-        return parseGainControl(line);
+        return parseGainControl(line, allowX);
     }
     if (line.api == QLatin1String("ExchangeControl")) {
         return parseExchangeControl(line);

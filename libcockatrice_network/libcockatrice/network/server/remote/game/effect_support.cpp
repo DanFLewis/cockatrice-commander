@@ -406,6 +406,19 @@ bool evalAmount(const QString &rawText, const EffectPlanContext &ctx, int *out)
     return true;
 }
 
+QString bindSelectorX(rules::ValidSelector &selector, const QString &valid, const EffectPlanContext &ctx)
+{
+    if (!selector.usesX()) {
+        return {};
+    }
+    int value = 0;
+    if (!evalAmount(QStringLiteral("X"), ctx, &value)) {
+        return QStringLiteral("can't work out X for %1; resolve it by hand").arg(valid);
+    }
+    selector.bindX(value);
+    return {};
+}
+
 bool amountOf(const rules::ScriptAbility &link,
               const QString &key,
               const EffectPlanContext &ctx,
