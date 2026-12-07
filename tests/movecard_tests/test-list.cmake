@@ -7,6 +7,7 @@ set(MOVECARD_STANDARD_TESTS
   active_face_test
   alt_cost_test
   alter_attribute_test
+  alter_repeat_test
   amass_protect_test
   animate_test
   animate_triggers_test
@@ -106,6 +107,7 @@ set(MOVECARD_STANDARD_TESTS
   morph_test
   multi_targets_test
   multiply_counter_test
+  must_block_test
   mutators_test
   ninjutsu_test
   optional_attack_cost_test
@@ -163,6 +165,7 @@ set(MOVECARD_STANDARD_TESTS
   turn_hooks_test
   undo_fidelity_test
   unless_pays_test
+  vote_test
   wheels_test
   x_paid_test
   zone_all_test
