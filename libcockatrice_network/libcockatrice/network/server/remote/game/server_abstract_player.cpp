@@ -676,6 +676,9 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         // The one place the card's per-card state is cleared for this move; a target without coordinates also wipes
         // the board attributes. Only a move between the stack and the battlefield keeps the active face.
         card->resetOnZoneChange(startzone->getName(), targetzone->getName(), !targetzone->hasCoords());
+        if (startzone->getName() != targetzone->getName()) {
+            card->setEntered(game->getTurnEpoch(), startzone->getName()); // THIS-TURN-ENTERED
+        }
         // RING-TEMPTS: a Ring-bearer another player gains control of stops being the Ring-bearer (CR 701.54c).
         if (startzone->getPlayer() != targetzone->getPlayer()) {
             card->setRingBearer(false);
@@ -1433,6 +1436,7 @@ Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
     card->setAnnotation(annotation);
     card->setDestroyOnZoneChange(destroyOnZoneChange);
     card->setFaceDown(faceDown);
+    card->setEntered(game->getTurnEpoch(), QString()); // THIS-TURN-ENTERED: a token comes from no zone
     zone->insertCard(card, xCoord, yCoord);
     sendCreateTokenEvents(zone, card, xCoord, yCoord, ges);
     if (zone->getName() == ZoneNames::TABLE) {

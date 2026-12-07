@@ -282,6 +282,13 @@ struct CardRulesState
     /// event record remembers the count to tell whether the card it names is still the same object. Z: counts the
     /// move, never cleared; R: no (server-only); U: yes (restore() brings the count back with the zone).
     int zoneChanges = 0;
+    /// THIS-TURN-ENTERED, server-only: the game's turn epoch in which this object entered the zone it is in and the
+    /// zone it came from (ZoneNames); -1 / empty when it has not moved. It entered "this turn" while the epoch is the
+    /// current one, so the record lapses with the turn and needs no cleanup. Z: rewritten by every move to another zone
+    /// (Server_AbstractPlayer::processMoveCard); R: no (server-only, the game keeps it across a reconnect and factsOf
+    /// exposes it to `ThisTurnEntered` selectors); U: yes (whole-struct snapshot, restore() brings it back with the zone).
+    int enteredEpoch = -1;
+    QString enteredFrom;
 
     /// What Server_Card::resetState() does to the rules fields: a new object as far as the rules are concerned.
     /// @p keepAnnotations keeps the chosen type and colour (a move onto the stack keeps them).
@@ -465,6 +472,20 @@ public:
     void setExerted(bool value)
     {
         rules.exerted = value;
+    }
+    /// THIS-TURN-ENTERED: entered its current zone in the turn with epoch @p epoch (Server_Game::getTurnEpoch).
+    bool enteredInTurn(int epoch) const
+    {
+        return rules.enteredEpoch >= 0 && rules.enteredEpoch == epoch;
+    }
+    const QString &getEnteredFrom() const
+    {
+        return rules.enteredFrom;
+    }
+    void setEntered(int epoch, const QString &from)
+    {
+        rules.enteredEpoch = epoch;
+        rules.enteredFrom = from;
     }
     /// TRIGGER-VALID-SADDLE: saddled in the turn with epoch @p epoch (Server_Game::getTurnEpoch).
     bool isSaddled(int epoch) const

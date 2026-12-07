@@ -156,6 +156,31 @@ bool parseNumeric(const QString &prop, QString &stat, QString &op, int &value, b
     return true;
 }
 
+/// THIS-TURN-ENTERED: `ThisTurnEntered`, `ThisTurnEnteredFrom_<Zone>` and their `!` forms. @p from is the server zone
+/// name the card must have come from (empty: any), @p negated is true for the `!` forms. False for anything else,
+/// including a zone word Forge does not use.
+bool parseEnteredProp(const QString &prop, QString &from, bool &negated)
+{
+    static const QHash<QString, QString> zones = {{"Battlefield", "table"}, {"Graveyard", "grave"}, {"Hand", "hand"},
+                                                  {"Library", "deck"},      {"Exile", "rfg"},       {"Stack", "stack"},
+                                                  {"Command", "command"}};
+    negated = prop.startsWith(QLatin1Char('!'));
+    const QString body = negated ? prop.mid(1) : prop;
+    from.clear();
+    if (body == QLatin1String("ThisTurnEntered")) {
+        return true;
+    }
+    if (!body.startsWith(QLatin1String("ThisTurnEnteredFrom_"))) {
+        return false;
+    }
+    const QString zone = body.mid(20);
+    if (!zones.contains(zone)) {
+        return false;
+    }
+    from = zones.value(zone);
+    return true;
+}
+
 /// `withFlying` / `withoutFlying`: the keyword and whether it is negated. Counter and other
 /// parameterised forms (`withCounterP1P1`) are not keywords.
 bool parseKeywordProp(const QString &prop, QString &keyword, bool &negated)
@@ -349,7 +374,7 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
         for (const QString &prop : term.props) {
             const bool negatedType = prop.startsWith(QLatin1String("non")) &&
                                      (typeProps().contains(prop.mid(3)) || subtypeProps().contains(prop.mid(3)));
-            QString stat, keyword, counterOp, counterKind;
+            QString stat, keyword, counterOp, counterKind, enteredFrom;
             bool flag = false;
             bool isX = false;
             int number = 0;
@@ -365,7 +390,7 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
             }
             if (!props.contains(prop) && !stateProps.contains(prop) && !negatedType && !isColorProp(prop) && !typeProps().contains(prop) && !subtypeProps().contains(prop) &&
                 !parseCounterProp(prop, counterOp, number, counterKind) && !numeric &&
-                !parseKeywordProp(prop, keyword, flag)) {
+                !parseKeywordProp(prop, keyword, flag) && !parseEnteredProp(prop, enteredFrom, flag)) {
                 selector.unsupported.append(prop);
             }
         }
@@ -385,6 +410,7 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
                                                              : hasType(card, term.base);
     for (const QString &prop : term.props) {
         Match m = Match::Yes;
+        bool enteredNegated = false;
         if (prop == QLatin1String("YouCtrl")) {
             m = card.youControl ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("OppCtrl") || prop == QLatin1String("YouDontCtrl")) {
@@ -408,6 +434,10 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
         } else if (prop == QLatin1String("EquippedBy") || prop == QLatin1String("EnchantedBy") ||
                    prop == QLatin1String("AttachedBy")) {
             m = card.sourceAttachedTo ? Match::Yes : Match::No;
+        } else if (QString from; parseEnteredProp(prop, from, enteredNegated)) {
+            // THIS-TURN-ENTERED: it entered its current zone this turn (from @p from when named).
+            const bool held = card.enteredThisTurn && (from.isEmpty() || card.enteredFromZone == from);
+            m = !card.enteredKnown ? Match::Unknown : (held != enteredNegated) ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("wasDealtDamageThisTurn")) {
             m = !card.dealtDamageKnown ? Match::Unknown : card.dealtDamage ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("equipped") || prop == QLatin1String("!equipped")) {
