@@ -597,6 +597,7 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 } else if (left && board.turnHistory->noWarpCast()) {
                     value = node.number2;
                 }
+            }
             break;
         case Node::HistoryMorbid:
             if (board.turnHistory) {

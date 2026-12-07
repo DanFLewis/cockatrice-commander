@@ -168,6 +168,10 @@ const char *kScripts[][2] = {
               "T:Mode$ Phase | Phase$ End of Turn | TriggerZones$ Battlefield | Execute$ TrigLife | CheckSVar$ X | "
               "SVarCompare$ GE2\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"
               "SVar:X:PlayerCountRegisteredOpponents$HighestLifeLostThisTurn\n"},
+    {"leftgrave", "Name:Test Leftgrave\nManaCost:2\nTypes:Artifact\n"
+                  "T:Mode$ Phase | Phase$ End of Turn | ValidPlayer$ Player | TriggerZones$ Battlefield | CheckSVar$ X | "
+                  "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"
+                  "SVar:X:Count$LeftGraveyardThisTurn Card.YouOwn\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -175,7 +179,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bell", "Test Bell", "Test Clock", "Test Watchman", "Test Herald", "Test Odd",
-                             "Test Sweeper", "Test Swarm Bell", "Test Gated", "Test Landgate", "Test History", "Test Bear", "Test Morbid", "Test Tax", "Test Quest"}) {
+                             "Test Sweeper", "Test Swarm Bell", "Test Gated", "Test Landgate", "Test History", "Test Bear", "Test Morbid", "Test Tax", "Test Quest", "Test Leftgrave"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -678,12 +682,14 @@ TEST_F(PhaseTriggersTest, RealCardPhaseGatesAreSupported)
     if (folder.isEmpty()) {
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
     }
-    for (const char *file : {"l/land_tax.txt", "b/bloodchief_ascension.txt", "d/defense_of_the_heart.txt"}) {
+    for (const char *file : {"l/land_tax.txt", "b/bloodchief_ascension.txt", "d/defense_of_the_heart.txt",
+                             "c/candlegrove_witch.txt", "a/axavar_fate_thief.txt", "g/gau_feral_youth.txt"}) {
         QFile f(folder + "/" + file);
         ASSERT_TRUE(f.open(QIODevice::ReadOnly)) << file;
         server.library.addScript(file, QString::fromUtf8(f.readAll()));
     }
-    for (const char *name : {"Land Tax", "Bloodchief Ascension", "Defense of the Heart"}) {
+    for (const char *name : {"Land Tax", "Bloodchief Ascension", "Defense of the Heart", "Candlegrove Witch",
+                             "Axavar, Fate Thief", "Gau, Feral Youth"}) {
         const auto found = server.library.find(name);
         ASSERT_TRUE(found) << name;
         const rules::FaceSupport support = rules::checkSupport(found.script->faces[found.face]);
@@ -691,6 +697,32 @@ TEST_F(PhaseTriggersTest, RealCardPhaseGatesAreSupported)
             EXPECT_FALSE(a.reasons.contains(QStringLiteral("trigger-param:Phase.CheckSVar"))) << name;
         }
     }
+}
+
+TEST_F(PhaseTriggersTest, LeftGraveyardGateOpensOnlyAfterACardLeft)
+{
+    startGame();
+    put(players[0], "Test Leftgrave");
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    CardToMove toGrave;
+    toGrave.set_card_id(bear->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&toGrave}, zone(players[0], ZoneNames::GRAVE),
+                                   0, 0),
+              Response::RespOk);
+    ASSERT_EQ(phase(players[0], 10), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()); // it entered the graveyard, none left
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
+    ASSERT_EQ(nextTurn(players[1]), Response::RespOk);
+    ASSERT_EQ(nextTurn(players[2]), Response::RespOk);
+    CardToMove toExile;
+    toExile.set_card_id(zone(players[0], ZoneNames::GRAVE)->getCards().first()->getId());
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::GRAVE), {&toExile}, zone(players[0], ZoneNames::EXILE),
+                                   0, 0),
+              Response::RespOk);
+    ASSERT_EQ(phase(players[0], 10), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1);
 }
 
 TEST_F(PhaseTriggersTest, CheckSVarOffersNothingWithoutTheFlag)
