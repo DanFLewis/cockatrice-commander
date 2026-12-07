@@ -76,6 +76,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeDebuffHandler());
     add(effecthandlers::makeFogHandler());
     add(effecthandlers::makeGoadHandler());
+    add(effecthandlers::makeAlterAttributeHandler());
 }
 
 EffectHandlerRegistry &EffectHandlerRegistry::instance()

@@ -81,6 +81,10 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
             }
         }
     }
+    // ALTER-ATTRIBUTE: a suspected creature has menace (CR 701.60).
+    if (card->isSuspected() && zone && zone->getName() == ZoneNames::TABLE && !keywords.contains(QStringLiteral("Menace"))) {
+        keywords.append(QStringLiteral("Menace"));
+    }
     return keywords;
 }
 
@@ -736,6 +740,10 @@ QString declareBlocker(Server_Game *game,
         // PUMP-HIDDEN-KW: a Pump (`KW$ HIDDEN CARDNAME can't block.`) until end of turn.
         if (hasKeyword(library, card, QString::fromLatin1(rules::kPumpCantBlock))) {
             return QStringLiteral("%1 can't block this turn").arg(name);
+        }
+        // ALTER-ATTRIBUTE: a suspected creature can't block (CR 701.60).
+        if (card->isSuspected()) {
+            return QStringLiteral("%1 is suspected and can't block").arg(name);
         }
         Server_Player *attackerOwner = findLivePlayer(game, attack->attackerPlayerId);
         Server_CardZone *attackerTable = attackerOwner ? attackerOwner->getZones().value(ZoneNames::TABLE) : nullptr;
