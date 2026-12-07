@@ -17,47 +17,47 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
-#include <QList>
-#include <iostream>
-#include <QString>
 #include <QFile>
+#include <QList>
 #include <QProcessEnvironment>
+#include <QString>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
-#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/rules/script_support.h>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -119,7 +119,6 @@ public:
     }
 };
 
-
 const char *kScripts[][2] = {
     {"scry_watcher", "Name:Test Scry Watcher\nManaCost:2\nTypes:Artifact\n"
                      "T:Mode$ Scry | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigLife\n"
@@ -135,20 +134,24 @@ const char *kScripts[][2] = {
     {"land_watcher", "Name:Test Land Watcher\nManaCost:2\nTypes:Artifact\n"
                      "T:Mode$ LandPlayed | ValidCard$ Land.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigLife\n"
                      "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
-    {"exile_land_watcher", "Name:Test Exile Land Watcher\nManaCost:2\nTypes:Artifact\n"
-                           "T:Mode$ LandPlayed | Origin$ Exile | ValidCard$ Land.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigLife\n"
-                           "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"exile_land_watcher",
+     "Name:Test Exile Land Watcher\nManaCost:2\nTypes:Artifact\n"
+     "T:Mode$ LandPlayed | Origin$ Exile | ValidCard$ Land.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"sa_land_watcher", "Name:Test SA Land Watcher\nManaCost:2\nTypes:Artifact\n"
-                        "T:Mode$ LandPlayed | ValidCard$ Land | ValidSA$ SpellAbility.MayPlaySource | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                        "T:Mode$ LandPlayed | ValidCard$ Land | ValidSA$ SpellAbility.MayPlaySource | TriggerZones$ "
+                        "Battlefield | Execute$ TrigLife\n"
                         "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"grower", "Name:Test Grower\nManaCost:2\nTypes:Creature Plant\nPT:1/1\n"
                "A:AB$ PutCounter | Cost$ 0 | Defined$ Self | CounterType$ P1P1 | CounterNum$ 2\n"
                "A:AB$ PutCounter | Cost$ 0 | Defined$ Self | CounterType$ OIL | CounterNum$ 1\n"
-               "T:Mode$ CounterAddedOnce | ValidCard$ Card.Self | CounterType$ P1P1 | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+               "T:Mode$ CounterAddedOnce | ValidCard$ Card.Self | CounterType$ P1P1 | TriggerZones$ Battlefield | "
+               "Execute$ TrigLife\n"
                "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
-    {"anycounter", "Name:Test Any Counter\nManaCost:2\nTypes:Enchantment\n"
-                   "T:Mode$ CounterAddedOnce | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigLife\n"
-                   "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"anycounter",
+     "Name:Test Any Counter\nManaCost:2\nTypes:Enchantment\n"
+     "T:Mode$ CounterAddedOnce | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -168,15 +171,18 @@ const char *kRealScripts[][2] = {
     {"b/basking_broodscale.txt", "broodscale"},
 };
 
-#define NEED_SCRIPTS()                                                                                                     if (realScript("f/flamespeaker_adept.txt").isEmpty()) {                                                                   GTEST_SKIP() << "FORGE_CARDSFOLDER not set";                                                                       }
+#define NEED_SCRIPTS()                                                                                                 \
+    if (realScript("f/flamespeaker_adept.txt").isEmpty()) {                                                            \
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";                                                                   \
+    }
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Scry Watcher", "Test Surveil Watcher", "Test Opp Scry Watcher", "Test Scry", "Test Surveil",
-                             "Test Land Watcher", "Test Exile Land Watcher", "Test SA Land Watcher", "Test Grower",
-                             "Test Any Counter", "Test Bear", "Flamespeaker Adept", "Dimir Spybug",
-                             "Dirtcowl Wurm", "Basking Broodscale"}) {
+    for (const char *name :
+         {"Test Scry Watcher", "Test Surveil Watcher", "Test Opp Scry Watcher", "Test Scry", "Test Surveil",
+          "Test Land Watcher", "Test Exile Land Watcher", "Test SA Land Watcher", "Test Grower", "Test Any Counter",
+          "Test Bear", "Flamespeaker Adept", "Dimir Spybug", "Dirtcowl Wurm", "Basking Broodscale"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -404,7 +410,6 @@ protected:
     }
 };
 
-
 TEST_F(TriggerModes3Test, ScryOffersScryToTheScryer)
 {
     startGame();
@@ -458,7 +463,8 @@ TEST_F(TriggerModes3Test, PlayingALandFromHandOffersLandPlayed)
     place(players[0], "Test SA Land Watcher", ZoneNames::TABLE);
     Server_Card *land = place(players[0], "Forest", ZoneNames::HAND);
     ASSERT_EQ(moveCmd(players[0], land, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
-    EXPECT_EQ(offers(players[0]).size(), 1) << "the watcher with no Origin$; the exile one and the ValidSA$ one stay quiet";
+    EXPECT_EQ(offers(players[0]).size(), 1)
+        << "the watcher with no Origin$; the exile one and the ValidSA$ one stay quiet";
 }
 
 TEST_F(TriggerModes3Test, ANonLandCardIsNotALandPlay)
