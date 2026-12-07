@@ -1,0 +1,41 @@
+#ifndef SERVER_CANT_TARGET_H
+#define SERVER_CANT_TARGET_H
+
+#include <QString>
+
+class Server_Game;
+class Server_Card;
+class Server_Player;
+
+namespace rules
+{
+class CardScriptLibrary;
+}
+
+/**
+ * CANT-TARGET: the `Mode$ CantTarget` statics (rules::CantTargetStatic) read from the live board on every targeting
+ * check. Nothing is stored, so nothing to clear on a zone change, undo or reconnect, and a restriction ends the moment
+ * its static's source leaves the battlefield. Answers empty with automation off; a static whose selector, condition or
+ * source can't be answered restricts nothing.
+ */
+namespace serverrules
+{
+
+/// Why the spell or ability @p targeting (put on the stack by @p caster) may not target @p card, which sits in
+/// @p card's own zone; empty when no static forbids it. @p targeting null means unknown: nothing is refused.
+QString cantTargetCardRefusal(Server_Game *game,
+                              const rules::CardScriptLibrary &library,
+                              const Server_Player *caster,
+                              const Server_Card *targeting,
+                              const Server_Card *card);
+
+/// The same for a targeted @p player.
+QString cantTargetPlayerRefusal(Server_Game *game,
+                                const rules::CardScriptLibrary &library,
+                                const Server_Player *caster,
+                                const Server_Card *targeting,
+                                const Server_Player *player);
+
+} // namespace serverrules
+
+#endif
