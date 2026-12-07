@@ -1241,6 +1241,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 spell = i;
             }
         }
+        if (cursor && cursor->castProbe &&
+            (spell == -1 || face.abilities[spell].api != QLatin1String("Charm"))) {
+            return QString(); // MODES-AT-CAST: nothing to ask; a probe never resolves anything
+        }
         const bool auraLostTarget = spell == -1 && face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QLatin1String("Aura")) &&
                                     card->getVanishedTargets() > 0 && arrowsFrom(caster, card).isEmpty();
         if (auraLostTarget) {
