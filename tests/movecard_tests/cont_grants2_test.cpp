@@ -19,44 +19,44 @@
 #include <QFile>
 #include <QList>
 #include <QProcessEnvironment>
-#include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/rules/script_support.h>
-#include <libcockatrice/rules/ability_grant.h>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -117,7 +117,6 @@ public:
         return &library;
     }
 };
-
 
 std::string makeDeck()
 {
@@ -221,22 +220,22 @@ protected:
     static Server_Card *put(Server_Player *player, const QString &name)
     {
         for (const char *from : {ZoneNames::DECK, ZoneNames::HAND}) {
-        const QList<Server_Card *> deck = zone(player, from)->getCards();
-        for (int i = 0; i < deck.size(); ++i) {
-            if (deck[i]->getName() == name) {
-                const QList<Server_Card *> before = zone(player, ZoneNames::TABLE)->getCards();
-                CardToMove move;
-                move.set_card_id(QLatin1String(from) == QLatin1String(ZoneNames::DECK) ? i : deck[i]->getId());
-                GameEventStorage ges;
-                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, ZoneNames::TABLE), 0, 0),
-                          Response::RespOk);
-                for (Server_Card *card : zone(player, ZoneNames::TABLE)->getCards()) {
-                    if (!before.contains(card)) {
-                        return card;
+            const QList<Server_Card *> deck = zone(player, from)->getCards();
+            for (int i = 0; i < deck.size(); ++i) {
+                if (deck[i]->getName() == name) {
+                    const QList<Server_Card *> before = zone(player, ZoneNames::TABLE)->getCards();
+                    CardToMove move;
+                    move.set_card_id(QLatin1String(from) == QLatin1String(ZoneNames::DECK) ? i : deck[i]->getId());
+                    GameEventStorage ges;
+                    EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, ZoneNames::TABLE), 0, 0),
+                              Response::RespOk);
+                    for (Server_Card *card : zone(player, ZoneNames::TABLE)->getCards()) {
+                        if (!before.contains(card)) {
+                            return card;
+                        }
                     }
                 }
             }
-        }
         }
         ADD_FAILURE() << "no " << name.toStdString();
         return nullptr;
@@ -297,7 +296,6 @@ protected:
     }
 };
 
-
 static int lifeOf(Server_Player *player)
 {
     for (const Server_Counter *c : player->getCounters()) {
@@ -321,7 +319,10 @@ static std::string keyOf(const Server_Card *grantor, const char *svar)
 class ContGrants2ActivateTest : public ContGrants2Test
 {
 protected:
-    Response::ResponseCode activate(Server_Player *player, Server_Card *card, const std::string &key, bool payCost,
+    Response::ResponseCode activate(Server_Player *player,
+                                    Server_Card *card,
+                                    const std::string &key,
+                                    bool payCost,
                                     Server_Card **token = nullptr)
     {
         Command_ActivateAbility cmd;

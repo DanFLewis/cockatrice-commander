@@ -1,10 +1,10 @@
 #include "ability_grant.h"
 
 #include "alt_cast_spec.h"
+#include "cost.h"
 #include "effect_registry.h"
 #include "keyword_grant.h"
 #include "mana_ability.h"
-#include "cost.h"
 #include "script_support.h"
 
 #include <QSet>
@@ -134,14 +134,14 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
     for (const QString &name : result.addSvars) {
         allHints = allHints && grantorFace.svars.value(name).trimmed().startsWith(QLatin1String("SVar:"));
     }
-    result.hintOnly = clean && result.abilities.isEmpty() && result.triggers.isEmpty() && result.statics.isEmpty() &&
-                      allHints;
+    result.hintOnly =
+        clean && result.abilities.isEmpty() && result.triggers.isEmpty() && result.statics.isEmpty() && allHints;
     result.runs = clean && result.statics.isEmpty() && everyAbility && !result.hintOnly &&
                   !(result.abilities.isEmpty() && result.triggers.isEmpty());
     result.manaOnly = result.present && !result.abilities.isEmpty() && result.triggers.isEmpty() &&
                       result.statics.isEmpty() && result.manaAbilities.size() == result.abilities.size();
-    result.triggerOnly = result.present && !result.triggers.isEmpty() && result.abilities.isEmpty() &&
-                         result.statics.isEmpty();
+    result.triggerOnly =
+        result.present && !result.triggers.isEmpty() && result.abilities.isEmpty() && result.statics.isEmpty();
     result.activatedOnly = result.present && !result.abilities.isEmpty() && result.triggers.isEmpty() &&
                            result.statics.isEmpty() && result.activatedAbilities.size() == result.abilities.size();
     return result;

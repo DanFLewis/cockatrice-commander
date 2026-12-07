@@ -74,10 +74,10 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     // CONT-GRANTS-2: a grant of AI-hint SVars only changes nothing; a mixed grant runs when each reader runs its part.
     const bool abilityGrantRuns =
         abilityGrant.hintOnly ||
-        (abilityGrant.supported() && (kAbilityGrantsRun || (kManaGrantsRun && abilityGrant.manaOnly) ||
-                                      (kTriggerGrantsRun && abilityGrant.triggerOnly) ||
-                                      (kActivatedGrantsRun && abilityGrant.activatedOnly) ||
-                                      (kManaGrantsRun && kTriggerGrantsRun && kActivatedGrantsRun && abilityGrant.runs)));
+        (abilityGrant.supported() &&
+         (kAbilityGrantsRun || (kManaGrantsRun && abilityGrant.manaOnly) ||
+          (kTriggerGrantsRun && abilityGrant.triggerOnly) || (kActivatedGrantsRun && abilityGrant.activatedOnly) ||
+          (kManaGrantsRun && kTriggerGrantsRun && kActivatedGrantsRun && abilityGrant.runs)));
     static const QSet<QString> allowed = {"Affected", "AffectedZone", "AddPower", "AddToughness"};
     // The generic AffectedDefined / AddKeyword reasons only stand when nothing more specific explains the refusal:
     // a readable AffectedDefined or a keyword grant that fails for another key is that key's problem.

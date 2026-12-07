@@ -209,9 +209,10 @@ TEST(AbilityGrant, HintSvarsAloneChangeNothing)
 
 TEST(AbilityGrant, AddSvarBesideTheGrantedLinesAndMixedGrantsRun)
 {
-    const CardFace cover = lord("S:Mode$ Continuous | Affected$ Creature.EnchantedBy | AddAbility$ ABDraw | AddSVar$ D\n"
-                                "SVar:ABDraw:AB$ Draw | Cost$ T | NumCards$ 1 | SubAbility$ D\n"
-                                "SVar:D:DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose\n");
+    const CardFace cover =
+        lord("S:Mode$ Continuous | Affected$ Creature.EnchantedBy | AddAbility$ ABDraw | AddSVar$ D\n"
+             "SVar:ABDraw:AB$ Draw | Cost$ T | NumCards$ 1 | SubAbility$ D\n"
+             "SVar:D:DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose\n");
     EXPECT_TRUE(grantOf(cover).activatedOnly);
     EXPECT_TRUE(checkStaticLine(cover, cover.statics.value(0)).isEmpty());
     const CardFace mixed = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ Mana & Dr\n"

@@ -70,8 +70,8 @@ constexpr bool kTriggerGrantsRun = true;
 constexpr bool kActivatedGrantsRun = true;
 
 /// CONT-GRANTS-2: whether the activate path pays @p costText for a granted ability: a cost v1 pays, or one with a
-/// single `Sac<N/...>` / `Discard<N/...>` / `Return<N/...>` part the ability-cost picker reads (`Sac<1/CARDNAME>` is the
-/// affected permanent) and the rest v1 pays. A part naming `OriginalHost` (the grantor) is not read.
+/// single `Sac<N/...>` / `Discard<N/...>` / `Return<N/...>` part the ability-cost picker reads (`Sac<1/CARDNAME>` is
+/// the affected permanent) and the rest v1 pays. A part naming `OriginalHost` (the grantor) is not read.
 bool grantedCostPayable(const QString &costText);
 
 /// The `Server_Card::offeredAbility` number of an ability token that stands for a granted ability. The token's
