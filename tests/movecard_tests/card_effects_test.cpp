@@ -2595,13 +2595,28 @@ TEST_F(CardEffectsTest, PutCounterAllMarksEveryMatchingPermanentAndUndoClearsThe
     EXPECT_TRUE(golem->getCounters().isEmpty());
 }
 
-TEST_F(CardEffectsTest, PlayerCountersAreNotResolvedByTheServer)
+TEST_F(CardEffectsTest, PlayerPoisonCounterIsPutByTheServer)
+{
+    startGame(true, true); // the poison counter is a commander-rules counter
+    const int poisonId = players[0]->getPoisonCounterId();
+    ASSERT_NE(poisonId, -1);
+    Server_Card *toxin = put(players[0], "Test Toxin", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], toxin, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(players[0]->getCounters().value(poisonId)->getCount(), 1);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(players[0]->getCounters().value(poisonId)->getCount(), 0);
+}
+
+TEST_F(CardEffectsTest, PlayerPoisonCounterIsRefusedWithoutCommanderRules)
 {
     startGame();
+    ASSERT_EQ(players[0]->getPoisonCounterId(), -1);
     Server_Card *toxin = put(players[0], "Test Toxin", ZoneNames::STACK);
     GameEventStorage ges;
     EXPECT_EQ(resolve(players[0], toxin, ges), Response::RespContextError);
-    EXPECT_TRUE(refusalOf(ges).contains("defined:PutCounter.You")) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(refusalOf(ges).contains("has no poison counter")) << refusalOf(ges).toStdString();
 }
 
 TEST_F(CardEffectsTest, TapWithoutAnArrowIsRefused)
