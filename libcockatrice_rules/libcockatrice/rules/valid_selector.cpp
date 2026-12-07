@@ -285,7 +285,7 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
                                         "wasCastFromHand", "wasCastFromYourHand",
                                         "wasCastFromYourHandByYou",
                                         "IsCommander", "IsNotCommander", "ChosenType", "ChosenColor", "IsRemembered", "!IsRemembered", "StrictlyOther",
-                                        "inZoneStack", "TargetedPlayerCtrl"};
+                                        "inZoneStack", "TargetedPlayerCtrl", "hasABasicLandType"};
     // VALID-SELECTOR-EXT: card-state properties the server reads from the card's facts.
     static const QSet<QString> stateProps = {"wasDealtDamageThisTurn", "equipped", "Attached", "!equipped", "!Attached"};
     ValidSelector selector;
@@ -412,6 +412,19 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
                 : card.castFromZone == QLatin1String("hand") && card.youControl ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("token")) {
             m = !card.tokenKnown ? Match::Unknown : card.isToken ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("hasABasicLandType")) {
+            // Has at least one basic land type (Plains, Island, Swamp, Mountain or Forest), whatever its card types.
+            m = Match::No;
+            for (const char *basic : {"Plains", "Island", "Swamp", "Mountain", "Forest"}) {
+                const Match t = hasType(card, QLatin1String(basic));
+                if (t == Match::Yes) {
+                    m = Match::Yes;
+                    break;
+                }
+                if (t == Match::Unknown) {
+                    m = Match::Unknown;
+                }
+            }
         } else if (QString stat, keyword; true) {
             bool flag = false;
             bool isX = false;
