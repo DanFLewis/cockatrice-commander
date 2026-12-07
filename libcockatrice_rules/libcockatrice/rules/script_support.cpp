@@ -1477,8 +1477,10 @@ QStringList pumpKeywords(const QString &kw, QStringList *unsupported)
 {
     static const QSet<QString> simple = {"Flying",        "Trample",   "Deathtouch", "Lifelink",       "First Strike",
                                          "Double Strike", "Vigilance", "Menace",     "Indestructible", "Hexproof",
-                                         "Reach",         "Haste",     "Shroud"}; // PUMP-PARAMS: targeting reads a
-                                                                                  // granted Shroud
+                                         "Reach",         "Haste",     "Shroud", // PUMP-PARAMS: targeting reads a granted Shroud
+                                         // COMBAT-STATICS: evasion a Pump grants; combat flags it on the attacker
+                                         // like a printed one (server_combat.cpp refreshIssues).
+                                         "Fear",          "Intimidate", "Skulk", "Shadow", "Horsemanship"};
     QStringList result;
     for (const QString &part : kw.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
         const QString keyword = part.trimmed();
