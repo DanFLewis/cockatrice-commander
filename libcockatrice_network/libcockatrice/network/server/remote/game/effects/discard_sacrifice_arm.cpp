@@ -17,6 +17,10 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
+#include <libcockatrice/utility/zone_names.h>
+#include "../server.h"
+#include "../server_room.h"
 
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
@@ -221,11 +225,41 @@ void executeDiscardStep(Server_Game *game, const Step &step, GameEventStorage &g
         for (const Server_Card *c : step.discarded) {
             ids.append(c->getId());
         }
-        moveCards(ges, p, hand, step.discarded, grave, 0);
+        // KW-MADNESS: the first discarded card with madness is exiled instead and its owner asked whether to cast it
+        // (one question at a time: any further madness card goes to the graveyard, to be cast by hand if wanted).
+        Server_Card *madnessCard = nullptr;
+        QList<Server_Card *> toGrave;
+        const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+        Server_CardZone *exileZone = p->getZones().value(ZoneNames::EXILE);
+        for (Server_Card *c : step.discarded) {
+            if (!madnessCard && library && exileZone && !game->getPendingResolve()) {
+                const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
+                    *library, serverrules::livePlayers(game), c, p, p, QStringLiteral("Hand"), QStringLiteral("Graveyard"));
+                if (!verdict.blocker && verdict.redirector == c && verdict.zone == QLatin1String(ZoneNames::EXILE)) {
+                    madnessCard = c;
+                    continue;
+                }
+            }
+            toGrave.append(c);
+        }
+        if (madnessCard) {
+            moveCards(ges, p, hand, {madnessCard}, exileZone, 0);
+        }
+        moveCards(ges, p, hand, toGrave, grave, 0);
         for (int id : ids) {
-            if (Server_Card *gone = grave->getCard(id)) {
+            Server_Card *gone = grave->getCard(id);
+            if (!gone && madnessCard && exileZone->getCard(id)) {
+                gone = exileZone->getCard(id);
+                gone->setMadness(Server_Card::MadnessPending);
+            }
+            if (gone) {
                 undoStep.discardedCardIds.append(id);
                 game->noteDiscard(gone, p->getPlayerId());
+            }
+        }
+        if (madnessCard) {
+            if (Server_Card *waiting = exileZone->getCard(ids.at(step.discarded.indexOf(madnessCard)))) {
+                p->openMadnessPrompt(waiting, ges);
             }
         }
         if (!undoStep.discardedCardIds.isEmpty()) {
@@ -243,7 +277,13 @@ QString checkDiscardUndo(Server_Game *game, const ResolveUndoStep &step)
         if (!grave || !p->getZones().value(ZoneNames::HAND)) {
             return QStringLiteral("%1's zones are unavailable").arg(p->getPlayerName());
         }
+        Server_CardZone *exile = p->getZones().value(ZoneNames::EXILE);
         for (int cardId : step.discardedCardIds) {
+            // KW-MADNESS: a madness card still waiting in exile for its owner's answer is undone with the discard.
+            const Server_Card *waiting = exile ? exile->getCard(cardId) : nullptr;
+            if (waiting && waiting->getMadness() == Server_Card::MadnessPending) {
+                continue;
+            }
             if (!grave->getCard(cardId)) {
                 return QStringLiteral("a card discarded by %1 is no longer in their graveyard")
                     .arg(p->getPlayerName());
@@ -257,7 +297,13 @@ void undoDiscardStep(Server_Game *game, const ResolveUndoStep &step, GameEventSt
         Server_Player *p = findLivePlayer(game, step.playerId);
         Server_CardZone *hand = p->getZones().value(ZoneNames::HAND);
         Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE);
+        Server_CardZone *exile = p->getZones().value(ZoneNames::EXILE);
         for (int k = step.discardedCardIds.size() - 1; k >= 0; --k) {
+            const Server_Card *waiting = exile ? exile->getCard(step.discardedCardIds.at(k)) : nullptr;
+            if (waiting && waiting->getMadness() == Server_Card::MadnessPending) {
+                // KW-MADNESS: withdraw the question; its fallback puts the card in the graveyard, which is then undone.
+                game->closePrompt(Event_PromptClosed::SUPERSEDED, QString(), ges);
+            }
             CardToMove ret;
             ret.set_card_id(step.discardedCardIds.at(k));
             mutators::moveCard(p, ges, grave, {&ret}, hand, -1, 0, false);

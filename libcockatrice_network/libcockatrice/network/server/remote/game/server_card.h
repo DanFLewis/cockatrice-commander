@@ -141,6 +141,11 @@ struct CardRulesState
     /// Z: on any move to a zone other than the stack; R: no; U: yes.
     QString castFromZone;
     int castTaxOwed = 0;
+    /// KW-MADNESS (CR 702.35), server-only: 1 while the card sits in exile after a discard waiting for its owner to
+    /// choose whether to cast it for its madness cost; 2 while it is on the stack cast that way (priced at the madness
+    /// cost). Z: Pending on any zone change, Cast on any move off the stack; R: no (server-only, the open prompt is the
+    /// client-visible part); U: yes (whole-struct snapshot; the discard undo also closes the prompt).
+    int madness = 0;
     /// KW-ETBCOUNTER, server-only: the zone the permanent was cast from, kept while it is on the battlefield after
     /// resolving from the stack (empty: it was not cast, e.g. put onto the battlefield). Z: set on stack -> battlefield
     /// from castFromZone, cleared on any other zone change; R: no (server-only); U: yes (whole-struct snapshot).
@@ -415,6 +420,20 @@ public:
     {
         rules.castFromZone = fromZone;
         rules.castTaxOwed = taxOwed;
+    }
+    enum MadnessState
+    {
+        MadnessNone = 0,
+        MadnessPending = 1,
+        MadnessCast = 2,
+    };
+    int getMadness() const
+    {
+        return rules.madness;
+    }
+    void setMadness(int state)
+    {
+        rules.madness = state;
     }
     const QString &getEnteredCastFrom() const
     {

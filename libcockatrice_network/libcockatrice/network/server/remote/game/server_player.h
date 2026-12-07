@@ -205,6 +205,12 @@ public:
     bool openCostPrompt(Server_Card *spell, const CostPayResult &result, CostPayRequest request, GameEventStorage &ges);
     /// ALT-COST-PICK: the answer to the pick prompt of a spell's alternative cost: pays the cost with it.
     Response::ResponseCode answerAltCostPay(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
+    /// KW-MADNESS: a card just discarded to exile for its madness (state Pending) asks its owner to cast it for the
+    /// madness cost; when the question can't be asked the card goes to the graveyard as the rule says.
+    void openMadnessPrompt(Server_Card *card, GameEventStorage &ges);
+    Response::ResponseCode answerMadness(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
+    /// KW-MADNESS: the card in exile (state Pending) goes to its owner's graveyard instead.
+    void madnessToGraveyard(int cardId, GameEventStorage &ges);
     /// KW-CREW-COST: opens the question that pays a Crew ability's cost, on the ability @p token of @p vehicle.
     bool openCrewPrompt(Server_Card *vehicle, Server_Card *token, int needed, const QList<CrewCandidate> &options,
                         GameEventStorage &ges);

@@ -1735,6 +1735,16 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                               : QStringLiteral("priced with its Flashback cost"));
                     }
                 }
+                // KW-MADNESS: a card cast from exile after being discarded is cast for its madness cost (CR 702.35).
+                if (spell->getMadness() == Server_Card::MadnessCast &&
+                    spell->getCastFromZone() == QLatin1String(ZoneNames::EXILE)) {
+                    const rules::AltCastSpec madness =
+                        rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Madness);
+                    if (madness.kind != rules::AltCastSpec::None) {
+                        cost = madness.cost;
+                        result.issues << QStringLiteral("priced with its madness cost");
+                    }
+                }
                 changes = costChanges(game, *library, spell, player, *spellFace, request.hasKicks || request.buyback);
                 if (!changes.vetoer.isEmpty()) {
                     result.costMayChange = true;

@@ -115,6 +115,10 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         ++zoneChanges; // a new object (rule 400.7)
         vanishedTargets = 0;
     }
+    // KW-MADNESS: waiting in exile ends with any move; a madness cast lasts while the card stays on the stack.
+    if (!toStack || (fromZone != toZone && madness == 1)) {
+        madness = 0;
+    }
     // KW-ETBCOUNTER: what a permanent was cast from survives the resolve (castFromZone is cleared just below).
     if (toTable && fromZone == ZoneNames::STACK) {
         enteredCastFrom = castFromZone;

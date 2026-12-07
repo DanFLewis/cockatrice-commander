@@ -54,6 +54,8 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         spec.kind = Multikicker;
     } else if (name == QLatin1String("Buyback")) {
         spec.kind = Buyback;
+    } else if (name == QLatin1String("Madness")) {
+        spec.kind = Madness;
     } else {
         return spec;
     }
