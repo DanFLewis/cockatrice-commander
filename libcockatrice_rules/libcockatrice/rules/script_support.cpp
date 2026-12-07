@@ -112,9 +112,9 @@ const QSet<QString> &commonParams()
 /// Parameters whose value must be a plain integer until expressions (X, Count$...) exist.
 const QSet<QString> &numericParams()
 {
-    static const QSet<QString> params = {"NumCards",   "LifeAmount", "NumDmg",     "AddPower", "AddToughness",
-                                         "CharmNum",   "MinCharmNum", "CounterNum", "NumAtt",   "NumDef",
-                                         "Amount", "DividedAsYouChoose"};
+    static const QSet<QString> params = {"NumCards", "LifeAmount",         "NumDmg",     "AddPower", "AddToughness",
+                                         "CharmNum", "MinCharmNum",        "CounterNum", "NumAtt",   "NumDef",
+                                         "Amount",   "DividedAsYouChoose", "Bolster"};
     return params;
 }
 
@@ -293,7 +293,8 @@ bool isCounterApi(const QString &api)
 /// `Targeted$CardPower`), not only read as an integer.
 const QSet<QString> &computedAmountParams()
 {
-    static const QSet<QString> params = {"NumCards", "LifeAmount", "NumDmg", "CounterNum", "NumAtt", "NumDef", "CharmNum", "MinCharmNum"};
+    static const QSet<QString> params = {"NumCards", "LifeAmount", "NumDmg",      "CounterNum", "NumAtt",
+                                         "NumDef",   "CharmNum",   "MinCharmNum", "Bolster"};
     return params;
 }
 
