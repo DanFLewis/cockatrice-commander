@@ -171,6 +171,7 @@ set(MOVECARD_STANDARD_TESTS
   target_unique_test
   targets_many_test
   tgtzone_stack_test
+  this_turn_entered_test
   token_ateot_test
   token_attached_test
   token_attacking_test
@@ -179,6 +180,7 @@ set(MOVECARD_STANDARD_TESTS
   trigger_gates_3_test
   trigger_gates_test
   trigger_modes_3_test
+  trigger_modes_4_test
   trigger_zones_test
   turn_history_test
   turn_hooks_test
