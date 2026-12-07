@@ -113,32 +113,23 @@ const char *kScripts[][2] = {
     {"fog", "Name:Test Fog Bank\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantBlock | ValidCard$ Creature.Other\n"},
     // Real Forge scripts: Saga Creatures (webatrice #133).
     {"summon_bahamut",
-     "Name:Summon: Bahamut
-ManaCost:9
-Types:Enchantment Creature Saga Dragon
-PT:9/9
-"
-     "K:Chapter:4:DBDestroy,DBDestroy,DBDraw,DBDamage
-K:Flying
-"
-     "SVar:DBDestroy:DB$ Destroy | TargetMin$ 0 | TargetMax$ 1 | ValidTgts$ Permanent.nonLand | TgtPrompt$ Select up to one target nonland permanent | SpellDescription$ Destroy up to one target nonland permanent.
-"
-     "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 2 | SpellDescription$ Draw two cards.
-"
-     "SVar:DBDamage:DB$ DealDamage | Defined$ Player.Opponent | NumDmg$ X | SpellDescription$ Mega Flare.
-"
-     "SVar:X:Count$Valid Permanent.YouCtrl+Other$CardManaCost
-"},
+     "Name:Summon: Bahamut\n"
+     "ManaCost:9\n"
+     "Types:Enchantment Creature Saga Dragon\n"
+     "PT:9/9\n"
+     "K:Chapter:4:DBDestroy,DBDestroy,DBDraw,DBDamage\n"
+     "K:Flying\n"
+     "SVar:DBDestroy:DB$ Destroy | TargetMin$ 0 | TargetMax$ 1 | ValidTgts$ Permanent.nonLand | SpellDescription$ Destroy up to one target nonland permanent.\n"
+     "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 2 | SpellDescription$ Draw two cards.\n"
+     "SVar:DBDamage:DB$ DealDamage | Defined$ Player.Opponent | NumDmg$ X | SpellDescription$ Mega Flare.\n"
+     "SVar:X:Count$Valid Permanent.YouCtrl+Other$CardManaCost\n"},
     {"summon_choco_mog",
-     "Name:Summon: Choco/Mog
-ManaCost:2 W
-Types:Enchantment Creature Saga Bird Moogle
-PT:3/3
-"
-     "K:Chapter:4:DBStampede,DBStampede,DBStampede,DBStampede
-"
-     "SVar:DBStampede:DB$ PumpAll | NumAtt$ +1 | ValidCards$ Creature.YouCtrl+Other | SpellDescription$ Stampede!
-"},
+     "Name:Summon: Choco/Mog\n"
+     "ManaCost:2 W\n"
+     "Types:Enchantment Creature Saga Bird Moogle\n"
+     "PT:3/3\n"
+     "K:Chapter:4:DBStampede,DBStampede,DBStampede,DBStampede\n"
+     "SVar:DBStampede:DB$ PumpAll | NumAtt$ +1 | ValidCards$ Creature.YouCtrl+Other | SpellDescription$ Stampede!\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"tapper", "Name:Test Tapper\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
                "T:Mode$ Taps | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigLife\n"
@@ -383,6 +374,11 @@ TEST_F(CombatTest, SagaCreaturesAttackAndBlock)
     ASSERT_NE(choco, nullptr);
     ASSERT_NE(theirBahamut, nullptr);
     ASSERT_NE(theirChoco, nullptr);
+    {
+        // The command wrapper recomputes statics after a move; a direct moveCard does not.
+        GameEventStorage recompute;
+        game->recomputeStatics(recompute);
+    }
     EXPECT_EQ(bahamut->getPT(), "9/9");
     EXPECT_EQ(choco->getPT(), "3/3");
 
