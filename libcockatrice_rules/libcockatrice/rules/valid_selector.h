@@ -102,6 +102,12 @@ struct CardFacts
     /// `Attached`: the card is attached to another permanent (an Equipment, Aura or Fortification that is on something).
     bool attachedKnown = false;
     bool attached = false;
+    /// THIS-TURN-ENTERED: `ThisTurnEntered` / `ThisTurnEnteredFrom_<Zone>`: the card entered the zone it is in during the
+    /// current turn, and the zone it came from (`table`, `grave`, `hand`, `deck`, `rfg`, `stack`, `command`; empty when
+    /// it did not move this turn). enteredKnown is false where the server's per-card record is not read.
+    bool enteredKnown = false;
+    bool enteredThisTurn = false;
+    QString enteredFromZone;
 };
 
 /// CHOSEN-STATE: a face's colours as full names in WUBRG order, from its `Colors:` line (`red`, `white,blue`) when it
