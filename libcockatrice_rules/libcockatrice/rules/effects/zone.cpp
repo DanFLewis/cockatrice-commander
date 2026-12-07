@@ -122,16 +122,17 @@ QStringList alternativeReasons(const ScriptAbility &ability)
     return {};
 }
 
-/// CHANGEZONE-V5: `DefinedPlayer$` on an untargeted pick or search: each named player picks from their own zone. The forms
-/// are the ones that need no trigger record (You, Player, Opponent, Player.Opponent, Player.Other) and the targeted
-/// spell's or permanent's controller; another player's pick can't be remembered or imprinted.
+/// CHANGEZONE-V5: `DefinedPlayer$` on an untargeted pick or search: each named player picks from their own zone. The
+/// forms are the ones that need no trigger record (You, Player, Opponent, Player.Opponent, Player.Other) and the
+/// targeted spell's or permanent's controller; another player's pick can't be remembered or imprinted.
 QStringList definedPlayerReasons(const ScriptAbility &ability)
 {
     if (!ability.has(QStringLiteral("DefinedPlayer"))) {
         return {};
     }
     const QString who = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
-    static const QSet<QString> forms = {"You", "Player", "Opponent", "Player.Opponent", "Player.Other", "TargetedController"};
+    static const QSet<QString> forms = {
+        "You", "Player", "Opponent", "Player.Opponent", "Player.Other", "TargetedController"};
     const bool others = who != QLatin1String("You");
     if (!forms.contains(who) ||
         (others && (ability.has(QStringLiteral("Imprint")) || ability.has(QStringLiteral("RememberChanged"))))) {
@@ -144,9 +145,9 @@ QStringList definedPlayerReasons(const ScriptAbility &ability)
 /// library (top or bottom). `Optional$ You` and `Mandatory$` only decide whether the caster may decline.
 QStringList checkChangeZoneFromHand(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"Origin",    "Destination", "LibraryPosition", "ChangeNum",       "ChangeType",
-                                          "Mandatory", "Tapped",      "Hidden",          "RememberChanged", "SelectPrompt",
-                                          "ChangeTypeDesc", "Imprint", "DefinedPlayer"};
+    static const QSet<QString> allowed = {
+        "Origin", "Destination",     "LibraryPosition", "ChangeNum",      "ChangeType", "Mandatory",    "Tapped",
+        "Hidden", "RememberChanged", "SelectPrompt",    "ChangeTypeDesc", "Imprint",    "DefinedPlayer"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     reasons.append(definedPlayerReasons(ability));
     if (ability.param(QStringLiteral("Optional")).trimmed() == QLatin1String("You")) {
@@ -178,9 +179,9 @@ QStringList checkChangeZoneFromHand(const ScriptAbility &ability, bool playerCho
 /// bottom) and exile. Another player's graveyard (`DefinedPlayer$`, `Chooser$`) stays manual.
 QStringList checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"Origin",    "Destination", "LibraryPosition", "ChangeNum",       "ChangeType",
-                                          "Mandatory", "Tapped",      "Hidden",          "RememberChanged", "SelectPrompt",
-                                          "ChangeTypeDesc", "Imprint", "DefinedPlayer"};
+    static const QSet<QString> allowed = {
+        "Origin", "Destination",     "LibraryPosition", "ChangeNum",      "ChangeType", "Mandatory",    "Tapped",
+        "Hidden", "RememberChanged", "SelectPrompt",    "ChangeTypeDesc", "Imprint",    "DefinedPlayer"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     reasons.append(definedPlayerReasons(ability));
     if (ability.param(QStringLiteral("Optional")).trimmed() == QLatin1String("You")) {
@@ -212,8 +213,9 @@ QStringList checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool play
 QStringList checkChangeZoneFromBattlefieldPick(const ScriptAbility &ability, bool playerChosen,
                                                const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"Origin",    "Destination", "LibraryPosition", "ChangeNum",       "ChangeType",
-                                          "Mandatory", "Hidden",      "SelectPrompt",    "ChangeTypeDesc", "DefinedPlayer"};
+    static const QSet<QString> allowed = {"Origin",         "Destination",  "LibraryPosition", "ChangeNum",
+                                          "ChangeType",     "Mandatory",    "Hidden",          "SelectPrompt",
+                                          "ChangeTypeDesc", "DefinedPlayer"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     reasons.append(definedPlayerReasons(ability));
     reasons.append(checkChangeNum(ability, svars));

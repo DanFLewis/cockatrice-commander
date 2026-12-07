@@ -10,26 +10,25 @@
 // hidden state that is not kept.
 
 #include "../effect_handler.h"
-#include "defined_choosers.h"
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
-
+#include "defined_choosers.h"
 #include "server_response_containers.h"
-#include "../server_mutators.h"
 
+#include <QSet>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/command_shuffle.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/link_condition.h>
 #include <libcockatrice/rules/replacement_spec.h>
-#include <QSet>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/rules/zone_move_spec.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -254,10 +253,10 @@ QString planSearchBy(const rules::ScriptAbility &link,
     // `Shuffle$ False` is automated only when a later link shuffles (the support check); the move itself doesn't.
     const bool shuffle = link.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False");
     const QString destination = spec.destination == Zone::Battlefield ? QString(ZoneNames::TABLE)
-                                : spec.destination == Zone::Hand       ? QString(ZoneNames::HAND)
-                                : spec.destination == Zone::Graveyard  ? QString(ZoneNames::GRAVE)
-                                : spec.destination == Zone::Library    ? QString(ZoneNames::DECK)
-                                                                       : QString(ZoneNames::EXILE);
+                                : spec.destination == Zone::Hand      ? QString(ZoneNames::HAND)
+                                : spec.destination == Zone::Graveyard ? QString(ZoneNames::GRAVE)
+                                : spec.destination == Zone::Library   ? QString(ZoneNames::DECK)
+                                                                      : QString(ZoneNames::EXILE);
     Server_CardZone *deck = searcher ? searcher->getZones().value(ZoneNames::DECK) : nullptr;
     if (!deck) {
         return QStringLiteral("the library is unavailable");
