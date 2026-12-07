@@ -98,6 +98,7 @@ set(MOVECARD_STANDARD_TESTS
   multi_targets_test
   multiply_counter_test
   mutators_test
+  ninjutsu_test
   optional_attack_cost_test
   pay_cost_test
   peek_reveal_test

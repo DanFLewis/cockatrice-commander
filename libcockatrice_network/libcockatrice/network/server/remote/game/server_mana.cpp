@@ -2,6 +2,7 @@
 
 #include "effect_support.h"
 #include "server_arrow.h"
+#include "server_combat.h"
 #include "server_card.h"
 #include "server_gap_recorder.h"
 #include "server_cardzone.h"
@@ -1120,8 +1121,24 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         if (auto *gainer = qobject_cast<Server_Player *>(game->getPlayers().value(record.altLifePlayer, nullptr))) {
             gainer->changeLife(-record.altLifeAmount, ges);
         }
+        QMap<QPair<int, int>, int> restoredIds;
         for (auto it = record.altLeft.crbegin(); it != record.altLeft.crend(); ++it) {
-            creaturedamage::undoLeaveStep(game, *it, ges);
+            const auto ids = creaturedamage::undoLeaveStep(game, *it, ges);
+            for (auto idIt = ids.cbegin(); idIt != ids.cend(); ++idIt) {
+                restoredIds.insert(idIt.key(), idIt.value());
+            }
+        }
+        if (record.ninjaRecorded) {
+            // KW-NINJUTSU: the returned attacker is back on the battlefield; it attacks the same defender again.
+            CombatAttack attack;
+            attack.attackerPlayerId = player->getPlayerId();
+            attack.attackerCardId = restoredIds.value({player->getPlayerId(), record.ninjaCardId}, record.ninjaCardId);
+            attack.defenderPlayerId = record.ninjaDefenderPlayer;
+            attack.defenderCardId = record.ninjaDefenderCard;
+            attack.enteredAttacking = record.ninjaEnteredAttacking;
+            game->getCombat().setAttack(attack);
+            game->getCombat().clearNinjutsuDefender(record.cardId);
+            combat::sendChanged(game, ges);
         }
         if (record.turnHistoryBefore) {
             game->restoreTurnHistory(record.turnHistoryBefore, record.turnHistoryEpoch);
@@ -1505,7 +1522,8 @@ void applyAltPicks(Server_Game *game,
                    GameEventStorage &ges,
                    ManaRecord &record,
                    QStringList &issues,
-                   QList<rules::CardFacts> *paidFacts = nullptr)
+                   QList<rules::CardFacts> *paidFacts = nullptr,
+                   int abilityTokenId = -1)
 {
     if (pick.kind == rules::AltCostPick::OpponentGainsLife) {
         auto *opponent = qobject_cast<Server_Player *>(game->getPlayers().value(chosen.value(0), nullptr));
@@ -1562,6 +1580,17 @@ void applyAltPicks(Server_Game *game,
             continue;
         }
         const QString destination = sacrifice ? QString(ZoneNames::GRAVE) : QString(ZoneNames::HAND);
+        // KW-NINJUTSU: an attacker returned as a cost leaves combat; remember whom it attacked for the card that replaces it.
+        if (!sacrifice && abilityTokenId >= 0 && !record.ninjaRecorded) {
+            if (const CombatAttack *attack = game->getCombat().findAttack(player->getPlayerId(), card->getId())) {
+                record.ninjaRecorded = true;
+                record.ninjaCardId = card->getId();
+                record.ninjaDefenderPlayer = attack->defenderPlayerId;
+                record.ninjaDefenderCard = attack->defenderCardId;
+                record.ninjaEnteredAttacking = attack->enteredAttacking;
+                game->getCombat().setNinjutsuDefender(abilityTokenId, attack->defenderPlayerId, attack->defenderCardId);
+            }
+        }
         ResolveUndoStep step;
         step.kind = ResolveUndoStep::LeaveBattlefield;
         step.leftBattlefield.append(
@@ -1907,7 +1936,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (spell->isOfferedAbility() && !request.hasCost && !request.altCost && costProblems.isEmpty() && library) {
         int pickParts = 0;
         for (const rules::CostPart &part : cost.parts) {
-            pickParts += (part.kind == QLatin1String("Sac") || part.kind == QLatin1String("Discard")) ? 1 : 0;
+            pickParts += (part.kind == QLatin1String("Sac") || part.kind == QLatin1String("Discard") ||
+                          part.kind == QLatin1String("Return"))
+                             ? 1
+                             : 0;
         }
         if (pickParts == 1) {
             rules::AltCostPick pick;
@@ -1958,7 +1990,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         altNeeded.count = pick.count;
                         altNeeded.text = QStringLiteral("Choose %1 card(s) to %2 for %3")
                                              .arg(pick.count)
-                                             .arg(pick.kind == rules::AltCostPick::Discard ? QStringLiteral("discard") : QStringLiteral("sacrifice"), result.cardName);
+                                             .arg(pick.kind == rules::AltCostPick::Discard ? QStringLiteral("discard")
+                                                  : pick.kind == rules::AltCostPick::ReturnToHand ? QStringLiteral("return to your hand")
+                                                                                                  : QStringLiteral("sacrifice"),
+                                                  result.cardName);
                         const QString zoneName = pick.kind == rules::AltCostPick::Discard ? QString(ZoneNames::HAND) : QString(ZoneNames::TABLE);
                         for (const Server_Card *candidate : candidates) {
                             altNeeded.options.append({candidate->getId(), candidate->getName(), player->getPlayerId(), zoneName});
@@ -2379,8 +2414,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (altPickSpec && !altChosen.isEmpty()) {
         QList<rules::CardFacts> paidFacts;
         applyAltPicks(game, player, *library, *altPickSpec, altChosen, *ges, record, result.issues,
-                      abilityPicked ? &paidFacts : nullptr);
-        if (abilityPicked) {
+                      abilityPicked ? &paidFacts : nullptr, abilityPicked ? spell->getId() : -1);
+        if (abilityPicked && altPickSpec->kind == rules::AltCostPick::ReturnToHand) {
+            record.paidRecorded = false; // nothing was paid with cards LKI-wise; the return is undone by altLeft
+        } else if (abilityPicked) {
             const bool discard = altPickSpec->kind == rules::AltCostPick::Discard;
             spell->setPaidCards(discard ? std::nullopt : std::optional<QList<rules::CardFacts>>(paidFacts),
                                 discard ? std::optional<QList<rules::CardFacts>>(paidFacts) : std::nullopt);
