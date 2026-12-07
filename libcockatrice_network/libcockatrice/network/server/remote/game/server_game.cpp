@@ -1223,6 +1223,13 @@ void Server_Game::noteSacrificed(int playerId, int ownerId, const rules::CardFac
     editTurnHistory().addSacrifice(sac);
 }
 
+void Server_Game::noteCardEntered(const QObject *card, const QString &from)
+{
+    if (automateCardEffects) {
+        editTurnHistory().entered.insert(reinterpret_cast<quintptr>(card), from);
+    }
+}
+
 void Server_Game::recordTurnHistory(const TriggerEvent &event)
 {
     if (!automateCardEffects) {
