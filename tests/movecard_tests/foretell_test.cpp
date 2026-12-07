@@ -17,32 +17,34 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
 #include <QList>
+#include <QProcessEnvironment>
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
-#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
-#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/response_card_support.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/response_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
@@ -112,10 +114,23 @@ const char *kScripts[][2] = {
     {"plainspell", "Name:Test Plain Spell\nManaCost:R\nTypes:Instant\nA:SP$ GainLife | Cost$ R | Defined$ You | LifeAmount$ 2\n"},
 };
 
+/// The real script of @p file ("s/saw_it_coming.txt") from FORGE_CARDSFOLDER, or an empty string.
+QString realScript(const QString &file)
+{
+    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    QFile f(folder + "/" + file);
+    return !folder.isEmpty() && f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+}
+
+const char *kRealScripts[][2] = {
+    {"s/saw_it_coming.txt", "saw it coming"},
+    {"d/doomskar.txt", "doomskar"},
+};
+
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Foreteller", "Test Plain Spell"}) {
+    for (const char *name : {"Test Foreteller", "Test Plain Spell", "Saw It Coming", "Doomskar"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -153,6 +168,12 @@ protected:
         rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
+        }
+        for (const auto &[file, key] : kRealScripts) {
+            const QString text = realScript(file);
+            if (!text.isEmpty()) {
+                server.library.addScript(key, text);
+            }
         }
         for (int i = 0; i < 2; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -335,6 +356,43 @@ protected:
         return zone(players[0], to)->getCards().isEmpty() ? nullptr : zone(players[0], to)->getCards().last();
     }
 
+    Server_Card *foretellWith(const QString &name, GameEventStorage &ges)
+    {
+        Server_Card *card = toHand(name);
+        if (!card) {
+            return nullptr;
+        }
+        CardToMove m;
+        m.set_card_id(card->getId());
+        m.set_face_down(true);
+        EXPECT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::HAND), {&m}, zone(players[0], ZoneNames::EXILE),
+                                       0, 0),
+                  Response::RespOk);
+        return zone(players[0], ZoneNames::EXILE)->getCards().last();
+    }
+
+    static void setPool(Server_Player *player, const char *name, int value)
+    {
+        for (Server_Counter *c : player->getCounters()) {
+            if (c->getName() == QLatin1String(name)) {
+                ASSERT_TRUE(c->setCount(value) || c->getCount() == value);
+                return;
+            }
+        }
+        ADD_FAILURE() << "no counter " << name;
+    }
+
+    /// True when any event in @p ges names @p name (a face-down card must not be named).
+    static bool names(const GameEventStorage &ges, const QString &name)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            if (QString::fromStdString(item->getGameEvent().DebugString()).contains(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     Server_Card *foretell(const QString &name = QStringLiteral("Test Foreteller"))
     {
         Server_Card *card = toHand(name);
@@ -476,6 +534,118 @@ TEST_F(ForetellTest, ForetoldStateEndsWhenTheSpellIsTakenBackToExile)
     Server_Card *exiled = move(spell, ZoneNames::STACK, ZoneNames::EXILE, true);
     ASSERT_NE(exiled, nullptr);
     EXPECT_EQ(exiled->getForetoldEpoch(), -1);
+}
+
+#define NEED_SCRIPTS()                                                                                                 \
+    if (realScript("s/saw_it_coming.txt").isEmpty() || realScript("d/doomskar.txt").isEmpty()) {                       \
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";                                                                   \
+    }
+
+// FORETELL-PAY: Saw It Coming foretold with exactly {2} floating spends it; undo mana refunds it and returns the card
+// to hand, and nothing names the face-down card.
+TEST_F(ForetellTest, SawItComingForetellSpendsTwoAndUndoReturnsItToHand)
+{
+    NEED_SCRIPTS();
+    startGame();
+    setPool(players[0], "u", 1);
+    setPool(players[0], "x", 1);
+    GameEventStorage ges;
+    Server_Card *card = foretellWith(QStringLiteral("Saw It Coming"), ges);
+    ASSERT_NE(card, nullptr);
+    EXPECT_TRUE(card->getFaceDown());
+    EXPECT_EQ(card->getForetoldEpoch(), game->getTurnEpoch());
+    EXPECT_EQ(totalPool(players[0]), 0);
+    ASSERT_EQ(noticesOf(ges, Event_GameLogNotice::COST_PAID).size(), 1);
+    EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::COST_PAID).first().value(), 2);
+    EXPECT_FALSE(names(ges, QStringLiteral("Saw It Coming")));
+
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoMana(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "u"), 1);
+    EXPECT_EQ(pool(players[0], "x"), 1);
+    EXPECT_TRUE(zone(players[0], ZoneNames::EXILE)->getCards().isEmpty());
+    ASSERT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore + 1);
+    Server_Card *back = zone(players[0], ZoneNames::HAND)->getCards().last();
+    EXPECT_EQ(back->getName(), QStringLiteral("Saw It Coming"));
+    EXPECT_EQ(back->getForetoldEpoch(), -1);
+}
+
+// Undo is refused once the foretold card has left exile (here: cast on a later turn); the payment stays.
+TEST_F(ForetellTest, SawItComingUndoRefusedAfterTheCardLeftExile)
+{
+    NEED_SCRIPTS();
+    startGame();
+    setPool(players[0], "x", 2);
+    GameEventStorage ges;
+    Server_Card *card = foretellWith(QStringLiteral("Saw It Coming"), ges);
+    ASSERT_NE(card, nullptr);
+    game->setActivePlayer(1);
+    game->setActivePlayer(0);
+    Server_Card *spell = move(card, ZoneNames::EXILE, ZoneNames::STACK, false);
+    ASSERT_NE(spell, nullptr);
+    const Response_PayCost re = preview(spell);
+    EXPECT_EQ(re.cost(), "1 U");
+    GameEventStorage undoGes;
+    EXPECT_NE(undoMana(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(totalPool(players[0]), 0);
+}
+
+// Doomskar with a mixed pool of three: more than one way to pay {2}, so nothing is spent and a notice says to pay by
+// hand; the card is still foretold and later priced {1}{W}{W}.
+TEST_F(ForetellTest, DoomskarMixedPoolIsLeftToThePlayer)
+{
+    NEED_SCRIPTS();
+    startGame();
+    setPool(players[0], "w", 1);
+    setPool(players[0], "u", 1);
+    setPool(players[0], "r", 1);
+    GameEventStorage ges;
+    Server_Card *card = foretellWith(QStringLiteral("Doomskar"), ges);
+    ASSERT_NE(card, nullptr);
+    EXPECT_EQ(card->getForetoldEpoch(), game->getTurnEpoch());
+    EXPECT_EQ(totalPool(players[0]), 3);
+    EXPECT_TRUE(reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).contains(QStringLiteral("pay {2} by hand")));
+    EXPECT_FALSE(names(ges, QStringLiteral("Doomskar")));
+    game->setActivePlayer(1);
+    game->setActivePlayer(0);
+    Server_Card *spell = move(card, ZoneNames::EXILE, ZoneNames::STACK, false);
+    ASSERT_NE(spell, nullptr);
+    EXPECT_EQ(preview(spell).cost(), "1 W W");
+}
+
+// Doomskar with an empty pool: the move still happens, foretold, with a pay-by-hand notice.
+TEST_F(ForetellTest, DoomskarEmptyPoolStillForetells)
+{
+    NEED_SCRIPTS();
+    startGame();
+    GameEventStorage ges;
+    Server_Card *card = foretellWith(QStringLiteral("Doomskar"), ges);
+    ASSERT_NE(card, nullptr);
+    EXPECT_EQ(card->getForetoldEpoch(), game->getTurnEpoch());
+    EXPECT_TRUE(reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).contains(QStringLiteral("short")));
+}
+
+// Automation off, or an opponent's turn: nothing is charged.
+TEST_F(ForetellTest, NothingChargedWithAutomationOff)
+{
+    NEED_SCRIPTS();
+    startGame(false);
+    setPool(players[0], "x", 2);
+    GameEventStorage ges;
+    ASSERT_NE(foretellWith(QStringLiteral("Saw It Coming"), ges), nullptr);
+    EXPECT_EQ(totalPool(players[0]), 2);
+}
+
+TEST_F(ForetellTest, NothingChargedOnAnotherPlayersTurn)
+{
+    NEED_SCRIPTS();
+    startGame();
+    game->setActivePlayer(1);
+    setPool(players[0], "x", 2);
+    GameEventStorage ges2;
+    ASSERT_NE(foretellWith(QStringLiteral("Saw It Coming"), ges2), nullptr);
+    EXPECT_EQ(totalPool(players[0]), 2);
 }
 
 TEST(ForetellSpec, ForetellKeywordIsRecognisedWithItsCost)
