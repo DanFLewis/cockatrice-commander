@@ -158,9 +158,16 @@ rules::ManaPool unlessPayment(const rules::Cost &cost, const rules::ManaPool &po
 /// amount can't be known (a manual cast that charged no X). @p free is set when the amount is zero or less: nothing
 /// is owed, so the payer has paid.
 bool unlessOwed(const rules::UnlessSpec &unless, const QString &literalText, const EffectPlanContext &ctx,
-                rules::Cost &cost, QString &text, bool &free)
+                rules::Cost &cost, QString &text, bool &free, int times = 0)
 {
     free = false;
+    if (!unless.perCounter.isEmpty()) {
+        // KW-CUMULATIVE-UPKEEP: the literal mana cost is owed once per counter (@p times, worked out by the caller).
+        free = times <= 0;
+        cost = rules::Cost().plus(unless.cost, qMax(0, times));
+        text = QStringLiteral("%1 x%2").arg(literalText).arg(qMax(0, times));
+        return true;
+    }
     if (!unless.variable) {
         cost = unless.cost;
         text = literalText;
@@ -1731,8 +1738,29 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     rules::Cost owedCost;
                     QString costText;
                     bool owedFree = false;
+                    // KW-CUMULATIVE-UPKEEP: counters of the type on the source now, plus those earlier links of this
+                    // resolve put on it (the age counter goes on first, and counts).
+                    int perCounterTimes = 0;
+                    if (!unless.perCounter.isEmpty() && !sourcePermanent) {
+                        halted = true;
+                        prompts.refusal = QStringLiteral("this permanent is no longer on the battlefield; resolve it by hand");
+                        return;
+                    }
+                    if (!unless.perCounter.isEmpty()) {
+                        const int counterId = sourcePermanent->counterIdForType(unless.perCounter);
+                        perCounterTimes = counterId >= 0 ? sourcePermanent->getCounter(counterId) : 0;
+                        for (const rules::ScriptAbility &earlier : std::as_const(chain)) {
+                            if (earlier.api == QLatin1String("PutCounter") &&
+                                earlier.param(QStringLiteral("Defined"), QStringLiteral("Self")).trimmed() ==
+                                    QLatin1String("Self") &&
+                                Server_Card::normalizeCounterType(earlier.param(QStringLiteral("CounterType"))) ==
+                                    Server_Card::normalizeCounterType(unless.perCounter)) {
+                                perCounterTimes += qMax(0, earlier.param(QStringLiteral("CounterNum"), QStringLiteral("1")).toInt());
+                            }
+                        }
+                    }
                     if (!unlessOwed(unless, link.param(QStringLiteral("UnlessCost")).trimmed(), unlessContext, owedCost,
-                                    costText, owedFree)) {
+                                    costText, owedFree, perCounterTimes)) {
                         halted = true;
                         prompts.refusal = QStringLiteral("can't work out what the payer owes (UnlessCost$ %1); "
                                                          "resolve it by hand")
@@ -4608,7 +4636,18 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
             case ResolveUndoStep::CardCounter: {
                 Server_Player *p = findLivePlayer(game, step.playerId);
                 Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-                if (!table || !table->getCard(step.cardId)) {
+                bool leftLater = false; // a later step of this resolve moved it away; its undo puts it back first
+                for (int later = stepIndex + 1; later < int(record.steps.size()) && !leftLater; ++later) {
+                    const ResolveUndoStep &laterStep = record.steps.at(later);
+                    if (laterStep.kind == ResolveUndoStep::LeaveBattlefield) {
+                        for (const ResolveSnapshotCard &snap : laterStep.leftBattlefield) {
+                            if (snap.playerId == step.playerId && snap.cardId == step.cardId) {
+                                leftLater = true;
+                            }
+                        }
+                    }
+                }
+                if (!leftLater && (!table || !table->getCard(step.cardId))) {
                     return QStringLiteral("a permanent whose counters changed is no longer on the battlefield");
                 }
                 break;
