@@ -1,0 +1,11 @@
+syntax = "proto2";
+import "admin_commands.proto";
+
+// Admin only. Marks items as handled: each is moved to the queue's handled/ subdirectory. An id
+// that is unknown or already handled is not an error, so a rerun is safe.
+message Command_AckSubmissions {
+    extend AdminCommand {
+        optional Command_AckSubmissions ext = 1018;
+    }
+    repeated string ids = 1;
+}

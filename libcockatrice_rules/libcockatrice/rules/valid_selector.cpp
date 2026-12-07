@@ -167,11 +167,13 @@ Match notType(Match m)
     return m == Match::Yes ? Match::No : m == Match::No ? Match::Yes : Match::Unknown;
 }
 
-/// `nonBlack` style colour exclusions and `MultiColor` (two or more colours).
+/// Colour properties: a colour (`White`), its exclusion (`nonBlack`), `Colorless` and `MultiColor`.
 bool isColorProp(const QString &prop)
 {
     static const QSet<QString> names = {"White", "Blue", "Black", "Red", "Green"};
-    return prop == QLatin1String("MultiColor") || (prop.startsWith(QLatin1String("non")) && names.contains(prop.mid(3)));
+    static const QSet<QString> words = {"MultiColor", "Colorless"};
+    return words.contains(prop) || names.contains(prop) ||
+           (prop.startsWith(QLatin1String("non")) && names.contains(prop.mid(3)));
 }
 
 Match colorPropMatch(const QString &prop, const CardFacts &card)
@@ -179,10 +181,17 @@ Match colorPropMatch(const QString &prop, const CardFacts &card)
     if (!card.colorsKnown) {
         return Match::Unknown;
     }
+    const int count = card.colors.size();
     if (prop == QLatin1String("MultiColor")) {
-        return card.colors.size() >= 2 ? Match::Yes : Match::No;
+        return count >= 2 ? Match::Yes : Match::No;
     }
-    return card.colors.contains(prop.mid(3), Qt::CaseInsensitive) ? Match::No : Match::Yes;
+    if (prop == QLatin1String("Colorless")) {
+        return count == 0 ? Match::Yes : Match::No;
+    }
+    if (prop.startsWith(QLatin1String("non"))) {
+        return card.colors.contains(prop.mid(3), Qt::CaseInsensitive) ? Match::No : Match::Yes;
+    }
+    return card.colors.contains(prop, Qt::CaseInsensitive) ? Match::Yes : Match::No;
 }
 
 } // namespace
@@ -247,7 +256,7 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX)
                                         "EnchantedBy", "AttachedBy", "YouOwn", "OppOwn", "attacking", "blocking",
                                         "nonToken", "!token", "token", "kicked",
                                         "IsCommander", "IsNotCommander", "ChosenType", "ChosenColor", "IsRemembered", "!IsRemembered", "StrictlyOther",
-                                        "inZoneStack"};
+                                        "inZoneStack", "TargetedPlayerCtrl"};
     ValidSelector selector;
     for (const QString &alternative : text.trimmed().split(QLatin1Char(','))) {
         const QString part = alternative.trimmed();
@@ -261,7 +270,8 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX)
             selector.unsupported.append(term.base.isEmpty() ? QStringLiteral("(empty)") : term.base);
         }
         for (const QString &prop : term.props) {
-            const bool negatedType = prop.startsWith(QLatin1String("non")) && typeProps().contains(prop.mid(3));
+            const bool negatedType = prop.startsWith(QLatin1String("non")) &&
+                                     (typeProps().contains(prop.mid(3)) || subtypeProps().contains(prop.mid(3)));
             QString stat, keyword, counterOp, counterKind;
             bool flag = false;
             bool isX = false;
@@ -296,6 +306,9 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
             m = card.youControl ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("YouOwn")) {
             m = !card.ownerKnown ? Match::Unknown : card.youOwn ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("TargetedPlayerCtrl")) {
+            // Controlled by the player the effect targets; unanswerable when the effect has no player target.
+            m = !card.targetPlayerKnown ? Match::Unknown : card.controlledByTarget ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("OppOwn")) {
             m = !card.ownerKnown ? Match::Unknown : card.youOwn ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("Other") || prop == QLatin1String("StrictlyOther")) {
@@ -375,7 +388,8 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
                                                          : Match::Unknown;
             } else if (typeProps().contains(prop) || subtypeProps().contains(prop)) {
                 m = hasType(card, prop);
-            } else if (prop.startsWith(QLatin1String("non")) && typeProps().contains(prop.mid(3))) {
+            } else if (prop.startsWith(QLatin1String("non")) &&
+                       (typeProps().contains(prop.mid(3)) || subtypeProps().contains(prop.mid(3)))) {
                 m = notType(hasType(card, prop.mid(3)));
             } else {
                 m = Match::Unknown; // a property the server does not know can't be answered

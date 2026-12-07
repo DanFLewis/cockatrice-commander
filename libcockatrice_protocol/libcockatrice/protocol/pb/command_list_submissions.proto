@@ -1,0 +1,11 @@
+syntax = "proto2";
+import "admin_commands.proto";
+
+// Admin only. Lists the pending items of the submission queue, oldest first.
+message Command_ListSubmissions {
+    extend AdminCommand {
+        optional Command_ListSubmissions ext = 1017;
+    }
+    // Most items to return (default and maximum 500).
+    optional uint32 limit = 1;
+}
