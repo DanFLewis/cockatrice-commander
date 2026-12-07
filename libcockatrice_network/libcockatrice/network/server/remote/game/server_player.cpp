@@ -2157,36 +2157,44 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
         recordPayment(spell, result, ges);
     }
     if (result.altPick.needed && !cmd.preview() && result.outcome == CostPayResult::NotPaid) {
-        if (game->getPendingResolve()) {
+        if (!openCostPrompt(spell, result, request, ges)) {
             re->add_issues("another question is waiting for an answer; answer it, then pay again");
-        } else {
-            PendingResolve pending;
-            pending.promptId = game->newPromptId();
-            pending.casterId = playerId;
-            pending.responderId = playerId;
-            pending.cardId = spell->getId();
-            pending.cardName = result.cardName;
-            pending.spec.kind = result.altPick.players ? PromptSpec::PickMode : PromptSpec::PickCards;
-            pending.spec.min = result.altPick.count;
-            pending.spec.max = result.altPick.count;
-            pending.spec.text = result.altPick.text;
-            for (const CostPayResult::AltPickOption &option : result.altPick.options) {
-                PromptOption o;
-                o.key = QStringLiteral("%1%2").arg(result.altPick.players ? 'p' : 'c').arg(option.id);
-                o.label = option.label;
-                if (!result.altPick.players) {
-                    o.playerId = option.playerId;
-                    o.zoneName = option.zone;
-                    o.cardId = option.id;
-                }
-                pending.spec.options.append(o);
-            }
-            pending.deadline = game->promptDeadline();
-            pending.altCostRequest = std::make_shared<CostPayRequest>(request);
-            game->openPrompt(pending, ges);
         }
     }
     return Response::RespOk;
+}
+
+bool Server_Player::openCostPrompt(Server_Card *spell, const CostPayResult &result, CostPayRequest request, GameEventStorage &ges)
+{
+    if (game->getPendingResolve()) {
+        return false;
+    }
+    PendingResolve pending;
+    pending.promptId = game->newPromptId();
+    pending.casterId = playerId;
+    pending.responderId = playerId;
+    pending.cardId = spell->getId();
+    pending.cardName = result.cardName;
+    pending.spec.kind = result.altPick.players ? PromptSpec::PickMode : PromptSpec::PickCards;
+    pending.spec.min = result.altPick.convoke ? 0 : result.altPick.count; // convoke: any number, none included
+    pending.spec.max = result.altPick.count;
+    pending.spec.text = result.altPick.text;
+    for (const CostPayResult::AltPickOption &option : result.altPick.options) {
+        PromptOption o;
+        o.key = QStringLiteral("%1%2").arg(result.altPick.players ? 'p' : 'c').arg(option.id);
+        o.label = option.label;
+        if (!result.altPick.players) {
+            o.playerId = option.playerId;
+            o.zoneName = option.zone;
+            o.cardId = option.id;
+        }
+        pending.spec.options.append(o);
+    }
+    pending.deadline = game->promptDeadline();
+    request.convokePrompt = result.altPick.convoke;
+    pending.altCostRequest = std::make_shared<CostPayRequest>(request);
+    game->openPrompt(pending, ges);
+    return true;
 }
 
 void Server_Player::recordPayment(Server_Card *spell, const CostPayResult &result, GameEventStorage &ges)
@@ -2234,16 +2242,29 @@ Server_Player::answerAltCostPay(const PendingResolve &pending, const QStringList
         return Response::RespContextError;
     }
     CostPayRequest request = *pending.altCostRequest;
-    request.hasAltPicks = true;
-    request.altPicks.clear();
-    for (const QString &key : keys) {
-        request.altPicks.append(key.mid(1).toInt());
+    if (request.convokePrompt) {
+        // KW-CONVOKE: the answer is the creatures to tap (none is fine); the alternative-cost picks, if any, stay.
+        request.convokePrompt = false;
+        request.convokeAnswered = true;
+        request.convokePicks.clear();
+        for (const QString &key : keys) {
+            request.convokePicks.append(key.mid(1).toInt());
+        }
+    } else {
+        request.hasAltPicks = true;
+        request.altPicks.clear();
+        for (const QString &key : keys) {
+            request.altPicks.append(key.mid(1).toInt());
+        }
     }
     game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
     const CostPayResult result = CostPayer(game, this, library).pay(spell, request, manaHistory, &ges);
     if (result.outcome == CostPayResult::Paid) {
         recordPayment(spell, result, ges);
         return Response::RespOk;
+    }
+    if (result.outcome == CostPayResult::NotPaid && result.altPick.needed && openCostPrompt(spell, result, request, ges)) {
+        return Response::RespOk; // the next question of the same payment (an alternative-cost pick, then the convoke creatures)
     }
     Event_GameLogNotice notice;
     notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
