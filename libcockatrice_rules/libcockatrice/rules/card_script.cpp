@@ -319,22 +319,6 @@ CardScript CardScript::parse(const QString &text)
             break;
         }
     }
-    // KW-STORM: `K:Storm` is "when you cast this spell, copy it for each other spell you cast before it this turn", a
-    // SpellCast trigger the spell has while on the stack (the same shape SPELLCAST-SELF offers). The spell is already
-    // in this turn's cast history when the trigger resolves, so the count is one less than the spells cast.
-    for (CardFace &face : script.faces) {
-        if (!face.keywords.contains(QLatin1String("Storm")) || face.svars.contains(QStringLiteral("StormCopy"))) {
-            continue;
-        }
-        face.svars.insert(QStringLiteral("StormCopy"),
-                          QStringLiteral("DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | Amount$ StormCount | "
-                                         "MayChooseTarget$ True"));
-        face.svars.insert(QStringLiteral("StormCount"), QStringLiteral("Count$ThisTurnCast_Card.YouCtrl/Minus.1"));
-        face.triggers.append(ScriptAbility::parse(
-            QStringLiteral("Mode$ SpellCast | ValidCard$ Card.Self | Execute$ StormCopy | "
-                           "TriggerDescription$ Storm")));
-    }
-    // KW-CUMULATIVE-UPKEEP (CR 702.24): `K:Cumulative upkeep:<cost>[:<description>]` is "at the beginning of your upkeep,
     // put an age counter on this permanent, then sacrifice it unless you pay its upkeep cost for each age counter on it".
     // Expanded into an Upkeep trigger: PutCounter AGE, then a Sacrifice of the card gated by UnlessCost$ with the
     // synthetic UnlessPerCounter$ AGE (the server multiplies the cost by the age counters, the new one included).
