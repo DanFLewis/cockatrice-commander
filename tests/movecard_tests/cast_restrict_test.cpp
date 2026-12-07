@@ -136,6 +136,8 @@ const char *kScripts[][2] = {
               "S:Mode$ CantAttack,CantBlock,CantBeActivated | ValidCard$ Creature | ValidSA$ Activated | Description$ Creatures can't attack or block and their abilities can't be activated.\n"},
     {"flashy", "Name:Flash Walker\nManaCost:2\nTypes:Creature Human\nPT:2/2\n"
                "S:Mode$ CastWithFlash | ValidCard$ Creature | ValidSA$ Spell | Caster$ You | Description$ You may cast creature spells as though they had flash.\n"},
+    {"orrery", "Name:Vedalken Orrery\nManaCost:4\nTypes:Artifact\n"
+               "S:Mode$ CastWithFlash | ValidCard$ Card | ValidSA$ Spell | Caster$ You | Description$ You may cast spells as though they had flash.\n"},
     {"cage", "Name:Test Cage\nManaCost:1\nTypes:Artifact\n"
              "S:Mode$ CantBeCast | Origin$ Graveyard,Library | Description$ Players can't cast spells from graveyards or libraries.\n"},
     {"sun", "Name:Loyalty Lock\nManaCost:6\nTypes:Artifact\n"
@@ -150,7 +152,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Bear", "Rule of Law", "Null Lock", "Test Rock", "Combo Pin",
-                             "Flash Walker", "Test Cage", "Loyalty Lock", "Test Walker"}) {
+                             "Flash Walker", "Test Cage", "Loyalty Lock", "Test Walker", "Vedalken Orrery"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 8; ++i) {
@@ -323,8 +325,9 @@ TEST(CastRestrictParser, ReadsTheThreeModesAndKeepsUnreadableLinesManual)
     EXPECT_TRUE(reasonsOf("S:Mode$ CantBeActivated | AffectedZone$ Battlefield | ValidCard$ Artifact | ValidSA$ Activated").isEmpty());
     EXPECT_TRUE(reasonsOf("S:Mode$ CantAttack,CantBlock,CantBeActivated | ValidCard$ Creature | ValidSA$ Activated").isEmpty());
     EXPECT_TRUE(reasonsOf("S:Mode$ CastWithFlash | ValidCard$ Card.Self | ValidSA$ Activated.Loyalty | Caster$ You").isEmpty());
-    // Spell-timing flash and unreadable parameters stay manual with a specific reason.
-    EXPECT_FALSE(reasonsOf("S:Mode$ CastWithFlash | ValidCard$ Creature | ValidSA$ Spell | Caster$ You").isEmpty());
+    EXPECT_TRUE(reasonsOf("S:Mode$ CastWithFlash | ValidCard$ Creature | ValidSA$ Spell | Caster$ You").isEmpty());
+    // Unreadable parameters stay manual with a specific reason.
+    EXPECT_FALSE(reasonsOf("S:Mode$ CastWithFlash | ValidCard$ Creature | ValidSA$ Activated | Caster$ You").isEmpty());
     EXPECT_FALSE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | OnlySorcerySpeed$ True | Caster$ Opponent").isEmpty());
     EXPECT_FALSE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card.nonCreature | Caster$ You | NumLimitEachTurn$ 1").isEmpty());
 }
@@ -351,6 +354,106 @@ TEST_F(CastRestrictTest, SecondSpellUnderACastLimitPostsAnAdvisoryAndStaysOnTheS
     EXPECT_EQ(p->cmdPayCost(pay, rc, ges), Response::RespContextError);
     // Undo-like: the first spell leaves the stack, so the second is the only cast left and may be paid for.
     EXPECT_EQ(play(p, ZoneNames::STACK, first, ZoneNames::GRAVE), Response::RespOk);
+}
+
+/// FLASH-TIMING: the automated cast step (pay cost) refuses a non-instant spell outside the caster's main phase or with
+/// something on the stack, unless a CastWithFlash static matches. Manual moves are never refused.
+class FlashTimingTest : public CastRestrictTest
+{
+protected:
+    void setPhase(Server_Player *player, int phase)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_SetActivePhase::ext)->set_phase(phase);
+        GameEventStorage ges;
+        ASSERT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+    }
+
+    Response::ResponseCode pay(Server_Player *player, Server_Card *card)
+    {
+        Command_PayCost cmd;
+        cmd.set_card_id(card->getId());
+        GameEventStorage ges;
+        return player->cmdPayCost(cmd, rc, ges);
+    }
+};
+
+TEST_F(FlashTimingTest, SorcerySpeedSpellIsRefusedAtInstantSpeedAndAllowedInMainPhase)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Card *bear = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
+    ASSERT_NE(bear, nullptr);
+    setPhase(p, 4); // combat: not a main phase
+    ASSERT_EQ(play(p, ZoneNames::HAND, bear, ZoneNames::STACK), Response::RespOk); // manual play is never refused
+    EXPECT_EQ(pay(p, bear), Response::RespContextError);
+    EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::STACK));
+    // Undo-like: the spell goes back to hand untouched, and cast again in the main phase it is accepted.
+    ASSERT_EQ(play(p, ZoneNames::STACK, bear, ZoneNames::HAND), Response::RespOk);
+    EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::HAND));
+    setPhase(p, 3);
+    ASSERT_EQ(play(p, ZoneNames::HAND, bear, ZoneNames::STACK), Response::RespOk);
+    EXPECT_NE(pay(p, bear), Response::RespContextError);
+}
+
+TEST_F(FlashTimingTest, OpponentsTurnAndNonEmptyStackAreRefused)
+{
+    startGame();
+    Server_Player *active = activePlayer();
+    Server_Player *other = players[1 - active->getPlayerId()];
+    setPhase(active, 3);
+    Server_Card *theirBear = place(other, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
+    ASSERT_NE(theirBear, nullptr);
+    ASSERT_EQ(play(other, ZoneNames::HAND, theirBear, ZoneNames::STACK), Response::RespOk);
+    EXPECT_EQ(pay(other, theirBear), Response::RespContextError);
+    // The active player's own main phase is refused while another spell waits on the stack.
+    Server_Card *mine = place(active, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
+    ASSERT_NE(mine, nullptr);
+    ASSERT_EQ(play(active, ZoneNames::HAND, mine, ZoneNames::STACK), Response::RespOk);
+    EXPECT_EQ(pay(active, mine), Response::RespContextError);
+}
+
+TEST_F(FlashTimingTest, MatchingFlashStaticAllowsAndANonMatchingCardIsStillRefused)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    ASSERT_NE(place(p, "Flash Walker", ZoneNames::DECK, ZoneNames::TABLE), nullptr); // creature spells only, Caster You
+    Server_Card *bear = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
+    Server_Card *rock = place(p, "Test Rock", ZoneNames::DECK, ZoneNames::HAND);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(rock, nullptr);
+    setPhase(p, 4);
+    ASSERT_EQ(play(p, ZoneNames::HAND, bear, ZoneNames::STACK), Response::RespOk);
+    EXPECT_NE(pay(p, bear), Response::RespContextError);
+    ASSERT_EQ(play(p, ZoneNames::HAND, rock, ZoneNames::STACK), Response::RespOk);
+    EXPECT_EQ(pay(p, rock), Response::RespContextError); // an artifact does not match ValidCard$ Creature
+    // The opponent is not "You": the static does not help them.
+    Server_Player *other = players[1 - p->getPlayerId()];
+    Server_Card *theirs = place(other, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
+    ASSERT_NE(theirs, nullptr);
+    ASSERT_EQ(play(other, ZoneNames::HAND, theirs, ZoneNames::STACK), Response::RespOk);
+    EXPECT_EQ(pay(other, theirs), Response::RespContextError);
+}
+
+TEST_F(FlashTimingTest, VedalkenOrreryStyleStaticCoversEverySpellOfItsController)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    ASSERT_NE(place(p, "Vedalken Orrery", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    Server_Card *rock = place(p, "Test Rock", ZoneNames::DECK, ZoneNames::HAND);
+    ASSERT_NE(rock, nullptr);
+    setPhase(p, 4);
+    ASSERT_EQ(play(p, ZoneNames::HAND, rock, ZoneNames::STACK), Response::RespOk);
+    EXPECT_NE(pay(p, rock), Response::RespContextError);
+}
+
+TEST_F(FlashTimingTest, AutomationOffNeverRefuses)
+{
+    startGame(false);
+    Server_Player *p = activePlayer();
+    Server_Card *bear = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
+    ASSERT_NE(bear, nullptr);
+    EXPECT_TRUE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), bear).isEmpty());
 }
 
 /// Real Forge scripts, when FORGE_CARDSFOLDER is set: the parse reasons of three real static lines are empty.
