@@ -66,9 +66,9 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
     if (valid.isEmpty() || !spec.validCard.isSupported()) {
         spec.unsupported.append(QStringLiteral("trigger-valid:") + (valid.isEmpty() ? QStringLiteral("(none)") : valid));
     }
-    // Watchers sit on the battlefield. A card's own trigger names no zone; any other zone is for a later slice.
+    // Watchers sit on the battlefield, in a graveyard or in the command zone (TriggerSpec::watchZones).
     const QString zones = trigger.param(QStringLiteral("TriggerZones")).trimmed();
-    if (!zones.isEmpty() && zones != QLatin1String("Battlefield")) {
+    if (!eventparams::watchZonesSupported(zones)) {
         spec.unsupported.append(QStringLiteral("trigger-zone:TriggerZones.") + zones);
     }
     if (trigger.has(QStringLiteral("OptionalDecider")) &&

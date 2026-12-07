@@ -51,6 +51,19 @@ inline void checkParams(const ScriptAbility &trigger, TriggerSpec &spec, const Q
     }
 }
 
+/// True when every zone of a `TriggerZones$` list is one a watcher can sit in (battlefield, graveyard, command zone);
+/// TriggerSpec::watchZones carries the zones themselves.
+inline bool watchZonesSupported(const QString &triggerZones)
+{
+    for (const QString &raw : triggerZones.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString zone = raw.trimmed();
+        if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Graveyard") && zone != QLatin1String("Command")) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// A card selector the server can judge: supported, and not about the trigger's own attachments.
 inline ValidSelector cardSelector(const QString &text, TriggerSpec &spec, const QString &key)
 {

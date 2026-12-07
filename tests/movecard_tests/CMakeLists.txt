@@ -616,6 +616,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  trigger_zones_test
+  SOURCES
+  trigger_zones_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   event_triggers_test
   SOURCES
   event_triggers_test.cpp
