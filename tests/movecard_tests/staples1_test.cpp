@@ -1,6 +1,6 @@
 /** @file staples1_test.cpp
  *  @brief STAPLES-1: ChangeZoneAll aimed at one player's graveyard (Bojuka Bog, Rakdos Charm) and the
- *         hasABasicLandType selector (Potential Horizon). Real Forge scripts need FORGE_CARDSFOLDER.
+ *         hasABasicLandType selector (Perilous Forays). Real Forge scripts need FORGE_CARDSFOLDER.
  *  @ingroup Tests
  */
 
@@ -102,12 +102,12 @@ const char *kScripts[][2] = {
             "A:SP$ ChangeZoneAll | ValidTgts$ Opponent | Origin$ Graveyard | Destination$ Exile | ChangeType$ Card\n"},
 };
 
-const char *kRealFiles[] = {"b/bojuka_bog.txt", "r/rakdos_charm.txt", "p/potential_horizon.txt"};
+const char *kRealFiles[] = {"b/bojuka_bog.txt", "r/rakdos_charm.txt", "p/perilous_forays.txt"};
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Bojuka Bog", "Rakdos Charm", "Potential Horizon", "Test Graveyard Rot"}) {
+    for (const char *name : {"Bojuka Bog", "Rakdos Charm", "Perilous Forays", "Test Graveyard Rot"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 3; ++i) {
@@ -508,7 +508,7 @@ TEST_F(Staples1Test, BojukaBogExilesOnlyTheTargetedGraveyardAndUndoRestoresIt)
     EXPECT_EQ(exileSize(players[1]), 0);
 }
 
-TEST_F(Staples1Test, BojukaBogWithoutATargetIsRefused)
+TEST_F(Staples1Test, BojukaBogWithoutAnArrowAsksForThePlayer)
 {
     NEED_FORGE();
     startGame();
@@ -520,10 +520,24 @@ TEST_F(Staples1Test, BojukaBogWithoutATargetIsRefused)
     const QList<Server_Card *> offered = offers(p);
     ASSERT_EQ(offered.size(), 1);
     GameEventStorage ges;
-    EXPECT_NE(resolve(p, offered.first(), ges), Response::RespOk);
+    ASSERT_EQ(resolve(p, offered.first(), ges), Response::RespOk);
+    const Event_PromptRequest ask = requestOf(ges);
+    ASSERT_EQ(ask.prompt().options_size(), 3) << "a target prompt offering each player";
     for (Server_Player *each : players) {
-        EXPECT_EQ(graveSize(each), 2) << "nothing moved";
+        EXPECT_EQ(graveSize(each), 2) << "nothing moves until a player is picked";
     }
+    int option = -1;
+    for (int i = 0; i < ask.prompt().options_size(); ++i) {
+        if (ask.prompt().options(i).player_id() == players[2]->getPlayerId()) {
+            option = i;
+        }
+    }
+    ASSERT_GE(option, 0);
+    GameEventStorage ges2;
+    ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {unsigned(option)}, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    EXPECT_EQ(graveSize(players[2]), 0);
+    EXPECT_EQ(exileSize(players[2]), 2);
+    EXPECT_EQ(graveSize(players[1]), 2);
 }
 
 TEST_F(Staples1Test, RakdosCharmExileModeTakesTheTargetedGraveyard)
@@ -563,17 +577,16 @@ TEST_F(Staples1Test, OpponentOnlyTargetRefusesTheCaster)
     EXPECT_EQ(graveSize(p), 2);
 }
 
-TEST_F(Staples1Test, PotentialHorizonOffersOnlyLandsWithABasicLandType)
+TEST_F(Staples1Test, PerilousForaysOffersOnlyLandsWithABasicLandType)
 {
     NEED_FORGE();
     startGame();
     Server_Player *p = players[0];
-    Server_Card *horizon = put(p, "Potential Horizon", ZoneNames::TABLE);
-    ASSERT_NE(horizon, nullptr);
+    Server_Card *forays = put(p, "Perilous Forays", ZoneNames::TABLE);
+    ASSERT_NE(forays, nullptr);
     Command_ActivateAbility cmd;
-    cmd.set_card_id(horizon->getId());
-    cmd.set_ability_index(0);
-    cmd.set_pay_cost(true);
+    cmd.set_card_id(forays->getId());
+    cmd.set_ability_index(0); // the cost is paid by hand
     ResponseContainer rc(0);
     GameEventStorage activated;
     ASSERT_EQ(p->cmdActivateAbility(cmd, rc, activated), Response::RespOk);
