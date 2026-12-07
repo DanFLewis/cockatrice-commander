@@ -40,7 +40,7 @@ struct TriggerEvent
     bool token = false;      ///< destroyed instead of moved (a created token)
     int controllerId = -1;   ///< the battlefield the card entered or left; for Drawn, LifeGained, LifeLost, the player
     int ownerId = -1;        ///< the owner of the card when known (ChangesZone, Dies, Discarded, Cycled); -1 unknown
-    int eventAmount = -1;    ///< LifeGained / LifeLost: positive amount of life changed; -1 when not applicable
+    int eventAmount = -1;    ///< LifeGained / LifeLost: positive amount of life changed; Drawn: which card this turn it was (1 = first); -1 when not applicable
     rules::CardFacts facts;  ///< last-known facts (for watchers, later slices)
     rules::SpellFacts spell; ///< SpellCast events: the spell as cast; controllerId is the caster
     int eventCmc = -1;       ///< SpellCast events: the cast spell's mana value (TriggerRemembered$CardManaCost)

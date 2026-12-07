@@ -39,6 +39,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_draw.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -233,9 +234,11 @@ const char *kScripts[][2] = {
 
 /// TRIG-RECHECK: real Forge scripts (FORGE_CARDSFOLDER), by file; the tests skip when it is unset.
 const char *kRealCards[] = {"l/lagonna_band_elder.txt", "s/settlement_blacksmith.txt", "s/saruli_gatekeepers.txt",
-                            "p/pacifism.txt", "s/short_sword.txt", "a/azorius_guildgate.txt"};
+                            "p/pacifism.txt", "s/short_sword.txt", "a/azorius_guildgate.txt", "f/faerie_mastermind.txt",
+                            "a/alandra_sky_dreamer.txt"};
 const char *kRealNames[] = {"Lagonna-Band Elder", "Settlement Blacksmith", "Saruli Gatekeepers",
-                            "Pacifism", "Short Sword", "Azorius Guildgate"};
+                            "Pacifism", "Short Sword", "Azorius Guildgate", "Faerie Mastermind",
+                            "Alandra, Sky Dreamer"};
 
 QString realScript(const QString &file)
 {
@@ -485,15 +488,17 @@ TEST_F(EventTriggersTest, DrawnOffersWatchersByWhoDrew)
     place(players[1], "Test Draw Any", ZoneNames::TABLE);
 
     ASSERT_EQ(drawCmd(players[0], 2), Response::RespOk);
-    EXPECT_EQ(offers(players[0]).size(), 2) << "one offer per card drawn; Number$ stays manual";
+    EXPECT_EQ(offers(players[0]).size(), 3) << "one offer per card drawn, plus Number$ 2 on the second card only";
     EXPECT_EQ(offers(players[1]).size(), 2) << "the any-player watcher sees both";
+    int second = 0;
     for (Server_Card *offer : offers(players[0])) {
-        EXPECT_EQ(offer->getName(), "Test Draw Mine");
+        second += offer->getName() == "Test Draw Second" ? 1 : 0;
         EXPECT_FALSE(offer->getAnnotation().contains("Forest")) << "the drawn card is never named";
     }
+    EXPECT_EQ(second, 1);
 
     ASSERT_EQ(drawCmd(players[1], 1), Response::RespOk);
-    EXPECT_EQ(offers(players[0]).size(), 2) << "an opponent's draw is not 'you draw'";
+    EXPECT_EQ(offers(players[0]).size(), 3) << "an opponent's draw is not 'you draw'";
     EXPECT_EQ(offers(players[1]).size(), 3);
 }
 
@@ -1092,3 +1097,87 @@ TEST_F(EventTriggersTest, RealTriggeredCardDefinedScriptsNoLongerReportTheirCode
 }
 
 } // namespace
+
+// TRIGGER-PARAMS-2: Number$ N is the Nth card its drawer drew this turn.
+TEST_F(EventTriggersTest, DrawnNumberCountsPerPlayerThisTurnAndStartsOverNextTurn)
+{
+    startGame();
+    place(players[0], "Test Draw Second", ZoneNames::TABLE);
+    auto secondOffers = [&]() {
+        int n = 0;
+        for (Server_Card *offer : offers(players[0])) {
+            n += offer->getName() == "Test Draw Second" ? 1 : 0;
+        }
+        return n;
+    };
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    EXPECT_EQ(secondOffers(), 0) << "the first card is not the second";
+    ASSERT_EQ(drawCmd(players[1], 3), Response::RespOk);
+    EXPECT_EQ(secondOffers(), 0) << "an opponent's draws are not counted for you";
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    EXPECT_EQ(secondOffers(), 1) << "your second card this turn";
+    ASSERT_EQ(drawCmd(players[0], 2), Response::RespOk);
+    EXPECT_EQ(secondOffers(), 1) << "the third and fourth cards are not the second";
+}
+
+TEST_F(EventTriggersTest, DrawnNumberUndoDrawGivesBackTheOrdinal)
+{
+    startGame();
+    place(players[0], "Test Draw Second", ZoneNames::TABLE);
+    auto secondOffers = [&]() {
+        int n = 0;
+        for (Server_Card *offer : offers(players[0])) {
+            n += offer->getName() == "Test Draw Second" ? 1 : 0;
+        }
+        return n;
+    };
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoDraw::ext);
+    ASSERT_EQ(send(players[0], undo), Response::RespOk);
+    EXPECT_EQ(game->getTurnHistory()->drawn.value(players[0]->getPlayerId(), 0), 0) << "the undone draw is uncounted";
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    EXPECT_EQ(secondOffers(), 0) << "the redrawn card is the first again";
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    EXPECT_EQ(secondOffers(), 1);
+}
+
+TEST_F(EventTriggersTest, FaerieMastermindOffersOnTheOpponentsSecondDrawAndUndoRestoresTheCount)
+{
+    NEED_FORGE();
+    startGame();
+    place(players[0], "Faerie Mastermind", ZoneNames::TABLE);
+    ASSERT_EQ(drawCmd(players[1], 1), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "their first card";
+    ASSERT_EQ(drawCmd(players[0], 2), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "your own draws are not an opponent's";
+    ASSERT_EQ(drawCmd(players[1], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1) << "their second card this turn";
+    ASSERT_EQ(drawCmd(players[1], 1), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "their third is not the second";
+
+    const int ownDrawn = game->getTurnHistory()->drawn.value(players[0]->getPlayerId(), 0);
+    const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand + 1) << "you draw a card";
+    EXPECT_EQ(game->getTurnHistory()->drawn.value(players[0]->getPlayerId(), 0), ownDrawn + 1);
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand);
+    EXPECT_EQ(game->getTurnHistory()->drawn.value(players[0]->getPlayerId(), 0), ownDrawn) << "undo restores the draw count";
+}
+
+TEST_F(EventTriggersTest, AlandraOffersTheDrakeOnYourSecondDrawOnly)
+{
+    NEED_FORGE();
+    startGame();
+    place(players[0], "Alandra, Sky Dreamer", ZoneNames::TABLE);
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    ASSERT_EQ(drawCmd(players[1], 2), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "an opponent's draws are not yours";
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[0])[0]->getName(), "Alandra, Sky Dreamer");
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "the third card is not the second";
+}
