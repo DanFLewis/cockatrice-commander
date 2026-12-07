@@ -2200,6 +2200,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     QSet<const Server_Card *> leaving; // a card can only leave the battlefield once
     QMap<Server_Card *, int> plannedDamage;
     QMap<Server_Card *, int> plannedPrevented; // REPL-S4: damage the shields already stop in this plan
+    QMap<Server_Player *, int> plannedPlayerPrevented; // the same for shields on players (card id -1)
     QList<Server_Card *> damageOrder;
     QMap<Server_Card *, Server_Player *> damageController;
     bool lethalPhase = false;
@@ -2287,6 +2288,19 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         effectPrevented.append({victimCard, amount, by});
         return true;
+    };
+    // A prevention shield on a player (PreventDamage targeting a player) stops what it can before life is lost.
+    // Returns the damage left to deal.
+    auto shieldPlayer = [&](Server_Player *victim, int amount) {
+        const int stopped = qMin(amount, game->preventShieldOf(victim->getPlayerId(), -1) - plannedPlayerPrevented.value(victim));
+        if (stopped > 0) {
+            plannedPlayerPrevented[victim] += stopped;
+            Step prevent{Step::Prevent, {}, stopped};
+            prevent.card = nullptr;
+            prevent.controller = victim;
+            steps.append(prevent);
+        }
+        return amount - qMax(stopped, 0);
     };
     auto damageCard = [&](Server_Card *permanent, Server_Player *battlefield, int amount) {
         if (leaving.contains(permanent)) {
@@ -2874,8 +2888,16 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 QList<Server_Player *> hurtNow;
                 for (Server_Player *p : affected) {
                     // FX-PREVENT: a resolved Effect that prevents all of this damage.
-                    if (!preventedByEffect(p, nullptr, amount)) {
+                    if (preventedByEffect(p, nullptr, amount)) {
+                        continue;
+                    }
+                    const int rest = shieldPlayer(p, amount);
+                    if (rest == amount) {
                         hurtNow.append(p);
+                    } else if (rest > 0) {
+                        Step hurt{Step::Life, {p}, -rest};
+                        hurt.dealsDamage = true;
+                        steps.append(hurt);
                     }
                 }
                 if (hurtNow.isEmpty()) {
@@ -2981,7 +3003,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         if (preventedByEffect(hit[i].player, nullptr, split[i])) {
                             continue;
                         }
-                        Step hurt{Step::Life, {hit[i].player}, -split[i]};
+                        const int rest = shieldPlayer(hit[i].player, split[i]);
+                        if (rest <= 0) {
+                            continue;
+                        }
+                        Step hurt{Step::Life, {hit[i].player}, -rest};
                         hurt.dealsDamage = true;
                         steps.append(hurt);
                     }
