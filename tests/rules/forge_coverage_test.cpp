@@ -154,7 +154,27 @@ TEST(ForgeCoverage, Report)
                     }
                     ++tgtLines;
                     const QString value = line.param(QStringLiteral("ValidTgts")).trimmed();
-                    const ValidSelector sel = ValidSelector::parse(value, true);
+                    // Audit fix (W10-SELECTOR-BLOCKING-AND-AUDIT): ValidTgts$ may name players. `Player`, `Opponent` and
+                    // `Any` (creature, planeswalker, battle or player) are target nouns the card selector grammar was
+                    // never meant to read, so counting them as gaps buried the real ones. Player-noun alternatives are
+                    // set aside (only the player-meaning properties Opponent / Other / You are allowed on them) and the
+                    // remaining alternatives go through the selector parser.
+                    static const QSet<QString> playerNouns = {"Player", "Opponent", "Any"};
+                    static const QSet<QString> playerProps = {"Opponent", "Other", "You"};
+                    QStringList cardAlternatives;
+                    for (const QString &alt : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                        const QStringList parts = alt.trimmed().split(QLatin1Char('.'));
+                        bool playerNoun = playerNouns.contains(parts.first());
+                        for (int i = 1; playerNoun && i < parts.size(); ++i) {
+                            playerNoun = playerProps.contains(parts.at(i));
+                        }
+                        if (!playerNoun) {
+                            cardAlternatives.append(alt.trimmed());
+                        }
+                    }
+                    const ValidSelector sel = cardAlternatives.isEmpty()
+                                                  ? ValidSelector()
+                                                  : ValidSelector::parse(cardAlternatives.join(QLatin1Char(',')), true);
                     if (sel.isSupported()) {
                         ++tgtSupported;
                         return;

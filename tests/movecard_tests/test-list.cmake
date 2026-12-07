@@ -19,6 +19,7 @@ set(MOVECARD_STANDARD_TESTS
   attached_by_trigger_test
   attacks_triggers_test
   auto_pass_test
+  blocking_selector_test
   branch_test
   cant_target_test
   card_effects_test

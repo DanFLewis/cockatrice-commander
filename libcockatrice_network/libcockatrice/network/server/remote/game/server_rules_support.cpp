@@ -206,6 +206,17 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
             facts.unblocked = !attack->blocked && attack->blockers.isEmpty() && combatState.getBlockersConfirmed();
         }
     }
+    if (card->getZone() && card->getZone()->getPlayer() && card->getZone()->getPlayer()->getGame()) {
+        // W10-SELECTOR-BLOCKING: a blocker is listed on the attack it blocks; outside combat nothing blocks.
+        const int controllerId = card->getZone()->getPlayer()->getPlayerId();
+        facts.blockingKnown = true;
+        for (const CombatAttack &attack : card->getZone()->getPlayer()->getGame()->getCombat().getAttacks()) {
+            if (attack.blockers.contains(qMakePair(controllerId, card->getId()))) {
+                facts.blocking = true;
+                break;
+            }
+        }
+    }
     facts.kickedKnown = card->getTimesKicked() >= 0; // recorded by CostPayer when the kicker was paid or declined
     facts.kicked = card->getTimesKicked() > 0;
     facts.evokedKnown = true; // set by CostPayer when the evoke cost was paid; unpaid means not evoked
