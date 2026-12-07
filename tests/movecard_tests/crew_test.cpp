@@ -95,28 +95,10 @@ public:
     }
 };
 
-const char *kBear = "Name:Test Bear
-ManaCost:1 G
-Types:Creature Bear
-PT:2/2
-";
-const char *kGiant = "Name:Test Giant
-ManaCost:3 G
-Types:Creature Giant
-PT:3/3
-";
-const char *kRover = "Name:Test Rover
-ManaCost:2
-Types:Artifact Vehicle
-PT:4/4
-K:Crew:3
-";
-const char *kBadCrew = "Name:Test Xcrew
-ManaCost:2
-Types:Artifact Vehicle
-PT:4/4
-K:Crew:X
-";
+const char *kBear = "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n";
+const char *kGiant = "Name:Test Giant\nManaCost:3 G\nTypes:Creature Giant\nPT:3/3\n";
+const char *kRover = "Name:Test Rover\nManaCost:2\nTypes:Artifact Vehicle\nPT:4/4\nK:Crew:3\n";
+const char *kBadCrew = "Name:Test Xcrew\nManaCost:2\nTypes:Artifact Vehicle\nPT:4/4\nK:Crew:X\n";
 
 QString realScript(const QString &file)
 {
