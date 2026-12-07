@@ -14,6 +14,7 @@
 #include "server_card.h"
 #include "server_gap_recorder.h"
 #include "server_combat.h"
+#include "server_cant_target.h"
 #include "server_keyword_statics.h"
 #include "server_counter.h"
 #include "server_cardzone.h"
@@ -335,7 +336,9 @@ Legality playerTargetLegality(const rules::TargetSpec &spec,
                               const QString &valid,
                               const Server_Player *caster,
                               const Server_Player *player,
-                              QString &reason)
+                              QString &reason,
+                              const rules::CardScriptLibrary *library = nullptr,
+                              const Server_Card *targeting = nullptr)
 {
     if (spec.players == rules::TargetSpec::None) {
         reason = QStringLiteral("this spell can't target a player (%1)").arg(valid);
@@ -348,6 +351,13 @@ Legality playerTargetLegality(const rules::TargetSpec &spec,
     if (spec.players == rules::TargetSpec::OpponentsOnly && player == caster) {
         reason = QStringLiteral("this spell targets an opponent, not you");
         return Legality::Illegal;
+    }
+    if (library && targeting) {
+        // CANT-TARGET: a `Mode$ CantTarget` static on the board names this player.
+        reason = serverrules::cantTargetPlayerRefusal(player->getGame(), *library, caster, targeting, player);
+        if (!reason.isEmpty()) {
+            return Legality::Illegal;
+        }
     }
     return Legality::Legal;
 }
@@ -403,6 +413,11 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
     if (m == rules::Match::Unknown) {
         reason = QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(nameOf(card), valid);
         return Legality::Unknown;
+    }
+    // CANT-TARGET: a `Mode$ CantTarget` static on the board names this card (any zone the static affects).
+    reason = serverrules::cantTargetCardRefusal(controller->getGame(), library, caster, targeting, card);
+    if (!reason.isEmpty()) {
+        return Legality::Illegal;
     }
     // Shroud, Hexproof and Hexproof from a quality, printed or granted. Ward is not a restriction: it triggers.
     if (onBattlefield) {
@@ -551,7 +566,7 @@ Legality readTarget(const rules::CardScriptLibrary &library,
     const rules::TargetSpec spec = rules::TargetSpec::parse(valid, allowX);
     Server_ArrowTarget *item = arrow->getTargetItem();
     if (auto *player = dynamic_cast<Server_Player *>(item)) {
-        const Legality legality = playerTargetLegality(spec, valid, caster, player, reasonOut);
+        const Legality legality = playerTargetLegality(spec, valid, caster, player, reasonOut, &library, spell);
         if (legality != Legality::Legal) {
             return legality;
         }
@@ -698,7 +713,7 @@ void collectLegalTargets(const rules::CardScriptLibrary &library,
     QString ignored;
     for (Server_Player *player : players) {
         if (spec.players != rules::TargetSpec::None) {
-            const Legality legality = playerTargetLegality(spec, valid, caster, player, ignored);
+            const Legality legality = playerTargetLegality(spec, valid, caster, player, ignored, &library, spell);
             if (legality == Legality::Legal) {
                 Target target;
                 target.player = player;
@@ -3947,7 +3962,7 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
     for (Server_Player *player : livePlayers(game)) {
         QString ignored;
         if (spec.players != rules::TargetSpec::None &&
-            playerTargetLegality(spec, valid, caster, player, ignored) == Legality::Legal) {
+            playerTargetLegality(spec, valid, caster, player, ignored, &library, spell) == Legality::Legal) {
             out.add_legal_player_ids(player->getPlayerId());
         }
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);

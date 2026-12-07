@@ -1,0 +1,62 @@
+#ifndef COCKATRICE_RULES_CANT_TARGET_H
+#define COCKATRICE_RULES_CANT_TARGET_H
+
+#include "card_script.h"
+#include "static_condition.h"
+#include "valid_selector.h"
+
+#include <QStringList>
+
+namespace rules
+{
+
+/**
+ * CANT-TARGET: `S:Mode$ CantTarget | ValidTarget$ <sel>[,Player] | ValidSource$ <sel> | ValidSA$ Spell,Activated,Triggered |
+ * Activator$ <who> | AffectedZone$ <zones>`. Whatever it names can't be the target of what it names. Pure parse;
+ * the server reads the board on every targeting check, so nothing is stored and the restriction ends when the
+ * static's source leaves. A param or selector it can't read is a reason and the static restricts nothing.
+ */
+struct CantTargetStatic
+{
+    bool present = false;
+    ValidSelector card;        ///< the card part of ValidTarget$
+    bool hasCard = false;      ///< ValidTarget$ names cards (or is absent with an AffectedZone$)
+    bool anyCard = false;      ///< no ValidTarget$: every card in the affected zones
+    bool hasPlayer = false;    ///< ValidTarget$ lists a player word
+    ValidSelector::PlayerWord players = ValidSelector::PlayerWord::Player; ///< which players, relative to the static's controller
+    ValidSelector source;      ///< ValidSource$ (the spell, or the source of the ability)
+    bool hasSource = false;
+    bool spell = true;         ///< ValidSA$ includes Spell (all three when absent)
+    bool activated = true;     ///< ValidSA$ includes Activated
+    bool triggered = true;     ///< ValidSA$ includes Triggered
+    bool hasActivator = false;
+    ValidSelector::PlayerWord activator = ValidSelector::PlayerWord::Player; ///< Activator$, relative to the static's controller
+    QStringList zones;         ///< AffectedZone$ words, lower case; battlefield when absent
+    StaticCondition condition;
+    QStringList reasons;
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return present && reasons.isEmpty();
+    }
+    /// Whether @p player (the caster) is one the Activator$ names, given whether they control the static.
+    [[nodiscard]] bool activatorMatches(bool playerIsController) const
+    {
+        using W = ValidSelector::PlayerWord;
+        return !hasActivator || activator == W::Player || (activator == W::You && playerIsController) ||
+               (activator == W::Opponent && !playerIsController);
+    }
+    /// Whether a targeted player is one ValidTarget$ names, given whether they control the static.
+    [[nodiscard]] bool playerMatches(bool playerIsController) const
+    {
+        using W = ValidSelector::PlayerWord;
+        return hasPlayer && (players == W::Player || (players == W::You && playerIsController) ||
+                             (players == W::Opponent && !playerIsController));
+    }
+
+    static CantTargetStatic parse(const ScriptAbility &ability);
+};
+
+} // namespace rules
+
+#endif
