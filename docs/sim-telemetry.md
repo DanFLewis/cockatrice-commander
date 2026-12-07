@@ -41,8 +41,23 @@ given by `--telemetry <file>`. Fields:
 
 ## Known server bugs the probe reports (XFAIL)
 
-The list is `Sim::knownXfails()` plus the id and position normalisations in `sim_runner.cpp`.
+The list is `Sim::knownXfails()` in `sim_runner.cpp`. Each entry matches the exact shape of its bug (trigger-offer ids only,
+or the pt field only), so any other mismatch still fails hard. #333 fixed the three earlier XFAILs (arrow lost on undo, trigger
+re-offered under a new id on undo, battlefield x/y swap); ids and positions are compared exactly again.
 
-- `undo-resolve:arrow_list`: undoing a resolved targeted spell puts it back on the stack but drops its targeting arrow.
-- `undo-resolve:trigger-offer-id`: undo re-offers a dropped trigger under a new card id.
-- `undo-*:table-position`: undo does not give battlefield cards back their x/y slot (two cards swap places).
+Repro for all: `sim_runner --decks tests/sim/decks/*.cod --cards $FORGE_CARDSFOLDER --seed N --turns 8 --policy P --probe-undo --probe-rate 100`
+(4 players).
+
+Reported as XFAIL (in the list):
+- `redo-trigger-id`: redoing a resolve gives its trigger a new card id (undo is exact). Seen on most seeds, e.g. seed 1 normal.
+- `refused-undo-combat-pt`: a refused undo after combat damage changes a creature's pt (3/1 becomes 1/1). Seed 5 normal, seed 8 adversarial.
+
+Not suppressed, still failing hard (new findings, no XFAIL entry yet):
+- `sim-hang-60-actions`: "1 hang: more than 60 actions in one phase". Seed 3 normal hangs WITHOUT `--probe-undo`, so it is not an undo
+  bug. With the probe, seeds 3 normal, 2 and 3 adversarial hang; seed 2 normal hangs only after a probe xfail.
+- `undo-resolve-trigger-lost`: undo of a resolved Eternal Witness drops its stack trigger. Seeds 10 normal, 6 and 10 adversarial.
+- `undo-resolve-izzet-charm`: undo of Izzet Charm leaves life counters changed (A 28 vs 30, B 32 vs 34) and a Guttersnipe trigger on
+  the stack. Seed 4 normal.
+- `undo-combat-damage-issues`: undo of combat damage loses `combat.issue` entries (Adanto Vanguard static can't be evaluated).
+  Seed 4 adversarial.
+- `redo-combat-damage-trigger`: redo of combat damage loses a Zulaport Cutthroat trigger on the stack. Seed 7 adversarial.
