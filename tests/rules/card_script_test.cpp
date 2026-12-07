@@ -285,6 +285,74 @@ TEST(ScriptSupport, ReplacementOrNonAdditiveStaticVetoesTheWholeFace)
     EXPECT_FALSE(s.anythingAutomated(face));
 }
 
+TEST(ScriptSupport, ScopedVetoesAllowEvendoStyleEtbAndManaWhileReportingVeto)
+{
+    CardFace face;
+    face.name = QStringLiteral("Test Evendo");
+    face.types = QStringLiteral("Land Planet");
+    face.replacements.append(ScriptAbility::parse(
+        "Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ ETBTapped"));
+    face.svars.insert("ETBTapped", "DB$ Tap | Defined$ Self | ETB$ True");
+    face.abilities.append(ScriptAbility::parse("AB$ Mana | Cost$ T | Produced$ G"));
+    face.keywords.append("Station");
+    face.statics.append(ScriptAbility::parse(
+        "Mode$ Continuous | AffectedDefined$ Self | Station$ 12 | AddAbility$ EvendoMana | Description$ STATION 12+"));
+    face.svars.insert("EvendoMana", "AB$ Mana | Cost$ G T | Produced$ G | Amount$ X");
+    face.svars.insert("X", "Count$Valid Creature.YouCtrl");
+
+    const FaceSupport s = checkSupport(face);
+    EXPECT_TRUE(s.vetoed);
+    EXPECT_TRUE(s.vetoedByStatic);
+    EXPECT_FALSE(s.etbVetoed);
+    EXPECT_FALSE(s.abilitiesVetoed);
+    EXPECT_TRUE(s.hasAutomatedEtb(face));
+    ASSERT_EQ(s.abilities.size(), 1);
+    EXPECT_TRUE(s.abilities[0].supported);
+}
+
+TEST(ScriptSupport, ScopedVetoesClassifyStaticsAndReplacementsConservatively)
+{
+    // Unsupported Moved -> Battlefield replacement vetoes both ETB and printed abilities.
+    {
+        CardFace face;
+        face.replacements.append(ScriptAbility::parse("Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield"));
+        face.abilities.append(ScriptAbility::parse("AB$ Mana | Cost$ T | Produced$ G"));
+        const FaceSupport s = checkSupport(face);
+        EXPECT_TRUE(s.vetoed);
+        EXPECT_TRUE(s.etbVetoed);
+        EXPECT_TRUE(s.abilitiesVetoed);
+        EXPECT_FALSE(s.hasAutomatedEtb(face));
+        EXPECT_FALSE(s.abilities[0].supported);
+    }
+    // Unsupported AddType$ / SetPower$ / unknown static mode vetoes both ETB and abilities.
+    for (const char *line : {"Mode$ Continuous | Affected$ Creature | SetPower$ 1",
+                             "Mode$ Continuous | Affected$ Land | AddType$ Island | Condition$ Custom",
+                             "Mode$ Frobnicate | Affected$ Creature"}) {
+        CardFace face;
+        face.statics.append(ScriptAbility::parse(line));
+        const FaceSupport s = checkSupport(face);
+        EXPECT_TRUE(s.vetoed) << line;
+        EXPECT_TRUE(s.etbVetoed) << line;
+        EXPECT_TRUE(s.abilitiesVetoed) << line;
+    }
+    // Cost-modifying / activation-blocking statics do not veto ETB, but do veto printed abilities.
+    for (const char *line : {"Mode$ ReduceCost | ValidCard$ Card.Self | Amount$ X",
+                             "Mode$ CantBeActivated | ValidCard$ Card.Self | Condition$ Custom"}) {
+        CardFace face;
+        face.replacements.append(ScriptAbility::parse(
+            "Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ ETBTapped"));
+        face.svars.insert("ETBTapped", "DB$ Tap | Defined$ Self | ETB$ True");
+        face.statics.append(ScriptAbility::parse(line));
+        face.abilities.append(ScriptAbility::parse("AB$ Draw | Cost$ T | NumCards$ 1"));
+        const FaceSupport s = checkSupport(face);
+        EXPECT_TRUE(s.vetoed) << line;
+        EXPECT_FALSE(s.etbVetoed) << line;
+        EXPECT_TRUE(s.abilitiesVetoed) << line;
+        EXPECT_TRUE(s.hasAutomatedEtb(face)) << line;
+        EXPECT_FALSE(s.abilities[0].supported) << line;
+    }
+}
+
 TEST(ScriptSupport, PlainCombatKeywordGrantsDoNotVetoTheFace)
 {
     for (const char *line : {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying & First Strike",

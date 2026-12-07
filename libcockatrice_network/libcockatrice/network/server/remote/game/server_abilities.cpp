@@ -85,7 +85,7 @@ AbilityRefusal checkAbility(const rules::CardFace &face, int abilityIndex)
         return r;
     }
     const rules::FaceSupport support = rules::checkSupport(face);
-    if (support.vetoed) {
+    if (support.abilitiesVetoed) {
         r.unsupported = true;
         r.reason = QStringLiteral("this card has effects the server does not automate (%1)")
                        .arg(support.vetoReasons.join(QStringLiteral(", ")));
