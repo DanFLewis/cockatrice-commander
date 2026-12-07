@@ -96,6 +96,7 @@ void registerExtraTurnChecks(EffectRegistry &registry);
 void registerProliferateChecks(EffectRegistry &registry);
 void registerDiceChecks(EffectRegistry &registry);
 void registerAmassChecks(EffectRegistry &registry);
+void registerManifestChecks(EffectRegistry &registry);
 void registerProtectionChecks(EffectRegistry &registry);
 void registerAttachChecks(EffectRegistry &registry);
 void registerChooseChecks(EffectRegistry &registry);

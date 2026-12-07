@@ -84,6 +84,7 @@ add_library(
   game/effects/library_search_handler.cpp
   game/effects/link_condition_gate.cpp
   game/effects/amass_handler.cpp
+    game/effects/manifest_handler.cpp
   game/effects/protection_handler.cpp
   game/effects/fixed_tokens_handler.cpp
   game/effects/token_replace.cpp

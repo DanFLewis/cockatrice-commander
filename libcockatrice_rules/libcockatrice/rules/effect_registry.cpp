@@ -23,6 +23,7 @@ EffectRegistry::EffectRegistry()
     registerProliferateChecks(*this);
     registerDiceChecks(*this);
     registerAmassChecks(*this);
+    registerManifestChecks(*this);
     registerProtectionChecks(*this);
     registerZoneAllChecks(*this);
     registerAttachChecks(*this);
