@@ -852,11 +852,16 @@ void offerTriggers(Server_Game *game,
                                                             : prepare(watcher.name, watcher.activeFace).face;
         // ActivationLimit$ N: a printed trigger is offered N times a turn at most. The count lives on the watcher
         // (Server_Card::addActivation, per turn, server-only like an ability's), so it is kept across a reconnect; the
-        // offer token gives its use back when it is declined or withdrawn by an undo (Server_AbstractPlayer::onCardBeingMoved).
-        const int limit = fromEffect || granted ? 0 : prepare(watcher.name, watcher.activeFace).specs.value(c.trigger).activationLimit;
+        // offer token gives its use back when it is declined or withdrawn by an undo
+        // (Server_AbstractPlayer::onCardBeingMoved).
+        const int limit = fromEffect || granted
+                              ? 0
+                              : prepare(watcher.name, watcher.activeFace).specs.value(c.trigger).activationLimit;
         const int limitKey = rules::TriggerSpec::activationKey(c.trigger);
-        const QString limitedKey = QStringLiteral("%1/%2/%3").arg(controller->getPlayerId()).arg(watcher.name).arg(c.trigger);
-        if (limit > 0 && (watcher.card ? watcher.card->getActivationCount(limitKey, turnEpoch) : limitedOffers.value(limitedKey)) >= limit) {
+        const QString limitedKey =
+            QStringLiteral("%1/%2/%3").arg(controller->getPlayerId()).arg(watcher.name).arg(c.trigger);
+        if (limit > 0 && (watcher.card ? watcher.card->getActivationCount(limitKey, turnEpoch)
+                                       : limitedOffers.value(limitedKey)) >= limit) {
             continue;
         }
         const QString grantSvar = granted ? watcher.grantSvars.value(c.trigger) : QString();

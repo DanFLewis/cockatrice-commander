@@ -123,7 +123,8 @@ TEST(TriggerAttacks, UnsupportedShapesNameTheirReason)
               QStringList{"trigger-param:Attacks.OptionalDecider"});
     EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Exile | Execute$ X"),
               QStringList{"trigger-zone:TriggerZones.Exile"});
-    EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Card.IsCommander+YouOwn | TriggerZones$ Graveyard | Execute$ X").isEmpty());
+    EXPECT_TRUE(
+        reasons("Mode$ Attacks | ValidCard$ Card.IsCommander+YouOwn | TriggerZones$ Graveyard | Execute$ X").isEmpty());
     EXPECT_EQ(reasons("Mode$ AttackersDeclared | ValidAttackers$ Creature | ValidAttackersAmount$ GE3 | Execute$ X"),
               QStringList{"trigger-param:AttackersDeclared.ValidAttackersAmount"});
     EXPECT_EQ(reasons("Mode$ AttackersDeclared | AttackingPlayer$ Player.EnchantedBy | Execute$ X"),

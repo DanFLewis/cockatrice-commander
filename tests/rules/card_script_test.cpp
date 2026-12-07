@@ -561,9 +561,11 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
     EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw | "
                       "OptionalDecider$ Opponent"),
               QStringList{"trigger-param:ChangesZone.OptionalDecider"});
-    // ACTIVATION-LIMIT: a whole-number limit is counted per turn by the server (TRIGGER-GATES-3); any other stays manual.
+    // ACTIVATION-LIMIT: a whole-number limit is counted per turn by the server (TRIGGER-GATES-3); any other stays
+    // manual.
     EXPECT_TRUE(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw | "
-                        "ActivationLimit$ 1").isEmpty());
+                        "ActivationLimit$ 1")
+                    .isEmpty());
     EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw | "
                       "ActivationLimit$ lots"),
               QStringList{"trigger-param:ChangesZone.ActivationLimit"});
@@ -573,9 +575,12 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
     // OptionalDecider$ TriggeredCardController: the controller of the card that moved decides, which is you for
     // the watcher itself or for a card you control; for any creature, it is another player.
     EXPECT_TRUE(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
-                        "Execute$ TrigDraw | OptionalDecider$ TriggeredCardController").isEmpty());
-    EXPECT_TRUE(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.YouCtrl | "
-                        "Execute$ TrigDraw | OptionalDecider$ TriggeredCardController").isEmpty());
+                        "Execute$ TrigDraw | OptionalDecider$ TriggeredCardController")
+                    .isEmpty());
+    EXPECT_TRUE(
+        reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.YouCtrl | "
+                "Execute$ TrigDraw | OptionalDecider$ TriggeredCardController")
+            .isEmpty());
     EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | "
                       "Execute$ TrigDraw | OptionalDecider$ TriggeredCardController"),
               QStringList{"trigger-param:ChangesZone.OptionalDecider"});
@@ -585,11 +590,14 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
                   .activationLimit,
               2);
     EXPECT_TRUE(reasons("Mode$ ChangesZoneAll | ValidCards$ Card.token+YouCtrl | Destination$ Battlefield | "
-                        "ActivationLimit$ 1 | Execute$ TrigDraw").isEmpty());
+                        "ActivationLimit$ 1 | Execute$ TrigDraw")
+                    .isEmpty());
     EXPECT_TRUE(reasons("Mode$ SpellCast | ValidCard$ Card.MultiColor | ValidActivatingPlayer$ You | "
-                        "TriggerZones$ Graveyard | OptionalDecider$ You | Execute$ TrigDraw").isEmpty());
+                        "TriggerZones$ Graveyard | OptionalDecider$ You | Execute$ TrigDraw")
+                    .isEmpty());
     EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Card.IsCommander+YouOwn | TriggerZones$ Graveyard | "
-                        "Execute$ TrigDraw").isEmpty());
+                        "Execute$ TrigDraw")
+                    .isEmpty());
     EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Hand | Execute$ TrigDraw"),
               QStringList{"trigger-zone:TriggerZones.Hand"});
     EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ Nope"),

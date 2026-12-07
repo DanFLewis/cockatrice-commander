@@ -602,7 +602,7 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
             targetzone->getName() != ZoneNames::STACK) {
             Server_Card *source = card->getOfferedTriggerSource();
             const int key = card->isOfferedAbility() ? card->getOfferedAbility()
-                                                      : rules::TriggerSpec::activationKey(card->getOfferedTrigger());
+                                                     : rules::TriggerSpec::activationKey(card->getOfferedTrigger());
             if (source && source->getActivationCount(key, card->getActivationCountedEpoch()) > 0) {
                 source->addActivation(key, card->getActivationCountedEpoch(), -1);
             }
