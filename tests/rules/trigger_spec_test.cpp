@@ -296,13 +296,15 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                      "AttackerBlockedByCreature", "AttackerUnblocked", "SpellCast", "DamageDone",
                                      "Drawn", "Taps", "Untaps", "LifeGained", "LifeLost", "BecomesTarget",
                                      "ChangesZoneAll", "Cycled", "FinalChapter", "Discarded", "Blocks", "Sacrificed",
-                                     "TapsForMana", "TurnFaceUp", "BecomeMonstrous"}));
+                                     "TapsForMana", "TurnFaceUp", "BecomeMonstrous", "Scry", "Surveil", "LandPlayed",
+                                     "CounterAddedOnce"}));
     EXPECT_EQ(apis, (QSet<QString>{"ChangesZone", "Phase", "Attacks", "AttackersDeclared", "AttackerBlocked",
                                     "AttackerBlockedByCreature", "AttackerUnblocked", "SpellCast", "SpellCastOrCopy",
                                     "DamageDone", "DamageDoneOnce", "DamageDealtOnce", "Drawn", "Taps", "Untaps",
                                     "LifeGained", "LifeLost", "BecomesTarget", "ChangesZoneAll", "Cycled",
                                     "AbilityResolves", "AbilityTriggered", "Discarded", "Blocks", "Sacrificed",
-                                    "TapsForMana", "TurnFaceUp", "BecomeMonstrous"}));
+                                    "TapsForMana", "TurnFaceUp", "BecomeMonstrous", "Scry", "Surveil", "LandPlayed",
+                                     "CounterAddedOnce"}));
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Entered), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Dies), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::ZoneChanged), nullptr);
