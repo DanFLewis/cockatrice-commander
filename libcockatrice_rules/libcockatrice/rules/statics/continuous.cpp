@@ -47,11 +47,13 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     // state the server does not have yet.
     const PtStatic pt = PtStatic::parse(ability, face.svars);
     const bool cda = pt.kind == PtStatic::Cda;
+    // SET-PT-STATION: a static that sets another card's base P/T (layer 7b) reads its keys like one that adds to it.
+    const bool ptOnOthers = (pt.kind == PtStatic::Additive || pt.kind == PtStatic::Set) && !pt.defining;
     // A pure keyword grant (no P/T in the same line) the server evaluates from the board each call.
     const KeywordGrant grant = KeywordGrant::parse(ability, face.svars);
     // A keyword grant may share its line with additive P/T ("gets +1/+1 and has flying"); PtStatic judges that half.
     bool grantOk = grant.supported() && (pt.kind == PtStatic::None ||
-                                         (pt.kind == PtStatic::Additive && !pt.defining && pt.reasons.isEmpty()));
+                                         (ptOnOthers && pt.reasons.isEmpty()));
     for (const QString &keyword : grant.keywords) {
         if (!isGrantableKeyword(keyword)) {
             grantOk = false;
@@ -105,7 +107,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             continue; // AbilityGrant has read the affected set (continuousAffectedSelector) and the zone
         } else if (key == QLatin1String("AffectedDefined")) {
             // Self, Enchanted, Equipped or AttachedBy Self (PtStatic reads them) on a static that adds to P/T.
-            if (pt.kind != PtStatic::Additive || pt.defining) {
+            if (!ptOnOthers) {
                 QStringList why;
                 continuousAffectedSelector(ability, why);
                 reasons.append(why);
@@ -128,7 +130,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
                 genericAddType = !named;
             }
         } else if (key == QLatin1String("Condition") && !pt.defining &&
-                   (grantOk || (pt.kind == PtStatic::Additive && pt.condition.isSupported()))) {
+                   (grantOk || (ptOnOthers && pt.condition.isSupported()))) {
             continue; // a named condition the server measures from the board (StaticCondition)
         } else if (abilityGrantRuns &&
                    (key == QLatin1String("AddAbility") || key == QLatin1String("AddTrigger") ||
@@ -152,12 +154,14 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             }
         } else if (pt.defining && (key == QLatin1String("AddPower") || key == QLatin1String("AddToughness"))) {
             reasons.append(QStringLiteral("cda:param.") + key); // a defining static can't also add
+        } else if (pt.kind == PtStatic::Set && (key == QLatin1String("SetPower") || key == QLatin1String("SetToughness"))) {
+            continue; // PtStatic has parsed the amounts (layer 7b)
         } else if (pt.defining && cdaKeys.contains(key)) {
             continue; // judged below, by whether the amounts parse
         } else if ((key == QLatin1String("CheckSVar") || key == QLatin1String("SVarCompare") ||
                     key == QLatin1String("IsPresent") || key == QLatin1String("PresentCompare") ||
-                    key == QLatin1String("PresentZone")) &&
-                   !pt.defining && (grantOk || (pt.kind == PtStatic::Additive && pt.condition.isSupported()))) {
+                    key == QLatin1String("PresentZone") || key == QLatin1String("Station")) &&
+                   !pt.defining && (grantOk || (ptOnOthers && pt.condition.isSupported()))) {
             continue; // the server measures this gate from the board (StaticCondition)
         } else if (!allowed.contains(key)) {
             reasons.append(pt.defining ? QStringLiteral("cda:param.") + key

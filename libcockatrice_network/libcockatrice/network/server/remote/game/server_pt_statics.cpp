@@ -2,6 +2,7 @@
 
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_counter.h"
 #include "server_effect_statics.h"
 #include "server_game.h"
 #include "server_player.h"
@@ -113,11 +114,17 @@ void recomputePtStatics(Server_Game *game,
                     resolved.ptStatic.kind == rules::PtStatic::Cda) { // those define their own card, below
                     continue;
                 }
-                const bool gated = resolved.ptStatic.kind == rules::PtStatic::Additive &&
-                                   resolved.ptStatic.condition.conditional;
-                if (gated || (resolved.ptStatic.kind == rules::PtStatic::Additive && usesCount(resolved.ptStatic))) {
+                // SET-PT-STATION: a static that sets base P/T (Set) is gated and counted like one that adds.
+                const bool onOthers = resolved.ptStatic.kind == rules::PtStatic::Additive ||
+                                      resolved.ptStatic.kind == rules::PtStatic::Set;
+                const bool gated = onOthers && resolved.ptStatic.condition.conditional;
+                if (gated || (onOthers && usesCount(resolved.ptStatic))) {
                     if (!board) {
                         board = serverrules::buildBoard(players, library, player, card, typesMutable);
+                        // SET-PT-STATION: `Count$YourLifeTotal` (Aettir and Priwen) reads the source controller's life.
+                        if (const Server_Counter *life = player->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
+                            board->yourLife = life->getCount();
+                        }
                     }
                 }
                 if (gated) {
@@ -132,7 +139,7 @@ void recomputePtStatics(Server_Game *game,
                         resolved.known = false;
                     }
                 }
-                if (resolved.ptStatic.kind == rules::PtStatic::Additive && usesCount(resolved.ptStatic)) {
+                if (onOthers && usesCount(resolved.ptStatic)) {
                     const auto power = resolved.ptStatic.power.evaluate(*board);
                     const auto toughness = resolved.ptStatic.toughness.evaluate(*board);
                     resolved.known = resolved.known && power && toughness;
@@ -232,13 +239,61 @@ void recomputePtStatics(Server_Game *game,
                     toughness = setsToughness ? *setToughness : toughness;
                 }
             }
-            // Layer 7b: an Animate until end of turn sets the base power and toughness, over a printed or
-            // characteristic-defining one and for a permanent that has none (ANIM-S1b).
-            const bool animated = game->eotSetPtOf(player->getPlayerId(), card->getId(), power, toughness);
-            if (!animated && faceDown) {
+            const auto factsFor = [&](const Source &source) {
+                rules::CardFacts facts = serverrules::factsOf(
+                    library, card, source.controller == player, source.card == card, source.card->getParentCard() == card, source.card);
+                if (source.effect) {
+                    serverrules::markRemembered(facts, *source.effect, card);
+                }
+                facts.typesMutable = typesMutable;
+                return facts;
+            };
+            // The base before layer 7b: characteristic-defining, the face-down 2/2 (KW-MORPH, CR 708.2a) or printed.
+            bool haveBase = hasCda;
+            if (faceDown) {
                 power = 2;
                 toughness = 2;
-            } else if (!animated && !hasCda && !serverrules::basePtOf(library, card, power, toughness)) {
+                haveBase = true;
+            } else if (!hasCda) {
+                haveBase = serverrules::basePtOf(library, card, power, toughness);
+            }
+            // Layer 7b (SET-PT-STATION): a static that sets base P/T (Equipment, level up, Station). Two that set the
+            // same side to different numbers depend on timestamps the server doesn't keep, so the card stays manual.
+            std::optional<int> staticPower;
+            std::optional<int> staticToughness;
+            bool setManual = false;
+            for (const Source &source : sources) {
+                const rules::CardFacts facts = factsFor(source);
+                for (const Resolved &resolved : source.statics) {
+                    if (resolved.ptStatic.kind != rules::PtStatic::Set) {
+                        continue;
+                    }
+                    const rules::Match match = resolved.ptStatic.affected.matches(facts);
+                    if (match == rules::Match::No) {
+                        continue;
+                    }
+                    if (match != rules::Match::Yes || !resolved.known) {
+                        setManual = true;
+                        continue;
+                    }
+                    if (resolved.ptStatic.setsPower) {
+                        setManual = setManual || (staticPower && *staticPower != resolved.power);
+                        staticPower = resolved.power;
+                    }
+                    if (resolved.ptStatic.setsToughness) {
+                        setManual = setManual || (staticToughness && *staticToughness != resolved.toughness);
+                        staticToughness = resolved.toughness;
+                    }
+                }
+            }
+            power = staticPower.value_or(power);
+            toughness = staticToughness.value_or(toughness);
+            haveBase = haveBase || (staticPower && staticToughness);
+            // Layer 7b: an Animate until end of turn sets the base power and toughness, over a printed,
+            // characteristic-defining or static-set one and for a permanent that has none (ANIM-S1b). It is taken as
+            // the later timestamp: it was made after the static's source entered.
+            const bool animated = game->eotSetPtOf(player->getPlayerId(), card->getId(), power, toughness);
+            if (!animated && !haveBase) {
                 if (face && face->pt.isEmpty() && !card->getPT().isEmpty()) {
                     // The animation ended: the permanent has no P/T of its own again.
                     updates.append({player, card, QString()});
@@ -250,15 +305,13 @@ void recomputePtStatics(Server_Game *game,
                 continue;
             }
             const QString base = QStringLiteral("%1/%2").arg(power).arg(toughness);
-            bool manual = false;
+            bool manual = setManual;
             for (const Source &source : sources) {
-                rules::CardFacts facts = serverrules::factsOf(
-                    library, card, source.controller == player, source.card == card, source.card->getParentCard() == card, source.card);
-                if (source.effect) {
-                    serverrules::markRemembered(facts, *source.effect, card);
-                }
-                facts.typesMutable = typesMutable;
+                const rules::CardFacts facts = factsFor(source);
                 for (const Resolved &resolved : source.statics) {
+                    if (resolved.ptStatic.kind == rules::PtStatic::Set) {
+                        continue; // applied above
+                    }
                     const rules::Match match = resolved.ptStatic.affected.matches(facts);
                     if (match == rules::Match::No) {
                         continue;

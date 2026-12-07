@@ -74,7 +74,7 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability, const QMap<QStrin
     static const QSet<QString> allowed = {"Affected", "AffectedDefined", "AddKeyword", "AddPower", "AddToughness",
                                           "AffectedZone", "EffectZone", "CheckSVar", "SVarCompare",
                                           "IsPresent",    "PresentCompare", "PresentZone",   "Condition",
-                                          "AddType"}; // AddType is judged by TypeGrant
+                                          "AddType",  "SetPower",       "SetToughness",  "Station"}; // AddType: TypeGrant; Set*: PtStatic
     for (const auto &param : ability.params) {
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
             result.unsupported.append(QStringLiteral("param:") + param.first);

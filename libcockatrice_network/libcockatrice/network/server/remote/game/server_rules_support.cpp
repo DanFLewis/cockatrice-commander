@@ -145,6 +145,11 @@ QStringList grantedTypesOf(const rules::CardScriptLibrary &library, const Server
                 if (!grant.supported()) {
                     continue;
                 }
+                // SET-PT-STATION: `Station$ N` grants only while the source has N or more charge counters.
+                if (grant.station > 0 &&
+                    source->getCounter(source->counterIdForType(QStringLiteral("CHARGE"))) < grant.station) {
+                    continue;
+                }
                 const rules::CardFacts facts = factsOf(library, card, zone->getPlayer() == player, source == card,
                                                        source->getParentCard() == card, source);
                 if (grant.affected.matches(facts) != rules::Match::Yes) {
