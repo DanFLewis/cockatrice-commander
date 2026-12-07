@@ -141,6 +141,19 @@ const char *kScripts[][2] = {
     // spell enters unattached and is attached by hand.
     {"landaura", "Name:Test Land Aura\nManaCost:G\nTypes:Enchantment Aura\nK:Enchant:Land\n"
                  "A:SP$ Attach | Cost$ G | ValidTgts$ Land | AILogic$ Pump\n"},
+    // ATTACH-PARAMS: "up to one target" (TargetMin$ 0) and an Equipment targeted onto the source (Object$ Targeted).
+    {"optcoat",
+     "Name:Optional Coat\nManaCost:3\nTypes:Artifact Equipment\nK:Equip:3\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigAttach | "
+     "TriggerDescription$ When CARDNAME enters, attach it to up to one target creature you control.\n"
+     "SVar:TrigAttach:DB$ Attach | ValidTgts$ Creature.YouCtrl | TargetMin$ 0 | TargetMax$ 1 | TgtPrompt$ Select up to "
+     "one target creature you control\n"},
+    {"armorer",
+     "Name:Roving Armorer\nManaCost:3\nTypes:Creature Human Artificer\nPT:2/2\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigAttach | "
+     "TriggerDescription$ When CARDNAME enters, attach up to one target Equipment you control to it.\n"
+     "SVar:TrigAttach:DB$ Attach | ValidTgts$ Equipment.YouCtrl | TargetMin$ 0 | TargetMax$ 1 | TgtPrompt$ Select up "
+     "to one target Equipment you control | Object$ Targeted | Defined$ Self\n"},
     {"bears", "Name:Grizzly Bears\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"brawler", "Name:Goblin Brawler\nManaCost:2 R\nTypes:Creature Goblin Warrior\nPT:2/2\nK:First Strike\n"
                 "S:Mode$ CantAttach | ValidCard$ Card.Equipment | Target$ Card.Self | Description$ CARDNAME can't be "
@@ -150,9 +163,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Mithril Coat", "Cloak and Dagger", "Vulshok Battlemaster", "Aura Finesse",
-                             "Holy Strength", "Bonesplitter", "Isamaru, Hound of Konda", "Amphin Cutthroat",
-                             "Wild Growth", "Forest", "Goblin Brawler", "Consecrate Land", "Test Land Aura"}) {
+    for (const char *name :
+         {"Mithril Coat", "Cloak and Dagger", "Vulshok Battlemaster", "Aura Finesse", "Holy Strength", "Bonesplitter",
+          "Isamaru, Hound of Konda", "Amphin Cutthroat", "Wild Growth", "Forest", "Goblin Brawler", "Consecrate Land",
+          "Test Land Aura", "Optional Coat", "Roving Armorer"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -326,17 +340,24 @@ TEST_F(AttachNonSpellTest, SupportCheck)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
-    for (const char *line : {"DB$ Attach | ValidTgts$ Creature.YouCtrl+Legendary",
-                             "DB$ Attach | Defined$ TriggeredCardLKICopy", "DB$ Attach | Object$ Valid Equipment | Defined$ Self",
-                             "DB$ Attach | Object$ ParentTarget | ValidTgts$ Creature", "DB$ Attach | Defined$ Remembered",
-                             "DB$ Attach | Object$ ParentTarget | Defined$ Self"}) {
+    for (const char *line :
+         {"DB$ Attach | ValidTgts$ Creature.YouCtrl+Legendary", "DB$ Attach | Defined$ TriggeredCardLKICopy",
+          "DB$ Attach | Object$ Valid Equipment | Defined$ Self",
+          "DB$ Attach | Object$ ParentTarget | ValidTgts$ Creature", "DB$ Attach | Defined$ Remembered",
+          "DB$ Attach | Object$ ParentTarget | Defined$ Self",
+          "DB$ Attach | ValidTgts$ Creature.YouCtrl | TargetMin$ 0 | TargetMax$ 1",
+          "DB$ Attach | ValidTgts$ Equipment.YouCtrl | TargetMin$ 0 | TargetMax$ 1 | Object$ Targeted | Defined$ Self",
+          "DB$ Attach | ValidTgts$ Equipment | Object$ ThisTargetedCard | Defined$ Self"}) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(line)), QStringList{}) << line;
     }
     // Players, a chosen host, moving an Aura, several hosts and a host the ability both targets and names stay manual.
     for (const char *line : {"DB$ Attach | ValidTgts$ Player", "DB$ Attach | Choices$ Creature.YouCtrl",
                              "DB$ Attach | ValidTgts$ Creature | Move$ True", "DB$ Attach | Defined$ Self & Remembered",
                              "DB$ Attach | ValidTgts$ Creature | Defined$ Self", "DB$ Attach | Defined$ Valid Creature",
-                             "DB$ Attach"}) {
+                             "DB$ Attach", "DB$ Attach | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ MaxTargets",
+                             "DB$ Attach | ValidTgts$ Creature | TargetMax$ 2",
+                             "DB$ Attach | ValidTgts$ Equipment | Object$ Targeted | Defined$ Targeted",
+                             "DB$ Attach | ValidTgts$ Equipment | Object$ Targeted"}) {
         EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(line)).isEmpty()) << line;
     }
     // A face whose only gap was the step is now fully automated.
@@ -360,6 +381,53 @@ TEST_F(AttachNonSpellTest, MithrilCoatAttachesToItsTargetAndUndoDetaches)
     EXPECT_EQ(coat->getParentCard(), isamaru);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(coat->getParentCard(), nullptr);
+}
+
+TEST_F(AttachNonSpellTest, UpToOneTargetAttachesWhenChosenAndDoesNothingWhenNot)
+{
+    startGame();
+    Server_Card *isamaru = put(players[0], "Isamaru, Hound of Konda", ZoneNames::TABLE);
+    Server_Card *coat = enter(players[0], "Optional Coat");
+    ASSERT_NE(coat, nullptr);
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(arrow(players[0], offer, isamaru), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    EXPECT_EQ(coat->getParentCard(), isamaru);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(coat->getParentCard(), nullptr);
+
+    // No target chosen: "up to one" resolves to nothing, and the coat stays unattached.
+    put(players[1], "Isamaru, Hound of Konda", ZoneNames::TABLE);
+    Server_Card *second = enter(players[1], "Optional Coat");
+    Server_Card *secondOffer = offerOn(players[1]);
+    ASSERT_NE(secondOffer, nullptr);
+    ASSERT_EQ(resolve(players[1], secondOffer), Response::RespOk);
+    EXPECT_EQ(second->getParentCard(), nullptr);
+}
+
+TEST_F(AttachNonSpellTest, ATargetedEquipmentIsAttachedToTheSource)
+{
+    startGame();
+    Server_Card *sword = put(players[0], "Bonesplitter", ZoneNames::TABLE);
+    Server_Card *armorer = enter(players[0], "Roving Armorer");
+    ASSERT_NE(armorer, nullptr);
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(arrow(players[0], offer, sword), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    EXPECT_EQ(sword->getParentCard(), armorer);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(sword->getParentCard(), nullptr);
+
+    // Nothing targeted: nothing happens.
+    Server_Card *otherSword = put(players[1], "Bonesplitter", ZoneNames::TABLE);
+    Server_Card *second = enter(players[1], "Roving Armorer");
+    Server_Card *secondOffer = offerOn(players[1]);
+    ASSERT_NE(secondOffer, nullptr);
+    ASSERT_EQ(resolve(players[1], secondOffer), Response::RespOk);
+    EXPECT_EQ(otherSword->getParentCard(), nullptr);
+    EXPECT_NE(second, nullptr);
 }
 
 TEST_F(AttachNonSpellTest, MithrilCoatRefusesATargetItsSelectorRules)
