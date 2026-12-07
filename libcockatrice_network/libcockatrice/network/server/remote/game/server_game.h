@@ -163,9 +163,10 @@ private:
     bool resolveEntered = false;
     /// Per-player spells cast this turn, in cast order, for `ActivatorThisTurnCast$` triggers. Reset in setActivePlayer.
     QHash<int, QList<rules::SpellFacts>> spellsCastThisTurn;
-    /// Spells each player cast during the previous turn (werewolf transform conditions); replaced at every turn start.
-    QHash<int, int> spellsCastLastTurn;
     std::shared_ptr<rules::TurnHistory> turnHistory = std::make_shared<rules::TurnHistory>();
+    /// The previous turn's history as it ended (undone casts already dropped), for the werewolf conditions. Empty
+    /// before the first turn change.
+    std::shared_ptr<const rules::TurnHistory> lastTurnHistory = std::make_shared<rules::TurnHistory>();
     std::shared_ptr<const rules::TurnHistory> historyAtCommandStart = turnHistory;
     int turnHistoryEpoch = 0; ///< bumped when a turn begins; a record of an earlier turn can't restore the history
     rules::TurnHistory &editTurnHistory();
@@ -521,17 +522,16 @@ public:
     /// Werewolf conditions, read at an upkeep: no spell was cast last turn / some player cast two or more.
     bool noSpellsCastLastTurn() const
     {
-        for (int count : spellsCastLastTurn) {
-            if (count > 0) {
-                return false;
-            }
-        }
-        return true;
+        return lastTurnHistory->casts.isEmpty() && !lastTurnHistory->castsTruncated;
     }
     bool aPlayerCastTwoSpellsLastTurn() const
     {
-        for (int count : spellsCastLastTurn) {
-            if (count >= 2) {
+        if (lastTurnHistory->castsTruncated) {
+            return true; // hundreds of casts: some player cast two
+        }
+        QHash<int, int> perPlayer;
+        for (const rules::TurnCast &cast : lastTurnHistory->casts) {
+            if (++perPlayer[cast.casterId] >= 2) {
                 return true;
             }
         }
@@ -579,9 +579,13 @@ public:
     void noteSpellTargeted(Server_Card *spell, Server_ArrowTarget *target, const QList<Server_ArrowTarget *> &priorTargets);
     void noteEntered(QObject *card);
     /// Remembers an event about @p card (a Server_Card) as it is now, e.g. it became tapped or targeted.
-    /// @p originZone (LandPlayed: the zone the land was played from) and @p counterType (CounterAddedOnce: the kind put on).
-    void noteCardEvent(rules::TriggerSpec::Event kind, QObject *card, int sourceControllerId = -1,
-                       QObject *sourceCard = nullptr, const QString &originZone = QString(),
+    /// @p originZone (LandPlayed: the zone the land was played from) and @p counterType (CounterAddedOnce: the kind put
+    /// on).
+    void noteCardEvent(rules::TriggerSpec::Event kind,
+                       QObject *card,
+                       int sourceControllerId = -1,
+                       QObject *sourceCard = nullptr,
+                       const QString &originZone = QString(),
                        const QString &counterType = QString());
     /// Remembers that @p card, a Server_Card now in @p playerId's graveyard, was discarded from that player's hand by an
     /// effect or cycling. Nothing when automation is off. A card moved from hand to graveyard by hand is not noted.

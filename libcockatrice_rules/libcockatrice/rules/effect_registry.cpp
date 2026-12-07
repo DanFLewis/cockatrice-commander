@@ -9,6 +9,9 @@ namespace rules
 void registerDebuffChecks(EffectRegistry &registry);
 void registerFogChecks(EffectRegistry &registry);
 void registerGoadChecks(EffectRegistry &registry);
+void registerAlterAttributeChecks(EffectRegistry &registry); // ALTER-ATTRIBUTE
+void registerMustBlockChecks(EffectRegistry &registry);
+void registerRepeatChecks(EffectRegistry &registry); // ALTER-REPEAT
 
 EffectRegistry::EffectRegistry()
 {
@@ -52,14 +55,19 @@ EffectRegistry::EffectRegistry()
     registerAttackExertChecks(*this);
     registerPlayChecks(*this);
     registerRepeatEachChecks(*this);
+    registerRepeatChecks(*this);
     registerBranchChecks(*this);
     registerShuffleChecks(*this);
     registerPeekAndRevealChecks(*this);
+    registerRearrangeTopChecks(*this);
     registerLifeEndChecks(*this);
+    registerVentureChecks(*this);
     registerDebuffChecks(*this);
     registerFogChecks(*this);
     registerGoadChecks(*this);
     registerExtraTurnChecks(*this);
+    registerAlterAttributeChecks(*this); // ALTER-ATTRIBUTE
+    registerMustBlockChecks(*this);
 }
 
 EffectRegistry &EffectRegistry::instance()

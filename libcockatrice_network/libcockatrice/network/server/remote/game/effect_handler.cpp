@@ -12,6 +12,10 @@ namespace effecthandlers
 // SEEK-MAKECARD: declared here, not in effect_handler.h, so this slice doesn't touch the header other slices edit.
 std::shared_ptr<const EffectHandler> makeSeekHandler();
 std::shared_ptr<const EffectHandler> makeMakeCardHandler();
+// RING-VENTURE
+std::shared_ptr<const EffectHandler> makeVentureHandler();
+// RING-TEMPTS
+std::shared_ptr<const EffectHandler> makeRingTemptsHandler();
 } // namespace effecthandlers
 
 QStringList EffectHandler::targetZones() const
@@ -53,6 +57,8 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeDigUntilHandler());
     add(effecthandlers::makeDiscoverHandler());
     add(effecthandlers::makeSeekHandler());
+    add(effecthandlers::makeVentureHandler());
+    add(effecthandlers::makeRingTemptsHandler());
     add(effecthandlers::makeMakeCardHandler());
     add(effecthandlers::makeCascadeHandler());
     add(effecthandlers::makeZoneAllHandler());
@@ -73,10 +79,13 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeAttackExertHandler());
     add(effecthandlers::makePlayHandler());
     add(effecthandlers::makePeekRevealHandler());
+    add(effecthandlers::makeRevealLookHandler());
     add(effecthandlers::makeLifeEndHandler());
     add(effecthandlers::makeDebuffHandler());
     add(effecthandlers::makeFogHandler());
     add(effecthandlers::makeGoadHandler());
+    add(effecthandlers::makeAlterAttributeHandler());
+    add(effecthandlers::makeMustBlockHandler());
 }
 
 EffectHandlerRegistry &EffectHandlerRegistry::instance()

@@ -499,3 +499,73 @@ TEST(ExprEval, WasCastFromHand)
     history->addCast(cast(1, QString(), false));
     EXPECT_EQ(eval("A", svars, board), std::nullopt);
 }
+
+namespace
+{
+CardFacts typed(const QStringList &types, bool you = true)
+{
+    CardFacts card;
+    card.typesKnown = true;
+    card.types = types;
+    card.youControl = you;
+    card.ownerKnown = true;
+    card.youOwn = you;
+    return card;
+}
+} // namespace
+
+// EXPR-AMOUNTS-3: `$CardTypes` counts the different card types among the matching cards (delirium).
+TEST(ExprEval, DistinctCardTypesAndDelirium)
+{
+    BoardView board;
+    board.yourGraveyard = {typed({"Creature", "Elf"}), typed({"Artifact", "Creature"}), typed({"Land"}),
+                           typed({"Legendary", "Instant"})};
+    const QMap<QString, QString> svars = {
+        {"X", "Count$ValidGraveyard Card.YouOwn$CardTypes"}, {"D", "Count$Delirium.5.2"}, {"E", "Count$Delirium.1.0"}};
+    EXPECT_EQ(eval("X", svars, board), 4);
+    EXPECT_EQ(eval("D", svars, board), 5);
+    EXPECT_EQ(eval("E", svars, board), 1);
+    board.yourGraveyard.removeLast();
+    EXPECT_EQ(eval("X", svars, board), 3);
+    EXPECT_EQ(eval("D", svars, board), 2);
+    board.yourGraveyard.last().typesKnown = false;
+    EXPECT_EQ(eval("X", svars, board), std::nullopt); // a card whose types can't be read: stays manual
+}
+
+// EXPR-AMOUNTS-3: Metalcraft, Threshold and Hellbent are comparisons over counts the server already makes.
+TEST(ExprEval, MetalcraftThresholdHellbent)
+{
+    BoardView board;
+    board.battlefield = {typed({"Artifact"}), typed({"Artifact", "Creature"}), typed({"Artifact"}, false)};
+    const QMap<QString, QString> svars = {{"M", "Count$Metalcraft.4.2"},
+                                          {"T", "Count$Threshold.5.3"},
+                                          {"H", "Count$Hellbent.3.1"},
+                                          {"Bad", "Count$Metalcraft.x.2"}};
+    EXPECT_EQ(eval("M", svars, board), 2); // two artifacts you control
+    board.battlefield.append(typed({"Artifact"}));
+    EXPECT_EQ(eval("M", svars, board), 4);
+    for (int i = 0; i < 7; ++i) {
+        board.yourGraveyard.append(typed({"Land"}));
+    }
+    EXPECT_EQ(eval("T", svars, board), 5);
+    board.yourGraveyard.removeLast();
+    EXPECT_EQ(eval("T", svars, board), 3);
+    board.yourHandSize = 0;
+    EXPECT_EQ(eval("H", svars, board), 3);
+    board.yourHandSize = 2;
+    EXPECT_EQ(eval("H", svars, board), 1);
+    EXPECT_FALSE(CountExpr::parseAmount("Bad", svars).isSupported());
+}
+
+// EXPR-AMOUNTS-3: a planeswalker subtype is a valid property (the "Triumph" cycle).
+TEST(ExprEval, PlaneswalkerSubtypeCount)
+{
+    BoardView board;
+    board.battlefield = {typed({"Legendary", "Planeswalker", "Chandra"}), typed({"Legendary", "Planeswalker", "Jace"}),
+                         typed({"Legendary", "Planeswalker", "Chandra"}, false)};
+    const QMap<QString, QString> svars = {{"Y", "Count$Valid Planeswalker.Chandra+YouCtrl"},
+                                          {"X", "Count$Compare Y GE1.5.3"}};
+    EXPECT_EQ(eval("X", svars, board), 5);
+    board.battlefield.removeFirst();
+    EXPECT_EQ(eval("X", svars, board), 3);
+}

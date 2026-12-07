@@ -6,6 +6,8 @@ set(MOVECARD_STANDARD_TESTS
   activation_zone_test
   active_face_test
   alt_cost_test
+  alter_attribute_test
+  alter_repeat_test
   amass_protect_test
   animate_test
   animate_triggers_test
@@ -51,9 +53,11 @@ set(MOVECARD_STANDARD_TESTS
   damage_amount_test
   damage_dealt_once_test
   damage_done_offers_test
+  damage_exile_test
   damage_source_test
   defined_resolver_test
   delayed_trigger_test
+  destroy_remember_test
   devour_test
   dice_coins_test
   dig_until_test
@@ -73,6 +77,7 @@ set(MOVECARD_STANDARD_TESTS
   explore_test
   expr_count_2_test
   extra_turn_test
+  fight_divided_test
   fight_test
   fixed_tokens_test
   fizzle_single_target_test
@@ -95,6 +100,7 @@ set(MOVECARD_STANDARD_TESTS
   life_end_test
   lki_paid_test
   lock_token_script_test
+  loselife_targeted_test
   madness_test
   mana_eachcolor_test
   mana_effect_test
@@ -102,9 +108,12 @@ set(MOVECARD_STANDARD_TESTS
   mana_sub_test
   mana_test
   manual_token_trigger_test
+  may_look_at_test
+  minigames2_test
   morph_test
   multi_targets_test
   multiply_counter_test
+  must_block_test
   mutators_test
   ninjutsu_test
   optional_attack_cost_test
@@ -121,12 +130,16 @@ set(MOVECARD_STANDARD_TESTS
   protection_test
   prowess_test
   pump_defined_test
+  pump_params_test
   reconnect_test
   regenerate_test
+  remembered_play_test
   repeat_each_test
   repl_untap_prevent_test
   replace_qw_test
+  reveal_look_test
   reverse_card_move_test
+  ring_tempts_test
   rules_integration_test
   sac_discard_mode_test
   saga_chapters_test
@@ -161,6 +174,8 @@ set(MOVECARD_STANDARD_TESTS
   turn_hooks_test
   undo_fidelity_test
   unless_pays_test
+  venture_test
+  vote_test
   wheels_test
   x_paid_test
   zone_all_test

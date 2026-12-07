@@ -381,8 +381,8 @@ void Server_CardZone::getInfo(ServerInfo_Zone *info, Server_AbstractParticipant 
     info->set_type(type);
     info->set_with_coords(has_coords);
     info->set_card_count(static_cast<int>(cards.size()));
-    info->set_always_reveal_top_card(alwaysRevealTopCard);
-    info->set_always_look_at_top_card(alwaysLookAtTopCard);
+    info->set_always_reveal_top_card(getAlwaysRevealTopCard());
+    info->set_always_look_at_top_card(getAlwaysLookAtTopCard());
 
     const bool selfPlayerAsking = recipient == player || omniscient;
     const bool zonesSelfCanSee = type != ServerInfo_Zone::HiddenZone;

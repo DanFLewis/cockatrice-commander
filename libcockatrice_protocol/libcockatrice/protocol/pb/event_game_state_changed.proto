@@ -58,7 +58,7 @@ message Event_GameStateChanged {
     repeated string effect_statics = 31;
 
     // EXTRA-TURNS: the players of the extra turns still to come, the next one first; empty when there are none.
-    repeated sint32 extra_turn_players = 32;
+    repeated sint32 extra_turn_players = 33;
     // EXTRA-TURNS: one entry per turn a player will skip (a player skipping two turns appears twice).
-    repeated sint32 skip_turn_players = 33;
+    repeated sint32 skip_turn_players = 34;
 }

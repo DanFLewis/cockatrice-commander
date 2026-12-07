@@ -27,6 +27,7 @@ set(HEADERS
     game/server_granted_abilities.h
     game/server_keyword_statics.h
     game/server_play_permissions.h
+    game/server_top_card_statics.h
     game/server_match_game_factory.h
     game/server_player.h
     game/server_pt_statics.h
@@ -70,6 +71,8 @@ add_library(
   game/effects/fight_handler.cpp
   game/effects/explore_handler.cpp
   game/effects/immediate_trigger_handler.cpp
+  game/effects/venture_handler.cpp
+  game/effects/ring_tempts_handler.cpp
   game/effects/attack_exert_handler.cpp
   game/effects/play_handler.cpp
   game/effects/dig_until_handler.cpp
@@ -88,6 +91,9 @@ add_library(
   game/effects/debuff_handler.cpp
   game/effects/fog_handler.cpp
   game/effects/goad_handler.cpp
+  game/effects/alter_attribute_handler.cpp
+  game/effects/must_block_handler.cpp
+  game/effects/repeat_expand.cpp
   game/effects/regenerate_handler.cpp
   game/effects/mana_handler.cpp
   game/effects/gain_control_handler.cpp
@@ -100,9 +106,11 @@ add_library(
   game/effects/proliferate_handler.cpp
   game/effects/dice_handler.cpp
   game/effects/peek_reveal_handler.cpp
+  game/effects/reveal_look_handler.cpp
   game/effects/life_end_handler.cpp
   game/effects/discard_sacrifice_arm.cpp
   game/effects/pump_arm.cpp
+  game/effects/deal_damage_arm.cpp
   game/server_abilities.cpp
   game/effects/zone_handler.cpp
   game/effects/zone_all_handler.cpp
@@ -126,6 +134,7 @@ add_library(
   game/server_granted_abilities.cpp
   game/server_keyword_statics.cpp
   game/server_play_permissions.cpp
+  game/server_top_card_statics.cpp
   game/server_player.cpp
   game/server_pt_statics.cpp
   game/server_rules_support.cpp

@@ -107,14 +107,20 @@ const QSet<QString> &typeProps()
 const QSet<QString> &subtypeProps()
 {
     static const QSet<QString> words = {
-        "Sliver",  "Zombie",  "Human",   "Soldier", "Vampire", "Merfolk",  "Warrior", "Elf",     "Golem",    "Goblin",
-        "Dinosaur", "Spirit", "Wolf",    "Werewolf", "Squirrel", "Saproling", "Minotaur", "Kobold",  "Knight",
-        "Elemental", "Bird",  "Wizard",  "Snake",   "Dragon", "Angel",    "Demon",   "Beast",    "Cat",      "Rogue",
-        "Cleric",  "Dwarf",   "Skeleton", "Rat",    "Insect", "Hydra",    "Horror",  "Giant",    "Eldrazi",  "Faerie",
-        "Pirate",  "Dog",     "Fish",    "Illusion", "Ogre",  "Orc",      "Phyrexian", "Plant",  "Treefolk", "Vedalken",
-        "Coward",  "Glimmer", "Ox",      "Scion",   "Wall",    "Equipment", "Aura",  "Vehicle", "Treasure", "Food",   "Clue",    "Saga",     "Shapeshifter",
-        "Druid",   "Shaman",  "Warlock", "Monk",    "Peasant", "Noble",   "Scout",   "Advisor",  "Assassin", "Archer",
-        "Bear",    "Boar",    "Elephant", "Frog",   "Lizard", "Rhino",    "Turtle",  "Hound",    "Devil",    "Gnome"};
+        "Sliver", "Zombie", "Human", "Soldier", "Vampire", "Merfolk", "Warrior", "Elf", "Golem", "Goblin", "Dinosaur",
+        "Spirit", "Wolf", "Werewolf", "Squirrel", "Saproling", "Minotaur", "Kobold", "Knight", "Elemental", "Bird",
+        "Wizard", "Snake", "Dragon", "Angel", "Demon", "Beast", "Cat", "Rogue", "Cleric", "Dwarf", "Skeleton", "Rat",
+        "Insect", "Hydra", "Horror", "Giant", "Eldrazi", "Faerie", "Pirate", "Dog", "Fish", "Illusion", "Ogre", "Orc",
+        "Phyrexian", "Plant", "Treefolk", "Vedalken", "Coward", "Glimmer", "Ox", "Scion", "Wall", "Equipment", "Aura",
+        "Vehicle", "Treasure", "Food", "Clue", "Saga", "Shapeshifter", "Druid", "Shaman", "Warlock", "Monk", "Peasant",
+        "Noble", "Scout", "Advisor", "Assassin", "Archer", "Bear", "Boar", "Elephant", "Frog", "Lizard", "Rhino",
+        "Turtle", "Hound", "Devil", "Gnome",
+        // EXPR-AMOUNTS-3: planeswalker subtypes (the "Triumph" cycle counts `Planeswalker.Chandra+YouCtrl`) and
+        // Unicorn.
+        "Unicorn", "Ajani", "Chandra", "Garruk", "Gideon", "Jace", "Karn", "Liliana", "Nissa", "Sorin", "Teferi",
+        "Ugin", "Vraska", "Elspeth", "Nahiri", "Kaya", "Narset", "Ral", "Saheeli", "Sarkhan", "Tezzeret", "Domri",
+        "Kiora", "Huatli", "Koth", "Nixilis", "Tamiyo", "Venser", "Vivien", "Xenagos", "Daretti", "Dovin", "Freyalise",
+        "Oko", "Samut", "Tibalt", "Wrenn", "Basri", "Lukka", "Davriel"};
     return words;
 }
 
@@ -278,14 +284,44 @@ ValidSelector::PlayerWord ValidSelector::parsePlayerWord(const QString &text)
 
 ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY)
 {
-    static const QSet<QString> props = {"YouCtrl", "OppCtrl", "YouDontCtrl", "Other",
-                                        "Self",    "tapped",  "untapped", "EquippedBy",
-                                        "EnchantedBy", "AttachedBy", "!EquippedBy", "!EnchantedBy", "!AttachedBy", "YouOwn", "OppOwn", "attacking", "blocking", "unblocked",
-                                        "nonToken", "!token", "token", "kicked", "evoked",
-                                        "wasCastFromHand", "wasCastFromYourHand",
+    static const QSet<QString> props = {"YouCtrl",
+                                        "OppCtrl",
+                                        "YouDontCtrl",
+                                        "Other",
+                                        "Self",
+                                        "tapped",
+                                        "untapped",
+                                        "EquippedBy",
+                                        "EnchantedBy",
+                                        "AttachedBy",
+                                        "!EquippedBy",
+                                        "!EnchantedBy",
+                                        "!AttachedBy",
+                                        "YouOwn",
+                                        "OppOwn",
+                                        "attacking",
+                                        "blocking",
+                                        "unblocked",
+                                        "DefenderCtrl",
+                                        "nonToken",
+                                        "!token",
+                                        "token",
+                                        "kicked",
+                                        "evoked",
+                                        "wasCastFromHand",
+                                        "wasCastFromYourHand",
                                         "wasCastFromYourHandByYou",
-                                        "IsCommander", "IsNotCommander", "ChosenType", "ChosenColor", "IsRemembered", "!IsRemembered", "StrictlyOther",
-                                        "inZoneStack", "TargetedPlayerCtrl", "hasABasicLandType"};
+                                        "IsCommander",
+                                        "IsNotCommander",
+                                        "ChosenType",
+                                        "ChosenColor",
+                                        "IsRemembered",
+                                        "!IsRemembered",
+                                        "StrictlyOther",
+                                        "inZoneStack",
+                                        "TargetedPlayerCtrl",
+                                        "hasABasicLandType",
+                                        "ControlledBy TriggeredTarget"};
     // VALID-SELECTOR-EXT: card-state properties the server reads from the card's facts.
     static const QSet<QString> stateProps = {"wasDealtDamageThisTurn", "equipped", "Attached", "!equipped", "!Attached"};
     ValidSelector selector;
@@ -347,6 +383,9 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
         } else if (prop == QLatin1String("TargetedPlayerCtrl")) {
             // Controlled by the player the effect targets; unanswerable when the effect has no player target.
             m = !card.targetPlayerKnown ? Match::Unknown : card.controlledByTarget ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("ControlledBy TriggeredTarget")) {
+            // Controlled by the player a DamageDone trigger's damage went to; unanswerable anywhere else.
+            m = !card.triggeredTargetKnown ? Match::Unknown : card.controlledByTriggeredTarget ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("OppOwn")) {
             m = !card.ownerKnown ? Match::Unknown : card.youOwn ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("Other") || prop == QLatin1String("StrictlyOther")) {
@@ -372,6 +411,8 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
             m = card.tapped ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("untapped")) {
             m = card.tapped ? Match::No : Match::Yes;
+        } else if (prop == QLatin1String("DefenderCtrl")) {
+            m = !card.defenderKnown ? Match::Unknown : card.defenderCtrl ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("attacking")) {
             m = card.attacking ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("unblocked")) {
