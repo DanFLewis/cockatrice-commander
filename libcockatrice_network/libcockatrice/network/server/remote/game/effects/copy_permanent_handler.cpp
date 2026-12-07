@@ -314,7 +314,7 @@ QString planPopulate(const rules::CopySpec &spec, const EffectPlanContext &ctx, 
     const rules::CardFace *face = serverrules::faceOf(*ctx.library, copied);
     if (!copied->getTokenScript().isEmpty()) {
         const rules::TokenAppearance look = rules::tokenAppearance(*face);
-        out.effects.append(std::make_shared<CopyTokensEffect>(ctx.caster, look.name, QString(), look.color, look.pt,
+        out.effects.append(std::make_shared<CopyTokensEffect>(ctx.caster, copied->getName(), QString(), copied->getColor(), look.pt,
                                                               numCopies, spec.tapped, look.row, copied->getTokenScript(),
                                                               QString(), look.annotation));
     } else {
