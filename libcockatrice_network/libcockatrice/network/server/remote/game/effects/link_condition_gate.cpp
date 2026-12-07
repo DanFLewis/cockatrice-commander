@@ -1,0 +1,189 @@
+#include "link_condition_gate.h"
+
+#include "../effect_support.h"
+#include "../server_card.h"
+#include "../server_cardzone.h"
+#include "../server_player.h"
+#include "../server_rules_support.h"
+
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/link_condition.h>
+#include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/utility/zone_names.h>
+
+#include <QSet>
+
+namespace linkgate
+{
+
+namespace
+{
+
+const QString manual = QStringLiteral("this effect's condition can't be checked; resolve it by hand");
+
+/// The cards ConditionDefined$ names, wherever they are. Returns a refusal reason or an empty string.
+QString definedCards(const rules::LinkGate &gate,
+                     const EffectPlanContext &ctx,
+                     QList<Server_Card *> &out,
+                     bool &remembered)
+{
+    using Kind = rules::DefinedSpec::Kind;
+    remembered = false;
+    auto one = [&](Server_Card *card) -> QString {
+        if (!card) {
+            return manual;
+        }
+        out.append(card);
+        return {};
+    };
+    if (gate.parentTarget) {
+        return one(ctx.parentTargetCard);
+    }
+    switch (gate.defined.kind) {
+        case Kind::Self:
+            if (ctx.sourcePermanent) {
+                return one(ctx.sourcePermanent);
+            }
+            return one(ctx.spell && !ctx.spell->isOfferedTrigger() ? ctx.spell : nullptr);
+        case Kind::Targeted: {
+            QList<EffectTarget> named = ctx.targets;
+            if (named.isEmpty() && (ctx.targetCard || ctx.targetPlayer)) {
+                named.append({ctx.targetPlayer, ctx.targetCard, ctx.targetController});
+            }
+            if (named.isEmpty()) {
+                return manual;
+            }
+            for (const EffectTarget &each : named) {
+                if (const QString reason = one(each.card); !reason.isEmpty()) {
+                    return reason; // a player target: no card to check
+                }
+            }
+            return {};
+        }
+        case Kind::Enchanted:
+        case Kind::Equipped:
+            return one(ctx.sourcePermanent ? ctx.sourcePermanent->getParentCard() : nullptr);
+        case Kind::Triggered:
+            return one(ctx.triggeredCard);
+        case Kind::Remembered:
+            if (!ctx.remembered || !ctx.remembered->produced || !ctx.remembered->pendingTokenGroups.isEmpty()) {
+                return manual;
+            }
+            remembered = true;
+            out.append(ctx.remembered->cards);
+            return {};
+        case Kind::ChosenCard:
+        case Kind::Imprinted: {
+            const bool chosen = gate.defined.kind == Kind::ChosenCard;
+            if (chosen && ctx.remembered && ctx.remembered->chosenProduced) {
+                out.append(ctx.remembered->chosen);
+                return {};
+            }
+            if (!ctx.sourcePermanent) {
+                return manual;
+            }
+            out.append(chosen ? ctx.sourcePermanent->getChosenCards() : ctx.sourcePermanent->getImprintedCards());
+            if (!chosen && ctx.remembered) {
+                for (Server_Card *card : ctx.remembered->imprinted) {
+                    if (!out.contains(card)) {
+                        out.append(card);
+                    }
+                }
+            }
+            return {};
+        }
+        default:
+            return manual;
+    }
+}
+
+} // namespace
+
+const QString &skip()
+{
+    static const QString value = QStringLiteral("condition-gate:skip");
+    return value;
+}
+
+QString check(const QList<rules::ScriptAbility> &links, int index, const EffectPlanContext &ctx)
+{
+    const rules::ScriptAbility &link = links.at(index);
+    bool boardChangedEarlier = false;
+    bool effectEarlier = false;
+    for (int i = 0; i < index && i < links.size(); ++i) {
+        const QString &api = links.at(i).api;
+        const rules::EffectCheck *registered = rules::EffectRegistry::instance().find(api);
+        effectEarlier = effectEarlier || (api != QLatin1String("TargetOnly") && api != QLatin1String("ChoosePlayer") &&
+                                          api != QLatin1String("Cleanup") && api != QLatin1String("DamageResolve"));
+        static const QSet<QString> boardApis = {"ChangeZone", "Destroy",  "DestroyAll", "Token",
+                                                "DealDamage", "DamageAll", "Sacrifice"};
+        boardChangedEarlier =
+            boardChangedEarlier || boardApis.contains(api) || (registered && registered->changesBoard);
+    }
+    const rules::LinkGate gate = rules::LinkGate::parse(link);
+    if (!gate.present) {
+        return {};
+    }
+    if (!gate.isSupported() || !ctx.library || !ctx.caster) {
+        return manual;
+    }
+    if (((gate.onBattlefield || gate.controlDependent) && boardChangedEarlier) ||
+        (gate.stateDependent && effectEarlier)) {
+        return QStringLiteral("this effect's condition depends on what an earlier part of it does; resolve it by hand");
+    }
+    int count = 0;
+    auto tally = [&](const Server_Card *card, bool isRemembered) -> bool {
+        Server_CardZone *zone = card->getZone();
+        auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+        const bool onTable = zone && zone->getName() == QLatin1String(ZoneNames::TABLE);
+        rules::CardFacts facts = serverrules::factsOf(
+            *ctx.library, card, holder == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent,
+            ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
+        if (zone && !onTable) {
+            facts.ownerKnown = true; // off the battlefield a card is in its owner's zone
+            facts.youOwn = holder == ctx.caster;
+        }
+        if (isRemembered) {
+            facts.rememberedKnown = true;
+            facts.isRemembered = true;
+        }
+        const rules::Match m = gate.selector.matches(facts);
+        if (m == rules::Match::Unknown) {
+            return false;
+        }
+        if (m == rules::Match::Yes) {
+            ++count;
+        }
+        return true;
+    };
+    if (gate.onBattlefield) {
+        for (Server_Player *player : ctx.players) {
+            Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+            for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                if (!tally(permanent, false)) {
+                    return manual;
+                }
+            }
+        }
+    } else {
+        QList<Server_Card *> cards;
+        bool remembered = false;
+        if (const QString reason = definedCards(gate, ctx, cards, remembered); !reason.isEmpty()) {
+            return reason;
+        }
+        for (const Server_Card *card : cards) {
+            if (!tally(card, remembered)) {
+                return manual;
+            }
+        }
+    }
+    int right = gate.compare.value;
+    if (!gate.compare.operandSVar.isEmpty() && !effectsupport::evalAmount(gate.compare.operandSVar, ctx, &right)) {
+        return manual;
+    }
+    return gate.compare.test(count, right) ? QString() : skip();
+}
+
+} // namespace linkgate
