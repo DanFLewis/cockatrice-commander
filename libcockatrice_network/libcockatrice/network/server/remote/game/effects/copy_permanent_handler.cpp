@@ -121,8 +121,16 @@ QString annotationWithCopy(const QString &annotation, const QString &name)
 class CopyTokensEffect : public PlannedEffect
 {
 public:
-    CopyTokensEffect(Server_Player *_caster, QString _name, QString _providerId, QString _color, QString _pt,
-                     int _amount, bool _tapped, int _row, QString _tokenScript = QString(), QString _copyOf = QString(),
+    CopyTokensEffect(Server_Player *_caster,
+                     QString _name,
+                     QString _providerId,
+                     QString _color,
+                     QString _pt,
+                     int _amount,
+                     bool _tapped,
+                     int _row,
+                     QString _tokenScript = QString(),
+                     QString _copyOf = QString(),
                      QString _annotation = QString())
         : caster(_caster), name(std::move(_name)), providerId(std::move(_providerId)), color(std::move(_color)),
           pt(std::move(_pt)), amount(_amount), tapped(_tapped), row(_row), tokenScript(std::move(_tokenScript)),
@@ -141,8 +149,8 @@ public:
         undoStep.playerId = caster->getPlayerId();
         for (int i = 0; i < amount; ++i) {
             const int x = qMax(0, table->getFreeGridColumn(-1, row, name, false));
-            Server_Card *token = caster->createTokenCard(table, {name, providerId}, x, row, annotation, true, ges, false,
-                                                         color, pt);
+            Server_Card *token =
+                caster->createTokenCard(table, {name, providerId}, x, row, annotation, true, ges, false, color, pt);
             // POPULATE: a copy of a script token is that token again; a copy of a copied card copies the same card.
             if (!tokenScript.isEmpty()) {
                 token->setTokenScript(tokenScript);
@@ -265,6 +273,7 @@ QString planPopulate(const rules::CopySpec &spec, const EffectPlanContext &ctx, 
     if (candidates.isEmpty()) {
         return {}; // no creature token: populate does nothing
     }
+    // A single candidate is a forced choice, so no prompt; two or more always ask.
     Server_Card *copied = candidates.first();
     if (candidates.size() > 1) {
         PromptSpec prompt;
@@ -314,17 +323,16 @@ QString planPopulate(const rules::CopySpec &spec, const EffectPlanContext &ctx, 
     const rules::CardFace *face = serverrules::faceOf(*ctx.library, copied);
     if (!copied->getTokenScript().isEmpty()) {
         const rules::TokenAppearance look = rules::tokenAppearance(*face);
-        out.effects.append(std::make_shared<CopyTokensEffect>(ctx.caster, copied->getName(), QString(), copied->getColor(), look.pt,
-                                                              numCopies, spec.tapped, look.row, copied->getTokenScript(),
-                                                              QString(), look.annotation));
+        out.effects.append(std::make_shared<CopyTokensEffect>(
+            ctx.caster, copied->getName(), QString(), copied->getColor(), look.pt, numCopies, spec.tapped, look.row,
+            copied->getTokenScript(), QString(), look.annotation));
     } else {
         int p = 0;
         int t = 0;
         const QString pt = rules::parsePT(face->pt, p, t) ? face->pt : QString();
-        out.effects.append(std::make_shared<CopyTokensEffect>(ctx.caster, copied->getName(), copied->getProviderId(),
-                                                              copied->getColor(), pt, numCopies, spec.tapped,
-                                                              rules::tableGridRow(copyFacts.types), QString(),
-                                                              copied->getCopyOf()));
+        out.effects.append(std::make_shared<CopyTokensEffect>(
+            ctx.caster, copied->getName(), copied->getProviderId(), copied->getColor(), pt, numCopies, spec.tapped,
+            rules::tableGridRow(copyFacts.types), QString(), copied->getCopyOf()));
     }
     return {};
 }

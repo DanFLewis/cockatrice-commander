@@ -69,8 +69,8 @@ struct Parser
     bool allowed(const QString &key) const
     {
         static const QSet<QString> common = {"Defined", "ValidTgts", "TargetMin", "TargetMax", "Optional"};
-        static const QSet<QString> permanent = {"NumCopies",   "TokenTapped", "TokenAttacking",
-                                                "PumpKeywords", "AddTypes",    "SetPower",
+        static const QSet<QString> permanent = {"NumCopies",    "TokenTapped",  "TokenAttacking",
+                                                "PumpKeywords", "AddTypes",     "SetPower",
                                                 "SetToughness", "PumpDuration", "Populate"};
         static const QSet<QString> clone = {"Choices",  "CloneTarget", "Duration", "AddTypes",
                                             "SetPower", "SetToughness", "AddKeywords"};
@@ -299,8 +299,8 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
         p.one(key, value);
     }
     p.targets();
-    // Something must say what is copied. Clone may name it with Choices$, CopySpellAbility only with Defined$ or a target.
-    // POPULATE: `Populate$ True` names it too (a creature token the caster controls, chosen on resolution).
+    // Something must say what is copied. Clone may name it with Choices$, CopySpellAbility only with Defined$ or a
+    // target. POPULATE: `Populate$ True` names it too (a creature token the caster controls, chosen on resolution).
     if (out.defined.isEmpty() && out.validTgts.isEmpty() && out.choices.isEmpty() && !out.populate) {
         p.refuse(QStringLiteral("source:%1").arg(p.api));
     }

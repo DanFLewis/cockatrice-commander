@@ -25,10 +25,10 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -99,12 +99,14 @@ QString realScript(const QString &file)
 }
 
 const char *kScripts[][2] = {
-    {"populator", "Name:Test Populator\nManaCost:1 G\nTypes:Sorcery\nA:SP$ CopyPermanent | Populate$ True | TokenTapped$ True\n"},
+    {"populator",
+     "Name:Test Populator\nManaCost:1 G\nTypes:Sorcery\nA:SP$ CopyPermanent | Populate$ True | TokenTapped$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 const char *kTokens[][2] = {
-    {"g_1_1_test_saproling", "Name:Test Saproling Token\nManaCost:no cost\nColors:green\nTypes:Creature Saproling\nPT:1/1\nOracle:\n"},
+    {"g_1_1_test_saproling",
+     "Name:Test Saproling Token\nManaCost:no cost\nColors:green\nTypes:Creature Saproling\nPT:1/1\nOracle:\n"},
     {"c_a_test_treasure", "Name:Test Treasure Token\nManaCost:no cost\nTypes:Artifact Treasure\nOracle:\n"},
 };
 
@@ -221,8 +223,8 @@ protected:
     {
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
         GameEventStorage ges;
-        Server_Card *card = player->createTokenCard(table, {name, QString()}, table->getCards().size(), 0, QString(), true,
-                                                    ges, false, "g", pt);
+        Server_Card *card = player->createTokenCard(table, {name, QString()}, table->getCards().size(), 0, QString(),
+                                                    true, ges, false, "g", pt);
         if (!key.isEmpty()) {
             card->setTokenScript(key);
         }
@@ -363,7 +365,8 @@ TEST_F(PopulateTest, ChoosesAmongTokensAndCopiesACopyToken)
 
     const EffectHandler *handler = EffectHandlerRegistry::instance().find("CopyPermanent");
     ASSERT_NE(handler, nullptr);
-    const rules::ScriptAbility link = rules::ScriptAbility::parse("SP$ CopyPermanent | Populate$ True | TokenTapped$ True");
+    const rules::ScriptAbility link =
+        rules::ScriptAbility::parse("SP$ CopyPermanent | Populate$ True | TokenTapped$ True");
     QList<Server_Player *> live = {players[0], players[1]};
     EffectPlanContext ctx;
     ctx.game = game;
@@ -385,7 +388,8 @@ TEST_F(PopulateTest, ChoosesAmongTokensAndCopiesACopyToken)
     plan.effects.first()->execute(ges, steps);
     ASSERT_EQ(steps.size(), 1);
     ASSERT_EQ(steps.first().createdTokenIds.size(), 1);
-    const Server_Card *made = players[0]->getZones().value(ZoneNames::TABLE)->getCard(steps.first().createdTokenIds.first());
+    const Server_Card *made =
+        players[0]->getZones().value(ZoneNames::TABLE)->getCard(steps.first().createdTokenIds.first());
     ASSERT_NE(made, nullptr);
     EXPECT_EQ(made->getName(), QString("Test Bear"));
     EXPECT_EQ(made->getCopyOf(), QString("Test Bear"));
