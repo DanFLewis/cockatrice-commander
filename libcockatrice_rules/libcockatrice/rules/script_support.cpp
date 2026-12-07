@@ -57,8 +57,12 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"ChangeZone", {"ValidTgts", "Origin", "Destination", "LibraryPosition", "TargetMin", "TargetMax"}},
         // Damage prevention is not modelled, so "can't be prevented" changes nothing.
         // DividedAsYouChoose: the caster divides the damage among the targets through a DIVIDE prompt.
-        {"DealDamage", {"ValidTgts", "Defined", "NumDmg", "NoPrevention", "TargetMin", "TargetMax", "DividedAsYouChoose", "DamageSource"}},
-        {"DamageAll", {"ValidCards", "ValidPlayers", "NumDmg", "NoPrevention", "DamageSource"}},
+        {"DealDamage", {"ValidTgts", "Defined", "NumDmg", "NoPrevention", "TargetMin", "TargetMax", "DividedAsYouChoose", "DamageSource", "DamageMap"}},
+        {"DamageAll", {"ValidCards", "ValidPlayers", "NumDmg", "NoPrevention", "DamageSource", "DamageMap"}},
+        // DAMAGE-MAP: DamageMap$ True batches the chain's damage until a DamageResolve link. The server deals each link's
+        // damage in order inside one resolve, and state-based actions and triggers wait for the resolve to end, so the
+        // batch is unobservable and DamageResolve is a no-op (like Cleanup).
+        {"DamageResolve", {}},
         // Fixed-size mill of the library's top cards into the graveyard (Destination$ other than the
         // graveyard is refused as an unknown param).
         // RememberMilled: the cards stay remembered for the later links of the same resolve (FLOW-R1).
@@ -373,6 +377,9 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             (key == QLatin1String("Optional") || key == QLatin1String("OptionalDecider") ||
              key == QLatin1String("ConditionCheckSVar") || key == QLatin1String("ConditionSVarCompare"))) {
             reasons.append(QStringLiteral("param:GenericChoice.") + key); // the planner runs no gate in front of a choice
+            continue;
+        }
+        if (ability.api == QLatin1String("DamageResolve")) {
             continue;
         }
         if (ability.api == QLatin1String("Cleanup")) {
@@ -746,7 +753,7 @@ void checkChain(const CardFace &face,
         reasons.append(QStringLiteral("branch:after-") + flow.earlier);
     }
     if (flow.earlier.isEmpty() && ability.api != QLatin1String("TargetOnly") && ability.api != QLatin1String("ChoosePlayer") &&
-        ability.api != QLatin1String("Cleanup")) {
+        ability.api != QLatin1String("Cleanup") && ability.api != QLatin1String("DamageResolve")) {
         flow.earlier = ability.api.toLower();
     }
     {
