@@ -1,0 +1,171 @@
+// MakeCard: the resolve side. The support side is libcockatrice/rules/effects/make_card.cpp.
+// A conjured card is a real card (not a token) that the card database knows: the server takes the name from the card
+// script library, as the Token handler reads its token scripts, and refuses a name it has no script for. It is made in
+// the caster's hand (the others see a card they can't read, like one drawn), graveyard or exile. The undo step deletes
+// the cards.
+
+#include "../../server_response_containers.h"
+#include "../effect_handler.h"
+#include "../effect_support.h"
+#include "../server_card.h"
+#include "../server_cardzone.h"
+#include "../server_game.h"
+#include "../server_player.h"
+
+#include <QVariant>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/event_destroy_card.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effects/seek_make_card.h>
+#include <libcockatrice/utility/zone_names.h>
+
+using effecthandlers::findLivePlayer;
+
+namespace
+{
+
+const QString kFamily = QStringLiteral("MakeCard");
+
+class MakeCardEffect : public PlannedEffect
+{
+public:
+    MakeCardEffect(Server_Player *_player, QString _name, QString _zone, int _amount)
+        : player(_player), name(std::move(_name)), zoneName(std::move(_zone)), amount(_amount)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *zone = player->getZones().value(zoneName);
+        if (!zone) {
+            return;
+        }
+        const bool hidden = zoneName == QLatin1String(ZoneNames::HAND);
+        QVariantList created;
+        for (int i = 0; i < amount; ++i) {
+            // A card made in the hand is created face down so only its owner is told the name, then turned up again.
+            Server_Card *card = player->createTokenCard(zone, {name, QString()}, int(zone->getCards().size()), 0,
+                                                        QString(), false, ges, hidden);
+            if (hidden) {
+                card->setFaceDown(false);
+                Event_SetCardAttr event;
+                event.set_zone_name(zone->getName().toStdString());
+                event.set_card_id(card->getId());
+                event.set_attribute(AttrFaceDown);
+                event.set_attr_value("0");
+                ges.enqueueGameEvent(event, player->getPlayerId());
+            }
+            created.append(card->getId());
+        }
+        if (created.isEmpty()) {
+            return;
+        }
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kFamily;
+        step.playerId = player->getPlayerId();
+        step.data.insert(QStringLiteral("ids"), created);
+        step.data.insert(QStringLiteral("zone"), zoneName);
+        undoSteps.append(step);
+    }
+
+private:
+    Server_Player *player;
+    QString name;
+    QString zoneName;
+    int amount;
+};
+
+class MakeCardHandler : public EffectHandler
+{
+public:
+    QString family() const override
+    {
+        return kFamily;
+    }
+
+    QStringList apis() const override
+    {
+        return {QStringLiteral("MakeCard")};
+    }
+
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        const QString manual = QStringLiteral("this MakeCard is not resolved by the server yet");
+        if (ctx.targeted || !ctx.caster ||
+            link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
+            return manual;
+        }
+        const QString zoneName = rules::makeCardZone(link.param(QStringLiteral("Zone")).trimmed());
+        const QString name = link.param(QStringLiteral("Name")).trimmed();
+        if (zoneName.isEmpty() || name.isEmpty() ||
+            link.param(QStringLiteral("Conjure")).trimmed() != QLatin1String("True")) {
+            return manual;
+        }
+        int amount = 1;
+        if (!effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount, QStringLiteral("1")) || amount < 1 ||
+            amount > 20) {
+            return manual;
+        }
+        const rules::CardScriptLibrary::Lookup found = ctx.library->find(name);
+        if (!found) {
+            return QStringLiteral("the card database has no card named %1; make it by hand").arg(name);
+        }
+        if (link.param(QStringLiteral("RememberMade")).trimmed() == QLatin1String("True")) {
+            return manual; // the made cards don't exist while the chain is planned
+        }
+        if (!ctx.caster->getZones().value(zoneName)) {
+            return QStringLiteral("the zone is unavailable");
+        }
+        out.effects.append(std::make_shared<MakeCardEffect>(ctx.caster, name, zoneName, amount));
+        return {};
+    }
+
+    QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
+    {
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        Server_CardZone *zone = p ? p->getZones().value(step.data.value(QStringLiteral("zone")).toString()) : nullptr;
+        if (!zone) {
+            return QStringLiteral("the player who conjured is no longer in the game");
+        }
+        for (const QVariant &id : step.data.value(QStringLiteral("ids")).toList()) {
+            if (!zone->getCard(id.toInt())) {
+                return QStringLiteral("a conjured card has left %1").arg(zone->getName());
+            }
+        }
+        return {};
+    }
+
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
+    {
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        Server_CardZone *zone = p->getZones().value(step.data.value(QStringLiteral("zone")).toString());
+        const QVariantList ids = step.data.value(QStringLiteral("ids")).toList();
+        for (int i = int(ids.size()) - 1; i >= 0; --i) {
+            Server_Card *card = zone->getCard(ids[i].toInt());
+            if (!card) {
+                continue;
+            }
+            zone->removeCard(card);
+            Event_DestroyCard event;
+            event.set_zone_name(zone->getName().toStdString());
+            event.set_card_id(static_cast<google::protobuf::uint32>(card->getId()));
+            ges.enqueueGameEvent(event, p->getPlayerId());
+            card->deleteLater();
+        }
+    }
+};
+
+} // namespace
+
+namespace effecthandlers
+{
+std::shared_ptr<const EffectHandler> makeMakeCardHandler(); // declared in effect_handler.cpp, not the header
+}
+
+std::shared_ptr<const EffectHandler> effecthandlers::makeMakeCardHandler()
+{
+    return std::make_shared<MakeCardHandler>();
+}

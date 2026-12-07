@@ -1,5 +1,7 @@
 #include "effect_registry.h"
 
+#include "effects/seek_make_card.h"
+
 namespace rules
 {
 
@@ -26,6 +28,8 @@ EffectRegistry::EffectRegistry()
     registerLibraryLookChecks(*this);
     registerDigUntilChecks(*this);
     registerDiscoverChecks(*this);
+    registerSeekChecks(*this);
+    registerMakeCardChecks(*this);
     registerCascadeChecks(*this);
     registerSetStateChecks(*this);
     registerZoneChecks(*this);
