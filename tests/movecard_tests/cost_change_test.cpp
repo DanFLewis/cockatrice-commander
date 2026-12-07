@@ -153,8 +153,37 @@ std::string makeDeck(bool withBanner)
     if (withBanner) {
         deck.setBannerCard(CardRef{"Test Leader"});
     }
-    for (const char *name : {"Test Charm", "Test Bear", "Test Crowd", "Test Pricey", "Test Tool", "Test Hag",
-                             "Test Demon", "Test Wrecker", "Test Channel", "Test King", "Test Targeted Reducer", "Otawara, Soaring City", "Test Petal", "Test Edict", "Test Mass Sac", "Test Ifbear", "Test Chk", "Test Unk", "Test Aimed", "Test Taxed", "Test Wizard", "Test Warrior", "Test Shifter", "Coveted Prize", "Ghalta, Primal Hunger", "Academy Journeymage", "Ajani's Response", "Frogmite", "Thoughtcast"}) {
+    for (const char *name : {"Test Charm",
+                             "Test Bear",
+                             "Test Crowd",
+                             "Test Pricey",
+                             "Test Tool",
+                             "Test Hag",
+                             "Test Demon",
+                             "Test Wrecker",
+                             "Test Channel",
+                             "Test King",
+                             "Test Targeted Reducer",
+                             "Otawara, Soaring City",
+                             "Test Petal",
+                             "Test Edict",
+                             "Test Mass Sac",
+                             "Test Ifbear",
+                             "Test Chk",
+                             "Test Unk",
+                             "Test Aimed",
+                             "Test Taxed",
+                             "Test Wizard",
+                             "Test Warrior",
+                             "Test Shifter",
+                             "Coveted Prize",
+                             "Ghalta, Primal Hunger",
+                             "Academy Journeymage",
+                             "Ajani's Response",
+                             "Frogmite",
+                             "Thoughtcast",
+                             "Diamond Weapon",
+                             "Shadow of Mortality"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -864,6 +893,56 @@ TEST_F(CostChangeTest, AutomationOffPricingDoesNotChangeTheBoard)
     GameEventStorage g;
     pay(p, spell, g, Pay{.preview = true});
     EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 1);
+}
+
+// REDUCECOST-X: real cards whose reduction counts permanent cards in the graveyard, or the life lost.
+TEST_F(CostChangeTest, RealDiamondWeaponCountsPermanentCardsInYourGraveyard)
+{
+    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    QFile a(folder + "/d/diamond_weapon.txt");
+    if (folder.isEmpty() || !a.open(QIODevice::ReadOnly)) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    server.library.addScript("d/diamond_weapon.txt", QString::fromUtf8(a.readAll()));
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *weapon = put(p, "Diamond Weapon", ZoneNames::STACK);
+    ASSERT_NE(weapon, nullptr);
+    auto price = [&]() {
+        GameEventStorage preview;
+        return pay(p, weapon, preview, Pay{.preview = true});
+    };
+    EXPECT_EQ(price().response.cost(), "7 G G");
+    put(p, "Test Bear", ZoneNames::GRAVE);
+    put(p, "Test Bear", ZoneNames::GRAVE);
+    const Paid two = price();
+    EXPECT_EQ(two.response.cost(), "5 G G");
+    EXPECT_FALSE(two.hasIssueContaining("may be changed"));
+}
+
+TEST_F(CostChangeTest, RealShadowOfMortalityCostsTheLifeLostLess)
+{
+    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    QFile a(folder + "/s/shadow_of_mortality.txt");
+    if (folder.isEmpty() || !a.open(QIODevice::ReadOnly)) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    server.library.addScript("s/shadow_of_mortality.txt", QString::fromUtf8(a.readAll()));
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *shadow = put(p, "Shadow of Mortality", ZoneNames::STACK);
+    ASSERT_NE(shadow, nullptr);
+    auto price = [&]() {
+        GameEventStorage preview;
+        return pay(p, shadow, preview, Pay{.preview = true});
+    };
+    EXPECT_EQ(price().response.cost(), "13 B B"); // at the starting life total: no reduction
+    Server_Counter *life = p->getCounters().value(Server_Player::LIFE_COUNTER_ID);
+    ASSERT_NE(life, nullptr);
+    (void)life->setCount(game->getStartingLifeTotal() - 5);
+    const Paid hurt = price();
+    EXPECT_EQ(hurt.response.cost(), "8 B B");
+    EXPECT_FALSE(hurt.hasIssueContaining("may be changed"));
 }
 
 } // namespace

@@ -310,10 +310,13 @@ bool enterPermanentSpell(Server_Game *game,
 std::shared_ptr<const EffectHandler> makeTapUntapHandler();
 std::shared_ptr<const EffectHandler> makeTapUntapAllHandler();
 std::shared_ptr<const EffectHandler> makePhasesHandler();
+std::shared_ptr<const EffectHandler> makeExtraTurnHandler();
 std::shared_ptr<const EffectHandler> makeProliferateHandler();
 /// DICE-AND-COINS (effects/dice_handler.cpp): RollDice and FlipCoin announce their roll.
 std::shared_ptr<const EffectHandler> makeDiceHandler();
 std::shared_ptr<const EffectHandler> makeAmassHandler();
+std::shared_ptr<const EffectHandler> makeManifestHandler();
+std::shared_ptr<const EffectHandler> makeIncubateHandler();
 std::shared_ptr<const EffectHandler> makeProtectionHandler();
 std::shared_ptr<const EffectHandler> makeAttachHandler();
 std::shared_ptr<const EffectHandler> makePermanentEntersHandler();
@@ -348,6 +351,7 @@ std::shared_ptr<const EffectHandler> makePreventDamageHandler();
 std::shared_ptr<const EffectHandler> makeDebuffHandler();
 std::shared_ptr<const EffectHandler> makeFogHandler();
 std::shared_ptr<const EffectHandler> makeGoadHandler();
+std::shared_ptr<const EffectHandler> makeAlterAttributeHandler();
 /// COMBAT-REQS: MustBlock (effects/must_block_handler.cpp).
 std::shared_ptr<const EffectHandler> makeMustBlockHandler();
 std::shared_ptr<const EffectHandler> makeAnimateHandler();

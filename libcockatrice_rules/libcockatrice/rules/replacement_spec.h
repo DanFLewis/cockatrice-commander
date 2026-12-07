@@ -194,6 +194,9 @@ struct ReplacementSpec
         bool nonCombatOnly = false; ///< `IsCombat$ False`
         bool anySource = true;     ///< no ValidSource$
         ValidSelector source;      ///< ValidSource$ (a card)
+        bool playerTurn = false;   ///< `PlayerTurn$ True`: only during the turn of the line's holder (its controller)
+        QString amountOp;          ///< `DamageAmount$ LE3`: LE, LT, GE, GT or EQ; empty when the amount is not read
+        int amountN = 0;           ///< the number of `DamageAmount$`
         bool anyTarget = true;     ///< no ValidTarget$
         bool targetYou = false;    ///< `You`: the effect's controller
         bool targetPlayer = false; ///< `Player`: any player

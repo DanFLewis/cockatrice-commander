@@ -14,6 +14,8 @@ std::shared_ptr<const EffectHandler> makeSeekHandler();
 std::shared_ptr<const EffectHandler> makeMakeCardHandler();
 // RING-VENTURE
 std::shared_ptr<const EffectHandler> makeVentureHandler();
+// RING-TEMPTS
+std::shared_ptr<const EffectHandler> makeRingTemptsHandler();
 } // namespace effecthandlers
 
 QStringList EffectHandler::targetZones() const
@@ -38,10 +40,13 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeShuffleHandler());
     add(effecthandlers::makeTapUntapAllHandler());
     add(effecthandlers::makePhasesHandler());
+    add(effecthandlers::makeExtraTurnHandler());
     add(effecthandlers::makeManaHandler());
     add(effecthandlers::makeProliferateHandler());
     add(effecthandlers::makeDiceHandler());
     add(effecthandlers::makeAmassHandler());
+    add(effecthandlers::makeManifestHandler());
+    add(effecthandlers::makeIncubateHandler());
     add(effecthandlers::makeProtectionHandler());
     add(effecthandlers::makeSetStateHandler());
     add(effecthandlers::makeZoneHandler());
@@ -55,6 +60,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeDiscoverHandler());
     add(effecthandlers::makeSeekHandler());
     add(effecthandlers::makeVentureHandler());
+    add(effecthandlers::makeRingTemptsHandler());
     add(effecthandlers::makeMakeCardHandler());
     add(effecthandlers::makeCascadeHandler());
     add(effecthandlers::makeZoneAllHandler());
@@ -75,10 +81,12 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeAttackExertHandler());
     add(effecthandlers::makePlayHandler());
     add(effecthandlers::makePeekRevealHandler());
+    add(effecthandlers::makeRevealLookHandler());
     add(effecthandlers::makeLifeEndHandler());
     add(effecthandlers::makeDebuffHandler());
     add(effecthandlers::makeFogHandler());
     add(effecthandlers::makeGoadHandler());
+    add(effecthandlers::makeAlterAttributeHandler());
     add(effecthandlers::makeMustBlockHandler());
 }
 

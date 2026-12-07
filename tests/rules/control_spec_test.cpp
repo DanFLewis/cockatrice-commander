@@ -142,6 +142,10 @@ TEST(ControlSpecExchange, TwoTargets)
     EXPECT_EQ(s.targetMin, 2);
     EXPECT_EQ(s.targetMax, 2);
     EXPECT_EQ(s.duration, ControlSpec::Duration::Indefinite);
+    const ControlSpec sameType = ability(QStringLiteral("SP$ ExchangeControl | ValidTgts$ Permanent | TargetMin$ 2 | "
+                                                        "TargetMax$ 2 | TargetsWithSameCardType$ True"));
+    EXPECT_TRUE(sameType.isSupported());
+    EXPECT_TRUE(sameType.sameCardType);
 }
 
 TEST(ControlSpecExchange, SourceAndOneTarget)
@@ -154,8 +158,8 @@ TEST(ControlSpecExchange, SourceAndOneTarget)
 TEST(ControlSpecExchange, UnsupportedShapes)
 {
     EXPECT_TRUE(ability(QStringLiteral("SP$ ExchangeControl | ValidTgts$ Permanent | TargetMin$ 2 | TargetMax$ 2 | "
-                                       "TargetsWithSameCardType$ True"))
-                    .reasons.contains("param:TargetsWithSameCardType"));
+                                       "TargetsWithSharedCardType$ ParentTarget"))
+                    .reasons.contains("param:TargetsWithSharedCardType"));
     EXPECT_TRUE(ability(QStringLiteral("SP$ ExchangeControl | ValidTgts$ Creature"))
                     .reasons.contains("shape:exchangeTargetCount"));
     EXPECT_TRUE(ability(QStringLiteral("DB$ ExchangeControl | Defined$ Remembered | SubAbility$ DBCleanup"))
