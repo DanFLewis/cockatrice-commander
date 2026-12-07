@@ -189,6 +189,21 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     facts.castFromZone = card->getCastFromZone();
     facts.commanderKnown = true;
     facts.isCommander = card->isCommander();
+    // VALID-SELECTOR-EXT: `wasDealtDamageThisTurn` reads the marked damage; `equipped` / `Attached` read the attachments.
+    facts.dealtDamageKnown = true;
+    facts.dealtDamage = card->getDamage() > 0;
+    facts.attachedKnown = true;
+    facts.attached = card->getParentCard() != nullptr;
+    bool attachmentsKnown = true;
+    for (const Server_Card *attachment : card->getAttachedCards()) {
+        const rules::CardFace *attachedFace = faceOf(library, attachment);
+        if (!attachedFace) {
+            attachmentsKnown = false;
+        } else if (attachedFace->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QStringLiteral("Equipment"))) {
+            facts.equipped = true;
+        }
+    }
+    facts.equippedKnown = facts.equipped || attachmentsKnown; // a found Equipment is certain; otherwise every attachment must be known
     facts.countersKnown = true;
     for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {
         const QString type = card->getCounterType(it.key()); // only counters registered by name

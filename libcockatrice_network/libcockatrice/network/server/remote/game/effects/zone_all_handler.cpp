@@ -266,7 +266,16 @@ public:
             gainControl = spec.gainControl;
             valid = spec.changeType;
         }
-        const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
+        const rules::ValidSelector selector = rules::ValidSelector::parse(valid, true);
+        // VALID-SELECTOR-EXT: cmcLEX style tests read X from the ability's SVar.
+        std::optional<int> selectorX;
+        if (selector.usesX()) {
+            int xv = 0;
+            if (!effectsupport::evalAmount(QStringLiteral("X"), ctx, &xv)) {
+                return QStringLiteral("ChangeZoneAll can't work out X for %1; resolve it by hand").arg(valid);
+            }
+            selectorX = xv;
+        }
         const QString originName = fromBattlefield ? QStringLiteral("Battlefield") : QStringLiteral("Graveyard");
         const QString destinationName = effectsupport::forgeZone(destination);
 
@@ -286,6 +295,7 @@ public:
                     facts.ownerKnown = true; // a graveyard is its owner's
                     facts.youOwn = p == ctx.caster;
                 }
+                facts.xValue = selectorX;
                 const rules::Match m = selector.matches(facts);
                 if (m == rules::Match::Unknown) {
                     return QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(nameOf(card), valid);
