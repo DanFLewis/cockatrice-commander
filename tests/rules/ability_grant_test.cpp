@@ -158,7 +158,8 @@ TEST(AbilityGrant, ManaGrantsRunAndNothingElseDoes)
     const CardFace t = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddTrigger$ Trig\n"
                             "SVar:Trig:Mode$ Taps | ValidCard$ Card.Self | Execute$ D\n"
                             "SVar:D:DB$ Draw | Defined$ You | NumCards$ 1\n");
-    EXPECT_EQ(checkStaticLine(t, t.statics.value(0)), QStringList({"static-param:Continuous.AddTrigger"}));
+    EXPECT_TRUE(grantOf(t).triggerOnly); // CONT-ADDTRIGGER: a trigger-only grant now runs
+    EXPECT_TRUE(checkStaticLine(t, t.statics.value(0)).isEmpty());
     const CardFace s = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ Inner\n"
                             "SVar:Inner:Mode$ Continuous | Affected$ Card.Self | AddPower$ 1\n");
     EXPECT_EQ(checkStaticLine(s, s.statics.value(0)), QStringList({"static-param:Continuous.AddStaticAbility"}));

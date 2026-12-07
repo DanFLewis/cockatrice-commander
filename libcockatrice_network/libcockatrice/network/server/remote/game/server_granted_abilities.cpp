@@ -108,3 +108,29 @@ GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &
     });
     return result;
 }
+
+GrantedTriggerSet grantedTriggersOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    GrantedTriggerSet result;
+    if (!game || !card || card->getFaceDown()) {
+        return result;
+    }
+    ContinuousWalk walk(game, library, card);
+    walk.forEach([&](const ContinuousStatic &line) {
+        if (!line.ability->has(QStringLiteral("AddTrigger"))) {
+            return; // cheap test first: most statics grant nothing
+        }
+        const rules::AbilityGrant grant = rules::AbilityGrant::parse(*line.ability, *line.face);
+        if (!grant.present || !grant.supported() || !grant.triggerOnly) {
+            return;
+        }
+        if (grant.condition.conditional && walk.gate(line, grant.condition) != rules::Match::Yes) {
+            return;
+        }
+        if (walk.affects(line, grant.affected) != rules::Match::Yes) {
+            return;
+        }
+        result.lines.append({line.source, line.face, grant.triggers});
+    });
+    return result;
+}

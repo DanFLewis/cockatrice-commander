@@ -31,6 +31,9 @@ struct AbilityGrant
     /// GRANTED-ABILITIES S2: the grant adds only `AB$ Mana` lines the mana path can run for the affected permanent
     /// (no triggers, statics, SVars, riders or conditions), so the server runs it.
     bool manaOnly = false;
+    /// CONT-ADDTRIGGER: the grant adds only triggers (AddTrigger$, with at most AddSVar$ beside it), each of which the
+    /// trigger path can judge; the server offers them for the affected permanent while the static is on.
+    bool triggerOnly = false;
 
     [[nodiscard]] bool supported() const
     {
@@ -46,6 +49,9 @@ constexpr bool kAbilityGrantsRun = false;
 
 /// S2 turns on the one case the server runs: a grant whose lines are all mana abilities (`AbilityGrant::manaOnly`).
 constexpr bool kManaGrantsRun = true;
+
+/// CONT-ADDTRIGGER turns on the second case: a grant whose lines are all triggers (`AbilityGrant::triggerOnly`).
+constexpr bool kTriggerGrantsRun = true;
 
 } // namespace rules
 
