@@ -952,8 +952,6 @@ TEST_F(EventTriggersTest, PanharmoniconDoublesNothingWithAutomationOff)
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 
-} // namespace
-
 /// EVENT-CARD-AMOUNTS: a Triggered* amount reads the event card's last-known facts, also after the card left.
 TEST_F(EventTriggersTest, TriggeredCardAmountReadsTheDiedCreatureLastKnownPowerAndUndoes)
 {
@@ -1082,7 +1080,8 @@ TEST_F(EventTriggersTest, RealTriggeredCardDefinedScriptsNoLongerReportTheirCode
         const auto script = server.library.find(QString::fromLatin1(name)).script;
         ASSERT_NE(script, nullptr) << name;
         for (const auto &face : script->faces) {
-            for (const rules::AbilitySupport &ab : rules::checkSupport(face).abilities) {
+            const rules::FaceSupport support = rules::checkSupport(face);
+            for (const rules::AbilitySupport &ab : support.abilities) {
                 for (const QString &reason : ab.reasons) {
                     EXPECT_NE(reason, QLatin1String("defined:PutCounter.TriggeredCard")) << name;
                     EXPECT_NE(reason, QLatin1String("token-owner:TriggeredCardController")) << name;
@@ -1091,3 +1090,5 @@ TEST_F(EventTriggersTest, RealTriggeredCardDefinedScriptsNoLongerReportTheirCode
         }
     }
 }
+
+} // namespace
