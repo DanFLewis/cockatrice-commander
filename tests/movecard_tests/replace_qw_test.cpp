@@ -110,13 +110,47 @@ const char *kScripts[][2] = {
      "SVar:AddOneMoreCounters:DB$ ReplaceCounter | ValidCounterType$ P1P1 | ChooseCounter$ True | Amount$ X\n"
      "SVar:X:ReplaceCount$CounterNum/Plus.1\n"},
     {"pir",
-     "Name:Pir, Imaginative Rascal\nManaCost:2 G\nTypes:Legendary Creature Human\nPT:1/1\nK:Partner:Toothy, Imaginary "
-     "Friend\n"
+     "Name:Pir, Imaginative Rascal\nManaCost:2 G\nTypes:Legendary Creature Human\nPT:1/1\n"
+     "K:Partner with:Toothy, Imaginary Friend:Toothy\n"
      "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YourTeamCtrl+inZoneBattlefield | "
      "ReplaceWith$ AddOneMoreCounters | Description$ If one or more counters would be put on a permanent your team "
-     "controls, that many plus one of each of those kinds of counters are put on it instead.\n"
+     "controls, that many plus one of each of those kinds of counters are put on that permanent instead.\n"
      "SVar:AddOneMoreCounters:DB$ ReplaceCounter | ChooseCounter$ True | Amount$ X\n"
      "SVar:X:ReplaceCount$CounterNum/Plus.1\n"},
+    {"docsamson",
+     "Name:Doc Samson, Super Psychiatrist\nManaCost:4 G\nTypes:Legendary Creature Gamma Doctor Hero\nPT:3/6\n"
+     "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ You | ValidObject$ "
+     "Permanent.YouCtrl+inZoneBattlefield | ReplaceWith$ AddOneMoreCounters | Description$ If you would put one or "
+     "more counters on a permanent you control, put that many plus one of each of those kinds of counters on that "
+     "permanent instead.\n"
+     "SVar:AddOneMoreCounters:DB$ ReplaceCounter | ChooseCounter$ True | Amount$ X\n"
+     "A:AB$ Mana | Cost$ T | Produced$ Any | Amount$ Y | SpellDescription$ Add X mana of any one color, where X is "
+     "NICKNAME's power.\n"
+     "SVar:X:ReplaceCount$CounterNum/Plus.1\nSVar:Y:Count$CardPower\n"},
+    {"windingconstrictor",
+     "Name:Winding Constrictor\nManaCost:B G\nTypes:Creature Snake\nPT:2/3\n"
+     "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Artifact.YouCtrl+inZoneBattlefield,"
+     "Creature.YouCtrl+inZoneBattlefield | ReplaceWith$ AddOneMoreCounters | Description$ If one or more counters "
+     "would be put on an artifact or creature you control, that many plus one of each of those kinds of counters are "
+     "put on that permanent instead.\n"
+     "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ AddOneMoreCounters | "
+     "Description$ If you would get one or more counters, you get that many plus one of each of those kinds of "
+     "counters instead.\n"
+     "SVar:AddOneMoreCounters:DB$ ReplaceCounter | ChooseCounter$ True | Amount$ X\n"
+     "SVar:X:ReplaceCount$CounterNum/Plus.1\n"},
+    {"laezel",
+     "Name:Lae'zel, Vlaakith's Champion\nManaCost:2 W\nTypes:Legendary Creature Gith Warrior\nPT:3/3\n"
+     "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ You | ValidObject$ "
+     "Creature.YouCtrl+inZoneBattlefield,Planeswalker.YouCtrl+inZoneBattlefield,You | ReplaceWith$ "
+     "AddOneMoreCounters | Description$ If you would put one or more counters on a creature or planeswalker you "
+     "control or on yourself, put that many plus one of each of those kinds of counters on that permanent or player "
+     "instead.\n"
+     "SVar:AddOneMoreCounters:DB$ ReplaceCounter | ChooseCounter$ True | Amount$ X\n"
+     "SVar:X:ReplaceCount$CounterNum/Plus.1\nK:Choose a Background\n"},
+    {"minusspell", "Name:Test Minusspell\nManaCost:B\nTypes:Instant\n"
+                   "A:SP$ PutCounter | ValidTgts$ Creature | CounterType$ M1M1 | CounterNum$ 1\n"},
+    {"expspell", "Name:Test Expspell\nManaCost:G\nTypes:Instant\n"
+                 "A:SP$ PutCounter | Defined$ You | CounterType$ EXPERIENCE | CounterNum$ 1\n"},
     {"plusspell", "Name:Test Plusspell\nManaCost:G\nTypes:Instant\n"
                   "A:SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 2\n"},
     {"chargespell", "Name:Test Chargespell\nManaCost:G\nTypes:Instant\n"
@@ -128,8 +162,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Game Trail", "Hardened Scales", "Pir, Imaginative Rascal", "Test Plusspell",
-                             "Test Plusspell", "Test Chargespell", "Forest"}) {
+    for (const char *name :
+         {"Game Trail", "Hardened Scales", "Pir, Imaginative Rascal", "Test Plusspell", "Test Plusspell",
+          "Test Chargespell", "Forest", "Doc Samson, Super Psychiatrist", "Winding Constrictor",
+          "Lae'zel, Vlaakith's Champion", "Test Minusspell", "Test Minusspell", "Test Expspell", "Test Expspell"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -323,6 +359,18 @@ protected:
         }
         ADD_FAILURE() << "no " << name.toStdString();
         return nullptr;
+    }
+
+    /// REPLACE-QW-2: casts @p spellName for @p caster aimed at @p target (or untargeted when null) and resolves it.
+    static void castAndResolve(Server_Player *caster, const char *spellName, Server_Card *target)
+    {
+        Server_Card *spell = put(caster, spellName, ZoneNames::STACK);
+        ASSERT_NE(spell, nullptr);
+        if (target) {
+            ASSERT_EQ(arrow(caster, spell, target), Response::RespOk);
+        }
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(caster, spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     }
 
     static void setCounter(Server_Player *controller, Server_Card *card, const char *type, int value)
@@ -545,6 +593,8 @@ TEST_F(ReplaceQwTest, AutomationOffAddsNothingAndPromptsNothing)
     startGame(false);
     put(players[0], "Hardened Scales", ZoneNames::TABLE);
     put(players[0], "Pir, Imaginative Rascal", ZoneNames::TABLE);
+    put(players[0], "Doc Samson, Super Psychiatrist", ZoneNames::TABLE);
+    put(players[0], "Winding Constrictor", ZoneNames::TABLE);
     put(players[0], "Forest", ZoneNames::HAND);
     GameEventStorage offGes;
     Server_Card *trail = play(players[0], "Game Trail", offGes);
@@ -553,6 +603,73 @@ TEST_F(ReplaceQwTest, AutomationOffAddsNothingAndPromptsNothing)
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     setCounter(players[0], bear, "+1/+1", 2);
     EXPECT_EQ(countOf(bear, "+1/+1"), 2);
+}
+
+/// REPLACE-QW-2: the player's counter called @p name (case-insensitive), 0 when they have none.
+int playerCounter(const Server_Player *player, const QString &name)
+{
+    for (const Server_Counter *counter : player->getCounters()) {
+        if (counter->getName().compare(name, Qt::CaseInsensitive) == 0) {
+            return counter->getCount();
+        }
+    }
+    return 0;
+}
+
+TEST_F(ReplaceQwTest, DocSamsonAddsOneMoreOnlyForCountersYouPut)
+{
+    startGame();
+    put(players[0], "Doc Samson, Super Psychiatrist", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    castAndResolve(players[0], "Test Plusspell", bear);
+    EXPECT_EQ(countOf(bear, "+1/+1"), 3);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countOf(bear, "+1/+1"), 0);
+
+    // ValidSource$ You: an opponent's -1/-1 counter on your creature gets no extra one.
+    castAndResolve(players[1], "Test Minusspell", bear);
+    EXPECT_EQ(countOf(bear, "-1/-1"), 1);
+    // Your counters on an opponent's creature get the plain amount.
+    castAndResolve(players[0], "Test Plusspell", theirs);
+    EXPECT_EQ(countOf(theirs, "+1/+1"), 2);
+}
+
+TEST_F(ReplaceQwTest, WindingConstrictorCardsAndPlayerCounters)
+{
+    startGame();
+    put(players[0], "Winding Constrictor", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    // An opponent's counters on their own creature: not yours, no extra.
+    castAndResolve(players[1], "Test Minusspell", theirs);
+    EXPECT_EQ(countOf(theirs, "-1/-1"), 1);
+    // The card line has no ValidSource: any player's counters on your permanent get one more.
+    castAndResolve(players[1], "Test Minusspell", bear);
+    EXPECT_EQ(countOf(bear, "-1/-1"), 2);
+
+    // ValidPlayer$ You: counters on you get one more, and undo takes them all off.
+    castAndResolve(players[0], "Test Expspell", nullptr);
+    EXPECT_EQ(playerCounter(players[0], "experience"), 2);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(playerCounter(players[0], "experience"), 0);
+    castAndResolve(players[1], "Test Expspell", nullptr);
+    EXPECT_EQ(playerCounter(players[1], "experience"), 1);
+}
+
+TEST_F(ReplaceQwTest, LaezelAddsOneMoreOnYourCreaturesAndYou)
+{
+    startGame();
+    put(players[0], "Lae'zel, Vlaakith's Champion", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    castAndResolve(players[0], "Test Plusspell", bear);
+    EXPECT_EQ(countOf(bear, "+1/+1"), 3);
+    castAndResolve(players[0], "Test Expspell", nullptr);
+    EXPECT_EQ(playerCounter(players[0], "experience"), 2);
+    castAndResolve(players[1], "Test Expspell", nullptr);
+    EXPECT_EQ(playerCounter(players[1], "experience"), 1);
+    castAndResolve(players[1], "Test Minusspell", bear);
+    EXPECT_EQ(countOf(bear, "-1/-1"), 1) << "ValidSource$ You: an opponent's counters get no extra";
 }
 
 } // namespace

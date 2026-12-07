@@ -3390,9 +3390,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         .arg(nameOf(permanent), type);
                 }
                 // COUNTER-REPLACE: "that many plus one", doubling and the like, per permanent that gets the counters.
-                const int landing = signedCount > 0 ? effectsupport::replacedCounterCount(
-                                                          library, players, permanent, battlefield, type, signedCount)
-                                                    : signedCount;
+                const int landing = signedCount > 0
+                                        ? effectsupport::replacedCounterCount(library, players, permanent, battlefield,
+                                                                              type, signedCount, caster)
+                                        : signedCount;
                 Step step{Step::NamedCounter, {}, landing};
                 step.card = permanent;
                 step.controller = battlefield;

@@ -134,8 +134,10 @@ struct ReplacementSpec
 
     /**
      * COUNTER-REPLACE: a "that many plus one / twice that many / one fewer counters are put on it instead" line for
-     * counters placed on permanents. Only ValidCard$ (and an optional ValidCounterType$) is read; lines about players
-     * (`ValidPlayer$`, `ValidObject$`), other sources, effect-zone Command lines and other amounts stay Unsupported.
+     * counters placed on permanents or players. ValidCard$ (and an optional ValidCounterType$) is read, plus
+     * REPLACE-QW-2's `ValidPlayer$ You` (counters you get), `ValidSource$ You` (counters you put) and `ValidObject$`
+     * (cards, and a bare `You` for yourself). Other players, other sources, effect-zone Command lines and other amounts
+     * stay Unsupported.
      */
     struct CounterAmount
     {
@@ -147,6 +149,10 @@ struct ReplacementSpec
         };
         Mode mode = PlusOne;
         ValidSelector validCard;  ///< ValidCard$ with `inZoneBattlefield` dropped (the server only asks about permanents)
+        bool cards = true;        ///< the line applies to permanents (false for a `ValidPlayer$`-only line)
+        bool playerYou =
+            false; ///< the line applies to its controller as a player (`ValidPlayer$ You`, `ValidObject$ ...,You`)
+        bool sourceYou = false;   ///< `ValidSource$ You`: only counters the line's controller puts
         QString counterType;      ///< ValidCounterType$ verbatim (`P1P1`), empty = every kind
         bool effectOnly = false;  ///< `EffectOnly$ True`: informational, every placement the server makes is an effect
 

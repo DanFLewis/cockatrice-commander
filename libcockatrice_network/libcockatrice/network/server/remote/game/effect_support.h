@@ -134,12 +134,26 @@ const Server_Card *blockingReplacer(const rules::CardScriptLibrary &library,
 /// reads (rules::ReplacementSpec::CounterAmount: "that many plus one", "twice that many", "one fewer"). The controller
 /// of the affected permanent orders the replacements, so the server takes the order that gives the most: plus one,
 /// then doubling, then minus one. @p count <= 0 comes back unchanged. Manual counter changes never pass through here.
+/// REPLACE-QW-2: @p sourceController is the player putting the counters (the resolving ability's controller; for a
+/// permanent entering with counters, or one of its own keywords, its controller). `ValidSource$ You` lines apply only
+/// when that is the line's controller.
 int replacedCounterCount(const rules::CardScriptLibrary &library,
                          const QList<Server_Player *> &players,
                          const Server_Card *target,
                          const Server_Player *targetController,
                          const QString &counterType,
-                         int count);
+                         int count,
+                         const Server_Player *sourceController);
+
+/// REPLACE-QW-2: the same for @p count counters called @p counterName (rules::playerCounterName) that
+/// @p sourceController puts on player @p target: lines about their controller as a player (`ValidPlayer$ You`,
+/// `ValidObject$ ...,You`) held by @p target.
+int replacedPlayerCounterCount(const rules::CardScriptLibrary &library,
+                               const QList<Server_Player *> &players,
+                               const Server_Player *target,
+                               const QString &counterName,
+                               int count,
+                               const Server_Player *sourceController);
 
 /// What the replacement layer says about one automated move of @p affected.
 struct MoveVerdict

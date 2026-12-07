@@ -214,7 +214,8 @@ public:
                     effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
                 return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
             }
-            counters = effectsupport::replacedCounterCount(*ctx.library, ctx.players, subject, controller, kPlusCounter, 1);
+            counters = effectsupport::replacedCounterCount(*ctx.library, ctx.players, subject, controller, kPlusCounter,
+                                                           1, controller);
         }
         ExploreEffect::Destination destination = ExploreEffect::None;
         if (isLand) {
