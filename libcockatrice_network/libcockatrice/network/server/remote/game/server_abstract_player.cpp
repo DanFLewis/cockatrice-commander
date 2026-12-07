@@ -903,8 +903,10 @@ Response::ResponseCode Server_AbstractPlayer::setCardAttrHelper(GameEventStorage
     if (!zone) {
         return Response::RespNameNotFound;
     }
-    // The stack has no coordinates, but a spell on it can be a split half or an MDFC's back.
-    if (!zone->hasCoords() && !(attribute == AttrActiveFace && zone->getName() == ZoneNames::STACK)) {
+    // The stack has no coordinates, but a spell on it can be a split half or an MDFC's back, and it carries the modes
+    // its caster chose (MODES-AT-CAST) as an annotation.
+    if (!zone->hasCoords() && !((attribute == AttrActiveFace || attribute == AttrAnnotation) &&
+                                zone->getName() == ZoneNames::STACK)) {
         return Response::RespContextError;
     }
 

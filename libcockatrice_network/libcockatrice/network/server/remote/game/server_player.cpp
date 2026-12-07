@@ -21,6 +21,7 @@
 #include "server_cardzone.h"
 #include "server_counter.h"
 #include "effect_support.h"
+#include "libcockatrice/protocol/pb/card_attributes.pb.h"
 #include "server_card_effects.h"
 #include "server_combat.h"
 #include "server_enter_copy.h"
@@ -691,6 +692,7 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                     ges.enqueueGameEvent(notice, playerId);
                 }
                 if (origin == ZoneNames::HAND || origin == ZoneNames::COMMAND) {
+                    game->noteCastForChoice(getPlayerId(), card->getId()); // MODES-AT-CAST: asked once the command is done
                     TriggerEvent event;
                     event.kind = rules::TriggerSpec::Event::SpellCast;
                     event.subject = card;
@@ -1315,9 +1317,76 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
             ges.enqueueGameEvent(event, playerId);
             return Response::RespContextError;
         }
+        if (pending->castChoice != PendingResolve::NoCastChoice && pending->cardId == card->getId()) {
+            // MODES-AT-CAST: the spell's modes are chosen as it is cast, before anything can resolve it.
+            Event_GameLogNotice event;
+            event.set_card_name(card->getFaceDown() ? std::string() : card->getName().toStdString());
+            event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+            event.set_reason("choose the spell's modes first");
+            ges.enqueueGameEvent(event, playerId);
+            return Response::RespContextError;
+        }
         game->closePrompt(Event_PromptClosed::SUPERSEDED, QStringLiteral("replaced by a new resolve"), ges);
     }
     return advanceResolve(card, stack, {}, ges, nameFromStdString(cmd.face_name()));
+}
+
+void Server_Player::openCastChoice(Server_Card *spell, GameEventStorage &ges)
+{
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    Server_CardZone *stack = zones.value(ZoneNames::STACK);
+    if (!library || !stack || conceded || !game->getAutomateCardEffects() || game->getPendingResolve() ||
+        spell->getFaceDown() || spell->getCastModesChosen() || spell->isOfferedAbility() || spell->isOfferedTrigger()) {
+        return; // a question is already open, or nothing to ask: modes are asked when the spell resolves, as before
+    }
+    ResolveRecord record;
+    PromptCursor cursor;
+    cursor.castProbe = true;
+    const QString reason = CardEffectResolver(game, this, *library).resolve(spell, stack, ges, &record, nullptr, &cursor);
+    if (!reason.isEmpty() || !cursor.needed.valid || !cursor.needed.charmMode) {
+        return;
+    }
+    PendingResolve pending;
+    pending.promptId = game->newPromptId();
+    pending.casterId = playerId;
+    pending.responderId = playerId;
+    pending.cardId = spell->getId();
+    pending.cardName = spell->getName();
+    pending.spec = cursor.needed;
+    pending.deadline = game->promptDeadline();
+    pending.castChoice = PendingResolve::CastModes;
+    game->openPrompt(pending, ges);
+}
+
+Response::ResponseCode
+Server_Player::answerCastChoice(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges)
+{
+    Server_CardZone *stack = zones.value(ZoneNames::STACK);
+    Server_Card *spell = stack ? stack->getCard(pending.cardId) : nullptr;
+    if (!spell || conceded) {
+        game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the spell is no longer on the stack"), ges);
+        return Response::RespContextError;
+    }
+    QStringList texts;
+    for (const PromptOption &option : pending.spec.options) {
+        if (keys.contains(option.key)) {
+            texts.append(option.label);
+        }
+    }
+    game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+    spell->setCastModes(keys);
+    // The chosen modes are shown to everyone through the card's annotation (cleared with the card's other state when
+    // it leaves the stack).
+    static const QString prefix = QStringLiteral("Chosen mode: ");
+    QStringList lines;
+    for (const QString &line : spell->getAnnotation().split(QLatin1Char('\n'))) {
+        if (!line.isEmpty() && !line.startsWith(prefix)) {
+            lines.append(line);
+        }
+    }
+    lines.append(prefix + (texts.isEmpty() ? QStringLiteral("(none)") : texts.join(QStringLiteral(" / "))));
+    setCardAttrHelper(ges, playerId, ZoneNames::STACK, spell->getId(), AttrAnnotation, lines.join(QLatin1Char('\n')));
+    return Response::RespOk;
 }
 
 void Server_Player::drawThenManual(const PendingResolve &pending, const QString &why, GameEventStorage &ges)
@@ -1522,6 +1591,9 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
     }
     if (pending.crewNeeded >= 0) {
         return answerCrewCost(pending, keys, ges);
+    }
+    if (pending.castChoice != PendingResolve::NoCastChoice) {
+        return answerCastChoice(pending, keys, ges);
     }
     if (pending.enterCopy) {
         return answerEnterCopy(game, pending, keys, ges); // a card entering as a copy, not a spell on the stack
