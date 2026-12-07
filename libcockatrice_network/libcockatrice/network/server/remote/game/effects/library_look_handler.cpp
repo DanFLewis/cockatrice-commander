@@ -83,7 +83,12 @@ int positionOf(const Server_CardZone *deck, int cardId)
 }
 
 /// Moves the library card with @p cardId to @p target at @p x (the library's own bottom is size - 1).
-bool moveFromLibrary(Server_Player *player, GameEventStorage &ges, int cardId, Server_CardZone *target, int x)
+bool moveFromLibrary(Server_Player *player,
+                     GameEventStorage &ges,
+                     int cardId,
+                     Server_CardZone *target,
+                     int x,
+                     bool faceDown = false)
 {
     Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
     const int pos = positionOf(deck, cardId);
@@ -92,6 +97,9 @@ bool moveFromLibrary(Server_Player *player, GameEventStorage &ges, int cardId, S
     }
     CardToMove move;
     move.set_card_id(pos);
+    if (faceDown) {
+        move.set_face_down(true);
+    }
     return mutators::moveCard(player, ges, deck, {&move}, target, x, target->getName() == QLatin1String(ZoneNames::TABLE) ? kAutoTableRow : 0) == Response::RespOk;
 }
 
@@ -176,6 +184,8 @@ struct LookResult
     QString api;        ///< Scry, Surveil or Dig
     QString what;       ///< "scry 2" for the notice
     QStringList announced; ///< names of the cards the script shows to everyone (a Dig that doesn't say NoReveal)
+    bool tapped = false;   ///< DIG-PARAMS: Tapped$, the cards put onto the battlefield enter tapped
+    bool exileFaceDown = false; ///< DIG-PARAMS: ExileFaceDown$, the exiled cards go face down
 };
 
 /// Does one player's look. Execute rechecks that the top of the library is what was planned; if it moved on the look
@@ -223,9 +233,14 @@ public:
                 movedHand.append(id);
             }
         }
+        // A face-down move gives the card a new id; the undo finds it by that id and gives the old one back.
+        QList<int> exileOldIds;
         for (int id : result.exile) {
-            if (exileZone && moveFromLibrary(player, ges, id, exileZone, 0)) {
-                movedExile.append(id);
+            const int pos = positionOf(deck, id); // a library is addressed by position
+            Server_Card *card = pos >= 0 ? deck->getCards().at(pos) : nullptr;
+            if (exileZone && card && moveFromLibrary(player, ges, id, exileZone, 0, result.exileFaceDown)) {
+                movedExile.append(card->getId());
+                exileOldIds.append(id);
             }
         }
         for (int id : result.table) {
@@ -235,6 +250,11 @@ public:
         }
         if (!movedTable.isEmpty() && game) {
             game->applyEnterReplacements(ges);
+        }
+        if (result.tapped) {
+            for (int id : movedTable) {
+                mutators::setCardTapped(player, ges, id, true, false);
+            }
         }
         arrangeBottom(player, ges, result.bottom);
         arrangeTop(player, ges, result.top);
@@ -257,6 +277,7 @@ public:
         step.data.insert(QStringLiteral("grave"), toVariants(movedGrave));
         step.data.insert(QStringLiteral("hand"), toVariants(movedHand));
         step.data.insert(QStringLiteral("exile"), toVariants(movedExile));
+        step.data.insert(QStringLiteral("exileOld"), toVariants(exileOldIds));
         step.data.insert(QStringLiteral("table"), toVariants(movedTable));
         undoSteps.append(step);
 
@@ -365,12 +386,31 @@ public:
         const bool optional = link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
         const QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
         const QString spellName = nameOf(ctx.spell);
+        // DIG-PARAMS: a targeted Dig looks at the target player's library and the caster chooses (Forge's default).
+        QList<Server_Player *> lookers;
+        if (ctx.targeted) {
+            if (!ctx.targetPlayer) {
+                return QStringLiteral("%1 needs a player target").arg(api);
+            }
+            lookers.append(ctx.targetPlayer);
+        } else {
+            lookers = ctx.definedPlayers(defined);
+        }
+        const bool tapped = link.param(QStringLiteral("Tapped")).trimmed() == QLatin1String("True");
+        const bool exileFaceDown = link.param(QStringLiteral("ExileFaceDown")).trimmed() == QLatin1String("True");
 
-        for (Server_Player *p : ctx.definedPlayers(defined)) {
+        for (Server_Player *p : lookers) {
             Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
             if (!deck) {
                 return QStringLiteral("%1's library is unavailable").arg(p->getPlayerName());
             }
+            Server_Player *chooser = ctx.targeted ? ctx.caster : p;
+            if (chooser != p &&
+                (pickedZone == QLatin1String(ZoneNames::HAND) || pickedZone == QLatin1String(ZoneNames::TABLE) ||
+                 restZone == QLatin1String(ZoneNames::HAND))) {
+                return QStringLiteral("Dig puts another player's cards where the server doesn't; resolve it by hand");
+            }
+            const QString yours = chooser == p ? QStringLiteral("your") : p->getPlayerName() + QStringLiteral("'s");
             const int n = qMin(count, int(deck->getCards().size()));
             if (n == 0) {
                 continue; // nothing to look at
@@ -405,7 +445,7 @@ public:
                             QList<Server_Card *> &chosen) {
                 PromptSpec spec;
                 spec.kind = PromptSpec::PickCards;
-                spec.responderId = p->getPlayerId();
+                spec.responderId = chooser->getPlayerId();
                 spec.min = min;
                 spec.max = max;
                 spec.text = text;
@@ -461,10 +501,11 @@ public:
                     // nothing to take
                 } else if (unchecked.isEmpty() && least == eligible.size()) {
                     chosen = eligible; // nothing to choose
-                } else if (!pick(QStringLiteral("Look at the top %1 cards: choose %2 to put into your %3")
+                } else if (!pick(QStringLiteral("Look at the top %1 cards: choose %2 to put into %4 %3")
                                          .arg(n)
-                                         .arg(take == 1 ? QStringLiteral("a card") : QStringLiteral("up to %1 cards").arg(take),
-                                              pickedName) +
+                                         .arg(take == 1 ? QStringLiteral("a card")
+                                                        : QStringLiteral("up to %1 cards").arg(take),
+                                              pickedName, yours) +
                                      effectsupport::uncheckedNote(int(unchecked.size())),
                                  least, take, eligible, chosen)) {
                     return {};
@@ -473,7 +514,7 @@ public:
                     for (const Server_Card *c : looked) {
                         result.announced.append(c->getName());
                     }
-                } else if (!noReveal) {
+                } else if (!noReveal && !(exileFaceDown && pickedZone == QLatin1String(ZoneNames::EXILE))) {
                     for (const Server_Card *c : chosen) {
                         result.announced.append(c->getName());
                     }
@@ -517,12 +558,17 @@ public:
             if (orderRest && rest.size() > 1) {
                 PromptSpec spec;
                 spec.kind = PromptSpec::OrderCards;
-                spec.responderId = p->getPlayerId();
+                spec.responderId = chooser->getPlayerId();
                 spec.min = rest.size();
                 spec.max = rest.size();
-                spec.text = isDig ? (restOnTop ? QStringLiteral("Put the rest on top of your library in any order (first is on top)")
-                                              : QStringLiteral("Put the rest on the bottom of your library in any order (first is highest)"))
-                                  : QStringLiteral("Put the rest on top of your library in any order (first is on top)");
+                spec.text =
+                    isDig ? (restOnTop
+                                 ? QStringLiteral("Put the rest on top of %1 library in any order (first is on top)")
+                                       .arg(yours)
+                                 : QStringLiteral(
+                                       "Put the rest on the bottom of %1 library in any order (first is highest)")
+                                       .arg(yours))
+                          : QStringLiteral("Put the rest on top of your library in any order (first is on top)");
                 spec.options = options(rest);
                 QStringList keys;
                 if (!ctx.ask(spec, keys)) {
@@ -564,6 +610,8 @@ public:
                 }
             }
             result.api = api;
+            result.tapped = tapped;
+            result.exileFaceDown = exileFaceDown;
             result.what = api == QLatin1String("Dig") ? QStringLiteral("looked at the top %1").arg(n)
                                                       : QStringLiteral("%1 %2").arg(api.toLower()).arg(n);
             out.effects.append(std::make_shared<LibraryLookEffect>(ctx.caster, result, spellName, ctx.game));
@@ -633,8 +681,17 @@ public:
         for (int id : fromVariants(step.data.value(QStringLiteral("hand")))) {
             moveToLibrary(p, ges, hand, id, 0);
         }
-        for (int id : fromVariants(step.data.value(QStringLiteral("exile")))) {
-            moveToLibrary(p, ges, p->getZones().value(ZoneNames::EXILE), id, 0);
+        const QList<int> exiled = fromVariants(step.data.value(QStringLiteral("exile")));
+        const QList<int> exiledFrom = fromVariants(step.data.value(QStringLiteral("exileOld")));
+        Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
+        for (int i = 0; i < exiled.size(); ++i) {
+            moveToLibrary(p, ges, p->getZones().value(ZoneNames::EXILE), exiled[i], 0);
+            // DIG-PARAMS: a card exiled face down came back with a new id; it gets its library id again.
+            const int pos = deck ? positionOf(deck, exiled[i]) : -1;
+            Server_Card *card = pos >= 0 ? deck->getCards().at(pos) : nullptr;
+            if (card && i < exiledFrom.size() && exiledFrom[i] != exiled[i]) {
+                card->setId(exiledFrom[i]);
+            }
         }
         for (int id : fromVariants(step.data.value(QStringLiteral("table")))) {
             moveToLibrary(p, ges, p->getZones().value(ZoneNames::TABLE), id, 0);
