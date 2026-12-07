@@ -76,6 +76,22 @@ Match hasType(const CardFacts &card, const QString &word)
     return Match::No;
 }
 
+/// Yes when the card has a permanent type (Creature, Artifact, Enchantment, Land, Planeswalker, Battle).
+Match hasPermanentType(const CardFacts &card)
+{
+    Match result = Match::No;
+    for (const char *word : {"Creature", "Artifact", "Enchantment", "Land", "Planeswalker", "Battle"}) {
+        const Match m = hasType(card, QLatin1String(word));
+        if (m == Match::Yes) {
+            return Match::Yes;
+        }
+        if (m == Match::Unknown) {
+            result = Match::Unknown;
+        }
+    }
+    return result;
+}
+
 /// Type words that may follow a dot as a property (`Land.Snow`, `Creature.Legendary`). Colours and
 /// anything the server doesn't know (Token, Historic, Colorless, subtypes) stay unsupported.
 const QSet<QString> &typeProps()
@@ -297,9 +313,10 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX)
 Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
 {
     // On the battlefield every card is a permanent, so Card and Permanent match anything.
-    Match result = (term.base == QLatin1String("Card") || term.base == QLatin1String("Permanent"))
+    // A spell on the stack is a permanent spell only with a permanent type (an instant or sorcery spell is not).
+    Match result = (term.base == QLatin1String("Card") || (term.base == QLatin1String("Permanent") && !card.onStackZone))
                        ? Match::Yes
-                       : hasType(card, term.base);
+                       : term.base == QLatin1String("Permanent") ? hasPermanentType(card) : hasType(card, term.base);
     for (const QString &prop : term.props) {
         Match m = Match::Yes;
         if (prop == QLatin1String("YouCtrl")) {

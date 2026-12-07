@@ -1725,7 +1725,9 @@ TEST(ScriptSupport, CounterEffectsAcceptIntegerCountsAndRefuseThePlayerAndExpres
     EXPECT_TRUE(reasons("AB$ PutCounter | Defined$ Self | CounterType$ LORE").isEmpty());
     EXPECT_TRUE(reasons("SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1").isEmpty());
     EXPECT_TRUE(reasons("SP$ PutCounterAll | ValidCards$ Creature.YouCtrl | CounterType$ P1P1").isEmpty());
-    EXPECT_TRUE(reasons("SP$ PutCounter | Defined$ You | CounterType$ POISON").contains("defined:PutCounter.You"));
+    // DEFINED-GAPS (#378): player counter kinds go on the players Defined$ names; card kinds still need a card.
+    EXPECT_TRUE(reasons("SP$ PutCounter | Defined$ You | CounterType$ POISON").isEmpty());
+    EXPECT_TRUE(reasons("SP$ PutCounter | Defined$ You | CounterType$ P1P1").contains("defined:PutCounter.You"));
     EXPECT_TRUE(reasons("SP$ PutCounter | ValidTgts$ Any | CounterType$ P1P1").contains("valid:Player"));
     EXPECT_TRUE(reasons("SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ X")
                     .contains("expr:PutCounter.CounterNum"));
