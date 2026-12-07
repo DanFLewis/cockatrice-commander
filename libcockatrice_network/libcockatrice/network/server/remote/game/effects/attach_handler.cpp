@@ -174,8 +174,11 @@ private:
 
 /// ATTACH-NONSPELL: why @p attacher can't be attached to @p host, or empty. An Equipment goes on a creature, a
 /// Fortification on a land, an Aura on what its Enchant keyword allows; anything else is attached by hand.
-QString attachRefusal(const rules::CardScriptLibrary &library, const Server_Card *attacher, const Server_Card *host,
-                      bool hostYours)
+QString attachRefusal(const rules::CardScriptLibrary &library,
+                      const Server_Card *attacher,
+                      const Server_Card *host,
+                      bool hostYours,
+                      bool *unsure = nullptr)
 {
     const rules::CardFace *face = serverrules::faceOf(library, attacher);
     const QString types = face ? face->types : QString();
@@ -200,19 +203,29 @@ QString attachRefusal(const rules::CardScriptLibrary &library, const Server_Card
         case rules::Match::Unknown:
             break;
     }
+    if (unsure) {
+        *unsure = true;
+    }
     return QStringLiteral("the server can't tell whether %1 can be attached to %2; attach it by hand")
         .arg(nameOf(attacher), nameOf(host));
 }
 
 /// KW-PROTECTION: protection from the attaching Aura or Equipment stops it enchanting or equipping the permanent.
-QString protectionRefusal(const rules::CardScriptLibrary &library, const Server_Card *host, const Server_Card *attacher)
+QString protectionRefusal(const rules::CardScriptLibrary &library,
+                          const Server_Card *host,
+                          const Server_Card *attacher,
+                          bool *unsure = nullptr)
 {
     switch (protectedFrom(library, host, attacher)) {
         case rules::Match::Yes:
             return QStringLiteral("%1 has protection from %2 and can't be enchanted or equipped by it")
                 .arg(nameOf(host), nameOf(attacher));
         case rules::Match::Unknown:
-            return QStringLiteral("%1 has protection that isn't checked; attach %2 by hand").arg(nameOf(host), nameOf(attacher));
+            if (unsure) {
+                *unsure = true;
+            }
+            return QStringLiteral("%1 has protection that isn't checked; attach %2 by hand")
+                .arg(nameOf(host), nameOf(attacher));
         case rules::Match::No:
             break;
     }
@@ -227,7 +240,8 @@ QString protectionRefusal(const rules::CardScriptLibrary &library, const Server_
 QString cantAttachRefusal(Server_Game *game,
                           const rules::CardScriptLibrary &library,
                           const Server_Card *attacher,
-                          const Server_Card *host)
+                          const Server_Card *host,
+                          bool *unsure = nullptr)
 {
     if (!game || !attacher || !host) {
         return {};
@@ -283,6 +297,9 @@ QString cantAttachRefusal(Server_Game *game,
                 if (spec.isSupported() && !parts.contains(rules::Match::Unknown)) {
                     return QStringLiteral("%1 can't be attached to %2: %3 forbids it")
                         .arg(nameOf(attacher), nameOf(host), nameOf(card));
+                }
+                if (unsure) {
+                    *unsure = true;
                 }
                 return QStringLiteral(
                            "%1 may stop %2 being attached to %3, which the server can't tell; attach it by hand")
@@ -367,23 +384,30 @@ public:
         return {};
     }
 
-    /// Why @p attacher can't go onto @p host, or empty: the type rule, protection and CantAttach statics.
-    static QString
-    attachBlocked(const EffectPlanContext &ctx, const Server_Card *attacher, const Server_Card *host, bool hostYours)
+    /// Why @p attacher can't go onto @p host, or empty: the type rule, protection and CantAttach statics. @p unsure
+    /// is set when the reason is that the server can't tell, not a rule that forbids the attach.
+    static QString attachBlocked(const EffectPlanContext &ctx,
+                                 const Server_Card *attacher,
+                                 const Server_Card *host,
+                                 bool hostYours,
+                                 bool &unsure)
     {
-        if (const QString reason = attachRefusal(*ctx.library, attacher, host, hostYours); !reason.isEmpty()) {
+        unsure = false;
+        if (const QString reason = attachRefusal(*ctx.library, attacher, host, hostYours, &unsure); !reason.isEmpty()) {
             return reason;
         }
-        if (const QString protection = protectionRefusal(*ctx.library, host, attacher); !protection.isEmpty()) {
+        if (const QString protection = protectionRefusal(*ctx.library, host, attacher, &unsure);
+            !protection.isEmpty()) {
             return protection;
         }
-        return cantAttachRefusal(ctx.game, *ctx.library, attacher, host);
+        return cantAttachRefusal(ctx.game, *ctx.library, attacher, host, &unsure);
     }
 
     /// ATTACH-CHOICES: `Choices$` makes the caster pick a card from a valid selector (PickCards; `Optional$ True` is
     /// the resolver's yes/no question before it). With `Object$` (default Self) the choice is the host; with only
     /// `Defined$` the host is fixed and the choice is the Aura or Equipment. `Move$ True` skips the object's current
-    /// host.
+    /// host. A candidate the server can't judge (attach rule, protection, CantAttach) refuses the step instead of being
+    /// left out.
     QString planChoice(const rules::ScriptAbility &link,
                        const EffectPlanContext &ctx,
                        bool targetIsObject,
@@ -399,6 +423,8 @@ public:
             return QStringLiteral("Choices$ %1 is not resolved by the server yet").arg(valid);
         }
         const bool pickAttacher = !link.has(QStringLiteral("Object")) && link.has(QStringLiteral("Defined"));
+        const bool moving =
+            link.param(QStringLiteral("Move")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
 
         Server_Card *fixed = nullptr; // the host (pickAttacher) or the attached card
         Server_Player *fixedController = nullptr;
@@ -457,6 +483,7 @@ public:
                     continue;
                 }
                 QString blocked;
+                bool unsure = false;
                 if (pickAttacher) {
                     const bool hostYours = fixedController
                                                ? fixedController == ctx.caster
@@ -464,13 +491,17 @@ public:
                     if (card->getParentCard() == fixed) {
                         continue; // already attached there
                     }
-                    blocked = attachBlocked(ctx, card, fixed, hostYours);
+                    blocked = attachBlocked(ctx, card, fixed, hostYours, unsure);
                 } else {
                     // The host can't itself be attached to something; Move$ skips the host it is on now.
-                    if (card->getParentCard() || card == fixed->getParentCard()) {
+                    if (card->getParentCard() || (moving && card == fixed->getParentCard())) {
                         continue;
                     }
-                    blocked = attachBlocked(ctx, fixed, card, p == ctx.caster);
+                    blocked = attachBlocked(ctx, fixed, card, p == ctx.caster, unsure);
+                }
+                if (unsure) {
+                    // Leaving it out could hide the choice the player wants, or auto-take the only other one.
+                    return blocked;
                 }
                 if (!blocked.isEmpty()) {
                     continue; // not a legal choice

@@ -176,6 +176,10 @@ const char *kScripts[][2] = {
      "SVar:TrigAttach:DB$ Attach | Optional$ True | Choices$ Equipment.YouCtrl | ChoiceTitle$ Choose an Equipment | "
      "Defined$ Self | Move$ True\n"},
     {"bears", "Name:Grizzly Bears\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    // A CantAttach static the server can't read: it may or may not stop an Equipment.
+    {"fussy", "Name:Fussy Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+              "S:Mode$ CantAttach | ValidCard$ Card.Equipment+unreadableProp | Target$ Card.Self | Description$ "
+              "CARDNAME can't be equipped by some Equipment.\n"},
     {"brawler", "Name:Goblin Brawler\nManaCost:2 R\nTypes:Creature Goblin Warrior\nPT:2/2\nK:First Strike\n"
                 "S:Mode$ CantAttach | ValidCard$ Card.Equipment | Target$ Card.Self | Description$ CARDNAME can't be "
                 "equipped.\n"},
@@ -187,7 +191,8 @@ std::string makeDeck()
     for (const char *name :
          {"Mithril Coat", "Cloak and Dagger", "Vulshok Battlemaster", "Aura Finesse", "Holy Strength", "Bonesplitter",
           "Isamaru, Hound of Konda", "Amphin Cutthroat", "Wild Growth", "Forest", "Goblin Brawler", "Consecrate Land",
-          "Test Land Aura", "Optional Coat", "Roving Armorer", "Gift Coat", "Forced Coat", "Equipment Heir"}) {
+          "Test Land Aura", "Optional Coat", "Roving Armorer", "Gift Coat", "Forced Coat", "Equipment Heir",
+          "Fussy Bear"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -751,6 +756,31 @@ TEST_F(AttachNonSpellTest, AMandatoryChoiceWithOneLegalHostIsMadeWithoutAsking)
     EXPECT_EQ(promptOf(ges).options_size(), 0);
     EXPECT_EQ(coat->getParentCard(), isamaru);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(coat->getParentCard(), nullptr);
+}
+
+TEST_F(AttachNonSpellTest, AHostTheServerCantJudgeRefusesInsteadOfTakingTheOtherOne)
+{
+    startGame();
+    put(players[0], "Isamaru, Hound of Konda", ZoneNames::TABLE);
+    put(players[0], "Fussy Bear", ZoneNames::TABLE);
+    Server_Card *coat = enter(players[0], "Forced Coat");
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], offer, ges), Response::RespOk); // not auto-taken: attach it by hand
+    EXPECT_EQ(coat->getParentCard(), nullptr);
+}
+
+TEST_F(AttachNonSpellTest, OnlyHostsTheServerCantJudgeRefuseInsteadOfDoingNothing)
+{
+    startGame();
+    put(players[0], "Fussy Bear", ZoneNames::TABLE);
+    Server_Card *coat = enter(players[0], "Forced Coat");
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], offer, ges), Response::RespOk);
     EXPECT_EQ(coat->getParentCard(), nullptr);
 }
 
