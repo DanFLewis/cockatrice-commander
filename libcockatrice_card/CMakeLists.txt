@@ -55,4 +55,4 @@ target_link_libraries(
   PUBLIC ${QT_CORE_MODULE}
 )
 
-target_precompile_headers(libcockatrice_card PRIVATE "${CMAKE_SOURCE_DIR}/cmake/pch/qtcore_pch.h")
+target_precompile_headers(libcockatrice_card REUSE_FROM cockatrice_pch_qtcore)

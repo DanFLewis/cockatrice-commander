@@ -120,7 +120,7 @@ list(APPEND servatrice_CORE_SOURCES src/servatrice_globals.cpp)
 
 add_library(servatrice_core OBJECT ${servatrice_MOC_SRCS} ${servatrice_CORE_SOURCES})
 
-target_precompile_headers(servatrice_core PRIVATE "${CMAKE_SOURCE_DIR}/cmake/pch/qtcore_pch.h")
+target_precompile_headers(servatrice_core REUSE_FROM cockatrice_pch_qtcore)
 
 if(CMAKE_HOST_SYSTEM MATCHES "FreeBSD")
   target_link_libraries(

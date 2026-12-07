@@ -1187,7 +1187,7 @@ const QStringList kCostKeywords = {
     QStringLiteral("Improvise"), QStringLiteral("Emerge"),   QStringLiteral("Kicker"),
     QStringLiteral("Multikicker"), QStringLiteral("Buyback"), QStringLiteral("Flashback"),
     QStringLiteral("Overload"),  QStringLiteral("Escape"),
-    QStringLiteral("Foretell"),  QStringLiteral("AlternativeCost"), QStringLiteral("OptionalCost"),
+    QStringLiteral("AlternativeCost"), QStringLiteral("OptionalCost"),
 };
 
 /// What the board does to a spell's cost (plan-mana-costs.md decision 7, CM-S2).
@@ -1743,6 +1743,20 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     if (madness.kind != rules::AltCastSpec::None) {
                         cost = madness.cost;
                         result.issues << QStringLiteral("priced with its madness cost");
+                    }
+                }
+                // KW-FORETELL: a foretold card cast from exile is priced with its foretell cost, but not in the turn it
+                // was foretold (CR 702.143a). A payment sent explicitly is only checked against it.
+                if (spell->getCastFromZone() == QLatin1String(ZoneNames::EXILE) && spell->getForetoldEpoch() >= 0) {
+                    const rules::AltCastSpec foretell =
+                        rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Foretell);
+                    if (foretell.kind != rules::AltCastSpec::None) {
+                        if (spell->getForetoldEpoch() >= game->getTurnEpoch()) {
+                            return refusedPayment(
+                                result, QStringLiteral("foretold this turn: it can be cast on a later turn"));
+                        }
+                        cost = foretell.cost;
+                        result.issues << QStringLiteral("priced with its Foretell cost");
                     }
                 }
                 changes = costChanges(game, *library, spell, player, *spellFace, request.hasKicks || request.buyback);

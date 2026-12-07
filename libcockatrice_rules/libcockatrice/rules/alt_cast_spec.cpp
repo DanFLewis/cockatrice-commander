@@ -56,6 +56,8 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         spec.kind = Buyback;
     } else if (name == QLatin1String("Madness")) {
         spec.kind = Madness;
+    } else if (name == QLatin1String("Foretell")) {
+        spec.kind = Foretell; // KW-FORETELL
     } else {
         return spec;
     }
