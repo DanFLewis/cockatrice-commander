@@ -1,5 +1,7 @@
 #include "card_script.h"
 
+#include "class_spec.h"
+
 namespace rules
 {
 
@@ -277,6 +279,10 @@ CardScript CardScript::parse(const QString &text)
         } else if (!ignoredKeys().contains(key)) {
             face.unknownKeys.append(key);
         }
+    }
+    // KW-CLASS: each Class face's levels become a gated level-up ability and gated triggers and statics (class_spec.h).
+    for (CardFace &face : script.faces) {
+        ClassSpec::synthesize(face);
     }
     return script;
 }

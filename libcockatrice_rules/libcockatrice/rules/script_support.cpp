@@ -1,3 +1,4 @@
+#include "class_spec.h"
 #include "script_support.h"
 
 #include "statics/static_checks.h"
@@ -352,6 +353,15 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             // ACTIVATION-LIMIT: enforced only where an activated ability is activated
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             continue;
+        }
+        if (ability.kind == QLatin1String("AB") &&
+            (key == QLatin1String("IsPresent") || key == QLatin1String("PresentCompare") ||
+             key == QLatin1String("PresentZone"))) {
+            // KW-CLASS: an activation condition the server measures and enforces when the ability is activated.
+            const StaticCondition gate = StaticCondition::parseParams(ability);
+            if (gate.conditional && gate.isSupported() && (!svars || gate.unmeasurable(*svars).isEmpty())) {
+                continue;
+            }
         }
         if (isIgnoredParam(key)) {
             continue;
@@ -1211,6 +1221,10 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             if (etb.unsupported.isEmpty() && !etb.isValid()) {
                 entry.reasons.append(QStringLiteral("keyword:etbCounter.shape"));
             }
+        } else if (entry.family == QLatin1String("Class")) {
+            // KW-CLASS: class_spec.h writes the levels as a gated level-up ability, triggers and statics.
+            entry.recognised = true;
+            prefixed(ClassSpec::problems(face));
         }
         entry.parsed = entry.recognised && entry.reasons.isEmpty();
         out.append(entry);
