@@ -51,6 +51,7 @@ struct TriggerEvent
     int controllerId = -1;   ///< the battlefield the card entered or left; for Drawn, LifeGained, LifeLost, the player
     int ownerId = -1;        ///< the owner of the card when known (ChangesZone, Dies, Discarded, Cycled); -1 unknown
     int eventAmount = -1;    ///< LifeGained / LifeLost: positive amount of life changed; Drawn: which card this turn it was (1 = first); -1 when not applicable
+    ///< SpellCast: the spells every player cast this turn before this one (TriggerCount$CurrentStormCount); -1 unknown
     rules::CardFacts facts;  ///< last-known facts (for watchers, later slices)
     rules::SpellFacts spell; ///< SpellCast events: the spell as cast; controllerId is the caster
     bool spellTargetEvent = false;            ///< SpellCast events: a target was chosen for the spell (`target`); not a cast

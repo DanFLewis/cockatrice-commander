@@ -19,6 +19,7 @@ set(MOVECARD_STANDARD_TESTS
   card_effects_test
   card_eot_buffs_test
   cascade_test
+  cast_modes_test
   cast_restrict_test
   change_targets_test
   changezone_duration_test
@@ -122,6 +123,7 @@ set(MOVECARD_STANDARD_TESTS
   spell_cast_triggers_test
   stack_order_test
   station_test
+  storm_test
   tap_untap_all_test
   tap_untap_defined_test
   target_damage_source_test
