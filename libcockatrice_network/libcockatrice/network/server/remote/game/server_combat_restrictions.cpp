@@ -108,14 +108,11 @@ bool defenderMatches(Context &ctx,
 
 int countOn(Context &ctx, const Server_Player *player, const QString &type)
 {
-    const Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
     int count = 0;
-    if (table) {
-        for (const Server_Card *card : table->getCards()) {
-            const rules::CardFacts facts = serverrules::factsOf(ctx.library, card, true, false);
-            if (!card->getFaceDown() && facts.typesKnown && facts.types.contains(type)) {
-                ++count;
-            }
+    for (const Server_Card *card : serverrules::permanentsOf(player)) {
+        const rules::CardFacts facts = serverrules::factsOf(ctx.library, card, true, false);
+        if (!card->getFaceDown() && facts.typesKnown && facts.types.contains(type)) {
+            ++count;
         }
     }
     return count;
@@ -133,14 +130,11 @@ bool defenderTestHolds(Context &ctx,
     bool holds = false;
     switch (test.test) {
         case T::Controls: {
-            const Server_CardZone *table = defender->getZones().value(ZoneNames::TABLE);
-            if (table) {
-                for (const Server_Card *card : table->getCards()) {
-                    if (!card->getFaceDown() &&
-                        matches(ctx, test.selector, card, source, defender->getPlayerId(), controller->getPlayerId())) {
-                        holds = true;
-                        break;
-                    }
+            for (const Server_Card *card : serverrules::permanentsOf(defender)) {
+                if (!card->getFaceDown() &&
+                    matches(ctx, test.selector, card, source, defender->getPlayerId(), controller->getPlayerId())) {
+                    holds = true;
+                    break;
                 }
             }
             break;
@@ -429,11 +423,7 @@ bool combatIgnoresDefender(Server_Game *game,
     const QList<Server_Player *> livePlayers = serverrules::livePlayers(game);
     std::optional<bool> typesMutable;
     for (Server_Player *controller : livePlayers) {
-        const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
-        if (!table) {
-            continue;
-        }
-        for (const Server_Card *source : table->getCards()) {
+        for (const Server_Card *source : serverrules::permanentsOf(controller)) {
             const rules::CardFace *face = source->getFaceDown() ? nullptr : serverrules::faceOf(library, source);
             if (!face) {
                 continue;
