@@ -181,8 +181,8 @@ std::optional<int> listProp(const QList<CardFacts> &cards, const Node &node)
 /// EXPR-AMOUNTS-3: the card types `$CardTypes` counts (CR 205.2a); subtypes and supertypes don't count.
 const QStringList &cardTypeWords()
 {
-    static const QStringList words = {"Artifact", "Battle",       "Creature", "Enchantment", "Instant",
-                                      "Kindred",  "Land",         "Planeswalker", "Sorcery"};
+    static const QStringList words = {"Artifact", "Battle", "Creature",     "Enchantment", "Instant",
+                                      "Kindred",  "Land",   "Planeswalker", "Sorcery"};
     return words;
 }
 
@@ -827,7 +827,10 @@ bool parseCountSelector(const QString &arg, bool offBattlefield, Node &node, QSt
 /// EXPR-AMOUNTS-3: Forge's board-state conditionals `Count$Threshold.A.B`, `Metalcraft`, `Delirium`, `Hellbent` and
 /// `Landfall`: A when the state holds, else B. Each is a Compare over a count the server already makes.
 /// Returns false when @p keyword is none of them; true with @p node filled (or with reasons set and Compare unset).
-bool parseStateCondition(const QString &keyword, const QMap<QString, QString> &svars, int depth, QStringList &reasons,
+bool parseStateCondition(const QString &keyword,
+                         const QMap<QString, QString> &svars,
+                         int depth,
+                         QStringList &reasons,
                          Node &node)
 {
     struct State
@@ -1349,11 +1352,13 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         }
         return node;
     }
-    // EXPR-AMOUNTS-3 `Count$ValidGraveyard Card.YouOwn$CardTypes`: how many different card types the matching cards have.
+    // EXPR-AMOUNTS-3 `Count$ValidGraveyard Card.YouOwn$CardTypes`: how many different card types the matching cards
+    // have.
     if (arg.endsWith(QLatin1String("$CardTypes"))) {
         selectorText = arg.left(arg.size() - 10).trimmed();
         node->cardTypes = true;
-        if (selectorText.isEmpty() || !parseCountSelector(selectorText, node->graveyard && !node->battlefield, *node, reasons)) {
+        if (selectorText.isEmpty() ||
+            !parseCountSelector(selectorText, node->graveyard && !node->battlefield, *node, reasons)) {
             if (selectorText.isEmpty()) {
                 reasons.append(QStringLiteral("valid:") + arg);
             }

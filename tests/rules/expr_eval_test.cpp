@@ -520,9 +520,8 @@ TEST(ExprEval, DistinctCardTypesAndDelirium)
     BoardView board;
     board.yourGraveyard = {typed({"Creature", "Elf"}), typed({"Artifact", "Creature"}), typed({"Land"}),
                            typed({"Legendary", "Instant"})};
-    const QMap<QString, QString> svars = {{"X", "Count$ValidGraveyard Card.YouOwn$CardTypes"},
-                                          {"D", "Count$Delirium.5.2"},
-                                          {"E", "Count$Delirium.1.0"}};
+    const QMap<QString, QString> svars = {
+        {"X", "Count$ValidGraveyard Card.YouOwn$CardTypes"}, {"D", "Count$Delirium.5.2"}, {"E", "Count$Delirium.1.0"}};
     EXPECT_EQ(eval("X", svars, board), 4);
     EXPECT_EQ(eval("D", svars, board), 5);
     EXPECT_EQ(eval("E", svars, board), 1);
