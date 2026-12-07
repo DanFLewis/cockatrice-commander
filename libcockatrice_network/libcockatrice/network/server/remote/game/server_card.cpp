@@ -131,7 +131,11 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         evoked = false;
         paidSacrificed.reset();
         paidDiscarded.reset();
+        castModes.clear();
+        castModesChosen = false;
     } else if (!toStack) {
+        castModes.clear();
+        castModesChosen = false;
         castFromZone.clear();
         castTaxOwed = 0;
     }

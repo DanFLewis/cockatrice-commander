@@ -1566,6 +1566,22 @@ Response::ResponseCode Server_Game::answerEnterTapUnlessLife(const PendingResolv
     return Response::RespOk;
 }
 
+void Server_Game::openCastChoices(GameEventStorage &ges)
+{
+    const QList<QPair<int, int>> casts = pendingCastChoices;
+    pendingCastChoices.clear();
+    if (!automateCardEffects) {
+        return;
+    }
+    for (const QPair<int, int> &cast : casts) {
+        auto *player = qobject_cast<Server_Player *>(getPlayers().value(cast.first, nullptr));
+        Server_CardZone *stack = player ? player->getZones().value(ZoneNames::STACK) : nullptr;
+        if (Server_Card *spell = stack ? stack->getCard(cast.second) : nullptr) {
+            player->openCastChoice(spell, ges);
+        }
+    }
+}
+
 void Server_Game::offerTriggers(GameEventStorage &ges, QList<QPair<int, int>> *created)
 {
     const QList<TriggerEvent> events = pendingTriggerEvents;

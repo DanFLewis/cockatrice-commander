@@ -19,6 +19,7 @@ set(MOVECARD_STANDARD_TESTS
   card_effects_test
   card_eot_buffs_test
   cascade_test
+  cast_modes_test
   cast_restrict_test
   change_targets_test
   changezone_duration_test
