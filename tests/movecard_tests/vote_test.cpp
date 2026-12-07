@@ -105,17 +105,6 @@ const char *kScripts[][2] = {
     {"opp", "Name:Test Opp\nManaCost:B\nTypes:Sorcery\nA:SP$ Vote | Defined$ Opponent | Choices$ DBGain,DBLose\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 2\n"},
 };
 
-/// Registers the real script of @p path (relative to FORGE_CARDSFOLDER) under its own name; false when it can't be read.
-bool addReal(ScriptedServer &server, const QString &path)
-{
-    QFile f(qEnvironmentVariable("FORGE_CARDSFOLDER") + "/" + path);
-    if (qEnvironmentVariable("FORGE_CARDSFOLDER").isEmpty() || !f.open(QIODevice::ReadOnly)) {
-        return false;
-    }
-    server.library.addScript("real/" + path, QString::fromUtf8(f.readAll()));
-    return true;
-}
-
 Event_PromptRequest requestOf(const GameEventStorage &ges)
 {
     for (const auto *item : ges.getGameEventList()) {
@@ -154,7 +143,6 @@ protected:
     QuietUserInterface *uis[2] = {};
     Server_Game *game = nullptr;
     Server_Player *players[2] = {};
-    bool haveReal = false;
 
     void SetUp() override
     {
@@ -162,7 +150,6 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        haveReal = addReal(server, "c/coercive_portal.txt");
         for (int i = 0; i < 2; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -411,15 +398,6 @@ TEST_F(VoteTest, AutomationOffAsksNothing)
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_FALSE(requestOf(ges).has_prompt());
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
-}
-
-TEST_F(VoteTest, RealPortalScriptLoads)
-{
-    if (!haveReal) {
-        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
-    }
-    startGame();
-    SUCCEED() << "coverage of the real script is checked by forge_coverage_test";
 }
 
 } // namespace
