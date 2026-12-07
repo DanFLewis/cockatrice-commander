@@ -1,5 +1,6 @@
 #include "ability_grant.h"
 
+#include "alt_cast_spec.h"
 #include "effect_registry.h"
 #include "keyword_grant.h"
 #include "mana_ability.h"
@@ -116,32 +117,58 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
         }
     }
     result.unsupported.removeDuplicates();
+    for (const QString &name : result.abilities) {
+        const ScriptAbility line = ScriptAbility::parse(grantorFace.svars.value(name));
+        if (parseGrantedMana(grantorFace, line, name).unsupported.isEmpty()) {
+            result.manaAbilities.append(name);
+        } else if (line.isValid() && line.kind == QLatin1String("AB") && line.api != QLatin1String("Mana") &&
+                   line.api != QLatin1String("ManaReflected") && !line.has(QStringLiteral("ActivationZone")) &&
+                   !line.has(QStringLiteral("Planeswalker")) && ActivationRestriction::parse(line).limit == 0 &&
+                   grantedCostPayable(line.param(QStringLiteral("Cost")))) {
+            result.activatedAbilities.append(name);
+        }
+    }
+    const bool clean = result.present && result.unsupported.isEmpty();
+    const bool everyAbility = result.manaAbilities.size() + result.activatedAbilities.size() == result.abilities.size();
+    bool allHints = !result.addSvars.isEmpty();
+    for (const QString &name : result.addSvars) {
+        allHints = allHints && grantorFace.svars.value(name).trimmed().startsWith(QLatin1String("SVar:"));
+    }
+    result.hintOnly = clean && result.abilities.isEmpty() && result.triggers.isEmpty() && result.statics.isEmpty() &&
+                      allHints;
+    result.runs = clean && result.statics.isEmpty() && everyAbility && !result.hintOnly &&
+                  !(result.abilities.isEmpty() && result.triggers.isEmpty());
     result.manaOnly = result.present && !result.abilities.isEmpty() && result.triggers.isEmpty() &&
-                      result.statics.isEmpty() && result.addSvars.isEmpty();
+                      result.statics.isEmpty() && result.manaAbilities.size() == result.abilities.size();
     result.triggerOnly = result.present && !result.triggers.isEmpty() && result.abilities.isEmpty() &&
                          result.statics.isEmpty();
-    for (const QString &name : result.abilities) {
-        if (!result.manaOnly) {
-            break;
-        }
-        result.manaOnly = parseGrantedMana(grantorFace, ScriptAbility::parse(grantorFace.svars.value(name)), name)
-                              .unsupported.isEmpty();
-    }
     result.activatedOnly = result.present && !result.abilities.isEmpty() && result.triggers.isEmpty() &&
-                           result.statics.isEmpty() && result.addSvars.isEmpty() && !result.manaOnly;
-    for (const QString &name : result.abilities) {
-        if (!result.activatedOnly) {
-            break;
-        }
-        const ScriptAbility line = ScriptAbility::parse(grantorFace.svars.value(name));
-        result.activatedOnly = line.isValid() && line.kind == QLatin1String("AB") &&
-                               line.api != QLatin1String("Mana") && line.api != QLatin1String("ManaReflected") &&
-                               !line.has(QStringLiteral("ActivationZone")) &&
-                               !line.has(QStringLiteral("Planeswalker")) &&
-                               ActivationRestriction::parse(line).limit == 0 &&
-                               Cost::parse(line.param(QStringLiteral("Cost"))).isSupported();
-    }
+                           result.statics.isEmpty() && result.activatedAbilities.size() == result.abilities.size();
     return result;
+}
+
+bool grantedCostPayable(const QString &costText)
+{
+    if (costText.contains(QLatin1String("OriginalHost"))) {
+        return false;
+    }
+    Cost cost = Cost::parse(costText);
+    if (cost.isSupported()) {
+        return true;
+    }
+    QList<CostPart> rest;
+    int picks = 0;
+    for (const CostPart &part : cost.parts) {
+        AltCostPick pick;
+        QStringList why;
+        if (AltCostPick::fromAbilityCostPart(part, pick, why) && why.isEmpty()) {
+            ++picks;
+        } else {
+            rest.append(part);
+        }
+    }
+    cost.parts = rest;
+    return picks == 1 && cost.isSupported();
 }
 
 } // namespace rules

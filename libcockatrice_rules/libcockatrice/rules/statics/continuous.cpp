@@ -71,9 +71,13 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     // GRANTED-ABILITIES: AddAbility$ / AddTrigger$ / AddStaticAbility$ / AddSVar$ are parsed; the server runs only a
     // grant of mana abilities so far (S2, kManaGrantsRun), so every other grant keeps reporting its legacy reason.
     const AbilityGrant abilityGrant = AbilityGrant::parse(ability, face);
-    const bool abilityGrantRuns = abilityGrant.supported() && (kAbilityGrantsRun || (kManaGrantsRun && abilityGrant.manaOnly) ||
-                                   (kTriggerGrantsRun && abilityGrant.triggerOnly) ||
-                                   (kActivatedGrantsRun && abilityGrant.activatedOnly));
+    // CONT-GRANTS-2: a grant of AI-hint SVars only changes nothing; a mixed grant runs when each reader runs its part.
+    const bool abilityGrantRuns =
+        abilityGrant.hintOnly ||
+        (abilityGrant.supported() && (kAbilityGrantsRun || (kManaGrantsRun && abilityGrant.manaOnly) ||
+                                      (kTriggerGrantsRun && abilityGrant.triggerOnly) ||
+                                      (kActivatedGrantsRun && abilityGrant.activatedOnly) ||
+                                      (kManaGrantsRun && kTriggerGrantsRun && kActivatedGrantsRun && abilityGrant.runs)));
     static const QSet<QString> allowed = {"Affected", "AffectedZone", "AddPower", "AddToughness"};
     // The generic AffectedDefined / AddKeyword reasons only stand when nothing more specific explains the refusal:
     // a readable AffectedDefined or a keyword grant that fails for another key is that key's problem.

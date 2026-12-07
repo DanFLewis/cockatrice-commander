@@ -37,6 +37,16 @@ struct AbilityGrant
     /// CONT-ADDABILITY: the grant adds only activated abilities (`AB$`, not mana) the activate path can run for the
     /// affected permanent: a cost the payer reads, no zone or per-turn limit, a chain the grantor face passes.
     bool activatedOnly = false;
+    /// CONT-GRANTS-2: the AddAbility$ names split by the reader that runs them (mana path, activate path).
+    QStringList manaAbilities;
+    QStringList activatedAbilities;
+    /// CONT-GRANTS-2: the grant adds only AddSVar$ names the grantor face holds and no line, so it changes nothing the
+    /// rules engine reads (AI hints such as `SVar:HasAttackEffect:TRUE`).
+    bool hintOnly = false;
+    /// CONT-GRANTS-2: the server runs every part of the grant: each AddAbility$ line is a mana or activated line its
+    /// reader runs, each AddTrigger$ line passes, no AddStaticAbility$ (mixed grants included). AddSVar$ is fine
+    /// beside them: the granted lines are always read from the grantor face, where those SVars already are.
+    bool runs = false;
 
     [[nodiscard]] bool supported() const
     {
@@ -58,6 +68,11 @@ constexpr bool kTriggerGrantsRun = true;
 
 /// CONT-ADDABILITY turns on the third case: a grant whose lines are all activated abilities (`AbilityGrant::activatedOnly`).
 constexpr bool kActivatedGrantsRun = true;
+
+/// CONT-GRANTS-2: whether the activate path pays @p costText for a granted ability: a cost v1 pays, or one with a
+/// single `Sac<N/...>` / `Discard<N/...>` / `Return<N/...>` part the ability-cost picker reads (`Sac<1/CARDNAME>` is the
+/// affected permanent) and the rest v1 pays. A part naming `OriginalHost` (the grantor) is not read.
+bool grantedCostPayable(const QString &costText);
 
 /// The `Server_Card::offeredAbility` number of an ability token that stands for a granted ability. The token's
 /// `offeredTriggerSvar` is `<grantor face name><SVar>`, which names the line on the grantor's face.
