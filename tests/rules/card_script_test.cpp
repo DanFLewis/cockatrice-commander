@@ -234,6 +234,17 @@ TEST(ScriptSupport, DiscardAndSacrificeNeedAPlayerPickedChoice)
     EXPECT_EQ(spellReasons("SP$ Sacrifice | SacValid$ Creature | Amount$ X"), QStringList{"expr:Sacrifice.Amount"});
 }
 
+// EXPR-AMOUNTS-3: a Sacrifice's Amount can be a count the server works out, like the other amounts.
+TEST(ScriptSupport, SacrificeAmountIsComputed)
+{
+    CardFace face;
+    face.abilities.append(ScriptAbility::parse("SP$ Sacrifice | SacValid$ Land | Amount$ X"));
+    face.svars.insert("X", "Count$Valid Land.YouCtrl/HalfUp");
+    EXPECT_TRUE(checkSupport(face).abilities[0].reasons.isEmpty());
+    face.svars.insert("X", "Count$ChosenNumber");
+    EXPECT_EQ(checkSupport(face).abilities[0].reasons, QStringList{"expr:Sacrifice.Amount"});
+}
+
 TEST(ScriptSupport, PicksThatFollowAChangeStayManual)
 {
     // A pick after a Draw is asked against the hand as the draw leaves it; only other hand changes stay manual.

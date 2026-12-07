@@ -98,6 +98,7 @@ struct CountExpr::Node
     bool graveyard = false;
     bool oppHands = false;
     bool colors = false; ///< `$Colors`: the number of distinct colours among the matching cards instead of their count
+    bool cardTypes = false; ///< `$CardTypes`: the number of distinct card types among the matching cards (delirium)
     QString counterType; ///< non-empty: add up this counter type (`ALL` for every type) instead of counting cards
     std::shared_ptr<const Node> ref;
     QString cmpOp;  ///< Compare: EQ NE GE GT LE LT
@@ -177,11 +178,20 @@ std::optional<int> listProp(const QList<CardFacts> &cards, const Node &node)
     return total;
 }
 
+/// EXPR-AMOUNTS-3: the card types `$CardTypes` counts (CR 205.2a); subtypes and supertypes don't count.
+const QStringList &cardTypeWords()
+{
+    static const QStringList words = {"Artifact", "Battle", "Creature",     "Enchantment", "Instant",
+                                      "Kindred",  "Land",   "Planeswalker", "Sorcery"};
+    return words;
+}
+
 std::optional<int> countCards(const Node &node, const BoardView &board)
 {
     int total = 0;
     QSet<QString> colorsSeen;
     QSet<int> distinctSeen;
+    QSet<QString> typesSeen;
     const auto scan = [&](const QList<CardFacts> &cards) {
         for (const CardFacts &card : cards) {
             const Match m = node.selector.matches(card);
@@ -189,6 +199,17 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
                 return false;
             }
             if (m != Match::Yes) {
+                continue;
+            }
+            if (node.cardTypes) {
+                if (!card.typesKnown || card.typesMutable) {
+                    return false; // the type line can't be trusted, so the count would be a guess
+                }
+                for (const QString &word : cardTypeWords()) {
+                    if (card.types.contains(word)) {
+                        typesSeen.insert(word);
+                    }
+                }
                 continue;
             }
             if (node.colors) {
@@ -241,6 +262,9 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
     }
     if (!node.distinctProp.isEmpty()) {
         return static_cast<int>(distinctSeen.size());
+    }
+    if (node.cardTypes) {
+        return static_cast<int>(typesSeen.size());
     }
     return node.colors ? static_cast<int>(colorsSeen.size()) : total;
 }
@@ -800,6 +824,57 @@ bool parseCountSelector(const QString &arg, bool offBattlefield, Node &node, QSt
     return ok;
 }
 
+/// EXPR-AMOUNTS-3: Forge's board-state conditionals `Count$Threshold.A.B`, `Metalcraft`, `Delirium`, `Hellbent` and
+/// `Landfall`: A when the state holds, else B. Each is a Compare over a count the server already makes.
+/// Returns false when @p keyword is none of them; true with @p node filled (or with reasons set and Compare unset).
+bool parseStateCondition(const QString &keyword,
+                         const QMap<QString, QString> &svars,
+                         int depth,
+                         QStringList &reasons,
+                         Node &node)
+{
+    struct State
+    {
+        const char *name;
+        const char *count; ///< the count that is tested
+        const char *op;
+        int n;
+    };
+    static const State states[] = {
+        {"Threshold", "Count$ValidGraveyard Card.YouOwn", "GE", 7},
+        {"Metalcraft", "Count$Valid Artifact.YouCtrl", "GE", 3},
+        {"Delirium", "Count$ValidGraveyard Card.YouOwn$CardTypes", "GE", 4},
+        {"Hellbent", "Count$ValidHand Card.YouOwn", "EQ", 0},
+        {"Landfall", "Count$ThisTurnEntered_Battlefield_Land.YouCtrl", "GE", 1},
+    };
+    for (const State &state : states) {
+        const QString prefix = QLatin1String(state.name) + QLatin1Char('.');
+        if (!keyword.startsWith(prefix)) {
+            continue;
+        }
+        const QStringList amounts = keyword.mid(prefix.size()).split(QLatin1Char('.'));
+        bool okA = false;
+        bool okB = false;
+        const int a = amounts.size() == 2 ? amounts[0].toInt(&okA) : 0;
+        const int b = amounts.size() == 2 ? amounts[1].toInt(&okB) : 0;
+        if (!okA || !okB) {
+            reasons.append(QStringLiteral("count:") + QLatin1String(state.name));
+            return true;
+        }
+        node.ref = parseNode(QLatin1String(state.count), svars, depth + 1, reasons);
+        if (!node.ref) {
+            return true;
+        }
+        node.kind = Node::Compare;
+        node.cmpOp = QLatin1String(state.op);
+        node.cmpN = state.n;
+        node.thenValue = a;
+        node.elseValue = b;
+        return true;
+    }
+    return false;
+}
+
 NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int depth, QStringList &reasons)
 {
     auto node = std::make_shared<Node>();
@@ -1140,6 +1215,9 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             return node;
         }
     }
+    if (arg.isEmpty() && parseStateCondition(keyword, svars, depth, reasons, *node)) {
+        return node->ref ? node : nullptr;
+    }
     if (keyword.startsWith(QLatin1String("Morbid.")) && arg.isEmpty()) {
         // Count$Morbid.<if a creature died this turn>.<if not>
         const QStringList amounts = keyword.mid(7).split(QLatin1Char('.'));
@@ -1270,6 +1348,20 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             return nullptr;
         }
         if (!parseCountSelector(selectorText, false, *node, reasons)) {
+            return nullptr;
+        }
+        return node;
+    }
+    // EXPR-AMOUNTS-3 `Count$ValidGraveyard Card.YouOwn$CardTypes`: how many different card types the matching cards
+    // have.
+    if (arg.endsWith(QLatin1String("$CardTypes"))) {
+        selectorText = arg.left(arg.size() - 10).trimmed();
+        node->cardTypes = true;
+        if (selectorText.isEmpty() ||
+            !parseCountSelector(selectorText, node->graveyard && !node->battlefield, *node, reasons)) {
+            if (selectorText.isEmpty()) {
+                reasons.append(QStringLiteral("valid:") + arg);
+            }
             return nullptr;
         }
         return node;
