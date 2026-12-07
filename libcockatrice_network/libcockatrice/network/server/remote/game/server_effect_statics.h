@@ -54,6 +54,10 @@ struct EffectStatic
     bool armed = true;      ///< false until the end of the turn it was made in (NextTurn$)
     bool fired = false;     ///< its offer was made; it offers nothing more
     const Server_Card *sourceCard = nullptr;
+    /// CHANGEZONE-DURATION: `Duration$ UntilHostLeavesPlay`. sourceCard is the host (an object, never dereferenced unless
+    /// found on a battlefield), remembered[0] the exiled card. Returned by exilelinks::returnOrphaned once the host has
+    /// left every battlefield, and dropped when the exiled card leaves exile by any other means.
+    bool exileLink = false;
 
     bool operator==(const EffectStatic &o) const
     {
