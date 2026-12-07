@@ -907,7 +907,11 @@ void checkChain(const CardFace &face,
                        depth + 1);
         }
     }
-    if (ability.api == QLatin1String("Play") && !flow.remembers &&
+    // REMEMBERED-PLAY: a `Valid$` without IsRemembered plus a `ValidZone$` picks from a zone (Baral's Expertise) and
+    // reads no remembering.
+    const bool playZonePool = ability.has(QStringLiteral("Valid")) && ability.has(QStringLiteral("ValidZone")) &&
+                              !ability.param(QStringLiteral("Valid")).contains(QLatin1String("IsRemembered"));
+    if (ability.api == QLatin1String("Play") && !flow.remembers && !playZonePool &&
         ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self")) {
         reasons.append(QStringLiteral("param:Play.nothing-remembered"));
     }
