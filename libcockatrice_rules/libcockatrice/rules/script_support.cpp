@@ -55,7 +55,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"GainLife", {"LifeAmount", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         {"LoseLife", {"LifeAmount", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         // NoRegen ("can't be regenerated") is honoured by the resolver: such a creature is destroyed through a shield.
-        {"DestroyAll", {"ValidCards", "NoRegen"}},
+        {"DestroyAll", {"ValidCards", "NoRegen", "RememberDestroyed"}},
         {"Destroy", {"ValidTgts", "Defined", "NoRegen", "TargetMin", "TargetMax"}},
         {"ChangeZone", {"ValidTgts", "Origin", "Destination", "LibraryPosition", "TargetMin", "TargetMax"}},
         // Damage prevention is not modelled, so "can't be prevented" changes nothing.
@@ -502,7 +502,8 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             }
             continue;
         }
-        if ((key == QLatin1String("RememberSacrificed") || key == QLatin1String("RememberDiscarded")) &&
+        if ((key == QLatin1String("RememberSacrificed") || key == QLatin1String("RememberDiscarded") ||
+             key == QLatin1String("RememberDestroyed")) &&
             allowed.contains(key) && value.trimmed() != QLatin1String("True")) {
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             continue;
