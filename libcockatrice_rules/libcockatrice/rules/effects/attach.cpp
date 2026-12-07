@@ -29,12 +29,14 @@ QStringList checkAttachStep(const ScriptAbility &ability, bool playerChosen)
     rest.params.removeIf([](const QPair<QString, QString> &p) {
         return p.first == QLatin1String("Defined") || p.first == QLatin1String("Object");
     });
-    QStringList reasons = checkLinkParams(
-        rest, {"ValidTgts", "TargetMin", "TargetMax", "Choices", "ChoiceTitle", "Chooser", "Optional", "Move"},
-        playerChosen);
+    const bool choosing = ability.has(QStringLiteral("Choices"));
+    QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax"};
+    if (choosing) {
+        allowed.unite({"Choices", "ChoiceTitle", "Chooser", "Move"});
+    }
+    QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
     // ATTACH-CHOICES: `Choices$` is picked by the caster from a battlefield selector: the host when `Object$` (default
     // Self) is attached, the Aura or Equipment when only `Defined$` names the host.
-    const bool choosing = ability.has(QStringLiteral("Choices"));
     if (choosing) {
         const QString chooser = ability.param(QStringLiteral("Chooser")).trimmed();
         if (!chooser.isEmpty() && chooser != QLatin1String("You")) {
@@ -50,9 +52,6 @@ QStringList checkAttachStep(const ScriptAbility &ability, bool playerChosen)
         if (ability.has(QStringLiteral("Object")) && ability.has(QStringLiteral("Defined"))) {
             reasons.append(QStringLiteral("attach:choices-defined"));
         }
-    } else if (ability.has(QStringLiteral("Optional")) || ability.has(QStringLiteral("ChoiceTitle")) ||
-               ability.has(QStringLiteral("Chooser"))) {
-        reasons.append(QStringLiteral("attach:choices"));
     }
     const QString valid = ability.param(QStringLiteral("ValidTgts")).trimmed();
     const QString defined = ability.param(QStringLiteral("Defined")).trimmed();

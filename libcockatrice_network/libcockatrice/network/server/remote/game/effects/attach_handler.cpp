@@ -375,8 +375,8 @@ public:
         return cantAttachRefusal(ctx.game, *ctx.library, attacher, host);
     }
 
-    /// ATTACH-CHOICES: `Choices$` makes the caster pick a card from a valid selector (PickCards, `Optional$ True`
-    /// lets them decline). With `Object$` (default Self) the choice is the host; with only `Defined$` the host is
+    /// ATTACH-CHOICES: `Choices$` makes the caster pick a card from a valid selector (PickCards; `Optional$ True` is
+    /// the resolver's yes/no question before it). With `Object$` (default Self) the choice is the host; with only `Defined$` the host is
     /// fixed and the choice is the Aura or Equipment. `Move$ True` skips the object's current host.
     QString planChoice(const rules::ScriptAbility &link, const EffectPlanContext &ctx, bool targetIsObject,
                        EffectPlan &out) const
@@ -390,7 +390,6 @@ public:
         if (!ctx.library || !selector.unsupported.isEmpty()) {
             return QStringLiteral("Choices$ %1 is not resolved by the server yet").arg(valid);
         }
-        const bool optional = link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
         const bool pickAttacher = !link.has(QStringLiteral("Object")) && link.has(QStringLiteral("Defined"));
 
         Server_Card *fixed = nullptr; // the host (pickAttacher) or the attached card
@@ -428,7 +427,7 @@ public:
         PromptSpec prompt;
         prompt.kind = PromptSpec::PickCards;
         prompt.responderId = ctx.caster->getPlayerId();
-        prompt.min = optional ? 0 : 1;
+        prompt.min = 1; // `Optional$ True` is the resolver's own yes/no question, asked before this pick
         prompt.max = 1;
         prompt.text = link.has(QStringLiteral("ChoiceTitle")) ? link.param(QStringLiteral("ChoiceTitle"))
                                                               : QStringLiteral("Choose a permanent to attach");
@@ -483,15 +482,12 @@ public:
             return {}; // nothing legal to choose: the step does nothing
         }
         QString chosenKey;
-        if (prompt.options.size() == 1 && !optional) {
+        if (prompt.options.size() == 1) {
             chosenKey = prompt.options.first().key;
         } else {
             QStringList keys;
             if (!ctx.ask || !ctx.ask(prompt, keys)) {
                 return {}; // asked: the resolver reports the question
-            }
-            if (keys.isEmpty()) {
-                return {}; // declined
             }
             chosenKey = keys.first();
         }

@@ -355,7 +355,10 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
-    static Response::ResponseCode answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options)
+    static Response::ResponseCode answer(Server_Player *player,
+                                         unsigned promptId,
+                                         std::initializer_list<unsigned> options,
+                                         GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -363,7 +366,6 @@ protected:
             cmd.add_option(o);
         }
         ResponseContainer rc(0);
-        GameEventStorage ges;
         return player->cmdPromptResponse(cmd, rc, ges);
     }
 
@@ -384,7 +386,8 @@ protected:
     static int optionFor(const ServerInfo_Prompt &prompt, const Server_Card *card)
     {
         for (int i = 0; i < prompt.options_size(); ++i) {
-            if (prompt.options(i).card_id() == card->getId()) {
+            if (prompt.options(i).card_id() == card->getId() &&
+                prompt.options(i).player_id() == card->getZone()->getPlayer()->getPlayerId()) {
                 return i;
             }
         }
@@ -417,7 +420,7 @@ TEST_F(AttachNonSpellTest, SupportCheck)
           "DB$ Attach | Choices$ Creature.YouCtrl | ChoiceTitle$ Pick | Object$ Self | Optional$ True",
           "DB$ Attach | Choices$ Equipment.YouCtrl | Defined$ Self | Optional$ True | Move$ True",
           "DB$ Attach | Object$ Remembered | Choices$ Creature.YouCtrl | Chooser$ You",
-          "AB$ Attach | Cost$ 1 | ValidTgts$ Aura.AttachedTo Creature | Object$ Targeted | Choices$ Creature | Move$ True"}) {
+          "DB$ Attach | Object$ ParentTarget | Move$ True | Choices$ Permanent"}) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(line)), QStringList{}) << line;
     }
     // Players, a chosen host, moving an Aura, several hosts and a host the ability both targets and names stay manual.
@@ -425,10 +428,11 @@ TEST_F(AttachNonSpellTest, SupportCheck)
                              "DB$ Attach | Choices$ Creature | Chooser$ Opponent",
                              "DB$ Attach | Choices$ Creature.sharesControllerWith Targeted",
                              "DB$ Attach | Choices$ Creature | Object$ Self | Defined$ Targeted",
-                             "DB$ Attach | Optional$ True | Defined$ Self",
+                             "DB$ Attach | Chooser$ You | Defined$ Self",
                              "DB$ Attach | Choices$ Creature.YouCtrl | RememberAttached$ True",
                              "DB$ Attach | ValidTgts$ Creature | Move$ True | Choices$ Creature | Chooser$ Defined",
-                             "DB$ Attach | Choices$ Creature | PlayerChoices$ Player", "DB$ Attach | Defined$ Self & Remembered",
+                             "DB$ Attach | Choices$ Creature | PlayerChoices$ Player",
+                             "AB$ Attach | Cost$ 1 | ValidTgts$ Aura.AttachedTo Creature | Object$ Targeted | Choices$ Creature | Move$ True", "DB$ Attach | Defined$ Self & Remembered",
                              "DB$ Attach | ValidTgts$ Creature | Defined$ Self", "DB$ Attach | Defined$ Valid Creature",
                              "DB$ Attach", "DB$ Attach | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ MaxTargets",
                              "DB$ Attach | ValidTgts$ Creature | TargetMax$ 2",
@@ -700,22 +704,26 @@ TEST_F(AttachNonSpellTest, TheChosenHostGetsTheEquipmentAndUndoDetachesIt)
     ASSERT_NE(offer, nullptr);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk);
-    const ServerInfo_Prompt ask = promptOf(ges);
+    const ServerInfo_Prompt may = promptOf(ges); // Optional$ True: the resolver's yes/no first
+    EXPECT_EQ(may.kind(), ServerInfo_Prompt::CONFIRM);
+    GameEventStorage yes;
+    ASSERT_EQ(answer(players[0], may.prompt_id(), {0}, yes), Response::RespOk);
+    const ServerInfo_Prompt ask = promptOf(yes);
     EXPECT_EQ(ask.kind(), ServerInfo_Prompt::PICK_CARDS);
-    EXPECT_EQ(ask.min(), 0u); // Optional$ True
     EXPECT_EQ(ask.options_size(), 2); // your creatures only
     EXPECT_EQ(optionFor(ask, enemy), -1);
     EXPECT_EQ(coat->getParentCard(), nullptr); // nothing changes until answered
     const int pick = optionFor(ask, bears);
     ASSERT_GE(pick, 0);
-    ASSERT_EQ(answer(players[0], ask.prompt_id(), {unsigned(pick)}), Response::RespOk);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], ask.prompt_id(), {unsigned(pick)}, done), Response::RespOk);
     EXPECT_EQ(coat->getParentCard(), bears);
     EXPECT_NE(isamaru, nullptr);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(coat->getParentCard(), nullptr);
 }
 
-TEST_F(AttachNonSpellTest, AnOptionalChoiceCanBeDeclined)
+TEST_F(AttachNonSpellTest, AnOptionalChoiceCanBeDeclinedWithNo)
 {
     startGame();
     put(players[0], "Isamaru, Hound of Konda", ZoneNames::TABLE);
@@ -724,10 +732,12 @@ TEST_F(AttachNonSpellTest, AnOptionalChoiceCanBeDeclined)
     ASSERT_NE(offer, nullptr);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk);
-    const ServerInfo_Prompt ask = promptOf(ges); // asked even with one creature: it is optional
-    ASSERT_EQ(ask.options_size(), 1);
-    ASSERT_EQ(answer(players[0], ask.prompt_id(), {}), Response::RespOk);
+    const ServerInfo_Prompt may = promptOf(ges);
+    ASSERT_EQ(may.kind(), ServerInfo_Prompt::CONFIRM);
+    GameEventStorage no;
+    ASSERT_EQ(answer(players[0], may.prompt_id(), {1}, no), Response::RespOk);
     EXPECT_EQ(coat->getParentCard(), nullptr);
+    EXPECT_EQ(promptOf(no).options_size(), 0); // no pick follows a "no"
 }
 
 TEST_F(AttachNonSpellTest, AMandatoryChoiceWithOneLegalHostIsMadeWithoutAsking)
@@ -768,11 +778,14 @@ TEST_F(AttachNonSpellTest, TheChosenEquipmentMovesToTheSourceAndUndoPutsItBack)
     ASSERT_NE(offer, nullptr);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk);
-    const ServerInfo_Prompt ask = promptOf(ges);
+    GameEventStorage yes;
+    ASSERT_EQ(answer(players[0], promptOf(ges).prompt_id(), {0}, yes), Response::RespOk); // Optional$: yes
+    const ServerInfo_Prompt ask = promptOf(yes);
     EXPECT_EQ(ask.options_size(), 2); // your two Equipment, not the opponent's
     const int pick = optionFor(ask, sword);
     ASSERT_GE(pick, 0);
-    ASSERT_EQ(answer(players[0], ask.prompt_id(), {unsigned(pick)}), Response::RespOk);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], ask.prompt_id(), {unsigned(pick)}, done), Response::RespOk);
     EXPECT_EQ(sword->getParentCard(), heir); // moved from Isamaru
     EXPECT_EQ(mithril->getParentCard(), nullptr);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
