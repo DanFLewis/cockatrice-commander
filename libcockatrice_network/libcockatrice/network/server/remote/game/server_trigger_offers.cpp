@@ -114,8 +114,9 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event)
             record.cardLkiController = event.controllerId;
         }
     }
-    if (event.kind == rules::TriggerSpec::Event::Entered) {
+    if (scope.hasTriggeredCard) {
         record.card = qobject_cast<Server_Card *>(event.subject.data()); // Defined$ TriggeredCard
+        record.cardZoneChanges = event.subjectZoneChanges;
     }
     if (event.kind == rules::TriggerSpec::Event::SpellCast) {
         record.spell = qobject_cast<Server_Card *>(event.subject.data()); // Defined$ TriggeredSpellAbility

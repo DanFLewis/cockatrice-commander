@@ -995,6 +995,7 @@ void Server_Game::noteCardEvent(rules::TriggerSpec::Event kind, QObject *card, i
     event.sourceControllerId = sourceControllerId;
     event.subject = card;
     if (const auto *c = qobject_cast<const Server_Card *>(card)) {
+        event.subjectZoneChanges = c->getZoneChanges();
         event.name = c->getName();
         event.activeFace = c->getActiveFace();
         event.providerId = c->getProviderId();

@@ -57,10 +57,11 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
                 effect.amount = amount;
             }
         } else if (key == QLatin1String("TokenOwner")) {
-            if (value == QLatin1String("TargetedController")) {
-                effect.ownerIsTargetedController = true;
-            } else if (value != QLatin1String("You")) {
+            const PlayerSpec parsed = PlayerSpec::parse(value);
+            if (parsed.kind == PlayerSpec::Kind::Unsupported) {
                 refuse(QStringLiteral("token-owner:") + value);
+            } else {
+                effect.owner = parsed;
             }
         } else if (key == QLatin1String("TokenTapped")) {
             if (value == QLatin1String("True")) {

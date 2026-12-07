@@ -1021,13 +1021,42 @@ TEST(TokenEffectParse, UnsupportedPartsAreNamed)
 {
     auto reasons = [](const char *text) { return TokenEffect::parse(ScriptAbility::parse(text)).unsupported; };
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | RememberTokens$ True"), QStringList{"token-param:RememberTokens"});
-    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenOwner$ Opponent"), QStringList{"token-owner:Opponent"});
+    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenOwner$ BogusOwner"), QStringList{"token-owner:BogusOwner"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenAmount$ X"), QStringList{"expr:Token.TokenAmount"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenAmount$ 0"), QStringList{"expr:Token.TokenAmount"});
     EXPECT_EQ(reasons("SP$ Token | TokenAmount$ 2"), QStringList{"token-script:"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a b!"), QStringList{"token-script:a b!"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenPower$ 3 | TokenToughness$ 3"),
               (QStringList{"token-param:TokenPower", "token-param:TokenToughness"}));
+}
+
+TEST(TokenEffectParse, TokenOwnerPlayerSpecFormsAndScope)
+{
+    EXPECT_EQ(TokenEffect::parse(ScriptAbility::parse("SP$ Token | TokenScript$ a")).owner.kind, PlayerSpec::Kind::You);
+    EXPECT_EQ(TokenEffect::parse(ScriptAbility::parse("SP$ Token | TokenScript$ a | TokenOwner$ Opponent")).owner.kind,
+              PlayerSpec::Kind::Opponents);
+    EXPECT_EQ(TokenEffect::parse(ScriptAbility::parse("SP$ Token | TokenScript$ a | TokenOwner$ Player")).owner.kind,
+              PlayerSpec::Kind::Each);
+    EXPECT_EQ(TokenEffect::parse(
+                  ScriptAbility::parse("DB$ Token | TokenScript$ a | TokenOwner$ TriggeredCardController"))
+                  .owner.kind,
+              PlayerSpec::Kind::TriggeredCardController);
+
+    CardFace triggeredFace;
+    triggeredFace.triggers.append(ScriptAbility::parse(
+        "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigTok"));
+    triggeredFace.svars.insert("TrigTok", "DB$ Token | TokenScript$ w_1_1_test | TokenOwner$ TriggeredCardController");
+    const FaceSupport trigSupport = checkSupport(triggeredFace);
+    ASSERT_EQ(trigSupport.abilities.size(), 1);
+    EXPECT_TRUE(trigSupport.abilities[0].supported) << trigSupport.abilities[0].reasons.join(", ").toStdString();
+
+    CardFace spellFace;
+    spellFace.abilities.append(
+        ScriptAbility::parse("SP$ Token | TokenScript$ w_1_1_test | TokenOwner$ TriggeredCardController"));
+    const FaceSupport spellSupport = checkSupport(spellFace);
+    ASSERT_EQ(spellSupport.abilities.size(), 1);
+    EXPECT_FALSE(spellSupport.abilities[0].supported);
+    EXPECT_TRUE(spellSupport.abilities[0].reasons.contains("token-owner:TriggeredCardController"));
 }
 
 TEST(ScriptSupport, TokenSpellIsSupportedAloneAndAfterDraw)
@@ -2097,4 +2126,58 @@ TEST(CardScriptLibrary, FoldedNamesFindAccentsQuotesAndSlashSpacing)
     EXPECT_TRUE(library.find("Test Up//Test Down"));
     EXPECT_FALSE(library.find("Test Clouds Edge"));
     EXPECT_EQ(CardScriptLibrary::foldName(QString::fromUtf8("  \u00c6ther  Vial ")), QString::fromUtf8("aether vial"));
+}
+
+TEST(ManualTokenTypes, ParseTypeLineNormalizesDashesTokenAndCase)
+{
+    EXPECT_EQ(parseTypeLine(QString::fromUtf8("Token Artifact \u2014 Heartwood")),
+              (QStringList{"Artifact", "Heartwood"}));
+    EXPECT_EQ(parseTypeLine("token enchantment creature - soldier"),
+              (QStringList{"Enchantment", "Creature", "Soldier"}));
+    EXPECT_EQ(parseTypeLine(QString::fromUtf8("Artifact Creature \u2013 Assembly-Worker")),
+              (QStringList{"Artifact", "Creature", "Assembly-Worker"}));
+    EXPECT_EQ(parseTypeLine("Creature creature Soldier - Token"), (QStringList{"Creature", "Soldier"}));
+    EXPECT_TRUE(parseTypeLine(QString::fromUtf8(" - -- \u2014 \u2013 token ")).isEmpty());
+}
+
+TEST(ManualTokenTypes, MatchManualTokenResolvesUniqueAgreedDisambiguatedAndFallback)
+{
+    CardScriptLibrary library;
+    library.addTokenScript("rg_a_heartwood", "Name:Heartwood\nManaCost:no cost\nColors:red,green\nTypes:Artifact Heartwood\n");
+    library.addTokenScript("c_a_treasure", "Name:Treasure Token\nManaCost:no cost\nTypes:Artifact Treasure\n");
+    library.addTokenScript("r_1_1_goblin", "Name:Goblin\nManaCost:no cost\nColors:red\nTypes:Creature Goblin\nPT:1/1\n");
+    library.addTokenScript("r_1_1_goblin_haste",
+                           "Name:Goblin Token\nManaCost:no cost\nColors:red\nTypes:Creature Goblin\nPT:1/1\nK:Haste\n");
+    library.addTokenScript("w_1_1_soldier", "Name:Soldier Token\nManaCost:no cost\nColors:white\nTypes:Creature Soldier\nPT:1/1\n");
+    library.addTokenScript("w_1_1_e_soldier",
+                           "Name:Soldier Token\nManaCost:no cost\nColors:white\nTypes:Enchantment Creature Soldier\nPT:1/1\n");
+
+    // Unique exact match
+    const auto heartwood = library.matchManualToken("Heartwood", "m", "");
+    EXPECT_EQ(heartwood.scriptKey, "rg_a_heartwood");
+    EXPECT_EQ(heartwood.agreedTypes, (QStringList{"Artifact", "Heartwood"}));
+
+    // "Token" suffix stripped in both directions
+    const auto heartwoodToken = library.matchManualToken("Heartwood Token", "rg", "");
+    EXPECT_EQ(heartwoodToken.scriptKey, "rg_a_heartwood");
+    const auto treasure = library.matchManualToken("Treasure", "", "");
+    EXPECT_EQ(treasure.scriptKey, "c_a_treasure");
+    EXPECT_EQ(treasure.agreedTypes, (QStringList{"Artifact", "Treasure"}));
+
+    // Multiple scripts with identical types but differing keywords/abilities -> agreedTypes only, no scriptKey
+    const auto goblin = library.matchManualToken("Goblin", "r", "1/1");
+    EXPECT_TRUE(goblin.scriptKey.isEmpty());
+    EXPECT_EQ(goblin.agreedTypes, (QStringList{"Creature", "Goblin"}));
+
+    // Ambiguous types: conservative without explicitTypes, exact scriptKey when explicitTypes narrows to 1
+    const auto ambigSoldier = library.matchManualToken("Soldier", "w", "1/1");
+    EXPECT_FALSE(ambigSoldier);
+    const auto enchSoldier = library.matchManualToken("Soldier", "w", "1/1", {"Enchantment", "Creature", "Soldier"});
+    EXPECT_EQ(enchSoldier.scriptKey, "w_1_1_e_soldier");
+    EXPECT_EQ(enchSoldier.agreedTypes, (QStringList{"Enchantment", "Creature", "Soldier"}));
+
+    // Color-mismatch fallback -> agreedTypes only, no scriptKey
+    const auto wrongColorHeartwood = library.matchManualToken("Heartwood", "w", "");
+    EXPECT_TRUE(wrongColorHeartwood.scriptKey.isEmpty());
+    EXPECT_EQ(wrongColorHeartwood.agreedTypes, (QStringList{"Artifact", "Heartwood"}));
 }
