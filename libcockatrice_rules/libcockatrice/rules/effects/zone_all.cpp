@@ -3,6 +3,7 @@
 
 #include "../count_expr.h"
 #include "../effect_registry.h"
+#include "../target_spec.h"
 #include "../valid_selector.h"
 #include "../zone_move_spec.h"
 
@@ -22,9 +23,11 @@ bool selectorXReadable(const QMap<QString, QString> *svars)
 /// ChangeZoneAll from the battlefield or one graveyard to the battlefield, a graveyard, exile or hand, chosen
 /// by ChangeType$ at resolve. Hand and library origins, library destinations (hidden, ordered), Tapped$,
 /// GainControl$, Defined$ and ChangeNum$ keep the link manual.
+/// STAPLES-1: `ValidTgts$ Player` / `Opponent` with a graveyard origin acts on the targeted player's graveyard only
+/// (Bojuka Bog). Card targets, TargetMin$ / TargetMax$ and other origins keep the link manual.
 QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"ChangeType", "Origin", "Destination", "GainControl"};
+    static const QSet<QString> allowed = {"ChangeType", "Origin", "Destination", "GainControl", "ValidTgts"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     const ZoneMoveSpec spec = ZoneMoveSpec::parse(ability);
     for (const QString &reason : spec.unsupported) {
@@ -64,7 +67,13 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
         }
     }
     if (ability.has(QStringLiteral("ValidTgts"))) {
-        reasons.append(QStringLiteral("targets:ChangeZoneAll"));
+        const TargetSpec target = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        const bool playerOnly = target.players != TargetSpec::None && !target.hasCards && target.isSupported();
+        const bool fromGraveyard = spec.origins.size() == 1 && spec.origins.first() == ZoneMoveSpec::Zone::Graveyard;
+        if (!playerOnly || !fromGraveyard || ability.has(QStringLiteral("TargetMin")) ||
+            ability.has(QStringLiteral("TargetMax"))) {
+            reasons.append(QStringLiteral("targets:ChangeZoneAll"));
+        }
     }
     return reasons;
 }

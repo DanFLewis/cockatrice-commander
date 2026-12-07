@@ -1,5 +1,7 @@
 #include "unless_spec.h"
 
+#include "valid_selector.h"
+
 #include <QRegularExpression>
 
 namespace rules
@@ -11,6 +13,26 @@ bool isUnlessKey(const QString &key)
 {
     return key == QLatin1String("UnlessCost") || key == QLatin1String("UnlessPayer") ||
            key == QLatin1String("UnlessSwitched") || key == QLatin1String("UnlessPerCounter");
+}
+
+/// UNLESS-COSTS: a non-mana part the resolver can pay through an effect link: a literal amount of at least one, and
+/// for Discard and Sac a card type the server can read (Discard also takes `Hand` and `Random`).
+bool payablePart(const CostPart &part)
+{
+    if (part.amountIsX || part.amount < 1 || part.amountText != QString::number(part.amount)) {
+        return false;
+    }
+    if (part.kind == QLatin1String("PayLife") || part.kind == QLatin1String("DamageYou")) {
+        return part.selector.isEmpty();
+    }
+    if (part.kind == QLatin1String("Discard") &&
+        (part.selector == QLatin1String("Hand") || part.selector == QLatin1String("Random"))) {
+        return true;
+    }
+    if (part.kind != QLatin1String("Discard") && part.kind != QLatin1String("Sac")) {
+        return false;
+    }
+    return !part.selector.isEmpty() && !part.targetsSelf() && ValidSelector::parse(part.selector).isSupported();
 }
 } // namespace
 
@@ -36,8 +58,15 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
     } else {
         spec.cost = Cost::parse(costText);
     }
+    // UNLESS-COSTS: or one non-mana part and nothing else, paid through paymentLink().
+    if (!spec.variable && spec.unsupported.isEmpty() && !spec.cost.empty && spec.cost.mana.isEmpty() &&
+        !spec.cost.tap && !spec.cost.untap && spec.cost.parts.size() == 1 && spec.cost.unknownTokens.isEmpty() &&
+        payablePart(spec.cost.parts.first())) {
+        spec.hasPart = true;
+        spec.part = spec.cost.parts.first();
+    }
     // Mana only: no tap, no life, sacrifice or discard parts, no X.
-    if (!spec.variable && spec.unsupported.isEmpty() && (spec.cost.empty || spec.cost.mana.isEmpty() || spec.cost.mana.noCost || spec.cost.tap || spec.cost.untap ||
+    if (!spec.hasPart && !spec.variable && spec.unsupported.isEmpty() && (spec.cost.empty || spec.cost.mana.isEmpty() || spec.cost.mana.noCost || spec.cost.tap || spec.cost.untap ||
         !spec.cost.parts.isEmpty() || !spec.cost.unknownTokens.isEmpty() || !spec.cost.isSupported())) {
         spec.unsupported.append(QStringLiteral("unless:cost:") + costText);
     }
@@ -45,10 +74,15 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
     const QString fallback =
         link.api == QLatin1String("Counter") ? QStringLiteral("TargetedController") : QStringLiteral("You");
     const QString payer = link.param(QStringLiteral("UnlessPayer"), fallback).trimmed();
+    spec.payerText = payer;
     if (payer == QLatin1String("You")) {
         spec.payer = Payer::You;
     } else if (payer == QLatin1String("TargetedController")) {
         spec.payer = Payer::Targeted; // read from the link's own target once targets are known (needs ValidTgts$)
+        if (spec.hasPart) {
+            // UNLESS-COSTS: the targeted payer is asked after the links are planned; only mana is paid there.
+            spec.unsupported.append(QStringLiteral("unless:cost:") + costText);
+        }
     } else if (payer == QLatin1String("TriggeredCardController") || payer == QLatin1String("TriggeredPlayer")) {
         spec.payer = Payer::Triggering;
     } else if (payer == QLatin1String("TriggeredActivator")) {
@@ -67,11 +101,56 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
     }
     if (link.has(QStringLiteral("UnlessPerCounter"))) {
         spec.perCounter = link.param(QStringLiteral("UnlessPerCounter")).trimmed();
-        if (spec.perCounter.isEmpty() || spec.variable || spec.payer != Payer::You || spec.switched) {
+        if (spec.perCounter.isEmpty() || spec.variable || spec.hasPart || spec.payer != Payer::You || spec.switched) {
             spec.unsupported.append(QStringLiteral("unless:per-counter"));
         }
     }
     return spec;
+}
+
+ScriptAbility UnlessSpec::paymentLink() const
+{
+    if (!hasPart) {
+        return {};
+    }
+    const QString who = payerText.isEmpty() ? QStringLiteral("You") : payerText;
+    const QString amount = QString::number(part.amount);
+    QString text;
+    if (part.kind == QLatin1String("PayLife")) {
+        // Paying life is losing it (rule 119.4): the LoseLife link, so life-loss triggers see it.
+        text = QStringLiteral("DB$ LoseLife | Defined$ %1 | LifeAmount$ %2").arg(who, amount);
+    } else if (part.kind == QLatin1String("DamageYou")) {
+        text = QStringLiteral("DB$ DealDamage | Defined$ %1 | NumDmg$ %2").arg(who, amount);
+    } else if (part.kind == QLatin1String("Sac")) {
+        text = QStringLiteral("DB$ Sacrifice | Defined$ %1 | Amount$ %2 | SacValid$ %3").arg(who, amount, part.selector);
+    } else if (part.selector == QLatin1String("Hand")) {
+        text = QStringLiteral("DB$ Discard | Defined$ %1 | Mode$ Hand").arg(who);
+    } else if (part.selector == QLatin1String("Random")) {
+        text = QStringLiteral("DB$ Discard | Defined$ %1 | NumCards$ %2 | Mode$ Random").arg(who, amount);
+    } else {
+        text = QStringLiteral("DB$ Discard | Defined$ %1 | NumCards$ %2 | Mode$ TgtChoose | DiscardValid$ %3")
+                   .arg(who, amount, part.selector);
+    }
+    return ScriptAbility::parse(text);
+}
+
+QString UnlessSpec::partText() const
+{
+    const QString what = part.description.isEmpty() ? part.selector : part.description;
+    if (part.kind == QLatin1String("PayLife")) {
+        return QStringLiteral("%1 life").arg(part.amount);
+    }
+    if (part.kind == QLatin1String("DamageYou")) {
+        return QStringLiteral("take %1 damage").arg(part.amount);
+    }
+    if (part.kind == QLatin1String("Sac")) {
+        return QStringLiteral("sacrifice %1 %2").arg(part.amount).arg(what);
+    }
+    if (part.selector == QLatin1String("Hand")) {
+        return QStringLiteral("discard your hand");
+    }
+    return QStringLiteral("discard %1 %2").arg(part.amount).arg(
+        part.selector == QLatin1String("Random") ? QStringLiteral("card(s) at random") : what);
 }
 
 ScriptAbility UnlessSpec::stripped(const ScriptAbility &link)

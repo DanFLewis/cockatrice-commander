@@ -57,6 +57,7 @@ struct CopySpec
     // CopyPermanent token flags.
     bool tapped = false;    ///< `TokenTapped$ True`
     bool attacking = false; ///< `TokenAttacking$ True`
+    bool populate = false;  ///< `Populate$ True`: copy a creature token the caster controls, chosen on resolution
     QStringList pumpKeywords; ///< `PumpKeywords$ Haste & Flying`, in order
     QStringList addTypes;     ///< `AddTypes$ Artifact & Legendary`, in order
     QStringList addKeywords;  ///< Clone `AddKeywords$ Haste & Dethrone`, in order (any plain keyword, no parameters)

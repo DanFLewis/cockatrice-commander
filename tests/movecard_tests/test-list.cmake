@@ -10,6 +10,7 @@ set(MOVECARD_STANDARD_TESTS
   animate_test
   animate_triggers_test
   attach_effect_test
+  attach_nonspell_test
   attached_by_static_test
   attached_by_trigger_test
   attacks_triggers_test
@@ -109,6 +110,7 @@ set(MOVECARD_STANDARD_TESTS
   phasing_test
   play_permission_test
   player_order_test
+  populate_test
   prevent_damage_test
   proliferate_test
   protection_test
@@ -127,6 +129,7 @@ set(MOVECARD_STANDARD_TESTS
   sick_state_test
   spell_cast_triggers_test
   stack_order_test
+  staples1_test
   station_test
   storm_test
   suspend_prereq_test

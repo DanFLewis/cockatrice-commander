@@ -263,3 +263,24 @@ TEST(ValidSelector, VariableYOnlyWhenAllowed)
     EXPECT_FALSE(ValidSelector::parse(QStringLiteral("Creature.powerLTX+toughnessGTY"), true, true).unsupported.isEmpty());
     EXPECT_TRUE(ValidSelector::parse(QStringLiteral("Creature.cmcLT3"), false).unsupported.isEmpty());
 }
+
+TEST(ValidSelectorState, HasABasicLandType)
+{
+    EXPECT_TRUE(ValidSelector::parse(QStringLiteral("Land.hasABasicLandType")).unsupported.isEmpty());
+    CardFacts dual;
+    dual.typesKnown = true;
+    dual.types = {"Land", "Forest", "Island"};
+    EXPECT_EQ(test(QStringLiteral("Land.hasABasicLandType"), dual), Match::Yes);
+    CardFacts utility;
+    utility.typesKnown = true;
+    utility.types = {"Land"};
+    EXPECT_EQ(test(QStringLiteral("Land.hasABasicLandType"), utility), Match::No);
+    CardFacts dryad = creature(1, 1, 1);
+    dryad.types.append(QStringLiteral("Forest")); // Dryad Arbor: a creature land with a basic type
+    EXPECT_EQ(test(QStringLiteral("Card.hasABasicLandType"), dryad), Match::Yes);
+    CardFacts shifter = creature(1, 1, 1);
+    shifter.changeling = true; // changeling grants creature types only
+    EXPECT_EQ(test(QStringLiteral("Card.hasABasicLandType"), shifter), Match::No);
+    CardFacts unknown;
+    EXPECT_EQ(test(QStringLiteral("Card.hasABasicLandType"), unknown), Match::Unknown);
+}
