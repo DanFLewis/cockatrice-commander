@@ -111,6 +111,34 @@ const char *kScripts[][2] = {
     {"ogre", "Name:Test Ogre\nManaCost:3 R\nTypes:Creature Ogre\nPT:3/3\nK:Menace\n"},
     {"shade", "Name:Test Shade\nManaCost:2 B\nTypes:Creature Shade\nPT:1/1\nK:Shadow\n"},
     {"fog", "Name:Test Fog Bank\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantBlock | ValidCard$ Creature.Other\n"},
+    // Real Forge scripts: Saga Creatures (webatrice #133).
+    {"summon_bahamut",
+     "Name:Summon: Bahamut
+ManaCost:9
+Types:Enchantment Creature Saga Dragon
+PT:9/9
+"
+     "K:Chapter:4:DBDestroy,DBDestroy,DBDraw,DBDamage
+K:Flying
+"
+     "SVar:DBDestroy:DB$ Destroy | TargetMin$ 0 | TargetMax$ 1 | ValidTgts$ Permanent.nonLand | TgtPrompt$ Select up to one target nonland permanent | SpellDescription$ Destroy up to one target nonland permanent.
+"
+     "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 2 | SpellDescription$ Draw two cards.
+"
+     "SVar:DBDamage:DB$ DealDamage | Defined$ Player.Opponent | NumDmg$ X | SpellDescription$ Mega Flare.
+"
+     "SVar:X:Count$Valid Permanent.YouCtrl+Other$CardManaCost
+"},
+    {"summon_choco_mog",
+     "Name:Summon: Choco/Mog
+ManaCost:2 W
+Types:Enchantment Creature Saga Bird Moogle
+PT:3/3
+"
+     "K:Chapter:4:DBStampede,DBStampede,DBStampede,DBStampede
+"
+     "SVar:DBStampede:DB$ PumpAll | NumAtt$ +1 | ValidCards$ Creature.YouCtrl+Other | SpellDescription$ Stampede!
+"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"tapper", "Name:Test Tapper\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
                "T:Mode$ Taps | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigLife\n"
@@ -124,7 +152,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Bear", "Test Wall", "Test Knight", "Test Walker", "Test Flyer", "Test Spider", "Test Ogre", "Test Shade",
-                              "Test Fog Bank", "Test Tapper", "Test Vigil Tapper"}) {
+                              "Test Fog Bank", "Test Tapper", "Test Vigil Tapper", "Summon: Bahamut", "Summon: Choco/Mog"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -341,6 +369,34 @@ protected:
         return game->getCombat().getAttacks().size();
     }
 };
+
+/// webatrice #133: a Saga Creature (Enchantment Creature Saga) is a creature for attacking and blocking, and the
+/// server records its script P/T when it enters the battlefield.
+TEST_F(CombatTest, SagaCreaturesAttackAndBlock)
+{
+    startGame();
+    Server_Card *bahamut = put(players[0], "Summon: Bahamut");
+    Server_Card *choco = put(players[0], "Summon: Choco/Mog");
+    Server_Card *theirBahamut = put(players[1], "Summon: Bahamut");
+    Server_Card *theirChoco = put(players[1], "Summon: Choco/Mog");
+    ASSERT_NE(bahamut, nullptr);
+    ASSERT_NE(choco, nullptr);
+    ASSERT_NE(theirBahamut, nullptr);
+    ASSERT_NE(theirChoco, nullptr);
+    EXPECT_EQ(bahamut->getPT(), "9/9");
+    EXPECT_EQ(choco->getPT(), "3/3");
+
+    game->setActivePhase(kDeclareAttackers);
+    declareOk(bahamut);
+    declareOk(choco);
+    GameEventStorage ges;
+    ASSERT_EQ(confirm(players[0], ges), Response::RespOk);
+    game->setActivePhase(kDeclareBlockers);
+    GameEventStorage blockEges;
+    EXPECT_EQ(block(players[1], theirBahamut, 0, bahamut->getId(), blockEges), Response::RespOk);
+    EXPECT_EQ(block(players[1], theirChoco, 0, choco->getId(), blockEges), Response::RespOk);
+    EXPECT_TRUE(noticesOf(blockEges, Event_GameLogNotice::COMBAT_REFUSED).isEmpty());
+}
 
 TEST_F(CombatTest, RefusedWhenTheGameDoesNotAutomate)
 {
