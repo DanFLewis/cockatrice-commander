@@ -3,6 +3,7 @@
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_game.h"
+#include "server_keyword_statics.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 
@@ -199,6 +200,49 @@ QString castRestriction(Server_Game *game,
         return true;
     });
     return reason;
+}
+
+QString castTimingRefusal(Server_Game *game, const rules::CardScriptLibrary &library, int casterId, const Server_Card *spell)
+{
+    if (!game->getAutomateCardEffects() || spell->getFaceDown()) {
+        return {};
+    }
+    const rules::CardFace *face = faceOf(library, spell);
+    if (!face) {
+        return {};
+    }
+    const QStringList types = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    if (types.contains(QLatin1String("Instant"))) {
+        return {};
+    }
+    constexpr int mainPhase1 = 3;
+    constexpr int mainPhase2 = 9;
+    const int phase = game->getActivePhase();
+    bool otherOnStack = false;
+    for (const StackRef &ref : game->getStackOrder()) {
+        otherOnStack |= !(ref.playerId == spell->getZone()->getPlayer()->getPlayerId() && ref.cardId == spell->getId());
+    }
+    if (game->getActivePlayer() == casterId && (phase == mainPhase1 || phase == mainPhase2) && !otherOnStack) {
+        return {};
+    }
+    // Instant speed is needed from here on: a printed Flash, a granted one (undecidable grants count as granted, so
+    // an unreadable board never refuses), or a CastWithFlash static.
+    if (face->keywords.contains(QLatin1String("Flash"))) {
+        return {};
+    }
+    const GrantedKeywords granted = grantedKeywordsOf(game, library, spell);
+    if (granted.unknown || granted.keywords.contains(QLatin1String("Flash"))) {
+        return {};
+    }
+    const bool flash = eachProvider(game, library, rules::CastRestrictionStatic::CastWithFlash, spell, [&](const Provider &p) {
+        return (p.spec.sa == rules::CastRestrictionStatic::SaKind::Spell || p.spec.sa == rules::CastRestrictionStatic::SaKind::Any) &&
+               p.spec.affects(casterId == p.controller->getPlayerId()) && cardMatches(library, p, spell, casterId) &&
+               conditionHolds(game, library, p);
+    });
+    if (flash) {
+        return {};
+    }
+    return QStringLiteral("%1 can only be cast in its owner's main phase with an empty stack (sorcery speed)").arg(spell->getName());
 }
 
 } // namespace serverrules

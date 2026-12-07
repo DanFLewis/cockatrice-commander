@@ -44,6 +44,15 @@ QString castRestriction(Server_Game *game,
                         const QString &originZone,
                         bool alreadyCounted = false);
 
+/// FLASH-TIMING: why @p spell, which @p casterId is casting, may not be cast now (it is not an instant, has no Flash
+/// keyword, and no `CastWithFlash` static covers it, yet it is outside the caster's own main phase or the stack holds
+/// something else); empty when the timing is fine. Only the automated pay step asks; moving a card to the stack by
+/// hand is never refused.
+QString castTimingRefusal(Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          int casterId,
+                          const Server_Card *spell);
+
 } // namespace serverrules
 
 #endif

@@ -2057,9 +2057,11 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
         const QString &castFrom = spell->getCastFromZone();
         const bool alreadyCounted =
             !spell->getFaceDown() && (castFrom == ZoneNames::HAND || castFrom == ZoneNames::COMMAND);
-        if (const QString why =
-                serverrules::castRestriction(game, *library, getPlayerId(), spell, castFrom, alreadyCounted);
-            !why.isEmpty()) {
+        QString why = serverrules::castRestriction(game, *library, getPlayerId(), spell, castFrom, alreadyCounted);
+        if (why.isEmpty()) {
+            why = serverrules::castTimingRefusal(game, *library, getPlayerId(), spell); // FLASH-TIMING
+        }
+        if (!why.isEmpty()) {
             Event_GameLogNotice refusal;
             refusal.set_notice_type(Event_GameLogNotice::CAST_RESTRICTED);
             refusal.set_card_id(spell->getId());
