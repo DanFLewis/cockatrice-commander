@@ -416,7 +416,10 @@ void moveCards(GameEventStorage &ges,
         }
         moves.append(move);
     }
-    mutators::moveCard(mover, ges, from, QList<const CardToMove *>(moves.cbegin(), moves.cend()), to, x, 0);
+    // onto the battlefield the server picks each card's row from its types
+    const bool toTable = to->getName() == QLatin1String(ZoneNames::TABLE);
+    mutators::moveCard(mover, ges, from, QList<const CardToMove *>(moves.cbegin(), moves.cend()), to, x,
+                       toTable ? kAutoTableRow : 0);
     qDeleteAll(moves);
 }
 

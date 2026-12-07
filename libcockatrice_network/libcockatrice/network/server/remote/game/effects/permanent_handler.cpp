@@ -92,7 +92,7 @@ bool effecthandlers::enterPermanentSpell(Server_Game *game,
 
     CardToMove move;
     move.set_card_id(cardId);
-    if (mutators::moveCard(caster, ges, stack, {&move}, table, 0, 0) != Response::RespOk) {
+    if (mutators::moveCard(caster, ges, stack, {&move}, table, 0, kAutoTableRow) != Response::RespOk) {
         return false;
     }
     ResolveUndoStep step;

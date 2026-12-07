@@ -141,8 +141,16 @@ TokenAppearance tokenAppearance(const CardFace &face)
     look.annotation = parts.join(QLatin1Char('\n')).left(kMaxAnnotation);
 
     const QStringList types = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-    look.row = types.contains(QStringLiteral("Creature")) ? 2 : (types.contains(QStringLiteral("Land")) ? 0 : 1);
+    look.row = tableGridRow(types);
     return look;
+}
+
+int tableGridRow(const QStringList &types)
+{
+    if (types.contains(QStringLiteral("Creature"))) {
+        return 0;
+    }
+    return types.contains(QStringLiteral("Land")) ? 2 : 1;
 }
 
 } // namespace rules
