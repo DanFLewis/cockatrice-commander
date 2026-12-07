@@ -534,7 +534,8 @@ TEST_F(Staples1Test, BojukaBogWithoutAnArrowAsksForThePlayer)
     }
     ASSERT_GE(option, 0);
     GameEventStorage ges2;
-    ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {unsigned(option)}, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {unsigned(option)}, ges2), Response::RespOk)
+        << refusalOf(ges2).toStdString();
     EXPECT_EQ(graveSize(players[2]), 0);
     EXPECT_EQ(exileSize(players[2]), 2);
     EXPECT_EQ(graveSize(players[1]), 2);
