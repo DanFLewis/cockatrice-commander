@@ -802,6 +802,8 @@ void offerTriggers(Server_Game *game,
     const int capPerPlayer = room->getServer()->getTriggerOfferCapPerPlayer();
     int created = 0, omitted = 0;
     Server_Player *firstCapped = nullptr;
+    QHash<QString, int> limitedOffers; // ActivationLimit$ of a watcher with no card left to count on: this command only
+    const int turnEpoch = game->getTurnEpoch();
     for (const Candidate &c : candidates) {
         TriggerEvent dealtCopy;
         if (c.amount >= 0) {
@@ -848,6 +850,15 @@ void offerTriggers(Server_Game *game,
         const bool granted = watcher.granted;
         const rules::CardFace *face = fromEffect || granted ? watcher.effectPrep.face
                                                             : prepare(watcher.name, watcher.activeFace).face;
+        // ActivationLimit$ N: a printed trigger is offered N times a turn at most. The count lives on the watcher
+        // (Server_Card::addActivation, per turn, server-only like an ability's), so it is kept across a reconnect; the
+        // offer token gives its use back when it is declined or withdrawn by an undo (Server_AbstractPlayer::onCardBeingMoved).
+        const int limit = fromEffect || granted ? 0 : prepare(watcher.name, watcher.activeFace).specs.value(c.trigger).activationLimit;
+        const int limitKey = rules::TriggerSpec::activationKey(c.trigger);
+        const QString limitedKey = QStringLiteral("%1/%2/%3").arg(controller->getPlayerId()).arg(watcher.name).arg(c.trigger);
+        if (limit > 0 && (watcher.card ? watcher.card->getActivationCount(limitKey, turnEpoch) : limitedOffers.value(limitedKey)) >= limit) {
+            continue;
+        }
         const QString grantSvar = granted ? watcher.grantSvars.value(c.trigger) : QString();
         const rules::ScriptAbility line =
             fromEffect ? rules::effectTriggerLine(face->svars.value(watcher.effectSvars.value(c.trigger)))
@@ -871,6 +882,14 @@ void offerTriggers(Server_Game *game,
             offer->setOfferedTriggerSvar(grantSvar);
         }
         offer->setOfferedEvent(eventRecordFor(event));
+        if (limit > 0) {
+            if (watcher.card) {
+                watcher.card->addActivation(limitKey, turnEpoch);
+                offer->setActivationCounted(true, turnEpoch);
+            } else {
+                ++limitedOffers[limitedKey];
+            }
+        }
         ++created;
         if (fromEffect) {
             game->markEffectStaticFired(watcher.effectId); // a delayed trigger fires once (an ordinary effect trigger ignores this)

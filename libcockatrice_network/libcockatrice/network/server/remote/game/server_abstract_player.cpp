@@ -26,6 +26,7 @@
 #include "server_mutators.h"
 #include "server_rules_support.h"
 #include <libcockatrice/rules/token_effect.h>
+#include <libcockatrice/rules/trigger_spec.h>
 #include "server_response_containers.h"
 
 #include <QList>
@@ -600,8 +601,10 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         if (card->isActivationCounted() && !card->isResolving() && startzone->getName() == ZoneNames::STACK &&
             targetzone->getName() != ZoneNames::STACK) {
             Server_Card *source = card->getOfferedTriggerSource();
-            if (source && source->getActivationCount(card->getOfferedAbility(), card->getActivationCountedEpoch()) > 0) {
-                source->addActivation(card->getOfferedAbility(), card->getActivationCountedEpoch(), -1);
+            const int key = card->isOfferedAbility() ? card->getOfferedAbility()
+                                                      : rules::TriggerSpec::activationKey(card->getOfferedTrigger());
+            if (source && source->getActivationCount(key, card->getActivationCountedEpoch()) > 0) {
+                source->addActivation(key, card->getActivationCountedEpoch(), -1);
             }
             // The token's own flag is cleared with the rest of the zone-change state (Server_Card::resetOnZoneChange).
         }

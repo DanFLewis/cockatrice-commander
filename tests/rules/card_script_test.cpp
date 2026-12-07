@@ -561,10 +561,37 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
     EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw | "
                       "OptionalDecider$ Opponent"),
               QStringList{"trigger-param:ChangesZone.OptionalDecider"});
-    // ACTIVATION-LIMIT: the limit is enforced for activated abilities only; nothing limits how often a trigger fires.
+    // ACTIVATION-LIMIT: a whole-number limit is counted per turn by the server (TRIGGER-GATES-3); any other stays manual.
+    EXPECT_TRUE(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw | "
+                        "ActivationLimit$ 1").isEmpty());
     EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw | "
-                      "ActivationLimit$ 1"),
+                      "ActivationLimit$ lots"),
               QStringList{"trigger-param:ChangesZone.ActivationLimit"});
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw | "
+                      "SorcerySpeed$ True"),
+              QStringList{"trigger-param:ChangesZone.SorcerySpeed"});
+    // OptionalDecider$ TriggeredCardController: the controller of the card that moved decides, which is you for
+    // the watcher itself or for a card you control; for any creature, it is another player.
+    EXPECT_TRUE(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
+                        "Execute$ TrigDraw | OptionalDecider$ TriggeredCardController").isEmpty());
+    EXPECT_TRUE(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.YouCtrl | "
+                        "Execute$ TrigDraw | OptionalDecider$ TriggeredCardController").isEmpty());
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | "
+                      "Execute$ TrigDraw | OptionalDecider$ TriggeredCardController"),
+              QStringList{"trigger-param:ChangesZone.OptionalDecider"});
+    // ActivationLimit$ reaches the spec of every mode, and TriggerZones$ Graveyard is judged for SpellCast and Attacks.
+    EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse("Mode$ ChangesZoneAll | ValidCards$ Card.token+YouCtrl | "
+                                                      "Destination$ Battlefield | ActivationLimit$ 2 | Execute$ X"))
+                  .activationLimit,
+              2);
+    EXPECT_TRUE(reasons("Mode$ ChangesZoneAll | ValidCards$ Card.token+YouCtrl | Destination$ Battlefield | "
+                        "ActivationLimit$ 1 | Execute$ TrigDraw").isEmpty());
+    EXPECT_TRUE(reasons("Mode$ SpellCast | ValidCard$ Card.MultiColor | ValidActivatingPlayer$ You | "
+                        "TriggerZones$ Graveyard | OptionalDecider$ You | Execute$ TrigDraw").isEmpty());
+    EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Card.IsCommander+YouOwn | TriggerZones$ Graveyard | "
+                        "Execute$ TrigDraw").isEmpty());
+    EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Hand | Execute$ TrigDraw"),
+              QStringList{"trigger-zone:TriggerZones.Hand"});
     EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ Nope"),
               QStringList{"svar-missing:Nope"});
     EXPECT_EQ(reasons(kSelfEtb, "DB$ Subgame"), QStringList{"api:Subgame"});
