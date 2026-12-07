@@ -566,7 +566,7 @@ qt_add_executable(
   MANUAL_FINALIZATION
 )
 
-target_precompile_headers(cockatrice REUSE_FROM cockatrice_pch_qtwidgets)
+target_precompile_headers(cockatrice PRIVATE "${CMAKE_SOURCE_DIR}/cmake/pch/qtwidgets_pch.h")
 
 qt_add_shaders(
   cockatrice
