@@ -3074,7 +3074,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             ++supportedEffects;
         } else if (api == QLatin1String("DestroyAll") && !targeted) {
             const QString valid = link.param(QStringLiteral("ValidCards"));
-            const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
+            rules::ValidSelector selector = rules::ValidSelector::parse(valid, true);
+            if (const QString why = effectsupport::bindSelectorX(selector, valid, handlerContext); !why.isEmpty()) {
+                return why;
+            }
             Step step{Step::LeaveBattlefield, {}, 0};
             const bool rememberDestroyed =
                 link.param(QStringLiteral("RememberDestroyed")).trimmed() == QLatin1String("True");

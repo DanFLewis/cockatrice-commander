@@ -297,3 +297,11 @@ TEST(ControlSpecCorpus, RealFileCounts)
     }
     EXPECT_GT(files.value("GainControl"), 0);
 }
+
+TEST(ControlSpecGain, ManaValueXTargetNeedsAReadableX)
+{
+    const ScriptAbility dominate = ScriptAbility::parse(
+        QStringLiteral("SP$ GainControl | ValidTgts$ Creature.cmcLEX | SpellDescription$ Gain control."));
+    EXPECT_FALSE(ControlSpec::parse(dominate).isSupported());
+    EXPECT_TRUE(ControlSpec::parse(dominate, true).isSupported());
+}

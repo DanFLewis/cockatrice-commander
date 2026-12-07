@@ -4,6 +4,7 @@
 // cards, other new controllers, other durations, ExchangeControl, ControlPlayer and control statics stay manual.
 
 #include "../control_spec.h"
+#include "../count_expr.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 
@@ -13,9 +14,11 @@ namespace rules
 namespace
 {
 
-QStringList checkGainControl(const ScriptAbility &ability, bool)
+QStringList checkGainControl(const ScriptAbility &ability, bool, const QMap<QString, QString> *svars)
 {
-    const ControlSpec spec = ControlSpec::parse(ability);
+    const bool allowX = svars && svars->contains(QStringLiteral("X")) &&
+                        CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported();
+    const ControlSpec spec = ControlSpec::parse(ability, allowX);
     if (spec.api != ControlSpec::Api::GainControl) {
         return {QStringLiteral("unparsed")};
     }
@@ -70,7 +73,10 @@ QStringList checkExchangeControl(const ScriptAbility &ability, bool)
 void registerGainControlChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = checkGainControl;
+    check.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkGainControl(ability, playerChosen, nullptr);
+    };
+    check.checkWithSvars = checkGainControl;
     check.changesBoard = true;
     registry.add(QStringLiteral("GainControl"), check);
     EffectCheck exchange;

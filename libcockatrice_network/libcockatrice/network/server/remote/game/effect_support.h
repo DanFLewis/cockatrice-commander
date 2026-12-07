@@ -78,6 +78,10 @@ bool amountOf(const rules::ScriptAbility &link,
 /// Evaluates an amount string (plain integer, SVar name such as "X", or Count$ expression) against @p ctx.
 bool evalAmount(const QString &text, const EffectPlanContext &ctx, int *out);
 
+/// VALID-TAIL: gives @p selector the value of SVar X when it has a `cmcLEX` style test. Returns the reason X can't be
+/// worked out (empty when it can, or when the selector has no X test).
+QString bindSelectorX(rules::ValidSelector &selector, const QString &valid, const EffectPlanContext &ctx);
+
 /// ALTER-REPEAT (effects/repeat_expand.cpp): runs @p pass on a `Repeat` link's RepeatSubAbility$ head once per pass,
 /// MaxRepeat$ (worked out through @p ctx and the live @p players) times in a row. Sets @p halted and @p refusal when
 /// the count can't be read or is too big to plan.

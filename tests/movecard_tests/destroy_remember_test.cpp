@@ -99,13 +99,17 @@ const char *kScripts[][2] = {
     {"scry", "Name:Test Scry X\nManaCost:U\nTypes:Sorcery\nA:SP$ Scry | ScryNum$ X\nSVar:X:Count$ValidBattlefield "
              "Creature.YouCtrl\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    // Meltdown-shaped: destroy every creature with mana value X or less, X read from SVar X (VALID-TAIL).
+    {"melt", "Name:Test Melt\nManaCost:X R\nTypes:Sorcery\nA:SP$ DestroyAll | ValidCards$ Creature.cmcLEX\n"
+             "SVar:X:Count$ValidBattlefield Creature.YouCtrl\n"},
+    {"ogre", "Name:Test Ogre\nManaCost:3 R\nTypes:Creature Ogre\nPT:4/4\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Artifact Creature Golem\nPT:3/3\nK:Indestructible\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Wrath", "Test Scry X"}) {
+    for (const char *name : {"Test Wrath", "Test Scry X", "Test Melt"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -113,6 +117,7 @@ std::string makeDeck()
     }
     for (int i = 0; i < 5; ++i) {
         deck.addCard("Test Golem", "main");
+        deck.addCard("Test Ogre", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -362,6 +367,30 @@ TEST_F(DestroyRememberTest, ScryNumFromAnSVarLooksAtThatManyCards)
     ASSERT_EQ(answer(players[0], pick.prompt().prompt_id(), {0}, done), Response::RespOk);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(library(players[0]), before);
+}
+
+TEST_F(DestroyRememberTest, DestroyAllReadsXForAManaValueTestAndUndoes)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    const QMap<QString, QString> svars{{"X", "Count$ValidBattlefield Creature.YouCtrl"}};
+    const ScriptAbility melt = ScriptAbility::parse("SP$ DestroyAll | ValidCards$ Creature.cmcLEX");
+    EXPECT_EQ(checkAbilityLink(melt, false, &svars), QStringList{});
+    EXPECT_FALSE(checkAbilityLink(melt).isEmpty()); // no X to read: stays manual
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[0], "Test Bear", ZoneNames::TABLE); // X = 2: the caster controls two creatures
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Ogre", ZoneNames::TABLE); // mana value 4: survives
+    Server_Card *spell = put(players[0], "Test Melt", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 2);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Ogre"), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 2);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
 }
 
 } // namespace

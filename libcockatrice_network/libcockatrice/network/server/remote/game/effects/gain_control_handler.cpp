@@ -305,7 +305,9 @@ public:
             return QStringLiteral("this change of control is done by hand");
         }
         const rules::EffectCheck *check = rules::EffectRegistry::instance().find(QStringLiteral("GainControl"));
-        if (!check || !check->check || !check->check(link, false).isEmpty()) {
+        if (!check || !check->check ||
+            !(check->checkWithSvars ? check->checkWithSvars(link, false, ctx.svars) : check->check(link, false))
+                 .isEmpty()) {
             return QStringLiteral("this change of control is done by hand");
         }
         const rules::ControlSpec spec = rules::ControlSpec::parse(link);
