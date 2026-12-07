@@ -1013,10 +1013,16 @@ private:
         prompt.responderId = owner->getPlayerId();
         prompt.min = 1;
         prompt.max = 1;
+        // CHANGEZONE-V3: "second from the top" (LibraryPosition$ 1) is the top choice's index; only a permanent's undo
+        // records it, so a spell on the stack is refused.
+        const int topX = spec.hasLibraryPosition && spec.libraryPosition == 1 ? 1 : 0;
+        if (topX > 0 && onStack) {
+            return QStringLiteral("a spell can't be put second from the top by the server yet; resolve it by hand");
+        }
         prompt.text = QStringLiteral("Put %1 on the top or the bottom of your library?").arg(nameOf(target.card));
         PromptOption top;
         top.key = QStringLiteral("top");
-        top.label = QStringLiteral("Top of library");
+        top.label = topX > 0 ? QStringLiteral("Second from the top of library") : QStringLiteral("Top of library");
         PromptOption bottom;
         bottom.key = QStringLiteral("bottom");
         bottom.label = QStringLiteral("Bottom of library");
@@ -1029,7 +1035,7 @@ private:
         if (keys.size() != 1 || (keys.first() != top.key && keys.first() != bottom.key)) {
             return QStringLiteral("pick the top or the bottom of the library");
         }
-        x = keys.first() == bottom.key ? spec.libraryPositionAlternative : 0;
+        x = keys.first() == bottom.key ? spec.libraryPositionAlternative : topX;
         return {};
     }
 
