@@ -126,6 +126,45 @@ bool hasKickedCondition(const ScriptAbility &link)
     return link.isValid() && link.param(QStringLiteral("Condition")).trimmed() == QLatin1String("Kicked");
 }
 
+bool hasGiftKeyword(const CardFace &face)
+{
+    return face.keywords.contains(QStringLiteral("Gift")) && face.svars.contains(QStringLiteral("GiftAbility"));
+}
+
+GiftGate giftGateOf(const ScriptAbility &link)
+{
+    if (!link.isValid() || !link.has(QStringLiteral("ConditionPresent"))) {
+        return GiftGate::None;
+    }
+    const QString present = link.param(QStringLiteral("ConditionPresent")).trimmed();
+    if (present != QLatin1String("Card.Self+PromisedGift") && present != QLatin1String("Card.PromisedGift")) {
+        return GiftGate::None;
+    }
+    const QString zone = link.param(QStringLiteral("ConditionZone"), QStringLiteral("Stack")).trimmed();
+    const QString defined = link.param(QStringLiteral("ConditionDefined"), QStringLiteral("Self")).trimmed();
+    const QString compare = link.param(QStringLiteral("ConditionCompare")).trimmed();
+    if (zone != QLatin1String("Stack") || defined != QLatin1String("Self")) {
+        return GiftGate::Unreadable;
+    }
+    if (compare == QLatin1String("EQ1")) {
+        return GiftGate::IfPromised;
+    }
+    return compare == QLatin1String("EQ0") ? GiftGate::IfNotPromised : GiftGate::Unreadable;
+}
+
+ScriptAbility withoutGiftGate(const ScriptAbility &link)
+{
+    ScriptAbility result = link;
+    result.params.clear();
+    for (const auto &pair : link.params) {
+        if (pair.first != QLatin1String("ConditionPresent") && pair.first != QLatin1String("ConditionCompare") &&
+            pair.first != QLatin1String("ConditionZone") && pair.first != QLatin1String("ConditionDefined")) {
+            result.params.append(pair);
+        }
+    }
+    return result;
+}
+
 ScriptAbility withoutKickedCondition(const ScriptAbility &link)
 {
     ScriptAbility result = link;

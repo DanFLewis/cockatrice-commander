@@ -1,0 +1,22 @@
+{
+  "name": "Atraxa Superfriends",
+  "lastUpdatedAtUtc": "2026-12-01T08:00:00.000Z",
+  "commanders": {
+    "a1": {"quantity": 1, "card": {"name": "Atraxa, Praetors' Voice", "set": "c16", "cn": "28"}}
+  },
+  "mainboard": {
+    "b1": {"quantity": 1, "card": {"name": "Sol Ring", "set": "c21", "cn": "263"}},
+    "b2": {"quantity": 12, "card": {"name": "Island", "set": "unf", "cn": "235"}},
+    "b3": {"quantity": 1, "card": {"name": "Arcane Signet", "set": "cmm", "cn": 400}},
+    "b4": {"quantity": 1, "card": {"name": "No Printing"}}
+  },
+  "sideboard": {
+    "c1": {"quantity": 1, "card": {"name": "Pithing Needle", "set": "ima", "cn": "222"}}
+  },
+  "companions": {
+    "d1": {"quantity": 1, "card": {"name": "Lurrus of the Dream-Den", "set": "iko", "cn": "226"}}
+  },
+  "maybeboard": {
+    "e1": {"quantity": 1, "card": {"name": "Rhystic Study", "set": "cmm", "cn": "1"}}
+  }
+}

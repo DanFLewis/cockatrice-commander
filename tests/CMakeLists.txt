@@ -794,6 +794,7 @@ add_subdirectory(icon_assets)
 add_subdirectory(loading_from_clipboard)
 add_subdirectory(movecard_tests)
 add_subdirectory(scenarios)
+add_subdirectory(sim)
 add_subdirectory(oracle)
 add_subdirectory(rules)
 
@@ -865,3 +866,18 @@ add_test(
           ${CMAKE_CURRENT_SOURCE_DIR}/protocol/check_proto_numbers.cmake
 )
 set_tests_properties(proto_numbers_test PROPERTIES LABELS ci TIMEOUT 60)
+
+cockatrice_add_test(
+  NAME
+  external_deck_fetcher_test
+  SOURCES
+  ${CMAKE_SOURCE_DIR}/servatrice/src/external_deck_fetcher.cpp
+  ${CMAKE_SOURCE_DIR}/servatrice/src/ratelimiter.cpp
+  external_deck_fetcher_test.cpp
+  INCLUDE_DIRS
+  ${CMAKE_SOURCE_DIR}/servatrice/src
+  DEFINITIONS
+  DECK_SYNC_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/deck-sync"
+  LABELS
+  server
+)

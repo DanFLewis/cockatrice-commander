@@ -51,6 +51,14 @@ public:
     {
         return arrowColor;
     }
+    int getPhaseCreated() const
+    {
+        return phaseCreated;
+    }
+    int getPhaseDeleted() const
+    {
+        return phaseDeleted;
+    }
     bool checkPhaseDeletion(int phase) const // returns true if the arrow should be deleted in this phase
     {
         return phase < phaseCreated || phase >= phaseDeleted;

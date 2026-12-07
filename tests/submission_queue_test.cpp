@@ -51,8 +51,6 @@ QueuedIssueInput issue()
 
 const QDateTime t0 = QDateTime::fromSecsSinceEpoch(1796000000, Qt::UTC);
 
-} // namespace
-
 class SubmissionQueueTest : public ::testing::Test
 {
 protected:
@@ -317,8 +315,6 @@ TEST_F(SubmissionQueueTest, InvalidDoesNotUseAllowance)
     EXPECT_EQ(s.submitDeck(sample(), t0).status, Status::Ok);
 }
 
-namespace
-{
 /// A store whose table could not be created.
 class NotReadyStore : public MemorySubmissionStore
 {
@@ -328,7 +324,6 @@ public:
         return false;
     }
 };
-} // namespace
 
 TEST_F(SubmissionQueueTest, NotReadyStoreAnswersNotConfigured)
 {
@@ -700,4 +695,6 @@ TEST_F(SqliteSubmissionTest, GapCapDropsOldestPending)
     EXPECT_EQ(gaps.items[0].id, ids[2]);
     EXPECT_EQ(q.list().total, 4);
 }
+
+} // namespace
 

@@ -17,6 +17,7 @@
 #include "libcockatrice/utility/playmat_params.h"
 #include "server_abilities.h"
 #include "server_card.h"
+#include "server_cast_restrictions.h"
 #include "server_cardzone.h"
 #include "server_counter.h"
 #include "effect_support.h"
@@ -672,22 +673,37 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
         // Automated card effects: a card cast from its owner's hand or command zone may set off "whenever a spell is
         // cast" triggers; they are offered once the command is done. A face-down cast, and anything a script does not
         // describe, offers nothing that names it.
-        if (game->getAutomateCardEffects() && taxOwner == this && targetzone->getPlayer() == this &&
-            (startzone->getName() == ZoneNames::HAND || startzone->getName() == ZoneNames::COMMAND) &&
+        const QString origin = startzone->getName();
+        const bool isCastOrigin = origin == ZoneNames::HAND || origin == ZoneNames::COMMAND ||
+                                  origin == ZoneNames::GRAVE || origin == ZoneNames::DECK ||
+                                  origin == ZoneNames::EXILE;
+        if (game->getAutomateCardEffects() && taxOwner == this && targetzone->getPlayer() == this && isCastOrigin &&
             !card->getFaceDown() && !card->getDestroyOnZoneChange() && !card->isOfferedTrigger()) {
             if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
-                TriggerEvent event;
-                event.kind = rules::TriggerSpec::Event::SpellCast;
-                event.subject = card;
-                event.name = card->getName();
-                event.activeFace = card->getActiveFace();
-                event.providerId = card->getProviderId();
-                event.controllerId = getPlayerId();
-                event.turnPlayerId = game->getActivePlayer();
-                event.spell = serverrules::spellFactsOf(*library, card, true);
-                event.eventCmc = event.spell.card.cmcKnown ? event.spell.card.cmc : -1;
-                event.castHistory = game->recordSpellCast(getPlayerId(), event.spell);
-                game->noteTriggerEvent(event);
+                if (const QString why = serverrules::castRestriction(game, *library, getPlayerId(), card, origin);
+                    !why.isEmpty()) {
+                    // CAST-RESTRICT: advisory (manual play always works); the spell stays on the stack.
+                    Event_GameLogNotice notice;
+                    notice.set_notice_type(Event_GameLogNotice::CAST_RESTRICTED);
+                    notice.set_card_id(card->getId());
+                    notice.set_card_name(card->getName().toStdString());
+                    notice.set_reason(why.toStdString());
+                    ges.enqueueGameEvent(notice, playerId);
+                }
+                if (origin == ZoneNames::HAND || origin == ZoneNames::COMMAND) {
+                    TriggerEvent event;
+                    event.kind = rules::TriggerSpec::Event::SpellCast;
+                    event.subject = card;
+                    event.name = card->getName();
+                    event.activeFace = card->getActiveFace();
+                    event.providerId = card->getProviderId();
+                    event.controllerId = getPlayerId();
+                    event.turnPlayerId = game->getActivePlayer();
+                    event.spell = serverrules::spellFactsOf(*library, card, true);
+                    event.eventCmc = event.spell.card.cmcKnown ? event.spell.card.cmc : -1;
+                    event.castHistory = game->recordSpellCast(getPlayerId(), event.spell);
+                    game->noteTriggerEvent(event);
+                }
             }
         }
     }
@@ -1860,6 +1876,16 @@ Server_Player::cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &r
         return Response::RespNameNotFound;
     }
 
+    if (const QString forbidden = serverrules::activationRefusal(game, *library, playerId, card, nullptr);
+        !forbidden.isEmpty()) {
+        // CAST-RESTRICT: CantBeActivated reaches mana abilities too (ValidSA$ Activated).
+        Event_GameLogNotice refusal;
+        refusal.set_card_name(card->getFaceDown() ? std::string() : card->getName().toStdString());
+        refusal.set_notice_type(Event_GameLogNotice::MANA_REFUSED);
+        refusal.set_reason(forbidden.toStdString());
+        ges.enqueueGameEvent(refusal, playerId);
+        return Response::RespContextError;
+    }
     QStringList choice;
     for (const std::string &pick : cmd.choice()) {
         choice << QString::fromStdString(pick);
@@ -2020,6 +2046,24 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
     }
 
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (library && !cmd.preview() && !spell->getCastFromZone().isEmpty()) {
+        // CAST-RESTRICT: the automated cast step refuses a spell a CantBeCast static forbids; the move to the stack
+        // itself is never refused (it only posts CAST_RESTRICTED), so manual play still works.
+        const QString &castFrom = spell->getCastFromZone();
+        const bool alreadyCounted =
+            !spell->getFaceDown() && (castFrom == ZoneNames::HAND || castFrom == ZoneNames::COMMAND);
+        if (const QString why =
+                serverrules::castRestriction(game, *library, getPlayerId(), spell, castFrom, alreadyCounted);
+            !why.isEmpty()) {
+            Event_GameLogNotice refusal;
+            refusal.set_notice_type(Event_GameLogNotice::CAST_RESTRICTED);
+            refusal.set_card_id(spell->getId());
+            refusal.set_card_name(spell->getName().toStdString());
+            refusal.set_reason(why.toStdString());
+            ges.enqueueGameEvent(refusal, playerId);
+            return Response::RespContextError;
+        }
+    }
     const CostPayResult result = CostPayer(game, this, library).pay(spell, request, manaHistory, &ges);
 
     auto *re = new Response_PayCost;
@@ -2048,7 +2092,8 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
         }
         return (shards.isEmpty() ? QStringLiteral("0") : shards.join(QLatin1Char(' '))).toStdString();
     };
-    if (result.plan.status != rules::PaymentPlan::Unsupported) {
+    // REDUCE-COST: an unsupported plan (a Discard part, say) still shows the priced text when a change applied.
+    if (result.plan.status != rules::PaymentPlan::Unsupported || !result.adjustments.isEmpty()) {
         re->set_cost(costText(result.plan.effectiveCost));
         if (!result.adjustments.isEmpty()) {
             re->set_base_cost(costText(result.baseCost));

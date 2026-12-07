@@ -178,6 +178,25 @@ TEST(ValidSelectorColor, NonColorAndMultiColor)
     EXPECT_FALSE(ValidSelector::parse("Creature.nonPurple").isSupported());
 }
 
+TEST(ValidSelectorColor, PositiveColorsAndColorless)
+{
+    CardFacts c = creature(1, 1, 1);
+    EXPECT_EQ(test("Creature.White", c), Match::Unknown);
+    c.colorsKnown = true;
+    c.colors = {"White"};
+    EXPECT_EQ(test("Creature.White", c), Match::Yes);
+    EXPECT_EQ(test("Creature.Black", c), Match::No);
+    EXPECT_EQ(test("Creature.White+YouCtrl", c), Match::No); // youControl is false in these facts
+    EXPECT_EQ(test("Creature.Colorless", c), Match::No);
+    EXPECT_EQ(test("Creature.White,Creature.Green", c), Match::Yes);
+    c.colors = {"White", "Blue"};
+    EXPECT_EQ(test("Creature.Blue", c), Match::Yes);
+    c.colors = {};
+    EXPECT_EQ(test("Creature.Colorless", c), Match::Yes);
+    EXPECT_EQ(test("Creature.White", c), Match::No);
+    EXPECT_EQ(test("Creature.nonWhite", c), Match::Yes);
+}
+
 TEST(ValidSelectorNumeric, EqualsX)
 {
     CardFacts c = creature(1, 1, 3);

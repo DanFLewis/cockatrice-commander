@@ -24,6 +24,7 @@
 #include "issue_reporter.h"
 #include "queue_gap_sink.h"
 #include "submission_queue.h"
+#include "external_deck_fetcher.h"
 #include "submission_store_sql.h"
 #include "ratelimiter.h"
 #include "smtpclient.h"
@@ -223,6 +224,7 @@ private:
     RateLimiter rateLimiter;
     IssueReporter *issueReporter = nullptr; ///< lives in the main thread; created by initServer()
     std::unique_ptr<SubmissionQueue> submissionQueue; ///< thread-safe; created by initServer()
+    ExternalDeckFetcher *deckFetcher = nullptr; ///< lives in the main thread; created by initServer()
     QByteArray gapSalt; ///< GAP-LOG: random per-server salt, kept in a file beside the gaps folder
     std::unique_ptr<gaplog::GapSink> gapSink; ///< (after submissionQueue, which it uses) GAP-LOG: a queue item (and optionally a file) per finished game, null when off
 
@@ -430,6 +432,11 @@ public:
     IssueReporter *getIssueReporter() const
     {
         return issueReporter;
+    }
+    /// Fetches public decks from Archidekt/Moxfield for players; null before initServer().
+    ExternalDeckFetcher *getDeckFetcher() const
+    {
+        return deckFetcher;
     }
     RateLimiter *getRateLimiter()
     {

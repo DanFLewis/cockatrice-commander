@@ -1,0 +1,456 @@
+/** @file undo_fidelity_test.cpp
+ *  @brief UNDO-FIDELITY: undo puts a card back as it was: a resolved spell's targeting arrows, an offered trigger's card id, battlefield cardSlots after combat damage. Real Forge scripts need FORGE_CARDSFOLDER.
+ */
+
+#include "game/effect_handler.h"
+#include "game/game_config.h"
+#include "game/server_arrow.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_counter.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <QFile>
+#include <QProcessEnvironment>
+#include <gtest/gtest.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_arrow.pb.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+class LowestRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+};
+
+
+/// The real script of @p file ("d/devoted_druid.txt"), or an empty string.
+QString realScript(const QString &file)
+{
+    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    QFile f(folder + "/" + file);
+    return !folder.isEmpty() && f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+}
+
+const char *kRealScripts[][2] = {
+    {"m/murder.txt", "murder"},
+    {"g/grizzly_bears.txt", "bears"},
+    {"e/elvish_visionary.txt", "visionary"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    for (const char *name : {"Murder", "Elvish Visionary"}) {
+        deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 20; ++i) {
+        deck.addCard("Grizzly Bears", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+class UndoFidelityTest : public ::testing::Test
+{
+protected:
+    LowestRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[2];
+    QuietUserInterface *uis[2] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[2] = {};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &[file, name] : kRealScripts) {
+            const QString text = realScript(file);
+            if (!text.isEmpty()) {
+                server.library.addScript(name, text);
+            }
+        }
+        for (int i = 0; i < 2; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame(bool automate = true)
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 2,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = automate};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 2; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    /// Moves the first card called @p name from the library to @p zone.
+    static Server_Card *put(Server_Player *player, const QString &name, const char *zone)
+    {
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+        Server_CardZone *to = player->getZones().value(zone);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() == name) {
+                CardToMove move;
+                move.set_card_id(i); // the library addresses cards by position
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, deck, {&move}, to, 0, 0), Response::RespOk);
+                return to->getCards().last();
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    static int life(Server_Player *player)
+    {
+        return player->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
+    }
+
+    static Response::ResponseCode arrow(Server_Player *player, const Server_Card *spell, Server_ArrowTarget *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(spell->getZone()->getPlayer()->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        if (const auto *card = dynamic_cast<Server_Card *>(target)) {
+            cmd.set_target_player_id(card->getZone()->getPlayer()->getPlayerId());
+            cmd.set_target_zone(card->getZone()->getName().toStdString());
+            cmd.set_target_card_id(card->getId());
+        } else {
+            cmd.set_target_player_id(dynamic_cast<Server_Player *>(target)->getPlayerId());
+        }
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
+    static int count(Server_Player *player, const char *zone, const QString &name)
+    {
+        int n = 0;
+        for (const Server_Card *card : player->getZones().value(zone)->getCards()) {
+            n += card->getName() == name ? 1 : 0;
+        }
+        return n;
+    }
+
+    static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(card->getId());
+        ResponseContainer rc(0);
+        return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    static QString refusalOf(const GameEventStorage &ges)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext) &&
+                event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
+                return QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
+            }
+        }
+        return {};
+    }
+
+    static Response::ResponseCode undoResolve(Server_Player *player)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdUndoResolve(cmd, rc, ges);
+    }
+};
+
+
+#define NEED_FORGE()                                                                                                   \
+    if (realScript("m/murder.txt").isEmpty()) {                                                                        \
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";                                                                   \
+    }
+
+Server_CardZone *zoneOf(Server_Player *player, const char *name)
+{
+    return player->getZones().value(name);
+}
+
+QList<Server_Card *> stackTokens(Server_Player *player)
+{
+    QList<Server_Card *> tokens;
+    for (Server_Card *card : zoneOf(player, ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedTrigger()) {
+            tokens.append(card);
+        }
+    }
+    return tokens;
+}
+
+QList<ServerInfo_Arrow> arrowInfos(Server_Player *player)
+{
+    QList<ServerInfo_Arrow> out;
+    for (Server_Arrow *arrow : player->getArrows()) {
+        ServerInfo_Arrow info;
+        arrow->getInfo(&info);
+        out.append(info);
+    }
+    return out;
+}
+
+TEST_F(UndoFidelityTest, UndoPutsAResolvedTargetedSpellBackWithItsArrowToACreatureAndAPlayer)
+{
+    NEED_FORGE();
+    startGame();
+    Server_Card *bears = put(players[1], "Grizzly Bears", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Murder", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bears), Response::RespOk);
+    const QList<ServerInfo_Arrow> before = arrowInfos(players[0]);
+    ASSERT_EQ(before.size(), 1);
+    const int spellId = spell->getId();
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Grizzly Bears"), 0);
+    EXPECT_TRUE(players[0]->getArrows().isEmpty());
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Grizzly Bears"), 1);
+    ASSERT_EQ(zoneOf(players[0], ZoneNames::STACK)->getCards().size(), 1);
+    EXPECT_EQ(zoneOf(players[0], ZoneNames::STACK)->getCards().first()->getId(), spellId);
+    const QList<ServerInfo_Arrow> after = arrowInfos(players[0]);
+    ASSERT_EQ(after.size(), 1);
+    EXPECT_EQ(after.first().ShortDebugString(), before.first().ShortDebugString());
+
+    // The restored arrow is a real one: the spell resolves again from it.
+    GameEventStorage again;
+    ASSERT_EQ(resolve(players[0], zoneOf(players[0], ZoneNames::STACK)->getCards().first(), again), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Grizzly Bears"), 0);
+}
+
+TEST_F(UndoFidelityTest, UndoGivesAResolvedOfferedTriggerItsOriginalCardId)
+{
+    NEED_FORGE();
+    startGame();
+    Server_Card *elf = put(players[0], "Elvish Visionary", ZoneNames::HAND);
+    GameCommand moveCommand;
+    auto *mc = moveCommand.MutableExtension(Command_MoveCard::ext);
+    mc->set_start_player_id(0);
+    mc->set_start_zone(ZoneNames::HAND);
+    mc->mutable_cards_to_move()->add_card()->set_card_id(elf->getId());
+    mc->set_target_player_id(0);
+    mc->set_target_zone(ZoneNames::TABLE);
+    mc->set_x(0);
+    mc->set_y(0);
+    GameEventStorage cast;
+    ResponseContainer moveRc(0);
+    ASSERT_EQ(players[0]->processGameCommand(moveCommand, moveRc, cast), Response::RespOk); // its enters trigger is offered
+    const QList<Server_Card *> offered = stackTokens(players[0]);
+    ASSERT_EQ(offered.size(), 1);
+    const int tokenId = offered.first()->getId();
+    const int handBefore = zoneOf(players[0], ZoneNames::HAND)->getCards().size();
+
+    GameEventStorage resolved;
+    ASSERT_EQ(resolve(players[0], offered.first(), resolved), Response::RespOk);
+    EXPECT_TRUE(stackTokens(players[0]).isEmpty());
+    EXPECT_EQ(zoneOf(players[0], ZoneNames::HAND)->getCards().size(), handBefore + 1);
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(zoneOf(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
+    const QList<Server_Card *> back = stackTokens(players[0]);
+    ASSERT_EQ(back.size(), 1);
+    EXPECT_EQ(back.first()->getId(), tokenId);
+}
+
+TEST_F(UndoFidelityTest, UndoOfCombatDamageGivesEveryCreatureItsSlotBack)
+{
+    NEED_FORGE();
+    startGame();
+    QList<Server_Card *> attackers;
+    for (int i = 0; i < 3; ++i) {
+        Server_Card *bear = put(players[0], "Grizzly Bears", ZoneNames::TABLE);
+        bear->setPT("2/2");
+        attackers.append(bear);
+    }
+    QList<Server_Card *> blockers;
+    for (int i = 0; i < 2; ++i) {
+        Server_Card *bear = put(players[1], "Grizzly Bears", ZoneNames::TABLE);
+        bear->setPT("2/2");
+        blockers.append(bear);
+    }
+    QMap<int, QPair<int, int>> cardSlots; // card id -> (x, y) on both battlefields
+    for (Server_Player *p : players) {
+        for (const Server_Card *c : zoneOf(p, ZoneNames::TABLE)->getCards()) {
+            cardSlots.insert(p->getPlayerId() * 1000 + c->getId(), {c->getX(), c->getY()});
+        }
+    }
+    // The first two attackers are blocked and trade; the third gets through.
+    game->setActivePhase(5);
+    for (Server_Card *a : attackers) {
+        Command_DeclareAttacker cmd;
+        cmd.set_card_id(a->getId());
+        cmd.set_defender_player_id(1);
+        cmd.set_defender_card_id(-1);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdDeclareAttacker(cmd, rc, ges), Response::RespOk);
+    }
+    {
+        Command_ConfirmCombat cmd;
+        cmd.set_step(Command_ConfirmCombat::ATTACKERS);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdConfirmCombat(cmd, rc, ges), Response::RespOk);
+    }
+    game->setActivePhase(6);
+    for (int i = 0; i < 2; ++i) {
+        Command_DeclareBlocker cmd;
+        cmd.set_card_id(blockers[i]->getId());
+        cmd.set_attacker_player_id(0);
+        cmd.set_attacker_card_id(attackers[i]->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[1]->cmdDeclareBlocker(cmd, rc, ges), Response::RespOk);
+    }
+    {
+        Command_ConfirmCombat cmd;
+        cmd.set_step(Command_ConfirmCombat::BLOCKERS);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[1]->cmdConfirmCombat(cmd, rc, ges), Response::RespOk);
+    }
+    {
+        Command_DealCombatDamage cmd;
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdDealCombatDamage(cmd, rc, ges), Response::RespOk);
+    }
+    EXPECT_EQ(zoneOf(players[0], ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_EQ(zoneOf(players[1], ZoneNames::TABLE)->getCards().size(), 0);
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    for (Server_Player *p : players) {
+        for (const Server_Card *c : zoneOf(p, ZoneNames::TABLE)->getCards()) {
+            const auto it = cardSlots.constFind(p->getPlayerId() * 1000 + c->getId());
+            ASSERT_NE(it, cardSlots.constEnd()) << "card " << c->getId() << " came back under a new id";
+            EXPECT_EQ(qMakePair(c->getX(), c->getY()), it.value()) << "card " << c->getId();
+        }
+    }
+    EXPECT_EQ(zoneOf(players[0], ZoneNames::TABLE)->getCards().size(), 3);
+    EXPECT_EQ(zoneOf(players[1], ZoneNames::TABLE)->getCards().size(), 2);
+}
+
+} // namespace

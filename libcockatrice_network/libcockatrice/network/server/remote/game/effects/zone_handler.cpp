@@ -104,7 +104,7 @@ QString faceEntersReason(const rules::CardFace *face, const QString &name)
                 .arg(name);
         }
     }
-    if (rules::checkSupport(*face).vetoed) {
+    if (rules::checkSupport(*face).etbVetoed) {
         return QStringLiteral("%1 has a static or replacement the server can't apply; put it onto the "
                               "battlefield by hand")
             .arg(name);
@@ -467,7 +467,15 @@ public:
     QStringList targetZonesFor(const rules::ScriptAbility &link) const override
     {
         const QStringList stackZones = stackLinkZones(link);
-        return stackZones.isEmpty() ? targetZones() : stackZones;
+        if (!stackZones.isEmpty()) {
+            return stackZones;
+        }
+        // A graveyard-origin link picks from graveyards only: a listed battlefield card could be chosen, and the
+        // resolve then refused it ("is not in a graveyard") after the prompt had closed.
+        if (originZone(link) == QLatin1String(ZoneNames::GRAVE)) {
+            return {ZoneNames::GRAVE};
+        }
+        return targetZones();
     }
 
     bool multipleTargets() const override
