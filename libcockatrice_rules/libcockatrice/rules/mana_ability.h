@@ -93,7 +93,7 @@ struct TypeGrant
     bool present = false; ///< a Continuous static with AddType$
     ValidSelector affected;
     QStringList types;    ///< each type word added, `AllBasicLandType` expanded
-    int station = 0;      ///< SET-PT-STATION: `Station$ N`, the grant holds only while the source has N+ charge counters
+    int station = 0; ///< SET-PT-STATION: `Station$ N`, the grant holds only while the source has N+ charge counters
     QStringList unsupported;
 
     [[nodiscard]] bool supported() const

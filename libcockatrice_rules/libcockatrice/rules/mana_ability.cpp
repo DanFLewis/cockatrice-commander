@@ -422,9 +422,10 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability)
         return result; // a static on cards in another zone changes nothing on the battlefield
     }
     result.present = true;
-    static const QSet<QString> allowed = {"Affected", "AffectedDefined", "AddType", "AffectedZone", "EffectZone",
-                                          "AddKeyword", "AddPower", "AddToughness", "SetPower", "SetToughness",
-                                          "Station"}; // all but Station: other readers (KeywordGrant, PtStatic)
+    // All but Station: other readers (KeywordGrant, PtStatic).
+    static const QSet<QString> allowed = {"Affected",   "AffectedDefined", "AddType",  "AffectedZone",
+                                          "EffectZone", "AddKeyword",      "AddPower", "AddToughness",
+                                          "SetPower",   "SetToughness",    "Station"};
     for (const auto &param : ability.params) {
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
             result.unsupported.append(QStringLiteral("param:") + param.first);

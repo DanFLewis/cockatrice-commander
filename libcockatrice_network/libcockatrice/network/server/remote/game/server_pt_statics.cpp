@@ -122,7 +122,8 @@ void recomputePtStatics(Server_Game *game,
                     if (!board) {
                         board = serverrules::buildBoard(players, library, player, card, typesMutable);
                         // SET-PT-STATION: `Count$YourLifeTotal` (Aettir and Priwen) reads the source controller's life.
-                        if (const Server_Counter *life = player->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
+                        if (const Server_Counter *life =
+                                player->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
                             board->yourLife = life->getCount();
                         }
                     }
@@ -240,8 +241,9 @@ void recomputePtStatics(Server_Game *game,
                 }
             }
             const auto factsFor = [&](const Source &source) {
-                rules::CardFacts facts = serverrules::factsOf(
-                    library, card, source.controller == player, source.card == card, source.card->getParentCard() == card, source.card);
+                rules::CardFacts facts =
+                    serverrules::factsOf(library, card, source.controller == player, source.card == card,
+                                         source.card->getParentCard() == card, source.card);
                 if (source.effect) {
                     serverrules::markRemembered(facts, *source.effect, card);
                 }

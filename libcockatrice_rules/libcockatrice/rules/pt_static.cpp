@@ -96,11 +96,12 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
                                                "SetToughness"};
     // SET-PT-STATION: a non-defining SetPower$/SetToughness$ sets the base P/T of the cards it affects (layer 7b). It
     // can't also add (AddPower$ belongs to 7c, a later sublayer of the same line) and may be gated by `Station$ N`.
-    const bool sets = !result.defining && (ability.has(QStringLiteral("SetPower")) || ability.has(QStringLiteral("SetToughness")));
-    static const QSet<QString> setKeys = {"Affected",    "AffectedDefined", "SetPower",       "SetToughness",
-                                          "AddKeyword",  "AffectedZone",    "CheckSVar",      "SVarCompare",
-                                          "IsPresent",   "PresentCompare",  "PresentZone",    "AddType",
-                                          "Condition",   "Station",         "EffectZone"};
+    const bool sets =
+        !result.defining && (ability.has(QStringLiteral("SetPower")) || ability.has(QStringLiteral("SetToughness")));
+    static const QSet<QString> setKeys = {"Affected",   "AffectedDefined", "SetPower",    "SetToughness",
+                                          "AddKeyword", "AffectedZone",    "CheckSVar",   "SVarCompare",
+                                          "IsPresent",  "PresentCompare",  "PresentZone", "AddType",
+                                          "Condition",  "Station",         "EffectZone"};
     if (sets && (ability.has(QStringLiteral("AddPower")) || ability.has(QStringLiteral("AddToughness")))) {
         return result;
     }

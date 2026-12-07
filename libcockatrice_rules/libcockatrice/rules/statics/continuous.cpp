@@ -52,8 +52,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     // A pure keyword grant (no P/T in the same line) the server evaluates from the board each call.
     const KeywordGrant grant = KeywordGrant::parse(ability, face.svars);
     // A keyword grant may share its line with additive P/T ("gets +1/+1 and has flying"); PtStatic judges that half.
-    bool grantOk = grant.supported() && (pt.kind == PtStatic::None ||
-                                         (ptOnOthers && pt.reasons.isEmpty()));
+    bool grantOk = grant.supported() && (pt.kind == PtStatic::None || (ptOnOthers && pt.reasons.isEmpty()));
     for (const QString &keyword : grant.keywords) {
         if (!isGrantableKeyword(keyword)) {
             grantOk = false;
@@ -154,7 +153,8 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             }
         } else if (pt.defining && (key == QLatin1String("AddPower") || key == QLatin1String("AddToughness"))) {
             reasons.append(QStringLiteral("cda:param.") + key); // a defining static can't also add
-        } else if (pt.kind == PtStatic::Set && (key == QLatin1String("SetPower") || key == QLatin1String("SetToughness"))) {
+        } else if (pt.kind == PtStatic::Set &&
+                   (key == QLatin1String("SetPower") || key == QLatin1String("SetToughness"))) {
             continue; // PtStatic has parsed the amounts (layer 7b)
         } else if (pt.defining && cdaKeys.contains(key)) {
             continue; // judged below, by whether the amounts parse
