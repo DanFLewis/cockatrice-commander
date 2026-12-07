@@ -51,6 +51,12 @@ struct ReplacementSpec
         /// (DOUBLE-TOKEN: "twice / three times that many tokens"). The server applies it to the tokens an effect creates
         /// under its controller's control; several lines multiply, so their order does not change the result.
         TokenAmountLine,
+        /// `Event$ DamageDone | ActiveZones$ Battlefield | ReplaceWith$ <SVar>` that changes the amount: doubling
+        /// (`DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ <SVar: ReplaceCount$DamageAmount/Twice>`) or
+        /// "prevent N of that damage" (`DB$ ReplaceDamage | Amount$ N` with `PreventionEffect$ True`, N a literal).
+        /// The server applies it to the damage it automates (combat and effect damage); fights and mana-ability
+        /// damage keep refusing while one is on the battlefield (replacedDamageAmount).
+        DamageAmountLine,
     };
 
     /// Events an automated resolve can cause, as a bit set (see events).
@@ -202,6 +208,22 @@ struct ReplacementSpec
         }
     } prevention;
 
+    /**
+     * DAMAGE-AMOUNT: the amount change of a `DamageAmountLine`. The filters (source, target, combat) are the
+     * Prevention ones read for a permanent's own line (`filter.permanentSupported()`).
+     */
+    struct DamageAmount
+    {
+        enum Mode
+        {
+            Double,
+            PreventN,
+        };
+        Mode mode = Double;
+        int amount = 0; ///< PreventN: how much of the damage is prevented
+        Prevention filter;
+    } damageAmount;
+
     /// `Event$ Untap` on a permanent: which permanents (read against the card carrying the line) don't untap.
     struct UntapBlock
     {
@@ -222,7 +244,7 @@ struct ReplacementSpec
     [[nodiscard]] bool isApplied() const
     {
         return kind == SelfEntersTapped || kind == SelfDoesntUntap || kind == GraveyardRedirect || kind == CounterAmountLine ||
-               kind == UntapPrevention || kind == DamagePrevention || kind == TokenAmountLine;
+               kind == UntapPrevention || kind == DamagePrevention || kind == TokenAmountLine || kind == DamageAmountLine;
     }
     [[nodiscard]] QString reason() const
     {
