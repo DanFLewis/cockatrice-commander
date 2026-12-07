@@ -21,6 +21,7 @@ bool checkUntapOther(const CardFace &face, const ScriptAbility &ability, QString
 bool checkPanharmonicon(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
 bool checkCostModifier(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
 bool checkMayPlay(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
+bool checkCastRestriction(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
 bool checkAlternativeCost(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
 
 /// Mode$ Continuous (the fall-through): appends every reason the static stays manual.

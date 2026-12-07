@@ -14,6 +14,13 @@ namespace rules
 {
 
 /**
+ * Parses a client-supplied type line or space-separated list of types (e.g. "Token Artifact — Heartwood"
+ * or "Enchantment Creature — Soldier") into Title-Cased MTG type words matching Forge `Types:` formatting,
+ * stripping dashes and any "Token" word while preserving order and deduplicating case-insensitively.
+ */
+[[nodiscard]] QStringList parseTypeLine(const QString &raw);
+
+/**
  * Index of a Forge cardsfolder. index() reads every script once to map card and face names to
  * files; find() parses a script the first time it is asked for and caches it. Safe to call
  * from several game threads.
@@ -32,6 +39,16 @@ public:
         }
     };
 
+    struct ManualTokenMatch
+    {
+        QString scriptKey;        ///< Non-empty only when matched unambiguously to a single token script.
+        QStringList agreedTypes;  ///< Non-empty when multiple scripts agree on Types: (or single script's types).
+        explicit operator bool() const
+        {
+            return !scriptKey.isEmpty() || !agreedTypes.isEmpty();
+        }
+    };
+
     /// Indexes every `*.txt` under @a folder. Returns the number of scripts indexed.
     int index(const QString &folder);
     /// Adds one script from text, for tests. @a path only needs to be unique.
@@ -45,6 +62,12 @@ public:
     /// The parsed token script for a `TokenScript$` name, or null. Its face is faces[0].
     [[nodiscard]] std::shared_ptr<const CardScript> findToken(const QString &key) const;
     [[nodiscard]] int tokenCount() const;
+    /// Resolves a manually created token against indexed token scripts using normalized name, color, P/T, and optional
+    /// explicit types. Returns a unique script key when unambiguous, agreed types when scripts agree on types, or empty.
+    [[nodiscard]] ManualTokenMatch matchManualToken(const QString &name,
+                                                    const QString &color,
+                                                    const QString &pt,
+                                                    const QStringList &explicitTypes = {}) const;
 
     /// The script for a card name: exact (any case) first, then with accents, typographic quotes and the spacing
     /// around " // " folded away. A split card's joined name has face -1; the joined "Front // Back" name of an
@@ -66,13 +89,22 @@ private:
         QString path;
         QString faceName; ///< Empty for a split card's joined name.
     };
+    struct TokenIndexEntry
+    {
+        QString key;
+        QString colorBucket;
+        QString pt;
+        QStringList types;
+    };
     void indexText(const QString &path, const QString &text);
+    void indexTokenText(const QString &key, const QString &text);
     static const QSet<QString> &twoFacedModes();
 
     mutable QMutex mutex;
     QHash<QString, Entry> byName; ///< Keyed by lower-case name.
     QHash<QString, Entry> byFoldedName; ///< Keyed by foldName().
     QHash<QString, QString> tokenPaths; ///< Token scripts, keyed by lower-case file base name.
+    QHash<QString, QList<TokenIndexEntry>> tokensByFoldedName; ///< Token index entries keyed by normalized token name.
     QHash<QString, QString> inlineText; ///< Scripts added with addScript().
     QStringList allPaths;
     QSet<QString> creatureTypeSet;

@@ -37,6 +37,7 @@ struct CountExpr::Node
         Domain,
         Ref,
         TargetPower,
+        ParentTargetPower,
         SourcePower,
         SourceToughness,
         YourLife,
@@ -65,6 +66,8 @@ struct CountExpr::Node
         HistorySacrificed,    ///< PlayerCount*$SacrificedThisTurn <Valid>
         HighestOppControlled, ///< PlayerCountOpponents$HighestValid <Valid>: most matching permanents one opponent controls
         HighestOppLifeLost,   ///< PlayerCount*Opponents$HighestLifeLostThisTurn
+        HandCards,            ///< Count$ValidHand <sel>: the cards of your hand matching the selector
+        PlayersMoreLands,     ///< PlayerCountPropertywithAtLeastNMoreLandsThanYou$Amount: players with N+ more lands than you
     };
     struct Op
     {
@@ -206,6 +209,60 @@ std::optional<int> highestOppControlled(const Node &node, const BoardView &board
     return best;
 }
 
+/// CHANGEZONE-NUM: how many cards of the caster's hand match the selector; unknown when the server did not list the hand.
+std::optional<int> countHandCards(const Node &node, const BoardView &board)
+{
+    if (!board.yourHand) {
+        return std::nullopt;
+    }
+    int total = 0;
+    for (const CardFacts &card : *board.yourHand) {
+        const Match m = node.selector.matches(card);
+        if (m == Match::Unknown) {
+            return std::nullopt;
+        }
+        total += m == Match::Yes ? 1 : 0;
+    }
+    return total;
+}
+
+/// CHANGEZONE-NUM: the number of opponents who control at least `number` more lands than the caster does.
+std::optional<int> playersWithMoreLands(const Node &node, const BoardView &board)
+{
+    if (board.allOpponentIds.isEmpty() || board.battlefieldControllers.size() != board.battlefield.size()) {
+        return std::nullopt;
+    }
+    int mine = 0;
+    for (const CardFacts &card : board.battlefield) {
+        if (!card.youControl) {
+            continue;
+        }
+        const Match m = node.selector.matches(card);
+        if (m == Match::Unknown) {
+            return std::nullopt;
+        }
+        mine += m == Match::Yes ? 1 : 0;
+    }
+    int players = 0;
+    for (int opp : board.allOpponentIds) {
+        int theirs = 0;
+        for (int i = 0; i < board.battlefield.size(); ++i) {
+            if (board.battlefieldControllers[i] != opp) {
+                continue;
+            }
+            CardFacts card = board.battlefield[i];
+            card.youControl = true;
+            const Match m = node.selector.matches(card);
+            if (m == Match::Unknown) {
+                return std::nullopt;
+            }
+            theirs += m == Match::Yes ? 1 : 0;
+        }
+        players += theirs >= mine + node.number ? 1 : 0;
+    }
+    return players;
+}
+
 std::optional<int> countDomain(const BoardView &board)
 {
     static const QStringList basicTypes = {"Plains", "Island", "Swamp", "Mountain", "Forest"};
@@ -315,6 +372,10 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 if (paid) {
                     value = listProp(*paid, node);
                 }
+            } else if (node.listName == QLatin1String("ParentTargeted")) {
+                if (board.parentTargetedCard) {
+                    value = listProp(QList<CardFacts>{*board.parentTargetedCard}, node);
+                }
             } else if (board.targetedCard) {
                 value = listProp(QList<CardFacts>{*board.targetedCard}, node);
             }
@@ -361,6 +422,12 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::YourHand:
             value = board.yourHandSize;
+            break;
+        case Node::HandCards:
+            value = countHandCards(node, board);
+            break;
+        case Node::PlayersMoreLands:
+            value = playersWithMoreLands(node, board);
             break;
         case Node::HistoryLifeGained:
             if (board.turnHistory) {
@@ -415,6 +482,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::TargetPower:
             value = board.targetPower;
+            break;
+        case Node::ParentTargetPower:
+            value = board.parentTargetPower;
             break;
         case Node::SourcePower:
             value = board.sourcePower;
@@ -577,6 +647,11 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::TargetPower;
         return node;
     }
+    if (head == QLatin1String("ParentTargeted$CardPower")) {
+        // TARGET-DAMAGE-SOURCE: the power of the card an earlier targeted link of the chain chose.
+        node->kind = Node::ParentTargetPower;
+        return node;
+    }
     if (head == QLatin1String("TriggerRemembered$CardManaCost")) {
         node->kind = Node::TriggerRememberedCmc;
         return node;
@@ -610,7 +685,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         return parseHead(QStringLiteral("Remembered$") + head.mid(14), svars, depth, reasons);
     }
     if (head.startsWith(QLatin1String("Remembered$")) || head.startsWith(QLatin1String("Targeted$")) ||
-        head.startsWith(QLatin1String("Sacrificed$")) || head.startsWith(QLatin1String("Discarded$"))) {
+        head.startsWith(QLatin1String("ParentTargeted$")) || head.startsWith(QLatin1String("Sacrificed$")) || head.startsWith(QLatin1String("Discarded$"))) {
         // `Remembered$CardPower`, `Targeted$CardManaCost`, `Remembered$Valid Card.nonLand`: one value summed over the
         // cards of the list.
         node->kind = Node::ListProp;
@@ -669,6 +744,16 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         }
         reasons.append(QStringLiteral("count:PlayerCountPlayers$HighestValid"));
         return nullptr;
+    }
+    {
+        static const QRegularExpression moreLands{QStringLiteral("^PlayerCountPropertywithAtLeast(\\d+)MoreLandsThanYou\\$Amount$")};
+        const QRegularExpressionMatch m = moreLands.match(head);
+        if (m.hasMatch()) {
+            node->kind = Node::PlayersMoreLands;
+            node->number = m.captured(1).toInt();
+            node->selector = ValidSelector::parse(QStringLiteral("Land"));
+            return node;
+        }
     }
     if (head == QLatin1String("PlayerCountPlayers$Amount")) {
         node->kind = Node::PlayerCount;
@@ -880,7 +965,14 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             node->oppHands = true;
             return node;
         }
-        reasons.append(QStringLiteral("count:ValidHand"));
+        // CHANGEZONE-NUM: any other selector looks inside the caster's hand, which the server lists for the caster only.
+        if (!arg.isEmpty() && parseCountSelector(arg, true, *node, reasons)) {
+            node->kind = Node::HandCards;
+            return node;
+        }
+        if (reasons.isEmpty()) {
+            reasons.append(QStringLiteral("count:ValidHand"));
+        }
         return nullptr;
     }
     const bool plain = keyword == QLatin1String("Valid") || keyword == QLatin1String("ValidBattlefield");
@@ -989,6 +1081,7 @@ CountExpr CountExpr::parseAmount(const QString &text, const QMap<QString, QStrin
         trimmed = trimmed.mid(1).trimmed();
     }
     const bool inlineExpr = trimmed.startsWith(QLatin1String("Count$")) || trimmed.startsWith(QLatin1String("Targeted$")) ||
+                            trimmed.startsWith(QLatin1String("ParentTargeted$")) ||
                             trimmed.startsWith(QLatin1String("TriggerRemembered$")) ||
                             trimmed.startsWith(QLatin1String("TriggerCount$")) ||
                             trimmed.startsWith(QLatin1String("TriggeredCard$")) ||
@@ -1014,7 +1107,9 @@ namespace
 {
 bool nodeUsesTarget(const Node &node)
 {
-    if (node.kind == Node::TargetPower || (node.kind == Node::ListProp && node.listName == QLatin1String("Targeted")) ||
+    if (node.kind == Node::TargetPower || node.kind == Node::ParentTargetPower ||
+        (node.kind == Node::ListProp &&
+         (node.listName == QLatin1String("Targeted") || node.listName == QLatin1String("ParentTargeted"))) ||
         node.kind == Node::TargetHand) {
         return true;
     }
@@ -1023,6 +1118,22 @@ bool nodeUsesTarget(const Node &node)
     }
     for (const Node::Op &op : node.ops) {
         if (op.operand && nodeUsesTarget(*op.operand)) {
+            return true;
+        }
+    }
+    return false;
+}
+bool nodeUsesParentTarget(const Node &node)
+{
+    if (node.kind == Node::ParentTargetPower ||
+        (node.kind == Node::ListProp && node.listName == QLatin1String("ParentTargeted"))) {
+        return true;
+    }
+    if (node.ref && nodeUsesParentTarget(*node.ref)) {
+        return true;
+    }
+    for (const Node::Op &op : node.ops) {
+        if (op.operand && nodeUsesParentTarget(*op.operand)) {
             return true;
         }
     }
@@ -1108,6 +1219,11 @@ bool nodeUsesSacrificedThisTurn(const Node &node)
 bool CountExpr::usesTarget() const
 {
     return root && nodeUsesTarget(*root);
+}
+
+bool CountExpr::usesParentTarget() const
+{
+    return root && nodeUsesParentTarget(*root);
 }
 
 bool CountExpr::usesTriggerRememberedCmc() const

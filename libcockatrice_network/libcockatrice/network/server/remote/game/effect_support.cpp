@@ -85,7 +85,7 @@ QString planTokens(const rules::CardScriptLibrary &library,
     plan.attacking = effect.attacking;
     plan.attackPlayerId = effect.attackPlayerId;
     plan.attackPlaneswalkers = effect.attackPlaneswalkers;
-    plan.ownerIsTargetedController = effect.ownerIsTargetedController;
+    plan.owner = effect.owner;
     if (!effect.amountExpr.isEmpty()) {
         int computed = 0;
         if (!ctx || !amountOf(link, QStringLiteral("TokenAmount"), *ctx, &computed)) {
@@ -114,16 +114,7 @@ QString planTokens(const rules::CardScriptLibrary &library,
 static rules::BoardView boardFor(const EffectPlanContext &ctx)
 {
     const rules::CardScriptLibrary &library = *ctx.library;
-    bool typesMutable = false;
-    for (const Server_Player *player : ctx.players) {
-        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-            const rules::CardFace *face = card->getFaceDown() ? nullptr : serverrules::faceOf(library, card);
-            for (const rules::ScriptAbility &ability : face ? face->statics : QList<rules::ScriptAbility>()) {
-                typesMutable = typesMutable || rules::changesTypes(ability);
-            }
-        }
-    }
+    const bool typesMutable = serverrules::anyTypeChangingStatic(ctx.players, library);
     const Server_Card *source = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
     rules::BoardView board;
     if (ctx.game && ctx.caster) {
@@ -178,6 +169,14 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
         const int handSize = hand ? hand->getCards().size() : 0;
         if (mine) {
             board.yourHandSize = handSize;
+            QList<rules::CardFacts> handFacts; // CHANGEZONE-NUM: the caster sees their own hand, so amounts may look inside it
+            for (const Server_Card *card : hand ? hand->getCards() : QList<Server_Card *>()) {
+                rules::CardFacts facts = serverrules::factsOf(library, card, true);
+                facts.ownerKnown = true;
+                facts.youOwn = true;
+                handFacts.append(facts);
+            }
+            board.yourHand = handFacts;
         } else {
             board.oppHandSizes.append(handSize);
         }
@@ -272,7 +271,21 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
         }
         board.targetedCard = target;
         if (target.powerKnown) {
-            board.targetPower = target.power;
+            board.targetPower = target.power + (ctx.plannedPowerDelta ? ctx.plannedPowerDelta(ctx.targetCard) : 0);
+        }
+    }
+    if (ctx.parentTargetCard) {
+        rules::CardFacts parent =
+            serverrules::factsOf(library, ctx.parentTargetCard, ctx.parentTargetController == ctx.caster);
+        if (ctx.parentTargetCard->getFaceDown()) {
+            parent.typesKnown = false;
+            parent.powerKnown = false;
+            parent.cmcKnown = false;
+        }
+        board.parentTargetedCard = parent;
+        if (parent.powerKnown) {
+            board.parentTargetPower =
+                parent.power + (ctx.plannedPowerDelta ? ctx.plannedPowerDelta(ctx.parentTargetCard) : 0);
         }
     }
     return board;

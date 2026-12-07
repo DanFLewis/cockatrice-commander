@@ -107,6 +107,9 @@ const char *kBounce = "Name:Test Bounce\nManaCost:U\nTypes:Instant\n"
 const char *kCheat = "Name:Test Cheat\nManaCost:3 R\nTypes:Sorcery\n"
                      "A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | ChangeNum$ 1 | "
                      "Optional$ You\n";
+const char *kCheatAny = "Name:Test Cheat Any\nManaCost:3 R\nTypes:Sorcery\n"
+                        "A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | ChangeNum$ Y\n"
+                        "SVar:Y:Count$ValidHand Creature.YouCtrl\n";
 const char *kTop = "Name:Test Top\nManaCost:U\nTypes:Sorcery\n"
                    "A:SP$ ChangeZone | Origin$ Hand | Destination$ Library | ChangeType$ Card | Mandatory$ True\n";
 const char *kBottom = "Name:Test Bottom\nManaCost:U\nTypes:Sorcery\n"
@@ -165,7 +168,7 @@ const char *kAuraCard = "Name:Test Aura\nManaCost:1 W\nTypes:Enchantment Aura\nK
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Raise", "Test Reanimate", "Test Hate", "Test Hate Zone", "Test Bounce Zone", "Test Bounce", "Test Aura", "Test Slow", "Test Cheat", "Test Flicker", "Test Blink", "Test Snatch", "Test Steal", "Test Millexile", "Test Orphan", "Test Top", "Test Bottom", "Test Drop", "Test Grave Two", "Test Grave Forced", "Test Grave X", "Test Pick Bounce", "Test Pick Forced", "Test Bear", "Test Bear"}) {
+    for (const char *name : {"Test Raise", "Test Reanimate", "Test Hate", "Test Hate Zone", "Test Bounce Zone", "Test Bounce", "Test Aura", "Test Slow", "Test Cheat", "Test Cheat Any", "Test Flicker", "Test Blink", "Test Snatch", "Test Steal", "Test Millexile", "Test Orphan", "Test Top", "Test Bottom", "Test Drop", "Test Grave Two", "Test Grave Forced", "Test Grave X", "Test Pick Bounce", "Test Pick Forced", "Test Bear", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -195,6 +198,7 @@ protected:
         server.library.addScript("bouncezone", kBounceZone);
         server.library.addScript("bounce", kBounce);
         server.library.addScript("cheat", kCheat);
+        server.library.addScript("cheatany", kCheatAny);
         server.library.addScript("top", kTop);
         server.library.addScript("bottom", kBottom);
         server.library.addScript("drop", kDrop);
@@ -614,6 +618,39 @@ TEST_F(ZoneEffectTest, CheatPutsThePickedCreatureOntoTheBattlefieldPrivatelyAndU
     EXPECT_EQ(table->getCards().size(), 0);
     ASSERT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), 3);
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().at(1)->getName(), QStringLiteral("Test Bear")); // its slot
+}
+
+TEST_F(ZoneEffectTest, HandAmountCountsMatchingHandCardsPicksAnyNumberAndUndoes)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    // CHANGEZONE-NUM: ChangeNum$ is a Count$ValidHand amount that looks inside the caster's hand.
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | ChangeNum$ Y"),
+                                 false, nullptr).size() > 0); // no SVars: stays manual
+    const QMap<QString, QString> svars = {{"Y", "Count$ValidHand Creature.YouCtrl"}};
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | ChangeNum$ Y"),
+                                 false, &svars).isEmpty());
+    startGame();
+    emptyHand(players[0]);
+    Server_Card *forest = put(players[0], "Forest", ZoneNames::HAND);
+    Server_Card *bear1 = put(players[0], "Test Bear", ZoneNames::HAND);
+    Server_Card *bear2 = put(players[0], "Test Bear", ZoneNames::HAND);
+    Server_Card *spell = put(players[0], "Test Cheat Any", ZoneNames::STACK);
+    ASSERT_TRUE(forest && bear1 && bear2 && spell);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveWith(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest full = requestOf(ges);
+    EXPECT_EQ(full.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    EXPECT_EQ(full.prompt().max(), 2u); // two creature cards in hand: any number up to two
+    ASSERT_EQ(full.prompt().options_size(), 2);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], full.prompt().prompt_id(), {0, 1}, done), Response::RespOk);
+    Server_CardZone *table = zone(players[0], ZoneNames::TABLE);
+    EXPECT_EQ(table->getCards().size(), 2);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(table->getCards().size(), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), 3);
 }
 
 TEST_F(ZoneEffectTest, DecliningThePickMovesNothing)

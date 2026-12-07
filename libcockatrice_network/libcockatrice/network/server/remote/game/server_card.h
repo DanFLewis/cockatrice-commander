@@ -74,6 +74,10 @@ struct TriggerEventRecord
     std::optional<rules::CardFacts> cardLki;
     /// The controller of cardLki's card when the event happened (-1 unknown), so youControl is right for the resolver.
     int cardLkiController = -1;
+    /// TRIGGERED-CARD-DEFINED: the card's CardRulesState::zoneChanges when the event happened (-1: not checked, as for a
+    /// Ward offer's spell). cardPtr() is null once the card has changed zone since: it is a different object then.
+    /// Z: n/a (on the offer token); R: no; U: yes (with the whole record).
+    int cardZoneChanges = -1;
 
     [[nodiscard]] Server_Card *cardPtr() const;
     [[nodiscard]] Server_Card *spellPtr() const;
@@ -150,6 +154,10 @@ struct CardRulesState
     /// never changes whether a permanent exists; the Phases handler's own undo clears what it set).
     bool phasedOut = false;
     bool phasedOutIndirectly = false;
+    /// TRIGGERED-CARD-DEFINED: how many times this object changed zone (rule 400.7: each move makes a new object). An
+    /// event record remembers the count to tell whether the card it names is still the same object. Z: counts the
+    /// move, never cleared; R: no (server-only); U: yes (restore() brings the count back with the zone).
+    int zoneChanges = 0;
 
     /// What Server_Card::resetState() does to the rules fields: a new object as far as the rules are concerned.
     /// @p keepAnnotations keeps the chosen type and colour (a move onto the stack keeps them).
@@ -199,6 +207,7 @@ private:
     QString annotation;
     bool destroyOnZoneChange;
     QString tokenScript; ///< Token script file name this card was made from (server-only); empty otherwise.
+    QStringList manualTypes; ///< Explicit/agreed types for a manual token without a unique tokenScript (server-only); empty otherwise.
     bool doesntUntap;
     // Commander format: set when the card is designated a commander. Survives zone changes
     // (unlike counters/PT/annotation, which resetState() clears) because the object persists.
@@ -309,6 +318,10 @@ public:
         return rules.summoningSick;
     }
     /// PHASING: true while the permanent is phased out. Rules code asks serverrules::exists(card) instead.
+    int getZoneChanges() const
+    {
+        return rules.zoneChanges;
+    }
     bool getPhasedOut() const
     {
         return rules.phasedOut;
@@ -615,6 +628,14 @@ public:
     {
         tokenScript = _tokenScript;
     }
+    const QStringList &getManualTypes() const
+    {
+        return manualTypes;
+    }
+    void setManualTypes(const QStringList &_manualTypes)
+    {
+        manualTypes = _manualTypes;
+    }
     void setDestroyOnZoneChange(bool _destroy)
     {
         destroyOnZoneChange = _destroy;
@@ -804,7 +825,8 @@ public:
 
 inline Server_Card *TriggerEventRecord::cardPtr() const
 {
-    return static_cast<Server_Card *>(card.data());
+    auto *seen = static_cast<Server_Card *>(card.data());
+    return seen && cardZoneChanges >= 0 && seen->getZoneChanges() != cardZoneChanges ? nullptr : seen;
 }
 
 inline Server_Card *TriggerEventRecord::spellPtr() const

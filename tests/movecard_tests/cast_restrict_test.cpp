@@ -1,0 +1,502 @@
+/** @file cast_restrict_test.cpp
+ *  @brief CAST-RESTRICT: CantBeCast, CantBeActivated and CastWithFlash statics.
+ *         Made-up cards in Forge syntax.
+ *  @ingroup Tests
+ */
+
+#include "game/game_config.h"
+#include "game/server_arrow.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_counter.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <QList>
+#include <iostream>
+#include <QString>
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_attach_card.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_token.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
+#include <libcockatrice/protocol/pb/command_flip_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_draw.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
+#include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include "game/server_cast_restrictions.h"
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <QFile>
+#include <libcockatrice/rules/effect_registry.h>
+#include <QProcessEnvironment>
+#include <libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_play_state.pb.h>
+#include <libcockatrice/rules/play_permission_static.h>
+#include <libcockatrice/rules/count_expr.h>
+#include <libcockatrice/rules/script_support.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+class LowestRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &container) override
+    {
+        for (const GameEvent &event : container.event_list()) {
+            if (event.HasExtension(Event_GameLogNotice::ext)) {
+                notices.append(event.GetExtension(Event_GameLogNotice::ext).notice_type());
+            }
+        }
+    }
+    QList<int> notices;
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+/// A server with a card script library, as Servatrice has when game/forge_cardsfolder is set.
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+};
+
+
+const char *kScripts[][2] = {
+    {"bear", "Name:Test Bear\nManaCost:1\nTypes:Creature Bear\nPT:2/2\n"},
+    {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"rule", "Name:Rule of Law\nManaCost:2 W\nTypes:Enchantment\n"
+             "S:Mode$ CantBeCast | ValidCard$ Card | Caster$ Player | NumLimitEachTurn$ 1 | Description$ Each player can't cast more than one spell each turn.\n"},
+    {"lock", "Name:Null Lock\nManaCost:2\nTypes:Artifact\n"
+             "S:Mode$ CantBeActivated | AffectedZone$ Battlefield | ValidCard$ Artifact | ValidSA$ Activated | Description$ Activated abilities of artifacts can't be activated.\n"},
+    {"rock", "Name:Test Rock\nManaCost:1\nTypes:Artifact\nA:AB$ Draw | Cost$ T | NumCards$ 1 | SpellDescription$ Draw a card.\n"},
+    {"combo", "Name:Combo Pin\nManaCost:2\nTypes:Enchantment\n"
+              "S:Mode$ CantAttack,CantBlock,CantBeActivated | ValidCard$ Creature | ValidSA$ Activated | Description$ Creatures can't attack or block and their abilities can't be activated.\n"},
+    {"flashy", "Name:Flash Walker\nManaCost:2\nTypes:Creature Human\nPT:2/2\n"
+               "S:Mode$ CastWithFlash | ValidCard$ Creature | ValidSA$ Spell | Caster$ You | Description$ You may cast creature spells as though they had flash.\n"},
+    {"cage", "Name:Test Cage\nManaCost:1\nTypes:Artifact\n"
+             "S:Mode$ CantBeCast | Origin$ Graveyard,Library | Description$ Players can't cast spells from graveyards or libraries.\n"},
+    {"sun", "Name:Loyalty Lock\nManaCost:6\nTypes:Artifact\n"
+            "S:Mode$ CantBeActivated | ValidCard$ Planeswalker | ValidSA$ Activated.Loyalty | Description$ Planeswalkers' loyalty abilities can't be activated.\n"},
+    {"pw", "Name:Test Walker\nManaCost:3\nTypes:Planeswalker Test\nLoyalty:3\n"
+           "A:AB$ Draw | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | NumCards$ 1 | SpellDescription$ Draw a card.\n"
+           "A:AB$ Draw | Cost$ T | NumCards$ 1 | SpellDescription$ Draw a card.\n"
+           "S:Mode$ CastWithFlash | ValidCard$ Card.Self | ValidSA$ Activated.Loyalty | Caster$ You | Description$ Flash loyalty.\n"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    for (const char *name : {"Test Bear", "Test Bear", "Rule of Law", "Null Lock", "Test Rock", "Combo Pin",
+                             "Flash Walker", "Test Cage", "Loyalty Lock", "Test Walker"}) {
+        deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 8; ++i) {
+        deck.addCard("Forest", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+class CastRestrictTest : public ::testing::Test
+{
+protected:
+    LowestRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[2];
+    QuietUserInterface *uis[2] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[2] = {};
+    ResponseContainer rc{0};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &[path, text] : kScripts) {
+            server.library.addScript(path, text);
+        }
+        for (int i = 0; i < 2; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame(bool automate = true)
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 2,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = automate};
+        game = new Server_Game(config, &room);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 2; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    static Server_CardZone *zone(Server_Player *player, const char *name)
+    {
+        return player->getZones().value(name, nullptr);
+    }
+
+    /// Moves the first card called @p name between zones outside any command (not a play); returns the moved card.
+    Server_Card *place(Server_Player *player, const QString &name, const char *fromZone, const char *toZone)
+    {
+        const QList<Server_Card *> cards = zone(player, fromZone)->getCards();
+        for (int index = 0; index < cards.size(); ++index) {
+            Server_Card *card = cards[index];
+            if (card->getName() == name) {
+                const QList<Server_Card *> before = zone(player, toZone)->getCards();
+                CardToMove cm;
+                cm.set_card_id(QString(fromZone) == ZoneNames::DECK ? index : card->getId());
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, zone(player, fromZone), {&cm}, zone(player, toZone), 0, 0),
+                          Response::RespOk);
+                for (Server_Card *c : zone(player, toZone)->getCards()) {
+                    if (!before.contains(c)) {
+                        return c;
+                    }
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString() << " in " << fromZone;
+        return nullptr;
+    }
+
+    /// A manual Command_MoveCard through the command path, as a client sends it.
+    Response::ResponseCode play(Server_Player *player, const char *fromZone, Server_Card *card, const char *toZone = "table")
+    {
+        GameCommand command;
+        auto *move = command.MutableExtension(Command_MoveCard::ext);
+        move->set_start_player_id(player->getPlayerId());
+        move->set_start_zone(fromZone);
+        move->set_target_player_id(player->getPlayerId());
+        move->set_target_zone(toZone);
+        move->set_x(0);
+        move->set_y(0);
+        move->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        GameEventStorage ges;
+        const auto response = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    Response::ResponseCode nextTurn(Server_Player *player)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_NextTurn::ext);
+        GameEventStorage ges;
+        const auto response = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    int landsPlayed(int playerId)
+    {
+        return game->getTurnHistory()->landPlays.value(playerId, 0);
+    }
+
+    QList<serverrules::PlayPermission> permissions(int playerId)
+    {
+        return serverrules::playPermissionsOf(game, server.library, playerId);
+    }
+
+    Server_Player *activePlayer()
+    {
+        return players[game->getActivePlayer()];
+    }
+};
+
+
+int castNotices(const QuietUserInterface *ui)
+{
+    return int(ui->notices.count(Event_GameLogNotice::CAST_RESTRICTED));
+}
+
+QStringList reasonsOf(const char *line)
+{
+    rules::CardFace face;
+    return rules::checkStaticLine(face, rules::ScriptAbility::parse(QString::fromLatin1(line).mid(2)));
+}
+
+TEST(CastRestrictParser, ReadsTheThreeModesAndKeepsUnreadableLinesManual)
+{
+    EXPECT_TRUE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | Caster$ Player | NumLimitEachTurn$ 1").isEmpty());
+    EXPECT_TRUE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | Condition$ PlayerTurn | Caster$ Opponent").isEmpty());
+    EXPECT_TRUE(reasonsOf("S:Mode$ CantBeCast | Origin$ Graveyard,Library").isEmpty());
+    EXPECT_TRUE(reasonsOf("S:Mode$ CantBeActivated | AffectedZone$ Battlefield | ValidCard$ Artifact | ValidSA$ Activated").isEmpty());
+    EXPECT_TRUE(reasonsOf("S:Mode$ CantAttack,CantBlock,CantBeActivated | ValidCard$ Creature | ValidSA$ Activated").isEmpty());
+    EXPECT_TRUE(reasonsOf("S:Mode$ CastWithFlash | ValidCard$ Card.Self | ValidSA$ Activated.Loyalty | Caster$ You").isEmpty());
+    // Spell-timing flash and unreadable parameters stay manual with a specific reason.
+    EXPECT_FALSE(reasonsOf("S:Mode$ CastWithFlash | ValidCard$ Creature | ValidSA$ Spell | Caster$ You").isEmpty());
+    EXPECT_FALSE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | OnlySorcerySpeed$ True | Caster$ Opponent").isEmpty());
+    EXPECT_FALSE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card.nonCreature | Caster$ You | NumLimitEachTurn$ 1").isEmpty());
+}
+
+TEST_F(CastRestrictTest, SecondSpellUnderACastLimitPostsAnAdvisoryAndStaysOnTheStack)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    auto *ui = uis[p->getPlayerId()];
+    ASSERT_NE(place(p, "Rule of Law", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    Server_Card *first = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
+    Server_Card *second = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(second, nullptr);
+    EXPECT_EQ(play(p, ZoneNames::HAND, first, ZoneNames::STACK), Response::RespOk);
+    EXPECT_EQ(castNotices(ui), 0);
+    EXPECT_EQ(play(p, ZoneNames::HAND, second, ZoneNames::STACK), Response::RespOk); // never refused
+    EXPECT_EQ(castNotices(ui), 1);
+    EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 2);
+    // The automated cast step (pay cost) is refused for the second spell, and allowed for the first.
+    Command_PayCost pay;
+    pay.set_card_id(second->getId());
+    GameEventStorage ges;
+    EXPECT_EQ(p->cmdPayCost(pay, rc, ges), Response::RespContextError);
+    // Undo-like: the first spell leaves the stack, so the second is the only cast left and may be paid for.
+    EXPECT_EQ(play(p, ZoneNames::STACK, first, ZoneNames::GRAVE), Response::RespOk);
+}
+
+/// Real Forge scripts, when FORGE_CARDSFOLDER is set: the parse reasons of three real static lines are empty.
+TEST(CastRestrictRealCards, RealScriptsParseWithoutReasons)
+{
+    const QString root = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    if (root.isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    for (const char *rel : {"r/rule_of_law.txt", "c/collector_ouphe.txt", "s/stony_silence.txt"}) {
+        QFile file(root + QStringLiteral("/forge-gui/res/cardsfolder/") + QString::fromLatin1(rel));
+        if (!file.open(QIODevice::ReadOnly)) {
+            file.setFileName(root + QStringLiteral("/") + QString::fromLatin1(rel));
+            ASSERT_TRUE(file.open(QIODevice::ReadOnly)) << rel;
+        }
+        int checked = 0;
+        for (const QByteArray &line : file.readAll().split(char(10))) {
+            if (line.startsWith("S:Mode$ CantBeCast") || line.startsWith("S:Mode$ CantBeActivated")) {
+                EXPECT_TRUE(reasonsOf(line.trimmed().constData()).isEmpty()) << rel;
+                ++checked;
+            }
+        }
+        EXPECT_GT(checked, 0) << rel;
+    }
+}
+
+TEST_F(CastRestrictTest, AutomationOffAdvisesNothing)
+{
+    startGame(false);
+    Server_Player *p = activePlayer();
+    auto *ui = uis[p->getPlayerId()];
+    ASSERT_NE(place(p, "Rule of Law", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    Server_Card *first = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
+    Server_Card *second = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
+    EXPECT_EQ(play(p, ZoneNames::HAND, first, ZoneNames::STACK), Response::RespOk);
+    EXPECT_EQ(play(p, ZoneNames::HAND, second, ZoneNames::STACK), Response::RespOk);
+    EXPECT_EQ(castNotices(ui), 0);
+    Server_Card *rock = place(p, "Test Rock", ZoneNames::DECK, ZoneNames::TABLE);
+    EXPECT_TRUE(serverrules::activationRefusal(game, server.library, p->getPlayerId(), rock, nullptr).isEmpty());
+}
+
+TEST_F(CastRestrictTest, CantBeActivatedRefusesTheAutomatedActivationOnly)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Card *rock = place(p, "Test Rock", ZoneNames::DECK, ZoneNames::TABLE);
+    ASSERT_NE(rock, nullptr);
+    Command_ActivateAbility cmd;
+    cmd.set_zone(ZoneNames::TABLE);
+    cmd.set_card_id(rock->getId());
+    cmd.set_ability_index(0);
+    GameEventStorage free;
+    EXPECT_EQ(p->cmdActivateAbility(cmd, rc, free), Response::RespOk);
+    const int before = zone(p, ZoneNames::STACK)->getCards().size();
+    ASSERT_NE(place(players[1 - p->getPlayerId()], "Null Lock", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    GameEventStorage ges;
+    EXPECT_NE(p->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), before);
+    // Manual play is untouched: the artifact can still be tapped and moved by hand.
+    EXPECT_EQ(play(p, ZoneNames::TABLE, rock, ZoneNames::GRAVE), Response::RespOk);
+}
+
+TEST_F(CastRestrictTest, CombinedModeRefusesTheActivationToo)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Card *bear = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    EXPECT_TRUE(serverrules::activationRefusal(game, server.library, p->getPlayerId(), bear, nullptr).isEmpty());
+    ASSERT_NE(place(p, "Combo Pin", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    EXPECT_FALSE(serverrules::activationRefusal(game, server.library, p->getPlayerId(), bear, nullptr).isEmpty());
+}
+
+TEST_F(CastRestrictTest, OriginGraveyardRestrictionAdvisesOnMoveAndRefusesPayCost)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    auto *ui = uis[p->getPlayerId()];
+    ASSERT_NE(place(players[1 - p->getPlayerId()], "Test Cage", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    Server_Card *graveBear = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::GRAVE);
+    Server_Card *handBear = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
+    ASSERT_NE(graveBear, nullptr);
+    ASSERT_NE(handBear, nullptr);
+
+    EXPECT_EQ(play(p, ZoneNames::HAND, handBear, ZoneNames::STACK), Response::RespOk);
+    EXPECT_EQ(castNotices(ui), 0);
+
+    EXPECT_EQ(play(p, ZoneNames::GRAVE, graveBear, ZoneNames::STACK), Response::RespOk);
+    EXPECT_EQ(castNotices(ui), 1);
+
+    Command_PayCost pay;
+    pay.set_card_id(graveBear->getId());
+    GameEventStorage ges;
+    EXPECT_EQ(p->cmdPayCost(pay, rc, ges), Response::RespContextError);
+}
+
+TEST_F(CastRestrictTest, NumLimitCountsHandCastAgainstSecondCastFromGraveyard)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    auto *ui = uis[p->getPlayerId()];
+    ASSERT_NE(place(p, "Rule of Law", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    Server_Card *first = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
+    Server_Card *second = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::GRAVE);
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(second, nullptr);
+
+    EXPECT_EQ(play(p, ZoneNames::HAND, first, ZoneNames::STACK), Response::RespOk);
+    EXPECT_EQ(castNotices(ui), 0);
+
+    EXPECT_EQ(play(p, ZoneNames::GRAVE, second, ZoneNames::STACK), Response::RespOk);
+    EXPECT_EQ(castNotices(ui), 1);
+
+    Command_PayCost pay;
+    pay.set_card_id(second->getId());
+    GameEventStorage ges;
+    EXPECT_EQ(p->cmdPayCost(pay, rc, ges), Response::RespContextError);
+}
+
+TEST_F(CastRestrictTest, LoyaltyOnlyRestrictionAndCastWithFlashLoyalty)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Player *opp = players[1 - p->getPlayerId()];
+    Server_Card *pw = place(opp, "Test Walker", ZoneNames::DECK, ZoneNames::TABLE);
+    ASSERT_NE(pw, nullptr);
+
+    // Opponent's turn (p is active): CastWithFlash lets opp activate Test Walker's loyalty ability at instant speed.
+    EXPECT_TRUE(serverrules::activationHasFlash(game, server.library, opp->getPlayerId(), pw));
+    EXPECT_FALSE(serverrules::activationHasFlash(game, server.library, p->getPlayerId(), pw));
+
+    // Loyalty Lock blocks ability 0 (Planeswalker$ True) but leaves ability 1 (non-loyalty) allowed.
+    ASSERT_NE(place(p, "Loyalty Lock", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    Command_ActivateAbility loyaltyCmd;
+    loyaltyCmd.set_zone(ZoneNames::TABLE);
+    loyaltyCmd.set_card_id(pw->getId());
+    loyaltyCmd.set_ability_index(0);
+    GameEventStorage ges0;
+    EXPECT_NE(opp->cmdActivateAbility(loyaltyCmd, rc, ges0), Response::RespOk);
+
+    Command_ActivateAbility tapCmd;
+    tapCmd.set_zone(ZoneNames::TABLE);
+    tapCmd.set_card_id(pw->getId());
+    tapCmd.set_ability_index(1);
+    GameEventStorage ges1;
+    EXPECT_EQ(opp->cmdActivateAbility(tapCmd, rc, ges1), Response::RespOk);
+}
+
+} // namespace

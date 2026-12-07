@@ -26,6 +26,8 @@ struct BoardView
     /// The power of the effect's one targeted card, for `Targeted$CardPower`; unset when there is no card target
     /// or its power isn't known.
     std::optional<int> targetPower;
+    /// The power of the card an earlier targeted link of the chain chose (`ParentTargeted$CardPower`); unset when none.
+    std::optional<int> parentTargetPower;
     /// The effect's source card's power and toughness (`Count$CardPower`, `Count$CardToughness`); unset when
     /// there is no source or its value isn't known.
     std::optional<int> sourcePower;
@@ -62,6 +64,9 @@ struct BoardView
     /// The effect's targeted card as facts (`Targeted$CardToughness`, `Targeted$CardManaCost`); unset when there is
     /// no card target.
     std::optional<CardFacts> targetedCard;
+    /// The card the previous link of the chain targeted (`ParentTargeted$CardManaCost`), as it was when planned; unset
+    /// when no earlier link had a card target.
+    std::optional<CardFacts> parentTargetedCard;
     /// Counters on the source card by Forge name (`Count$CardCounters.P1P1`); unset when the source isn't known.
     std::optional<QMap<QString, int>> sourceCounters;
     /// The number of players in the game and of the caster's opponents (`PlayerCountPlayers$Amount`,
@@ -87,6 +92,9 @@ struct BoardView
     QList<int> allOpponentIds;
     QList<int> battlefieldControllers;
     int yourHandSize = 0;
+    /// The caster's own hand cards (never an opponent's), for `Count$ValidHand <selector>`; unset when the server did not
+    /// list them, so such an amount stays manual.
+    std::optional<QList<CardFacts>> yourHand;
     QList<int> oppHandSizes; ///< one entry per opponent; hand contents are hidden, only sizes are known
 };
 
@@ -111,6 +119,9 @@ public:
     static CountExpr parseAmount(const QString &text, const QMap<QString, QString> &svars);
     /// The expression reads the targeted card (`Targeted$CardPower`), so it needs the effect to have a target.
     [[nodiscard]] bool usesTarget() const;
+    /// The expression reads the card an earlier targeted link chose (`ParentTargeted$CardPower`,
+    /// `ParentTargeted$CardManaCost`); its own arrow does not count. Also reported by usesTarget().
+    [[nodiscard]] bool usesParentTarget() const;
     /// The expression reads `TriggerRemembered$CardManaCost` from a reflexive trigger's remembered triggering spell.
     [[nodiscard]] bool usesTriggerRememberedCmc() const;
     /// The expression reads the life gained or lost in a trigger event (`TriggerCount$LifeAmount`).

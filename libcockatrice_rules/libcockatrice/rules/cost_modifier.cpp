@@ -202,9 +202,22 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
         mod.reasons.append(QStringLiteral("no-amount"));
     }
 
-    static const QSet<QString> conditionKeys = {"Condition", "IsPresent", "IsPresent2", "CheckSVar", "Relative",
-                                                "ValidTarget", "PresentCompare", "PresentZone", "AffectedDefined",
-                                                "SVarCompare", "CheckSecondSVar", "ConditionDescription",
+    // COST-COND: IsPresent$ / CheckSVar$ / named Condition$ are read by StaticCondition and measured at cast time;
+    // ValidTarget$ is matched against the arrows. The rest still keeps the modifier manual.
+    mod.condition = StaticCondition::parseParams(ability);
+    for (const QString &why : mod.condition.reasons) {
+        mod.reasons.append(QStringLiteral("cond:") + why);
+    }
+    if (ability.has(key("ValidTarget"))) {
+        mod.hasValidTarget = true;
+        mod.validTargetText = ability.param(key("ValidTarget")).trimmed();
+        mod.validTarget = ValidSelector::parse(mod.validTargetText);
+        for (const QString &part : mod.validTarget.unsupported) {
+            mod.reasons.append(QStringLiteral("validTarget:") + part);
+        }
+    }
+    static const QSet<QString> conditionKeys = {"IsPresent2", "Relative", "AffectedDefined",
+                                                "CheckSecondSVar", "ConditionDescription",
                                                 "ManaColor", "CostFor", "ValidActivator", "OnlyFirst", "FirstOnly",
                                                 "IsOnly"};
     for (const auto &param : ability.params) {
