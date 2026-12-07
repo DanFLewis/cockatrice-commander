@@ -16,20 +16,20 @@ struct PlayerSpec
     enum class Kind
     {
         Unsupported,
-        You,                     ///< `You`
-        Each,                    ///< `Player`
-        Opponents,               ///< `Opponent`, `Player.Opponent`: every player but the caster
-        ChosenPlayer,            ///< the player an earlier ChoosePlayer picked
-        Promised,                ///< `Promised`: the opponent the caster promised the gift to (gift_spec.h)
-        RememberedPlayer,        ///< the player this RepeatEach iteration is on (repeat_each.h)
-        TargetedController,      ///< whose zone the link's single target is in
-        TriggeredPlayer,         ///< the offered trigger's event player
-        TriggeredActivator,      ///< the player who cast the spell or activated the ability
-        TriggeredCardController, ///< the controller of the triggering card
-        TriggeredCardOwner,      ///< the owner of the triggering card
-        TriggeredDefendingPlayer, ///< the player (or planeswalker controller) an attacker is attacking
+        You,                         ///< `You`
+        Each,                        ///< `Player`
+        Opponents,                   ///< `Opponent`, `Player.Opponent`: every player but the caster
+        ChosenPlayer,                ///< the player an earlier ChoosePlayer picked
+        Promised,                    ///< `Promised`: the opponent the caster promised the gift to (gift_spec.h)
+        RememberedPlayer,            ///< the player this RepeatEach iteration is on (repeat_each.h)
+        TargetedController,          ///< whose zone the link's single target is in
+        TriggeredPlayer,             ///< the offered trigger's event player
+        TriggeredActivator,          ///< the player who cast the spell or activated the ability
+        TriggeredCardController,     ///< the controller of the triggering card
+        TriggeredCardOwner,          ///< the owner of the triggering card
+        TriggeredDefendingPlayer,    ///< the player (or planeswalker controller) an attacker is attacking
         TriggeredAttackerController, ///< the controller of the attacking creature
-        TriggeredTarget ///< the player a DamageDone trigger's damage went to
+        TriggeredTarget              ///< the player a DamageDone trigger's damage went to
     };
 
     Kind kind = Kind::Unsupported;

@@ -46,10 +46,9 @@ PlayerSpec PlayerSpec::parse(const QString &value)
 
 bool PlayerSpec::usesTriggered() const
 {
-    return kind == Kind::TriggeredPlayer || kind == Kind::TriggeredActivator ||
-           kind == Kind::TriggeredCardController || kind == Kind::TriggeredCardOwner ||
-           kind == Kind::TriggeredDefendingPlayer || kind == Kind::TriggeredAttackerController ||
-           kind == Kind::TriggeredTarget;
+    return kind == Kind::TriggeredPlayer || kind == Kind::TriggeredActivator || kind == Kind::TriggeredCardController ||
+           kind == Kind::TriggeredCardOwner || kind == Kind::TriggeredDefendingPlayer ||
+           kind == Kind::TriggeredAttackerController || kind == Kind::TriggeredTarget;
 }
 
 } // namespace rules

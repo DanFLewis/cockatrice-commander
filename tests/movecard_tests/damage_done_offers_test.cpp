@@ -118,10 +118,11 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"scout", "Name:Test Scout\nManaCost:G\nTypes:Creature Elf\nPT:2/2\n"
-              "T:Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | CombatDamage$ True | "
-              "Execute$ TrigLife | TriggerDescription$ Whenever CARDNAME deals combat damage to a player, gain 1 life.\n"
-              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"scout",
+     "Name:Test Scout\nManaCost:G\nTypes:Creature Elf\nPT:2/2\n"
+     "T:Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | CombatDamage$ True | "
+     "Execute$ TrigLife | TriggerDescription$ Whenever CARDNAME deals combat damage to a player, gain 1 life.\n"
+     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"brawler", "Name:Test Brawler\nManaCost:G\nTypes:Creature Elf\nPT:2/2\n"
                 "T:Mode$ DamageDone | ValidSource$ Card.Self | CombatDamage$ True | Execute$ TrigLife\n"
                 "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
@@ -161,8 +162,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Scout", "Test Brawler", "Test Guard Dog", "Test Watcher", "Test Pack Banner",
-                             "Test Lightning Rod", "Test Zap", "Test Odd Scout", "Test Specter", "Test Ogre", "Test Bear", "Test Biter"}) {
+    for (const char *name :
+         {"Test Scout", "Test Brawler", "Test Guard Dog", "Test Watcher", "Test Pack Banner", "Test Lightning Rod",
+          "Test Zap", "Test Odd Scout", "Test Specter", "Test Ogre", "Test Bear", "Test Biter"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 3; ++i) {
@@ -274,7 +276,7 @@ protected:
                         static const QMap<QString, QString> pts = {{"Test Bear", "2/2"},      {"Test Scout", "2/2"},
                                                                    {"Test Brawler", "2/2"},   {"Test Odd Scout", "2/2"},
                                                                    {"Test Guard Dog", "1/4"}, {"Test Ogre", "4/4"},
-                                                                   {"Test Biter", "3/3"},      {"Test Specter", "2/2"}};
+                                                                   {"Test Biter", "3/3"},     {"Test Specter", "2/2"}};
                         card->setPT(pts.value(name));
                         return card;
                     }
