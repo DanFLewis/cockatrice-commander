@@ -61,6 +61,8 @@ struct CountExpr::Node
         HistoryOppLifeLost,   ///< Count$LifeOppsLostThisTurn
         HistoryDrew,          ///< Count$YouDrewThisTurn
         HistoryAttackers,     ///< Count$AttackersDeclared
+        HistoryAttackersAll,  ///< PlayerCountPlayers$AttackersDeclared: creatures declared as attackers by every player
+        Party,                ///< Count$Party: how many of Cleric, Rogue, Warrior, Wizard your creatures can fill, one creature each
         HistoryMorbid,        ///< Count$Morbid.A.B: a creature died this turn
         HistoryEntered,       ///< Count$ThisTurnEntered_<To>[_from_<From>]_<Valid>
         HistoryCast,          ///< Count$ThisTurnCast_<Valid>
@@ -98,6 +100,8 @@ struct CountExpr::Node
     QString listProp;
     /// Cards: `$GreatestCardPower`, `$GreatestCardToughness`, `$GreatestCardManaCost`: the largest value instead of the count.
     QString greatest;
+    /// Cards: `$CardPower`, `$CardToughness`, `$CardManaCost`: the sum of that value over the matching cards.
+    QString sumProp;
     QString toZone;   ///< HistoryEntered: zone name entered
     QString fromZone; ///< HistoryEntered: zone name left, empty for any
     SpellFilter spellFilter; ///< HistoryCast
@@ -159,7 +163,13 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
                 }
                 continue;
             }
-            if (!node.greatest.isEmpty()) {
+            if (!node.sumProp.isEmpty()) {
+                const bool cmc = node.sumProp == QLatin1String("CardManaCost");
+                if (cmc ? !card.cmcKnown : !card.powerKnown) {
+                    return false;
+                }
+                total += cmc ? card.cmc : node.sumProp == QLatin1String("CardPower") ? card.power : card.toughness;
+            } else if (!node.greatest.isEmpty()) {
                 const bool known = node.greatest == QLatin1String("CardManaCost") ? card.cmcKnown : card.powerKnown;
                 if (!known) {
                     return false;
@@ -185,6 +195,49 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
         return std::nullopt;
     }
     return node.colors ? static_cast<int>(colorsSeen.size()) : total;
+}
+
+/// `Count$Party`: the size of the caster's party, each creature filling at most one of the four roles. Unknown when
+/// a creature's types can't be trusted.
+std::optional<int> partySize(const BoardView &board)
+{
+    static const QStringList roles = {"Cleric", "Rogue", "Warrior", "Wizard"};
+    QList<int> reachable = {0}; // role sets some assignment of the creatures seen so far can fill
+    bool seen[16] = {};
+    seen[0] = true;
+    for (const CardFacts &card : board.battlefield) {
+        if (!card.youControl) {
+            continue;
+        }
+        if (!card.typesKnown || card.typesMutable) {
+            return std::nullopt;
+        }
+        if (!card.types.contains(QStringLiteral("Creature"))) {
+            continue;
+        }
+        const QList<int> before = reachable;
+        for (int mask : before) {
+            for (int r = 0; r < 4; ++r) {
+                if ((mask & (1 << r)) || !(card.changeling || card.types.contains(roles[r]))) {
+                    continue;
+                }
+                const int next = mask | (1 << r);
+                if (!seen[next]) {
+                    seen[next] = true;
+                    reachable.append(next);
+                }
+            }
+        }
+    }
+    int best = 0;
+    for (int mask : reachable) {
+        int bits = 0;
+        for (int r = 0; r < 4; ++r) {
+            bits += (mask >> r) & 1;
+        }
+        best = qMax(best, bits);
+    }
+    return best;
 }
 
 /// The most permanents matching the selector that any one opponent controls, "you" being that opponent.
@@ -453,6 +506,18 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             if (board.turnHistory) {
                 value = board.turnHistory->attackersDeclared.value(board.viewerId, 0);
             }
+            break;
+        case Node::HistoryAttackersAll:
+            if (board.turnHistory) {
+                int total = 0;
+                for (int n : board.turnHistory->attackersDeclared) {
+                    total += n;
+                }
+                value = total;
+            }
+            break;
+        case Node::Party:
+            value = partySize(board);
             break;
         case Node::HistoryMorbid:
             if (board.turnHistory) {
@@ -732,6 +797,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::HighestOppLifeLost;
         return node;
     }
+    if (head == QLatin1String("PlayerCountPlayers$AttackersDeclared")) {
+        node->kind = Node::HistoryAttackersAll;
+        return node;
+    }
     if (head == QLatin1String("PlayerCountOpponents$Amount")) {
         node->kind = Node::OpponentCount;
         return node;
@@ -891,6 +960,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::HistoryAttackers;
         return node;
     }
+    if (keyword == QLatin1String("Party") && arg.isEmpty()) {
+        node->kind = Node::Party;
+        return node;
+    }
     if (keyword.startsWith(QLatin1String("Morbid.")) && arg.isEmpty()) {
         // Count$Morbid.<if a creature died this turn>.<if not>
         const QStringList amounts = keyword.mid(7).split(QLatin1Char('.'));
@@ -1036,6 +1109,21 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             return nullptr;
         }
         return node;
+    }
+    // `Count$Valid Creature.YouCtrl$CardPower`: the total power, toughness or mana value of the matching permanents.
+    for (const char *prop : {"CardPower", "CardToughness", "CardManaCost"}) {
+        const QString suffix = QLatin1Char('$') + QLatin1String(prop);
+        if (arg.endsWith(suffix) && plain) {
+            selectorText = arg.left(arg.size() - suffix.size()).trimmed();
+            node->sumProp = QLatin1String(prop);
+            if (selectorText.isEmpty() || !parseCountSelector(selectorText, false, *node, reasons)) {
+                if (selectorText.isEmpty()) {
+                    reasons.append(QStringLiteral("valid:") + arg);
+                }
+                return nullptr;
+            }
+            return node;
+        }
     }
     const int counterAt = arg.indexOf(QLatin1String("$CardCounters."));
     if (counterAt >= 0) {
