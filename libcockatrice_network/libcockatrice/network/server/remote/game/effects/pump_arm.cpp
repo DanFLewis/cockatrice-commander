@@ -14,6 +14,7 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -132,7 +133,20 @@ QString planPumpArm(PlanArmContext &arm,
             proto.untilControllerId = caster->getPlayerId();
         }
     }
-    Step step{Step::Pump, {}, 0};
+    // PUMP-TAIL: `AtEOT$` exiles, sacrifices or destroys the pumped permanents at the beginning of the next end step.
+    // Carried in Step::amount (unused by a Pump step) as a rules::TokenEffect::EndStep value, 0 for nothing.
+    using EndStep = rules::TokenEffect::EndStep;
+    int endStepAction = 0;
+    if (const QString atEot = link.param(QStringLiteral("AtEOT")).trimmed(); !atEot.isEmpty()) {
+        endStepAction = atEot == QLatin1String("Exile")                                           ? int(EndStep::Exile)
+                        : (atEot == QLatin1String("Sacrifice") || atEot == QLatin1String("SacrificeCtrl")) ? int(EndStep::Sacrifice)
+                        : atEot == QLatin1String("Destroy")                                       ? int(EndStep::Destroy)
+                                                                                                  : 0;
+        if (endStepAction == 0) {
+            return QStringLiteral("this pump ends with an effect the server does not run; resolve it by hand");
+        }
+    }
+    Step step{Step::Pump, {}, endStepAction};
     QString doubleFailure;
     auto addSubject = [&]() {
         if (doubleAtt || doubleDef) {
@@ -253,6 +267,39 @@ void executePumpStep(Server_Game *game, const Step &step, QList<ResolveUndoStep>
             undoStep.kind = ResolveUndoStep::EotBuff;
             undoStep.addedBuffs = step.buffs;
             recordSteps.append(undoStep);
+            if (step.amount != 0) {
+                // PUMP-TAIL: one duty per pumped permanent, kept by Server_Game (as TOKEN-ATEOT's are); undo drops it.
+                QSet<std::pair<int, int>> seen;
+                for (const EndOfTurnBuff &buff : step.buffs) {
+                    Server_Player *owner = findLivePlayer(game, buff.targetPlayerId);
+                    Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+                    Server_Card *subject = table && buff.targetCardId >= 0 ? table->getCard(buff.targetCardId) : nullptr;
+                    if (!subject || seen.contains({buff.targetPlayerId, buff.targetCardId})) {
+                        continue;
+                    }
+                    seen.insert({buff.targetPlayerId, buff.targetCardId});
+                    bool already = false;
+                    for (const EndStepDuty &have : game->getEndStepDuties()) {
+                        already = already || (have.playerId == buff.targetPlayerId && have.cardId == buff.targetCardId);
+                    }
+                    if (already) {
+                        continue; // a second pump on the same permanent leaves the first duty (and its undo) alone
+                    }
+                    EndStepDuty duty;
+                    duty.playerId = buff.targetPlayerId;
+                    duty.cardId = buff.targetCardId;
+                    duty.card = subject;
+                    duty.action = step.amount;
+                    duty.source = buff.sourceName;
+                    game->addEndStepDuty(duty);
+                    ResolveUndoStep dutyUndo;
+                    dutyUndo.kind = ResolveUndoStep::EotBuff;
+                    dutyUndo.playerId = buff.targetPlayerId;
+                    dutyUndo.cardId = buff.targetCardId;
+                    dutyUndo.data.insert(QStringLiteral("endStepDuty"), true);
+                    recordSteps.append(dutyUndo);
+                }
+            }
         }
         // PUMP-HIDDEN-KW: mark the permanents that skip their controller's next untap step; undo puts back what each had.
         for (const auto &[playerId, cardId] : step.noUntap) {
@@ -279,6 +326,9 @@ void executePumpStep(Server_Game *game, const Step &step, QList<ResolveUndoStep>
 void undoPumpStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges)
 {
     game->removeEotBuffs(step.addedBuffs);
+    if (step.data.contains(QStringLiteral("endStepDuty"))) {
+        game->removeEndStepDuty(step.playerId, step.cardId); // PUMP-TAIL
+    }
     if (step.data.contains(QStringLiteral("hadDoesntUntap"))) {
         Server_Player *owner = findLivePlayer(game, step.playerId);
         Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;

@@ -338,6 +338,19 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             } else {
                 refuse(spec, QStringLiteral("duration:") + value);
             }
+        } else if (key == QLatin1String("RemoveKeywords")) {
+            // PUMP-TAIL: only the keywords the server reads through its combat keyword list can be taken away.
+            static const QSet<QString> combatKeywords = {"Flying",    "Reach",  "Defender",   "First Strike", "Double Strike",
+                                                         "Trample",   "Shadow", "Deathtouch", "Lifelink",     "Menace",
+                                                         "Vigilance", "Haste",  "Infect"};
+            for (const QString &raw : value.split(QLatin1Char('&'))) {
+                const QString name = raw.trimmed();
+                if (combatKeywords.contains(name)) {
+                    spec.removeKeywords.append(name);
+                } else {
+                    refuse(spec, QStringLiteral("param:") + key);
+                }
+            }
         } else {
             // Conditions, RemoveAllAbilities$, RemoveKeywords$, Planeswalker$, AtEOT$, Zone$, ...
             refuse(spec, QStringLiteral("param:") + key);
