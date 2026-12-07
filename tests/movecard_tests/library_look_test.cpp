@@ -336,9 +336,10 @@ TEST_F(LibraryLookTest, SupportCheck)
                   "SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | DestinationZone$ Exile | ExileFaceDown$ True | "
                   "NoReveal$ True | ValidTgts$ Opponent")),
               QStringList{});
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | DestinationZone$ Exile | ExileFaceDown$ True | "
-                                                      "WithMayLook$ True"))
-                    .contains(QStringLiteral("param:Dig.WithMayLook")));
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | DestinationZone$ Exile | ExileFaceDown$ True | "
+                                              "WithMayLook$ True"))
+            .contains(QStringLiteral("param:Dig.WithMayLook")));
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | ValidTgts$ Opponent"))
                     .contains(QStringLiteral("dig:targeted-destination")));
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(

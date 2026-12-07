@@ -184,7 +184,7 @@ struct LookResult
     QString api;        ///< Scry, Surveil or Dig
     QString what;       ///< "scry 2" for the notice
     QStringList announced; ///< names of the cards the script shows to everyone (a Dig that doesn't say NoReveal)
-    bool tapped = false;        ///< DIG-PARAMS: Tapped$, the cards put onto the battlefield enter tapped
+    bool tapped = false;   ///< DIG-PARAMS: Tapped$, the cards put onto the battlefield enter tapped
     bool exileFaceDown = false; ///< DIG-PARAMS: ExileFaceDown$, the exiled cards go face down
 };
 

@@ -49,10 +49,10 @@ QStringList checkSurveil(const ScriptAbility &ability, bool playerChosen)
 
 QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {
-        "DigNum",          "ChangeNum",        "NoReveal", "ChangeValid",     "DestinationZone", "DestinationZone2",
-        "LibraryPosition", "LibraryPosition2", "Reveal",   "RememberChanged", "RestRandomOrder", "SkipReorder",
-        "Defined",         "ValidTgts",        "Tapped",   "ExileFaceDown"};
+    static const QSet<QString> allowed = {"DigNum",          "ChangeNum",        "NoReveal",        "ChangeValid",
+                                          "DestinationZone", "DestinationZone2", "LibraryPosition", "LibraryPosition2",
+                                          "Reveal",          "RememberChanged",  "RestRandomOrder", "SkipReorder",
+                                          "Defined",         "ValidTgts",        "Tapped",          "ExileFaceDown"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     // DIG-PARAMS: a targeted Dig looks at one target player's library (`ValidTgts$ Player` or `Opponent`); the caster
     // still chooses, as in Forge without Choser$. Card targets stay manual.
