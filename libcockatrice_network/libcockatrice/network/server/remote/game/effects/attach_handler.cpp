@@ -4,9 +4,12 @@
 // ATTACH-NONSPELL: a `DB$ Attach` step attaches each permanent `Object$` names (default: the source permanent) to
 // its target or to the one card `Defined$` names. A host an earlier link of the same resolve puts onto the
 // battlefield (`Defined$ Remembered` after a ChangeZone) is read when the step runs; elsewhere it does nothing.
+// TOKEN-ATTACHED: a `DB$ Token | AttachedTo$ <host>` link (Roles, Equipment tokens) makes the token and attaches it in
+// the same step, so it enters attached; the recorded step is the ordinary CreateTokens one the resolver undoes.
 
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
+#include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
@@ -16,6 +19,7 @@
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
 #include "server_response_containers.h"
+#include "token_replace.h"
 
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -25,6 +29,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -758,9 +763,211 @@ public:
     }
 };
 
+/// TOKEN-ATTACHED: makes the planned Aura or Equipment tokens and attaches each to the host at once (no separate attach
+/// trigger). The host must still be on the battlefield and the attach legal for the new token (Enchant restriction,
+/// protection, CantAttach); otherwise the token is left unattached, which the unattached-Aura state-based action
+/// reports, as for an Aura that can't legally enter attached. Undo is the CreateTokens step: the resolver removes the
+/// tokens.
+class TokenAttachedEffect : public PlannedEffect
+{
+public:
+    struct Batch
+    {
+        QString script;
+        rules::TokenAppearance look;
+        int amount;
+    };
+
+    TokenAttachedEffect(Server_Game *_game,
+                        const rules::CardScriptLibrary *_library,
+                        Server_Player *_owner,
+                        Server_Card *_host,
+                        Server_Player *_hostController,
+                        QList<Batch> _batches,
+                        QString _pt)
+        : game(_game), library(_library), owner(_owner), host(_host), hostController(_hostController),
+          batches(std::move(_batches)), pt(std::move(_pt))
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE);
+        Server_CardZone *hostTable = hostController->getZones().value(ZoneNames::TABLE);
+        if (!table || !hostTable) {
+            return;
+        }
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::CreateTokens;
+        undoStep.playerId = owner->getPlayerId();
+        for (const Batch &batch : batches) {
+            for (int i = 0; i < batch.amount; ++i) {
+                const rules::TokenAppearance &look = batch.look;
+                const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
+                Server_Card *token = owner->createTokenCard(table, {look.name, QString()}, x, look.row, look.annotation,
+                                                            true, ges, false, look.color, pt.isEmpty() ? look.pt : pt);
+                token->setTokenScript(batch.script);
+                undoStep.createdTokenIds.append(token->getId());
+                if (hostTable->getCard(host->getId()) != host) {
+                    continue; // the host left the battlefield first: the token stays unattached
+                }
+                bool unsure = false;
+                if (!attachRefusal(*library, token, host, owner == hostController, &unsure).isEmpty() ||
+                    !protectionRefusal(*library, host, token).isEmpty() ||
+                    !cantAttachRefusal(game, *library, token, host).isEmpty()) {
+                    continue;
+                }
+                Command_AttachCard cmd;
+                cmd.set_start_zone(ZoneNames::TABLE);
+                cmd.set_card_id(token->getId());
+                cmd.set_target_player_id(hostController->getPlayerId());
+                cmd.set_target_zone(ZoneNames::TABLE);
+                cmd.set_target_card_id(host->getId());
+                ResponseContainer rc(0);
+                if (owner->cmdAttachCard(cmd, rc, ges) != Response::RespOk) {
+                    continue;
+                }
+                Event_GameLogNotice notice;
+                notice.set_notice_type(Event_GameLogNotice::AURA_ATTACHED);
+                notice.set_card_id(token->getId());
+                notice.set_card_name(nameOf(token).toStdString());
+                notice.set_value(host->getId());
+                notice.set_reason(nameOf(host).toStdString());
+                ges.enqueueGameEvent(notice, owner->getPlayerId());
+            }
+        }
+        if (!undoStep.createdTokenIds.isEmpty()) {
+            undoSteps.append(undoStep);
+        }
+    }
+
+private:
+    Server_Game *game;
+    const rules::CardScriptLibrary *library;
+    Server_Player *owner;
+    Server_Card *host;
+    Server_Player *hostController;
+    QList<Batch> batches;
+    QString pt;
+};
+
+/// TOKEN-ATTACHED: the Token links that carry `AttachedTo$`. Every other Token link stays with the built-in arm.
+class TokenAttachedHandler : public EffectHandler
+{
+public:
+    QString family() const override
+    {
+        return QStringLiteral("TokenAttached");
+    }
+
+    QStringList apis() const override
+    {
+        return {QStringLiteral("Token")};
+    }
+
+    bool handles(const rules::ScriptAbility &link) const override
+    {
+        return link.has(QStringLiteral("AttachedTo"));
+    }
+
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        const rules::TokenEffect effect = rules::TokenEffect::parse(link, ctx.svars);
+        if (!effect.unsupported.isEmpty() || effect.attachedTo.isEmpty()) {
+            return QStringLiteral("Token is not resolved by the server yet (%1)")
+                .arg(effect.unsupported.join(QStringLiteral(", ")));
+        }
+        effectsupport::TokenPlan tokenPlan;
+        tokenPlan.total = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
+        if (const QString reason = effectsupport::planTokens(*ctx.library, link, tokenPlan, &ctx); !reason.isEmpty()) {
+            return reason;
+        }
+        QList<Server_Player *> owners;
+        if (const QString reason = definedresolver::resolvePlayers(tokenPlan.owner, ctx, owners); !reason.isEmpty()) {
+            return reason;
+        }
+        if (owners.size() != 1) {
+            return QStringLiteral("a token attached for %1 players is created and attached by hand").arg(owners.size());
+        }
+        Server_Player *owner = owners.first();
+        QList<EffectTarget> hosts;
+        if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(effect.attachedTo), ctx,
+                                                                 ZoneNames::TABLE, hosts);
+            !reason.isEmpty()) {
+            return reason;
+        }
+        if (hosts.size() != 1 || !hosts.first().card || !hosts.first().controller) {
+            return QStringLiteral("the permanent to attach the token to isn't there; create it by hand");
+        }
+        Server_Card *host = hosts.first().card;
+        Server_Player *hostController = hosts.first().controller;
+        if (const QString reason = effectsupport::applyTokenReplacements(*ctx.library, ctx.players, owner, tokenPlan);
+            !reason.isEmpty()) {
+            return reason;
+        }
+        if (ctx.tokensPlanned) {
+            *ctx.tokensPlanned = tokenPlan.total;
+        }
+        QList<TokenAttachedEffect::Batch> batches;
+        int planned = 0;
+        for (const auto &[script, count] : tokenPlan.tokens) {
+            const rules::CardFace &face = ctx.library->findToken(script)->faces[0];
+            const bool role = face.types.contains(QLatin1String("Role"));
+            if (!face.types.contains(QLatin1String("Aura")) && !face.types.contains(QLatin1String("Equipment"))) {
+                return QStringLiteral("a token that is not an Aura or Equipment can't be attached by the server");
+            }
+            // A Role: only one per controller may enchant a permanent (303.7), the older one going to the graveyard.
+            if (role) {
+                if (count > 1 || planned > 0) {
+                    return QStringLiteral("more than one Role for one permanent is made by hand");
+                }
+                for (const Server_Card *attached : host->getAttachedCards()) {
+                    const rules::CardFace *other = serverrules::faceOf(*ctx.library, attached);
+                    auto *zone = attached->getZone();
+                    if ((!other && attached->getTokenScript().isEmpty()) ||
+                        (other && other->types.contains(QLatin1String("Role")) && zone && zone->getPlayer() == owner)) {
+                        return QStringLiteral(
+                                   "%1 already has a Role from this player; the old one goes to the graveyard "
+                                   "by hand")
+                            .arg(nameOf(host));
+                    }
+                }
+            }
+            planned += count;
+            batches.append({script, rules::tokenAppearance(face), count});
+            for (int n = 0; n < count; ++n) {
+                if (ctx.plannedTokenFacts) {
+                    ctx.plannedTokenFacts->append(effectsupport::plannedTokenFacts(
+                        *ctx.library, script, owner == ctx.caster, false, tokenPlan.pt));
+                }
+            }
+        }
+        if (!batches.isEmpty()) {
+            out.effects.append(std::make_shared<TokenAttachedEffect>(ctx.game, ctx.library, owner, host, hostController,
+                                                                     batches, tokenPlan.pt));
+        }
+        return {};
+    }
+
+    // The tokens are recorded as an ordinary CreateTokens step, which the resolver undoes itself.
+    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
+    {
+        return {};
+    }
+
+    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
+    {
+    }
+};
+
 } // namespace
 
 std::shared_ptr<const EffectHandler> effecthandlers::makeAttachHandler()
 {
     return std::make_shared<AttachHandler>();
+}
+
+std::shared_ptr<const EffectHandler> effecthandlers::makeTokenAttachedHandler()
+{
+    return std::make_shared<TokenAttachedHandler>();
 }
