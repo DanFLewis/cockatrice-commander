@@ -1,5 +1,3 @@
-#include "static_checks.h"
-
 #include "../ability_grant.h"
 #include "../card_script.h"
 #include "../control_static.h"
@@ -9,6 +7,7 @@
 #include "../script_support.h"
 #include "../static_condition.h"
 #include "../valid_selector.h"
+#include "static_checks.h"
 
 #include <QSet>
 
@@ -80,7 +79,8 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
           (kTriggerGrantsRun && abilityGrant.triggerOnly) || (kActivatedGrantsRun && abilityGrant.activatedOnly) ||
           (kManaGrantsRun && kTriggerGrantsRun && kActivatedGrantsRun && abilityGrant.runs)));
     // CONT-GRANTS-3: `AffectedDefined$ Enchanted | GainControl$ You` is run by the server.
-    const bool controlRuns = ability.has(QStringLiteral("GainControl")) && controlStaticRuns(ControlSpec::parse(ability));
+    const bool controlRuns =
+        ability.has(QStringLiteral("GainControl")) && controlStaticRuns(ControlSpec::parse(ability));
     static const QSet<QString> allowed = {"Affected", "AffectedZone", "AddPower", "AddToughness"};
     // The generic AffectedDefined / AddKeyword reasons only stand when nothing more specific explains the refusal:
     // a readable AffectedDefined or a keyword grant that fails for another key is that key's problem.
@@ -111,7 +111,8 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         } else if (grantOk && (key == QLatin1String("AddKeyword") || key == QLatin1String("AffectedDefined") ||
                                key == QLatin1String("EffectZone"))) {
             continue; // KeywordGrant has checked these
-        } else if (abilityGrantRuns && (key == QLatin1String("AffectedDefined") || key == QLatin1String("EffectZone"))) {
+        } else if (abilityGrantRuns &&
+                   (key == QLatin1String("AffectedDefined") || key == QLatin1String("EffectZone"))) {
             continue; // AbilityGrant has read the affected set (continuousAffectedSelector) and the zone
         } else if (key == QLatin1String("AffectedDefined")) {
             // Self, Enchanted, Equipped or AttachedBy Self (PtStatic reads them) on a static that adds to P/T.
@@ -140,9 +141,8 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         } else if (key == QLatin1String("Condition") && !pt.defining &&
                    (grantOk || (ptOnOthers && pt.condition.isSupported()))) {
             continue; // a named condition the server measures from the board (StaticCondition)
-        } else if (abilityGrantRuns &&
-                   (key == QLatin1String("AddAbility") || key == QLatin1String("AddTrigger") ||
-                    key == QLatin1String("AddStaticAbility") || key == QLatin1String("AddSVar"))) {
+        } else if (abilityGrantRuns && (key == QLatin1String("AddAbility") || key == QLatin1String("AddTrigger") ||
+                                        key == QLatin1String("AddStaticAbility") || key == QLatin1String("AddSVar"))) {
             continue; // AbilityGrant has checked these
         } else if (key == QLatin1String("AddAbility")) {
             // The server does not run abilities a static grants: name the granted ability's kind.

@@ -87,7 +87,8 @@ public:
 
 const char *kScripts[][2] = {
     {"aura", "Name:Test Mind Aura\nManaCost:3 U\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
-             "S:Mode$ Continuous | AffectedDefined$ Enchanted | GainControl$ You | Description$ You control enchanted creature.\n"},
+             "S:Mode$ Continuous | AffectedDefined$ Enchanted | GainControl$ You | Description$ You control enchanted "
+             "creature.\n"},
     {"landaura", "Name:Test Land Aura\nManaCost:3 U\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
                  "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Land | GainControl$ You\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -267,7 +268,6 @@ protected:
         return nullptr;
     }
 
-
     void settle()
     {
         GameEventStorage ges;
@@ -309,10 +309,20 @@ protected:
 TEST_F(ContGrants3Test, SupportCheck)
 {
     rules::CardFace face;
-    EXPECT_TRUE(rules::checkStaticLine(face, rules::ScriptAbility::parse("Mode$ Continuous | AffectedDefined$ Enchanted | GainControl$ You")).isEmpty());
-    EXPECT_TRUE(rules::checkStaticLine(face, rules::ScriptAbility::parse("Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Permanent | GainControl$ You")).isEmpty());
-    EXPECT_FALSE(rules::checkStaticLine(face, rules::ScriptAbility::parse("Mode$ Continuous | AffectedDefined$ Enchanted | GainControl$ Player.isMonarch")).isEmpty());
-    EXPECT_FALSE(rules::checkStaticLine(face, rules::ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | GainControl$ You")).isEmpty());
+    EXPECT_TRUE(rules::checkStaticLine(face, rules::ScriptAbility::parse(
+                                                 "Mode$ Continuous | AffectedDefined$ Enchanted | GainControl$ You"))
+                    .isEmpty());
+    EXPECT_TRUE(rules::checkStaticLine(
+                    face, rules::ScriptAbility::parse(
+                              "Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Permanent | GainControl$ You"))
+                    .isEmpty());
+    EXPECT_FALSE(rules::checkStaticLine(
+                     face, rules::ScriptAbility::parse(
+                               "Mode$ Continuous | AffectedDefined$ Enchanted | GainControl$ Player.isMonarch"))
+                     .isEmpty());
+    EXPECT_FALSE(rules::checkStaticLine(
+                     face, rules::ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | GainControl$ You"))
+                     .isEmpty());
 }
 
 TEST_F(ContGrants3Test, TheAuraTakesTheEnchantedCreatureAndStaysAttached)

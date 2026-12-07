@@ -122,8 +122,8 @@ void syncControlStatics(Server_Game *game, const rules::CardScriptLibrary &libra
                 if (!spec.affected.isEmpty()) {
                     const bool mine = target->getZone()->getPlayer() == player;
                     if (!spec.affectedSelector.isSupported() ||
-                        spec.affectedSelector.matches(serverrules::factsOf(library, target, mine, false, true, source)) !=
-                            rules::Match::Yes) {
+                        spec.affectedSelector.matches(
+                            serverrules::factsOf(library, target, mine, false, true, source)) != rules::Match::Yes) {
                         continue;
                     }
                 }
@@ -144,13 +144,15 @@ void syncControlStatics(Server_Game *game, const rules::CardScriptLibrary &libra
         bool wanted = false;
         bool retargeted = false; // same pair, but the aura's controller changed: apply again below, keep the origin
         for (const Want &w : wants) {
-            retargeted = retargeted || (reinterpret_cast<quintptr>(w.source) == a.source &&
-                                        reinterpret_cast<quintptr>(w.target) == a.target &&
-                                        w.source->getZoneChanges() == a.sourceZc &&
-                                        w.target->getZoneChanges() == a.targetZc && w.desired->getPlayerId() != a.desired);
-            wanted = wanted || (w.desired->getPlayerId() == a.desired && reinterpret_cast<quintptr>(w.source) == a.source &&
-                                reinterpret_cast<quintptr>(w.target) == a.target && w.source->getZoneChanges() == a.sourceZc &&
-                                w.target->getZoneChanges() == a.targetZc);
+            retargeted =
+                retargeted ||
+                (reinterpret_cast<quintptr>(w.source) == a.source && reinterpret_cast<quintptr>(w.target) == a.target &&
+                 w.source->getZoneChanges() == a.sourceZc && w.target->getZoneChanges() == a.targetZc &&
+                 w.desired->getPlayerId() != a.desired);
+            wanted =
+                wanted || (w.desired->getPlayerId() == a.desired && reinterpret_cast<quintptr>(w.source) == a.source &&
+                           reinterpret_cast<quintptr>(w.target) == a.target &&
+                           w.source->getZoneChanges() == a.sourceZc && w.target->getZoneChanges() == a.targetZc);
         }
         if (wanted) {
             after.append(a);
@@ -210,7 +212,8 @@ void syncControlStatics(Server_Game *game, const rules::CardScriptLibrary &libra
             continue;
         }
         after.append({reinterpret_cast<quintptr>(w.source), w.source->getZoneChanges(),
-                      reinterpret_cast<quintptr>(w.target), w.target->getZoneChanges(), w.desired->getPlayerId(), origin});
+                      reinterpret_cast<quintptr>(w.target), w.target->getZoneChanges(), w.desired->getPlayerId(),
+                      origin});
     }
     save(game, after);
 }
