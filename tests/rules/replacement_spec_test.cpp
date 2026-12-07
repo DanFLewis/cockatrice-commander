@@ -537,18 +537,20 @@ TEST(ReplacementUntapPrevent, DamagePreventionOnPermanents)
 TEST(ReplacementRedirect, ValidLkiNamesTheDyingCard)
 {
     const char *exile = "DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | Defined$ ReplacedCard";
-    const CardFace opp = face("Event$ Moved | ActiveZones$ Battlefield | Origin$ Battlefield | Destination$ Graveyard | "
-                              "ValidLKI$ Creature.OppCtrl | ReplaceWith$ Redir",
-                              exile);
+    const CardFace opp =
+        face("Event$ Moved | ActiveZones$ Battlefield | Origin$ Battlefield | Destination$ Graveyard | "
+             "ValidLKI$ Creature.OppCtrl | ReplaceWith$ Redir",
+             exile);
     const ReplacementSpec s = parse(opp);
     EXPECT_EQ(s.kind, ReplacementSpec::GraveyardRedirect);
     EXPECT_TRUE(s.redirect.supported()) << s.redirect.reasons.join(",").toStdString();
     EXPECT_FALSE(s.redirect.selfOnly);
 
     // "Another creature" needs to know which permanent holds the line: stays manual.
-    const CardFace other = face("Event$ Moved | ActiveZones$ Battlefield | Origin$ Battlefield | Destination$ Graveyard | "
-                                "ValidLKI$ Creature.Other | ReplaceWith$ Redir",
-                                exile);
+    const CardFace other =
+        face("Event$ Moved | ActiveZones$ Battlefield | Origin$ Battlefield | Destination$ Graveyard | "
+             "ValidLKI$ Creature.Other | ReplaceWith$ Redir",
+             exile);
     EXPECT_EQ(parse(other).kind, ReplacementSpec::Unsupported);
 
     // ValidCard$ and ValidLKI$ together are ambiguous.

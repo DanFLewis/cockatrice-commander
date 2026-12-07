@@ -181,7 +181,8 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
     out.present = true;
     out.newDestination = dest;
 
-    static const QSet<QString> lineKeys = {"Event", "ValidCard", "ValidLKI", "Destination", "Origin", "ReplaceWith", "ReplacementResult"};
+    static const QSet<QString> lineKeys = {"Event",  "ValidCard",   "ValidLKI",         "Destination",
+                                           "Origin", "ReplaceWith", "ReplacementResult"};
     for (const auto &[key, value] : r.params) {
         if (key == QLatin1String("ActiveZones") && value.trimmed() == QLatin1String("Battlefield")) {
             continue; // the normal case for a permanent's own replacement effect
