@@ -559,6 +559,23 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  gap_queue_test
+  SOURCES
+  gap_queue_test.cpp
+  ${CMAKE_SOURCE_DIR}/servatrice/src/submission_queue.cpp
+  ${CMAKE_SOURCE_DIR}/servatrice/src/ratelimiter.cpp
+  INCLUDE_DIRS
+  ${CMAKE_SOURCE_DIR}/servatrice/src
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   sick_state_test
   SOURCES
   sick_state_test.cpp

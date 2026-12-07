@@ -366,6 +366,40 @@ TEST_F(SubmissionQueueTest, ListIgnoresStrayFiles)
     EXPECT_EQ(s.list().items.size(), 1);
 }
 
+TEST_F(SubmissionQueueTest, GapReportsAreListedAckedCappedAndNotRateLimited)
+{
+    SubmissionQueue q = make(1);
+    SubmissionsConfig cfg = q.config();
+    cfg.maxPendingGaps = 2;
+    SubmissionQueue capped(cfg, "Servatrice-test");
+    QJsonObject payload;
+    payload.insert("game_key", "k");
+    QStringList ids;
+    for (int i = 0; i < 3; ++i) {
+        const SubmissionOutcome o = capped.enqueueGap(payload, t0.addSecs(i));
+        ASSERT_EQ(o.status, Status::Ok);
+        ids << o.itemId;
+    }
+    const SubmissionList list = capped.list();
+    ASSERT_EQ(list.items.size(), 2);
+    EXPECT_EQ(list.items[0].id, ids[1]);
+    EXPECT_EQ(list.items[0].kind, SubmissionKind::GapReport);
+    EXPECT_EQ(capped.acknowledge({ids[1], ids[0]}).acked, 1); // ids[0] was dropped: ignored
+    EXPECT_TRUE(QFile::exists(dir.filePath("subs/handled/" + ids[1] + ".json")));
+    EXPECT_EQ(files().size(), 1);
+}
+
+TEST_F(SubmissionQueueTest, GapReportRefusedWhenQueueOffOrPayloadEmpty)
+{
+    SubmissionQueue off{SubmissionsConfig(), "Servatrice-test"};
+    QJsonObject payload;
+    payload.insert("game_key", "k");
+    EXPECT_EQ(off.enqueueGap(payload).status, Status::NotConfigured);
+    SubmissionQueue q = make();
+    EXPECT_NE(q.enqueueGap(QJsonObject()).status, Status::Ok);
+    EXPECT_TRUE(files().isEmpty());
+}
+
 TEST(SubmissionsConfigTest, OnByDefaultAtTheDefaultPath)
 {
     const auto cfg =
