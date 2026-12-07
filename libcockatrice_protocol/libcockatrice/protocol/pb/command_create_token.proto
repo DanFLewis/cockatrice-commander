@@ -28,4 +28,9 @@ message Command_CreateToken {
 
     optional string card_provider_id = 12;
     optional bool face_down = 13;
+
+    // Optional space-separated card types or MTG type line (e.g. "Token Artifact — Heartwood"
+    // or "Enchantment Creature — Soldier") for a manually created token. Used to disambiguate
+    // matching token scripts and to give custom/unscripted tokens known types on the rules engine.
+    optional string types = 14;
 }

@@ -5,6 +5,7 @@
 #include "server_card_effects.h"
 #include "server_trigger_offers.h"
 
+#include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/token_effect.h>
 
 #include <QList>
@@ -40,8 +41,7 @@ struct TokenPlan
 {
     QList<QPair<QString, int>> tokens; ///< token script names and how many of each
     bool tapped = false;               ///< they enter tapped
-    bool ownerIsPromised = false; ///< TokenOwner$ Promised
-    bool ownerIsTargetedController = false; ///< TokenOwner$ TargetedController
+    rules::PlayerSpec owner{rules::PlayerSpec::Kind::You, QStringLiteral("You"), -1}; ///< `TokenOwner$` player spec
     rules::TokenEffect::Attacking attacking = rules::TokenEffect::Attacking::None; ///< TokenAttacking$
     int attackPlayerId = -1;
     bool attackPlaneswalkers = false;

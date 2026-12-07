@@ -351,6 +351,32 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  damage_source_test
+  SOURCES
+  damage_source_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  target_damage_source_test
+  SOURCES
+  target_damage_source_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   fight_test
   SOURCES
   fight_test.cpp
@@ -796,6 +822,19 @@ cockatrice_add_test(
   sac_discard_mode_test
   SOURCES
   sac_discard_mode_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  draw_numcards_test
+  SOURCES
+  draw_numcards_test.cpp
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng
@@ -1343,6 +1382,19 @@ cockatrice_add_test(
   charm_num_test
   SOURCES
   charm_num_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  undo_fidelity_test
+  SOURCES
+  undo_fidelity_test.cpp
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng
