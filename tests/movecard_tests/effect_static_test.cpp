@@ -800,19 +800,24 @@ TEST_F(EffectStaticTest, MayPlaySupportCheckReadsRealForgeCards)
     // Escape to the Wilds: the permission runs; its sister effect (an extra land play) does not, and says why.
     EXPECT_TRUE(parse("Escape to the Wilds", "DBEffect").supported());
     EXPECT_FALSE(parse("Escape to the Wilds", "DBEffect2").supported());
-    // Price and limit variants and an unremembered selector stay manual with their own reason.
+    // An unremembered selector stays manual with its own reason; price words no longer do.
     const QMap<QString, QString> svars = {
         {"Free", "Mode$ Continuous | MayPlay$ True | MayPlayWithoutManaCost$ True | Affected$ Card.IsRemembered | AffectedZone$ Exile"},
         {"Alt", "Mode$ Continuous | MayPlay$ True | MayPlayAltManaCost$ 1 | Affected$ Card.IsRemembered | AffectedZone$ Exile"},
         {"All", "Mode$ Continuous | MayPlay$ True | Affected$ Card.YouOwn | AffectedZone$ Graveyard"},
+        {"Gated", "Mode$ Continuous | MayPlay$ True | Affected$ Card.IsRemembered | AffectedZone$ Exile | IsPresent$ Creature.YouCtrl"},
     };
     auto link = [&](const char *name) {
         return EffectStaticSpec::parse(
             ScriptAbility::parse(QStringLiteral("DB$ Effect | RememberObjects$ Remembered | StaticAbilities$ %1").arg(name)), svars);
     };
-    EXPECT_TRUE(link("Free").reasons.contains("static:MayPlay:mayplay:without-mana-cost"));
-    EXPECT_TRUE(link("Alt").reasons.contains("static:MayPlay:mayplay:alt-cost"));
+    // Price words are read, not applied: the permission is stored and the player pays by hand.
+    EXPECT_TRUE(link("Free").supported()) << link("Free").reasons.join(",").toStdString();
+    EXPECT_TRUE(link("Alt").supported()) << link("Alt").reasons.join(",").toStdString();
     EXPECT_TRUE(link("All").reasons.contains("static:MayPlay:not-remembered"));
+    // A stored grant is not re-judged against the board, so a gated effect permission stays manual.
+    EXPECT_FALSE(link("Gated").supported());
+    EXPECT_TRUE(link("Gated").reasons.contains("static:MayPlay:effect-condition"));
 }
 
 TEST_F(EffectStaticTest, ImpulseThisTurnGrantsAdvisoryPermissionsThatEndWithTheTurnAndUndoTakesBack)

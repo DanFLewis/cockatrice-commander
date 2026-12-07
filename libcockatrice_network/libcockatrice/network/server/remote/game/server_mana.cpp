@@ -1405,6 +1405,11 @@ void considerCostStatic(CostChanges &out,
         if (!board) {
             board = serverrules::buildBoard(players, library, controller, source,
                                             serverrules::anyTypeChangingStatic(players, library));
+            // REDUCECOST-X: `Count$YourLifeTotal` / `Count$YourStartingLife` (and the CheckSVar$ that compares them).
+            if (const Server_Counter *life = controller->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
+                board->yourLife = life->getCount();
+            }
+            board->startingLife = game->getStartingLifeTotal();
         }
         return *board;
     };

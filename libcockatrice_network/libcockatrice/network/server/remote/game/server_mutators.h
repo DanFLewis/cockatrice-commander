@@ -59,7 +59,9 @@ Response::ResponseCode moveCard(Server_AbstractPlayer *player,
                                 bool isReversed = false);
 
 /// Sets a permanent's counter to @p value (an id, with the type name when it has one). Queues the client event.
-/// Returns whether the counter changed. @p undo, when given, gets a CardCounter step for the change.
+/// Returns whether the counter changed. @p undo, when given, gets a CardCounter step for the change. A rise on a
+/// battlefield permanent notes a CounterAddedOnce trigger event (automation on) unless @p raiseTrigger is false
+/// (counters copied onto a clone are not "put" on it).
 bool setCardCounter(GameEventStorage &ges,
                     int ownerId,
                     Server_CardZone *zone,
@@ -67,7 +69,8 @@ bool setCardCounter(GameEventStorage &ges,
                     int counterId,
                     const QString &type,
                     int value,
-                    ResolveUndoStep *undo = nullptr);
+                    ResolveUndoStep *undo = nullptr,
+                    bool raiseTrigger = true);
 
 /// The same for the counter named @p type (a counter the card has no id for yet is refused: returns false).
 bool setCardCounterByType(GameEventStorage &ges,
@@ -76,7 +79,8 @@ bool setCardCounterByType(GameEventStorage &ges,
                           Server_Card *card,
                           const QString &type,
                           int value,
-                          ResolveUndoStep *undo = nullptr);
+                          ResolveUndoStep *undo = nullptr,
+                          bool raiseTrigger = true);
 
 /// Sets the damage marked on a permanent on @p player's battlefield. Returns the response of the attribute change.
 Response::ResponseCode

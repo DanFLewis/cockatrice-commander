@@ -61,6 +61,8 @@ public:
     void addTokenScript(const QString &key, const QString &text);
     /// The parsed token script for a `TokenScript$` name, or null. Its face is faces[0].
     [[nodiscard]] std::shared_ptr<const CardScript> findToken(const QString &key) const;
+    /// The keys of the indexed token scripts whose type line includes @p type ("Dungeon"), unsorted.
+    [[nodiscard]] QStringList tokenKeysWithType(const QString &type) const;
     [[nodiscard]] int tokenCount() const;
     /// Resolves a manually created token against indexed token scripts using normalized name, color, P/T, and optional
     /// explicit types. Returns a unique script key when unambiguous, agreed types when scripts agree on types, or empty.

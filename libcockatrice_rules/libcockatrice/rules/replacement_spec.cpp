@@ -181,7 +181,8 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
     out.present = true;
     out.newDestination = dest;
 
-    static const QSet<QString> lineKeys = {"Event", "ValidCard", "Destination", "Origin", "ReplaceWith", "ReplacementResult"};
+    static const QSet<QString> lineKeys = {"Event",  "ValidCard",   "ValidLKI",         "Destination",
+                                           "Origin", "ReplaceWith", "ReplacementResult"};
     for (const auto &[key, value] : r.params) {
         if (key == QLatin1String("ActiveZones") && value.trimmed() == QLatin1String("Battlefield")) {
             continue; // the normal case for a permanent's own replacement effect
@@ -214,11 +215,20 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
         out.reasons.append(QStringLiteral("body.LibraryPosition"));
     }
 
-    const QString subject = r.param(QStringLiteral("ValidCard")).trimmed();
+    // REPLACE-MOVED: `ValidLKI$` (the card as it last existed on the battlefield) names the dying card like ValidCard$
+    // does; the server judges the card before it leaves, so the two read the same. Both on one line stay manual.
+    const bool lki = r.has(QStringLiteral("ValidLKI"));
+    if (lki && r.has(QStringLiteral("ValidCard"))) {
+        out.reasons.append(QStringLiteral("param.ValidLKI"));
+    }
+    const QString subject = r.param(lki ? QStringLiteral("ValidLKI") : QStringLiteral("ValidCard")).trimmed();
     if (subject == QLatin1String("Card.Self")) {
         out.selfOnly = true;
     } else if (subject.isEmpty()) {
         out.reasons.append(QStringLiteral("valid:missing"));
+    } else if (subject.contains(QLatin1String("Other"))) {
+        // The server's global-redirect check does not say which permanent holds the line, so "another" cannot be told.
+        out.reasons.append(QStringLiteral("valid:Other"));
     } else {
         out.validCard = ValidSelector::parse(subject);
         for (const QString &part : out.validCard.unsupported) {
@@ -388,8 +398,8 @@ static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r, bool 
     // `reasons` rule it out as an Effect's line, `perm` as a permanent's own line.
     QStringList &reasons = out.reasons;
     QStringList &perm = out.permanentReasons;
-    static const QSet<QString> keys = {"Event", "Prevent", "IsCombat", "ActiveZones", "ValidSource", "ValidTarget",
-                                       "Description", "Secondary"};
+    static const QSet<QString> keys = {"Event",       "Prevent",     "IsCombat",  "ActiveZones", "ValidSource",
+                                       "ValidTarget", "Description", "Secondary", "PlayerTurn",  "DamageAmount"};
     for (const auto &[key, value] : r.params) {
         if (!keys.contains(key) && !(amountForm && (key == QLatin1String("ReplaceWith") || key == QLatin1String("PreventionEffect")))) {
             reasons.append(QStringLiteral("prevent:") + key);
@@ -416,21 +426,57 @@ static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r, bool 
         // An Effect's `IsCombat$ False` stays unread (the effect path never evaluated it).
         reasons.append(QStringLiteral("prevent:IsCombat"));
     }
+    // DAMAGE-PARAMS-2: `PlayerTurn$ True` (the holder's controller's turn) and `DamageAmount$ <op><n>` are read by the
+    // server's damage check, but only a permanent's own line uses them: an Effect's line stays unsupported.
+    if (r.has(QStringLiteral("PlayerTurn"))) {
+        if (r.param(QStringLiteral("PlayerTurn")).trimmed() == QLatin1String("True")) {
+            out.playerTurn = true;
+        } else {
+            perm.append(QStringLiteral("prevent:PlayerTurn"));
+        }
+        reasons.append(QStringLiteral("prevent:PlayerTurn"));
+    }
+    if (r.has(QStringLiteral("DamageAmount"))) {
+        static const QRegularExpression amountShape(QStringLiteral("^(LE|LT|GE|GT|EQ)(\\d+)$"));
+        const QRegularExpressionMatch amount = amountShape.match(r.param(QStringLiteral("DamageAmount")).trimmed());
+        if (amount.hasMatch()) {
+            out.amountOp = amount.captured(1);
+            out.amountN = amount.captured(2).toInt();
+        } else {
+            perm.append(QStringLiteral("prevent:DamageAmount"));
+        }
+        reasons.append(QStringLiteral("prevent:DamageAmount"));
+    }
+    // "Chosen" reads the choice the holder made (`Card.ChosenColor`); an Effect has none to read.
     const auto holderRelative = [](const QString &text) {
-        return text.contains(QLatin1String("Remembered")) || text.contains(QLatin1String("Chosen")) ||
-               text.contains(QLatin1String("EffectSource")) || text.contains(QLatin1String("Named"));
+        return text.contains(QLatin1String("Remembered")) || text.contains(QLatin1String("EffectSource")) ||
+               text.contains(QLatin1String("Named"));
     };
     QString source = r.param(QStringLiteral("ValidSource")).trimmed();
-    if (amountForm) {
+    if (source.contains(QLatin1String("Chosen"))) {
+        reasons.append(QStringLiteral("prevent:ValidSource"));
+    }
+    {
         // An emblem never deals damage the server automates (no emblem is a source on its board), so the `Emblem`
-        // alternative of `Card,Emblem` only repeats what `Card` says for the sources that exist.
+        // alternative of `Card,Emblem` only repeats what `Card` says for the sources that exist. `inZoneBattlefield`
+        // only rules out a spell on the stack, which a creature or artifact type word already does.
         QStringList kept;
-        for (const QString &alt : source.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-            if (alt.trimmed() != QLatin1String("Emblem") && !alt.trimmed().startsWith(QLatin1String("Emblem."))) {
-                kept.append(alt.trimmed());
+        for (const QString &raw : source.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            QString alt = raw.trimmed();
+            if (alt == QLatin1String("Emblem") || alt.startsWith(QLatin1String("Emblem."))) {
+                continue;
             }
+            const int dot = alt.indexOf(QLatin1Char('.'));
+            if (dot > 0 && alt.left(dot) != QLatin1String("Card") && alt.left(dot) != QLatin1String("Permanent")) {
+                QStringList props = alt.mid(dot + 1).split(QLatin1Char('+'));
+                props.removeAll(QStringLiteral("inZoneBattlefield"));
+                alt = props.isEmpty() ? alt.left(dot) : alt.left(dot) + QLatin1Char('.') + props.join(QLatin1Char('+'));
+            }
+            kept.append(alt);
         }
-        source = kept.join(QLatin1Char(','));
+        if (!kept.isEmpty()) {
+            source = kept.join(QLatin1Char(','));
+        }
     }
     if (!source.isEmpty()) {
         out.anySource = false;

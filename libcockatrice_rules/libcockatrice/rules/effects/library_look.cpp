@@ -5,8 +5,9 @@
 // `NoReveal$ True` shows the cards it takes (the notice names them); with it they stay private. `RevealedDestination`,
 // `Reveal$` variants, random order and the other destinations stay manual and report `param:Dig.<key>` or `dig:<why>`.
 
-#include "../effect_registry.h"
 #include "../count_expr.h"
+#include "../effect_registry.h"
+#include "../target_spec.h"
 #include "../valid_selector.h"
 
 namespace rules
@@ -30,11 +31,20 @@ void checkCount(const ScriptAbility &ability, const QString &key, QStringList &r
     }
 }
 
-QStringList checkScry(const ScriptAbility &ability, bool playerChosen)
+QStringList checkScry(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"ScryNum", "Defined"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
-    checkCount(ability, QStringLiteral("ScryNum"), reasons);
+    // ScryNum may be an amount the server works out when the Scry resolves (`X`, `Count$...`); it is checked against
+    // the cap then.
+    bool isInteger = false;
+    ability.param(QStringLiteral("ScryNum")).trimmed().toInt(&isInteger);
+    const CountExpr num =
+        (!isInteger && svars) ? CountExpr::parseAmount(ability.param(QStringLiteral("ScryNum")), *svars) : CountExpr();
+    if (isInteger || !num.isSupported() || num.usesTarget() || num.usesTriggerLifeAmount() ||
+        num.usesTriggerDamageAmount() || num.usesTriggeredCard()) {
+        checkCount(ability, QStringLiteral("ScryNum"), reasons);
+    }
     return reasons;
 }
 
@@ -48,17 +58,26 @@ QStringList checkSurveil(const ScriptAbility &ability, bool playerChosen)
 
 QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"DigNum",          "ChangeNum",      "NoReveal",       "ChangeValid",
+    static const QSet<QString> allowed = {"DigNum",          "ChangeNum",        "NoReveal",        "ChangeValid",
                                           "DestinationZone", "DestinationZone2", "LibraryPosition", "LibraryPosition2",
-                                          "Reveal",          "RememberChanged", "RestRandomOrder", "SkipReorder",
-                                          "Defined"};
+                                          "Reveal",          "RememberChanged",  "RestRandomOrder", "SkipReorder",
+                                          "Defined",         "ValidTgts",        "Tapped",          "ExileFaceDown"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    // DIG-PARAMS: a targeted Dig looks at one target player's library (`ValidTgts$ Player` or `Opponent`); the caster
+    // still chooses, as in Forge without Choser$. Card targets stay manual.
+    const bool targeted = ability.has(QStringLiteral("ValidTgts"));
+    if (targeted) {
+        const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        if (spec.players == TargetSpec::None || !spec.cardTerms.isEmpty() || !spec.isSupported()) {
+            reasons.append(QStringLiteral("valid:%1").arg(ability.param(QStringLiteral("ValidTgts"))));
+        }
+    }
     // DigNum may be an amount the server works out when the Dig resolves (`X`, `Count$...`): it is checked against the cap then.
     bool digNumIsInteger = false;
     ability.param(QStringLiteral("DigNum")).trimmed().toInt(&digNumIsInteger);
     const CountExpr digNum = (!digNumIsInteger && svars) ? CountExpr::parseAmount(ability.param(QStringLiteral("DigNum")), *svars) : CountExpr();
-    if (digNumIsInteger || !digNum.isSupported() || digNum.usesTarget() || digNum.usesTriggerLifeAmount() ||
-        digNum.usesTriggerDamageAmount() || digNum.usesTriggeredCard()) {
+    if (digNumIsInteger || !digNum.isSupported() || (digNum.usesTarget() && !targeted) ||
+        digNum.usesTriggerLifeAmount() || digNum.usesTriggerDamageAmount() || digNum.usesTriggeredCard()) {
         checkCount(ability, QStringLiteral("DigNum"), reasons);
     }
     // `All` takes every card looked at and `Any` lets the player take any number of them (both bounded by DigNum); a
@@ -113,6 +132,22 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
             reasons.append(QStringLiteral("param:Dig.") + key);
         }
     }
+    // DIG-PARAMS: Tapped$ puts the picked cards onto the battlefield tapped; ExileFaceDown$ exiles face down (picked or
+    // rest, whichever goes to exile). WithMayLook$ (looking at them while exiled) needs a MayLookAt static: manual.
+    const QString destination2 = ability.param(QStringLiteral("DestinationZone2"), QStringLiteral("Library")).trimmed();
+    auto flag = [&](const QString &key, bool valid) {
+        if (ability.has(key) && (ability.param(key).trimmed() != QLatin1String("True") || !valid)) {
+            reasons.append(QStringLiteral("param:Dig.") + key);
+        }
+    };
+    flag(QStringLiteral("Tapped"), destination == QLatin1String("Battlefield"));
+    const bool toExile = destination == QLatin1String("Exile") || destination2 == QLatin1String("Exile");
+    flag(QStringLiteral("ExileFaceDown"), toExile);
+    // A targeted Dig puts the target's cards only into their own exile, graveyard or library (see the server plan).
+    if (targeted && (destination == QLatin1String("Hand") || destination == QLatin1String("Battlefield") ||
+                     destination2 == QLatin1String("Hand"))) {
+        reasons.append(QStringLiteral("dig:targeted-destination"));
+    }
     return reasons;
 }
 
@@ -121,7 +156,10 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
 void registerLibraryLookChecks(EffectRegistry &registry)
 {
     EffectCheck scry;
-    scry.check = checkScry;
+    scry.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkScry(ability, playerChosen, nullptr);
+    };
+    scry.checkWithSvars = checkScry;
     registry.add(QStringLiteral("Scry"), scry);
     EffectCheck surveil;
     surveil.check = checkSurveil;
