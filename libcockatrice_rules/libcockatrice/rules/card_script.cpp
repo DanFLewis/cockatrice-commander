@@ -284,6 +284,26 @@ CardScript CardScript::parse(const QString &text)
     for (CardFace &face : script.faces) {
         ClassSpec::synthesize(face);
     }
+
+    // KW-PROWESS: each plain `K:Prowess` line is the triggered ability it stands for (CR 702.108), written the way
+    // Forge scripts it: a noncreature spell cast by this card's controller pumps the card +1/+1 until end of turn.
+    // Several instances are separate triggers, each with its own SVar. The generic trigger and Pump paths run it.
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (keyword.trimmed() != QLatin1String("Prowess")) {
+                continue;
+            }
+            const QString svar = instance == 0 ? QStringLiteral("ProwessTrig") : QStringLiteral("ProwessTrig%1").arg(instance);
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ SpellCast | ValidCard$ Card.nonCreature | ValidActivatingPlayer$ You | "
+                               "TriggerZones$ Battlefield | Execute$ %1 | TriggerDescription$ Prowess (Whenever you cast "
+                               "a noncreature spell, this creature gets +1/+1 until end of turn.)")
+                    .arg(svar)));
+            face.svars.insert(svar, QStringLiteral("DB$ Pump | Defined$ Self | NumAtt$ +1 | NumDef$ +1"));
+            ++instance;
+        }
+    }
     return script;
 }
 

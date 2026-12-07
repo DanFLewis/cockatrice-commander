@@ -1265,6 +1265,10 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             }
         } else if (entry.family == QLatin1String("Devoid")) {
             entry.recognised = true; // KW-DEVOID: colourless in all zones, applied where colours are read (factsOf)
+        } else if (line.trimmed() == QLatin1String("Prowess")) {
+            // KW-PROWESS: CardScript::parse expands the keyword into a synthetic SpellCast trigger, which the
+            // `T:` checks judge like any other trigger.
+            entry.recognised = true;
         } else if (entry.family == QLatin1String("Devour")) {
             entry.recognised = true;
             const EtbDevour devour = EtbDevour::parse(line);
