@@ -509,6 +509,8 @@ public:
     void noteCardsDrawn(int playerId, int count, bool undo = false);
     /// Automated sacrifice of a permanent by @p playerId (with last-known @p facts and @p ownerId).
     void noteSacrificed(int playerId, int ownerId, const rules::CardFacts &facts);
+    /// THIS-TURN-ENTERED: @p card entered its zone this turn, from zone @p from (empty: from no zone, as a token).
+    void noteCardEntered(const QObject *card, const QString &from);
     /// Automated card effects: records a spell cast by @p playerId this turn and returns the snapshot up to and
     /// including this cast (used by `ActivatorThisTurnCast$` triggers). Bounded per player per turn.
     QList<rules::SpellFacts> recordSpellCast(int playerId, const rules::SpellFacts &spell)
