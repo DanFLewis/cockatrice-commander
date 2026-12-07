@@ -57,6 +57,7 @@ set(MOVECARD_STANDARD_TESTS
   damage_source_test
   defined_resolver_test
   delayed_trigger_test
+  destroy_remember_test
   devour_test
   dice_coins_test
   dig_until_test
