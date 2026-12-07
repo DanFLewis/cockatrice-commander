@@ -111,6 +111,21 @@ TEST(TriggerDamageDone, OnceVariantIsMarkedAndKeepsItsOwnGate)
     EXPECT_TRUE(spec.unsupported.isEmpty());
 }
 
+TEST(TriggerDamageDone, DealtOnceIsMarkedReadsTurnAndRefusesUnknownParams)
+{
+    EXPECT_NE(TriggerModeRegistry::instance().find("DamageDealtOnce"), nullptr);
+    const TriggerSpec spec = specOf("Mode$ DamageDealtOnce | ValidSource$ Creature.YouCtrl | CombatDamage$ True | "
+                                    "PlayerTurn$ True | TriggerZones$ Battlefield | Execute$ X");
+    EXPECT_TRUE(spec.damageDone.dealtOnce);
+    EXPECT_FALSE(spec.damageDone.once);
+    EXPECT_EQ(spec.turn, TriggerSpec::TurnFilter::YourTurn);
+    EXPECT_TRUE(spec.unsupported.isEmpty());
+    EXPECT_EQ(specOf("Mode$ DamageDealtOnce | ValidSource$ Card.Self | AtLeastOneInstance$ EQ2 | Execute$ X").unsupported,
+              (QStringList{"trigger-param:DamageDealtOnce.AtLeastOneInstance"}));
+    EXPECT_EQ(specOf("Mode$ DamageDealtOnce | ValidSource$ Card.Self | PlayerTurn$ False | Execute$ X").unsupported,
+              (QStringList{"trigger-param:DamageDealtOnce.Turn"}));
+}
+
 TEST(TriggerDamageDone, ShapesTheServerCannotJudgeNameTheirReason)
 {
     EXPECT_EQ(specOf("Mode$ DamageDone | ValidSource$ Creature.EquippedBy | ValidTarget$ Player | Execute$ X")

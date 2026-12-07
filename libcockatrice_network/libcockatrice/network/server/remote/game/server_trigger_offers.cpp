@@ -67,6 +67,7 @@ struct Candidate
     int trigger;
     int rank; ///< seat distance from the active player
     int ward = -1; ///< a Ward trigger (TARGET-KW): the ordinal of the Ward keyword; trigger is unused
+    int amount = -1; ///< DamageDealtOnce: the damage of every matching event of the batch added up; -1 keeps the event's own
 };
 
 QString annotationFor(const rules::ScriptAbility &trigger, const QString &name, rules::TriggerSpec::Event kind)
@@ -366,6 +367,7 @@ void offerTriggers(Server_Game *game,
     }
 
     QList<Candidate> candidates;
+    QHash<QString, int> dealtOnceCandidate; // DamageDealtOnce: the candidate of a watcher, trigger, batch and source
     QSet<QString> offeredOnce; // DamageDoneOnce: one offer per watcher, trigger, damage batch and damaged thing
     for (int e = 0; e < events.size(); ++e) {
         const TriggerEvent &event = events[e];
@@ -494,6 +496,7 @@ void offerTriggers(Server_Game *game,
                     context.damageTarget = event.damagedFacts;
                     context.damageTarget.youControl = context.damageTargetYours;
                     context.damageTarget.isSource = watcher.card && watcher.card.data() == event.damagedCard.data();
+                    context.controllerIsTurnPlayer = watcherId == game->getActivePlayer();
                 }
                 context.sourceKnown = event.sourceControllerId >= 0;
                 context.sourceIsController = event.sourceControllerId == watcher.controller->getPlayerId();
@@ -521,6 +524,8 @@ void offerTriggers(Server_Game *game,
                                                     watcher.card.data()) == rules::Match::No) {
                         continue;
                     }
+                    int dealtAmount = -1;
+                    QString dealtKey;
                     if (event.kind == rules::TriggerSpec::Event::DamageDone && spec.damageDone.once) {
                         const QString key = QStringLiteral("%1/%2/%3/%4/%5")
                                                 .arg(w)
@@ -532,6 +537,21 @@ void offerTriggers(Server_Game *game,
                             continue;
                         }
                         offeredOnce.insert(key);
+                    } else if (event.kind == rules::TriggerSpec::Event::DamageDone && spec.damageDone.dealtOnce) {
+                        // DamageDealtOnce: one offer per watcher, trigger, damage batch and source, however many
+                        // things it hit; DamageAmount is what it dealt in all (only the damage the trigger matches).
+                        const QString key = QStringLiteral("dealt/%1/%2/%3/%4")
+                                                .arg(w)
+                                                .arg(i)
+                                                .arg(event.damageBatch)
+                                                .arg(quintptr(event.subject.data()));
+                        const auto seen = dealtOnceCandidate.constFind(key);
+                        if (seen != dealtOnceCandidate.constEnd()) {
+                            candidates[*seen].amount += event.eventAmount;
+                            continue;
+                        }
+                        dealtKey = key; // recorded only once the candidate is appended below
+                        dealtAmount = event.eventAmount;
                     }
                     if (rule->once != rules::TriggerEventRule::Once::Never) {
                         const QString key = QStringLiteral("once/%1/%2/%3/%4")
@@ -546,7 +566,10 @@ void offerTriggers(Server_Game *game,
                         }
                         offeredOnce.insert(key);
                     }
-                    candidates.append({e, w, i, rankOf(watcher.controller->getPlayerId())});
+                    if (!dealtKey.isEmpty()) {
+                        dealtOnceCandidate.insert(dealtKey, int(candidates.size()));
+                    }
+                    candidates.append({e, w, i, rankOf(watcher.controller->getPlayerId()), -1, dealtAmount});
                     // Panharmonicon: the entering card caused this ability to trigger, so it triggers once more.
                     if (event.kind == rules::TriggerSpec::Event::Entered && watcher.card && !watcher.granted &&
                         watcher.effectId < 0) {
@@ -603,7 +626,12 @@ void offerTriggers(Server_Game *game,
     int created = 0, omitted = 0;
     Server_Player *firstCapped = nullptr;
     for (const Candidate &c : candidates) {
-        const TriggerEvent &event = events[c.event];
+        TriggerEvent dealtCopy;
+        if (c.amount >= 0) {
+            dealtCopy = events[c.event];
+            dealtCopy.eventAmount = c.amount;
+        }
+        const TriggerEvent &event = c.amount >= 0 ? dealtCopy : events[c.event];
         const Watcher &watcher = watchers[c.watcher];
         Server_Player *controller = watcher.controller;
         Server_CardZone *stack = controller->getZones().value(ZoneNames::STACK);
