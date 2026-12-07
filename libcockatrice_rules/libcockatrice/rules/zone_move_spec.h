@@ -48,7 +48,14 @@ struct ZoneMoveSpec
     bool imprint = false;         ///< `Imprint$ True` (ChangeZone only): the moved cards are imprinted on the source (CHOSEN-STATE).
     bool untilHostLeaves = false; ///< `Duration$ UntilHostLeavesPlay` (ChangeZone only): exiled until the source leaves the battlefield.
     QString withCountersType;     ///< `WithCountersType$` (Forge counter name, upper-cased): counters the moved card lands with.
-    int withCountersAmount = 0;   ///< `WithCountersAmount$` (an integer >= 1), paired with the type (a suspend-like move).
+    int withCountersAmount =
+        0; ///< `WithCountersAmount$` (an integer >= 1); 1 when only the type is given (Forge's default).
+    /// CHANGEZONE-V2: `AlternativeDecider$ TargetedOwner | DestinationAlternative$ Library |
+    /// LibraryPositionAlternative$ n`: the target's owner picks between the two library positions ("on the top or
+    /// bottom of their library").
+    QString alternativeDecider;
+    bool hasAlternative = false; ///< `DestinationAlternative$` read (only `Library` is accepted).
+    int libraryPositionAlternative = 0;
     bool hidden = false;          ///< `Hidden$ True`: moved without targeting, chosen by a player.
     int libraryPosition = 0;      ///< `LibraryPosition$`: 0 top, -1 bottom, n from the top.
     bool hasLibraryPosition = false;

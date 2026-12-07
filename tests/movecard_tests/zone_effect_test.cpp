@@ -165,10 +165,41 @@ const char *kSlow = "Name:Test Slow\nManaCost:1 G\nTypes:Creature Slug\nPT:1/1\n
 const char *kAuraCard = "Name:Test Aura\nManaCost:1 W\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
                         "A:SP$ Attach | Cost$ 1 W | ValidTgts$ Creature\n";
 
+// CHANGEZONE-V2: real Forge scripts (ability lines verbatim).
+const char *kPersist =
+    "Name:Persist\nManaCost:1 B\nTypes:Sorcery\n"
+    "A:SP$ ChangeZone | ValidTgts$ Creature.nonLegendary+YouOwn | TgtPrompt$ Select target nonlegendary "
+    "creature card from your graveyard | Origin$ Graveyard | Destination$ Battlefield | WithCountersType$ M1M1 | "
+    "SpellDescription$ Return target nonlegendary creature card from your graveyard to the battlefield with "
+    "a -1/-1 counter on it.\n";
+const char *kEvilReawakened =
+    "Name:Evil Reawakened\nManaCost:4 B\nTypes:Sorcery\n"
+    "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature.YouOwn | TgtPrompt$ Select "
+    "target creature card in your graveyard | WithCountersType$ P1P1 | WithCountersAmount$ 2 | SpellDescription$ "
+    "Return "
+    "target creature card from your graveyard to the battlefield with two additional +1/+1 counters on it.\n";
+const char *kAetherGust =
+    "Name:Aether Gust\nManaCost:1 U\nTypes:Instant\n"
+    "A:SP$ ChangeZone | ValidTgts$ Card.inZoneStack+Red,Card.inZoneStack+Green,Permanent.Red,Permanent.Green | "
+    "TgtZone$ "
+    "Battlefield,Stack | TgtPrompt$ Select target spell or permanent that's red or green | AlternativeDecider$ "
+    "TargetedOwner | Origin$ Battlefield,Stack | Destination$ Library | DestinationAlternative$ Library | "
+    "LibraryPositionAlternative$ -1 | StackDescription$ {c:TargetedOwner} puts {c:Targeted} on the top or bottom of "
+    "their "
+    "library. | SpellDescription$ Choose target spell or permanent that's red or green. Its owner puts it on the top "
+    "or "
+    "bottom of their library.\n";
+
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Raise", "Test Reanimate", "Test Hate", "Test Hate Zone", "Test Bounce Zone", "Test Bounce", "Test Aura", "Test Slow", "Test Cheat", "Test Cheat Any", "Test Flicker", "Test Blink", "Test Snatch", "Test Steal", "Test Millexile", "Test Orphan", "Test Top", "Test Bottom", "Test Drop", "Test Grave Two", "Test Grave Forced", "Test Grave X", "Test Pick Bounce", "Test Pick Forced", "Test Bear", "Test Bear"}) {
+    for (const char *name :
+         {"Test Raise",        "Test Reanimate", "Test Hate",        "Test Hate Zone",   "Test Bounce Zone",
+          "Test Bounce",       "Test Aura",      "Test Slow",        "Test Cheat",       "Test Cheat Any",
+          "Test Flicker",      "Test Blink",     "Test Snatch",      "Test Steal",       "Test Millexile",
+          "Test Orphan",       "Test Top",       "Test Bottom",      "Test Drop",        "Test Grave Two",
+          "Test Grave Forced", "Test Grave X",   "Test Pick Bounce", "Test Pick Forced", "Test Bear",
+          "Test Bear",         "Persist",        "Evil Reawakened",  "Aether Gust"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -217,6 +248,9 @@ protected:
         server.library.addScript("slow", kSlow);
         server.library.addScript("aura", kAuraCard);
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
+        server.library.addScript("persist", kPersist);
+        server.library.addScript("evilreawakened", kEvilReawakened);
+        server.library.addScript("aethergust", kAetherGust);
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -1086,6 +1120,125 @@ TEST_F(ZoneEffectTest, GraveyardReanimationUnderTheCastersControlAndUndo)
     EXPECT_EQ(int(zone(players[2], ZoneNames::GRAVE)->getCards().size()), 1);
     EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bear"), 0);
     EXPECT_EQ(int(zone(players[0], ZoneNames::STACK)->getCards().size()), 1);
+}
+
+// CHANGEZONE-V2: "return it with N counters on it" (a missing amount is 1) and "its owner puts it on the top or bottom
+// of their library".
+TEST_F(ZoneEffectTest, ChangeZoneV2SupportCheck)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    for (const char *name : {"Persist", "Evil Reawakened", "Aether Gust"}) {
+        EXPECT_EQ(checkAbilityLink(face(name).abilities.first()), QStringList{}) << name;
+    }
+    const QString reanimate = "SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature | ";
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(reanimate + "WithCountersType$ P1P1,LIFELINK")),
+              QStringList{"param:ChangeZone.WithCounters"}); // a list of counter types
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(reanimate + "WithCountersType$ Lifelink")),
+              QStringList{"param:ChangeZone.WithCounters"}); // the server does not grant keywords from counters
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse(reanimate + "WithCountersType$ P1P1 | WithCountersAmount$ X")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Battlefield | Destination$ Hand | "
+                                                       "ValidTgts$ Creature | WithCountersType$ P1P1"))
+                     .isEmpty());
+    // Deem Inferior: "second from the top or bottom" stays manual (its undo would not find the card).
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | ValidTgts$ Permanent.nonLand | AlternativeDecider$ "
+                                              "TargetedOwner | Origin$ Battlefield | "
+                                              "Destination$ Library | LibraryPosition$ 1 | DestinationAlternative$ "
+                                              "Library | LibraryPositionAlternative$ -1"))
+            .isEmpty());
+}
+
+TEST_F(ZoneEffectTest, PersistReturnsWithOneMinusCounterAndUndoes)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *spell = put(players[0], "Persist", ZoneNames::STACK);
+    ASSERT_TRUE(bear && spell);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    Server_CardZone *table = zone(players[0], ZoneNames::TABLE);
+    ASSERT_EQ(table->getCards().size(), 1);
+    Server_Card *back = table->getCards().first();
+    EXPECT_EQ(back->getCounter(back->counterIdForType("M1M1")), 1); // no WithCountersAmount$: one counter
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(table->getCards().size(), 0);
+    ASSERT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
+    Server_Card *again = zone(players[0], ZoneNames::GRAVE)->getCards().first();
+    EXPECT_EQ(again->getCounter(again->counterIdForType("M1M1")), 0);
+}
+
+TEST_F(ZoneEffectTest, EvilReawakenedReturnsWithTwoPlusCountersAndUndoes)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *spell = put(players[0], "Evil Reawakened", ZoneNames::STACK);
+    ASSERT_TRUE(bear && spell);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    Server_CardZone *table = zone(players[0], ZoneNames::TABLE);
+    ASSERT_EQ(table->getCards().size(), 1);
+    Server_Card *back = table->getCards().first();
+    EXPECT_EQ(back->getCounter(back->counterIdForType("P1P1")), 2);
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(table->getCards().size(), 0);
+    ASSERT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
+    Server_Card *again = zone(players[0], ZoneNames::GRAVE)->getCards().first();
+    EXPECT_EQ(again->getCounter(again->counterIdForType("P1P1")), 0);
+}
+
+TEST_F(ZoneEffectTest, AetherGustOwnerPutsThePermanentOnTheBottomAndUndoes)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Aether Gust", ZoneNames::STACK);
+    ASSERT_TRUE(bear && spell);
+    const int library = int(zone(players[1], ZoneNames::DECK)->getCards().size());
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveWith(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest request = requestOf(ges);
+    EXPECT_EQ(request.prompt().responder_player_id(), players[1]->getPlayerId()); // the owner decides
+    ASSERT_EQ(request.prompt().options_size(), 2);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1); // nothing moves before the answer
+
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[1], request.prompt().prompt_id(), {1}, done), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 0);
+    ASSERT_EQ(int(zone(players[1], ZoneNames::DECK)->getCards().size()), library + 1);
+    EXPECT_EQ(zone(players[1], ZoneNames::DECK)->getCards().last()->getName(), QStringLiteral("Test Bear"));
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    ASSERT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().first()->getName(), QStringLiteral("Test Bear"));
+    EXPECT_EQ(int(zone(players[1], ZoneNames::DECK)->getCards().size()), library);
+}
+
+TEST_F(ZoneEffectTest, AetherGustOwnerPutsTheSpellOnTopAndUndoes)
+{
+    startGame();
+    Server_Card *bearSpell = put(players[1], "Test Bear", ZoneNames::STACK);
+    Server_Card *spell = put(players[0], "Aether Gust", ZoneNames::STACK);
+    ASSERT_TRUE(bearSpell && spell);
+    const int library = int(zone(players[1], ZoneNames::DECK)->getCards().size());
+    ASSERT_EQ(arrow(players[0], spell, bearSpell), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveWith(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest request = requestOf(ges);
+    EXPECT_EQ(request.prompt().responder_player_id(), players[1]->getPlayerId());
+
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[1], request.prompt().prompt_id(), {0}, done), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::STACK)->getCards().size(), 0);
+    ASSERT_EQ(int(zone(players[1], ZoneNames::DECK)->getCards().size()), library + 1);
+    EXPECT_EQ(zone(players[1], ZoneNames::DECK)->getCards().first()->getName(), QStringLiteral("Test Bear"));
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    ASSERT_EQ(zone(players[1], ZoneNames::STACK)->getCards().size(), 1);
+    EXPECT_EQ(int(zone(players[1], ZoneNames::DECK)->getCards().size()), library);
 }
 
 } // namespace
