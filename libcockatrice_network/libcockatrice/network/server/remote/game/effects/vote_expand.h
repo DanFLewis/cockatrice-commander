@@ -9,10 +9,12 @@
 // is stored; undo reverts what the spliced chains did through their own steps. The rules side (which Vote links are
 // supported) is the Vote row of script_support.cpp.
 
+#include "../server_game.h"
 #include "../server_player.h"
 #include "../server_prompt.h"
 
 #include <QList>
+#include <algorithm>
 #include <QString>
 #include <QStringList>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -21,13 +23,33 @@
 namespace voteexpand
 {
 
-/// The voters of a `Defined$ Player` vote: every player still in the game, starting with @p caster.
+/// The voters of a `Defined$ Player` vote: every player still in the game, starting with @p caster and going on in
+/// turn order (701.38a), which is seat order, backwards while turn order is reversed (as Server_Game::nextTurn walks).
 inline QList<Server_Player *> votersFrom(Server_Player *caster, const QList<Server_Player *> &players)
 {
+    QList<Server_Player *> seated;
+    if (const Server_Game *game = caster->getGame()) {
+        QList<int> seats = game->getSeatOrder();
+        if (game->isTurnOrderReversed()) {
+            std::reverse(seats.begin(), seats.end());
+        }
+        for (int id : seats) {
+            for (Server_Player *p : players) {
+                if (p->getPlayerId() == id) {
+                    seated.append(p);
+                }
+            }
+        }
+    }
+    for (Server_Player *p : players) {
+        if (!seated.contains(p)) {
+            seated.append(p);
+        }
+    }
     QList<Server_Player *> voters;
-    const int start = qMax(0, int(players.indexOf(caster)));
-    for (int i = 0; i < players.size(); ++i) {
-        voters.append(players.at((start + i) % players.size()));
+    const int start = qMax(0, int(seated.indexOf(caster)));
+    for (int i = 0; i < seated.size(); ++i) {
+        voters.append(seated.at((start + i) % seated.size()));
     }
     return voters;
 }
