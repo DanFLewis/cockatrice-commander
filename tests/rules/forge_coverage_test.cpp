@@ -17,6 +17,7 @@
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/trigger_spec.h>
+#include <libcockatrice/rules/valid_selector.h>
 
 using namespace rules;
 
@@ -89,6 +90,9 @@ TEST(ForgeCoverage, Report)
     // Cost parsing (plan-mana-costs.md S1): face ManaCost and every A: Cost$.
     int manaCosts = 0, manaCostsParsed = 0, abilityCosts = 0, abilityCostsParsed = 0, costsV1 = 0;
     QHash<QString, int> costReasons;
+    // ValidTgts$ audit (informational): every ValidTgts$ value on abilities and SVar chain links, parsed as a selector.
+    int tgtLines = 0, tgtSupported = 0;
+    QHash<QString, int> tgtReasons, tgtUnsupportedValues;
     struct ApiTally
     {
         int chains = 0, supported = 0;
@@ -141,6 +145,32 @@ TEST(ForgeCoverage, Report)
                 costsV1 += c.isSupported() ? 1 : 0;
                 for (const QString &r : c.unsupportedReasons()) {
                     costReasons[r]++;
+                }
+            }
+            {
+                const auto auditTgts = [&](const ScriptAbility &line) {
+                    if (!line.isValid() || !line.has(QStringLiteral("ValidTgts"))) {
+                        return;
+                    }
+                    ++tgtLines;
+                    const QString value = line.param(QStringLiteral("ValidTgts")).trimmed();
+                    const ValidSelector sel = ValidSelector::parse(value, true);
+                    if (sel.isSupported()) {
+                        ++tgtSupported;
+                        return;
+                    }
+                    tgtUnsupportedValues[value]++;
+                    for (const QString &r : sel.unsupported) {
+                        tgtReasons[r]++;
+                    }
+                };
+                for (const ScriptAbility &ab : face.abilities) {
+                    auditTgts(ab);
+                }
+                for (auto it = face.svars.cbegin(); it != face.svars.cend(); ++it) {
+                    if (it.value().contains(QLatin1String("ValidTgts$"))) {
+                        auditTgts(ScriptAbility::parse(it.value()));
+                    }
                 }
             }
             const FaceSupport support = checkSupport(face);
@@ -331,7 +361,18 @@ TEST(ForgeCoverage, Report)
       << percent(abilitiesSupported, abilities) << ")\n";
     s << "Spell abilities (SP$) supported: " << spellsSupported << " / " << spells << " ("
       << percent(spellsSupported, spells) << ")\n";
-    s << "(Upper bound: ValidTgts$ values are not checked yet; ValidCards$ is.)\n";
+    s << "(Upper bound: ValidTgts$ values do not veto an ability; the informational audit below counts the ones the "
+         "selector parser cannot read. ValidCards$ is checked.)\n";
+    s << "ValidTgts$ audit (informational, does not change any count above): " << tgtSupported << " / " << tgtLines
+      << " values parse as supported selectors (" << percent(tgtSupported, tgtLines) << "); "
+      << (tgtLines - tgtSupported) << " do not\n";
+    for (const auto &[reason, count] : ranked(tgtReasons).mid(0, 15)) {
+        s << "  " << count << "\t" << reason << "\n";
+    }
+    s << "Top unsupported ValidTgts$ values:\n";
+    for (const auto &[value, count] : ranked(tgtUnsupportedValues).mid(0, 10)) {
+        s << "  " << count << "\t" << value << "\n";
+    }
     s << "\nWhitelisted APIs (A: chains that use them; supported; top blockers):\n";
     for (const char *api : {"Draw", "GainLife", "LoseLife", "DestroyAll", "Destroy", "ChangeZone", "DealDamage", "Token"}) {
         const ApiTally t = apiTally.value(QString::fromLatin1(api));
@@ -363,7 +404,9 @@ TEST(ForgeCoverage, Report)
     s << "\nCost parsing: " << manaCostsParsed << " / " << manaCosts << " face ManaCost: lines parse ("
       << percent(manaCostsParsed, manaCosts) << "), " << abilityCostsParsed << " / " << abilityCosts
       << " A: Cost$ values parse (" << percent(abilityCostsParsed, abilityCosts) << "); " << costsV1
-      << " ability costs payable by v1\n";
+      << " ability costs payable by v1\n"
+      << "Cost$ v1 payability gap (informational, never vetoes an ability): " << (abilityCosts - costsV1) << " of "
+      << abilityCosts << " A: Cost$ lines are not payable by v1; reasons, by lines:\n";
     for (const auto &[reason, count] : ranked(costReasons)) {
         s << "  " << count << "\t" << reason << "\n";
     }
