@@ -120,6 +120,12 @@ const char *kScripts[][2] = {
                      "Equipped creature gets +2/+0.\n"},
     {"isamaru", "Name:Isamaru, Hound of Konda\nManaCost:W\nTypes:Legendary Creature Dog\nPT:2/2\n"},
     {"cutthroat", "Name:Amphin Cutthroat\nManaCost:3 U\nTypes:Creature Salamander Rogue\nPT:2/4\n"},
+    {"wildgrowth", "Name:Wild Growth\nManaCost:G\nTypes:Enchantment Aura\nK:Enchant:Land\n"
+                   "T:Mode$ TapsForMana | ValidCard$ Card.AttachedBy | Execute$ TrigMana | TriggerZones$ Battlefield | "
+                   "Static$ True | TriggerDescription$ Whenever enchanted land is tapped for mana, its controller adds "
+                   "an additional {G}.\n"
+                   "SVar:TrigMana:DB$ ManaReflected | ColorOrType$ Type | Produced$ G | Defined$ TriggeredActivator\n"},
+    {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"bears", "Name:Grizzly Bears\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -127,7 +133,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Mithril Coat", "Cloak and Dagger", "Vulshok Battlemaster", "Aura Finesse", "Holy Strength",
-                             "Bonesplitter", "Isamaru, Hound of Konda", "Amphin Cutthroat"}) {
+                             "Bonesplitter", "Isamaru, Hound of Konda", "Amphin Cutthroat", "Wild Growth", "Forest"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -419,7 +425,7 @@ TEST_F(AttachNonSpellTest, AuraFinesseMovesTheAuraToTheSecondTarget)
     EXPECT_EQ(aura->getParentCard(), bears);
 }
 
-TEST_F(AttachNonSpellTest, CloakAndDaggerStaysPutWhenTheRogueIsGone)
+TEST_F(AttachNonSpellTest, CloakAndDaggerIsRefusedWhenTheRogueIsGone)
 {
     startGame();
     Server_Card *cloak = put(players[0], "Cloak and Dagger", ZoneNames::TABLE);
@@ -432,9 +438,34 @@ TEST_F(AttachNonSpellTest, CloakAndDaggerStaysPutWhenTheRogueIsGone)
     GameEventStorage ges;
     ASSERT_EQ(players[0]->moveCard(ges, table, {&move}, players[0]->getZones().value(ZoneNames::GRAVE), 0, 0),
               Response::RespOk);
-    (void)resolve(players[0], offer); // the triggering card left: nothing to attach to
+    EXPECT_NE(resolve(players[0], offer), Response::RespOk); // the triggering card left: refused, attach by hand
     EXPECT_EQ(cloak->getParentCard(), nullptr);
     EXPECT_EQ(cloak->getZone(), table);
+}
+
+TEST_F(AttachNonSpellTest, AuraFinesseRefusesAHostTheAurasEnchantRules)
+{
+    startGame();
+    Server_Card *forest = put(players[0], "Forest", ZoneNames::TABLE);
+    Server_Card *bears = put(players[0], "Grizzly Bears", ZoneNames::TABLE);
+    Server_Card *aura = put(players[0], "Wild Growth", ZoneNames::TABLE);
+    Command_AttachCard attach;
+    attach.set_start_zone(ZoneNames::TABLE);
+    attach.set_card_id(aura->getId());
+    attach.set_target_player_id(players[0]->getPlayerId());
+    attach.set_target_zone(ZoneNames::TABLE);
+    attach.set_target_card_id(forest->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdAttachCard(attach, rc, ges), Response::RespOk);
+
+    const int handBefore = players[0]->getZones().value(ZoneNames::HAND)->getCards().size();
+    Server_Card *spell = put(players[0], "Aura Finesse", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, aura), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, bears), Response::RespOk);
+    EXPECT_NE(resolve(players[0], spell), Response::RespOk); // Enchant land: a creature isn't a legal host
+    EXPECT_EQ(aura->getParentCard(), forest);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), handBefore); // no draw either
 }
 
 TEST_F(AttachNonSpellTest, WithAutomationOffNothingIsOfferedAndAttachingByHandWorks)

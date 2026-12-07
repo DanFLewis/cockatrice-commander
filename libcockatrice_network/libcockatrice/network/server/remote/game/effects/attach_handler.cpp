@@ -298,8 +298,8 @@ public:
                 }
                 continue;
             }
-            if (card->getDestroyOnZoneChange() || card->getFaceDown() || card->isOfferedTrigger()) {
-                return QStringLiteral("a copy or face-down permanent is attached by hand");
+            if (card->getFaceDown() || card->isOfferedTrigger()) {
+                return QStringLiteral("a face-down permanent is attached by hand");
             }
             if (const QString reason = attachRefusal(*ctx.library, card, host, hostYours); !reason.isEmpty()) {
                 return reason;
