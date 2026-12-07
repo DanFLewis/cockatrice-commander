@@ -7,6 +7,7 @@
 
 #include "../effect_registry.h"
 #include "../count_expr.h"
+#include "../target_spec.h"
 #include "../valid_selector.h"
 
 namespace rules
@@ -51,13 +52,23 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
     static const QSet<QString> allowed = {"DigNum",          "ChangeNum",      "NoReveal",       "ChangeValid",
                                           "DestinationZone", "DestinationZone2", "LibraryPosition", "LibraryPosition2",
                                           "Reveal",          "RememberChanged", "RestRandomOrder", "SkipReorder",
-                                          "Defined"};
+                                          "Defined",         "ValidTgts",      "Tapped",         "ExileFaceDown",
+                                          "WithMayLook"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    // DIG-PARAMS: a targeted Dig looks at one target player's library (`ValidTgts$ Player` or `Opponent`); the caster
+    // still chooses, as in Forge without Choser$. Card targets stay manual.
+    const bool targeted = ability.has(QStringLiteral("ValidTgts"));
+    if (targeted) {
+        const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        if (spec.players == TargetSpec::None || !spec.cardTerms.isEmpty() || !spec.isSupported()) {
+            reasons.append(QStringLiteral("valid:%1").arg(ability.param(QStringLiteral("ValidTgts"))));
+        }
+    }
     // DigNum may be an amount the server works out when the Dig resolves (`X`, `Count$...`): it is checked against the cap then.
     bool digNumIsInteger = false;
     ability.param(QStringLiteral("DigNum")).trimmed().toInt(&digNumIsInteger);
     const CountExpr digNum = (!digNumIsInteger && svars) ? CountExpr::parseAmount(ability.param(QStringLiteral("DigNum")), *svars) : CountExpr();
-    if (digNumIsInteger || !digNum.isSupported() || digNum.usesTarget() || digNum.usesTriggerLifeAmount() ||
+    if (digNumIsInteger || !digNum.isSupported() || (digNum.usesTarget() && !targeted) || digNum.usesTriggerLifeAmount() ||
         digNum.usesTriggerDamageAmount() || digNum.usesTriggeredCard()) {
         checkCount(ability, QStringLiteral("DigNum"), reasons);
     }
@@ -113,6 +124,19 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
             reasons.append(QStringLiteral("param:Dig.") + key);
         }
     }
+    // DIG-PARAMS: Tapped$ puts the picked cards onto the battlefield tapped; ExileFaceDown$ exiles face down (picked or
+    // rest, whichever goes to exile) and WithMayLook$ lets the looker see those face-down cards.
+    const QString destination2 = ability.param(QStringLiteral("DestinationZone2"), QStringLiteral("Library")).trimmed();
+    auto flag = [&](const QString &key, bool valid) {
+        if (ability.has(key) && (ability.param(key).trimmed() != QLatin1String("True") || !valid)) {
+            reasons.append(QStringLiteral("param:Dig.") + key);
+        }
+    };
+    flag(QStringLiteral("Tapped"), destination == QLatin1String("Battlefield"));
+    const bool toExile = destination == QLatin1String("Exile") || destination2 == QLatin1String("Exile");
+    flag(QStringLiteral("ExileFaceDown"), toExile);
+    flag(QStringLiteral("WithMayLook"),
+         toExile && ability.param(QStringLiteral("ExileFaceDown")).trimmed() == QLatin1String("True"));
     return reasons;
 }
 
