@@ -185,6 +185,8 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     facts.attacking = card->getAttacking();
     facts.kickedKnown = card->getTimesKicked() >= 0; // recorded by CostPayer when the kicker was paid or declined
     facts.kicked = card->getTimesKicked() > 0;
+    facts.evokedKnown = true; // set by CostPayer when the evoke cost was paid; unpaid means not evoked
+    facts.evoked = card->isEvoked();
     facts.castFromKnown = !card->getCastFromZone().isEmpty();
     facts.castFromZone = card->getCastFromZone();
     facts.commanderKnown = true;

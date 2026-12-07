@@ -1379,7 +1379,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         // ALT-S3: `Condition$ Kicked` runs the link only when the server recorded a kick; an unknown count is manual.
         const bool kickedGate = rules::hasKickedCondition(rawLink);
-        const rules::ScriptAbility link = kickedGate ? rules::withoutKickedCondition(rawLink) : rawLink;
+        const rules::ScriptAbility link =
+            kickedGate || rules::hasEvokedCondition(rawLink) ? rules::withoutKickedCondition(rawLink) : rawLink;
         if (kickedGate) {
             if (card->getTimesKicked() < 0) {
                 halted = true;
@@ -1387,6 +1388,17 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 return;
             }
             if (card->getTimesKicked() == 0) {
+                followSubAbility(rawLink);
+                return;
+            }
+        }
+        // KW-EVOKE: `Condition$ Evoked` runs the link only when the permanent was cast for its evoke cost. A trigger's
+        // token stands for its source card.
+        if (rules::hasEvokedCondition(rawLink)) {
+            const Server_Card *evokeSource = card->isOfferedTrigger() && card->getOfferedTriggerSource()
+                                                 ? card->getOfferedTriggerSource()
+                                                 : card;
+            if (!evokeSource->isEvoked()) {
                 followSubAbility(rawLink);
                 return;
             }

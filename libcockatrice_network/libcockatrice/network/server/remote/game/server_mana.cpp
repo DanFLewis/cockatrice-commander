@@ -1151,7 +1151,8 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
             source->setLoyaltyPaidEpoch(record.loyaltyPrevEpoch);
         }
     }
-    if ((record.xRecorded || record.kickRecorded || record.paidRecorded || record.giftRecorded) &&
+    if ((record.xRecorded || record.evokeRecorded || record.kickRecorded || record.paidRecorded ||
+         record.giftRecorded) &&
         record.kind == ManaRecord::PayCost) {
         if (Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr)) {
             if (Server_Card *spell = stack->getCard(record.cardId)) {
@@ -1160,6 +1161,9 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
                 }
                 if (record.xRecorded) {
                     spell->setXPaid(-1);
+                }
+                if (record.evokeRecorded) {
+                    spell->setEvoked(false);
                 }
                 if (record.kickRecorded) {
                     spell->setKickerPaid(-1, false);
@@ -1182,7 +1186,7 @@ const QStringList kCostKeywords = {
     QStringLiteral("Delve"),     QStringLiteral("Affinity"),
     QStringLiteral("Improvise"), QStringLiteral("Emerge"),   QStringLiteral("Kicker"),
     QStringLiteral("Multikicker"), QStringLiteral("Buyback"), QStringLiteral("Flashback"),
-    QStringLiteral("Evoke"),     QStringLiteral("Overload"), QStringLiteral("Escape"),
+    QStringLiteral("Overload"),  QStringLiteral("Escape"),
     QStringLiteral("Foretell"),  QStringLiteral("AlternativeCost"), QStringLiteral("OptionalCost"),
 };
 
@@ -1789,6 +1793,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
         cost = chosen->cost;
         result.altCharged = true;
+        result.evokeCharged = chosen->evoke;
         {
             QStringList written;
             for (const rules::ManaShard &shard : chosen->cost.mana.shards) {
@@ -2321,6 +2326,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (result.giftCharged) {
         spell->setGiftPromisedTo(result.giftValue);
         record.giftRecorded = true;
+    }
+    if (result.evokeCharged) {
+        spell->setEvoked(true);
+        record.evokeRecorded = true;
     }
     if (result.kickCharged || result.buybackCharged) {
         spell->setKickerPaid(result.kickCharged ? result.kicksValue : spell->getTimesKicked(), result.buybackCharged);
