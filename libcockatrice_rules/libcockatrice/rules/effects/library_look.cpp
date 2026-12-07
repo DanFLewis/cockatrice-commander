@@ -79,7 +79,10 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
         }
     }
     if (ability.has(QStringLiteral("ChangeValid"))) {
-        for (const QString &part : ValidSelector::parse(ability.param(QStringLiteral("ChangeValid"))).unsupported) {
+        for (const QString &part : ValidSelector::parse(ability.param(QStringLiteral("ChangeValid")),
+                                         svars && svars->contains(QStringLiteral("X")) &&
+                                             CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported())
+                                 .unsupported) {
             reasons.append(QStringLiteral("valid:") + part);
         }
     }

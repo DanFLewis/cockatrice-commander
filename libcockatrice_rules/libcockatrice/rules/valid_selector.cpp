@@ -286,6 +286,8 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
                                         "wasCastFromYourHandByYou",
                                         "IsCommander", "IsNotCommander", "ChosenType", "ChosenColor", "IsRemembered", "!IsRemembered", "StrictlyOther",
                                         "inZoneStack", "TargetedPlayerCtrl"};
+    // VALID-SELECTOR-EXT: card-state properties the server reads from the card's facts.
+    static const QSet<QString> stateProps = {"wasDealtDamageThisTurn", "equipped", "Attached", "!equipped", "!Attached"};
     ValidSelector selector;
     selector.source = text.trimmed();
     for (const QString &alternative : text.trimmed().split(QLatin1Char(','))) {
@@ -316,7 +318,7 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
                     selector.unsupported.append(prop); // X and Y in one selector: only one value is read
                 }
             }
-            if (!props.contains(prop) && !negatedType && !isColorProp(prop) && !typeProps().contains(prop) && !subtypeProps().contains(prop) &&
+            if (!props.contains(prop) && !stateProps.contains(prop) && !negatedType && !isColorProp(prop) && !typeProps().contains(prop) && !subtypeProps().contains(prop) &&
                 !parseCounterProp(prop, counterOp, number, counterKind) && !numeric &&
                 !parseKeywordProp(prop, keyword, flag)) {
                 selector.unsupported.append(prop);
@@ -356,6 +358,13 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
         } else if (prop == QLatin1String("EquippedBy") || prop == QLatin1String("EnchantedBy") ||
                    prop == QLatin1String("AttachedBy")) {
             m = card.sourceAttachedTo ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("wasDealtDamageThisTurn")) {
+            m = !card.dealtDamageKnown ? Match::Unknown : card.dealtDamage ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("equipped") || prop == QLatin1String("!equipped")) {
+            m = !card.equippedKnown ? Match::Unknown : (card.equipped == (prop == QLatin1String("equipped"))) ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("Attached") || prop == QLatin1String("!Attached")) {
+            m = !card.attachedKnown ? Match::Unknown : (card.attached == (prop == QLatin1String("Attached"))) ? Match::Yes : Match::No;
+
         } else if (prop == QLatin1String("!EquippedBy") || prop == QLatin1String("!EnchantedBy") ||
                    prop == QLatin1String("!AttachedBy")) {
             m = card.sourceAttachedTo ? Match::No : Match::Yes;
