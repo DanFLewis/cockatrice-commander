@@ -13,6 +13,7 @@
 
 #include "../effect_handler.h"
 #include "../effect_support.h"
+#include "token_replace.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"

@@ -127,7 +127,7 @@ protected:
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
         }
-        server.library.addTokenScript("incubator_c_0_0_a_phyrexian", "Name:Incubator Token
+        server.library.addTokenScript("incubator_c_0_0_a_phyrexian", R"(Name:Incubator Token
 ManaCost:no cost
 Types:Artifact Incubator
 A:AB$ SetState | Cost$ 2 | Mode$ Transform | SpellDescription$ Transform this token.
@@ -141,7 +141,7 @@ ManaCost:no cost
 Types:Artifact Creature Phyrexian
 PT:0/0
 Oracle:
-");
+)");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
