@@ -131,6 +131,7 @@ set(MOVECARD_STANDARD_TESTS
   repl_untap_prevent_test
   replace_qw_test
   reverse_card_move_test
+  ring_tempts_test
   rules_integration_test
   sac_discard_mode_test
   saga_chapters_test
