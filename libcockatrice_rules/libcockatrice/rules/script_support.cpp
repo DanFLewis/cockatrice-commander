@@ -138,10 +138,11 @@ bool takesSeveralTargets(const QString &api)
 bool takesDefinedCards(const QString &api)
 {
     return api == QLatin1String("Pump") || api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone") ||
-           api == QLatin1String("Animate") || api == QLatin1String("Fight") ||
-           api == QLatin1String("GainControl") || api == QLatin1String("SetState") || api == QLatin1String("Tap") ||
-           api == QLatin1String("Untap") || api == QLatin1String("PutCounter") ||
-           api == QLatin1String("MultiplyCounter") || api == QLatin1String("RemoveCounter") || api == QLatin1String("Phases");
+           api == QLatin1String("Animate") || api == QLatin1String("Fight") || api == QLatin1String("GainControl") ||
+           api == QLatin1String("SetState") || api == QLatin1String("Tap") || api == QLatin1String("Untap") ||
+           api == QLatin1String("PutCounter") || api == QLatin1String("SacrificeAll") ||
+           api == QLatin1String("MultiplyCounter") || api == QLatin1String("RemoveCounter") ||
+           api == QLatin1String("Phases");
 }
 
 /// `Valid <selector>` forms of Defined$ for the effects that act on any number of permanents.
@@ -316,7 +317,9 @@ const QSet<QString> &computedAmountParams()
 bool amountIsComputable(const ScriptAbility &ability, const QString &key, const QString &value,
                         const QMap<QString, QString> *svars, const TriggerScope &triggerScope, bool hasTarget)
 {
-    if (!svars || !computedAmountParams().contains(key)) {
+    // EXPR-AMOUNTS-3: a Sacrifice's Amount is read through the same amountOf as the other computed amounts.
+    const bool sacrificeAmount = ability.api == QLatin1String("Sacrifice") && key == QLatin1String("Amount");
+    if (!svars || !(computedAmountParams().contains(key) || sacrificeAmount)) {
         return false;
     }
     const CountExpr expr = CountExpr::parseAmount(value, *svars);
@@ -616,7 +619,9 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             continue;
         }
         if (key == QLatin1String("LibraryPosition") && allowed.contains(key) && value.trimmed() != QLatin1String("0") &&
-            value.trimmed() != QLatin1String("-1")) {
+            value.trimmed() != QLatin1String("-1") &&
+            !(value.trimmed() == QLatin1String("1") && ability.api == QLatin1String("ChangeZone") &&
+              ability.has(QStringLiteral("AlternativeDecider")))) { // CHANGEZONE-V3: zone.cpp checks the rest
             reasons.append(QStringLiteral("expr:%1.%2").arg(ability.api, key));
             continue;
         }
@@ -918,7 +923,11 @@ void checkChain(const CardFace &face,
                        depth + 1);
         }
     }
-    if (ability.api == QLatin1String("Play") && !flow.remembers &&
+    // REMEMBERED-PLAY: a `Valid$` without IsRemembered plus a `ValidZone$` picks from a zone (Baral's Expertise) and
+    // reads no remembering.
+    const bool playZonePool = ability.has(QStringLiteral("Valid")) && ability.has(QStringLiteral("ValidZone")) &&
+                              !ability.param(QStringLiteral("Valid")).contains(QLatin1String("IsRemembered"));
+    if (ability.api == QLatin1String("Play") && !flow.remembers && !playZonePool &&
         ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self")) {
         reasons.append(QStringLiteral("param:Play.nothing-remembered"));
     }
@@ -1310,13 +1319,13 @@ ActivationRestriction ActivationRestriction::parse(const ScriptAbility &ability)
 
 bool isIgnoredParam(const QString &key)
 {
-    static const QSet<QString> ignored = {"TgtPrompt", "PrecostDesc", "CostDesc", "IsCurse", "DeckHints",
-                                                  // PW-LOYALTY: marks a loyalty ability; the loyalty cost and the once-per-turn
-                                                  // limit are enforced where the ability is activated and paid
-                                                  "Planeswalker", "Ultimate",
-                                                  // ACTIVATION-LIMIT: timing restrictions, enforced where the ability is
-                                                  // activated (server_abilities.cpp); values judged by ActivationRestriction
-                                                  "ActivationLimit", "SorcerySpeed"};
+    static const QSet<QString> ignored = {"TgtPrompt", "SacMessage", "PrecostDesc", "CostDesc", "IsCurse", "DeckHints",
+                                          // PW-LOYALTY: marks a loyalty ability; the loyalty cost and the once-per-turn
+                                          // limit are enforced where the ability is activated and paid
+                                          "Planeswalker", "Ultimate",
+                                          // ACTIVATION-LIMIT: timing restrictions, enforced where the ability is
+                                          // activated (server_abilities.cpp); values judged by ActivationRestriction
+                                          "ActivationLimit", "SorcerySpeed"};
     return key.startsWith(QLatin1String("AI")) || key.endsWith(QLatin1String("Description")) ||
            key.endsWith(QLatin1String("Desc")) ||
            ignored.contains(key);

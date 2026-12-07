@@ -5,12 +5,12 @@
 #include "server_card_effects.h"
 #include "server_trigger_offers.h"
 
-#include <libcockatrice/rules/player_spec.h>
-#include <libcockatrice/rules/token_effect.h>
-
 #include <QList>
 #include <QPair>
 #include <QString>
+#include <libcockatrice/rules/player_spec.h>
+#include <libcockatrice/rules/token_effect.h>
+#include <libcockatrice/rules/zone_move_spec.h>
 
 class GameEventStorage;
 class Server_Card;
@@ -90,6 +90,13 @@ void moveCards(GameEventStorage &ges,
                Server_CardZone *to,
                int x,
                const QString &activeFace = QString());
+
+/// CHANGEZONE-V3: where a card put in a library at @p destinationX (0 top, -1 bottom, n from the top) sits now, in a
+/// library of @p size cards (the position clamps to the last card when the library was short).
+inline int libraryIndexOf(int destinationX, int size)
+{
+    return destinationX == -1 ? size - 1 : qMin(qMax(0, destinationX), size - 1);
+}
 
 /// The card's state before a resolve moves it, for undo.
 ResolveSnapshotCard snapshotCard(const Server_Card *card,

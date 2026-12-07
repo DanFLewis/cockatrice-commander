@@ -122,6 +122,7 @@ set(MOVECARD_STANDARD_TESTS
   pump_defined_test
   reconnect_test
   regenerate_test
+  remembered_play_test
   repeat_each_test
   repl_untap_prevent_test
   replace_qw_test

@@ -2291,6 +2291,7 @@ void Server_Game::setActivePlayer(int _activePlayer)
         spellsCastLastTurn.insert(it.key(), it.value().size());
     }
     spellsCastThisTurn.clear();
+    lastTurnHistory = turnHistory;
     turnHistory = std::make_shared<rules::TurnHistory>();
     historyAtCommandStart = turnHistory;
     ++turnHistoryEpoch;
