@@ -284,14 +284,43 @@ ValidSelector::PlayerWord ValidSelector::parsePlayerWord(const QString &text)
 
 ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY)
 {
-    static const QSet<QString> props = {"YouCtrl", "OppCtrl", "YouDontCtrl", "Other",
-                                        "Self",    "tapped",  "untapped", "EquippedBy",
-                                        "EnchantedBy", "AttachedBy", "!EquippedBy", "!EnchantedBy", "!AttachedBy", "YouOwn", "OppOwn", "attacking", "blocking", "unblocked",
-                                        "nonToken", "!token", "token", "kicked", "evoked",
-                                        "wasCastFromHand", "wasCastFromYourHand",
+    static const QSet<QString> props = {"YouCtrl",
+                                        "OppCtrl",
+                                        "YouDontCtrl",
+                                        "Other",
+                                        "Self",
+                                        "tapped",
+                                        "untapped",
+                                        "EquippedBy",
+                                        "EnchantedBy",
+                                        "AttachedBy",
+                                        "!EquippedBy",
+                                        "!EnchantedBy",
+                                        "!AttachedBy",
+                                        "YouOwn",
+                                        "OppOwn",
+                                        "attacking",
+                                        "blocking",
+                                        "unblocked",
+                                        "nonToken",
+                                        "!token",
+                                        "token",
+                                        "kicked",
+                                        "evoked",
+                                        "wasCastFromHand",
+                                        "wasCastFromYourHand",
                                         "wasCastFromYourHandByYou",
-                                        "IsCommander", "IsNotCommander", "ChosenType", "ChosenColor", "IsRemembered", "!IsRemembered", "StrictlyOther",
-                                        "inZoneStack", "TargetedPlayerCtrl", "hasABasicLandType", "Historic"};
+                                        "IsCommander",
+                                        "IsNotCommander",
+                                        "ChosenType",
+                                        "ChosenColor",
+                                        "IsRemembered",
+                                        "!IsRemembered",
+                                        "StrictlyOther",
+                                        "inZoneStack",
+                                        "TargetedPlayerCtrl",
+                                        "hasABasicLandType",
+                                        "Historic"};
     // VALID-SELECTOR-EXT: card-state properties the server reads from the card's facts.
     static const QSet<QString> stateProps = {"wasDealtDamageThisTurn", "equipped", "Attached", "!equipped", "!Attached"};
     ValidSelector selector;
@@ -339,9 +368,11 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
 {
     // On the battlefield every card is a permanent, so Card and Permanent match anything.
     // A spell on the stack is a permanent spell only with a permanent type (an instant or sorcery spell is not).
-    Match result = (term.base == QLatin1String("Card") || (term.base == QLatin1String("Permanent") && !card.onStackZone && !card.offBattlefield))
+    Match result = (term.base == QLatin1String("Card") ||
+                    (term.base == QLatin1String("Permanent") && !card.onStackZone && !card.offBattlefield))
                        ? Match::Yes
-                       : term.base == QLatin1String("Permanent") ? hasPermanentType(card) : hasType(card, term.base);
+                   : term.base == QLatin1String("Permanent") ? hasPermanentType(card)
+                                                             : hasType(card, term.base);
     for (const QString &prop : term.props) {
         Match m = Match::Yes;
         if (prop == QLatin1String("YouCtrl")) {

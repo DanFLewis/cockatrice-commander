@@ -153,8 +153,37 @@ std::string makeDeck(bool withBanner)
     if (withBanner) {
         deck.setBannerCard(CardRef{"Test Leader"});
     }
-    for (const char *name : {"Test Charm", "Test Bear", "Test Crowd", "Test Pricey", "Test Tool", "Test Hag",
-                             "Test Demon", "Test Wrecker", "Test Channel", "Test King", "Test Targeted Reducer", "Otawara, Soaring City", "Test Petal", "Test Edict", "Test Mass Sac", "Test Ifbear", "Test Chk", "Test Unk", "Test Aimed", "Test Taxed", "Test Wizard", "Test Warrior", "Test Shifter", "Coveted Prize", "Ghalta, Primal Hunger", "Academy Journeymage", "Ajani's Response", "Frogmite", "Thoughtcast", "Diamond Weapon", "Shadow of Mortality"}) {
+    for (const char *name : {"Test Charm",
+                             "Test Bear",
+                             "Test Crowd",
+                             "Test Pricey",
+                             "Test Tool",
+                             "Test Hag",
+                             "Test Demon",
+                             "Test Wrecker",
+                             "Test Channel",
+                             "Test King",
+                             "Test Targeted Reducer",
+                             "Otawara, Soaring City",
+                             "Test Petal",
+                             "Test Edict",
+                             "Test Mass Sac",
+                             "Test Ifbear",
+                             "Test Chk",
+                             "Test Unk",
+                             "Test Aimed",
+                             "Test Taxed",
+                             "Test Wizard",
+                             "Test Warrior",
+                             "Test Shifter",
+                             "Coveted Prize",
+                             "Ghalta, Primal Hunger",
+                             "Academy Journeymage",
+                             "Ajani's Response",
+                             "Frogmite",
+                             "Thoughtcast",
+                             "Diamond Weapon",
+                             "Shadow of Mortality"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }

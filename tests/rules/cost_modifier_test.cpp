@@ -238,22 +238,25 @@ CardFacts gyCard(const QStringList &types)
 TEST(CostModifierAmountX, PermanentCardsInYourGraveyardSkipInstantsAndSorceries)
 {
     const QMap<QString, QString> svars = {{"X", "Count$ValidGraveyard Permanent.YouOwn"}};
-    const CostModifier m = CostModifier::parse(
-        ScriptAbility::parse(QStringLiteral("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X | EffectZone$ All")),
-        svars);
+    const CostModifier m =
+        CostModifier::parse(ScriptAbility::parse(QStringLiteral(
+                                "Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X | EffectZone$ All")),
+                            svars);
     ASSERT_TRUE(m.isSupported());
     ASSERT_TRUE(m.counted);
     BoardView board;
-    board.yourGraveyard = {gyCard({"Creature"}), gyCard({"Instant"}), gyCard({"Artifact"}), gyCard({"Sorcery"}), gyCard({"Land"})};
+    board.yourGraveyard = {gyCard({"Creature"}), gyCard({"Instant"}), gyCard({"Artifact"}), gyCard({"Sorcery"}),
+                           gyCard({"Land"})};
     EXPECT_EQ(m.count.evaluate(board), 3);
 }
 
 TEST(CostModifierAmountX, HistoricCardsCountLegendaryArtifactAndSaga)
 {
     const QMap<QString, QString> svars = {{"X", "Count$ValidGraveyard Card.Historic+YouOwn"}};
-    const CostModifier m = CostModifier::parse(
-        ScriptAbility::parse(QStringLiteral("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X | EffectZone$ All")),
-        svars);
+    const CostModifier m =
+        CostModifier::parse(ScriptAbility::parse(QStringLiteral(
+                                "Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X | EffectZone$ All")),
+                            svars);
     ASSERT_TRUE(m.isSupported());
     BoardView board;
     board.yourGraveyard = {gyCard({"Legendary", "Creature"}), gyCard({"Creature"}), gyCard({"Artifact"}),
@@ -263,10 +266,12 @@ TEST(CostModifierAmountX, HistoricCardsCountLegendaryArtifactAndSaga)
 
 TEST(CostModifierAmountX, StartingLifeMinusLifeTotal)
 {
-    const QMap<QString, QString> svars = {{"X", "SVar$Z/Minus.Y"}, {"Y", "Count$YourLifeTotal"}, {"Z", "Count$YourStartingLife"}};
-    const CostModifier m = CostModifier::parse(
-        ScriptAbility::parse(QStringLiteral("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X | EffectZone$ All")),
-        svars);
+    const QMap<QString, QString> svars = {
+        {"X", "SVar$Z/Minus.Y"}, {"Y", "Count$YourLifeTotal"}, {"Z", "Count$YourStartingLife"}};
+    const CostModifier m =
+        CostModifier::parse(ScriptAbility::parse(QStringLiteral(
+                                "Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X | EffectZone$ All")),
+                            svars);
     ASSERT_TRUE(m.isSupported());
     BoardView board;
     EXPECT_FALSE(m.count.evaluate(board).has_value()); // the server did not fill the life totals: stays manual
