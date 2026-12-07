@@ -40,11 +40,30 @@ struct UnlessSpec
     /// once for each counter of that type on the source (including PutCounter links earlier in the same resolve).
     QString perCounter;
     QStringList unsupported;     ///< why the server does not automate it, as `unless:...` reasons
+    /// UNLESS-COSTS: UnlessPayer$ as written (`You` when none), the Defined$ of paymentLink().
+    QString payerText;
+    /// UNLESS-COSTS: the cost is one non-mana part (`Discard<N/V>`, `Sac<N/V>`, `PayLife<N>`, `DamageYou<N>`) with a
+    /// literal amount and no mana. The payer pays it through paymentLink(), which the resolver runs before the effect.
+    bool hasPart = false;
+    CostPart part;
 
     [[nodiscard]] bool isSupported() const
     {
         return present && unsupported.isEmpty();
     }
+
+    /// The cost is mana only (Ward pays nothing else).
+    [[nodiscard]] bool manaOnly() const
+    {
+        return !hasPart;
+    }
+
+    /// UNLESS-COSTS: the link that makes the payer pay part (Discard, Sacrifice, LoseLife or DealDamage with
+    /// Defined$ payerText), so its picks, moves and undo are the effect handlers' own. Invalid without hasPart.
+    [[nodiscard]] ScriptAbility paymentLink() const;
+
+    /// UNLESS-COSTS: how a prompt names part (`discard a card`, `sacrifice 2 Creature`, `pay 3 life`).
+    [[nodiscard]] QString partText() const;
 
     /// Reads the Unless parameters of @p link. A Counter link's payer defaults to the countered spell's controller
     /// (COUNTER-UNLESS), any other link's to the caster. With @p svars, a cost naming an SVar of the face (`X`) is
