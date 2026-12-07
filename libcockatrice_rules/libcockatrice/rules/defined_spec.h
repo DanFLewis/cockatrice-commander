@@ -50,7 +50,12 @@ struct DefinedSpec
         Combined,  ///< `A & B`: the union of the parts (DEFINED-MORE)
         ChosenCard, ///< the cards a ChooseCard chose (CHOSEN-STATE)
         Imprinted,  ///< the cards imprinted on the source permanent (CHOSEN-STATE)
-        PlayerPart  ///< `You`, `Player`, `Opponent` as one part of a Combined value: names players, no cards
+        PlayerPart, ///< `You`, `Player`, `Opponent` as one part of a Combined value: names players, no cards
+        /// LKI-TRIGGERED: TriggeredNewCard / TriggeredNewCardLKICopy: the event card as the object it became in the zone it
+        /// moved to (a dies trigger's card in the graveyard); for an entering permanent, the permanent itself
+        TriggeredNew,
+        /// LKI-TRIGGERED: TriggeredAttacker / TriggeredAttackerLKICopy: the attacking creature of an attack or block trigger
+        TriggeredAttacker
     };
 
     Kind kind = Unsupported;
@@ -92,6 +97,16 @@ struct DefinedSpec
     [[nodiscard]] bool usesTriggered() const
     {
         return kind == Triggered || anyPart(&DefinedSpec::usesTriggered);
+    }
+    /// Reads the event card in its new zone (TriggeredNewCard*), so the trigger's event must hand one over.
+    [[nodiscard]] bool usesTriggeredNew() const
+    {
+        return kind == TriggeredNew || anyPart(&DefinedSpec::usesTriggeredNew);
+    }
+    /// Reads the attacking creature (TriggeredAttacker*), so the trigger must be an attack or block trigger.
+    [[nodiscard]] bool usesTriggeredAttacker() const
+    {
+        return kind == TriggeredAttacker || anyPart(&DefinedSpec::usesTriggeredAttacker);
     }
     /// The refusal reasons for @p api: empty when supported, else `defined:<api>.<form>` or the selector's `valid:` parts.
     /// @p allowValid says whether `Valid <selector>` is a form this API reads.
