@@ -25,4 +25,4 @@ target_include_directories(
                                 ${CMAKE_CURRENT_BINARY_DIR} # points to the generated headers
 )
 
-target_precompile_headers(libcockatrice_protocol PRIVATE "${CMAKE_SOURCE_DIR}/cmake/pch/qtcore_pch.h")
+target_precompile_headers(libcockatrice_protocol REUSE_FROM cockatrice_pch_qtcore)
