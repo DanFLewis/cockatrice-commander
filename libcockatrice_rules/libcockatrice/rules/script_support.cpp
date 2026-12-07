@@ -79,7 +79,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // UnlessCost$ (COUNTER-UNLESS) is read by UnlessSpec, not here.
         {"Counter", {"ValidTgts", "TargetType", "Destination", "LibraryPosition", "TargetMin", "TargetMax"}},
         // Named counters on cards (Server_Card::counterIdForType); the player counters (poison, energy) are not.
-        {"PutCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
+        {"PutCounter",
+         {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax", "DividedAsYouChoose"}},
         {"RemoveCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         {"PutCounterAll", {"CounterType", "CounterNum", "ValidCards"}},
         // Until-end-of-turn buffs with fixed amounts and plain keywords; the server keeps them in EndOfTurnBuff.

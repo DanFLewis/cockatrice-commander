@@ -87,7 +87,20 @@ public:
     {
         // The fighters: the Defined$ cards (TARGETS-NONE-2), then the link's own targets.
         QList<EffectTarget> fighterTargets;
-        if (link.has(QStringLiteral("Defined"))) {
+        // FIGHT-DIVIDED: Defined$ ParentTarget plus this link's own target: the earlier link's card fights it. With
+        // TargetMin$ 0 ("up to one") and nothing chosen there is no fight.
+        const bool parentFights =
+            ctx.targeted && link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ParentTarget");
+        if (parentFights) {
+            if (ctx.targets.isEmpty()) {
+                return {};
+            }
+            if (!ctx.parentTargetCard || !ctx.parentTargetController) {
+                return QStringLiteral(
+                    "the earlier target is not one creature on the battlefield; resolve the fight by hand");
+            }
+            fighterTargets.append({nullptr, ctx.parentTargetCard, ctx.parentTargetController});
+        } else if (link.has(QStringLiteral("Defined"))) {
             if (ctx.targeted && rules::DefinedSpec::parse(link.param(QStringLiteral("Defined"))).needsTarget()) {
                 return QStringLiteral("a fight can't name its own targets twice; resolve it by hand");
             }
