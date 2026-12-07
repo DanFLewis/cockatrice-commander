@@ -100,44 +100,14 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"forest", "Name:Forest
-Types:Basic Land Forest
-"},
-    {"convoker", "Name:Test Convoker
-ManaCost:2 W
-Types:Instant
-K:Convoke
-A:SP$ Draw | NumCards$ 1
-"},
-    {"plain", "Name:Test Plain
-ManaCost:2 W
-Types:Instant
-A:SP$ Draw | NumCards$ 1
-"},
-    {"bear", "Name:Test Bear
-ManaCost:1 G
-Types:Creature Bear
-PT:2/2
-"},
-    {"knight", "Name:Test Knight
-ManaCost:W
-Types:Creature Human Knight
-PT:1/1
-"},
-    {"gold", "Name:Test Gold
-ManaCost:W G
-Types:Creature Elf Knight
-PT:2/2
-"},
-    {"golem", "Name:Test Golem
-ManaCost:2
-Types:Artifact Creature Golem
-PT:2/2
-"},
-    {"rock", "Name:Test Rock
-ManaCost:2
-Types:Artifact
-"},
+    {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"convoker", "Name:Test Convoker\nManaCost:2 W\nTypes:Instant\nK:Convoke\nA:SP$ Draw | NumCards$ 1\n"},
+    {"plain", "Name:Test Plain\nManaCost:2 W\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"knight", "Name:Test Knight\nManaCost:W\nTypes:Creature Human Knight\nPT:1/1\n"},
+    {"gold", "Name:Test Gold\nManaCost:W G\nTypes:Creature Elf Knight\nPT:2/2\n"},
+    {"golem", "Name:Test Golem\nManaCost:2\nTypes:Artifact Creature Golem\nPT:2/2\n"},
+    {"rock", "Name:Test Rock\nManaCost:2\nTypes:Artifact\n"},
 };
 
 std::string makeDeck(bool withBanner)
