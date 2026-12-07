@@ -20,37 +20,39 @@ struct TriggerSpec
 {
     enum class Event
     {
-        None,    ///< not an event the server can see
-        Entered, ///< a card entered the battlefield
-        Dies,    ///< a card went from the battlefield to a graveyard
+        None,        ///< not an event the server can see
+        Entered,     ///< a card entered the battlefield
+        Dies,        ///< a card went from the battlefield to a graveyard
         ZoneChanged, ///< a card changed zones (other Origin$ / Destination$ combinations; triggers/changes_zone.cpp)
-        Phase,   ///< a turn phase or step began
-        Attacks, ///< a creature was declared as an attacker (Mode$ Attacks)
+        Phase,       ///< a turn phase or step began
+        Attacks,     ///< a creature was declared as an attacker (Mode$ Attacks)
         AttackersDeclared, ///< the attackers were confirmed (once per declaration; triggers/attackers_declared.cpp)
-        AttackerBlocked, ///< an attacker became blocked (once per attacker; triggers/attacker_blocked.cpp)
-        AttackerBlockedByCreature, ///< one blocker was declared for an attacker (triggers/attacker_blocked_by_creature.cpp)
-        AttackerUnblocked, ///< an attacker was left unblocked (triggers/attacker_unblocked.cpp)
-        SpellCast, ///< a card was cast from a hand or command zone (trigger_spellcast.h)
-        DamageDone, ///< a card dealt damage to a player or a permanent (triggers/damage_done.h)
-        Drawn,     ///< a player drew a card (the card is never named; triggers/drawn.cpp)
-        Taps,      ///< a permanent became tapped (triggers/taps.cpp)
-        Untaps,    ///< a permanent became untapped (triggers/untaps.cpp)
-        LifeGained, ///< a player's life total went up (triggers/life_gained.cpp)
-        LifeLost,   ///< a player's life total went down (triggers/life_lost.cpp)
+        AttackerBlocked,   ///< an attacker became blocked (once per attacker; triggers/attacker_blocked.cpp)
+        AttackerBlockedByCreature, ///< one blocker was declared for an attacker
+                                   ///< (triggers/attacker_blocked_by_creature.cpp)
+        AttackerUnblocked,         ///< an attacker was left unblocked (triggers/attacker_unblocked.cpp)
+        SpellCast,                 ///< a card was cast from a hand or command zone (trigger_spellcast.h)
+        DamageDone,                ///< a card dealt damage to a player or a permanent (triggers/damage_done.h)
+        Drawn,                     ///< a player drew a card (the card is never named; triggers/drawn.cpp)
+        Taps,                      ///< a permanent became tapped (triggers/taps.cpp)
+        Untaps,                    ///< a permanent became untapped (triggers/untaps.cpp)
+        LifeGained,                ///< a player's life total went up (triggers/life_gained.cpp)
+        LifeLost,                  ///< a player's life total went down (triggers/life_lost.cpp)
         BecomesTarget, ///< a permanent became the target of a spell or ability on a stack (triggers/becomes_target.cpp)
-        ChapterResolved,  ///< a Saga's final chapter ability resolved (Mode$ AbilityResolves; triggers/final_chapter.cpp)
+        ChapterResolved,  ///< a Saga's final chapter ability resolved (Mode$ AbilityResolves;
+                          ///< triggers/final_chapter.cpp)
         ChapterTriggered, ///< a Saga's final chapter was offered (Mode$ AbilityTriggered; triggers/final_chapter.cpp)
-        Discarded, ///< a card was discarded from a hand by an effect or cycling (triggers/discarded.cpp)
-        ChangesZoneAll, ///< one or more cards moved together between zones (triggers/changes_zone_all.cpp)
-        Cycled, ///< a card was cycled: discarded from a hand for its Cycling cost (triggers/cycled.cpp)
-        Blocks, ///< a creature was declared as a blocker, once per (blocker, attacker) pair (triggers/blocks.cpp)
-        Sacrificed, ///< a permanent was sacrificed by an effect or a mana ability's cost (triggers/sacrificed.cpp)
+        Discarded,        ///< a card was discarded from a hand by an effect or cycling (triggers/discarded.cpp)
+        ChangesZoneAll,   ///< one or more cards moved together between zones (triggers/changes_zone_all.cpp)
+        Cycled,           ///< a card was cycled: discarded from a hand for its Cycling cost (triggers/cycled.cpp)
+        Blocks,      ///< a creature was declared as a blocker, once per (blocker, attacker) pair (triggers/blocks.cpp)
+        Sacrificed,  ///< a permanent was sacrificed by an effect or a mana ability's cost (triggers/sacrificed.cpp)
         TapsForMana, ///< a permanent was tapped for mana through the server's mana path (triggers/taps_for_mana.cpp)
-        BecomeMonstrous, ///< a permanent became monstrous (triggers/become_monstrous.cpp)
-        TurnFaceUp, ///< a face-down permanent on a battlefield was turned face up (triggers/turn_face_up.cpp)
-        Scry,       ///< a player scried (triggers/library_look.cpp)
-        Surveil,    ///< a player surveilled (triggers/library_look.cpp)
-        LandPlayed, ///< a land was played as a land drop (triggers/land_played.cpp)
+        BecomeMonstrous,  ///< a permanent became monstrous (triggers/become_monstrous.cpp)
+        TurnFaceUp,       ///< a face-down permanent on a battlefield was turned face up (triggers/turn_face_up.cpp)
+        Scry,             ///< a player scried (triggers/library_look.cpp)
+        Surveil,          ///< a player surveilled (triggers/library_look.cpp)
+        LandPlayed,       ///< a land was played as a land drop (triggers/land_played.cpp)
         CounterAddedOnce, ///< counters of one kind were put on a permanent (triggers/counter_added_once.cpp)
     };
     enum class PlayerFilter

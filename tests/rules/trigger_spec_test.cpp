@@ -292,19 +292,66 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
             events.insert(int(rule.event));
         }
     }
-    EXPECT_EQ(names, (QSet<QString>{"ChangesZone", "Phase", "Attacks", "AttackersDeclared", "AttackerBlocked",
-                                     "AttackerBlockedByCreature", "AttackerUnblocked", "SpellCast", "DamageDone",
-                                     "Drawn", "Taps", "Untaps", "LifeGained", "LifeLost", "BecomesTarget",
-                                     "ChangesZoneAll", "Cycled", "FinalChapter", "Discarded", "Blocks", "Sacrificed",
-                                     "TapsForMana", "TurnFaceUp", "BecomeMonstrous", "Scry", "Surveil", "LandPlayed",
-                                     "CounterAddedOnce"}));
-    EXPECT_EQ(apis, (QSet<QString>{"ChangesZone", "Phase", "Attacks", "AttackersDeclared", "AttackerBlocked",
-                                    "AttackerBlockedByCreature", "AttackerUnblocked", "SpellCast", "SpellCastOrCopy",
-                                    "DamageDone", "DamageDoneOnce", "DamageDealtOnce", "Drawn", "Taps", "Untaps",
-                                    "LifeGained", "LifeLost", "BecomesTarget", "ChangesZoneAll", "Cycled",
-                                    "AbilityResolves", "AbilityTriggered", "Discarded", "Blocks", "Sacrificed",
-                                    "TapsForMana", "TurnFaceUp", "BecomeMonstrous", "Scry", "Surveil", "LandPlayed",
-                                     "CounterAddedOnce"}));
+    EXPECT_EQ(names, (QSet<QString>{"ChangesZone",
+                                    "Phase",
+                                    "Attacks",
+                                    "AttackersDeclared",
+                                    "AttackerBlocked",
+                                    "AttackerBlockedByCreature",
+                                    "AttackerUnblocked",
+                                    "SpellCast",
+                                    "DamageDone",
+                                    "Drawn",
+                                    "Taps",
+                                    "Untaps",
+                                    "LifeGained",
+                                    "LifeLost",
+                                    "BecomesTarget",
+                                    "ChangesZoneAll",
+                                    "Cycled",
+                                    "FinalChapter",
+                                    "Discarded",
+                                    "Blocks",
+                                    "Sacrificed",
+                                    "TapsForMana",
+                                    "TurnFaceUp",
+                                    "BecomeMonstrous",
+                                    "Scry",
+                                    "Surveil",
+                                    "LandPlayed",
+                                    "CounterAddedOnce"}));
+    EXPECT_EQ(apis, (QSet<QString>{"ChangesZone",
+                                   "Phase",
+                                   "Attacks",
+                                   "AttackersDeclared",
+                                   "AttackerBlocked",
+                                   "AttackerBlockedByCreature",
+                                   "AttackerUnblocked",
+                                   "SpellCast",
+                                   "SpellCastOrCopy",
+                                   "DamageDone",
+                                   "DamageDoneOnce",
+                                   "DamageDealtOnce",
+                                   "Drawn",
+                                   "Taps",
+                                   "Untaps",
+                                   "LifeGained",
+                                   "LifeLost",
+                                   "BecomesTarget",
+                                   "ChangesZoneAll",
+                                   "Cycled",
+                                   "AbilityResolves",
+                                   "AbilityTriggered",
+                                   "Discarded",
+                                   "Blocks",
+                                   "Sacrificed",
+                                   "TapsForMana",
+                                   "TurnFaceUp",
+                                   "BecomeMonstrous",
+                                   "Scry",
+                                   "Surveil",
+                                   "LandPlayed",
+                                   "CounterAddedOnce"}));
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Entered), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Dies), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::ZoneChanged), nullptr);
@@ -481,10 +528,13 @@ TEST(TriggerModeTable, ScryLandPlayedAndCounterAddedOnceReadTheirParameters)
     EXPECT_TRUE(land.unsupported.isEmpty());
     EXPECT_FALSE(specOf("Mode$ LandPlayed | ValidCard$ Land | ValidSA$ Spell | Execute$ X").unsupported.isEmpty());
 
-    const TriggerSpec counters = specOf("Mode$ CounterAddedOnce | ValidCard$ Card.Self | CounterType$ P1P1 | Execute$ X");
+    const TriggerSpec counters =
+        specOf("Mode$ CounterAddedOnce | ValidCard$ Card.Self | CounterType$ P1P1 | Execute$ X");
     EXPECT_EQ(counters.event, TriggerSpec::Event::CounterAddedOnce);
     EXPECT_EQ(counters.counterType, QStringLiteral("+1/+1"));
     EXPECT_TRUE(counters.unsupported.isEmpty());
-    EXPECT_FALSE(specOf("Mode$ CounterAddedOnce | ValidCard$ Card | CounterType$ P1P1,M1M1 | Execute$ X").unsupported.isEmpty());
-    EXPECT_FALSE(specOf("Mode$ CounterAddedOnce | ValidCard$ Card | ValidSource$ Card | Execute$ X").unsupported.isEmpty());
+    EXPECT_FALSE(
+        specOf("Mode$ CounterAddedOnce | ValidCard$ Card | CounterType$ P1P1,M1M1 | Execute$ X").unsupported.isEmpty());
+    EXPECT_FALSE(
+        specOf("Mode$ CounterAddedOnce | ValidCard$ Card | ValidSource$ Card | Execute$ X").unsupported.isEmpty());
 }
