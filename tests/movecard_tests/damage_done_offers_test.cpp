@@ -148,17 +148,11 @@ const char *kScripts[][2] = {
               "many tokens.\n"
               "SVar:TrigToken:DB$ Token | TokenAmount$ X | TokenScript$ g_1_1_saproling | TokenOwner$ You\n"
               "SVar:X:TriggerCount$DamageAmount\n"},
-    {"specter", "Name:Test Specter
-ManaCost:1 B B
-Types:Creature Specter
-PT:2/2
-"
+    {"specter", "Name:Test Specter\nManaCost:1 B B\nTypes:Creature Specter\nPT:2/2\n"
                 "T:Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Opponent | Execute$ TrigDiscard | "
                 "TriggerZones$ Battlefield | TriggerDescription$ Whenever CARDNAME deals damage to an opponent, that "
-                "player discards a card at random.
-"
-                "SVar:TrigDiscard:DB$ Discard | Defined$ TriggeredTarget | NumCards$ 1 | Mode$ Random
-"},
+                "player discards a card at random.\n"
+                "SVar:TrigDiscard:DB$ Discard | Defined$ TriggeredTarget | NumCards$ 1 | Mode$ Random\n"},
     {"ogre", "Name:Test Ogre\nManaCost:4 G\nTypes:Creature Ogre\nPT:4/4\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -280,7 +274,7 @@ protected:
                         static const QMap<QString, QString> pts = {{"Test Bear", "2/2"},      {"Test Scout", "2/2"},
                                                                    {"Test Brawler", "2/2"},   {"Test Odd Scout", "2/2"},
                                                                    {"Test Guard Dog", "1/4"}, {"Test Ogre", "4/4"},
-                                                                   {"Test Biter", "3/3"}};
+                                                                   {"Test Biter", "3/3"},      {"Test Specter", "2/2"}};
                         card->setPT(pts.value(name));
                         return card;
                     }
