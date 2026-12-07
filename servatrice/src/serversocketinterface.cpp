@@ -89,7 +89,9 @@
 #include <libcockatrice/protocol/pb/command_deck_download.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_download_public.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_history_list.pb.h>
+#include <libcockatrice/protocol/pb/command_fetch_external_deck.pb.h>
 #include <libcockatrice/protocol/pb/command_report_issue.pb.h>
+#include <libcockatrice/protocol/pb/response_fetch_external_deck.pb.h>
 #include <libcockatrice/protocol/pb/response_report_issue.pb.h>
 #include <libcockatrice/protocol/pb/command_submit_priority_deck.pb.h>
 #include <libcockatrice/protocol/pb/response_submit_priority_deck.pb.h>
@@ -393,6 +395,8 @@ Response::ResponseCode AbstractServerSocketInterface::processExtendedSessionComm
             return cmdDeckSyncCheck(cmd.GetExtension(Command_DeckSyncCheck::ext), rc);
         case SessionCommand::DECK_HISTORY_LIST:
             return cmdDeckHistoryList(cmd.GetExtension(Command_DeckHistoryList::ext), rc);
+        case SessionCommand::FETCH_EXTERNAL_DECK:
+            return cmdFetchExternalDeck(cmd.GetExtension(Command_FetchExternalDeck::ext), rc);
         case SessionCommand::REPORT_ISSUE:
             return cmdReportIssue(cmd.GetExtension(Command_ReportIssue::ext), rc);
         case SessionCommand::SUBMIT_PRIORITY_DECK:
@@ -1155,6 +1159,83 @@ Response::ResponseCode AbstractServerSocketInterface::cmdAckSubmissions(const Co
     re->set_ignored(static_cast<uint32_t>(result.ignored));
     rc.setResponseExtension(re);
     return Response::RespOk;
+}
+
+Response::ResponseCode AbstractServerSocketInterface::cmdFetchExternalDeck(const Command_FetchExternalDeck &cmd,
+                                                                           ResponseContainer &rc)
+{
+    if (authState != PasswordRight) {
+        return Response::RespFunctionNotAllowed;
+    }
+    ExternalDeckFetcher *fetcher = servatrice->getDeckFetcher();
+    if (!fetcher) {
+        return Response::RespInternalError;
+    }
+
+    const int cmdId = rc.getCmdId();
+    QPointer<AbstractServerSocketInterface> self(this);
+    // The outcome may arrive on the fetcher's thread; hand it back to this socket's thread to answer.
+    fetcher->submit(QString::fromStdString(userInfo->name()), QString::fromStdString(cmd.url()),
+                    [self, cmdId](const ExternalDeckOutcome &outcome) {
+                        if (!self) {
+                            return;
+                        }
+                        QMetaObject::invokeMethod(
+                            self.data(),
+                            [self, cmdId, outcome]() {
+                                if (!self) {
+                                    return;
+                                }
+                                self->sendExternalDeckOutcome(cmdId, outcome);
+                            },
+                            Qt::QueuedConnection);
+                    });
+    return Response::RespNothing;
+}
+
+void AbstractServerSocketInterface::sendExternalDeckOutcome(int cmdId, const ExternalDeckOutcome &outcome)
+{
+    using Status = ExternalDeckOutcome::Status;
+    auto *re = new Response_FetchExternalDeck;
+    switch (outcome.status) {
+        case Status::Ok:
+            re->set_status(Response_FetchExternalDeck::OK);
+            re->set_deck_name(outcome.deck.name.toStdString());
+            re->set_decklist(outcome.deck.decklist.toStdString());
+            for (const QString &commander : outcome.deck.commanders) {
+                re->add_commanders(commander.toStdString());
+            }
+            if (!outcome.deck.updatedAt.isEmpty()) {
+                re->set_source_updated_at(outcome.deck.updatedAt.toStdString());
+            }
+            break;
+        case Status::UnsupportedUrl:
+            re->set_status(Response_FetchExternalDeck::UNSUPPORTED_URL);
+            break;
+        case Status::Blocked:
+            re->set_status(Response_FetchExternalDeck::BLOCKED);
+            break;
+        case Status::NotFound:
+            re->set_status(Response_FetchExternalDeck::NOT_FOUND);
+            break;
+        case Status::RateLimited:
+            re->set_status(Response_FetchExternalDeck::RATE_LIMITED);
+            re->set_retry_after_seconds(static_cast<uint32_t>(outcome.retryAfterSeconds));
+            break;
+        case Status::Failed:
+            re->set_status(Response_FetchExternalDeck::FAILED);
+            break;
+    }
+    if (!outcome.provider.isEmpty()) {
+        re->set_provider(outcome.provider.toStdString());
+    }
+    if (outcome.status != Status::Ok) {
+        re->set_message(outcome.message.toStdString());
+    }
+    // Every status is a normal answer: the client reads status to decide whether to fall back to paste.
+    ResponseContainer rc(cmdId);
+    rc.setResponseExtension(re);
+    sendResponseContainer(rc, Response::RespOk);
 }
 
 Response::ResponseCode AbstractServerSocketInterface::cmdDeckDownloadPublic(const Command_DeckDownloadPublic &cmd,

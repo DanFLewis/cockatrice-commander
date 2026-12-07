@@ -10,6 +10,7 @@
 // revealed per resolve; a bigger reveal is left to the players (design approach, principle 8).
 
 #include "../effect_handler.h"
+#include <libcockatrice/rules/gap_report.h>
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
@@ -147,6 +148,7 @@ public:
         notice.set_card_name(spellName.toStdString());
         notice.set_zone_name(ZoneNames::DECK);
         if (!deck || !foundTo || !restTo || libraryIds(deck).mid(0, result.revealed.size()) != result.revealed) {
+            rules::reportGap(QStringLiteral("manual:library-changed"), spellName); // GAP-LOG-2
             notice.set_value(0);
             notice.set_card_id(-1);
             notice.set_reason(QStringLiteral("the reveal was skipped because the top of %1's library changed; do it by hand")

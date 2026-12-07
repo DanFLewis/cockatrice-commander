@@ -1,6 +1,7 @@
 // TapAll and UntapAll: the resolve side. The support side is libcockatrice/rules/effects/tap_untap_all.cpp.
 
 #include "../effect_handler.h"
+#include <libcockatrice/rules/gap_report.h>
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
@@ -63,6 +64,7 @@ public:
             changed << entry.controller->getPlayerId() << entry.cardId;
         }
         if (omitted > 0) {
+            rules::reportGap(QStringLiteral("manual:capped"), QString::number(omitted)); // GAP-LOG-2
             Event_GameLogNotice notice;
             notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
             notice.set_card_name(spellName.toStdString());

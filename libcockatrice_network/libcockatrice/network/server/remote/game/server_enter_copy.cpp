@@ -1,6 +1,7 @@
 // Enters-as-a-copy (ETB-COPY): see server_enter_copy.h.
 
 #include "server_enter_copy.h"
+#include "server_gap_recorder.h"
 
 #include "../server.h"
 #include "../server_room.h"
@@ -40,7 +41,8 @@ void refuse(Server_Game *game,
             GameEventStorage &ges,
             const QString &what = QStringLiteral("enters as a copy"))
 {
-    Q_UNUSED(game);
+    gaplog::recordGap(game, QStringLiteral("pick:enter-choice-manual"), card->getName(), {}, {}, QStringLiteral("%1: %2").arg(what, reason),
+                      QStringLiteral("enter-copy")); // GAP-LOG-2
     Event_GameLogNotice notice;
     notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
     notice.set_card_id(card->getId());
@@ -366,7 +368,7 @@ void offerEnterCopies(Server_Game *game, GameEventStorage &ges)
         bool devourSeveral = false;
         const rules::EtbDevour devour = devourOf(*face, devourUnreadable, devourSeveral);
         if (devour.isValid() || !devourUnreadable.isEmpty()) {
-            if (rules::checkSupport(*face).vetoed) {
+            if (rules::checkSupport(*face).etbVetoed) {
                 continue;
             }
             if (!devour.isValid() || devourSeveral) {
@@ -385,12 +387,12 @@ void offerEnterCopies(Server_Game *game, GameEventStorage &ges)
         if (!spec.present) {
             // The other enters replacement the server reads: a creature type or color chosen as it enters.
             const rules::EtbChooseSpec choose = rules::EtbChooseSpec::parse(*face);
-            if (choose.present && !rules::checkSupport(*face).vetoed) {
+            if (choose.present && !rules::checkSupport(*face).etbVetoed) {
                 asked = offerEnterChoice(game, *library, choose, controller, card, asked, ges) || asked;
             }
             continue;
         }
-        if (rules::checkSupport(*face).vetoed) {
+        if (rules::checkSupport(*face).etbVetoed) {
             continue;
         }
         if (!spec.isReadable()) {

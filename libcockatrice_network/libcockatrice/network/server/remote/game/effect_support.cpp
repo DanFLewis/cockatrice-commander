@@ -1,4 +1,5 @@
 #include "effect_support.h"
+#include <libcockatrice/rules/gap_report.h>
 
 #include "server_card.h"
 #include "server_counter.h"
@@ -85,7 +86,7 @@ QString planTokens(const rules::CardScriptLibrary &library,
     plan.attacking = effect.attacking;
     plan.attackPlayerId = effect.attackPlayerId;
     plan.attackPlaneswalkers = effect.attackPlaneswalkers;
-    plan.ownerIsTargetedController = effect.ownerIsTargetedController;
+    plan.owner = effect.owner;
     if (!effect.amountExpr.isEmpty()) {
         int computed = 0;
         if (!ctx || !amountOf(link, QStringLiteral("TokenAmount"), *ctx, &computed)) {
@@ -114,16 +115,7 @@ QString planTokens(const rules::CardScriptLibrary &library,
 static rules::BoardView boardFor(const EffectPlanContext &ctx)
 {
     const rules::CardScriptLibrary &library = *ctx.library;
-    bool typesMutable = false;
-    for (const Server_Player *player : ctx.players) {
-        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-            const rules::CardFace *face = card->getFaceDown() ? nullptr : serverrules::faceOf(library, card);
-            for (const rules::ScriptAbility &ability : face ? face->statics : QList<rules::ScriptAbility>()) {
-                typesMutable = typesMutable || rules::changesTypes(ability);
-            }
-        }
-    }
+    const bool typesMutable = serverrules::anyTypeChangingStatic(ctx.players, library);
     const Server_Card *source = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
     rules::BoardView board;
     if (ctx.game && ctx.caster) {
@@ -159,6 +151,8 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
                     facts.types.clear();
                 }
                 facts.typesMutable = typesMutable;
+                facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
+                facts.controlledByTarget = ctx.targetPlayer == player;
                 board.battlefield.append(facts);
             }
         }
@@ -169,12 +163,21 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
                 facts.youOwn = mine;
                 (mine ? board.yourGraveyard : board.oppGraveyards).append(facts);
             }
+            board.highestGraveyard = std::max(board.highestGraveyard.value_or(0), static_cast<int>(grave->getCards().size()));
         }
         // Only the size of a hand is public, never its cards.
         const Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
         const int handSize = hand ? hand->getCards().size() : 0;
         if (mine) {
             board.yourHandSize = handSize;
+            QList<rules::CardFacts> handFacts; // CHANGEZONE-NUM: the caster sees their own hand, so amounts may look inside it
+            for (const Server_Card *card : hand ? hand->getCards() : QList<Server_Card *>()) {
+                rules::CardFacts facts = serverrules::factsOf(library, card, true);
+                facts.ownerKnown = true;
+                facts.youOwn = true;
+                handFacts.append(facts);
+            }
+            board.yourHand = handFacts;
         } else {
             board.oppHandSizes.append(handSize);
         }
@@ -201,6 +204,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
     if (ctx.spell && ctx.spell->getTimesKicked() >= 0) {
         board.timesKicked = ctx.spell->getTimesKicked(); // recorded by CostPayer; a manual cast leaves it unknown
     }
+    if (ctx.spell && ctx.spell->getGiftPromisedTo() != -2) {
+        board.giftPromised = ctx.spell->getGiftPromisedTo() >= 0; // recorded by CostPayer; a manual cast leaves it unknown
+    }
     if (ctx.spell) {
         // COST-PAID-LKI: what the ability's cost sacrificed or discarded, recorded by CostPayer; unset for a manual payment.
         board.paidSacrificed = ctx.spell->getPaidSacrificed();
@@ -220,6 +226,13 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
             entered->getZone()->getName() == ZoneNames::TABLE) {
             const bool mine = entered->getZone()->getPlayer() == ctx.caster;
             board.triggeredCard = serverrules::factsOf(library, entered, mine);
+        } else if (const auto &lki = ctx.spell->getOfferedEvent().cardLki) {
+            // EVENT-CARD-AMOUNTS: the card is gone or hidden, or the event never had a live card to read; use what it was
+            // when the event happened.
+            rules::CardFacts facts = *lki;
+            facts.youControl = ctx.caster && ctx.spell->getOfferedEvent().cardLkiController == ctx.caster->getPlayerId();
+            facts.isSource = false;
+            board.triggeredCard = facts;
         }
     }
     if (ctx.caster) {
@@ -262,7 +275,21 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
         }
         board.targetedCard = target;
         if (target.powerKnown) {
-            board.targetPower = target.power;
+            board.targetPower = target.power + (ctx.plannedPowerDelta ? ctx.plannedPowerDelta(ctx.targetCard) : 0);
+        }
+    }
+    if (ctx.parentTargetCard) {
+        rules::CardFacts parent =
+            serverrules::factsOf(library, ctx.parentTargetCard, ctx.parentTargetController == ctx.caster);
+        if (ctx.parentTargetCard->getFaceDown()) {
+            parent.typesKnown = false;
+            parent.powerKnown = false;
+            parent.cmcKnown = false;
+        }
+        board.parentTargetedCard = parent;
+        if (parent.powerKnown) {
+            board.parentTargetPower =
+                parent.power + (ctx.plannedPowerDelta ? ctx.plannedPowerDelta(ctx.parentTargetCard) : 0);
         }
     }
     return board;
@@ -297,14 +324,17 @@ bool evalAmount(const QString &rawText, const EffectPlanContext &ctx, int *out)
     // never again (undo restores the number the step stored). Anything unknown stays manual.
     const QMap<QString, QString> *svars = svarsOf(ctx);
     if (!svars || !ctx.library) {
+        rules::reportGap(QStringLiteral("amount:no-script"), text); // GAP-LOG-2
         return false;
     }
     const rules::CountExpr expr = rules::CountExpr::parseAmount(text, *svars);
     if (!expr.isSupported()) {
+        rules::reportGap(QStringLiteral("amount:unsupported"), text); // GAP-LOG-2: the amount is left to the players
         return false;
     }
     const std::optional<int> computed = expr.evaluate(boardFor(ctx));
     if (!computed) {
+        rules::reportGap(QStringLiteral("amount:uncomputable"), text); // GAP-LOG-2
         return false;
     }
     if (out) {
@@ -547,7 +577,11 @@ Server_Card *recreateToken(Server_Player *owner,
                              snap.offeredAbility >= 0 ? -1 : snap.offeredTrigger});
     }
     ResponseContainer rc(0);
+    // Back under the id and on the slot it had.
+    owner->setNextTokenId(snap.cardId);
+    Server_CardZone::ExactPlacementScope exact(zone);
     const Response::ResponseCode created = owner->cmdCreateToken(cmd, rc, ges);
+    owner->setNextTokenId(-1);
     owner->setNextTokenMark(AbilityTokenMark());
     if (created != Response::RespOk) {
         return nullptr;
@@ -1038,9 +1072,11 @@ void withdrawOffers(Server_Game *game, const QList<QPair<int, int>> &offers, Gam
         if (!card || !card->isOfferedTrigger()) {
             continue; // resolved or declined already
         }
+        const int offerId = card->getId();
         CardToMove move;
-        move.set_card_id(card->getId());
+        move.set_card_id(offerId);
         mutators::moveCard(owner, ges, stack, {&move}, owner->getZones().value(ZoneNames::GRAVE), 0, 0);
+        owner->releaseOfferId(offerId);
     }
 }
 

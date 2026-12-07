@@ -1,0 +1,35 @@
+{
+  "id": 1234567,
+  "name": "Partners in Crime",
+  "updatedAt": "2026-11-30T12:34:56.000000Z",
+  "categories": [
+    {"id": 1, "name": "Commander", "includedInDeck": true},
+    {"id": 2, "name": "Sideboard", "includedInDeck": true},
+    {"id": 3, "name": "Maybeboard", "includedInDeck": false},
+    {"id": 4, "name": "Considering", "includedInDeck": false},
+    {"id": 5, "name": "Ramp", "includedInDeck": true},
+    {"id": 6, "name": "Companion", "includedInDeck": true}
+  ],
+  "cards": [
+    {"quantity": 1, "categories": ["Commander"],
+     "card": {"collectorNumber": "27", "edition": {"editioncode": "cm2"}, "oracleCard": {"name": "Thrasios, Triton Hero"}}},
+    {"quantity": 1, "categories": ["Commander"],
+     "card": {"collectorNumber": "28", "edition": {"editioncode": "cm2"}, "oracleCard": {"name": "Tymna the Weaver"}}},
+    {"quantity": 1, "categories": ["Ramp"],
+     "card": {"collectorNumber": "255", "edition": {"editioncode": "c21"}, "oracleCard": {"name": "Sol Ring"}}},
+    {"quantity": 10, "categories": [],
+     "card": {"collectorNumber": "280", "edition": {"editioncode": "bfz"}, "oracleCard": {"name": "Forest"}}},
+    {"quantity": 1, "categories": ["Sideboard"],
+     "card": {"collectorNumber": "9", "edition": {"editioncode": "iko"}, "oracleCard": {"name": "Lurrus of the Dream-Den"}}},
+    {"quantity": 1, "categories": ["Companion"],
+     "card": {"collectorNumber": "1", "edition": {"editioncode": "iko"}, "oracleCard": {"name": "Kaheera, the Orphanguard"}}},
+    {"quantity": 1, "categories": ["Maybeboard"],
+     "card": {"collectorNumber": "100", "edition": {"editioncode": "mh2"}, "oracleCard": {"name": "Ragavan, Nimble Pilferer"}}},
+    {"quantity": 1, "categories": ["Considering"],
+     "card": {"collectorNumber": "101", "edition": {"editioncode": "mh2"}, "oracleCard": {"name": "Solitude"}}},
+    {"quantity": 1, "categories": ["Ramp", "Considering"],
+     "card": {"collectorNumber": "102", "edition": {"editioncode": "mh2"}, "oracleCard": {"name": "Not Counted Either"}}},
+    {"quantity": 1, "categories": ["Commander"],
+     "card": {"collectorNumber": "", "edition": {"editioncode": ""}, "oracleCard": {"name": "Missing Printing\nLine Break"}}}
+  ]
+}

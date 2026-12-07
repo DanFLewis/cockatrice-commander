@@ -32,6 +32,7 @@ struct TriggerEvent
 {
     rules::TriggerSpec::Event kind = rules::TriggerSpec::Event::None;
     QPointer<QObject> subject; ///< a Server_Card
+    int subjectZoneChanges = -1; ///< the subject's zone-change count at event time (TriggerEventRecord::cardZoneChanges)
     QString name;
     QString activeFace; ///< the face the card was showing, empty for the default
     QString providerId;

@@ -1,0 +1,13 @@
+syntax = "proto2";
+import "session_commands.proto";
+
+// Asks the server to fetch a public deck from Archidekt or Moxfield for the
+// logged-in user, because browsers cannot call those sites (CORS). Only
+// archidekt.com/decks/<id> and moxfield.com/decks/<id> URLs are accepted.
+message Command_FetchExternalDeck {
+    extend SessionCommand {
+        optional Command_FetchExternalDeck ext = 1050;
+    }
+    // The deck's public page URL, as pasted by the user.
+    required string url = 1;
+}

@@ -12,7 +12,17 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         // Combined forms: every part must be one the server reads, else the whole value stays manual.
         QList<DefinedSpec> parts;
         for (const QString &piece : v.split(QLatin1String(" & "))) {
-            const DefinedSpec part = parse(piece);
+            DefinedSpec part = parse(piece);
+            if (!part.isSupported()) {
+                const PlayerSpec who = PlayerSpec::parse(piece);
+                if (who.kind == PlayerSpec::Kind::You || who.kind == PlayerSpec::Kind::Each ||
+                    who.kind == PlayerSpec::Kind::Opponents) {
+                    part = DefinedSpec();
+                    part.form = piece.trimmed();
+                    part.kind = PlayerPart;
+                    part.player = who;
+                }
+            }
             if (!part.isSupported() || part.kind == Combined) {
                 return spec;
             }
@@ -53,6 +63,9 @@ DefinedSpec DefinedSpec::parse(const QString &value)
 
 QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
 {
+    if (hasPlayerPart() && api != QLatin1String("Pump")) {
+        return {QStringLiteral("defined:%1.%2").arg(api, form)}; // only Pump reads the player parts
+    }
     if (kind == ValidCards && allowValid) {
         QStringList out;
         for (const QString &part : selectorErrors) {
@@ -67,7 +80,7 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
             }
         }
     }
-    if (kind == Unsupported || kind == ValidCards) {
+    if (kind == Unsupported || kind == ValidCards || kind == PlayerPart) {
         return {QStringLiteral("defined:%1.%2").arg(api, form)};
     }
     return {};

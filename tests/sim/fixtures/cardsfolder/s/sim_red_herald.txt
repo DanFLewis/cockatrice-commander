@@ -1,0 +1,7 @@
+Name:Sim Red Herald
+ManaCost:2 R
+Types:Creature Sim Herald
+PT:2/2
+T:Mode$ ChangesZone | ValidCard$ Card.Self | Origin$ Any | Destination$ Battlefield | Execute$ TrigDraw | TriggerDescription$ When CARDNAME enters, you draw a card.
+SVar:TrigDraw:DB$ Draw | Defined$ You | NumCards$ 1
+Oracle:When Sim Red Herald enters, you draw a card.

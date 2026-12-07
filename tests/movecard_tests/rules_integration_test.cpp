@@ -9,6 +9,7 @@
 #include "game/server_abstract_participant.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "game/server_rules_capabilities.h"
@@ -18,13 +19,17 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
 #include <QList>
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_query_card_support.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -111,6 +116,16 @@ const char *kScripts[][2] = {
                  "SVar:ETBTapped:DB$ Tap | Defined$ Self | ETB$ True\n"
                  "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
                  "Execute$ TrigDraw\nSVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
+    {"evendo", "Name:Test Evendo\nManaCost:no cost\nTypes:Land Planet\n"
+               "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
+               "ReplaceWith$ ETBTapped | Description$ This land enters tapped.\n"
+               "SVar:ETBTapped:DB$ Tap | Defined$ Self | ETB$ True\n"
+               "A:AB$ Mana | Cost$ T | Produced$ G | SpellDescription$ Add {G}.\n"
+               "K:Station\n"
+               "S:Mode$ Continuous | AffectedDefined$ Self | Station$ 12 | AddAbility$ EvendoMana | "
+               "Description$ STATION 12+\n"
+               "SVar:EvendoMana:AB$ Mana | Cost$ G T | Produced$ G | Amount$ X\n"
+               "SVar:X:Count$Valid Creature.YouCtrl\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -119,6 +134,7 @@ std::string makeDeck()
     DeckList deck;
     for (int copies = 0; copies < 4; ++copies) {
         deck.addCard("Test Tapchime", "main");
+        deck.addCard("Test Evendo", "main");
         deck.addCard("Test Fire // Test Ice", "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -434,5 +450,121 @@ TEST_F(RulesIntegrationTest, SubsystemsAgreeInOneGame)
     // A spectator-less second player gets the same answer, and the query never changed the board.
     ASSERT_EQ(query("Test Tapchime", "", r, players[1]), Response::RespOk);
     EXPECT_EQ(r.status(), Response_CardSupport::AUTOMATED);
+    EXPECT_TRUE(onTable->getTapped());
+}
+
+TEST_F(RulesIntegrationTest, EvendoStyleCardEntersTappedTapsForManaAndReportsPartial)
+{
+    startGame();
+    Server_Player *me = players[0];
+
+    Server_Card *land = nullptr;
+    for (Server_Card *card : zone(me, ZoneNames::DECK)->getCards()) {
+        if (card->getName() == "Test Evendo") {
+            land = card;
+            break;
+        }
+    }
+    ASSERT_NE(land, nullptr);
+
+    GameCommand moveCommand;
+    auto *mc = moveCommand.MutableExtension(Command_MoveCard::ext);
+    mc->set_start_player_id(me->getPlayerId());
+    mc->set_start_zone(ZoneNames::DECK);
+    mc->mutable_cards_to_move()->add_card()->set_card_id(zone(me, ZoneNames::DECK)->getCards().indexOf(land));
+    mc->set_target_player_id(me->getPlayerId());
+    mc->set_target_zone(ZoneNames::TABLE);
+    mc->set_x(0);
+    mc->set_y(0);
+    GameEventStorage ges;
+    ResponseContainer moveRc(0);
+    ASSERT_EQ(me->processGameCommand(moveCommand, moveRc, ges), Response::RespOk);
+
+    Server_Card *onTable = zone(me, ZoneNames::TABLE)->getCards().last();
+    ASSERT_EQ(onTable->getName(), "Test Evendo");
+    EXPECT_TRUE(onTable->getTapped());
+
+    // Untap by hand and tap for {G}.
+    GameCommand untapCommand;
+    auto *attr = untapCommand.MutableExtension(Command_SetCardAttr::ext);
+    attr->set_zone(ZoneNames::TABLE);
+    attr->set_card_id(onTable->getId());
+    attr->set_attribute(AttrTapped);
+    attr->set_attr_value("0");
+    GameEventStorage untapGes;
+    ResponseContainer untapRc(0);
+    ASSERT_EQ(me->processGameCommand(untapCommand, untapRc, untapGes), Response::RespOk);
+    ASSERT_FALSE(onTable->getTapped());
+
+    GameCommand tapCommand;
+    auto *tm = tapCommand.MutableExtension(Command_TapForMana::ext);
+    tm->set_card_id(onTable->getId());
+    tm->set_ability_index(0);
+    GameEventStorage tapGes;
+    ResponseContainer tapRc(0);
+    ASSERT_EQ(me->processGameCommand(tapCommand, tapRc, tapGes), Response::RespOk);
+    EXPECT_TRUE(onTable->getTapped());
+    int green = 0;
+    for (const Server_Counter *c : me->getCounters()) {
+        if (c->getName() == QLatin1String("g")) {
+            green = c->getCount();
+        }
+    }
+    EXPECT_EQ(green, 1);
+
+    Response_CardSupport r;
+    ASSERT_EQ(query("Test Evendo", "", r, me), Response::RespOk);
+    EXPECT_EQ(r.status(), Response_CardSupport::PARTIAL);
+    EXPECT_NE(r.summary().find("manual"), std::string::npos) << r.summary();
+    bool sawStationReason = false;
+    for (const std::string &reason : r.reasons()) {
+        if (reason.find("Station") != std::string::npos) {
+            sawStationReason = true;
+        }
+    }
+    EXPECT_TRUE(sawStationReason);
+}
+
+TEST_F(RulesIntegrationTest, RealEvendoWakingHavenEntersTappedAndReportsPartial)
+{
+    const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+    QFile f(folder + "/e/evendo_waking_haven.txt");
+    if (folder.isEmpty() || !f.open(QIODevice::ReadOnly)) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    QString text = QString::fromUtf8(f.readAll());
+    text.replace("Name:Evendo, Waking Haven", "Name:Test Evendo");
+    server.library.addScript("e/evendo_waking_haven.txt", text);
+
+    startGame();
+    Server_Player *me = players[0];
+
+    Response_CardSupport r;
+    ASSERT_EQ(query("Test Evendo", "", r, me), Response::RespOk);
+    EXPECT_EQ(r.status(), Response_CardSupport::PARTIAL);
+    EXPECT_NE(r.summary().find("manual"), std::string::npos) << r.summary();
+
+    Server_Card *land = nullptr;
+    for (Server_Card *card : zone(me, ZoneNames::DECK)->getCards()) {
+        if (card->getName() == "Test Evendo") {
+            land = card;
+            break;
+        }
+    }
+    ASSERT_NE(land, nullptr);
+    GameCommand moveCommand;
+    auto *mc = moveCommand.MutableExtension(Command_MoveCard::ext);
+    mc->set_start_player_id(me->getPlayerId());
+    mc->set_start_zone(ZoneNames::DECK);
+    mc->mutable_cards_to_move()->add_card()->set_card_id(zone(me, ZoneNames::DECK)->getCards().indexOf(land));
+    mc->set_target_player_id(me->getPlayerId());
+    mc->set_target_zone(ZoneNames::TABLE);
+    mc->set_x(0);
+    mc->set_y(0);
+    GameEventStorage ges;
+    ResponseContainer moveRc(0);
+    ASSERT_EQ(me->processGameCommand(moveCommand, moveRc, ges), Response::RespOk);
+    Server_Card *onTable = zone(me, ZoneNames::TABLE)->getCards().last();
+    ASSERT_EQ(onTable->getName(), "Test Evendo");
     EXPECT_TRUE(onTable->getTapped());
 }
