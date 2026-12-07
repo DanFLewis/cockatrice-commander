@@ -7,6 +7,7 @@
 class Server_Card;
 class Server_Player;
 class Server_Game;
+class GameEventStorage;
 
 namespace rules
 {
@@ -26,6 +27,14 @@ struct GrantedKeywords
  * adds nothing and sets `unknown`. Face-down permanents neither grant nor receive.
  */
 GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
+
+/**
+ * HASTE-SICKNESS: for every face-up battlefield permanent, works out whether it has Haste now (script, until-end-of-turn
+ * grants, continuous statics: combatKeywordsOf) and sends AttrHasHaste to the game for each one that differs from what
+ * clients were last told. Run from Server_Game::recomputeStatics, so it follows statics coming and going, Pump grants
+ * expiring, control changes and undo. Nothing is sent when nothing changed.
+ */
+void syncHasteStatics(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges);
 
 /// What a permanent's keywords, printed or granted, say about being targeted.
 enum class TargetKeywordVerdict

@@ -46,6 +46,7 @@
 #include "game/server_game_lifecycle_strategy.h"
 #include "game/server_match_result_strategy.h"
 #include "game/server_pt_statics.h"
+#include "game/server_keyword_statics.h"
 #include "game/server_rules_support.h"
 #include "game/effect_support.h"
 #include "game/server_rules_capabilities.h"
@@ -1730,6 +1731,7 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
     pruneEffectStatics();
     if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
         recomputePtStatics(this, *library, ges, &sbaState.ptUncertain);
+        syncHasteStatics(this, *library, ges);
     }
 }
 
