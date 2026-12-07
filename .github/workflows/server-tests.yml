@@ -77,6 +77,7 @@ jobs:
             -DWARNING_AS_ERROR=OFF -DUSE_CCACHE=ON
 
       - name: "Build server, rules libraries and tests"
+        id: build
         shell: bash
         run: |
           # "all" under this configuration is servatrice plus every test target that does not
@@ -99,11 +100,16 @@ jobs:
         run: ctest --test-dir build --output-on-failure -LE bench -j "$(nproc)"
 
       - name: "Sim gate (sim_runner Tier A)"
+        # Runs whenever the build succeeded, even if "Run tests" failed, so the gate reports its own
+        # result instead of being skipped behind unrelated ctest failures. A failure here still fails the job.
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: bash
         run: |
           # Tier A = the synthetic 4-player pod (clean-room scripts in tests/sim/fixtures), 8 turns x 3
           # fixed seeds. Run it as its own step so a 4P runtime regression is named in the job log, with
           # per-game telemetry and wall time. Tier B needs FORGE_CARDSFOLDER and stays out of CI.
           start=$(date +%s)
-          build/tests/sim/sim_runner --gtest_filter='*TierASyntheticPod*'
-          echo "sim_runner Tier A wall time: $(( $(date +%s) - start )) s"
+          rc=0
+          build/tests/sim/sim_runner --gtest_filter='*TierASyntheticPod*' || rc=$?
+          echo "sim_runner Tier A wall time: $(( $(date +%s) - start )) s (exit $rc)"
+          exit "$rc"
