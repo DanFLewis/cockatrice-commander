@@ -103,9 +103,12 @@ public:
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    {"suspectall", "Name:Test Suspect All\nManaCost:B\nTypes:Sorcery\nA:SP$ AlterAttribute | Defined$ Valid Creature.YouCtrl | Attributes$ Suspected\n"},
-    {"saddle", "Name:Test Saddle\nManaCost:B\nTypes:Sorcery\nA:SP$ AlterAttribute | Defined$ Valid Creature.YouCtrl | Attributes$ Saddled\n"},
-    {"unsuspect", "Name:Test Unsuspect\nManaCost:B\nTypes:Sorcery\nA:SP$ AlterAttribute | Defined$ Valid Creature.YouCtrl | Attributes$ Suspected | Activate$ False\n"},
+    {"suspectall", "Name:Test Suspect All\nManaCost:B\nTypes:Sorcery\nA:SP$ AlterAttribute | Defined$ Valid "
+                   "Creature.YouCtrl | Attributes$ Suspected\n"},
+    {"saddle", "Name:Test Saddle\nManaCost:B\nTypes:Sorcery\nA:SP$ AlterAttribute | Defined$ Valid Creature.YouCtrl | "
+               "Attributes$ Saddled\n"},
+    {"unsuspect", "Name:Test Unsuspect\nManaCost:B\nTypes:Sorcery\nA:SP$ AlterAttribute | Defined$ Valid "
+                  "Creature.YouCtrl | Attributes$ Suspected | Activate$ False\n"},
 };
 
 std::string makeDeck()
@@ -288,7 +291,9 @@ protected:
     }
 };
 
-#define CAST(spell, name, p)                                                                                               Server_Card *spell = put(p, name, ZoneNames::STACK);                                                                   ASSERT_NE(spell, nullptr)
+#define CAST(spell, name, p)                                                                                           \
+    Server_Card *spell = put(p, name, ZoneNames::STACK);                                                               \
+    ASSERT_NE(spell, nullptr)
 
 bool reportedSuspected(Server_Card *card)
 {

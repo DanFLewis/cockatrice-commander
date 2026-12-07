@@ -83,10 +83,10 @@ public:
             }
             subjects.append({nullptr, ctx.targetCard, ctx.targetController});
         } else {
-            const QString defined = link.has(QStringLiteral("Defined")) ? link.param(QStringLiteral("Defined"))
-                                                                          : QStringLiteral("Self");
-            if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx,
-                                                                      ZoneNames::TABLE, subjects);
+            const QString defined =
+                link.has(QStringLiteral("Defined")) ? link.param(QStringLiteral("Defined")) : QStringLiteral("Self");
+            if (const QString reason =
+                    definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx, ZoneNames::TABLE, subjects);
                 !reason.isEmpty()) {
                 return reason;
             }

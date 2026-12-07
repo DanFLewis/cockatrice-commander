@@ -82,7 +82,8 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
         }
     }
     // ALTER-ATTRIBUTE: a suspected creature has menace (CR 701.60).
-    if (card->isSuspected() && zone && zone->getName() == ZoneNames::TABLE && !keywords.contains(QStringLiteral("Menace"))) {
+    if (card->isSuspected() && zone && zone->getName() == ZoneNames::TABLE &&
+        !keywords.contains(QStringLiteral("Menace"))) {
         keywords.append(QStringLiteral("Menace"));
     }
     return keywords;

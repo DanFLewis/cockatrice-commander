@@ -1,4 +1,5 @@
-// AlterAttribute: the support side. The resolve side is game/effects/alter_attribute_handler.cpp in the network library.
+// AlterAttribute: the support side. The resolve side is game/effects/alter_attribute_handler.cpp in the network
+// library.
 //
 // "Suspect target creature" (CR 701.60): the permanent becomes suspected, which gives it menace and stops it blocking
 // until it leaves the battlefield. `Attributes$ Suspected` on the source itself, an enchanted permanent, a remembered
@@ -34,9 +35,9 @@ QStringList checkAlterAttribute(const ScriptAbility &ability, bool playerChosen)
         }
     } else if (ability.has(QStringLiteral("Defined"))) {
         const DefinedSpec spec = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
-        if (spec.kind != DefinedSpec::Self && spec.kind != DefinedSpec::Targeted && spec.kind != DefinedSpec::Enchanted &&
-            spec.kind != DefinedSpec::Equipped && spec.kind != DefinedSpec::Remembered &&
-            !(spec.kind == DefinedSpec::ValidCards && spec.isSupported())) {
+        if (spec.kind != DefinedSpec::Self && spec.kind != DefinedSpec::Targeted &&
+            spec.kind != DefinedSpec::Enchanted && spec.kind != DefinedSpec::Equipped &&
+            spec.kind != DefinedSpec::Remembered && !(spec.kind == DefinedSpec::ValidCards && spec.isSupported())) {
             reasons.append(QStringLiteral("defined:AlterAttribute"));
         }
     }
