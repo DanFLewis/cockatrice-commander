@@ -3,6 +3,7 @@
 #include "../server.h"
 #include "../server_room.h"
 #include "server_card.h"
+#include "server_gap_recorder.h"
 #include "server_cardzone.h"
 #include "server_combat.h"
 #include "server_effect_statics.h"
@@ -149,6 +150,7 @@ void offerTriggers(Server_Game *game,
         return;
     }
 
+    gaplog::GapScope gapScope(game, QString(), QStringLiteral("trigger-offers")); // GAP-LOG
     const QList<int> &seats = game->getSeatOrder();
     const int active = seats.indexOf(game->getActivePlayer());
     auto rankOf = [&](int playerId) -> int {
@@ -180,15 +182,32 @@ void offerTriggers(Server_Game *game,
         if (lookup && lookup.face >= 0) {
             const rules::CardFace &face = lookup.script->faces[lookup.face];
             const rules::FaceSupport support = rules::checkSupport(face);
+            if (support.vetoed) {
+                gaplog::recordGaps(game, support.vetoReasons, name, QStringLiteral("veto"), {}, QStringLiteral("trigger"));
+            }
             if (!support.abilitiesVetoed) {
                 entry.face = &face;
                 for (int i = 0; i < face.triggers.size(); ++i) {
                     const QString source = QStringLiteral("T:%1").arg(i);
                     bool supported = false;
+                    QStringList reasons;
                     for (const rules::AbilitySupport &a : support.abilities) {
                         supported = supported || (a.source == source && a.supported);
+                        if (a.source == source && !a.supported) {
+                            reasons += a.reasons;
+                        }
                     }
                     rules::TriggerSpec spec = rules::cachedTriggerSpec(face, face.triggers[i]);
+                    // GAP-LOG: a trigger the server offers only as a manual reminder, or not at all.
+                    if (!supported || !spec.unsupported.isEmpty()) {
+                        reasons += spec.unsupported;
+                        if (reasons.isEmpty()) {
+                            reasons << QStringLiteral("trigger:unsupported");
+                        }
+                        for (const QString &reason : reasons) {
+                            gaplog::recordGap(game, reason, name, source, {}, {}, QStringLiteral("trigger"), spec.mode);
+                        }
+                    }
                     if (!supported) {
                         spec.unsupported.append(QStringLiteral("chain")); // never matches
                     }

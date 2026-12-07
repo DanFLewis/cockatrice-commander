@@ -1,6 +1,7 @@
 #include "valid_selector.h"
 
 #include "cost.h"
+#include "gap_report.h"
 
 #include <QRegularExpression>
 #include <QSet>
@@ -258,6 +259,7 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX)
                                         "IsCommander", "IsNotCommander", "ChosenType", "ChosenColor", "IsRemembered", "!IsRemembered", "StrictlyOther",
                                         "inZoneStack", "TargetedPlayerCtrl"};
     ValidSelector selector;
+    selector.source = text.trimmed();
     for (const QString &alternative : text.trimmed().split(QLatin1Char(','))) {
         const QString part = alternative.trimmed();
         Term term;
@@ -411,6 +413,9 @@ Match ValidSelector::matches(const CardFacts &card) const
         if (m == Match::Unknown) {
             result = Match::Unknown;
         }
+    }
+    if (result == Match::Unknown) {
+        reportGap(QStringLiteral("valid:unknown"), source); // GAP-LOG
     }
     return result;
 }

@@ -3,6 +3,7 @@
 #include "effect_support.h"
 #include "server_arrow.h"
 #include "server_card.h"
+#include "server_gap_recorder.h"
 #include "server_cardzone.h"
 #include "server_counter.h"
 #include "server_game.h"
@@ -405,6 +406,11 @@ ManaTapper::tap(Server_Card *card,
     ManaTapResult result = !abilityKey.isEmpty()   ? check(card, abilityIndex, choice, abilityKey)
                            : abilityIndex < 0 ? checkAny(card, choice)
                                               : check(card, abilityIndex, choice);
+    if (result.status == ManaTapResult::Refused && result.unsupported && card) {
+        // GAP-LOG: a mana ability the server does not model (every refusal of a tap passes through here).
+        gaplog::recordGap(game, QStringLiteral("refused:mana"), card->getName(), QStringLiteral("A:%1").arg(abilityIndex),
+                          {}, result.reason, QStringLiteral("mana"));
+    }
     if (result.status == ManaTapResult::Done) {
         applyRecording(result, ges);
     }

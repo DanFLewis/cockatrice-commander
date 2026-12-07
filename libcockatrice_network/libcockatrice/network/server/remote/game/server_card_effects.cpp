@@ -12,6 +12,7 @@
 #include <libcockatrice/protocol/pb/event_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_arrow.pb.h>
 #include "server_card.h"
+#include "server_gap_recorder.h"
 #include "server_combat.h"
 #include "server_keyword_statics.h"
 #include "server_counter.h"
@@ -817,6 +818,25 @@ QString CardEffectResolver::resolve(Server_Card *card,
                                     PromptCursor *cursor,
                                     const QString &faceName)
 {
+    // GAP-LOG: every refusal and partial resolve passes through here. Reasons recorded with codes further in are
+    // not repeated as free text.
+    gaplog::GapScope scope(game, card->getName(), card->isOfferedTrigger() ? QStringLiteral("T") : QStringLiteral("SP"));
+    const int before = game->gapRecorder().total();
+    const QString refusal = resolveImpl(card, stack, ges, recordOut, warningOut, cursor, faceName);
+    if (!refusal.isEmpty() && game->gapRecorder().total() == before) {
+        gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, {}, refusal, QStringLiteral("resolve"));
+    }
+    return refusal;
+}
+
+QString CardEffectResolver::resolveImpl(Server_Card *card,
+                                        Server_CardZone *stack,
+                                        GameEventStorage &ges,
+                                        ResolveRecord *recordOut,
+                                        QString *warningOut,
+                                        PromptCursor *cursor,
+                                        const QString &faceName)
+{
     if (warningOut) {
         warningOut->clear();
     }
@@ -933,6 +953,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
         firstLink = found.typeCyclingLink();
     } else if (card->isOfferedTrigger()) {
         if (support.abilitiesVetoed) {
+            gaplog::recordGaps(game, support.vetoReasons, card->getName(), QStringLiteral("veto"), {}, QStringLiteral("resolve"));
             return QStringLiteral("this card has effects the server does not automate (%1)")
                 .arg(support.vetoReasons.join(QStringLiteral(", ")));
         }
@@ -1041,6 +1062,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
         }
         if (spell == -1) {
             if (support.vetoed) {
+                gaplog::recordGaps(game, support.vetoReasons, card->getName(), QStringLiteral("veto"), {}, QStringLiteral("resolve"));
                 return QStringLiteral("this card has effects the server does not automate (%1)")
                     .arg(support.vetoReasons.join(QStringLiteral(", ")));
             }
@@ -1050,6 +1072,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
         for (const rules::AbilitySupport &a : support.abilities) {
             if (a.source == source) {
                 fullReasons = a.reasons;
+                gaplog::recordGaps(game, a.reasons, card->getName(), QStringLiteral("SP"), a.api, QStringLiteral("resolve"));
                 break;
             }
         }
@@ -1084,6 +1107,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     QStringList skippedWarnings;
     if (support.vetoed && !typeCyclingOffer && !wardOffer && !card->isOfferedAbility() && !card->isOfferedTrigger()) {
         skippedWarnings.append(support.vetoReasons);
+        gaplog::recordGaps(game, support.vetoReasons, card->getName(), QStringLiteral("veto"), {}, QStringLiteral("resolve"));
     }
 
     // Expand the ability into the links that will run, asking the caster every choice on the way:
@@ -1673,6 +1697,10 @@ QString CardEffectResolver::resolve(Server_Card *card,
             skippedHasTarget = skippedHasTarget || link.has(QStringLiteral("ValidTgts"));
             if (link.api != QLatin1String("Cleanup")) {
                 skippedWarnings.append(describeSkippedLink(link, linkReasons, spellDisplayName));
+                if (!linkReasons.isEmpty()) {
+                    gaplog::recordGaps(game, linkReasons, card->getName(), QStringLiteral("SP"), link.api,
+                                       QStringLiteral("resolve"));
+                }
             }
             continue;
         }
@@ -1680,6 +1708,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
             stoppedAtUnsupported = true;
             skippedHasTarget = skippedHasTarget || link.has(QStringLiteral("ValidTgts"));
             skippedWarnings.append(describeSkippedLink(link, linkReasons, spellDisplayName));
+            gaplog::recordGaps(game, linkReasons, card->getName(), QStringLiteral("SP"), link.api, QStringLiteral("resolve"));
             continue;
         }
         if (link.has(QStringLiteral("ValidTgts"))) {
@@ -3124,9 +3153,11 @@ QString CardEffectResolver::resolve(Server_Card *card,
             return firstUnmodelledReason;
         }
         if (support.vetoed) {
+            gaplog::recordGaps(game, support.vetoReasons, card->getName(), QStringLiteral("veto"), {}, QStringLiteral("resolve"));
             return QStringLiteral("this card has effects the server does not automate (%1)")
                 .arg(support.vetoReasons.join(QStringLiteral(", ")));
         }
+        gaplog::recordGaps(game, fullReasons, card->getName(), QStringLiteral("SP"), {}, QStringLiteral("resolve"));
         return QStringLiteral("not automated yet (%1)").arg(fullReasons.join(QStringLiteral(", ")));
     }
 
