@@ -13,6 +13,7 @@
 #include <QPointer>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <utility>
@@ -56,6 +57,20 @@ bool matchesValidSA(const QStringList &allowedSAs, const rules::CardFacts &facts
         return false;
     }
     for (const QString &sa : allowedSAs) {
+        if (sa.contains(QLatin1Char('.'))) {
+            // REMEMBERED-PLAY: `Spell.cmcLE4`, `Instant.cmcLEX`, `Spell.nonCreature+YouOwn` read as card selectors.
+            const QString selector = rules::playSASelector(sa);
+            const rules::Match m =
+                selector.isEmpty() ? rules::Match::Unknown : rules::ValidSelector::parse(selector, true).matches(facts);
+            if (m == rules::Match::Yes) {
+                return true;
+            }
+            if (m == rules::Match::Unknown) {
+                unknown = true;
+                return false;
+            }
+            continue;
+        }
         if (sa == QLatin1String("Spell")) {
             if (!facts.types.contains(QStringLiteral("Land"))) {
                 return true;
@@ -185,7 +200,11 @@ public:
     {
         // PLAY-SELF: `Defined$ Self` casts the source card itself (an exile ability or trigger), wherever it sits.
         const bool playSelf = link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self");
-        if (!playSelf && (!ctx.remembered || !ctx.remembered->produced)) {
+        // REMEMBERED-PLAY: a Valid$ without IsRemembered picks from the caster's own ValidZone$ (Baral's Expertise:
+        // "cast a spell with mana value 4 or less from your hand"); it reads no remembering.
+        const bool zonePool = !playSelf && link.has(QStringLiteral("Valid")) && link.has(QStringLiteral("ValidZone")) &&
+                              !link.param(QStringLiteral("Valid")).contains(QLatin1String("IsRemembered"));
+        if (!playSelf && !zonePool && (!ctx.remembered || !ctx.remembered->produced)) {
             return QStringLiteral("this Play effect reads a remembered card from another resolve; resolve it by hand");
         }
         const bool copyCard = link.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True");
@@ -212,11 +231,30 @@ public:
         };
         QList<Candidate> candidates;
         QList<Server_Card *> sources;
+        std::optional<int> xValue;
         if (playSelf) {
             if (!ctx.sourcePermanent) {
                 return QStringLiteral("the card to cast is no longer there; resolve it by hand");
             }
             sources.append(ctx.sourcePermanent);
+        } else if (zonePool) {
+            // Only the caster's own zones: Valid$ Card with ValidSA$ ...YouOwn never reaches another player's hand.
+            for (const QString &zoneName : allowedZones) {
+                if (Server_CardZone *zone = ctx.caster->getZones().value(zoneName)) {
+                    for (Server_Card *card : zone->getCards()) {
+                        if (card && !card->getFaceDown()) {
+                            sources.append(card);
+                        }
+                    }
+                }
+            }
+            if (link.param(QStringLiteral("ValidSA")).contains(QLatin1String("X"))) {
+                int x = 0;
+                if (!effectsupport::evalAmount(QStringLiteral("X"), ctx, &x)) {
+                    return QStringLiteral("can't work out X for this Play effect; resolve it by hand");
+                }
+                xValue = x;
+            }
         } else {
             sources = ctx.remembered->cards;
         }
@@ -239,8 +277,9 @@ public:
             rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, mine, false);
             facts.ownerKnown = true;
             facts.youOwn = mine;
-            facts.rememberedKnown = true;
-            facts.isRemembered = true;
+            facts.rememberedKnown = !zonePool;
+            facts.isRemembered = !zonePool;
+            facts.xValue = xValue;
             if (hasValid) {
                 const rules::Match m = validSel.matches(facts);
                 if (m == rules::Match::No) {
@@ -258,6 +297,9 @@ public:
                 continue;
             }
             const bool isLand = facts.typesKnown && facts.types.contains(QStringLiteral("Land"));
+            if (zonePool && isLand) {
+                continue; // a pool offers only what can be cast
+            }
             candidates.append({card, owner, isLand});
         }
 

@@ -126,6 +126,9 @@ void registerImmediateTriggerChecks(EffectRegistry &registry);
 void registerAttackExertChecks(EffectRegistry &registry);
 void registerPeekAndRevealChecks(EffectRegistry &registry);
 void registerPlayChecks(EffectRegistry &registry);
+/// REMEMBERED-PLAY: one Play `ValidSA$` alternative as a card selector (`Spell.cmcLE4` -> `Card.nonLand+cmcLE4`);
+/// empty when its base is not a spell kind. Shared by the support check and the server's Play handler.
+QString playSASelector(const QString &part);
 void registerRepeatEachChecks(EffectRegistry &registry);
 void registerBranchChecks(EffectRegistry &registry);
 void registerShuffleChecks(EffectRegistry &registry);
