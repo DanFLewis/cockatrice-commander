@@ -377,6 +377,11 @@ bool Servatrice::initServer()
         qInfo() << "Submission queue directory:" << submissionQueue->config().queuePath;
     }
 
+    deckFetcher = new ExternalDeckFetcher(ExternalDeckConfig::fromSettings([this](const QString &key, const QVariant &fallback) {
+                                              return settingsCache->value(key, fallback);
+                                          }),
+                                          {}, this);
+
     // GAP-LOG: a record of what the rules engine could not automate, one report per game with automation on.
     // With the submission queue on, each report is a `gap_report` item there (an admin tool pulls them). A
     // game/gaps_dir that is set also keeps a local JSON file per game. With the queue off, files go to a `gaps`

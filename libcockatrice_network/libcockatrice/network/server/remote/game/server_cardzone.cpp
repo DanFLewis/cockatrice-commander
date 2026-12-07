@@ -135,7 +135,10 @@ void Server_CardZone::insertCardIntoCoordMap(Server_Card *card, int x, int y)
         }
     } else if (!((x - 2) % 3)) {
         const int baseX = (x / 3) * 3;
-        freePilesMap[y].remove(coordinateMap[y].value(baseX)->getName(), baseX);
+        // An undo can put a card on the third slot of a column before the first one is back.
+        if (const Server_Card *base = coordinateMap[y].value(baseX)) {
+            freePilesMap[y].remove(base->getName(), baseX);
+        }
     }
 }
 
@@ -220,6 +223,9 @@ int Server_CardZone::getFreeGridColumn(int x, int y, const QString &cardName, bo
             }
         }
     } else if (x >= 0) {
+        if (exactPlacement && !coordMap.contains(x)) {
+            return x;
+        }
         int resultX = 0;
         x = (x / 3) * 3;
         if (!coordMap.contains(x)) {

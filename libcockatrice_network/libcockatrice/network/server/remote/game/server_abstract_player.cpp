@@ -1329,7 +1329,31 @@ Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
                                                     const QString &pt,
                                                     const AbilityTokenMark &mark)
 {
-    auto *card = new Server_Card(cardRef, newCardId(), xCoord, yCoord);
+    int tokenId = -1;
+    if (nextTokenId >= 0) {
+        bool taken = false;
+        for (const Server_CardZone *z : zones) {
+            for (const Server_Card *c : z->getCards()) {
+                taken = taken || c->getId() == nextTokenId;
+            }
+        }
+        tokenId = taken ? -1 : nextTokenId;
+        nextTokenId = -1;
+    }
+    if (tokenId < 0 && (mark.abilityIndex >= 0 || mark.triggerIndex >= 0)) {
+        // The redo of an undone action: an offer comes back under the id the undone one had.
+        while (!releasedOfferIds.isEmpty() && tokenId < 0) {
+            const int candidate = releasedOfferIds.takeFirst();
+            bool taken = candidate >= nextCardId;
+            for (const Server_CardZone *z : zones) {
+                for (const Server_Card *c : z->getCards()) {
+                    taken = taken || c->getId() == candidate;
+                }
+            }
+            tokenId = taken ? -1 : candidate;
+        }
+    }
+    auto *card = new Server_Card(cardRef, tokenId >= 0 ? tokenId : newCardId(), xCoord, yCoord);
     card->moveToThread(thread());
     // Marked before the create event goes out, so clients see an ability and not a copy of its source.
     if (mark.abilityIndex >= 0) {
@@ -1421,6 +1445,51 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
                                         cmd.face_down(), nameFromStdString(cmd.color()), nameFromStdString(cmd.pt()),
                                         nextTokenMark);
     nextTokenMark = AbilityTokenMark();
+
+    const bool isTransformInto = targetCard && cmd.target_mode() == Command_CreateToken::TRANSFORM_INTO;
+    if (!cmd.face_down() && !isTransformInto) {
+        const rules::CardScriptLibrary *library =
+            game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+        const QStringList explicitTypes =
+            cmd.has_types() ? rules::parseTypeLine(nameFromStdString(cmd.types())) : QStringList();
+        if (!explicitTypes.isEmpty()) {
+            const rules::CardScriptLibrary::ManualTokenMatch match =
+                library ? library->matchManualToken(cardName, card->getColor(), card->getPT(), explicitTypes)
+                        : rules::CardScriptLibrary::ManualTokenMatch{};
+            if (!match.scriptKey.isEmpty()) {
+                card->setTokenScript(match.scriptKey);
+            } else {
+                card->setManualTypes(explicitTypes);
+            }
+        } else if (library) {
+            bool realCardTakesPrecedence = false;
+            if (const auto realCard = library->find(cardName); realCard && realCard.face >= 0) {
+                const rules::CardFace &face = realCard.script->faces[realCard.face];
+                static const QSet<QString> permanentTypes = {
+                    QStringLiteral("Artifact"),    QStringLiteral("Battle"), QStringLiteral("Creature"),
+                    QStringLiteral("Enchantment"), QStringLiteral("Land"),   QStringLiteral("Planeswalker"),
+                };
+                const QStringList faceTypes = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+                const bool isPermanent =
+                    std::any_of(faceTypes.cbegin(), faceTypes.cend(),
+                                [](const QString &type) { return permanentTypes.contains(type); });
+                const QString cardPt = card->getPT().simplified().remove(QLatin1Char(' '));
+                const QString facePt = face.pt.simplified().remove(QLatin1Char(' '));
+                const bool ptMatches = (cardPt.isEmpty() && facePt.isEmpty()) ||
+                                       (!cardPt.isEmpty() && cardPt.compare(facePt, Qt::CaseInsensitive) == 0);
+                realCardTakesPrecedence = isPermanent && ptMatches;
+            }
+            if (!realCardTakesPrecedence) {
+                const rules::CardScriptLibrary::ManualTokenMatch match =
+                    library->matchManualToken(cardName, card->getColor(), card->getPT());
+                if (!match.scriptKey.isEmpty()) {
+                    card->setTokenScript(match.scriptKey);
+                } else if (!match.agreedTypes.isEmpty()) {
+                    card->setManualTypes(match.agreedTypes);
+                }
+            }
+        }
+    }
 
     // check if the token is a replacement for an existing card
     if (!targetCard) {

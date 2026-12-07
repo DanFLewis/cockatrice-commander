@@ -40,6 +40,7 @@ private:
     void notifyStack(const Server_Card *card, bool added);
     QString name;
     bool has_coords; // having coords means this zone has x and y coordinates
+    bool exactPlacement = false; // getFreeGridColumn takes a free (x, y) as given (undo putting a card back)
     ServerInfo_Zone::ZoneType type;
     int cardsBeingLookedAt;
     QSet<int> playersWithWritePermission;
@@ -94,6 +95,30 @@ public:
     }
     void getInfo(ServerInfo_Zone *info, Server_AbstractParticipant *recipient, bool omniscient);
 
+    /// While set, a card placed on a free (x, y) goes exactly there instead of the first free slot of its column.
+    void setExactPlacement(bool exact)
+    {
+        exactPlacement = exact;
+    }
+    /// Sets exact placement on @p zone for the scope (an undo putting cards back where they were).
+    struct ExactPlacementScope
+    {
+        Server_CardZone *zone;
+        explicit ExactPlacementScope(Server_CardZone *z) : zone(z)
+        {
+            if (zone) {
+                zone->setExactPlacement(true);
+            }
+        }
+        ~ExactPlacementScope()
+        {
+            if (zone) {
+                zone->setExactPlacement(false);
+            }
+        }
+        ExactPlacementScope(const ExactPlacementScope &) = delete;
+        ExactPlacementScope &operator=(const ExactPlacementScope &) = delete;
+    };
     [[nodiscard]] int getFreeGridColumn(int x, int y, const QString &cardName, bool dontStackSameName) const;
     [[nodiscard]] bool isColumnEmpty(int x, int y) const;
     [[nodiscard]] bool isColumnStacked(int x, int y) const;

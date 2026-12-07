@@ -1,6 +1,7 @@
 #include "server_mana.h"
 
 #include "effect_support.h"
+#include "server_arrow.h"
 #include "server_card.h"
 #include "server_gap_recorder.h"
 #include "server_cardzone.h"
@@ -1082,7 +1083,8 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
             source->setLoyaltyPaidEpoch(record.loyaltyPrevEpoch);
         }
     }
-    if ((record.xRecorded || record.kickRecorded || record.paidRecorded) && record.kind == ManaRecord::PayCost) {
+    if ((record.xRecorded || record.kickRecorded || record.paidRecorded || record.giftRecorded) &&
+        record.kind == ManaRecord::PayCost) {
         if (Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr)) {
             if (Server_Card *spell = stack->getCard(record.cardId)) {
                 if (record.paidRecorded) {
@@ -1093,6 +1095,9 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
                 }
                 if (record.kickRecorded) {
                     spell->setKickerPaid(-1, false);
+                }
+                if (record.giftRecorded) {
+                    spell->setGiftPromisedTo(-2);
                 }
             }
         }
@@ -1226,12 +1231,64 @@ void considerCostStatic(CostChanges &out,
         case rules::Match::Yes:
             break;
     }
+    const QList<Server_Player *> players = serverrules::livePlayers(game);
+    std::optional<rules::BoardView> board;
+    auto boardNow = [&]() -> const rules::BoardView & {
+        if (!board) {
+            board = serverrules::buildBoard(players, library, controller, source,
+                                            serverrules::anyTypeChangingStatic(players, library));
+        }
+        return *board;
+    };
+    // COST-COND: IsPresent$ / CheckSVar$ / Condition$ are measured now, from the static's own side of the table.
+    if (mod.condition.conditional) {
+        const rules::Match holds = mod.condition.evaluate(mod.condition.measure(boardNow(), sourceFace.svars));
+        if (holds == rules::Match::No) {
+            return;
+        }
+        if (holds == rules::Match::Unknown) {
+            veto();
+            return;
+        }
+    }
+    // COST-COND: ValidTarget$ depends on what the spell or ability targets: read from the arrows drawn so far. With
+    // none drawn the cost isn't known yet (the payer sees it change once the targets are chosen).
+    if (mod.hasValidTarget) {
+        bool any = false;
+        bool unknown = false;
+        bool seen = false;
+        for (const Server_Arrow *arrow : caster->getArrows()) {
+            const Server_Card *start = arrow->getStartCard();
+            if (!start || (start != spell && start->getOfferedTriggerSource() != spell)) {
+                continue;
+            }
+            seen = true;
+            const Server_ArrowTarget *item = arrow->getTargetItem();
+            rules::Match m = rules::Match::Unknown;
+            if (const auto *card = dynamic_cast<const Server_Card *>(item)) {
+                const Server_AbstractPlayer *owner = card->getZone() ? card->getZone()->getPlayer() : nullptr;
+                const rules::CardFacts targetFacts =
+                    serverrules::factsOf(library, card, owner == controller, card == source, false, source);
+                m = mod.validTarget.matches(targetFacts);
+            } else if (dynamic_cast<const Server_Player *>(item) &&
+                       !mod.validTargetText.contains(QLatin1String("Player")) &&
+                       !mod.validTargetText.contains(QLatin1String("Any"))) {
+                m = rules::Match::No; // a card selector never matches a player
+            }
+            any = any || m == rules::Match::Yes;
+            unknown = unknown || m == rules::Match::Unknown;
+        }
+        if (!any && (!seen || unknown)) {
+            veto();
+            return;
+        }
+        if (!any) {
+            return;
+        }
+    }
     if (mod.counted) {
         // A reduction or raise "for each ...": counted now, from the static's own side of the table.
-        const QList<Server_Player *> players = serverrules::livePlayers(game);
-        const rules::BoardView board = serverrules::buildBoard(players, library, controller, source,
-                                                               serverrules::anyTypeChangingStatic(players, library));
-        const std::optional<int> value = mod.count.evaluate(board);
+        const std::optional<int> value = mod.count.evaluate(boardNow());
         if (!value) {
             veto();
             return;
@@ -1522,6 +1579,29 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     cost = rules::Cost::parse(offered.param(QStringLiteral("Cost")));
                     // COST-S1: ReduceCost / RaiseCost statics that name abilities price it too.
                     changes = costChanges(game, *library, spell, player, *spellFace, false, true);
+                    // REDUCE-COST: the ability's own ReduceCost$ (a count taken from the payer's side of the table now).
+                    if (offered.has(QStringLiteral("ReduceCost"))) {
+                        rules::CostModifier own = rules::CostModifier::fromAbilityParam(offered, spellFace->svars);
+                        const Server_Card *ownSource = spell->getOfferedTriggerSource() ? spell->getOfferedTriggerSource() : spell;
+                        bool readable = own.isSupported();
+                        if (readable && own.counted) {
+                            const QList<Server_Player *> players = serverrules::livePlayers(game);
+                            const rules::BoardView board = serverrules::buildBoard(
+                                players, *library, player, ownSource, serverrules::anyTypeChangingStatic(players, *library));
+                            const std::optional<int> value = own.count.evaluate(board);
+                            readable = value.has_value();
+                            own.amount = qMax(0, value.value_or(0));
+                            own.counted = false;
+                        }
+                        if (!readable) {
+                            if (changes.vetoer.isEmpty()) {
+                                changes.vetoer = ownSource->getName();
+                            }
+                        } else if (own.amount > 0) {
+                            changes.modifiers.append(own);
+                            changes.adjustments.append({ownSource->getId(), ownSource->getName(), false});
+                        }
+                    }
                     if (!changes.vetoer.isEmpty()) {
                         result.costMayChange = true;
                         result.issues << QStringLiteral("cost may be changed by %1; check the payment").arg(changes.vetoer);
@@ -1983,6 +2063,40 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         result.issues << loyaltyProblem + QStringLiteral("; adjust the counters by hand");
         payNow = false;
     }
+    // GIFT (CR 702.174): "as you cast this spell, you may promise an opponent a gift". Asked once, through the same
+    // opponent pick an alternative cost uses; option -1 is "no gift". A spell whose alt cost already asks a pick stays manual.
+    if (spellFace && !spell->isOfferedAbility() && rules::hasGiftKeyword(*spellFace) && spell->getGiftPromisedTo() == -2 &&
+        !request.preview && !altPickSpec) {
+        QList<Server_Player *> opponents;
+        for (Server_Player *other : serverrules::livePlayers(game)) {
+            if (other != player) {
+                opponents.append(other);
+            }
+        }
+        if (request.hasAltPicks) {
+            bool ok = request.altPicks.size() == 1 && request.altPicks.first() == -1;
+            for (Server_Player *other : opponents) {
+                ok = ok || (request.altPicks.size() == 1 && other->getPlayerId() == request.altPicks.first());
+            }
+            if (!ok) {
+                return refusedPayment(result, QStringLiteral("gift: that player can't be promised the gift"));
+            }
+            result.giftCharged = true;
+            result.giftValue = request.altPicks.first();
+        } else if (!opponents.isEmpty()) {
+            altNeeded.needed = true;
+            altNeeded.players = true;
+            altNeeded.count = 1;
+            altNeeded.text = QStringLiteral("Promise a gift to an opponent as you cast %1?").arg(result.cardName);
+            altNeeded.options.append({-1, QStringLiteral("No gift"), -1, QString()});
+            for (Server_Player *other : opponents) {
+                altNeeded.options.append({other->getPlayerId(), other->getPlayerName(), other->getPlayerId(), QString()});
+            }
+        } else {
+            result.giftCharged = true; // no opponent to promise it to
+            result.giftValue = -1;
+        }
+    }
     if (payNow && altNeeded.needed) {
         // ALT-COST-PICK: everything else is ready; the payer chooses first, and the payment is made with the answer.
         result.altPick = altNeeded;
@@ -2027,6 +2141,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (result.xCharged) {
         spell->setXPaid(result.xValue);
         record.xRecorded = true;
+    }
+    if (result.giftCharged) {
+        spell->setGiftPromisedTo(result.giftValue);
+        record.giftRecorded = true;
     }
     if (result.kickCharged || result.buybackCharged) {
         spell->setKickerPaid(result.kickCharged ? result.kicksValue : spell->getTimesKicked(), result.buybackCharged);
