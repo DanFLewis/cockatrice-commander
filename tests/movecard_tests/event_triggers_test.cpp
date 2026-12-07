@@ -240,10 +240,11 @@ const char *kScripts[][2] = {
 /// TRIG-RECHECK: real Forge scripts (FORGE_CARDSFOLDER), by file; the tests skip when it is unset.
 const char *kRealCards[] = {"l/lagonna_band_elder.txt", "s/settlement_blacksmith.txt", "s/saruli_gatekeepers.txt",
                             "p/pacifism.txt", "s/short_sword.txt", "a/azorius_guildgate.txt", "f/faerie_mastermind.txt",
-                            "a/alandra_sky_dreamer.txt", "h/hero_of_iroas.txt", "c/colleen_wing_street_samurai.txt"};
+                            "a/alandra_sky_dreamer.txt", "h/hero_of_iroas.txt", "c/colleen_wing_street_samurai.txt",
+                            "d/divination.txt"};
 const char *kRealNames[] = {"Lagonna-Band Elder", "Settlement Blacksmith", "Saruli Gatekeepers",
                             "Pacifism", "Short Sword", "Azorius Guildgate", "Faerie Mastermind",
-                            "Alandra, Sky Dreamer", "Hero of Iroas", "Colleen Wing, Street Samurai"};
+                            "Alandra, Sky Dreamer", "Hero of Iroas", "Colleen Wing, Street Samurai", "Divination"};
 
 QString realScript(const QString &file)
 {
@@ -1306,4 +1307,50 @@ TEST_F(EventTriggersTest, AlandraOffersTheDrakeOnYourSecondDrawOnly)
     EXPECT_EQ(offers(players[0])[0]->getName(), "Alandra, Sky Dreamer");
     ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 1) << "the third card is not the second";
+}
+
+// EFFECT-DRAW-EVENTS: cards a resolved Draw effect draws raise the same Drawn events a hand-made draw does.
+TEST_F(EventTriggersTest, DrawSpellOffersDrawnWatchersPerCardAndUndoWithdrawsThem)
+{
+    NEED_FORGE();
+    startGame();
+    place(players[0], "Test Draw Mine", ZoneNames::TABLE);
+    place(players[0], "Test Draw Second", ZoneNames::TABLE);
+    Server_Card *spell = place(players[0], "Divination", ZoneNames::STACK);
+    const int pid = players[0]->getPlayerId();
+    const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    auto count = [&](const char *name) {
+        int n = 0;
+        for (Server_Card *offer : offers(players[0])) {
+            n += offer->getName() == name ? 1 : 0;
+        }
+        return n;
+    };
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand + 2);
+    EXPECT_EQ(game->getTurnHistory()->drawn.value(pid, 0), 2) << "the draws are in the turn history";
+    EXPECT_EQ(count("Test Draw Mine"), 2) << "'whenever you draw a card' fires once per card";
+    EXPECT_EQ(count("Test Draw Second"), 1) << "Number$ 2 fires on the second card only";
+
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand);
+    EXPECT_EQ(game->getTurnHistory()->drawn.value(pid, 0), 0) << "undo takes the draws out of the turn history";
+    EXPECT_EQ(count("Test Draw Mine"), 0) << "the offers go with the resolve";
+    EXPECT_EQ(count("Test Draw Second"), 0);
+}
+
+TEST_F(EventTriggersTest, DrawSpellContinuesTheTurnsDrawOrdinal)
+{
+    NEED_FORGE();
+    startGame();
+    place(players[0], "Test Draw Second", ZoneNames::TABLE);
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    Server_Card *spell = place(players[0], "Divination", ZoneNames::STACK);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    int n = 0;
+    for (Server_Card *offer : offers(players[0])) {
+        n += offer->getName() == "Test Draw Second" ? 1 : 0;
+    }
+    EXPECT_EQ(n, 1) << "the spell's first card is the turn's second";
+    EXPECT_EQ(game->getTurnHistory()->drawn.value(players[0]->getPlayerId(), 0), 3);
 }
