@@ -21,6 +21,7 @@ struct TriggerContext
     bool casterIsController = false;        ///< SpellCast events: the watcher's controller cast the spell
     QList<SpellFacts> castHistory;          ///< SpellCast events: spells the caster cast this turn up to this one
     bool subjectIsController = false;       ///< Drawn / LifeGained events: the player it happened to is the watcher's controller
+    int drawNumber = -1;                    ///< Drawn events: this card is the Nth its drawer drew this turn; -1 unknown
     bool sourceKnown = false;               ///< BecomesTarget events: the targeting spell or ability's controller is known
     bool sourceIsController = false;        ///< BecomesTarget events: the watcher's controller controls that source
     // ChangesZoneAll events: one batch of cards moved together from one zone to another.

@@ -61,6 +61,7 @@ struct TriggerSpec
     PlayerFilter player = PlayerFilter::Any; ///< Phase triggers: `ValidPlayer$`, whose phase it is
     /// Phase triggers: every parameter is one the server can judge (the Execute$ chain is checked separately).
     bool phaseReady = false;
+    int drawNumber = 0; ///< Drawn triggers: only the Nth card its drawer drew this turn (`Number$ N`); 0 for every draw
     /// Every mode: the intervening-if gate (CR 603.4), parsed once in TriggerSpec::parse from `CheckSVar$` /
     /// `SVarCompare$`, `IsPresent$` / `PresentCompare$` / `PresentZone$` and `Condition$`. `gate.conditional` is false
     /// for an ungated trigger. The server tests it when the offer is made; an unsupported gate adds
