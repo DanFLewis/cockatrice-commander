@@ -117,8 +117,8 @@ private:
 class PlayCardEffect : public PlannedEffect
 {
 public:
-    PlayCardEffect(Server_Player *_caster, Server_Card *_card, QStringList _allowedZones)
-        : caster(_caster), card(_card), allowedZones(std::move(_allowedZones))
+    PlayCardEffect(Server_Player *_caster, Server_Card *_card, QStringList _allowedZones, bool _suspendCast = false)
+        : caster(_caster), card(_card), allowedZones(std::move(_allowedZones)), suspendCast(_suspendCast)
     {
     }
 
@@ -141,6 +141,11 @@ public:
         const QString name = card->getName();
 
         moveCards(ges, caster, from, {card}, stack, stack->getCards().size());
+        if (suspendCast && card && card->getZone() == stack) {
+            // KW-SUSPEND (CR 702.62e): a creature cast this way has haste while its caster controls it. Set after the
+            // move (a zone change clears it); the Play undo moves the card back, which clears it again.
+            card->setSuspendCastBy(caster->getPlayerId());
+        }
 
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
@@ -160,6 +165,7 @@ private:
     Server_Player *caster;
     QPointer<Server_Card> card;
     QStringList allowedZones;
+    bool suspendCast = false;
 };
 
 class PlayHandler : public EffectHandler
@@ -298,6 +304,28 @@ public:
             }
         }
 
+        // KW-SUSPEND: an Optional$ Play behind a condition is asked here, after the condition held (the generic
+        // Optional$ confirm skips it). "No" casts nothing.
+        if (link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") &&
+            link.has(QStringLiteral("ConditionCheckSVar")) && !chosen.isEmpty()) {
+            PromptSpec spec;
+            spec.kind = PromptSpec::Confirm;
+            QStringList names;
+            for (const Candidate &cand : chosen) {
+                names.append(cand.card->getName());
+            }
+            spec.text = QStringLiteral("Cast %1 without paying its mana cost?").arg(names.join(QStringLiteral(", ")));
+            spec.options = {{QStringLiteral("yes"), QStringLiteral("Yes")}, {QStringLiteral("no"), QStringLiteral("No")}};
+            QStringList keys;
+            if (!ctx.ask || !ctx.ask(spec, keys)) {
+                return {}; // resolver checks halted / prompt cursor
+            }
+            if (keys.value(0) != QLatin1String("yes")) {
+                return {};
+            }
+        }
+        const bool suspendCast = link.param(QStringLiteral("SuspendCast")).trimmed() == QLatin1String("True");
+
         if (copyCard && ctx.tokensPlanned) {
             if (*ctx.tokensPlanned + chosen.size() > effectsupport::MAX_TOKENS_PER_RESOLVE) {
                 return QStringLiteral("this resolve would create too many copies; resolve it by hand");
@@ -316,7 +344,7 @@ public:
             if (copyCard) {
                 out.effects.append(std::make_shared<PlayCopyEffect>(ctx.caster, cand.card, allowedZones));
             } else {
-                out.effects.append(std::make_shared<PlayCardEffect>(ctx.caster, cand.card, allowedZones));
+                out.effects.append(std::make_shared<PlayCardEffect>(ctx.caster, cand.card, allowedZones, suspendCast));
             }
         }
         return {};

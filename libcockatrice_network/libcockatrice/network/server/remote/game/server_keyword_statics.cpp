@@ -25,6 +25,15 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         return result;
     }
     result.keywords = card->getCopyMods().addKeywords; // ETB-CLONE-MODS: a copy's "except it has haste"
+    // KW-SUSPEND (CR 702.62e): a creature cast with suspend has haste while the player who cast it controls it.
+    if (card->getSuspendCastBy() >= 0) {
+        const Server_CardZone *zone = card->getZone();
+        if (zone && zone->getName() == ZoneNames::TABLE && zone->getPlayer() &&
+            zone->getPlayer()->getPlayerId() == card->getSuspendCastBy() &&
+            !result.keywords.contains(QStringLiteral("Haste"))) {
+            result.keywords.append(QStringLiteral("Haste"));
+        }
+    }
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
         const rules::KeywordGrant grant = rules::KeywordGrant::parse(*line.ability, line.face->svars);

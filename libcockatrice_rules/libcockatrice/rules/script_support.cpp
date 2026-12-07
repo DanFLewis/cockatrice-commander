@@ -1354,6 +1354,18 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             if (line.trimmed() != QLatin1String("Convoke")) {
                 entry.reasons.append(QStringLiteral("keyword:Convoke.shape"));
             }
+        } else if (entry.family == QLatin1String("Suspend")) {
+            // KW-SUSPEND: CardScript::parse expands `Suspend:<N>:<cost>` (integer N >= 1, plain cost) into a hand ability,
+            // an upkeep trigger in exile and its SVars, judged by the `A:`/`T:` checks. `Suspend:X` and odd costs stay
+            // manual.
+            entry.recognised = true;
+            const QStringList parts = line.split(QLatin1Char(':'));
+            bool isInt = false;
+            const int time = parts.size() == 3 ? parts[1].trimmed().toInt(&isInt) : 0;
+            const QString cost = parts.size() == 3 ? parts[2].trimmed() : QString();
+            if (!isInt || time < 1 || cost.isEmpty() || cost.contains(QLatin1Char('|')) || cost.contains(QLatin1Char('$'))) {
+                entry.reasons.append(QStringLiteral("keyword:Suspend.shape"));
+            }
         } else if (entry.family == QLatin1String("Ninjutsu")) {
             // KW-NINJUTSU: CardScript::parse expands `Ninjutsu:<cost>` into an activated ChangeZone from the hand, which the
             // `A:` checks judge. Commander ninjutsu is another family and stays manual.

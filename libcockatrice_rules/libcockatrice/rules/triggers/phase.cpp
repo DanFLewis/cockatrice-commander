@@ -51,7 +51,8 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
         ready = false;
     }
     const QString zones = trigger.param(QStringLiteral("TriggerZones")).trimmed();
-    if (!zones.isEmpty() && zones != QLatin1String("Battlefield")) {
+    // KW-SUSPEND: a card in exile watches too (the offer loop walks exile for TriggerZones$ Exile).
+    if (!zones.isEmpty() && zones != QLatin1String("Battlefield") && zones != QLatin1String("Exile")) {
         spec.unsupported.append(QStringLiteral("trigger-param:Phase.TriggerZones"));
         ready = false;
     }

@@ -48,6 +48,9 @@ struct ResolveSnapshotCard
     int offeredAbility = -1; ///< an activated-ability token: the `A:` index on the source face (see Server_Card)
     int offeredTriggerSourceId = -1;
     int offeredTriggerSourcePlayerId = -1;
+    /// KW-SUSPEND: the zone the offer's source sat in (empty: the battlefield). A source outside the battlefield (a
+    /// suspended card in exile) is looked up there, under the id it has again once a later move of it is undone.
+    QString offeredTriggerSourceZone;
     /// The card's CardRulesState when captured (Server_Card::snapshotRules); undo puts back what
     /// CardRulesState::restore says. activeFace, summoningSick and damage below are the copies restoreCardState re-sends.
     CardRulesState rules;
@@ -160,6 +163,9 @@ struct ResolveUndoStep
     int cardId = -1;    ///< Damage, CardCounter, Tap: the permanent on playerId's battlefield
     int counterId = 0;  ///< CardCounter, Counter
     QString counterType; ///< CardCounter: the name the counter had, empty for an unnamed one
+    /// CardCounter: KW-SUSPEND: the zone of a card that is not a permanent (a suspended card in exile); empty is the
+    /// battlefield.
+    QString counterZone;
     int delta = 0;      ///< Damage: damage added; CardCounter: change in the counter (negative when it was lowered); Counter: change of playerId's counter
     QList<int> drawnCardIds;
     QList<int> milledCardIds;   ///< Mill: ids in the graveyard, in the order they were milled (top first)
