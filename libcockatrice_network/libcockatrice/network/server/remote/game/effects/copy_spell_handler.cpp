@@ -110,6 +110,7 @@ public:
             // A copy copies the choices made for the original: X and kicker (707.10).
             copy->setXPaid(original->getXPaid());
             copy->setKickerPaid(original->getTimesKicked(), false);
+            copy->setGiftPromisedTo(original->getGiftPromisedTo());
             for (const Server_Arrow *arrow : originalArrows) {
                 Server_ArrowTarget *target = arrow->getTargetItem();
                 auto *targetCard = qobject_cast<Server_Card *>(target);

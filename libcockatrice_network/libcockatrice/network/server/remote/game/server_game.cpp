@@ -1005,6 +1005,7 @@ void Server_Game::noteCardEvent(rules::TriggerSpec::Event kind, QObject *card, i
     event.sourceControllerId = sourceControllerId;
     event.subject = card;
     if (const auto *c = qobject_cast<const Server_Card *>(card)) {
+        event.subjectZoneChanges = c->getZoneChanges();
         event.name = c->getName();
         event.activeFace = c->getActiveFace();
         event.providerId = c->getProviderId();
@@ -1242,8 +1243,8 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
                                                landing);
             }
         }
-        if (rules::checkSupport(*face).vetoed) {
-            continue; // an unsupported static or replacement keeps the face manual
+        if (rules::checkSupport(*face).etbVetoed) {
+            continue; // an unsupported static or replacement that may affect ETB keeps the face manual
         }
         applyEtbCounters(this, *library, controller, card, *face, ges); // ETB-COUNTERS
         bool tap = false;

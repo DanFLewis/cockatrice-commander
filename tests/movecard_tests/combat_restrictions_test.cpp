@@ -15,7 +15,9 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
 #include <QList>
+#include <QProcessEnvironment>
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
@@ -24,6 +26,7 @@
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/event_combat_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_game_joined.pb.h>
@@ -117,6 +120,14 @@ const char *kScripts[][2] = {
     {"tax", "Name:Test Tax\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttackUnless | ValidCard$ Creature | Cost$ 2\n"},
     {"reach", "Name:Test Reach\nManaCost:1 G\nTypes:Enchantment\nS:Mode$ CanAttackDefender | ValidCard$ Creature.YouCtrl\n"},
     {"cond", "Name:Test Cond\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature | IsPresent$ Creature.YouCtrl\n"},
+    {"condx", "Name:Test Condx\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature | IsPresent2$ Creature.YouCtrl\n"},
+    {"swamphold", "Name:Test Swamphold\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature | UnlessDefender$ controlsForest\n"},
+    {"turnwall", "Name:Test Turnwall\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantBlockBy | ValidAttacker$ Creature.YouCtrl | ValidBlocker$ Creature.OppCtrl | Condition$ PlayerTurn\n"},
+    {"negswamp", "Name:Test NegSwamp\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature | UnlessDefender$ !controlsForest\n"},
+    {"crown", "Name:Test Crown\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature | UnlessDefender$ isMonarch,IsPoisoned\n"},
+    {"swarm", "Name:Test Swarm\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature | UnlessDefender$ hasFewerCreaturesInPlayThanYou\n"},
+    {"condreach", "Name:Test CondReach\nManaCost:1 G\nTypes:Enchantment\nS:Mode$ CanAttackDefender | ValidCard$ Creature.YouCtrl | IsPresent$ Artifact.YouCtrl\n"},
+    {"wall", "Name:Test Wall\nManaCost:1\nTypes:Creature Wall\nPT:0/4\nK:Defender\n"},
     {"gift", "Name:Test Gift\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | Condition$ Blessing\n"},
     {"prison", "Name:Test Prison\nManaCost:2 W\nTypes:Enchantment\nS:Mode$ CantAttackUnless | ValidCard$ Creature | Target$ You | Cost$ 2\n"},
     {"annex", "Name:Test Annex\nManaCost:3 W\nTypes:Enchantment\nS:Mode$ CantAttackUnless | ValidCard$ Creature | Target$ You,Planeswalker.YouCtrl | Cost$ 2\n"},
@@ -142,7 +153,7 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
     }
     for (const char *name : {"Test Moat", "Test Fog Bank", "Test Veil", "Test Horde", "Test Rage", "Test Tax",
-                              "Test Reach", "Test Cond", "Test Gift", "Test Prison", "Test Annex", "Test Archon",
+                              "Test Wall", "Test Wall", "Test Condx", "Test Swamphold", "Test Turnwall", "Test NegSwamp", "Test Crown", "Test Swarm", "Test CondReach", "Armored Galleon", "Test Reach", "Test Cond", "Test Gift", "Test Prison", "Test Annex", "Test Archon",
                               "Test Walker", "Test Tower", "Test Global Library", "Test Small Hand", "Test Shrink", "Test Muse", "Test Self Rock", "Test Gated Muse"}) {
         deck.addCard(name, "main");
     }
@@ -380,11 +391,50 @@ TEST_F(RestrictionTest, IgnoreDefenderProducesNothing)
     EXPECT_TRUE(issues({attack(bear, 0, 1)}).isEmpty());
 }
 
-TEST_F(RestrictionTest, ConditionalStaticIsShownAsManual)
+TEST_F(RestrictionTest, PresenceConditionGatesTheRestriction)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
     Server_Card *cond = put(players[1], "Test Cond");
+    // IsPresent$ Creature.YouCtrl: P1 controls no creature, so the static is off.
+    EXPECT_TRUE(issues({attack(bear, 0, 1)}).isEmpty());
+    put(players[1], "Test Bear");
+    const auto result = issues({attack(bear, 0, 1)});
+    ASSERT_EQ(result.size(), 1);
+    EXPECT_EQ(result[0].cardId, bear->getId());
+    EXPECT_TRUE(result[0].reason.contains("can't attack because of Test Cond"));
+    Q_UNUSED(cond);
+}
+
+TEST_F(RestrictionTest, NamedConditionGatesCantBlockBy)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *blocker = put(players[1], "Test Bear");
+    put(players[0], "Test Turnwall");
+    // It is P0's turn (the controller's): the static applies.
+    const auto result = issues({attack(bear, 0, 1, {{1, blocker}})}, true);
+    ASSERT_EQ(result.size(), 1);
+    EXPECT_TRUE(result[0].reason.contains("can't block Test Bear because of Test Turnwall"));
+}
+
+TEST_F(RestrictionTest, UnlessDefenderLetsAttackersPastADefenderWithTheLand)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    put(players[1], "Test Swamphold");
+    const auto blocked = issues({attack(bear, 0, 1)});
+    ASSERT_EQ(blocked.size(), 1);
+    EXPECT_TRUE(blocked[0].reason.contains("can't attack because of Test Swamphold"));
+    put(players[1], "Forest");
+    EXPECT_TRUE(issues({attack(bear, 0, 1)}).isEmpty());
+}
+
+TEST_F(RestrictionTest, ConditionalStaticIsShownAsManual)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *cond = put(players[1], "Test Condx");
     const auto result = issues({attack(bear, 0, 1)});
     ASSERT_EQ(result.size(), 1); // never applied as a CantAttack on the bear, only flagged for the table
     EXPECT_EQ(result[0].cardId, cond->getId());
@@ -657,4 +707,126 @@ TEST_F(RestrictionTest, CombinedModeAutomationOffIsSilent)
     Server_Card *mine = put(players[0], "Test Bear");
     put(players[1], "Test Stasis");
     EXPECT_TRUE(issues({attack(mine, 0, 1)}).isEmpty());
+}
+
+namespace
+{
+/// Adds the real Forge script at @p file (relative to FORGE_CARDSFOLDER) to @p library; false when unset.
+bool addReal(rules::CardScriptLibrary &library, const QString &key, const QString &file)
+{
+    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    QFile f(folder + "/" + file);
+    if (folder.isEmpty() || !f.open(QIODevice::ReadOnly)) {
+        return false;
+    }
+    library.addScript(key, QString::fromUtf8(f.readAll()));
+    return true;
+}
+} // namespace
+
+TEST_F(RestrictionTest, RealUnlessDefenderCardFollowsTheDefendersIsland)
+{
+    if (!addReal(server.library, "galleon", "a/armored_galleon.txt")) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    Server_Card *galleon = put(players[0], "Armored Galleon");
+    ASSERT_NE(galleon, nullptr);
+    EXPECT_EQ(issues({attack(galleon, 0, 1)}).size(), 1);
+    EXPECT_EQ(issues({attack(galleon, 0, 1)})[0].reason, "Armored Galleon can't attack because of Armored Galleon");
+}
+
+TEST_F(RestrictionTest, RealUnlessDefenderCardAutomationOffIsSilent)
+{
+    if (!addReal(server.library, "galleon", "a/armored_galleon.txt")) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame(false);
+    Server_Card *galleon = put(players[0], "Armored Galleon");
+    EXPECT_TRUE(issues({attack(galleon, 0, 1)}).isEmpty());
+}
+
+TEST_F(RestrictionTest, CanAttackDefenderLetsADefenderDeclare)
+{
+    startGame();
+    Server_Card *wall = put(players[0], "Test Wall");
+    game->setActivePhase(5);
+    Command_DeclareAttacker cmd;
+    cmd.set_card_id(wall->getId());
+    cmd.set_defender_player_id(1);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    EXPECT_NE(players[0]->cmdDeclareAttacker(cmd, rc, ges), Response::RespOk); // defender: refused
+    Server_Card *reach = put(players[0], "Test Reach");
+    ASSERT_NE(reach, nullptr);
+    ResponseContainer rc2(0);
+    GameEventStorage ges2;
+    EXPECT_EQ(players[0]->cmdDeclareAttacker(cmd, rc2, ges2), Response::RespOk);
+    // Undo: the static leaving the battlefield restores the refusal.
+    CardToMove move;
+    move.set_card_id(reach->getId());
+    GameEventStorage ges3;
+    ASSERT_EQ(players[0]->moveCard(ges3, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    Server_Card *wall2 = put(players[0], "Test Wall");
+    ASSERT_NE(wall2, nullptr);
+    cmd.set_card_id(wall2->getId());
+    ResponseContainer rc3(0);
+    GameEventStorage ges4;
+    EXPECT_NE(players[0]->cmdDeclareAttacker(cmd, rc3, ges4), Response::RespOk);
+}
+
+TEST_F(RestrictionTest, UnlessDefenderNegatedMonarchAndFewerCreaturesHold)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+
+    // !controlsForest: allowed when P1 has no Forest, blocked once P1 controls one.
+    Server_Card *negSwamp = put(players[1], "Test NegSwamp");
+    EXPECT_TRUE(issues({attack(bear, 0, 1)}).isEmpty());
+    put(players[1], "Forest");
+    EXPECT_EQ(issues({attack(bear, 0, 1)}).size(), 1);
+    CardToMove move;
+    move.set_card_id(negSwamp->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[1]->moveCard(ges, zone(players[1], ZoneNames::TABLE), {&move}, zone(players[1], ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+
+    // hasFewerCreaturesInPlayThanYou: P1 controls Test Swarm (0 creatures), P0 has 1 bear -> blocked (0 < 1? wait: defender P1 has 0 < controller P1? Wait: controller is P1!)
+    // Put Swarm under P0 so controller=P0 (2 creatures) vs defender=P1 (0 creatures): 0 < 2 -> allowed; give P1 2 creatures -> blocked.
+    put(players[0], "Test Bear");
+    Server_Card *swarm = put(players[0], "Test Swarm");
+    EXPECT_TRUE(issues({attack(bear, 0, 1)}).isEmpty());
+    put(players[1], "Test Bear");
+    put(players[1], "Test Bear");
+    EXPECT_EQ(issues({attack(bear, 0, 1)}).size(), 1);
+    move.set_card_id(swarm->getId());
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+
+    // isMonarch,IsPoisoned: blocked until defender becomes Monarch.
+    put(players[1], "Test Crown");
+    EXPECT_EQ(issues({attack(bear, 0, 1)}).size(), 1);
+    GameEventStorage monarchGes;
+    game->setDesignationHolder(Command_SetDesignation::MONARCH, 1, monarchGes);
+    EXPECT_TRUE(issues({attack(bear, 0, 1)}).isEmpty());
+}
+
+TEST_F(RestrictionTest, ConditionalCanAttackDefenderFollowsIsPresent)
+{
+    startGame();
+    Server_Card *wall = put(players[0], "Test Wall");
+    put(players[0], "Test CondReach");
+    game->setActivePhase(5);
+    Command_DeclareAttacker cmd;
+    cmd.set_card_id(wall->getId());
+    cmd.set_defender_player_id(1);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    EXPECT_NE(players[0]->cmdDeclareAttacker(cmd, rc, ges), Response::RespOk); // no artifact yet
+
+    put(players[0], "Test Small Hand"); // Artifact
+    ResponseContainer rc2(0);
+    GameEventStorage ges2;
+    EXPECT_EQ(players[0]->cmdDeclareAttacker(cmd, rc2, ges2), Response::RespOk);
 }

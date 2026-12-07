@@ -90,3 +90,40 @@ keeps a queue, and a script on the maintainer's own machine pulls from it.
    `commander/commander-rules`) into `docs/priority-decks/`. A deck that matches an existing one (same commanders and
    card multiset) bumps its `# votes:` once per submission file instead of adding a copy, exactly like issues; a file
    already folded is skipped. Review the result in a normal PR to `commander-rules`.
+
+## Pulling submissions: `scripts/pull_submissions.py`
+
+Runs on the maintainer's own PC; the server host needs nothing. It logs in to the server as an admin account, lists
+the queue, files issue reports as GitHub issues, writes priority decks to the `priority-deck-submissions` branch, and
+acknowledges only what it filed or wrote.
+
+One-time setup:
+
+1. `pip install websockets grpcio-tools` (grpcio-tools supplies `protoc`; alternatively put a `protoc` on PATH, e.g.
+   vcpkg's `tools/protobuf/protoc.exe`). The Python bindings are generated into a temp directory on every run from
+   `libcockatrice_protocol/libcockatrice/protocol/pb/*.proto`; nothing generated is committed.
+2. `gh auth login` (the account needs write access to the repo) and a clean clone for `--repo-dir` with push access.
+3. Put the password in your user environment, never in an argument or file:
+   `setx COCKATRICE_PASSWORD "..."` (then open a new terminal). The account must have the server's admin level, or
+   the list command is refused. The script logs in with the plain password, so servers set to strict
+   challenge-response only are not supported.
+
+Run (dry run first; it prints what it would do and acknowledges nothing):
+
+```
+python scripts/pull_submissions.py --url wss://HOST:4748 --user ADMINNAME --repo-dir C:\path\to\clone --dry-run
+python scripts/pull_submissions.py --url wss://HOST:4748 --user ADMINNAME --repo-dir C:\path\to\clone
+```
+
+Issues get labels `player-report` and `needs-triage` (created if missing) and a `submission-id: <id>` line in a fenced
+context block; a rerun finds that line and skips. Decks are written as `<id>.txt` with `# submission:` and
+`# deck_key:` headers; a deck whose id, deck_key or card list is already on the branch is skipped. Exit code 0 = all
+fine, 1 = some item failed (kept in the queue, others still processed), 2 = could not connect, log in or list.
+Then `scripts/sync_priority_decks.py --from-branch origin/priority-deck-submissions --apply` folds the decks in.
+
+Optional Task Scheduler example (not created for you; add it yourself if you want it, with `COCKATRICE_PASSWORD`
+set in your user environment so the task sees it):
+
+```
+schtasks /Create /SC DAILY /ST 09:00 /TN "PullCockatriceSubmissions" /TR "python C:\path\to\clone\scripts\pull_submissions.py --url wss://HOST:4748 --user ADMINNAME --repo-dir C:\path\to\clone"
+```
