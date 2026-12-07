@@ -911,7 +911,7 @@ TEST(ScriptSupport, CardEffectsWithoutArrowOrDefinedActOnSelf)
     EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(", ").toStdString();
     EXPECT_TRUE(s.abilities[1].supported) << s.abilities[1].reasons.join(", ").toStdString();
     EXPECT_TRUE(s.abilities[2].supported) << s.abilities[2].reasons.join(", ").toStdString();
-    EXPECT_FALSE(s.abilities[3].supported) << "Bolster picks its own subject";
+    EXPECT_TRUE(s.abilities[3].supported) << "Bolster picks its own subject (BOLSTER)";
     EXPECT_TRUE(s.abilities[4].supported) << "Choices$ picks its own subject (COUNTERS-DEFINED)";
 }
 

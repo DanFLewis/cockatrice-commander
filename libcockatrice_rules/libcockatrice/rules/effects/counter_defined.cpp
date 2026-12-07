@@ -5,6 +5,8 @@
 //  - `Monstrosity$ N`: N +1/+1 counters, only if it isn't monstrous yet, and it becomes monstrous.
 //  - `CounterType$ A,B`: the controller picks one kind from the list.
 //  - `Choices$ <valid>`: the controller picks the permanent that gets the counters from those that match.
+//  - `Bolster$ N` (CR 701.39): N +1/+1 counters on the creature its controller controls with the least toughness;
+//    the controller picks among ties.
 // The subject otherwise comes from an arrow or from Defined$ (Self when absent), as for the built-in effect.
 // Anything else says why it stays manual.
 
@@ -26,29 +28,35 @@ bool isListOfKinds(const ScriptAbility &ability)
 
 QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin",
-                                          "TargetMax",   "Adapt",      "Monstrosity", "Choices"};
+    static const QSet<QString> allowed = {"CounterType", "CounterNum", "Defined",     "ValidTgts", "TargetMin",
+                                          "TargetMax",   "Adapt",      "Monstrosity", "Choices",   "Bolster"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     const bool adapt = ability.has(QStringLiteral("Adapt"));
     const bool monstrosity = ability.has(QStringLiteral("Monstrosity"));
+    const bool bolster = ability.has(QStringLiteral("Bolster"));
     if (adapt && monstrosity) {
         reasons.append(QStringLiteral("param:PutCounter.Adapt-with-Monstrosity"));
     }
-    for (const QString &key : {QStringLiteral("Adapt"), QStringLiteral("Monstrosity")}) {
+    if (bolster && (adapt || monstrosity || ability.has(QStringLiteral("Choices")) ||
+                    ability.has(QStringLiteral("ValidTgts")) || ability.has(QStringLiteral("Defined")))) {
+        reasons.append(QStringLiteral("param:PutCounter.Bolster-with-subject"));
+    }
+    for (const QString &key : {QStringLiteral("Adapt"), QStringLiteral("Monstrosity"), QStringLiteral("Bolster")}) {
         if (!ability.has(key)) {
             continue;
         }
         const QString amount = ability.param(key).trimmed();
         bool ok = false;
         amount.toInt(&ok);
-        if (!ok && !(svars && svars->contains(amount))) {
+        // Bolster's amount is a numeric param, read like CounterNum$ (an SVar must be computable).
+        if (!ok && key != QLatin1String("Bolster") && !(svars && svars->contains(amount))) {
             reasons.append(QStringLiteral("expr:PutCounter.%1").arg(key));
         }
         if (ability.has(QStringLiteral("CounterType")) || ability.has(QStringLiteral("CounterNum"))) {
             reasons.append(QStringLiteral("param:PutCounter.%1-with-CounterType").arg(key));
         }
     }
-    if (!adapt && !monstrosity) {
+    if (!adapt && !monstrosity && !bolster) {
         const QStringList kinds = ability.param(QStringLiteral("CounterType")).split(QLatin1Char(','));
         for (const QString &kind : kinds) {
             const QString k = kind.trimmed();
@@ -60,7 +68,7 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
         }
     }
     const bool onPlayers = !playerCounterName(ability.param(QStringLiteral("CounterType"))).isEmpty();
-    if (onPlayers && (adapt || monstrosity || ability.has(QStringLiteral("Choices")))) {
+    if (onPlayers && (adapt || monstrosity || bolster || ability.has(QStringLiteral("Choices")))) {
         reasons.append(QStringLiteral("param:PutCounter.player-counter-with-permanent-form"));
     }
     const bool targeted = ability.has(QStringLiteral("ValidTgts"));
@@ -89,7 +97,8 @@ void registerCounterDefinedChecks(EffectRegistry &registry)
     check.checkWithSvars = checkCounterDefined;
     check.applies = [](const ScriptAbility &ability) {
         return ability.has(QStringLiteral("Adapt")) || ability.has(QStringLiteral("Monstrosity")) ||
-               ability.has(QStringLiteral("Choices")) || isListOfKinds(ability);
+               ability.has(QStringLiteral("Bolster")) || ability.has(QStringLiteral("Choices")) ||
+               isListOfKinds(ability);
     };
     registry.add(QStringLiteral("PutCounter"), check);
 }
