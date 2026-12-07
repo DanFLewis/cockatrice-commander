@@ -39,6 +39,36 @@ struct PlayPermissionStatic
     static PlayPermissionStatic parse(const ScriptAbility &ability);
 };
 
+/**
+ * MAYLOOKAT-TOPLIB: a static that shows the top card of a library while its host is on the battlefield:
+ * `S:Mode$ Continuous | Affected$ Card.TopLibrary[+YouCtrl|+YouOwn] | AffectedZone$ Library | MayLookAt$ You|Player`.
+ *
+ * `MayLookAt$ You` lets the host's controller look at the top card of their own library any time (the library's
+ * "always look at top card" property). `MayLookAt$ Player` plays with it revealed to everyone ("always reveal top
+ * card"). With no owner word the static covers every player's library. Anything else (a typed selector, another
+ * zone, a remembered player, a condition, a host outside the battlefield) keeps a specific reason and stays manual.
+ * Lines that also carry `MayPlay$` are read here for their look part; PlayPermissionStatic reads the play part.
+ */
+struct LookTopStatic
+{
+    enum class Show
+    {
+        Look,   ///< MayLookAt$ You: the controller looks
+        Reveal, ///< MayLookAt$ Player: everyone sees it
+    };
+    bool present = false;
+    Show show = Show::Look;
+    bool allLibraries = false; ///< no YouCtrl/YouOwn: every player's library, not only the controller's
+    QStringList reasons;
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return present && reasons.isEmpty();
+    }
+
+    static LookTopStatic parse(const ScriptAbility &ability);
+};
+
 } // namespace rules
 
 #endif
