@@ -58,7 +58,7 @@ struct FaceSupport
     /// `K:` lines in order. Reporting only; see KeywordSupport.
     QList<KeywordSupport> keywordLines;
 
-    /// The face can be automated at all and at least one of its abilities or statics runs.
+    /// The face can be automated at all and at least one of its abilities, statics or replacement lines runs.
     [[nodiscard]] bool anythingAutomated(const CardFace &face) const;
     /// True when enters-the-battlefield replacements/keywords on this face are automated and not ETB-vetoed.
     [[nodiscard]] bool hasAutomatedEtb(const CardFace &face) const;

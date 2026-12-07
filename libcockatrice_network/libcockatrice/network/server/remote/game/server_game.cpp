@@ -1334,8 +1334,9 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
             const int startLoyalty = face->loyalty.trimmed().toInt(&loyaltyOk);
             if (loyaltyOk && startLoyalty > 0 && card->getCounters().value(card->counterIdForType(QStringLiteral("loyalty")), 0) == 0) {
                 // COUNTER-REPLACE: starting loyalty is counters put on it as it enters.
-                const int landing = effectsupport::replacedCounterCount(*library, serverrules::livePlayers(this), card,
-                                                                        controller, QStringLiteral("loyalty"), startLoyalty);
+                const int landing =
+                    effectsupport::replacedCounterCount(*library, serverrules::livePlayers(this), card, controller,
+                                                        QStringLiteral("loyalty"), startLoyalty, controller);
                 mutators::setCardCounterByType(ges, controller->getPlayerId(), table, card, QStringLiteral("loyalty"),
                                                landing);
             }

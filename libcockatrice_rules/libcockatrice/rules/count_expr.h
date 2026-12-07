@@ -40,6 +40,10 @@ struct BoardView
     /// How many times the spell being resolved was kicked (`Count$Kicked.A.B`, `Count$TimesKicked`); unset when the
     /// server did not record it (a manual cast), so the amount stays manual.
     std::optional<int> timesKicked;
+    /// K-TAIL: the mana spent to cast the spell or permanent being resolved, one count per type in `WUBRGC` order
+    /// (`Count$Converge`, `Count$CastTotalManaSpent`, the etbCounter `Adamant$` condition); unset when the server did
+    /// not charge the cost (a manual cast), so the amount stays manual. All zero for a permanent that was not cast.
+    std::optional<QList<int>> manaSpent;
     /// Whether the spell or permanent being resolved was cast from its owner's hand (`Count$wasCastFromYourHandByYou.A.B`:
     /// A if so, else B); unset when the server doesn't know (a stack object it has no cast record for).
     std::optional<bool> castFromHand;
@@ -113,9 +117,11 @@ struct BoardView
 /**
  * A Forge count expression, the subset the server evaluates: `Count$Valid Creature.YouCtrl`,
  * `Count$ValidGraveyard Card.YouOwn`, `Count$ValidBattlefield,Graveyard <sel>`, `Count$ValidHand` (sizes
- * only), `Count$CardPower`, `Count$CardToughness`, `Count$YourLifeTotal`, `Count$xPaid`, `Count$Compare <SVar> GE1.5.3` (if the
- * SVar compares true to the first number, the first result, else the second; EQ NE GE GT LE LT), `Count$NumInAllHands`, `Count$Domain`, `Targeted$CardPower`, `Number$3` and `SVar$Name`, each followed by any of the
- * suffixes `/Plus.N`, `/Minus.N`, `/Times.N`, `/NMinus.N`, `/LimitMax.N`, `/LimitMin.N`, `/Twice`,
+ * only), `Count$CardPower`, `Count$CardToughness`, `Count$YourLifeTotal`, `Count$xPaid`, `Count$Converge`,
+ * `Count$CastTotalManaSpent`, `Count$Compare <SVar> GE1.5.3` (if the SVar compares true to the first number, the first
+ * result, else the second; EQ NE GE GT LE LT), `Count$NumInAllHands`, `Count$Domain`, `Targeted$CardPower`, `Number$3`
+ * and `SVar$Name`, each followed by any of the suffixes `/Plus.N`, `/Minus.N`, `/Times.N`, `/NMinus.N`, `/LimitMax.N`,
+ * `/LimitMin.N`, `/Twice`,
  * `/Thrice`, `/HalfUp`, `/HalfDown` (N an integer or the name of another SVar).
  *
  * Anything else makes the expression unsupported and the card that uses it stays manual.

@@ -1607,6 +1607,12 @@ bool FaceSupport::anythingAutomated(const CardFace &face) const
             return true;
         }
     }
+    // REPLACE-QW-2: a replacement line the server applies (Pir, Hardened Scales) is automation too.
+    for (const ScriptAbility &r : face.replacements) {
+        if (ReplacementSpec::parse(face, r).isApplied()) {
+            return true;
+        }
+    }
     return false;
 }
 

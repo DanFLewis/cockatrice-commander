@@ -370,9 +370,10 @@ TEST(ReplacementCounterAmount, PlusOneDoubleAndOneFewer)
 
 TEST(ReplacementCounterAmount, UnreadableLinesStayManual)
 {
-    // an amount the layer does not read (half, rounded down), players' counters and the Command zone
+    // an amount the layer does not read (half, rounded down), other players' counters and the Command zone
     EXPECT_EQ(counterLine(kCounters, "ReplaceCount$CounterNum/HalfDown").kind, ReplacementSpec::Unsupported);
-    EXPECT_EQ(counterLine("Event$ AddCounter | ActiveZones$ Battlefield | ValidPlayer$ You | ValidCounterType$ P1P1 | ReplaceWith$ Rep",
+    EXPECT_EQ(counterLine("Event$ AddCounter | ActiveZones$ Battlefield | ValidPlayer$ Opponent | ValidCounterType$ "
+                          "P1P1 | ReplaceWith$ Rep",
                           "ReplaceCount$CounterNum/Twice")
                   .kind,
               ReplacementSpec::Unsupported);
@@ -398,6 +399,59 @@ TEST(ReplacementCounterAmount, YourTeamIsYouAndNoTypeMeansEveryKind)
     EXPECT_TRUE(s.counterAmount.counterType.isEmpty());
     EXPECT_EQ(s.counterAmount.apply(1), 2);
     EXPECT_TRUE(s.counterAmount.validCard.isSupported());
+}
+
+namespace
+{
+ReplacementSpec oneMoreLine(const QString &line)
+{
+    CardFace f;
+    f.replacements.append(ScriptAbility::parse(line));
+    f.svars.insert("AddOneMoreCounters", "DB$ ReplaceCounter | ChooseCounter$ True | Amount$ X");
+    f.svars.insert("X", "ReplaceCount$CounterNum/Plus.1");
+    return ReplacementSpec::parse(f, f.replacements[0]);
+}
+} // namespace
+
+TEST(ReplacementCounterAmount, SourceYouAndPlayerYouLines)
+{
+    // REPLACE-QW-2: real lines. Doc Samson, Super Psychiatrist: counters you put on your permanents.
+    ReplacementSpec s =
+        oneMoreLine("Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ You | "
+                    "ValidObject$ Permanent.YouCtrl+inZoneBattlefield | ReplaceWith$ AddOneMoreCounters");
+    EXPECT_EQ(s.kind, ReplacementSpec::CounterAmountLine);
+    EXPECT_TRUE(s.counterAmount.sourceYou);
+    EXPECT_TRUE(s.counterAmount.cards);
+    EXPECT_FALSE(s.counterAmount.playerYou);
+    // Lae'zel, Vlaakith's Champion: your creatures and planeswalkers, and you.
+    s = oneMoreLine("Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ You | ValidObject$ "
+                    "Creature.YouCtrl+inZoneBattlefield,Planeswalker.YouCtrl+inZoneBattlefield,You | "
+                    "ReplaceWith$ AddOneMoreCounters");
+    EXPECT_EQ(s.kind, ReplacementSpec::CounterAmountLine);
+    EXPECT_TRUE(s.counterAmount.sourceYou && s.counterAmount.cards && s.counterAmount.playerYou);
+    EXPECT_TRUE(s.counterAmount.validCard.isSupported());
+    // Winding Constrictor: any player's counters on your artifacts and creatures; and counters on you.
+    s = oneMoreLine(
+        "Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ "
+        "Artifact.YouCtrl+inZoneBattlefield,Creature.YouCtrl+inZoneBattlefield | ReplaceWith$ AddOneMoreCounters");
+    EXPECT_EQ(s.kind, ReplacementSpec::CounterAmountLine);
+    EXPECT_FALSE(s.counterAmount.sourceYou);
+    s = oneMoreLine(
+        "Event$ AddCounter | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ AddOneMoreCounters");
+    EXPECT_EQ(s.kind, ReplacementSpec::CounterAmountLine);
+    EXPECT_TRUE(s.counterAmount.playerYou);
+    EXPECT_FALSE(s.counterAmount.cards);
+    EXPECT_EQ(s.counterAmount.apply(1), 2);
+
+    // Sources and players the layer doesn't read stay manual.
+    EXPECT_EQ(oneMoreLine("Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ Opponent | "
+                          "ValidCard$ Permanent.YouCtrl+inZoneBattlefield | ReplaceWith$ AddOneMoreCounters")
+                  .kind,
+              ReplacementSpec::Unsupported);
+    EXPECT_EQ(oneMoreLine("Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.YouCtrl | "
+                          "ValidPlayer$ You | ReplaceWith$ AddOneMoreCounters")
+                  .kind,
+              ReplacementSpec::Unsupported);
 }
 
 TEST(ReplacementUntapPrevent, UntapLinesOnPermanents)

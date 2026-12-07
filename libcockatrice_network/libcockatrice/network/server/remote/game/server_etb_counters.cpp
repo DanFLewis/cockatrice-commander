@@ -11,6 +11,7 @@
 
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/cost_payment.h>
 #include <libcockatrice/rules/etb_counter.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -66,6 +67,26 @@ void applyEtbCounters(Server_Game *game,
                 continue;
             }
         }
+        if (!etb.adamant.isEmpty()) {
+            // Adamant: at least three mana of one colour (or of the named colour) was spent to cast it. Unknown (a
+            // manual cast) stays manual; a permanent that was not cast had nothing spent.
+            QList<int> spent = card->getManaSpent();
+            if (spent.isEmpty() && card->getEnteredCastFrom().isEmpty()) {
+                spent = QList<int>(rules::ManaPool::TypeCount, 0);
+            }
+            if (spent.size() < rules::ManaPool::TypeCount) {
+                continue;
+            }
+            bool holds = false;
+            for (int i = 0; i < 5; ++i) {
+                const bool colour =
+                    etb.adamant == QLatin1String("*") || rules::ManaPool::letter(i) == etb.adamant.at(0);
+                holds = holds || (colour && spent.at(i) >= 3);
+            }
+            if (!holds) {
+                continue;
+            }
+        }
         if (!etb.checkSvar.isEmpty()) {
             int gate = 0;
             if (!effectsupport::evalAmount(etb.checkSvar, ctx, &gate) || !etb.compareHolds(gate)) {
@@ -80,7 +101,8 @@ void applyEtbCounters(Server_Game *game,
             continue;
         }
         // COUNTER-REPLACE: counters already on the battlefield (this card's own lines too) change how many land.
-        amount = effectsupport::replacedCounterCount(library, ctx.players, card, controller, etb.type, amount);
+        amount =
+            effectsupport::replacedCounterCount(library, ctx.players, card, controller, etb.type, amount, controller);
         const int counterId = card->counterIdForType(etb.type);
         Command_SetCardCounter cmd;
         cmd.set_zone(ZoneNames::TABLE);
