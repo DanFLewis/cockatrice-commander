@@ -601,6 +601,51 @@ TEST_F(AeridLiveScenario, MovingTheAbilityAwayDeclinesItAndOffersNothing)
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }
 
+TEST_F(IssueSweepScenario, AeridEntersAndDiesTriggersMakeHeartwoodTokens)
+{
+    NEED_SCRIPTS();
+    Server_Card *aerid = put(players[0], "Aerid Konstrari");
+    ASSERT_NE(aerid, nullptr);
+    const QList<Server_Card *> etbOffers = offersOf(players[0]);
+    ASSERT_EQ(etbOffers.size(), 1);
+    ASSERT_EQ(resolveOffer(players[0], etbOffers[0]), Response::RespOk) << refusalText().toStdString();
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Heartwood"), 1);
+
+    move(players[0], aerid, ZoneNames::GRAVE);
+    const QList<Server_Card *> diesOffers = offersOf(players[0]);
+    ASSERT_EQ(diesOffers.size(), 1);
+    ASSERT_EQ(resolveOffer(players[0], diesOffers[0]), Response::RespOk) << refusalText().toStdString();
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Heartwood"), 2);
+}
+
+TEST_F(IssueSweepScenario, AeridActivationCreatesHeartwoodEvenWhenPumpCountUnknown)
+{
+    NEED_SCRIPTS();
+    GameCommand tokenCmd;
+    auto *tok = tokenCmd.MutableExtension(Command_CreateToken::ext);
+    tok->set_zone(ZoneNames::TABLE);
+    tok->set_card_name("Manual Artifact");
+    tok->set_destroy_on_zone_change(true);
+    tok->set_x(0);
+    tok->set_y(1);
+    ASSERT_EQ(send(players[0], tokenCmd), Response::RespOk);
+
+    Server_Card *aerid = put(players[0], "Aerid Konstrari");
+    ASSERT_NE(aerid, nullptr);
+    for (Server_Card *offer : offersOf(players[0])) {
+        ASSERT_EQ(resolveOffer(players[0], offer), Response::RespOk) << refusalText().toStdString();
+    }
+    const int before = countNamed(players[0], ZoneNames::TABLE, "Heartwood");
+    ASSERT_EQ(activate(players[0], aerid, 0), Response::RespOk) << refusalText().toStdString();
+    ASSERT_EQ(offersOf(players[0]).size(), 1);
+    EXPECT_EQ(resolveOffer(players[0], offersOf(players[0])[0]), Response::RespOk) << refusalText().toStdString();
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Heartwood"), before + 1);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    const QList<Event_GameLogNotice> partial = noticesOf(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+    ASSERT_EQ(partial.size(), 1);
+    EXPECT_TRUE(QString::fromStdString(partial.first().reason()).contains("Pump")) << partial.first().reason();
+}
+
 TEST_F(AeridLiveScenario, ManualHeartwoodCarriesArtifactTypesSoActivationComputesExactPump)
 {
     NEED_SCRIPTS();
