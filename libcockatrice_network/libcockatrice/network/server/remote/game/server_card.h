@@ -168,6 +168,12 @@ struct CardRulesState
     /// never changes whether a permanent exists; the Phases handler's own undo clears what it set).
     bool phasedOut = false;
     bool phasedOutIndirectly = false;
+    /// PUMP-HIDDEN-KW, server-only: the card's `doesntUntap` mark was put there by "doesn't untap during its controller's
+    /// next untap step", so the controller's next untap-all clears it instead of keeping it. A manual doesn't-untap
+    /// toggle leaves this false. Z: any reset (resetState also clears doesntUntap itself); R: through the doesnt_untap
+    /// attribute (the mark is on the card, this only says it is one-shot); U: yes (restore() with the snapshot; the
+    /// Pump step's own undo puts the attribute back).
+    bool doesntUntapOnce = false;
     /// TRIGGERED-CARD-DEFINED: how many times this object changed zone (rule 400.7: each move makes a new object). An
     /// event record remembers the count to tell whether the card it names is still the same object. Z: counts the
     /// move, never cleared; R: no (server-only); U: yes (restore() brings the count back with the zone).
@@ -348,6 +354,14 @@ public:
     bool getDoesntUntap() const
     {
         return doesntUntap;
+    }
+    bool getDoesntUntapOnce() const
+    {
+        return rules.doesntUntapOnce;
+    }
+    void setDoesntUntapOnce(bool once)
+    {
+        rules.doesntUntapOnce = once;
     }
     bool getDestroyOnZoneChange() const
     {

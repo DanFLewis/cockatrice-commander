@@ -919,6 +919,7 @@ Response::ResponseCode Server_AbstractPlayer::setCardAttrHelper(GameEventStorage
 
     QString result;
     QList<Server_Card *> keptTapped; // PHASING: phased-out cards an untap-all left tapped
+    QList<Server_Card *> usedMarks; // PUMP-HIDDEN-KW: cards whose one-shot doesn't-untap mark this untap-all used up
     if (cardId == -1) {
         QListIterator<Server_Card *> CardIterator(zone->getCards());
         while (CardIterator.hasNext()) {
@@ -926,6 +927,18 @@ Response::ResponseCode Server_AbstractPlayer::setCardAttrHelper(GameEventStorage
             // A phased-out permanent does not untap (automated games; by hand the player decides).
             if (attribute == AttrTapped && attrValue != QLatin1String("1") && game->getAutomateCardEffects() &&
                 each->getPhasedOut()) {
+                if (each->getTapped()) {
+                    keptTapped.append(each);
+                }
+                continue;
+            }
+            // PUMP-HIDDEN-KW: "doesn't untap during its controller's next untap step" uses up this untap-all: the
+            // permanent stays as it is and the mark is gone.
+            if (attribute == AttrTapped && attrValue != QLatin1String("1") && game->getAutomateCardEffects() &&
+                each->getDoesntUntap() && each->getDoesntUntapOnce()) {
+                each->setDoesntUntap(false);
+                each->setDoesntUntapOnce(false);
+                usedMarks.append(each);
                 if (each->getTapped()) {
                     keptTapped.append(each);
                 }
@@ -958,6 +971,14 @@ Response::ResponseCode Server_AbstractPlayer::setCardAttrHelper(GameEventStorage
     event.set_attribute(attribute);
     event.set_attr_value(result.toStdString());
     ges.enqueueGameEvent(event, targetPlayerId);
+    for (const Server_Card *used : usedMarks) {
+        Event_SetCardAttr markEvent;
+        markEvent.set_zone_name(zone->getName().toStdString());
+        markEvent.set_card_id(used->getId());
+        markEvent.set_attribute(AttrDoesntUntap);
+        markEvent.set_attr_value("0");
+        ges.enqueueGameEvent(markEvent, targetPlayerId);
+    }
     for (const Server_Card *kept : keptTapped) { // tell clients the untap-all skipped these
         Event_SetCardAttr keptEvent;
         keptEvent.set_zone_name(zone->getName().toStdString());

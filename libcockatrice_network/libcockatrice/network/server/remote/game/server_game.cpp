@@ -1700,6 +1700,18 @@ QStringList Server_Game::eotKeywordsOf(int playerId, int cardId) const
     return keywords;
 }
 
+int Server_Game::eotPtSwitchesOf(int playerId, int cardId) const
+{
+    int count = 0;
+    for (const EndOfTurnBuff &buff : eotBuffs) {
+        if (buff.targetPlayerId == playerId && buff.targetCardId == cardId &&
+            buff.addKeywords.contains(QString::fromLatin1(rules::kPumpSwitchPT))) {
+            ++count;
+        }
+    }
+    return count;
+}
+
 bool Server_Game::eotSetPtOf(int playerId, int cardId, int &power, int &toughness) const
 {
     bool found = false;
