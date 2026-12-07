@@ -4,6 +4,7 @@
 #include "card_script.h"
 #include "cost.h"
 #include "count_expr.h"
+#include "static_condition.h"
 #include "valid_selector.h"
 
 #include <QList>
@@ -65,6 +66,14 @@ struct CostModifier
     QList<CostPart> extraParts;
     bool ignoreGeneric = false; ///< `IgnoreGeneric$ True`: coloured reduction never reduces generic mana
     int minMana = 0;            ///< `MinMana$`: the result keeps at least this much mana value
+    /// COST-COND: `IsPresent$` / `CheckSVar$` (and the named `Condition$`s), measured by the server when it prices the
+    /// cost, against the board of the static's source. Not conditional when none of those parameters is written.
+    StaticCondition condition;
+    /// COST-COND: `ValidTarget$`: the modifier applies when the spell or ability targets something that matches. The
+    /// server prices it from the arrows drawn so far; with none drawn yet the cost may still change.
+    bool hasValidTarget = false;
+    ValidSelector validTarget;
+    QString validTargetText;
     /// Why this can't be applied unconditionally: `amount:X`, `cond:IsPresent`, `valid:cmcLE3`, ...
     QStringList reasons;
 
