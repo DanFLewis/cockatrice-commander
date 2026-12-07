@@ -63,6 +63,17 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
             } else {
                 effect.amount = amount;
             }
+        } else if (key == QLatin1String("TokenPower") || key == QLatin1String("TokenToughness")) {
+            // EXPR-COUNT-2: an X/X token (Forge sets the made token's base power and toughness). A count of the
+            // target isn't read here: the amount is worked out once for every token made.
+            bool ok = false;
+            const int fixed = value.toInt(&ok);
+            const CountExpr expr = ok || !svars ? CountExpr() : CountExpr::parseAmount(value, *svars);
+            if ((ok && fixed >= 0) || (!ok && expr.isSupported() && !expr.usesTarget())) {
+                (key == QLatin1String("TokenPower") ? effect.powerExpr : effect.toughnessExpr) = value;
+            } else {
+                refuse(QStringLiteral("token-param:") + key);
+            }
         } else if (key == QLatin1String("TokenOwner")) {
             const PlayerSpec parsed = PlayerSpec::parse(value);
             if (parsed.kind == PlayerSpec::Kind::Unsupported) {
@@ -147,6 +158,9 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
     }
     if (!sawScript) {
         refuse(QStringLiteral("token-script:"));
+    }
+    if (effect.powerExpr.isEmpty() != effect.toughnessExpr.isEmpty()) {
+        refuse(effect.powerExpr.isEmpty() ? QStringLiteral("token-param:TokenPower") : QStringLiteral("token-param:TokenToughness"));
     }
     return effect;
 }

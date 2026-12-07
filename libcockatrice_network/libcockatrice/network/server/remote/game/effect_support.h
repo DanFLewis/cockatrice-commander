@@ -47,6 +47,7 @@ struct TokenPlan
     bool attackPlaneswalkers = false;
     rules::TokenEffect::EndStep atEot = rules::TokenEffect::EndStep::None; ///< AtEOT$
     bool rememberTokens = false;                                           ///< RememberTokens$ True
+    QString pt; ///< EXPR-COUNT-2: `TokenPower$`/`TokenToughness$` as "P/T"; empty keeps the token script's own
     int total = 0;
 };
 
@@ -61,7 +62,8 @@ QString planTokens(const rules::CardScriptLibrary &library,
 rules::CardFacts plannedTokenFacts(const rules::CardScriptLibrary &library,
                                    const QString &script,
                                    bool youControl,
-                                   bool tapped);
+                                   bool tapped,
+                                   const QString &pt = {}); ///< EXPR-COUNT-2: a TokenPower$/TokenToughness$ "P/T" override
 
 /// Reads the integer parameter @p key of @p link (@p fallback when absent). Returns false, with *out set to 0,
 /// when it is not a plain integer. The one place a handler or the resolver reads an amount, so later slices can

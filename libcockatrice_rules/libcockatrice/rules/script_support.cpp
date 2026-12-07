@@ -351,6 +351,13 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             !triggerValuesAvailable(CountExpr::parseAmount(token.amountExpr, *svars), triggerScope)) {
             reasons.append(QStringLiteral("expr:Token.TokenAmount"));
         }
+        for (const auto &[expr, reason] : {std::pair{token.powerExpr, "token-param:TokenPower"},
+                                           std::pair{token.toughnessExpr, "token-param:TokenToughness"}}) {
+            if (!expr.isEmpty() && !isInteger(expr) && svars &&
+                !triggerValuesAvailable(CountExpr::parseAmount(expr, *svars), triggerScope)) {
+                reasons.append(QString::fromLatin1(reason));
+            }
+        }
         return;
     }
     const bool targetAvailable = hasTarget || ability.has(QStringLiteral("ValidTgts"));
@@ -615,6 +622,8 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         } else if (!allowed.contains(key) && !commonParams().contains(key)) {
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
         } else if (numericParams().contains(key) && !isInteger(value) &&
+                   !(ability.api == QLatin1String("Pump") && (key == QLatin1String("NumAtt") || key == QLatin1String("NumDef")) &&
+                     value.trimmed() == QLatin1String("Double")) && // EXPR-COUNT-2: each subject's own power (toughness)
                    !amountIsComputable(ability, key, value, svars, triggerScope, hasTarget)) {
             reasons.append(QStringLiteral("expr:%1.%2").arg(ability.api, key));
         }

@@ -68,6 +68,8 @@ struct Step
     /// CreateTokens: TOKEN-ATEOT: what happens to the tokens at the beginning of the next end step (a
     /// rules::TokenEffect::EndStep value, 0 for nothing).
     int endStepAction = 0;
+    /// CreateTokens: EXPR-COUNT-2: `TokenPower$`/`TokenToughness$` worked out at plan time ("3/3"); empty keeps the script's P/T.
+    QString tokenPt;
     /// CreateTokens / NamedCounter: TOKEN-ATEOT: `RememberTokens$`. A CreateTokens step with a group id files the tokens it
     /// made under it; a NamedCounter step with the same id (no card) puts its counters on each of them.
     int tokenGroup = -1;
