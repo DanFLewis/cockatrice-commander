@@ -302,13 +302,13 @@ TEST_F(EquipEffectTest, EquipIsNumberedAfterTheAbilityLines)
     EXPECT_EQ(equip.param(QStringLiteral("ValidTgts")), QStringLiteral("Creature.YouCtrl+Legendary"));
 }
 
-TEST_F(EquipEffectTest, ActivatedAttachIsSupportedAndDbAttachIsNot)
+TEST_F(EquipEffectTest, ActivatedAttachAndDbAttachAreSupported)
 {
     EXPECT_TRUE(rules::checkAbilityLink(rules::ScriptAbility::parse(
                                             "AB$ Attach | Cost$ 2 | ValidTgts$ Creature.YouCtrl | SorcerySpeed$ True"))
                     .isEmpty());
-    EXPECT_TRUE(rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ Attach | ValidTgts$ Creature"))
-                    .contains(QStringLiteral("attach:not-a-spell")));
+    // ATTACH-NONSPELL: a `DB$ Attach` step is automated (attach_nonspell_test).
+    EXPECT_TRUE(rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ Attach | ValidTgts$ Creature")).isEmpty());
     // Moving an Aura and untargeted shapes stay manual.
     EXPECT_FALSE(rules::checkAbilityLink(rules::ScriptAbility::parse("AB$ Attach | Cost$ 2 | ValidTgts$ Creature | Move$ True"))
                      .isEmpty());

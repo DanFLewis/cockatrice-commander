@@ -1,10 +1,13 @@
 // Attach: the support side. The resolve side is game/effects/attach_handler.cpp in the network library.
 // The Aura spell (`SP$ Attach` with one battlefield target) and the activated `AB$ Attach` (Equip included, read
-// as one by AttachSpec::equipAsAbility) are automated here; Curses, moving an Aura and `DB$ Attach` steps stay manual.
-// SorcerySpeed$ and ActivationLimit$ are advisory and never enforced.
+// as one by AttachSpec::equipAsAbility) are automated here; Curses and moving an Aura stay manual.
+// ATTACH-NONSPELL: a `DB$ Attach` step (a trigger's or an ability's sub-step) attaches what `Object$` names (default:
+// the source permanent) to its one target or to the one card `Defined$` names. Choices$, Move$, several targets and
+// player hosts stay manual. SorcerySpeed$ and ActivationLimit$ are advisory and never enforced.
 
 #include "../attach_spec.h"
 #include "../effect_registry.h"
+#include "../defined_spec.h"
 #include "../target_spec.h"
 
 namespace rules
@@ -13,12 +16,47 @@ namespace rules
 namespace
 {
 
+/// ATTACH-NONSPELL: a `DB$ Attach` step. The host is the link's one target, or the card `Defined$` names (with a
+/// target, only `Defined$ Targeted`, the same card); `Object$` names what is attached and may be `Valid <selector>`.
+QStringList checkAttachStep(const ScriptAbility &ability, bool playerChosen)
+{
+    ScriptAbility rest = ability; // Defined$ and Object$ are read here, with Attach's own rules
+    rest.params.removeIf([](const QPair<QString, QString> &p) {
+        return p.first == QLatin1String("Defined") || p.first == QLatin1String("Object");
+    });
+    QStringList reasons = checkLinkParams(rest, {"ValidTgts"}, playerChosen);
+    const QString valid = ability.param(QStringLiteral("ValidTgts")).trimmed();
+    const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
+    if (!valid.isEmpty() && TargetSpec::parse(valid).players != TargetSpec::None) {
+        reasons.append(QStringLiteral("attach:player"));
+    }
+    if (ability.has(QStringLiteral("Defined"))) {
+        const DefinedSpec host = DefinedSpec::parse(defined);
+        reasons.append(host.reasons(QStringLiteral("Attach"), false));
+        if (host.kind == DefinedSpec::Combined) {
+            reasons.append(QStringLiteral("defined:Attach.") + defined); // one host only
+        }
+        if (!valid.isEmpty() && host.kind != DefinedSpec::Targeted) {
+            reasons.append(QStringLiteral("defined:Attach.with-ValidTgts"));
+        }
+    } else if (valid.isEmpty()) {
+        reasons.append(QStringLiteral("targets:none"));
+    }
+    if (ability.has(QStringLiteral("Object"))) {
+        reasons.append(DefinedSpec::parse(ability.param(QStringLiteral("Object"))).reasons(QStringLiteral("Attach"), true));
+    }
+    reasons.removeDuplicates();
+    return reasons;
+}
+
 QStringList checkAttach(const ScriptAbility &ability, bool playerChosen)
 {
+    if (ability.kind == QLatin1String("DB")) {
+        return checkAttachStep(ability, playerChosen);
+    }
     static const QSet<QString> allowed = {"ValidTgts", "SorcerySpeed", "ActivationLimit"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     if (ability.kind != QLatin1String("SP") && ability.kind != QLatin1String("AB")) {
-        // Attach steps hung off another ability
         reasons.append(QStringLiteral("attach:not-a-spell"));
         return reasons;
     }
