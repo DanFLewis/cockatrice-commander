@@ -617,6 +617,12 @@ void offerTriggers(Server_Game *game,
                     watcher.controller->getZones().value(ZoneNames::STACK)) {
                     // The intervening-if gate (CheckSVar$, IsPresent$, Condition$) of any mode: when it is false
                     // the trigger is never offered. Unknown still offers it.
+                    if ((spec.werewolf == rules::TriggerSpec::WerewolfCondition::NoSpellsLastTurn &&
+                         !game->noSpellsCastLastTurn()) ||
+                        (spec.werewolf == rules::TriggerSpec::WerewolfCondition::TwoSpellsLastTurn &&
+                         !game->aPlayerCastTwoSpellsLastTurn())) {
+                        continue; // a werewolf transforms only on its own condition
+                    }
                     if (spec.gate.conditional &&
                         serverrules::phaseGateHolds(game, *library, spec, *prep.face, watcher.controller,
                                                     watcher.card.data()) == rules::Match::No) {
