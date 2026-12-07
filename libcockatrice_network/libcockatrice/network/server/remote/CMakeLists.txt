@@ -91,6 +91,7 @@ add_library(
   game/effects/debuff_handler.cpp
   game/effects/fog_handler.cpp
   game/effects/goad_handler.cpp
+  game/effects/alter_attribute_handler.cpp
   game/effects/must_block_handler.cpp
   game/effects/repeat_expand.cpp
   game/effects/regenerate_handler.cpp
