@@ -181,7 +181,8 @@ static bool triggerValuesAvailable(const CountExpr &expr, const TriggerScope &sc
 {
     return (!expr.usesTriggerLifeAmount() || scope.hasLifeAmount) &&
            (!expr.usesTriggerDamageAmount() || scope.hasDamageAmount) &&
-           (!expr.usesTriggeredCard() || scope.hasTriggeredCard || scope.hasTriggeredCardFacts);
+           (!expr.usesTriggeredCard() || scope.hasTriggeredCard || scope.hasTriggeredCardFacts) &&
+           (!expr.usesTriggeredSpell() || scope.hasTriggeredSpell);
 }
 
 TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
@@ -198,6 +199,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             break;
         case TriggerSpec::Event::SpellCast:
             scope.hasTriggeredCardFacts = true;
+            scope.hasTriggeredSpell = true;
             scope.hasTriggeredActivator = true;
             break;
         case TriggerSpec::Event::LifeGained:
