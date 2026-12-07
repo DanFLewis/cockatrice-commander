@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <gtest/gtest.h>
 #include <iostream>
+#include <libcockatrice/rules/branch_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/flow_spec.h>
@@ -162,6 +163,31 @@ TEST(FlowSpecBranch, TrueAndFalse)
     EXPECT_EQ(onlyTrue.branchOp, "GE");
     EXPECT_EQ(onlyTrue.branchOperand, "1");
     EXPECT_TRUE(onlyTrue.isSupported());
+}
+
+TEST(FlowSpecBranch, ConditionReadsTargetAndTriggerValues)
+{
+    const CardFace face = faceOf("Name:Test Branch Reads\nTypes:Sorcery\n"
+                                 "A:SP$ Branch | BranchConditionSVar$ T | BranchConditionSVarCompare$ EQ1 | "
+                                 "TrueSubAbility$ Big | FalseSubAbility$ Small\n"
+                                 "A:SP$ Branch | BranchConditionSVar$ P | BranchConditionSVarCompare$ GE2 | "
+                                 "TrueSubAbility$ Big\n"
+                                 "SVar:T:Targeted$Valid Creature.Legendary\n"
+                                 "SVar:P:TriggeredCard$CardPower\n"
+                                 "SVar:Big:DB$ Draw | NumCards$ 2\n"
+                                 "SVar:Small:DB$ Draw\n");
+    const ScriptAbility viaTarget = face.abilities.value(0);
+    const ScriptAbility viaTrigger = face.abilities.value(1);
+    TriggerScope none;
+    TriggerScope event;
+    event.hasTriggeredCardFacts = true;
+    event.hasTriggeredCard = true;
+    // An earlier link's target is readable; without one the Branch stays manual.
+    EXPECT_TRUE(BranchPlan::check(viaTarget, false, &face.svars, none, true).isEmpty());
+    EXPECT_TRUE(BranchPlan::check(viaTarget, false, &face.svars, none, false).contains("param:Branch.BranchConditionSVar"));
+    // The triggering permanent is readable inside a trigger's chain, not on a spell.
+    EXPECT_TRUE(BranchPlan::check(viaTrigger, false, &face.svars, event, false).isEmpty());
+    EXPECT_TRUE(BranchPlan::check(viaTrigger, false, &face.svars, none, false).contains("param:Branch.BranchConditionSVar"));
 }
 
 TEST(FlowSpecBranch, MissingPieces)

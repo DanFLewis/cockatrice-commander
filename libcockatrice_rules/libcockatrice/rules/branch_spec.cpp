@@ -78,24 +78,36 @@ void addSide(const QString &name,
 
 QStringList checkBranch(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
+    return BranchPlan::check(ability, playerChosen, svars, {}, false);
+}
+
+} // namespace
+
+QStringList BranchPlan::check(const ScriptAbility &ability,
+                              bool playerChosen,
+                              const QMap<QString, QString> *svars,
+                              const TriggerScope &scope,
+                              bool hasTarget)
+{
     if (!svars) {
         return {QStringLiteral("param:Branch.svars")};
     }
-    const BranchPlan plan = BranchPlan::parse(ability, *svars);
+    const BranchPlan plan = BranchPlan::parse(ability, *svars, &scope, hasTarget);
     QStringList reasons = plan.reasons;
     if (reasons.isEmpty()) {
-        bool targeted = false;
+        bool targeted = hasTarget;
         for (const ScriptAbility &link : plan.links) {
-            reasons.append(checkAbilityLink(link, playerChosen, svars, {}, targeted));
+            reasons.append(checkAbilityLink(link, playerChosen, svars, scope, targeted));
         }
     }
     reasons.removeDuplicates();
     return reasons;
 }
 
-} // namespace
-
-BranchPlan BranchPlan::parse(const ScriptAbility &branch, const QMap<QString, QString> &svars)
+BranchPlan BranchPlan::parse(const ScriptAbility &branch,
+                             const QMap<QString, QString> &svars,
+                             const TriggerScope *scope,
+                             bool hasTarget)
 {
     BranchPlan plan;
     QStringList &r = plan.reasons;
@@ -130,7 +142,10 @@ BranchPlan BranchPlan::parse(const ScriptAbility &branch, const QMap<QString, QS
     }
     // The count must be one the resolver can work out before the chain runs.
     const CountExpr expr = CountExpr::parseAmount(check, svars);
-    if (!expr.isSupported() || expr.usesTarget()) {
+    // The condition is read once, before any link runs: an earlier link's target and the trigger event's values are
+    // there to read; the Branch's own arrow is not (ValidTgts is refused above).
+    if (!expr.isSupported() ||
+        (scope && (!triggerValuesReadable(expr, *scope) || (expr.usesTarget() && !hasTarget)))) {
         r << QStringLiteral("param:Branch.BranchConditionSVar");
         return plan;
     }

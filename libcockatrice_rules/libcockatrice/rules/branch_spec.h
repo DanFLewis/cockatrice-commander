@@ -2,6 +2,7 @@
 #define COCKATRICE_RULES_BRANCH_SPEC_H
 
 #include "card_script.h"
+#include "script_support.h"
 
 #include <QList>
 #include <QMap>
@@ -25,7 +26,15 @@ struct BranchPlan
     QList<ScriptAbility> links; ///< the true side's links then the false side's, each carrying its condition
     QStringList reasons;        ///< why the Branch can't be automated; empty when it can
 
-    static BranchPlan parse(const ScriptAbility &branch, const QMap<QString, QString> &svars);
+    /// @p scope and @p hasTarget are given by the support check and left out by the resolver (which only runs a Branch
+    /// the check passed). They say what the chain can read when the condition is worked out: the trigger event's
+    /// values (`TriggeredCard$Valid ...`) and an earlier link's target (`Targeted$Valid ...`).
+    static BranchPlan parse(const ScriptAbility &branch, const QMap<QString, QString> &svars,
+                            const TriggerScope *scope = nullptr, bool hasTarget = false);
+    /// The whole support verdict for a Branch link: the plan's reasons, else the reasons of each side's links, judged
+    /// with the trigger scope and the target the chain has.
+    static QStringList check(const ScriptAbility &branch, bool playerChosen, const QMap<QString, QString> *svars,
+                             const TriggerScope &scope, bool hasTarget);
     /// "GE1" -> "LT1", "EQ2" -> "NE2", "GTY" -> "LEY". Empty when @p compare has no known operator.
     static QString inverted(const QString &compare);
 };

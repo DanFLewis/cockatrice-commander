@@ -7,6 +7,7 @@
 
 #include "alt_cast_spec.h"
 #include "attach_spec.h"
+#include "branch_spec.h"
 #include "choose_spec.h"
 #include "copy_spec.h"
 #include "cost_modifier.h"
@@ -1299,6 +1300,11 @@ TriggerScope triggerScopeFor(const ScriptAbility &trigger)
     return triggerScopeForSpec(TriggerSpec::parse(trigger));
 }
 
+bool triggerValuesReadable(const CountExpr &expr, const TriggerScope &scope)
+{
+    return triggerValuesAvailable(expr, scope);
+}
+
 QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen, const QMap<QString, QString> *svars,
                              const TriggerScope &triggerScope, bool hasTarget)
 {
@@ -1375,8 +1381,11 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen,
         registered = nullptr; // the family covers only part of this API; the built-in table has the rest
     }
     if (registered) {
-        QStringList registeredReasons = registered->checkWithSvars ? registered->checkWithSvars(ability, playerChosen, svars)
-                                                                   : registered->check(ability, playerChosen);
+        QStringList registeredReasons = ability.api == QLatin1String("Branch") // the sides read the trigger and target
+                                            ? BranchPlan::check(ability, playerChosen, svars, triggerScope, hasTarget)
+                                        : registered->checkWithSvars
+                                            ? registered->checkWithSvars(ability, playerChosen, svars)
+                                            : registered->check(ability, playerChosen);
         // A Dig's DigNum read from the trigger's event (`TriggeredCard$CardPower`, `TriggerCount$DamageAmount`): the
         // family can't see the trigger, so it refuses the amount; it stands when this trigger's event fills the value.
         if (ability.api == QLatin1String("Dig") && svars && registeredReasons.contains(QStringLiteral("expr:Dig.DigNum"))) {
