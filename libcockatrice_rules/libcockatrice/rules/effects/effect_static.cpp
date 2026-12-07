@@ -260,6 +260,15 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                     spec.reasons.append(QStringLiteral("trigger:unparsed"));
                     continue;
                 }
+                // The effect watches from the command zone (effectTriggerLine drops that zone); any zone other than the
+                // battlefield names a card the effect object never is, so the trigger stays manual whatever its mode
+                // accepts on a printed card.
+                for (const QString &zone :
+                     trigger.param(QStringLiteral("TriggerZones")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                    if (zone.trimmed() != QLatin1String("Battlefield")) {
+                        spec.reasons.append(QStringLiteral("trigger-zone:TriggerZones.") + zone.trimmed());
+                    }
+                }
                 spec.reasons.append(checkTriggerLine(scratch, trigger));
                 spec.triggers.append(triggerName);
             }
