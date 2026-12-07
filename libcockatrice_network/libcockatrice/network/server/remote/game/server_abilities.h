@@ -48,7 +48,8 @@ struct AbilityActivation
 /// Puts an ability token for ability @p abilityIndex (an index into the face's `A:` lines) of @p source on
 /// @p player's stack. Refuses only what cannot run: a face-down or script-less card, an index that is not an
 /// activated ability, a mana ability (those stay on TapForMana) or a chain the server does not automate.
-/// Costs are never checked here; the token's own Cost$ is offered through Command_PayCost.
+/// A loyalty cost the server pays (loyalty-only, or @p payCost) that would take loyalty below 0 is refused (CR 606.6).
+/// Costs are otherwise never checked here; the token's own Cost$ is offered through Command_PayCost.
 AbilityActivation activateAbility(Server_Player *player,
                                   const rules::CardScriptLibrary &library,
                                   Server_Card *source,
