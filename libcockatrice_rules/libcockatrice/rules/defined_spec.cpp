@@ -42,9 +42,12 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         spec.kind = Equipped;
     } else if (v == QLatin1String("Remembered")) {
         spec.kind = Remembered;
-    } else if (v == QLatin1String("TriggeredCard") || v == QLatin1String("TriggeredCardLKICopy") ||
-               v == QLatin1String("TriggeredNewCard") || v == QLatin1String("TriggeredNewCardLKICopy")) {
+    } else if (v == QLatin1String("TriggeredCard") || v == QLatin1String("TriggeredCardLKICopy")) {
         spec.kind = Triggered;
+    } else if (v == QLatin1String("TriggeredNewCard") || v == QLatin1String("TriggeredNewCardLKICopy")) {
+        spec.kind = TriggeredNew;
+    } else if (v == QLatin1String("TriggeredAttacker") || v == QLatin1String("TriggeredAttackerLKICopy")) {
+        spec.kind = TriggeredAttacker;
     } else if (v == QLatin1String("ChosenCard")) {
         spec.kind = ChosenCard;
     } else if (v == QLatin1String("Imprinted")) {

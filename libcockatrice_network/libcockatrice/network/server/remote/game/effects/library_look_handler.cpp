@@ -173,6 +173,7 @@ struct LookResult
     QList<int> hand;    ///< cards that go to the hand
     QList<int> exile;   ///< cards that go to exile
     QList<int> table;   ///< cards that go onto the battlefield
+    QString api;        ///< Scry, Surveil or Dig
     QString what;       ///< "scry 2" for the notice
     QStringList announced; ///< names of the cards the script shows to everyone (a Dig that doesn't say NoReveal)
 };
@@ -237,6 +238,14 @@ public:
         }
         arrangeBottom(player, ges, result.bottom);
         arrangeTop(player, ges, result.top);
+        if (game) {
+            // Scry and Surveil triggers ("whenever you scry"); a Dig is neither.
+            if (result.api == QLatin1String("Scry")) {
+                game->notePlayerEvent(rules::TriggerSpec::Event::Scry, player->getPlayerId());
+            } else if (result.api == QLatin1String("Surveil")) {
+                game->notePlayerEvent(rules::TriggerSpec::Event::Surveil, player->getPlayerId());
+            }
+        }
 
         ResolveUndoStep step;
         step.kind = ResolveUndoStep::Handler;
@@ -554,6 +563,7 @@ public:
                     result.top.append(c->getId());
                 }
             }
+            result.api = api;
             result.what = api == QLatin1String("Dig") ? QStringLiteral("looked at the top %1").arg(n)
                                                       : QStringLiteral("%1 %2").arg(api.toLower()).arg(n);
             out.effects.append(std::make_shared<LibraryLookEffect>(ctx.caster, result, spellName, ctx.game));

@@ -48,6 +48,10 @@ struct TriggerSpec
         TapsForMana, ///< a permanent was tapped for mana through the server's mana path (triggers/taps_for_mana.cpp)
         BecomeMonstrous, ///< a permanent became monstrous (triggers/become_monstrous.cpp)
         TurnFaceUp, ///< a face-down permanent on a battlefield was turned face up (triggers/turn_face_up.cpp)
+        Scry,       ///< a player scried (triggers/library_look.cpp)
+        Surveil,    ///< a player surveilled (triggers/library_look.cpp)
+        LandPlayed, ///< a land was played as a land drop (triggers/land_played.cpp)
+        CounterAddedOnce, ///< counters of one kind were put on a permanent (triggers/counter_added_once.cpp)
     };
     enum class PlayerFilter
     {
@@ -74,6 +78,15 @@ struct TriggerSpec
     /// Every mode: `NoResolvingCheck$ True`, the intervening-if is judged when the trigger is put on the stack only
     /// and not again as it resolves.
     bool noResolvingCheck = false;
+    /// Phase: the werewolf transform conditions (`WerewolfTransformCondition$` / `WerewolfUntransformCondition$`),
+    /// judged by the server from the previous turn's spells.
+    enum class WerewolfCondition
+    {
+        None,
+        NoSpellsLastTurn,
+        TwoSpellsLastTurn
+    };
+    WerewolfCondition werewolf = WerewolfCondition::None;
     /// True when a card sitting in @p zone (a server zone name) can set this trigger off.
     bool watchesFrom(const QString &zone) const
     {
@@ -114,6 +127,8 @@ struct TriggerSpec
     /// ChangesZone (ZoneChanged) / ChangesZoneAll triggers: `Origin$` and `Destination$` as zone names ("table", "grave", ...); empty means any.
     QStringList originZones;
     QStringList destinationZones;
+    /// CounterAddedOnce: `CounterType$` as the server names it ("+1/+1", "loyalty"); empty for any kind.
+    QString counterType;
 
     [[nodiscard]] bool supported() const
     {
