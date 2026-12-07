@@ -1,6 +1,7 @@
 #ifndef SERVER_ABILITIES_H
 #define SERVER_ABILITIES_H
 
+#include <QList>
 #include <QString>
 #include <libcockatrice/rules/cost.h>
 
@@ -27,6 +28,23 @@ struct AbilityRefusal
 /// Response_CardSupport so both always agree on indices.
 AbilityRefusal checkAbility(const rules::CardFace &face, int abilityIndex);
 
+/// An untapped creature that can crew a Vehicle and the power it adds.
+struct CrewCandidate
+{
+    Server_Card *card = nullptr;
+    int power = 0;
+};
+
+/// KW-CREW-COST: the untapped creatures @p player controls that can pay `Crew @p needed` of @p vehicle (CR 702.122: any
+/// untapped creature, summoning-sick ones too, never the Vehicle itself) with the power each adds, as the P/T compute
+/// left it. Returns why the server cannot offer the crew (a creature it cannot read, total power below @p needed, too
+/// many to list), empty when @p out is a complete choice list.
+QString crewCandidates(Server_Player *player,
+                       const rules::CardScriptLibrary &library,
+                       const Server_Card *vehicle,
+                       int needed,
+                       QList<CrewCandidate> &out);
+
 /// What Command_ActivateAbility did (plan-stack-effects-and-abilities.md B).
 struct AbilityActivation
 {
@@ -43,6 +61,11 @@ struct AbilityActivation
     /// PW-LOYALTY-COST: the whole cost is one loyalty part (`AddCounter<N/LOYALTY>` / `SubCounter<N/LOYALTY>`), so there is
     /// nothing to choose and it is paid as the ability is activated (CR 606.4, 602.2b), without a Command_PayCost.
     bool loyaltyOnlyCost = false;
+    /// KW-CREW-COST (CR 702.122, 602.2b): the ability is a Vehicle's Crew N. Tapping the crew is its cost, so the caller
+    /// asks which untapped creatures to tap (@c crewOptions, together at least @c crewNeeded power) as it is activated.
+    /// -1 for any other ability.
+    int crewNeeded = -1;
+    QList<CrewCandidate> crewOptions;
 };
 
 /// Puts an ability token for ability @p abilityIndex (an index into the face's `A:` lines) of @p source on
