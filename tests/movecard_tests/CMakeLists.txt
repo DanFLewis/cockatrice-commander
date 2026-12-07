@@ -1006,6 +1006,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  damage_dealt_once_test
+  SOURCES
+  damage_dealt_once_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   gain_control_test
   SOURCES
   gain_control_test.cpp

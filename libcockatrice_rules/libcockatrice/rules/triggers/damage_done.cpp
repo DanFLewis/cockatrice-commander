@@ -1,9 +1,10 @@
-// Mode$ DamageDone / DamageDoneOnce (damage_done.h): offered by the server for combat damage and the Damage
+// Mode$ DamageDone / DamageDoneOnce / DamageDealtOnce (damage_done.h): offered by the server for combat damage and the Damage
 // effect (TRIG-S7b). Shapes DamageDoneSpec does not parse stay manual with their reasons.
 
 #include "damage_done.h"
 
 #include "../script_support.h"
+#include "event_params.h"
 #include "../trigger_mode.h"
 
 #include <QRegularExpression>
@@ -69,10 +70,11 @@ DamageDoneSpec DamageDoneSpec::parse(const ScriptAbility &trigger)
 {
     DamageDoneSpec spec;
     spec.once = trigger.api == QLatin1String("DamageDoneOnce");
+    spec.dealtOnce = trigger.api == QLatin1String("DamageDealtOnce");
     const QString prefix = QStringLiteral("trigger-param:") + trigger.api + QLatin1Char('.');
 
     static const QSet<QString> known = {"Execute",     "OptionalDecider", "TriggerZones",
-                                        "ValidSource", "ValidTarget",     "CombatDamage"};
+                                        "ValidSource", "ValidTarget",     "CombatDamage", "PlayerTurn", "OpponentTurn"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || key == QLatin1String("Mode") ||
@@ -123,6 +125,7 @@ void parseDamageDone(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::DamageDone;
     spec.damageDone = DamageDoneSpec::parse(trigger);
+    eventparams::parseTurnFilter(trigger, spec, trigger.api);
     spec.optional = spec.damageDone.optional;
     spec.execute = spec.damageDone.execute;
     spec.unsupported.append(spec.damageDone.unsupported);
@@ -133,6 +136,10 @@ void parseDamageDone(const ScriptAbility &trigger, TriggerSpec &spec)
 bool damageMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
     const DamageDoneSpec &d = spec.damageDone;
+    if ((spec.turn == TriggerSpec::TurnFilter::YourTurn && !context.controllerIsTurnPlayer) ||
+        (spec.turn == TriggerSpec::TurnFilter::OpponentTurn && context.controllerIsTurnPlayer)) {
+        return false;
+    }
     if ((d.combat == DamageDoneSpec::Combat::Only && !context.damageCombat) ||
         (d.combat == DamageDoneSpec::Combat::NonCombat && context.damageCombat)) {
         return false;
@@ -155,7 +162,7 @@ void registerDamageDoneTrigger(TriggerModeRegistry &registry)
 {
     TriggerMode mode;
     mode.name = QStringLiteral("DamageDone");
-    mode.apis = {QStringLiteral("DamageDone"), QStringLiteral("DamageDoneOnce")};
+    mode.apis = {QStringLiteral("DamageDone"), QStringLiteral("DamageDoneOnce"), QStringLiteral("DamageDealtOnce")};
     mode.parse = parseDamageDone;
     mode.checksChain = true;
 

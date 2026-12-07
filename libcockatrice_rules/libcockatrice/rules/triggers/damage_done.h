@@ -26,7 +26,7 @@ struct DamageParty
     [[nodiscard]] bool acceptsPlayer(bool controlledByYou) const;
 };
 
-/// The `Mode$ DamageDone` / `Mode$ DamageDoneOnce` part of a `T:` line. Parsed by TriggerSpec::parse; the server
+/// The `Mode$ DamageDone` / `DamageDoneOnce` / `DamageDealtOnce` part of a `T:` line. Parsed by TriggerSpec::parse; the server
 /// half (TRIG-S7b) consults it once damage is dealt. Shapes not parsed keep their reasons and stay manual; the old
 /// `trigger:DamageDone` gate is gone.
 struct DamageDoneSpec
@@ -38,7 +38,8 @@ struct DamageDoneSpec
         NonCombat ///< `CombatDamage$ False`
     };
 
-    bool once = false;    ///< Mode$ DamageDoneOnce: one trigger for all damage a source dealt at once
+    bool once = false;    ///< Mode$ DamageDoneOnce: one trigger for all the damage one thing was dealt at once
+    bool dealtOnce = false; ///< Mode$ DamageDealtOnce: one trigger for all the damage one source dealt at once
     DamageParty source;   ///< `ValidSource$`
     DamageParty target;   ///< `ValidTarget$`
     Combat combat = Combat::Any;
