@@ -6,6 +6,7 @@ set(MOVECARD_STANDARD_TESTS
   activation_zone_test
   active_face_test
   alt_cost_test
+  alter_attribute_test
   alter_repeat_test
   amass_protect_test
   animate_test

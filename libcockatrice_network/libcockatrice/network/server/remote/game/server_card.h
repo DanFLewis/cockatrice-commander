@@ -252,6 +252,10 @@ struct CardRulesState
     /// controller's next untap step; that step clears it. Z: any reset and any move off the battlefield; R: exerted;
     /// U: yes.
     bool exerted = false;
+    /// ALTER-ATTRIBUTE: the permanent is suspected (CR 701.60: it has menace and can't block). It lasts until it is no
+    /// longer suspected or leaves the battlefield. Z: any reset and any move off the battlefield; R: suspected;
+    /// U: yes (restore() with the snapshot; the AlterAttribute step's own undo clears what it set).
+    bool suspected = false;
     /// TRIGGERED-CARD-DEFINED: how many times this object changed zone (rule 400.7: each move makes a new object). An
     /// event record remembers the count to tell whether the card it names is still the same object. Z: counts the
     /// move, never cleared; R: no (server-only); U: yes (restore() brings the count back with the zone).
@@ -427,6 +431,14 @@ public:
     bool getExerted() const
     {
         return rules.exerted;
+    }
+    bool isSuspected() const
+    {
+        return rules.suspected;
+    }
+    void setSuspected(bool value)
+    {
+        rules.suspected = value;
     }
     void setExerted(bool value)
     {
