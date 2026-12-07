@@ -48,6 +48,9 @@ Match ProtectionSpec::matches(const CardFacts &source) const
     if (!present) {
         return Match::No;
     }
+    if (unreadable) {
+        return Match::Unknown;
+    }
     if (everything) {
         return Match::Yes;
     }
@@ -70,10 +73,13 @@ QList<ProtectionSpec> ProtectionSpec::allIn(const QStringList &keywords)
         if (!keyword.startsWith(QLatin1String("Protection"))) {
             continue;
         }
-        const ProtectionSpec spec = parse(keyword);
-        if (spec.present) {
-            out.append(spec);
+        ProtectionSpec spec = parse(keyword);
+        if (!spec.present) {
+            spec.present = true;
+            spec.unreadable = true;
+            spec.quality = keyword.trimmed();
         }
+        out.append(spec);
     }
     return out;
 }

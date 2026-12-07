@@ -572,6 +572,11 @@ TEST_F(ProtectionTest, ParseShapes)
     EXPECT_TRUE(ProtectionSpec::parse("Protection:Card.Red").present);
     EXPECT_FALSE(ProtectionSpec::parse("Protection from red and from green").present);
     EXPECT_FALSE(ProtectionSpec::parse("Flying").present);
+    // A Protection line parse() can't read still counts: the answer is Unknown, never "not protected".
+    const QList<ProtectionSpec> unread = ProtectionSpec::allIn({"Protection from red and from green", "Flying"});
+    ASSERT_EQ(unread.size(), 1);
+    EXPECT_TRUE(unread.first().unreadable);
+    EXPECT_EQ(unread.first().matches(rules::CardFacts{}), rules::Match::Unknown);
 }
 
 TEST_F(ProtectionTest, RealKnights)

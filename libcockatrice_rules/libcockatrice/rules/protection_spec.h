@@ -22,6 +22,7 @@ struct ProtectionSpec
     bool present = false;
     bool everything = false;  ///< protection from everything
     bool eachColor = false;   ///< protection from each color: any coloured source
+    bool unreadable = false;  ///< a Protection line parse() can't read (allIn only): matches() answers Unknown
     ValidSelector selector;   ///< the quality, for colour and ValidCard forms
     QString quality;          ///< the quality as written
 
@@ -31,7 +32,8 @@ struct ProtectionSpec
     /// source's facts can't answer.
     [[nodiscard]] Match matches(const CardFacts &source) const;
 
-    /// Every Protection line among @p keywords, parsed.
+    /// Every Protection line among @p keywords, parsed. A line parse() can't read is kept as an `unreadable` entry so
+    /// callers answer Unknown (players resolve it) rather than treating the permanent as unprotected.
     static QList<ProtectionSpec> allIn(const QStringList &keywords);
     /// Whether any of @p keywords is a Protection line.
     static bool anyIn(const QStringList &keywords);
