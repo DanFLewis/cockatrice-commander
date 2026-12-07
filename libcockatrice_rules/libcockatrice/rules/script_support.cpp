@@ -261,6 +261,7 @@ TriggerScope triggerScopeForSpec(const TriggerSpec &spec)
 {
     TriggerScope scope = triggerScopeForEvent(spec.event);
     // DamageDoneOnce batches the damage of several sources and its total is not recorded: it stays manual.
+    // DamageDealtOnce adds up what its one source dealt, so DamageAmount is known.
     if (spec.event == TriggerSpec::Event::DamageDone && spec.damageDone.once) {
         scope.hasDamageAmount = false;
     }
