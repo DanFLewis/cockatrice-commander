@@ -3,6 +3,7 @@
 
 #include "script_support.h"
 #include "trigger_spec.h"
+#include "triggers/event_params.h"
 
 #include <QRegularExpression>
 #include <QSet>
@@ -205,9 +206,9 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
             spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.ActivatorThisTurnCast"));
         }
     }
-    // Watchers sit on the battlefield; a card's own trigger names no zone, or the zone the spell is cast from.
+    // Watchers sit on the battlefield, in a graveyard or in the command zone (TriggerSpec::watchZones).
     const QString zones = trigger.param(QStringLiteral("TriggerZones")).trimmed();
-    if (!zones.isEmpty() && zones != QLatin1String("Battlefield")) {
+    if (!eventparams::watchZonesSupported(zones)) {
         spec.unsupported.append(QStringLiteral("trigger-zone:TriggerZones.") + zones);
     }
     if (trigger.has(QStringLiteral("OptionalDecider")) &&

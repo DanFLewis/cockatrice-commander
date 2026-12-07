@@ -669,15 +669,16 @@ TEST_F(EventTriggersTest, ChangesZoneAllOffersOncePerBatch)
     Server_Card *c = place(players[0], "Forest", ZoneNames::HAND);
 
     ASSERT_EQ(moveCmd(players[0], {a, b}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
-    ASSERT_EQ(offers(players[0]).size(), 1) << "two lands moved together are one batch; ActivationLimit$ stays manual";
+    ASSERT_EQ(offers(players[0]).size(), 2) << "two lands moved together are one batch; ActivationLimit$ 1 offers it once";
     EXPECT_EQ(offers(players[0])[0]->getName(), "Test Zall Enter");
+    EXPECT_EQ(offers(players[0])[1]->getName(), "Test Zall Limit");
     EXPECT_TRUE(offers(players[1]).isEmpty()) << "my lands are not 'lands you control' for them";
 
     ASSERT_EQ(moveCmd(players[0], {c}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
-    EXPECT_EQ(offers(players[0]).size(), 2) << "the next batch is another offer";
+    EXPECT_EQ(offers(players[0]).size(), 3) << "the next batch is another offer, but the limited trigger is used up this turn";
 
     ASSERT_EQ(moveCmd(players[0], {a}, ZoneNames::TABLE, ZoneNames::TABLE), Response::RespOk);
-    EXPECT_EQ(offers(players[0]).size(), 2) << "reordering inside the battlefield changes no zone";
+    EXPECT_EQ(offers(players[0]).size(), 3) << "reordering inside the battlefield changes no zone";
 }
 
 TEST_F(EventTriggersTest, ChangesZoneAllReadsOriginDestinationAndOwner)

@@ -1211,13 +1211,16 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
 {
     const TriggerSpec spec = TriggerSpec::parse(trigger);
     reasons.append(spec.unsupported);
-    // ACTIVATION-LIMIT: isIgnoredParam lets these through for activated abilities. Nothing limits how often a trigger
-    // fires, so a trigger carrying one stays manual; only the final-chapter offer judges its own ActivationLimit$.
+    // ACTIVATION-LIMIT: isIgnoredParam lets these through for activated abilities. A whole-number ActivationLimit$ is
+    // counted per turn by the server's offers (TriggerSpec::activationLimit); SorcerySpeed$ and any other limit keep
+    // the trigger manual, and the final-chapter offer judges its own ActivationLimit$.
     const bool chapter =
         spec.event == TriggerSpec::Event::ChapterResolved || spec.event == TriggerSpec::Event::ChapterTriggered;
     for (const QString &key : {QStringLiteral("ActivationLimit"), QStringLiteral("SorcerySpeed")}) {
         const QString reason = QStringLiteral("trigger-param:") + trigger.api + QLatin1Char('.') + key;
-        if (trigger.has(key) && !(chapter && key == QLatin1String("ActivationLimit")) && !reasons.contains(reason)) {
+        const bool counted = key == QLatin1String("ActivationLimit") && spec.activationLimit > 0; // offers counted per turn
+        if (trigger.has(key) && !counted && !(chapter && key == QLatin1String("ActivationLimit")) &&
+            !reasons.contains(reason)) {
             reasons.append(reason);
         }
     }

@@ -71,8 +71,12 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
     if (!eventparams::watchZonesSupported(zones)) {
         spec.unsupported.append(QStringLiteral("trigger-zone:TriggerZones.") + zones);
     }
-    if (trigger.has(QStringLiteral("OptionalDecider")) &&
-        trigger.param(QStringLiteral("OptionalDecider")).trimmed() != QLatin1String("You")) {
+    // OptionalDecider$ TriggeredCardController: the controller of the card that moved decides. That is the watcher's
+    // controller when the card is the watcher itself or one its controller owns the control of (`YouCtrl`).
+    const QString decider = trigger.param(QStringLiteral("OptionalDecider")).trimmed();
+    const bool controllerDecides = decider == QLatin1String("TriggeredCardController") &&
+                                   (spec.selfOnly || valid.contains(QLatin1String("YouCtrl")));
+    if (trigger.has(QStringLiteral("OptionalDecider")) && decider != QLatin1String("You") && !controllerDecides) {
         spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.OptionalDecider"));
     }
 }
