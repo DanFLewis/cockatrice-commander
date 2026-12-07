@@ -11,8 +11,9 @@ namespace
 
 /// `Animate` on the ability's own permanent or on one targeted permanent, or `AnimateAll` on every matching
 /// permanent, until end of turn or permanently, giving a power and toughness, added types and keywords.
-/// UntilHostLeavesPlay, colours, removed types, abilities
-/// (everything AnimateSpec lists in `unsupported`) stay manual.
+/// Colours (set or added) and removed card types or subtypes are read (layers 4 and 5, EndOfTurnBuff).
+/// UntilHostLeavesPlay, abilities (RemoveAllAbilities$ too) and everything else AnimateSpec lists in `unsupported`
+/// stay manual.
 QStringList checkAnimate(const ScriptAbility &ability, bool, const QMap<QString, QString> *svars)
 {
     const QMap<QString, QString> none;
@@ -20,12 +21,6 @@ QStringList checkAnimate(const ScriptAbility &ability, bool, const QMap<QString,
     QStringList reasons = spec.unsupported;
     if (spec.duration == AnimateSpec::UntilHostLeavesPlay) {
         reasons.append(QStringLiteral("duration:host-leaves-play"));
-    }
-    if (!spec.colors.isEmpty() || spec.overwriteColors) {
-        reasons.append(QStringLiteral("animate:colors"));
-    }
-    if (spec.removeCardTypes || spec.removeSubTypes) {
-        reasons.append(QStringLiteral("animate:remove-types"));
     }
     if ((spec.powerIsExpr && spec.powerExpr.usesTarget()) || (spec.toughnessIsExpr && spec.toughnessExpr.usesTarget())) {
         reasons.append(QStringLiteral("animate:target-count"));

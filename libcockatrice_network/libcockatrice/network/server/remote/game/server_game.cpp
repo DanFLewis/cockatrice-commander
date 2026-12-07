@@ -29,6 +29,7 @@
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
+#include <libcockatrice/rules/animate_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/hand_size_static.h>
@@ -1680,8 +1681,27 @@ QString Server_Game::eotSummaryOf(int playerId, int cardId) const
         parts.append(QStringLiteral("becomes %1/%2").arg(setPower).arg(setToughness));
     }
     const QStringList types = eotTypesOf(playerId, cardId);
+    bool removesCardTypes = false;
+    bool removesSubTypes = false;
+    for (const EndOfTurnBuff &buff : eotBuffs) {
+        if (buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
+            removesCardTypes = removesCardTypes || buff.removeCardTypes;
+            removesSubTypes = removesSubTypes || buff.removeSubTypes || buff.removeCreatureTypes;
+        }
+    }
+    if (removesCardTypes) {
+        parts.append(QStringLiteral("loses its card types"));
+    } else if (removesSubTypes) {
+        parts.append(QStringLiteral("loses its subtypes"));
+    }
     if (!types.isEmpty()) {
-        parts.append(QStringLiteral("is also ") + types.join(QLatin1Char(' ')));
+        parts.append((removesCardTypes ? QStringLiteral("becomes ") : QStringLiteral("is also ")) + types.join(QLatin1Char(' ')));
+    }
+    for (const EndOfTurnBuff &buff : eotBuffs) {
+        if (buff.changesColors && buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
+            const QString names = buff.colors.isEmpty() ? QStringLiteral("colorless") : buff.colors.join(QLatin1Char(' '));
+            parts.append((buff.overwriteColors ? QStringLiteral("becomes ") : QStringLiteral("is also ")) + names);
+        }
     }
     parts.append(eotKeywordsOf(playerId, cardId));
     if (regenShieldsOf(playerId, cardId) > 0) {
@@ -1692,6 +1712,46 @@ QString Server_Game::eotSummaryOf(int playerId, int cardId) const
                                                          : QStringLiteral("prevents the next %1 damage").arg(shield));
     }
     return parts.join(QStringLiteral(", "));
+}
+
+bool Server_Game::eotApplyTypes(int playerId, int cardId, QStringList &types) const
+{
+    bool changed = false;
+    for (const EndOfTurnBuff &buff : eotBuffs) {
+        if (buff.targetPlayerId != playerId || buff.targetCardId != cardId) {
+            continue;
+        }
+        if (!buff.removeCardTypes && !buff.removeSubTypes && !buff.removeCreatureTypes && buff.addTypes.isEmpty()) {
+            continue;
+        }
+        rules::applyTypeChange(types, buff.removeCardTypes, buff.removeSubTypes, buff.removeCreatureTypes, buff.addTypes);
+        changed = true;
+    }
+    return changed;
+}
+
+bool Server_Game::eotApplyColors(int playerId, int cardId, QStringList &colors, bool *overwrote) const
+{
+    bool changed = false;
+    for (const EndOfTurnBuff &buff : eotBuffs) {
+        if (!buff.changesColors || buff.targetPlayerId != playerId || buff.targetCardId != cardId) {
+            continue;
+        }
+        if (buff.overwriteColors) {
+            colors = buff.colors;
+            if (overwrote) {
+                *overwrote = true;
+            }
+        } else {
+            for (const QString &color : buff.colors) {
+                if (!colors.contains(color)) {
+                    colors.append(color);
+                }
+            }
+        }
+        changed = true;
+    }
+    return changed;
 }
 
 int Server_Game::preventShieldOf(int playerId, int cardId) const

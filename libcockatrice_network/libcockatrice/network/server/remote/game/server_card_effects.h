@@ -95,6 +95,15 @@ struct EndOfTurnBuff
     int setPower = 0;
     int setToughness = 0;
     QStringList addTypes; ///< card types and subtypes the animation adds ("Creature", "Elemental")
+    /// ANIM-POLISH: layer 4 removals (`RemoveCardTypes$`, `RemoveSubTypes$`, `RemoveCreatureTypes$`), applied before this
+    /// buff's `addTypes`, and layer 5 colours: `colors` replaces the permanent's colours when `overwriteColors`, else is
+    /// added to them. `changesColors` is true when the Animate had `Colors$` (an empty `colors` then means colourless).
+    bool removeCardTypes = false;
+    bool removeSubTypes = false;
+    bool removeCreatureTypes = false;
+    bool changesColors = false;
+    bool overwriteColors = false;
+    QStringList colors;
     /// ANIM-S2: an Animate with `Duration$ Permanent`: survives the end of the turn and lasts until the permanent
     /// leaves the battlefield.
     bool permanent = false;
@@ -110,7 +119,10 @@ struct EndOfTurnBuff
                addToughness == o.addToughness && addKeywords == o.addKeywords && sourceName == o.sourceName &&
                regenShield == o.regenShield && preventAmount == o.preventAmount && setsPT == o.setsPT && setPower == o.setPower &&
                setToughness == o.setToughness && addTypes == o.addTypes && permanent == o.permanent &&
-               untilControllerId == o.untilControllerId && addTriggers == o.addTriggers && grantProviderId == o.grantProviderId;
+               untilControllerId == o.untilControllerId && addTriggers == o.addTriggers && grantProviderId == o.grantProviderId &&
+               removeCardTypes == o.removeCardTypes && removeSubTypes == o.removeSubTypes &&
+               removeCreatureTypes == o.removeCreatureTypes && changesColors == o.changesColors &&
+               overwriteColors == o.overwriteColors && colors == o.colors;
     }
 };
 

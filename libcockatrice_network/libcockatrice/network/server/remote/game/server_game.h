@@ -685,6 +685,11 @@ public:
     QStringList eotTypesOf(int playerId, int cardId) const;
     /// "+3/+3, Trample" for the card, or an empty string when no buff applies (ServerInfo_Card.eot_buffs).
     QString eotSummaryOf(int playerId, int cardId) const;
+    /// ANIM-POLISH: runs the card's Animate type changes over @p types in the order they were made (layer 4: removals,
+    /// then additions). Returns true when any buff changed the types.
+    bool eotApplyTypes(int playerId, int cardId, QStringList &types) const;
+    /// ANIM-POLISH: runs the card's Animate colour changes over @p colors in order (layer 5). Returns true when any did.
+    bool eotApplyColors(int playerId, int cardId, QStringList &colors, bool *overwrote = nullptr) const;
     /// Regeneration shields (EndOfTurnBuff::regenShield) on the card. A shield is consumed through
     /// effectsupport-style helpers in server_card_effects.cpp, and cleared with the other EOT buffs.
     int regenShieldsOf(int playerId, int cardId) const;
