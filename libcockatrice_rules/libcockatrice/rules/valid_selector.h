@@ -48,6 +48,10 @@ struct CardFacts
     /// not see paid (manual play), which makes the property unanswerable.
     bool kickedKnown = false;
     bool kicked = false;
+    /// `wasCastFromHand`, `wasCastFromYourHand[ByYou]`: the zone the spell was cast from (`hand`, `command`, ...). castFromKnown
+    /// is false for a card the server did not see cast (manual play, or a permanent: the info is dropped when it leaves the stack).
+    bool castFromKnown = false;
+    QString castFromZone;
     bool commanderKnown = false; ///< isCommander is meaningful (the server knows the card's commander flag)
     bool isCommander = false;
     /// The source's chosen type and colour (ChooseType / ChooseColor), for `ChosenType` and `ChosenColor`;
