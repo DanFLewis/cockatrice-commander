@@ -1,0 +1,135 @@
+#include "cast_restriction.h"
+
+#include <QSet>
+
+namespace rules
+{
+
+namespace
+{
+QStringList zoneWords(const QString &text)
+{
+    QStringList out;
+    for (const QString &part : text.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        out.append(part.trimmed().toLower());
+    }
+    return out;
+}
+} // namespace
+
+CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
+{
+    CastRestrictionStatic out;
+    const QStringList modes = ability.api.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    const bool combined = modes.size() > 1;
+    if (combined) {
+        // Only `CantAttack,CantBlock,CantBeActivated` is read: the combat part belongs to CombatRestriction.
+        if (!modes.contains(QLatin1String("CantBeActivated"))) {
+            return out;
+        }
+        out.kind = CantBeActivated;
+    } else if (ability.api == QLatin1String("CantBeCast")) {
+        out.kind = CantBeCast;
+    } else if (ability.api == QLatin1String("CantBeActivated")) {
+        out.kind = CantBeActivated;
+    } else if (ability.api == QLatin1String("CastWithFlash")) {
+        out.kind = CastWithFlash;
+    } else {
+        return out;
+    }
+
+    static const QSet<QString> plain = {"Description", "Secondary", "EffectZone", "ValidCard", "ValidSA", "Caster",
+                                        "Activator", "NumLimitEachTurn", "Origin", "AffectedZone", "Mode"};
+    static const QSet<QString> conditionKeys = {"Condition", "CheckSVar", "SVarCompare", "IsPresent", "PresentCompare",
+                                                "PresentZone"};
+    for (const auto &[key, value] : ability.params) {
+        Q_UNUSED(value);
+        if (!plain.contains(key) && !conditionKeys.contains(key)) {
+            out.reasons.append(QStringLiteral("param:") + key);
+        }
+    }
+
+    const QString effectZone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
+    if (effectZone == QLatin1String("All")) {
+        out.everyZone = true;
+    } else if (effectZone != QLatin1String("Battlefield")) {
+        out.reasons.append(QStringLiteral("zone:") + effectZone);
+    }
+
+    if (ability.has(QStringLiteral("ValidCard"))) {
+        out.card = ValidSelector::parse(ability.param(QStringLiteral("ValidCard")));
+        out.hasCard = true;
+        for (const QString &why : out.card.unsupported) {
+            out.reasons.append(QStringLiteral("selector:") + why);
+        }
+    }
+
+    const QString playerKey = out.kind == CantBeActivated ? QStringLiteral("Activator") : QStringLiteral("Caster");
+    if (ability.has(playerKey)) {
+        out.who = ValidSelector::parsePlayerWord(ability.param(playerKey));
+        if (out.who == ValidSelector::PlayerWord::None) {
+            out.reasons.append(QStringLiteral("param:") + playerKey);
+        }
+    }
+
+    if (ability.has(QStringLiteral("ValidSA"))) {
+        const QString sa = ability.param(QStringLiteral("ValidSA")).trimmed();
+        if (sa == QLatin1String("Spell")) {
+            out.sa = SaKind::Spell;
+        } else if (sa == QLatin1String("Activated")) {
+            out.sa = SaKind::Activated;
+        } else if (sa == QLatin1String("Activated.!ManaAbility")) {
+            out.sa = SaKind::ActivatedNoMana;
+        } else if (sa == QLatin1String("Activated.Loyalty")) {
+            out.sa = SaKind::Loyalty;
+        } else {
+            out.reasons.append(QStringLiteral("valid_sa:") + sa);
+        }
+    }
+
+    if (ability.has(QStringLiteral("NumLimitEachTurn"))) {
+        bool ok = false;
+        out.numLimit = ability.param(QStringLiteral("NumLimitEachTurn")).trimmed().toInt(&ok);
+        if (!ok || out.numLimit < 1 || out.kind != CantBeCast ||
+            (ability.has(QStringLiteral("ValidCard")) && ability.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card"))) {
+            out.reasons.append(QStringLiteral("param:NumLimitEachTurn"));
+        }
+    }
+    if (ability.has(QStringLiteral("Origin"))) {
+        out.origins = zoneWords(ability.param(QStringLiteral("Origin")));
+        static const QSet<QString> known = {"hand", "graveyard", "library", "exile", "command"};
+        for (const QString &zone : out.origins) {
+            if (!known.contains(zone)) {
+                out.reasons.append(QStringLiteral("origin:") + zone);
+            }
+        }
+        if (out.kind != CantBeCast) {
+            out.reasons.append(QStringLiteral("param:Origin"));
+        }
+    }
+    out.affectedZones = zoneWords(ability.param(QStringLiteral("AffectedZone"), QStringLiteral("Battlefield")));
+    static const QSet<QString> activationZones = {"battlefield", "hand", "graveyard", "exile"};
+    for (const QString &zone : out.affectedZones) {
+        if (!activationZones.contains(zone)) {
+            out.reasons.append(QStringLiteral("affected_zone:") + zone);
+        }
+    }
+
+    // Spell-timing flash is not enforced (the server has no spell-timing check); only ability timing is.
+    if (out.kind == CastWithFlash && out.sa != SaKind::Equip && out.sa != SaKind::Loyalty) {
+        out.reasons.append(QStringLiteral("flash:spell-timing"));
+    }
+    if (out.kind == CantBeCast && out.sa != SaKind::Any && out.sa != SaKind::Spell) {
+        out.reasons.append(QStringLiteral("valid_sa:CantBeCast"));
+    }
+    if (out.kind == CantBeActivated && out.sa == SaKind::Spell) {
+        out.reasons.append(QStringLiteral("valid_sa:Spell"));
+    }
+
+    out.condition = StaticCondition::parseParams(ability);
+    out.reasons.append(out.condition.reasons);
+    out.reasons.removeDuplicates();
+    return out;
+}
+
+} // namespace rules

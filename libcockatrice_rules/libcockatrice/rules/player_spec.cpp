@@ -22,6 +22,8 @@ PlayerSpec PlayerSpec::parse(const QString &value)
         spec.kind = K::Opponents;
     } else if (f == QLatin1String("ChosenPlayer")) {
         spec.kind = K::ChosenPlayer;
+    } else if (f == QLatin1String("Promised")) {
+        spec.kind = K::Promised;
     } else if (f == QLatin1String("TargetedController")) {
         spec.kind = K::TargetedController;
     } else if (f == QLatin1String("TriggeredPlayer")) {

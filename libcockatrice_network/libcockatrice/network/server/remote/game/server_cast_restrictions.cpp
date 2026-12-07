@@ -1,0 +1,204 @@
+#include "server_cast_restrictions.h"
+
+#include "server_card.h"
+#include "server_cardzone.h"
+#include "server_game.h"
+#include "server_player.h"
+#include "server_rules_support.h"
+
+#include <functional>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/cast_restriction.h>
+#include <libcockatrice/rules/turn_history.h>
+#include <libcockatrice/utility/zone_names.h>
+
+namespace serverrules
+{
+
+namespace
+{
+
+struct Provider
+{
+    Server_Player *controller;
+    const Server_Card *card;
+    const rules::CardFace *face;
+    rules::CastRestrictionStatic spec;
+};
+
+QString zoneWord(const QString &zone)
+{
+    if (zone == ZoneNames::TABLE) {
+        return QStringLiteral("battlefield");
+    }
+    if (zone == ZoneNames::HAND) {
+        return QStringLiteral("hand");
+    }
+    if (zone == ZoneNames::GRAVE) {
+        return QStringLiteral("graveyard");
+    }
+    if (zone == ZoneNames::DECK) {
+        return QStringLiteral("library");
+    }
+    if (zone == ZoneNames::EXILE) {
+        return QStringLiteral("exile");
+    }
+    if (zone == ZoneNames::COMMAND) {
+        return QStringLiteral("command");
+    }
+    return zone;
+}
+
+/// Every supported static of @p kind: those of the face-up permanents, and those of @p subject when it works from any
+/// zone (`EffectZone$ All`) and is not on the battlefield. @p visit returns true to stop.
+bool eachProvider(Server_Game *game,
+                  const rules::CardScriptLibrary &library,
+                  rules::CastRestrictionStatic::Kind kind,
+                  const Server_Card *subject,
+                  const std::function<bool(const Provider &)> &visit)
+{
+    auto scan = [&](Server_Player *controller, const Server_Card *card, bool onlyEveryZone) {
+        const rules::CardFace *face = (card->getFaceDown() || !exists(card)) ? nullptr : faceOf(library, card);
+        if (!face) {
+            return false;
+        }
+        for (const rules::ScriptAbility &line : face->statics) {
+            rules::CastRestrictionStatic spec = rules::CastRestrictionStatic::parse(line);
+            if (spec.kind != kind || !spec.isSupported() || (onlyEveryZone && !spec.everyZone)) {
+                continue;
+            }
+            if (visit({controller, card, face, spec})) {
+                return true;
+            }
+        }
+        return false;
+    };
+    for (Server_Player *player : livePlayers(game)) {
+        for (const Server_Card *card : permanentsOf(player)) {
+            if (scan(player, card, false)) {
+                return true;
+            }
+        }
+    }
+    if (subject && subject->getZone() && subject->getZone()->getName() != ZoneNames::TABLE) {
+        auto *owner = qobject_cast<Server_Player *>(subject->getZone()->getPlayer());
+        if (owner && scan(owner, subject, true)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool conditionHolds(Server_Game *game, const rules::CardScriptLibrary &library, const Provider &p)
+{
+    if (!p.spec.condition.conditional) {
+        return true;
+    }
+    const QList<Server_Player *> players = livePlayers(game);
+    rules::BoardView board = buildBoard(players, library, p.controller, p.card, anyTypeChangingStatic(players, library));
+    board.yourTurn = game->getActivePlayer() == p.controller->getPlayerId();
+    return p.spec.condition.evaluate(p.spec.condition.measure(board, p.face->svars)) == rules::Match::Yes;
+}
+
+bool cardMatches(const rules::CardScriptLibrary &library, const Provider &p, const Server_Card *card, int cardControllerId)
+{
+    if (!p.spec.hasCard) {
+        return true;
+    }
+    const rules::CardFacts facts = factsOf(library, card, cardControllerId == p.controller->getPlayerId(),
+                                           card == p.card, p.card->getParentCard() == card, p.card);
+    return p.spec.card.matches(facts) == rules::Match::Yes;
+}
+
+} // namespace
+
+QString activationRefusal(Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          int activatorId,
+                          const Server_Card *source,
+                          const rules::ScriptAbility *ability)
+{
+    if (!game->getAutomateCardEffects() || !source->getZone()) {
+        return {};
+    }
+    using Sa = rules::CastRestrictionStatic::SaKind;
+    const bool isMana = !ability || ability->api == QLatin1String("Mana");
+    const bool isLoyalty =
+        ability && ability->param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+    const QString zone = zoneWord(source->getZone()->getName());
+    const int sourceControllerId = source->getZone()->getPlayer()->getPlayerId();
+    QString reason;
+    eachProvider(game, library, rules::CastRestrictionStatic::CantBeActivated, source, [&](const Provider &p) {
+        if ((p.spec.sa == Sa::ActivatedNoMana && isMana) || (p.spec.sa == Sa::Loyalty && !isLoyalty)) {
+            return false;
+        }
+        if (!p.spec.affectedZones.contains(zone) || !p.spec.affects(activatorId == p.controller->getPlayerId()) ||
+            !cardMatches(library, p, source, sourceControllerId) || !conditionHolds(game, library, p)) {
+            return false;
+        }
+        reason = QStringLiteral("%1 can't be activated: %2 forbids it").arg(source->getName(), p.card->getName());
+        return true;
+    });
+    return reason;
+}
+
+bool activationHasFlash(Server_Game *game, const rules::CardScriptLibrary &library, int activatorId, const Server_Card *source)
+{
+    if (!game->getAutomateCardEffects() || !source->getZone()) {
+        return false;
+    }
+    const int sourceControllerId = source->getZone()->getPlayer()->getPlayerId();
+    return eachProvider(game, library, rules::CastRestrictionStatic::CastWithFlash, source, [&](const Provider &p) {
+        return p.spec.sa == rules::CastRestrictionStatic::SaKind::Loyalty &&
+               p.spec.affects(activatorId == p.controller->getPlayerId()) &&
+               cardMatches(library, p, source, sourceControllerId) && conditionHolds(game, library, p);
+    });
+}
+
+QString castRestriction(Server_Game *game,
+                        const rules::CardScriptLibrary &library,
+                        int casterId,
+                        const Server_Card *spell,
+                        const QString &originZone,
+                        bool alreadyCounted)
+{
+    if (!game->getAutomateCardEffects()) {
+        return {};
+    }
+    int priorCasts = -1; // unknown until a static needs it
+    QString reason;
+    eachProvider(game, library, rules::CastRestrictionStatic::CantBeCast, spell, [&](const Provider &p) {
+        if (!p.spec.affects(casterId == p.controller->getPlayerId()) ||
+            (!p.spec.origins.isEmpty() && !p.spec.origins.contains(zoneWord(originZone))) ||
+            !cardMatches(library, p, spell, casterId) || !conditionHolds(game, library, p)) {
+            return false;
+        }
+        if (p.spec.numLimit > 0) {
+            const auto history = game->getTurnHistory();
+            if (!history || history->castsTruncated) {
+                return false;
+            }
+            if (priorCasts < 0) {
+                priorCasts = 0;
+                for (const rules::TurnCast &cast : history->casts) {
+                    priorCasts += cast.casterId == casterId ? 1 : 0;
+                }
+                if (alreadyCounted && priorCasts > 0) {
+                    --priorCasts;
+                }
+            }
+
+            if (priorCasts < p.spec.numLimit) {
+                return false;
+            }
+            reason = QStringLiteral("%1 limits spells cast each turn to %2").arg(p.card->getName()).arg(p.spec.numLimit);
+            return true;
+        }
+        reason = QStringLiteral("%1 forbids casting %2").arg(p.card->getName(), spell->getName());
+        return true;
+    });
+    return reason;
+}
+
+} // namespace serverrules

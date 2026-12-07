@@ -1,0 +1,74 @@
+#ifndef COCKATRICE_RULES_CAST_RESTRICTION_H
+#define COCKATRICE_RULES_CAST_RESTRICTION_H
+
+#include "card_script.h"
+#include "static_condition.h"
+#include "valid_selector.h"
+
+#include <QStringList>
+
+namespace rules
+{
+
+/**
+ * CAST-RESTRICT: the statics that limit when spells are cast and abilities activated:
+ *   `Mode$ CantBeCast | ValidCard$ <sel> | Caster$ You|Player|Opponent | NumLimitEachTurn$ N | Origin$ <zones> | <condition>`
+ *   `Mode$ CantBeActivated | ValidCard$ <sel> | ValidSA$ Activated[.!ManaAbility] | Activator$ <who> | AffectedZone$ <zone>`
+ *   `Mode$ CastWithFlash | ValidCard$ <sel> | ValidSA$ Activated.Equip|Activated.Loyalty | Caster$ <who>`
+ * and a combined `Mode$ CantAttack,CantBlock,CantBeActivated` (its CantBeActivated part). Pure parse; the server reads
+ * the board each time, so nothing is stored. Anything it can't read (a named card, Phases$, a spell-timing flash line,
+ * `You.!Active`) is a reason and the static stays manual.
+ */
+struct CastRestrictionStatic
+{
+    enum Kind
+    {
+        None,
+        CantBeCast,
+        CantBeActivated,
+        CastWithFlash,
+    };
+    enum class SaKind
+    {
+        Any,             ///< no ValidSA$
+        Spell,
+        Activated,       ///< every activated ability, mana abilities included
+        ActivatedNoMana, ///< `Activated.!ManaAbility`
+        Equip,
+        Loyalty,
+    };
+
+    Kind kind = None;
+    ValidSelector card; ///< ValidCard$ (the spell, or the source of the ability)
+    bool hasCard = false;
+    SaKind sa = SaKind::Any;
+    ValidSelector::PlayerWord who = ValidSelector::PlayerWord::Player; ///< Caster$ or Activator$
+    int numLimit = 0;       ///< NumLimitEachTurn$: the most spells a player may cast each turn; 0 for none
+    QStringList origins;    ///< Origin$ zone words, lower case (`hand`, `graveyard`, `library`, `exile`, `command`)
+    QStringList affectedZones; ///< AffectedZone$ zone words, lower case; battlefield when absent
+    bool everyZone = false; ///< EffectZone$ All: the static works from any zone (applies to its own card)
+    StaticCondition condition;
+    QStringList reasons;
+
+    [[nodiscard]] bool present() const
+    {
+        return kind != None;
+    }
+    [[nodiscard]] bool isSupported() const
+    {
+        return kind != None && reasons.isEmpty();
+    }
+    /// Whether the static affects @p player (the caster or activator) given who controls the static.
+    [[nodiscard]] bool affects(bool playerIsController) const
+    {
+        using W = ValidSelector::PlayerWord;
+        return who == W::Player || (who == W::You && playerIsController) || (who == W::Opponent && !playerIsController);
+    }
+
+    /// The `Mode$` words of @p ability (a combined mode lists several); Kind None when it is none of ours.
+    static CastRestrictionStatic parse(const ScriptAbility &ability);
+};
+
+} // namespace rules
+
+#endif

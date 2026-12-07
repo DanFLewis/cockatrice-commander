@@ -792,6 +792,7 @@ static void offerAttackTriggers(Server_Game *game,
         event.providerId = card->getProviderId();
         event.controllerId = attack.attackerPlayerId;
         event.defenderPlayerId = attack.defenderPlayerId;
+        event.facts = serverrules::factsOf(library, card, true); // EVENT-CARD-AMOUNTS: the attacker as declared
         int declaredAttackers = 0;
         for (const CombatAttack &other : state.getAttacks()) {
             declaredAttackers += other.enteredAttacking ? 0 : 1;
@@ -837,6 +838,7 @@ static void offerBlockTriggers(Server_Game *game, const rules::CardScriptLibrary
         event.providerId = card->getProviderId();
         event.controllerId = attack.attackerPlayerId;
         event.defenderPlayerId = attack.defenderPlayerId;
+        event.facts = serverrules::factsOf(library, card, true); // EVENT-CARD-AMOUNTS: the attacker as it was blocked
         if (!attack.blocked && attack.blockers.isEmpty()) {
             event.kind = rules::TriggerSpec::Event::AttackerUnblocked;
             events.append(event);
@@ -869,6 +871,7 @@ static void offerBlockTriggers(Server_Game *game, const rules::CardScriptLibrary
                 blocks.controllerId = entry.first;
                 blocks.blockerCard = card;
                 blocks.blockerControllerId = attack.attackerPlayerId;
+                blocks.facts = serverrules::factsOf(library, blocker, true); // EVENT-CARD-AMOUNTS: the blocker
                 blocks.blockerFacts = serverrules::factsOf(library, card, true);
                 blocks.blockerFacts.attacking = true;
                 events.append(blocks);
@@ -1478,6 +1481,7 @@ QString CombatResolver::deal(Server_Player *dealer,
     record.spellName = QStringLiteral("Combat damage");
     record.combatStepBefore = state.getDamageStep();
     record.combatStepAfter = info.step;
+    record.tableSlots = undoslots::capture(game);
     record.dealtFirstStrikeBefore = state.getDealtFirstStrike();
     record.combatBefore = std::make_shared<const CombatState>(state);
 
@@ -1726,6 +1730,7 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
     }
     state.setDamageStep(record.combatStepBefore);
     state.setDealtFirstStrike(dealtFirstStrike);
+    undoslots::restore(game, record.tableSlots, ges);
     combat::sendChanged(game, ges);
     return {};
 }

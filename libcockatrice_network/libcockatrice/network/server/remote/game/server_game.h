@@ -92,6 +92,7 @@ struct StackRef
 class Server_Game : public QObject
 {
     Q_OBJECT
+    friend struct SimGameAccess; // tests/sim/sim_runner reads the reconnect snapshot
 private:
     Server_Room *room;
     int nextPlayerId;
@@ -409,10 +410,15 @@ public:
     {
         resolveHistory.clear();
     }
+    /// EVENT-CARD-AMOUNTS: fills @p event.facts with the subject card's last-known facts (as it is now, at event time)
+    /// when the mode reads them (TriggeredCard$CardPower) and the event did not already carry them. Face-down cards,
+    /// ZoneChanged moves of hidden cards and cards without a script stay blank.
+    void captureEventCardFacts(TriggerEvent &event) const;
     /// Automated card effects: remembers an event of the command being processed.
     void noteTriggerEvent(const TriggerEvent &event)
     {
         pendingTriggerEvents.append(event);
+        captureEventCardFacts(pendingTriggerEvents.last());
         recordTurnHistory(event);
     }
     /// What happened this turn (rules/turn_history.h): kept only while card effects are automated, cleared when a turn
