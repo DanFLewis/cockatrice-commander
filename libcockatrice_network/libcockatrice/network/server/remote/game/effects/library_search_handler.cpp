@@ -470,8 +470,9 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
     QList<Server_Card *> moving;
     for (Server_Card *card : ctx.remembered->cards) {
         // A library is addressed by position, so the card is found by its id (Server_CardZone::getCard takes an index
-        // here).
-        if (ctx.remembered->movedFromLibrary.contains(card) || positionOf(deck, card->getId()) < 0) {
+        // here). Card ids are only unique per player, so the card found there must also be this very card.
+        const int pos = positionOf(deck, card->getId());
+        if (ctx.remembered->movedFromLibrary.contains(card) || pos < 0 || deck->getCards().at(pos) != card) {
             continue;
         }
         if (const Server_Card *replacer = effectsupport::blockingReplacer(
