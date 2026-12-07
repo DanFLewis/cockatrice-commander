@@ -5141,6 +5141,12 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges)
     // TOKEN-ATEOT: the beginning of the end step. A token that is no longer the object the duty names (it left the
     // battlefield, or was undone) is skipped; the duty is spent either way.
     const rules::CardScriptLibrary *library = game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+    // One undoable record for the whole end step (like state-based actions): undo puts each token back, state and all.
+    ResolveRecord record;
+    record.noSpell = true;
+    record.spellName = QStringLiteral("End step");
+    ResolveUndoStep undoStep;
+    undoStep.kind = ResolveUndoStep::LeaveBattlefield;
     for (const EndStepDuty &duty : game->takeDueEndStepDuties()) {
         auto *player = findLivePlayer(game, duty.playerId);
         Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
@@ -5161,6 +5167,14 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges)
             game->noteSacrificed(player->getPlayerId(), player->getPlayerId(), serverrules::factsOf(*library, token, true, false));
         }
         const QString destination = duty.action == int(EndStep::Exile) ? ZoneNames::EXILE : ZoneNames::GRAVE;
+        undoStep.leftBattlefield.append(
+            snapshotCard(token, player->getPlayerId(), player->getPlayerId(), destination, 0));
         moveCards(ges, player, table, {token}, player->getZones().value(destination), 0);
+        record.casterPlayerId = player->getPlayerId();
+    }
+    if (!undoStep.leftBattlefield.isEmpty()) {
+        record.steps.append(undoStep);
+        game->pushResolveRecord(record);
+        game->offerTriggers(ges); // dies / leaves triggers of what just left
     }
 }

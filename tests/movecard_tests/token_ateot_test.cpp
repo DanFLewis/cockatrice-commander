@@ -322,3 +322,18 @@ TEST_F(TokenAteotTest, AutomationOffLeavesEverythingManual)
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
     game->setActivePhase(10);
 }
+
+TEST_F(TokenAteotTest, UndoOfTheEndStepMoveBringsTheTokenBack)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Angelic Favor", ZoneNames::STACK);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    Server_Card *token = only(players[0]);
+    ASSERT_NE(token, nullptr);
+    EXPECT_EQ(token->getTokenScript(), QString("w_4_4_angel_flying"));
+    game->setActivePhase(10);
+    EXPECT_EQ(tokenCount(players[0], "w_4_4_angel_flying"), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(tokenCount(players[0], "w_4_4_angel_flying"), 1);
+    EXPECT_EQ(only(players[0])->getPT(), token->getPT());
+}
