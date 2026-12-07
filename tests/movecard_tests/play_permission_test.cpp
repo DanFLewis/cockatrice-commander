@@ -118,20 +118,21 @@ public:
     }
 };
 
-
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"yardpass", "Name:Yard Pass\nManaCost:2\nTypes:Enchantment\n"
                  "S:Mode$ Continuous | Affected$ Land.YouOwn | AffectedZone$ Graveyard | MayPlay$ True\n"},
     {"freepass", "Name:Free Pass\nManaCost:2\nTypes:Enchantment\n"
-                 "S:Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Exile | MayPlay$ True | MayPlayWithoutManaCost$ True\n"},
+                 "S:Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Exile | MayPlay$ True | "
+                 "MayPlayWithoutManaCost$ True\n"},
     {"gatepass", "Name:Gate Pass\nManaCost:2\nTypes:Enchantment\n"
                  "S:Mode$ Continuous | Affected$ Land.YouOwn | AffectedZone$ Graveyard | MayPlay$ True | "
                  "IsPresent$ Creature.YouCtrl | PresentCompare$ GE1\n"},
-    {"altpass", "Name:Alt Pass\nManaCost:2\nTypes:Enchantment\n"
-                "S:Mode$ Continuous | Affected$ Land.YouOwn | AffectedZone$ Graveyard | MayPlay$ True | "
-                "MayPlayAltManaCost$ PayLife<ConvertedManaCost> | MayPlayIgnoreType$ True | MayPlayIgnoreColor$ True\n"},
+    {"altpass",
+     "Name:Alt Pass\nManaCost:2\nTypes:Enchantment\n"
+     "S:Mode$ Continuous | Affected$ Land.YouOwn | AffectedZone$ Graveyard | MayPlay$ True | "
+     "MayPlayAltManaCost$ PayLife<ConvertedManaCost> | MayPlayIgnoreType$ True | MayPlayIgnoreColor$ True\n"},
 };
 
 std::string makeDeck()
@@ -318,30 +319,37 @@ TEST(PlayPermissionParser, PriceWordsAndConditionsAreReadLimitsKeepTheirReasons)
     auto parse = [](const char *line) {
         return rules::PlayPermissionStatic::parse(rules::ScriptAbility::parse(QString::fromUtf8(line)));
     };
-    const auto free = parse("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Exile | MayPlay$ True | MayPlayWithoutManaCost$ True");
+    const auto free = parse("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Exile | MayPlay$ True | "
+                            "MayPlayWithoutManaCost$ True");
     EXPECT_TRUE(free.isSupported());
     EXPECT_TRUE(free.withoutManaCost);
-    const auto alt = parse("Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | MayPlay$ True | MayPlayAltManaCost$ PayLife<ConvertedManaCost> | MayPlayIgnoreType$ True | MayPlayIgnoreColor$ True");
+    const auto alt =
+        parse("Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | MayPlay$ True | MayPlayAltManaCost$ "
+              "PayLife<ConvertedManaCost> | MayPlayIgnoreType$ True | MayPlayIgnoreColor$ True");
     EXPECT_TRUE(alt.isSupported()) << alt.reasons.join(',').toStdString();
     EXPECT_EQ(alt.altCost, QStringLiteral("PayLife<ConvertedManaCost>"));
     EXPECT_TRUE(alt.ignoreType);
     EXPECT_TRUE(alt.ignoreColor);
-    const auto tax = parse("Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | MayPlay$ True | RaiseCost$ Discard<1/Card>");
+    const auto tax = parse("Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | MayPlay$ True | "
+                           "RaiseCost$ Discard<1/Card>");
     EXPECT_TRUE(tax.isSupported());
     EXPECT_EQ(tax.raiseCost, QStringLiteral("Discard<1/Card>"));
 
-    const auto gated = parse("Mode$ Continuous | Affected$ Land.YouOwn | AffectedZone$ Graveyard | MayPlay$ True | CheckSVar$ X | SVarCompare$ GE3");
+    const auto gated = parse("Mode$ Continuous | Affected$ Land.YouOwn | AffectedZone$ Graveyard | MayPlay$ True | "
+                             "CheckSVar$ X | SVarCompare$ GE3");
     EXPECT_TRUE(gated.isSupported()) << gated.reasons.join(',').toStdString();
     EXPECT_TRUE(gated.condition.conditional);
     // A gate the condition type can't express stays manual under the old reason.
-    EXPECT_TRUE(parse("Mode$ Continuous | Affected$ Land.YouOwn | AffectedZone$ Graveyard | MayPlay$ True | CheckSVar$ X | SVarCompare$ ZZ")
+    EXPECT_TRUE(parse("Mode$ Continuous | Affected$ Land.YouOwn | AffectedZone$ Graveyard | MayPlay$ True | CheckSVar$ "
+                      "X | SVarCompare$ ZZ")
                     .reasons.contains(QStringLiteral("mayplay:condition")));
 
     auto reasonsOf = [&](const char *line) { return parse(line).reasons; };
     EXPECT_TRUE(reasonsOf("Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | MayPlay$ True | ValidSA$ Spell.Mutate")
                     .contains(QStringLiteral("mayplay:valid-sa")));
-    EXPECT_TRUE(reasonsOf("Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | MayPlay$ True | MayPlayLimit$ 1")
-                    .contains(QStringLiteral("mayplay:limit")));
+    EXPECT_TRUE(
+        reasonsOf("Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | MayPlay$ True | MayPlayLimit$ 1")
+            .contains(QStringLiteral("mayplay:limit")));
     EXPECT_TRUE(reasonsOf("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | MayPlay$ True")
                     .contains(QStringLiteral("mayplay:zone.Hand")));
     // Not a MayPlay static at all: left to the other statics.

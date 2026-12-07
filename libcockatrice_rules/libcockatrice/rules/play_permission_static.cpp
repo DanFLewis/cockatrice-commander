@@ -21,7 +21,7 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
     }
 
     static const QSet<QString> allowed = {"Affected", "AffectedZone", "EffectZone", "MayPlay"};
-    static const QSet<QString> condition = {"Condition",      "CheckSVar",      "SVarCompare",    "CheckSecondSVar",
+    static const QSet<QString> condition = {"Condition",         "CheckSVar", "SVarCompare",    "CheckSecondSVar",
                                             "SecondSVarCompare", "IsPresent", "PresentCompare", "PresentZone"};
     bool conditioned = false;
     for (const auto &[key, value] : ability.params) {

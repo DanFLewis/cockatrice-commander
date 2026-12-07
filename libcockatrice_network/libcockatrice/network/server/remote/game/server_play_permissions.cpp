@@ -19,7 +19,6 @@
 #include <libcockatrice/rules/land_play_static.h>
 #include <libcockatrice/rules/play_permission_static.h>
 #include <libcockatrice/utility/zone_names.h>
-
 #include <optional>
 
 namespace serverrules

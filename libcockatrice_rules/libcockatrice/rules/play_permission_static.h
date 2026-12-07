@@ -18,7 +18,8 @@ namespace rules
  * The permission is read. Price words (`RaiseCost$`, `MayPlayWithoutManaCost$`, `MayPlayAltManaCost$`,
  * `MayPlayIgnoreType$`, `MayPlayIgnoreColor$`) are recorded but not applied: nothing here pays costs. A condition
  * (`CheckSVar$`, `IsPresent$`, `Condition$`) is kept in `condition` for the server to judge. Lines that limit the use
- * (`MayPlayLimit$`, `ValidSA$`) or grant a look the server can't show keep a specific reason and stay manual. Lines without `MayPlay$` are not this static (kind None).
+ * (`MayPlayLimit$`, `ValidSA$`) or grant a look the server can't show keep a specific reason and stay manual. Lines
+ * without `MayPlay$` are not this static (kind None).
  *
  * `TopLibrary` in the selector is read out of it: it sets `topOnly` and the selector is left with the rest.
  * "You" in the selector means the host's controller; for a card in a graveyard or exile the server judges
