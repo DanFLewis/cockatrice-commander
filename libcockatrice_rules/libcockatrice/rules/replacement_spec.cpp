@@ -388,8 +388,8 @@ static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r, bool 
     // `reasons` rule it out as an Effect's line, `perm` as a permanent's own line.
     QStringList &reasons = out.reasons;
     QStringList &perm = out.permanentReasons;
-    static const QSet<QString> keys = {"Event", "Prevent", "IsCombat", "ActiveZones", "ValidSource", "ValidTarget",
-                                       "Description", "Secondary", "PlayerTurn", "DamageAmount"};
+    static const QSet<QString> keys = {"Event",       "Prevent",     "IsCombat",  "ActiveZones", "ValidSource",
+                                       "ValidTarget", "Description", "Secondary", "PlayerTurn",  "DamageAmount"};
     for (const auto &[key, value] : r.params) {
         if (!keys.contains(key) && !(amountForm && (key == QLatin1String("ReplaceWith") || key == QLatin1String("PreventionEffect")))) {
             reasons.append(QStringLiteral("prevent:") + key);

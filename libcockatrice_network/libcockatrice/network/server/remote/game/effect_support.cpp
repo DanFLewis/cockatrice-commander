@@ -1090,8 +1090,9 @@ bool damageLineHits(const rules::CardScriptLibrary &library,
         if (!source) {
             return false;
         }
-        rules::CardFacts facts = serverrules::factsOf(library, source, sourceControllerId == holderId, holder && source == holder,
-                                                      holder && holder->getParentCard() == source, holder);
+        rules::CardFacts facts =
+            serverrules::factsOf(library, source, sourceControllerId == holderId, holder && source == holder,
+                                 holder && holder->getParentCard() == source, holder);
         if (combat) {
             facts.attacking = source->getAttacking();
         }
@@ -1104,9 +1105,9 @@ bool damageLineHits(const rules::CardScriptLibrary &library,
         const bool mine = victim->getPlayerId() == holderId;
         if (victimCard) {
             if (p.hasTargetCard) {
-                hit = p.targetCard.matches(serverrules::factsOf(library, victimCard, mine, holder && victimCard == holder,
-                                                                holder && holder->getParentCard() == victimCard, holder)) ==
-                      rules::Match::Yes;
+                hit = p.targetCard.matches(serverrules::factsOf(
+                          library, victimCard, mine, holder && victimCard == holder,
+                          holder && holder->getParentCard() == victimCard, holder)) == rules::Match::Yes;
             }
         } else {
             hit = p.targetPlayer || (p.targetYou && mine) || (p.targetOpponent && !mine);
@@ -1152,8 +1153,8 @@ bool effectPreventsDamage(Server_Game *game,
         }
     }
     const auto lineHits = [&](const rules::ReplacementSpec::Prevention &p, const Server_Card *holder, int holderId) {
-        return damageLineHits(library, p, holder, holderId, source, sourceControllerId, victim, victimCard, combat, amount,
-                              game->getActivePlayer());
+        return damageLineHits(library, p, holder, holderId, source, sourceControllerId, victim, victimCard, combat,
+                              amount, game->getActivePlayer());
     };
     for (const serverrules::EffectReplacementSource &entry : serverrules::effectReplacementSources(game, library)) {
         for (const rules::ScriptAbility &line : entry.lines) {
