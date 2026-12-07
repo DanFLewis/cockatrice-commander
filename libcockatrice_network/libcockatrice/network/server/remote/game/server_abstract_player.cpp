@@ -17,6 +17,7 @@
 #include "libcockatrice/utility/card_ref.h"
 #include "libcockatrice/utility/playmat_params.h"
 #include "server_arrow.h"
+#include "server_card_effects.h"
 #include "server_card.h"
 #include "server_phasing.h"
 #include "server_cardzone.h"
@@ -612,6 +613,13 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
             for (Server_Arrow *arrow : player->getArrows()) {
                 if ((arrow->getStartCard() == card) || (arrow->getTargetItem() == card)) {
                     arrowsToDelete.append(arrow->getId());
+                    // FIZZLE-SINGLE-TARGET: a target that was legal and has now left; its spell remembers it had one.
+                    if (arrow->getTargetItem() == card && arrow->getStartCard() != card &&
+                        arrow->getDrawnLegality() == Server_Arrow::DrawnLegality::Legal && arrow->getStartCard() &&
+                        arrow->getStartCard()->getZone() &&
+                        arrow->getStartCard()->getZone()->getName() == ZoneNames::STACK) {
+                        arrow->getStartCard()->setVanishedTargets(arrow->getStartCard()->getVanishedTargets() + 1);
+                    }
                 }
             }
             for (int j : arrowsToDelete) {
@@ -1780,6 +1788,11 @@ Server_AbstractPlayer::cmdCreateArrow(const Command_CreateArrow &cmd, ResponseCo
     auto arrow = new Server_Arrow(game->generateArrowId(), startCard, targetItem, cmd.arrow_color(), currentPhase,
                                   deletionPhase);
     addArrow(arrow);
+    // FIZZLE-SINGLE-TARGET: note whether the target is legal as the arrow is drawn, so resolution can tell a target
+    // that became illegal (fizzle) from one that never was legal (refuse).
+    if (game->getAutomateCardEffects() && startZone->getName() == ZoneNames::STACK) {
+        arrow->setDrawnLegality(arrowLegalityAtDraw(game, startPlayer, startCard, targetItem));
+    }
     // Automated card effects: an arrow from a spell or ability on a stack to a permanent is that permanent becoming
     // a target; offered once the command is done. Arrows from permanents are just pointers and note nothing.
     if (game->getAutomateCardEffects() && !playerTarget && startZone->getName() == ZoneNames::STACK &&
