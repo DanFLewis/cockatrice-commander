@@ -176,6 +176,11 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
         case Kind::ChosenPlayer:
             one(ctx.chosenPlayer);
             return {};
+        case Kind::Promised:
+            if (ctx.spell && ctx.spell->getGiftPromisedTo() >= 0) {
+                byId(ctx.spell->getGiftPromisedTo()); // GIFT: the opponent the caster promised the gift to
+            }
+            return {};
         case Kind::RememberedPlayer:
             byId(spec.rememberedId);
             return {};

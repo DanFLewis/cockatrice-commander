@@ -20,6 +20,7 @@ struct PlayerSpec
         Each,                    ///< `Player`
         Opponents,               ///< `Opponent`, `Player.Opponent`: every player but the caster
         ChosenPlayer,            ///< the player an earlier ChoosePlayer picked
+        Promised,                ///< `Promised`: the opponent the caster promised the gift to (gift_spec.h)
         RememberedPlayer,        ///< the player this RepeatEach iteration is on (repeat_each.h)
         TargetedController,      ///< whose zone the link's single target is in
         TriggeredPlayer,         ///< the offered trigger's event player

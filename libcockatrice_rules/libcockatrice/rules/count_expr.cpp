@@ -43,6 +43,7 @@ struct CountExpr::Node
         YourLife,
         XPaid,
         TimesKicked,
+        PromisedGift,
         Kicked,
         TriggerRememberedCmc,
         TriggerLifeAmount,
@@ -506,6 +507,11 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = *board.timesKicked > 0 ? node.number : node.number2;
             }
             break;
+        case Node::PromisedGift:
+            if (board.giftPromised) {
+                value = *board.giftPromised ? node.number : node.number2;
+            }
+            break;
         case Node::TriggerRememberedCmc:
             value = board.triggerRememberedCmc;
             break;
@@ -831,6 +837,22 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (keyword == QLatin1String("TimesKicked") && arg.isEmpty()) {
         node->kind = Node::TimesKicked;
+        return node;
+    }
+    if (keyword.startsWith(QLatin1String("PromisedGift.")) && arg.isEmpty()) {
+        // Count$PromisedGift.<if promised>.<if not>
+        const QStringList amounts = keyword.mid(13).split(QLatin1Char('.'));
+        bool okA = false;
+        bool okB = false;
+        const int a = amounts.size() == 2 ? amounts[0].toInt(&okA) : 0;
+        const int b = amounts.size() == 2 ? amounts[1].toInt(&okB) : 0;
+        if (!okA || !okB) {
+            reasons.append(QStringLiteral("count:PromisedGift"));
+            return nullptr;
+        }
+        node->kind = Node::PromisedGift;
+        node->number = a;
+        node->number2 = b;
         return node;
     }
     if (keyword.startsWith(QLatin1String("Kicked.")) && arg.isEmpty()) {

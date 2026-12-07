@@ -114,6 +114,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     if (toStack && fromZone != ZoneNames::STACK) {
         xPaid = -1;
         timesKicked = -1;
+        giftPromisedTo = -2;
         buybackPaid = false;
         paidSacrificed.reset();
         paidDiscarded.reset();
@@ -124,6 +125,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     if (!toTable && !toStack) {
         xPaid = -1; // the X it was cast with is only read while it is on the stack or the battlefield
         timesKicked = -1;
+        giftPromisedTo = -2;
         buybackPaid = false;
         paidSacrificed.reset();
         paidDiscarded.reset();
