@@ -62,7 +62,8 @@ struct AnimateSpec
     bool overwriteColors = false;
     QStringList keywords; ///< plain keywords as written, via KeywordGrant
     /// `RemoveKeywords$ A & B`: combat keywords the permanent loses for the duration (EndOfTurnBuff::removeKeywords,
-    /// the list Debuff uses). Keywords the server reads from the printed face alone (Hexproof, Indestructible) stay manual.
+    /// the list Debuff uses). Keywords the server reads from the printed face alone (Hexproof, Indestructible) stay
+    /// manual.
     QStringList removeKeywords;
     Duration duration = EndOfTurn;
     /// `Triggers$`: the SVars of the trigger lines the permanent gets for the duration (offered like printed ones).

@@ -1,5 +1,4 @@
-#include "resolve_arms.h"
-
+#include "../../server_response_containers.h"
 #include "../defined_resolver.h"
 #include "../effect_support.h"
 #include "../server_card.h"
@@ -7,8 +6,10 @@
 #include "../server_game.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
-#include "../../server_response_containers.h"
+#include "resolve_arms.h"
 
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
@@ -16,8 +17,6 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/valid_selector.h>
-#include <libcockatrice/protocol/pb/card_attributes.pb.h>
-#include <libcockatrice/protocol/pb/command_move_card.pb.h>
 
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
@@ -138,10 +137,11 @@ QString planPumpArm(PlanArmContext &arm,
     using EndStep = rules::TokenEffect::EndStep;
     int endStepAction = 0;
     if (const QString atEot = link.param(QStringLiteral("AtEOT")).trimmed(); !atEot.isEmpty()) {
-        endStepAction = atEot == QLatin1String("Exile")                                           ? int(EndStep::Exile)
-                        : (atEot == QLatin1String("Sacrifice") || atEot == QLatin1String("SacrificeCtrl")) ? int(EndStep::Sacrifice)
-                        : atEot == QLatin1String("Destroy")                                       ? int(EndStep::Destroy)
-                                                                                                  : 0;
+        endStepAction = atEot == QLatin1String("Exile") ? int(EndStep::Exile)
+                        : (atEot == QLatin1String("Sacrifice") || atEot == QLatin1String("SacrificeCtrl"))
+                            ? int(EndStep::Sacrifice)
+                        : atEot == QLatin1String("Destroy") ? int(EndStep::Destroy)
+                                                            : 0;
         if (endStepAction == 0) {
             return QStringLiteral("this pump ends with an effect the server does not run; resolve it by hand");
         }
@@ -273,7 +273,8 @@ void executePumpStep(Server_Game *game, const Step &step, QList<ResolveUndoStep>
                 for (const EndOfTurnBuff &buff : step.buffs) {
                     Server_Player *owner = findLivePlayer(game, buff.targetPlayerId);
                     Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-                    Server_Card *subject = table && buff.targetCardId >= 0 ? table->getCard(buff.targetCardId) : nullptr;
+                    Server_Card *subject =
+                        table && buff.targetCardId >= 0 ? table->getCard(buff.targetCardId) : nullptr;
                     if (!subject || seen.contains({buff.targetPlayerId, buff.targetCardId})) {
                         continue;
                     }

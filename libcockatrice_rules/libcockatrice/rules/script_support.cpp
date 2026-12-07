@@ -86,7 +86,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"RemoveCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         {"PutCounterAll", {"CounterType", "CounterNum", "ValidCards"}},
         // Until-end-of-turn buffs with fixed amounts and plain keywords; the server keeps them in EndOfTurnBuff.
-        {"Pump", {"ValidTgts", "Defined", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax", "Duration", "KWChoice", "AtEOT"}},
+        {"Pump",
+         {"ValidTgts", "Defined", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax", "Duration", "KWChoice", "AtEOT"}},
         {"PumpAll", {"ValidCards", "NumAtt", "NumDef", "KW", "Duration", "AtEOT"}},
         // Clears Forge's remembered/imprinted bookkeeping, which the server does not keep.
         {"Cleanup", {}},
@@ -677,7 +678,8 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         }
         if (key == QLatin1String("AtEOT") && allowed.contains(key) &&
             (ability.api == QLatin1String("Pump") || ability.api == QLatin1String("PumpAll"))) {
-            // PUMP-TAIL: the pumped permanents are exiled, sacrificed or destroyed at the beginning of the next end step.
+            // PUMP-TAIL: the pumped permanents are exiled, sacrificed or destroyed at the beginning of the next end
+            // step.
             static const QSet<QString> runs = {"Exile", "Sacrifice", "SacrificeCtrl", "Destroy"};
             if (!runs.contains(value.trimmed())) {
                 reasons.append(QStringLiteral("param:%1.AtEOT").arg(ability.api)); // Library, ExileCombat, ...

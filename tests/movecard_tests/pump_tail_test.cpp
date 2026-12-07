@@ -16,6 +16,8 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
+#include <QProcessEnvironment>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
@@ -29,8 +31,6 @@
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
-#include <QFile>
-#include <QProcessEnvironment>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -77,7 +77,6 @@ public:
     }
 };
 
-
 class ScriptedServer : public FakeServer
 {
 public:
@@ -88,18 +87,23 @@ public:
     }
 };
 const char *kScripts[][2] = {
-    {"rush", "Name:Reckless Rush\nManaCost:1 R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature.YouCtrl | NumAtt$ +2 | KW$ Haste | AtEOT$ Sacrifice\n"},
-    {"doom", "Name:Doomed Surge\nManaCost:1 R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature.YouCtrl | NumAtt$ +1 | AtEOT$ Destroy\n"},
-    {"fade", "Name:Fading Gift\nManaCost:1 R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature.YouCtrl | NumAtt$ +1 | AtEOT$ Library\n"},
+    {"rush", "Name:Reckless Rush\nManaCost:1 R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature.YouCtrl | NumAtt$ +2 | "
+             "KW$ Haste | AtEOT$ Sacrifice\n"},
+    {"doom", "Name:Doomed Surge\nManaCost:1 R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature.YouCtrl | NumAtt$ +1 | "
+             "AtEOT$ Destroy\n"},
+    {"fade", "Name:Fading Gift\nManaCost:1 R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature.YouCtrl | NumAtt$ +1 | "
+             "AtEOT$ Library\n"},
     {"bear", "Name:Grizzly Test\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"drake", "Name:Drake Test\nManaCost:1 U\nTypes:Creature Drake\nPT:2/2\nK:Flying\n"},
-    {"ground", "Name:Grounding Test\nManaCost:1 U\nTypes:Instant\nA:SP$ Animate | ValidTgts$ Creature | RemoveKeywords$ Flying | Duration$ Permanent\n"},
+    {"ground", "Name:Grounding Test\nManaCost:1 U\nTypes:Instant\nA:SP$ Animate | ValidTgts$ Creature | "
+               "RemoveKeywords$ Flying | Duration$ Permanent\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Reckless Rush", "Doomed Surge", "Fading Gift", "Grizzly Test", "Drake Test", "Grounding Test"}) {
+    for (const char *name :
+         {"Reckless Rush", "Doomed Surge", "Fading Gift", "Grizzly Test", "Drake Test", "Grounding Test"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -313,7 +317,8 @@ TEST_F(PumpTailTest, ACreatureThatLeftIsLeftAlone)
     move.set_card_id(bear->getId());
     GameEventStorage ges;
     Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
-    ASSERT_EQ(players[0]->moveCard(ges, table, {&move}, players[0]->getZones().value(ZoneNames::HAND), 0, 0), Response::RespOk);
+    ASSERT_EQ(players[0]->moveCard(ges, table, {&move}, players[0]->getZones().value(ZoneNames::HAND), 0, 0),
+              Response::RespOk);
     game->setActivePhase(10);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size() > 0, true);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
