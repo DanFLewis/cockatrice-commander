@@ -137,6 +137,7 @@ const char *kScripts[][2] = {
     {"bolsterer", "Name:Test Bolsterer\nManaCost:1 W\nTypes:Instant\nA:SP$ PutCounter | Bolster$ 2\n"},
     {"rallier", "Name:Test Rallier\nManaCost:1 W\nTypes:Instant\nA:SP$ PutCounter | Bolster$ X\n"
                 "SVar:X:Count$Valid Creature.YouCtrl+tapped\n"},
+    {"supporter", "Name:Test Supporter\nManaCost:1 W\nTypes:Instant\nA:SP$ PutCounter | Support$ 2\n"},
     {"squire", "Name:Test Squire\nManaCost:W\nTypes:Creature Human\nPT:1/1\n"},
     {"wall", "Name:Test Wall\nManaCost:W\nTypes:Creature Wall\nPT:0/4\n"},
 };
@@ -154,7 +155,7 @@ std::string makeDeck(const QStringList &extra = {})
         deck.addCard("Test Bear", "main");
     }
     for (const char *name :
-         {"Test Bolsterer", "Test Bolsterer", "Test Rallier", "Test Rallier", "Test Squire", "Test Wall"}) {
+         {"Test Bolsterer", "Test Bolsterer", "Test Rallier", "Test Rallier", "Test Supporter", "Test Squire", "Test Wall"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -918,3 +919,54 @@ TEST_F(CounterDefinedTest, RealBolsterCardsAskOnATieAndCountTheNewToughness)
 }
 
 } // namespace
+
+// SUPPORT-N: "support 2" is up to two target creatures, a +1/+1 counter on each; the permanent form excludes itself.
+TEST_F(CounterDefinedTest, SupportCheckAndExpansion)
+{
+    using rules::ScriptAbility;
+    const ScriptAbility spell = ScriptAbility::parse("SP$ PutCounter | Support$ 2");
+    EXPECT_EQ(rules::checkAbilityLink(spell), QStringList{});
+    EXPECT_EQ(spell.param(QStringLiteral("TargetMax")), QStringLiteral("2"));
+    EXPECT_EQ(spell.param(QStringLiteral("TargetMin")), QStringLiteral("0"));
+    EXPECT_EQ(spell.param(QStringLiteral("ValidTgts")), QStringLiteral("Creature"));
+    const ScriptAbility trigger = ScriptAbility::parse("DB$ PutCounter | Support$ 3");
+    EXPECT_EQ(trigger.param(QStringLiteral("ValidTgts")), QStringLiteral("Creature.Other"));
+    EXPECT_EQ(trigger.param(QStringLiteral("TargetMax")), QStringLiteral("3"));
+    // A count that is not a plain number (Support$ X) stays manual.
+    EXPECT_FALSE(rules::checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Support$ X")).isEmpty());
+}
+
+TEST_F(CounterDefinedTest, SupportPutsACounterOnEachTargetAndUndoes)
+{
+    startGame();
+    Server_Card *first = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *second = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *untouched = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Supporter", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, first), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, second), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(countOf(first, "+1/+1"), 1);
+    EXPECT_EQ(countOf(second, "+1/+1"), 1);
+    EXPECT_EQ(countOf(untouched, "+1/+1"), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countOf(first, "+1/+1"), 0);
+    EXPECT_EQ(countOf(second, "+1/+1"), 0);
+}
+
+TEST_F(CounterDefinedTest, RealSupportCardsAreSupportedWhenTheCardsFolderIsSet)
+{
+    const QByteArray folder = qgetenv("FORGE_CARDSFOLDER");
+    if (folder.isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER is not set";
+    }
+    QFile file(QString::fromLocal8Bit(folder) + QStringLiteral("/a/aerie_auxiliary.txt"));
+    ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+    server.library.addScript(QStringLiteral("a/aerie_auxiliary.txt"), QString::fromUtf8(file.readAll()));
+    const auto aerie = server.library.find(QStringLiteral("Aerie Auxiliary")).script;
+    ASSERT_NE(aerie, nullptr);
+    const rules::CardFace &face = aerie->faces.first();
+    const rules::ScriptAbility link = rules::ScriptAbility::parse(face.svars.value(QStringLiteral("TrigPut")));
+    EXPECT_EQ(rules::checkAbilityLink(link, false, &face.svars), QStringList{});
+}

@@ -84,6 +84,28 @@ void addImplicitSelf(ScriptAbility &ability)
     if (!selfDefault) {
         return;
     }
+    if (api == QLatin1String("PutCounter") && ability.has(QStringLiteral("Support"))) {
+        // SUPPORT-N (CR 701.41): "support N" puts a +1/+1 counter on each of up to N other target creatures ("other" is
+        // the source itself, so only a permanent's ability says it; an instant or sorcery may target any creature).
+        // Written out as the targeted form it is, so targeting, the count of targets and the counter placement are
+        // the built-in PutCounter's. A count that is not a plain number (Support$ X) keeps its own refusal.
+        bool numeric = false;
+        const int count = ability.param(QStringLiteral("Support")).trimmed().toInt(&numeric);
+        if (numeric && count > 0 && !ability.has(QStringLiteral("ValidTgts")) &&
+            !ability.has(QStringLiteral("Defined")) && !ability.has(QStringLiteral("CounterType")) &&
+            !ability.has(QStringLiteral("CounterNum")) && !ability.has(QStringLiteral("TargetMax"))) {
+            ability.params.removeIf(
+                [](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Support"); });
+            const bool spell = ability.kind == QLatin1String("SP");
+            ability.params.append({QStringLiteral("ValidTgts"),
+                                   spell ? QStringLiteral("Creature") : QStringLiteral("Creature.Other")});
+            ability.params.append({QStringLiteral("TargetMin"), QStringLiteral("0")});
+            ability.params.append({QStringLiteral("TargetMax"), QString::number(count)});
+            ability.params.append({QStringLiteral("CounterType"), QStringLiteral("P1P1")});
+            ability.params.append({QStringLiteral("CounterNum"), QStringLiteral("1")});
+        }
+        return;
+    }
     static const QStringList other = {"ValidTgts", "Defined", "Choices", "Bolster", "Adapt", "Monstrosity", "Proliferate",
                                       "Tgt", "Placer", "AllDefined"};
     for (const auto &pair : ability.params) {
