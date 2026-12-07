@@ -562,7 +562,7 @@ protected:
         ges.sendToGame(game);
         return response;
     }
-    void pumpsAndUndoes(const QString &name, const QString &base, const QString &pumped)
+    void pumpsAndUndoes(const QString &name)
     {
         startGame();
         game->setActivePhase(kDeclareAttackers);
@@ -572,15 +572,15 @@ protected:
         ASSERT_EQ(offers(players[0]).size(), 1);
         EXPECT_EQ(offers(players[0]).first()->getOfferedEvent().attackerPtr(), samurai);
         ASSERT_EQ(resolveOffer(offers(players[0]).first()), Response::RespOk);
-        EXPECT_EQ(samurai->getPT(), pumped);
+        EXPECT_EQ(game->eotSummaryOf(players[0]->getPlayerId(), samurai->getId()), "+1/+1");
         ASSERT_EQ(undo(), Response::RespOk);
-        EXPECT_EQ(samurai->getPT(), base);
+        EXPECT_EQ(game->eotSummaryOf(players[0]->getPlayerId(), samurai->getId()), "") << "undo takes the pump back";
     }
 };
 
 TEST_F(AttackerPumpTest, TriggeredAttackerPumpsTheAttackerAndUndoes)
 {
-    pumpsAndUndoes("Test Samurai", "2/1", "3/2");
+    pumpsAndUndoes("Test Samurai");
 }
 
 TEST_F(AttackerPumpTest, EiganjoExemplarPumpsItselfAttackingAloneAndUndoes)
@@ -588,7 +588,7 @@ TEST_F(AttackerPumpTest, EiganjoExemplarPumpsItselfAttackingAloneAndUndoes)
     if (realEiganjo().isEmpty()) {
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
     }
-    pumpsAndUndoes("Eiganjo Exemplar", "2/1", "3/2");
+    pumpsAndUndoes("Eiganjo Exemplar");
 }
 
 TEST_F(AttackerPumpTest, TriggeredAttackerThatLeftBeforeResolveIsNotPumped)
@@ -602,9 +602,7 @@ TEST_F(AttackerPumpTest, TriggeredAttackerThatLeftBeforeResolveIsNotPumped)
     ASSERT_EQ(moveCmd(players[0], samurai, ZoneNames::TABLE, ZoneNames::HAND), Response::RespOk);
     EXPECT_EQ(offer->getOfferedEvent().attackerPtr(), nullptr) << "rule 400.7: the card in hand is a new object";
     resolveOffer(offer);
-    for (Server_Card *card : zone(players[0], ZoneNames::HAND)->getCards()) {
-        EXPECT_FALSE(card->getName() == "Test Samurai" && card->getPT() == "3/2");
-    }
+    EXPECT_EQ(game->eotSummaryOf(players[0]->getPlayerId(), samurai->getId()), "") << "nothing was pumped";
 }
 
 } // namespace
