@@ -1766,7 +1766,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     return;
                 }
             }
-        } else if ((link.api == QLatin1String("RollDice") || link.api == QLatin1String("FlipCoin")) && linkCheck.isEmpty()) {
+        } else if ((link.api == QLatin1String("RollDice") || link.api == QLatin1String("FlipCoin")) &&
+                   linkCheck.isEmpty()) {
             // DICE-AND-COINS: roll now, because the result picks the sub-ability that is spliced in (like a Charm mode). The
             // result is kept on the spell, so planning again after a prompt answer reads the same roll instead of rolling anew.
             const rules::DiceSpec dice = rules::DiceSpec::parse(link);
