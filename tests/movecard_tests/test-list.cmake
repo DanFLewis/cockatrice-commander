@@ -126,6 +126,7 @@ set(MOVECARD_STANDARD_TESTS
   sac_discard_mode_test
   saga_chapters_test
   sba_test
+  seek_make_card_test
   set_pt_test
   set_state_test
   sick_state_test

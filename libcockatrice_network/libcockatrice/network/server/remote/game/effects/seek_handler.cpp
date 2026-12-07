@@ -1,0 +1,258 @@
+// Seek: the resolve side. The support side is libcockatrice/rules/effects/seek.cpp.
+// The caster puts Num random cards of their own library that match `Type$` into their hand. The random pick is made
+// when the link is planned (planning changes nothing; the picks are card ids), and execute() skips a card that has left
+// the library in the meantime. Nothing names a card in a message the table sees. The undo step keeps each card with the
+// library position it was taken from, so the library is put back exactly.
+
+#include "../effect_handler.h"
+#include "../effect_support.h"
+#include "../server_card.h"
+#include "../server_cardzone.h"
+#include "../server_game.h"
+#include "../server_mutators.h"
+#include "../server_player.h"
+#include "../server_rules_support.h"
+
+#include <QVariant>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/utility/zone_names.h>
+
+using effecthandlers::findLivePlayer;
+using effecthandlers::nameOf;
+
+namespace
+{
+
+const QString kFamily = QStringLiteral("Seek");
+const QString kIds = QStringLiteral("ids");
+const QString kPositions = QStringLiteral("positions");
+
+int positionOf(const Server_CardZone *deck, int cardId)
+{
+    const QList<Server_Card *> &cards = deck->getCards();
+    for (int i = 0; i < cards.size(); ++i) {
+        if (cards[i]->getId() == cardId) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+QVariantList toVariants(const QList<int> &ints)
+{
+    QVariantList list;
+    for (int i : ints) {
+        list.append(i);
+    }
+    return list;
+}
+
+QList<int> fromVariants(const QVariant &value)
+{
+    QList<int> ints;
+    for (const QVariant &v : value.toList()) {
+        ints.append(v.toInt());
+    }
+    return ints;
+}
+
+class SeekEffect : public PlannedEffect
+{
+public:
+    SeekEffect(Server_Player *_player, QList<int> _ids) : player(_player), ids(std::move(_ids))
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+        Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
+        if (!deck || !hand) {
+            return;
+        }
+        QList<int> moved;
+        QList<int> positions;
+        for (int id : ids) {
+            const int pos = positionOf(deck, id);
+            if (pos < 0) {
+                continue;
+            }
+            CardToMove move;
+            move.set_card_id(pos); // the library addresses cards by position
+            if (mutators::moveCard(player, ges, deck, {&move}, hand, 0, 0) == Response::RespOk) {
+                moved.append(id);
+                positions.append(pos);
+            }
+        }
+        if (moved.isEmpty()) {
+            return;
+        }
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kFamily;
+        step.playerId = player->getPlayerId();
+        step.data.insert(kIds, toVariants(moved));
+        step.data.insert(kPositions, toVariants(positions));
+        undoSteps.append(step);
+    }
+
+private:
+    Server_Player *player;
+    QList<int> ids;
+};
+
+class SeekHandler : public EffectHandler
+{
+public:
+    QString family() const override
+    {
+        return kFamily;
+    }
+
+    QStringList apis() const override
+    {
+        return {QStringLiteral("Seek")};
+    }
+
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        const QString manual = QStringLiteral("this seek is not resolved by the server yet");
+        Server_Player *player = ctx.caster;
+        Server_CardZone *deck = player ? player->getZones().value(ZoneNames::DECK) : nullptr;
+        if (!deck || !player->getZones().value(ZoneNames::HAND)) {
+            return QStringLiteral("the library is unavailable");
+        }
+        if (ctx.targeted ||
+            link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
+            return manual;
+        }
+        int wanted = 1;
+        if (!effectsupport::amountOf(link, QStringLiteral("Num"), ctx, &wanted, QStringLiteral("1")) || wanted < 0) {
+            return manual;
+        }
+        const rules::ValidSelector selector =
+            rules::ValidSelector::parse(link.param(QStringLiteral("Type"), QStringLiteral("Card")), true);
+        if (!selector.isSupported()) {
+            return manual;
+        }
+        std::optional<int> selectorX;
+        if (selector.usesX()) {
+            int xv = 0;
+            if (!effectsupport::evalAmount(QStringLiteral("X"), ctx, &xv)) {
+                return manual;
+            }
+            selectorX = xv;
+        }
+        const bool remember = link.param(QStringLiteral("RememberFound")).trimmed() == QLatin1String("True");
+        if (remember && !ctx.remembered) {
+            return manual;
+        }
+        QList<Server_Card *> candidates;
+        for (Server_Card *card : deck->getCards()) {
+            if (ctx.remembered && ctx.remembered->movedFromLibrary.contains(card)) {
+                continue; // an earlier link of this plan already takes it
+            }
+            rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true, false);
+            facts.xValue = selectorX;
+            facts.ownerKnown = true; // a library is its owner's
+            facts.youOwn = true;
+            const rules::Match m = selector.matches(facts);
+            if (m == rules::Match::Unknown) {
+                return QStringLiteral("a card in the library can't be checked against %1; seek by hand")
+                    .arg(link.param(QStringLiteral("Type"), QStringLiteral("Card")));
+            }
+            if (m == rules::Match::Yes) {
+                candidates.append(card);
+            }
+        }
+        QList<Server_Card *> picked;
+        const int count = qMin(wanted, int(candidates.size()));
+        for (int i = 0; i < count; ++i) {
+            const int j = int(rng->rand(i, int(candidates.size()) - 1));
+            candidates.swapItemsAt(i, j);
+            picked.append(candidates.at(i));
+        }
+        for (const Server_Card *card : picked) {
+            if (const Server_Card *replacer =
+                    effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::MoveEvent, card,
+                                                    QStringLiteral("Library"), QStringLiteral("Hand"))) {
+                return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
+            }
+        }
+        if (ctx.remembered) {
+            if (remember) {
+                for (Server_Card *card : picked) {
+                    if (!ctx.remembered->cards.contains(card)) {
+                        ctx.remembered->cards.append(card);
+                    }
+                }
+                ctx.remembered->produced = true;
+            }
+            for (const Server_Card *card : picked) {
+                ctx.remembered->movedFromLibrary.insert(card);
+            }
+        }
+        QList<int> ids;
+        for (const Server_Card *card : picked) {
+            ids.append(card->getId());
+        }
+        if (!ids.isEmpty()) {
+            out.effects.append(std::make_shared<SeekEffect>(player, ids));
+        }
+        return {};
+    }
+
+    QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
+    {
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        Server_CardZone *deck = p ? p->getZones().value(ZoneNames::DECK) : nullptr;
+        Server_CardZone *hand = p ? p->getZones().value(ZoneNames::HAND) : nullptr;
+        if (!deck || !hand) {
+            return QStringLiteral("the player who sought is no longer in the game");
+        }
+        const QList<int> ids = fromVariants(step.data.value(kIds));
+        const QList<int> positions = fromVariants(step.data.value(kPositions));
+        int librarySize = int(deck->getCards().size());
+        for (int i = int(ids.size()) - 1; i >= 0; --i) {
+            if (!hand->getCard(ids[i])) {
+                return QStringLiteral("a card taken by the seek has left %1's hand").arg(p->getPlayerName());
+            }
+            if (positions.value(i) > librarySize) {
+                return QStringLiteral("%1's library has changed since the seek").arg(p->getPlayerName());
+            }
+            ++librarySize;
+        }
+        return {};
+    }
+
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
+    {
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
+        Server_CardZone *hand = p->getZones().value(ZoneNames::HAND);
+        const QList<int> ids = fromVariants(step.data.value(kIds));
+        const QList<int> positions = fromVariants(step.data.value(kPositions));
+        for (int i = int(ids.size()) - 1; i >= 0; --i) {
+            CardToMove move;
+            move.set_card_id(ids[i]);
+            mutators::moveCard(p, ges, hand, {&move}, deck, positions.value(i), 0, false);
+        }
+    }
+};
+
+} // namespace
+
+namespace effecthandlers
+{
+std::shared_ptr<const EffectHandler> makeSeekHandler(); // declared in effect_handler.cpp, not the header
+}
+
+std::shared_ptr<const EffectHandler> effecthandlers::makeSeekHandler()
+{
+    return std::make_shared<SeekHandler>();
+}
