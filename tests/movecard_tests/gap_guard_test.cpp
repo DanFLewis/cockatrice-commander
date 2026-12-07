@@ -72,10 +72,14 @@ namespace guard
 
 QString repoRoot()
 {
+#ifdef COCKATRICE_SOURCE_DIR
+    return QString::fromUtf8(COCKATRICE_SOURCE_DIR); // set by CMake: independent of the working directory
+#else
     QDir dir = QFileInfo(QString::fromUtf8(__FILE__)).absoluteDir(); // tests/movecard_tests
     dir.cdUp();
     dir.cdUp();
     return dir.absolutePath();
+#endif
 }
 
 QStringList sourcesUnder(const QString &relative)
@@ -87,6 +91,10 @@ QStringList sourcesUnder(const QString &relative)
         out << it.next();
     }
     out.sort();
+    // A scan of zero files would pass vacuously (wrong root or working directory), so fail loudly instead.
+    EXPECT_FALSE(out.isEmpty()) << "gap guard scanned 0 source files under '"
+                                << QDir(repoRoot()).filePath(relative).toStdString()
+                                << "'; the source root is wrong, so every scan would pass vacuously";
     return out;
 }
 
@@ -178,6 +186,8 @@ TEST(GapGuardTest, RefusalHelpersLiveOnlyWhereTheWrappersRecord)
          QStringLiteral("turn-face-up refusal records refused:turn-face-up (#439)")},
         {QStringLiteral("zone_handler.cpp"),
          QStringLiteral("runs inside resolve (the wrapper records); undo refusal is not a gap")},
+        {QStringLiteral("tap_untap_handler.cpp"),
+         QStringLiteral("refusal = \"asked\" is a pending question, not a refusal; the resolver reports it")},
         {QStringLiteral("server_rules_capabilities.cpp"),
          QStringLiteral("checkAbility reason codes, recorded by callers via recordGaps")},
     };
