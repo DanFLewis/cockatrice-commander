@@ -147,6 +147,15 @@ public:
     {
         alwaysRevealTopCard = _alwaysRevealTopCard;
     }
+    /// The player's own stored setting, without the MayLookAt statics.
+    [[nodiscard]] bool getOwnAlwaysRevealTopCard() const
+    {
+        return alwaysRevealTopCard;
+    }
+    [[nodiscard]] bool getOwnAlwaysLookAtTopCard() const
+    {
+        return alwaysLookAtTopCard;
+    }
     [[nodiscard]] bool getAlwaysLookAtTopCard() const
     {
         return alwaysLookAtTopCard || staticLookAtTopCard;
