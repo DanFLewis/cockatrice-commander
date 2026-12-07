@@ -91,37 +91,63 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"ramp", "Name:Test Ramp\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land.Basic | Tapped$ True | ChangeNum$ 1\n"},
-    {"tutor", "Name:Test Tutor\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | Reveal$ True\n"},
-    {"quiet", "Name:Test Quiet Tutor\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature\n"},
-    {"none", "Name:Test Nothing\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Planeswalker\n"},
-    {"two", "Name:Test Two\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | ChangeNum$ 2\n"},
-    {"milltutor", "Name:Test Mill Tutor\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Hidden$ True | Origin$ Library | Destination$ Graveyard | ChangeType$ Creature\n"},
-    {"path", "Name:Test Path\nManaCost:W\nTypes:Instant\n"
-             "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature | SubAbility$ DBSearch\n"
-             "SVar:DBSearch:DB$ ChangeZone | Optional$ True | Origin$ Library | Destination$ Battlefield | Tapped$ True | "
-             "ChangeType$ Land.Basic | ChangeTypeDesc$ basic land | DefinedPlayer$ TargetedController | ShuffleNonMandatory$ True\n"},
-    {"cultivate", "Name:Test Cultivate\n"
-                  "ManaCost:2 G\n"
-                  "Types:Sorcery\n"
-                  "A:SP$ ChangeZone | Origin$ Library | Destination$ Library | ChangeType$ Land.Basic | ChangeNum$ 2 | RememberChanged$ True | Reveal$ True | Shuffle$ False | SubAbility$ DBChangeZone1\n"
-                  "SVar:DBChangeZone1:DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land.IsRemembered | ChangeNum$ 1 | Mandatory$ True | NoLooking$ True | Tapped$ True | Shuffle$ False | SubAbility$ DBChangeZone2\n"
-                  "SVar:DBChangeZone2:DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Land.IsRemembered | Mandatory$ True | NoLooking$ True | SubAbility$ DBCleanup\n"
-                  "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"ramp", "Name:Test Ramp\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ "
+             "Battlefield | ChangeType$ Land.Basic | Tapped$ True | ChangeNum$ 1\n"},
+    {"tutor", "Name:Test Tutor\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Hand | "
+              "ChangeType$ Creature | Reveal$ True\n"},
+    {"quiet", "Name:Test Quiet Tutor\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ "
+              "Hand | ChangeType$ Creature\n"},
+    {"none", "Name:Test Nothing\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Hand | "
+             "ChangeType$ Planeswalker\n"},
+    {"two", "Name:Test Two\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Hand | "
+            "ChangeType$ Creature | ChangeNum$ 2\n"},
+    {"milltutor", "Name:Test Mill Tutor\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Hidden$ True | Origin$ "
+                  "Library | Destination$ Graveyard | ChangeType$ Creature\n"},
+    {"path",
+     "Name:Test Path\nManaCost:W\nTypes:Instant\n"
+     "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature | SubAbility$ DBSearch\n"
+     "SVar:DBSearch:DB$ ChangeZone | Optional$ True | Origin$ Library | Destination$ Battlefield | Tapped$ True | "
+     "ChangeType$ Land.Basic | ChangeTypeDesc$ basic land | DefinedPlayer$ TargetedController | ShuffleNonMandatory$ "
+     "True\n"},
+    {"cultivate",
+     "Name:Test Cultivate\n"
+     "ManaCost:2 G\n"
+     "Types:Sorcery\n"
+     "A:SP$ ChangeZone | Origin$ Library | Destination$ Library | ChangeType$ Land.Basic | ChangeNum$ 2 | "
+     "RememberChanged$ True | Reveal$ True | Shuffle$ False | SubAbility$ DBChangeZone1\n"
+     "SVar:DBChangeZone1:DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land.IsRemembered | "
+     "ChangeNum$ 1 | Mandatory$ True | NoLooking$ True | Tapped$ True | Shuffle$ False | SubAbility$ DBChangeZone2\n"
+     "SVar:DBChangeZone2:DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Land.IsRemembered | "
+     "Mandatory$ True | NoLooking$ True | SubAbility$ DBCleanup\n"
+     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     {"passage", "Name:Test Passage\n"
-                  "ManaCost:1\n"
-                  "Types:Sorcery\n"
-                  "A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | Tapped$ True | ChangeType$ Land.Basic | RememberChanged$ True | SubAbility$ DBUntap\n"
-                  "SVar:DBUntap:DB$ Untap | Defined$ Remembered | ConditionPresent$ Land.YouCtrl | ConditionCompare$ GE4 | SubAbility$ DBCleanup\n"
-                  "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+                "ManaCost:1\n"
+                "Types:Sorcery\n"
+                "A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | Tapped$ True | ChangeType$ Land.Basic "
+                "| RememberChanged$ True | SubAbility$ DBUntap\n"
+                "SVar:DBUntap:DB$ Untap | Defined$ Remembered | ConditionPresent$ Land.YouCtrl | ConditionCompare$ GE4 "
+                "| SubAbility$ DBCleanup\n"
+                "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     {"worldly", "Name:Test Worldly\n"
-                  "ManaCost:G\n"
-                  "Types:Instant\n"
-                  "A:SP$ ChangeZone | Origin$ Library | Destination$ Library | LibraryPosition$ 0 | ChangeType$ Creature | ChangeNum$ 1\n"},
-    {"instanttutor", "Name:Test Instant Tutor\nManaCost:1 U\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Instant\n"},
-    {"split", "Name:Test Left\nManaCost:1 R\nTypes:Instant\nAlternateMode:Split\nALTERNATE\nName:Test Right\nManaCost:2 G\nTypes:Instant\n"},
+                "ManaCost:G\n"
+                "Types:Instant\n"
+                "A:SP$ ChangeZone | Origin$ Library | Destination$ Library | LibraryPosition$ 0 | ChangeType$ Creature "
+                "| ChangeNum$ 1\n"},
+    {"instanttutor", "Name:Test Instant Tutor\nManaCost:1 U\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | "
+                     "Destination$ Hand | ChangeType$ Instant\n"},
+    {"split", "Name:Test Left\nManaCost:1 R\nTypes:Instant\nAlternateMode:Split\nALTERNATE\nName:Test "
+              "Right\nManaCost:2 G\nTypes:Instant\n"},
+    {"eachsearch",
+     "Name:Test Each Search\nManaCost:2 G\nTypes:Sorcery\n"
+     "A:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Land.Basic | ChangeTypeDesc$ basic land | "
+     "DefinedPlayer$ Player | ChangeNum$ 1 | Optional$ True | ShuffleNonMandatory$ True\n"},
+    {"eachhand", "Name:Test Each Hand\nManaCost:3 U\nTypes:Sorcery\n"
+                 "A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | DefinedPlayer$ "
+                 "Player.Opponent | "
+                 "ChangeNum$ 1 | Hidden$ True | Mandatory$ True\n"},
     {"forest", "Name:Test Forest\nManaCost:no cost\nTypes:Basic Land Forest\n"},
-    {"capped", "Name:Test Capped Tutor\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Artifact.cmcLEX\nSVar:X:Count$Valid Land.YouCtrl\n"},
+    {"capped", "Name:Test Capped Tutor\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ "
+               "Hand | ChangeType$ Artifact.cmcLEX\nSVar:X:Count$Valid Land.YouCtrl\n"},
     {"gem", "Name:Test Gem\nManaCost:2\nTypes:Artifact\n"},
     {"idol", "Name:Test Idol\nManaCost:5\nTypes:Artifact\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -137,8 +163,10 @@ std::string makeDeck(int unscripted = 0, bool split = false)
     for (int i = 0; i < unscripted; ++i) {
         deck.addCard("Test Unscripted Oddity", "main"); // LIB-UNKNOWN: no script under this name
     }
-    for (const char *name : {"Test Ramp", "Test Tutor", "Test Quiet Tutor", "Test Nothing", "Test Two", "Test Mill Tutor",
-                             "Test Path", "Test Path", "Test Cultivate", "Test Passage", "Test Worldly", "Test Capped Tutor", "Test Gem", "Test Gem", "Test Idol", "Test Idol"}) {
+    for (const char *name :
+         {"Test Ramp", "Test Tutor", "Test Quiet Tutor", "Test Nothing", "Test Two", "Test Mill Tutor", "Test Path",
+          "Test Path", "Test Each Search", "Test Each Hand", "Test Cultivate", "Test Passage", "Test Worldly",
+          "Test Capped Tutor", "Test Gem", "Test Gem", "Test Idol", "Test Idol"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -376,7 +404,32 @@ TEST_F(LibrarySearchTest, SupportCheck)
               QStringList{});
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeNum$ 0"))
                     .contains(QStringLiteral("zone:ChangeZone.ChangeNum")));
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | DefinedPlayer$ Player.Opponent")).isEmpty());
+    // CHANGEZONE-V5: each named player searches their own library; forms that need a trigger record stay manual.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "SP$ ChangeZone | Origin$ Library | Destination$ Hand | DefinedPlayer$ Player.Opponent")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "SP$ ChangeZone | Origin$ Library | Destination$ Hand | DefinedPlayer$ Player.Other")),
+              QStringList{});
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse(
+                             "SP$ ChangeZone | Origin$ Library | Destination$ Hand | DefinedPlayer$ TriggeredPlayer"))
+            .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(
+            ScriptAbility::parse(
+                "SP$ ChangeZone | Origin$ Library | Destination$ Hand | DefinedPlayer$ Player | RememberChanged$ True"))
+            .isEmpty());
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Hidden$ True | Origin$ Hand | Destination$ "
+                                                    "Battlefield | ChangeType$ Creature | DefinedPlayer$ Player")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Hidden$ True | Origin$ Graveyard | Destination$ "
+                                                    "Battlefield | ChangeType$ Creature | DefinedPlayer$ Player")),
+              QStringList{});
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Hidden$ True | Origin$ Battlefield | Destination$ Hand "
+                                              "| ChangeType$ Creature | DefinedPlayer$ Player")),
+        QStringList{});
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeNum$ X"))
                     .contains(QStringLiteral("expr:ChangeZone.ChangeNum")));
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Library | ChangeType$ Land"))
@@ -593,6 +646,117 @@ TEST_F(LibrarySearchTest, DefinedPlayerTargetedControllerPromptsOpponentPrivatel
     EXPECT_EQ(p1Table->getCards().first()->getName(), QStringLiteral("Test Forest"));
     EXPECT_TRUE(p1Table->getCards().first()->getTapped());
     EXPECT_TRUE(hasShuffle(done));
+}
+
+// CHANGEZONE-V5: "each player may search their library for a basic land card": every player answers their own prompt in
+// turn order, and only that player sees the options.
+TEST_F(LibrarySearchTest, DefinedPlayerEachPlayerSearchesTheirOwnLibraryInTurn)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Each Search");
+    GameEventStorage start;
+    ASSERT_EQ(resolve(players[0], spell, start), Response::RespOk);
+    for (int i = 0; i < 3; ++i) {
+        ASSERT_NE(pendingId(), 0u) << "player " << i;
+        EXPECT_EQ(game->getPendingResolve()->responderId, players[i]->getPlayerId()) << "player " << i;
+        // Optional$ True asks yes/no first for the caster only; each searcher then picks privately.
+        GameEventStorage step;
+        const Event_PromptRequest peek = requestOf(step, false);
+        (void)peek;
+        const unsigned id = pendingId();
+        ASSERT_EQ(answer(players[i], id, {0}, step), Response::RespOk);
+        if (pendingId() != 0u && game->getPendingResolve()->responderId == players[i]->getPlayerId()) {
+            const Event_PromptRequest full = requestOf(step, false);
+            EXPECT_EQ(full.prompt().options_size(), 10);
+            GameEventStorage picked;
+            ASSERT_EQ(answer(players[i], pendingId(), {0}, picked), Response::RespOk);
+            if (i == 2) {
+                EXPECT_TRUE(hasShuffle(picked)) << "the whole resolve runs once the last player has answered";
+            }
+        }
+    }
+    EXPECT_EQ(pendingId(), 0u);
+    for (int i = 0; i < 3; ++i) {
+        int forests = 0;
+        for (const Server_Card *card : players[i]->getZones().value(ZoneNames::HAND)->getCards()) {
+            forests += card->getName() == QStringLiteral("Test Forest");
+        }
+        EXPECT_EQ(forests, 1) << "player " << i;
+    }
+}
+
+// CHANGEZONE-V5: the choices go in APNAP order (CR 101.4): the active player first, then the rest in turn order, even
+// when the active player is neither the caster nor the lowest player id.
+TEST_F(LibrarySearchTest, DefinedPlayerEachPlayerSearchesInApnapOrder)
+{
+    startGame();
+    game->setActivePlayer(players[1]->getPlayerId());
+    Server_Card *spell = cast(players[0], "Test Each Search");
+    GameEventStorage start;
+    ASSERT_EQ(resolve(players[0], spell, start), Response::RespOk);
+    QList<int> responders;
+    while (pendingId() != 0u) {
+        const int responder = game->getPendingResolve()->responderId;
+        if (responders.isEmpty() || responders.last() != responder) {
+            responders.append(responder);
+        }
+        Server_Player *who = qobject_cast<Server_Player *>(game->getPlayers().value(responder));
+        GameEventStorage step;
+        ASSERT_EQ(answer(who, pendingId(), {0}, step), Response::RespOk);
+        ASSERT_LT(responders.size(), 6);
+    }
+    // The caster's Optional$ yes/no comes first; then the searches go active player first.
+    QStringList seen;
+    for (int r : responders) {
+        seen.append(QString::number(r));
+    }
+    EXPECT_EQ(responders, (QList<int>{players[0]->getPlayerId(), players[1]->getPlayerId(), players[2]->getPlayerId(),
+                                      players[0]->getPlayerId()}))
+        << seen.join(QLatin1Char(',')).toStdString();
+}
+
+// CHANGEZONE-V5: "target opponent puts a creature from their hand onto the battlefield": only the other players act,
+// each from their own hand.
+TEST_F(LibrarySearchTest, DefinedPlayerOpponentsPutACreatureFromTheirOwnHand)
+{
+    startGame();
+    for (int i = 0; i < 3; ++i) {
+        Server_CardZone *deck = players[i]->getZones().value(ZoneNames::DECK);
+        Server_CardZone *hand = players[i]->getZones().value(ZoneNames::HAND);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int pos = 0; pos < cards.size(); ++pos) {
+            if (cards[pos]->getName() == QStringLiteral("Test Bear")) {
+                CardToMove move;
+                move.set_card_id(pos);
+                GameEventStorage ges;
+                ASSERT_EQ(players[i]->moveCard(ges, deck, {&move}, hand, 0, 0), Response::RespOk);
+                break;
+            }
+        }
+    }
+    Server_Card *spell = cast(players[0], "Test Each Hand");
+    GameEventStorage start;
+    ASSERT_EQ(resolve(players[0], spell, start), Response::RespOk);
+    // Each opponent picks from their own hand (the caster is never asked); a lone bear is forced, so no prompt.
+    int prompts = 0;
+    int lastResponder = 0;
+    while (pendingId() != 0u) {
+        const int responder = game->getPendingResolve()->responderId;
+        EXPECT_NE(responder, players[0]->getPlayerId());
+        EXPECT_GE(responder, lastResponder) << "turn order";
+        lastResponder = responder;
+        Server_Player *who = qobject_cast<Server_Player *>(game->getPlayers().value(responder));
+        GameEventStorage step;
+        ASSERT_EQ(answer(who, pendingId(), {0}, step), Response::RespOk);
+        ASSERT_LT(++prompts, 4);
+    }
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_TRUE(players[0]->getZones().value(ZoneNames::TABLE)->getCards().isEmpty());
+    for (int i = 1; i < 3; ++i) {
+        const auto &table = players[i]->getZones().value(ZoneNames::TABLE)->getCards();
+        ASSERT_EQ(table.size(), 1) << "player " << i;
+        EXPECT_EQ(table.first()->getName(), QStringLiteral("Test Bear"));
+    }
 }
 
 // LIB-UNKNOWN: one card the server can't read is offered by hand, marked, instead of refusing the search.
