@@ -15,7 +15,9 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
 #include <QList>
+#include <QProcessEnvironment>
 #include <QString>
 #include <gtest/gtest.h>
 #include <memory>
@@ -107,13 +109,42 @@ const char *kScripts[][2] = {
               "K:etbCounter:P1P1:X\nSVar:X:Count$TimesKicked\n"},
     {"revolt", "Name:Test Revolt\nManaCost:2\nTypes:Creature Elf\nPT:1/1\n"
               "K:etbCounter:P1P1:1:Revolt$ True:Revolt - it enters with a counter.\n"},
+    {"revolt2", "Name:Test Revolt Two\nManaCost:2\nTypes:Creature Elf\nPT:1/1\n"
+              "K:etbCounter:P1P1:1:Revolt$ True:Revolt - counter.\n"},
+    {"adamant", "Name:Test Adamant\nManaCost:2\nTypes:Creature Elf\nPT:1/1\n"
+              "K:etbCounter:P1P1:1:Adamant$ Red:Adamant counter.\n"},
+    {"castby", "Name:Test CastBy\nManaCost:2\nTypes:Creature Elf\nPT:1/1\n"
+              "K:etbCounter:P1P1:2:ValidCard$ Card.Self+wasCastByYou:If you cast it, two counters.\n"},
+    {"hand", "Name:Test Hand\nManaCost:2\nTypes:Creature Elf\nPT:1/1\n"
+              "K:etbCounter:P1P1:2:CheckSVar$ FromHand:If cast from hand, two counters.\n"
+              "SVar:FromHand:Count$wasCastFromYourHandByYou.1.0\n"},
+    {"notHand", "Name:Test NotHand\nManaCost:2\nTypes:Creature Elf\nPT:1/1\n"
+              "K:etbCounter:P1P1:2:ValidCard$ Card.Self+!wasCastFromYourHandByYou:Not from hand.\n"},
+    {"present", "Name:Test Present\nManaCost:2\nTypes:Creature Elf\nPT:1/1\n"
+              "K:etbCounter:P1P1:1:IsPresent$ Creature.YouCtrl:If you control a creature.\n"},
+    {"fromcount", "Name:Test FromCount\nManaCost:2\nTypes:Creature Elf\nPT:0/0\n"
+              "K:etbCounter:P1P1:X:no Condition:Counters.\n"
+              "SVar:X:Count$wasCastFromYourHandByYou.3.1\n"},
+    {"big", "Name:Test Big\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
 };
+
+/// The Forge cardsfolder: FORGE_CARDSFOLDER is the folder itself, or the Forge checkout root.
+QString cardsFolder()
+{
+    QString root = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    if (!root.isEmpty() && QFile::exists(root + QStringLiteral("/forge-gui/res/cardsfolder"))) {
+        root += QStringLiteral("/forge-gui/res/cardsfolder");
+    }
+    return root;
+}
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Fixed", "Test Oil", "Test Count", "Test XPaid", "Test Kicker",
-                             "Test Times Kicked", "Test Revolt"}) {
+                             "Test Times Kicked", "Test Revolt", "Test Adamant", "Test Revolt Two", "Test CastBy", "Test Hand", "Test NotHand",
+                             "Test Present", "Test FromCount", "Test Big", "Greenwheel Liberator", "Ascendant Packleader",
+                             "Myojin of Blooming Dawn"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -357,6 +388,19 @@ protected:
         ASSERT_EQ(send(player, command), Response::RespOk);
     }
 
+    Server_Card *castFrom(Server_Player *player, Server_Card *card, const char *fromZone);
+
+    /// Adds a real Forge script (relative to the cardsfolder) to the library; skips the test when unset.
+    void loadReal(const char *rel)
+    {
+        if (cardsFolder().isEmpty()) {
+            GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+        }
+        QFile file(cardsFolder() + QStringLiteral("/") + QString::fromLatin1(rel));
+        ASSERT_TRUE(file.open(QIODevice::ReadOnly)) << rel;
+        server.library.addScript(rel, QString::fromUtf8(file.readAll()));
+    }
+
     QList<SbaFinding> sbas()
     {
         return computeAdvisorySbas(game, server.library);
@@ -450,9 +494,140 @@ TEST_F(EtbCountersTest, TimesKickedCountsEachKick)
 
 TEST_F(EtbCountersTest, UnreadableConditionStaysManual)
 {
-    Server_Card *elf = put(players[0], "Test Revolt");
+    Server_Card *elf = put(players[0], "Test Adamant");
     ASSERT_NE(elf, nullptr);
     EXPECT_EQ(elf->getCounter(elf->counterIdForType("P1P1")), 0);
+}
+
+/// Hand -> stack -> battlefield, as a cast that resolves.
+Server_Card *EtbCountersTest::castFrom(Server_Player *player, Server_Card *card, const char *fromZone)
+{
+    Server_Card *src = card;
+    if (card->getZone()->getName() != fromZone) {
+        src = move(player, card, fromZone);
+    }
+    Server_Card *onStack = src ? move(player, src, ZoneNames::STACK) : nullptr;
+    Server_Card *r = onStack ? move(player, onStack, ZoneNames::TABLE) : nullptr;
+    return r;
+}
+
+TEST_F(EtbCountersTest, WasCastConditionNeedsACast)
+{
+    Server_Card *direct = put(players[0], "Test CastBy"); // not cast: put onto the battlefield
+    ASSERT_NE(direct, nullptr);
+    EXPECT_EQ(direct->getCounter(direct->counterIdForType("P1P1")), 0);
+    Server_Card *inHand = move(players[0], direct, ZoneNames::HAND);
+    ASSERT_NE(inHand, nullptr);
+    Server_Card *cast = castFrom(players[0], inHand, ZoneNames::HAND);
+    ASSERT_NE(cast, nullptr);
+    EXPECT_EQ(cast->getCounter(cast->counterIdForType("P1P1")), 2);
+    EXPECT_EQ(cast->getEnteredCastFrom(), QString(ZoneNames::HAND));
+    // Leaving the battlefield forgets it; undo-style snapshots carry it.
+    const CardRulesState snap = cast->snapshotRules();
+    Server_Card *back = move(players[0], cast, ZoneNames::HAND);
+    ASSERT_NE(back, nullptr);
+    EXPECT_TRUE(back->getEnteredCastFrom().isEmpty());
+    back->restoreRules(snap);
+    EXPECT_EQ(back->getEnteredCastFrom(), QString(ZoneNames::HAND));
+}
+
+TEST_F(EtbCountersTest, CastFromHandCountAndNegatedProp)
+{
+    Server_Card *hand = castFrom(players[0], put(players[0], "Test Hand"), ZoneNames::HAND);
+    ASSERT_NE(hand, nullptr);
+    EXPECT_EQ(hand->getCounter(hand->counterIdForType("P1P1")), 2);
+    Server_Card *grave = castFrom(players[0], hand, ZoneNames::GRAVE);
+    ASSERT_NE(grave, nullptr);
+    EXPECT_EQ(grave->getCounter(grave->counterIdForType("P1P1")), 0);
+    Server_Card *notHand = castFrom(players[0], put(players[0], "Test NotHand"), ZoneNames::GRAVE);
+    ASSERT_NE(notHand, nullptr);
+    EXPECT_EQ(notHand->getCounter(notHand->counterIdForType("P1P1")), 2);
+    Server_Card *notHand2 = castFrom(players[0], notHand, ZoneNames::HAND);
+    ASSERT_NE(notHand2, nullptr);
+    EXPECT_EQ(notHand2->getCounter(notHand2->counterIdForType("P1P1")), 0);
+    Server_Card *count = castFrom(players[0], put(players[0], "Test FromCount"), ZoneNames::HAND);
+    ASSERT_NE(count, nullptr);
+    EXPECT_EQ(count->getCounter(count->counterIdForType("P1P1")), 3);
+}
+
+TEST_F(EtbCountersTest, RevoltNeedsAPermanentToHaveLeft)
+{
+    Server_Card *none = put(players[0], "Test Revolt");
+    ASSERT_NE(none, nullptr);
+    EXPECT_EQ(none->getCounter(none->counterIdForType("P1P1")), 0);
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(move(players[0], bear, ZoneNames::GRAVE), nullptr);
+    Server_Card *two = put(players[0], "Test Revolt Two");
+    ASSERT_NE(two, nullptr);
+    EXPECT_EQ(two->getCounter(two->counterIdForType("P1P1")), 1); // the Bear left the battlefield this turn
+    Server_Card *elf = two;
+    ASSERT_NE(elf, nullptr);
+    EXPECT_EQ(elf->getCounter(elf->counterIdForType("P1P1")), 1);
+}
+
+TEST_F(EtbCountersTest, IsPresentConditionLooksAtTheBoardBeforeItEnters)
+{
+    Server_Card *alone = put(players[0], "Test Present");
+    ASSERT_NE(alone, nullptr);
+    EXPECT_EQ(alone->getCounter(alone->counterIdForType("P1P1")), 0); // it doesn't count itself
+    ASSERT_NE(put(players[0], "Test Bear"), nullptr);
+    Server_Card *second = castFrom(players[0], alone, ZoneNames::HAND);
+    ASSERT_NE(second, nullptr);
+    EXPECT_EQ(second->getCounter(second->counterIdForType("P1P1")), 1);
+}
+
+TEST_F(EtbCountersTest, RealRevoltCard)
+{
+    loadReal("g/greenwheel_liberator.txt");
+    if (IsSkipped()) {
+        return;
+    }
+    Server_Card *plain = put(players[0], "Greenwheel Liberator");
+    ASSERT_NE(plain, nullptr);
+    EXPECT_EQ(plain->getCounter(plain->counterIdForType("P1P1")), 0); // nothing has left this turn
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(move(players[0], bear, ZoneNames::GRAVE), nullptr);
+    Server_Card *inHand = move(players[0], plain, ZoneNames::HAND); // it left too, but it is the one entering next
+    ASSERT_NE(inHand, nullptr);
+    Server_Card *back = move(players[0], inHand, ZoneNames::TABLE);
+    ASSERT_NE(back, nullptr);
+    EXPECT_EQ(back->getCounter(back->counterIdForType("P1P1")), 2);
+}
+
+TEST_F(EtbCountersTest, RealIsPresentCard)
+{
+    loadReal("a/ascendant_packleader.txt");
+    if (IsSkipped()) {
+        return;
+    }
+    Server_Card *alone = put(players[0], "Ascendant Packleader");
+    ASSERT_NE(alone, nullptr);
+    EXPECT_EQ(alone->getCounter(alone->counterIdForType("P1P1")), 0);
+    ASSERT_NE(put(players[0], "Test Big"), nullptr); // mana value 4
+    Server_Card *inHand = move(players[0], alone, ZoneNames::HAND);
+    ASSERT_NE(inHand, nullptr);
+    Server_Card *again = move(players[0], inHand, ZoneNames::TABLE);
+    ASSERT_NE(again, nullptr);
+    EXPECT_EQ(again->getCounter(again->counterIdForType("P1P1")), 1);
+}
+
+TEST_F(EtbCountersTest, RealCastFromHandCard)
+{
+    loadReal("m/myojin_of_blooming_dawn.txt");
+    if (IsSkipped()) {
+        return;
+    }
+    Server_Card *direct = put(players[0], "Myojin of Blooming Dawn"); // not cast
+    ASSERT_NE(direct, nullptr);
+    EXPECT_EQ(direct->getCounter(direct->counterIdForType("Indestructible")), 0);
+    Server_Card *cast = castFrom(players[0], direct, ZoneNames::HAND);
+    ASSERT_NE(cast, nullptr);
+    EXPECT_EQ(cast->getCounter(cast->counterIdForType("Indestructible")), 1);
+    Server_Card *fromGrave = castFrom(players[0], cast, ZoneNames::GRAVE);
+    ASSERT_NE(fromGrave, nullptr);
+    EXPECT_EQ(fromGrave->getCounter(fromGrave->counterIdForType("Indestructible")), 0);
 }
 
 TEST_F(EtbCountersTest, AutomationOffAutomatesNothing)

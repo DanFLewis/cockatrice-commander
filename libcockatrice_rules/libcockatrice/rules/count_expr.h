@@ -40,6 +40,9 @@ struct BoardView
     /// How many times the spell being resolved was kicked (`Count$Kicked.A.B`, `Count$TimesKicked`); unset when the
     /// server did not record it (a manual cast), so the amount stays manual.
     std::optional<int> timesKicked;
+    /// Whether the spell or permanent being resolved was cast from its owner's hand (`Count$wasCastFromYourHandByYou.A.B`:
+    /// A if so, else B); unset when the server doesn't know (a stack object it has no cast record for).
+    std::optional<bool> castFromHand;
     /// Whether the gift was promised for the spell being resolved (`Count$PromisedGift.A.B`: A if promised, else B).
     std::optional<bool> giftPromised;
     /// Mana value of the triggering spell/card carried by an ImmediateTrigger (`TriggerRemembered$CardManaCost`).

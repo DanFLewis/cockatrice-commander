@@ -123,6 +123,10 @@ struct CardRulesState
     /// Z: on any move to a zone other than the stack; R: no; U: yes.
     QString castFromZone;
     int castTaxOwed = 0;
+    /// KW-ETBCOUNTER, server-only: the zone the permanent was cast from, kept while it is on the battlefield after
+    /// resolving from the stack (empty: it was not cast, e.g. put onto the battlefield). Z: set on stack -> battlefield
+    /// from castFromZone, cleared on any other zone change; R: no (server-only); U: yes (whole-struct snapshot).
+    QString enteredCastFrom;
     /// ALT-S2, server-only: the permanent came back with Unearth. Z: on any move off the battlefield; R: no; U: yes.
     bool unearthed = false;
     /// X-PAID, server-only: the X CostPayer charged (-1: none). Z: on a move onto a stack from elsewhere and on a move
@@ -349,6 +353,10 @@ public:
     {
         rules.castFromZone = fromZone;
         rules.castTaxOwed = taxOwed;
+    }
+    const QString &getEnteredCastFrom() const
+    {
+        return rules.enteredCastFrom;
     }
     int getXPaid() const
     {

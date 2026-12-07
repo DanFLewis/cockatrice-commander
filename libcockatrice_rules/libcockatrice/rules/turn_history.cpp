@@ -36,7 +36,7 @@ std::optional<int> TurnHistory::countMoves(const QString &to, const QString &fro
     int total = 0;
     bool unknown = false;
     for (const TurnMove &move : moves) {
-        if (move.to != to || (!from.isEmpty() && move.from != from)) {
+        if ((!to.isEmpty() && move.to != to) || (!from.isEmpty() && move.from != from)) {
             continue;
         }
         CardFacts facts = move.facts;
@@ -62,7 +62,7 @@ std::optional<bool> TurnHistory::anyMove(const QString &to, const QString &from,
 {
     bool unknown = movesTruncated;
     for (const TurnMove &move : moves) {
-        if (move.to != to || (!from.isEmpty() && move.from != from)) {
+        if ((!to.isEmpty() && move.to != to) || (!from.isEmpty() && move.from != from)) {
             continue;
         }
         CardFacts facts = move.facts;
