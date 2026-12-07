@@ -127,3 +127,22 @@ set in your user environment so the task sees it):
 ```
 schtasks /Create /SC DAILY /ST 09:00 /TN "PullCockatriceSubmissions" /TR "python C:\path\to\clone\scripts\pull_submissions.py --url wss://HOST:4748 --user ADMINNAME --repo-dir C:\path\to\clone"
 ```
+
+## Triage gap reports
+
+After `pull_submissions.py` has written gap reports to `--gaps-dir` (default `./gaps`), compare them with the plan, the
+deck audit and the GitHub issues:
+
+```
+python scripts/triage_gaps.py --gaps-dir gaps --out triage.md            # dry run: report only
+python scripts/triage_gaps.py --gaps-dir gaps --out triage.md --file     # file issues, comment on grown ones
+```
+
+Entries are grouped by reason code and card, with game, deck and distinct-player counts. Each group is classified
+`existing-issue` (open or closed issue carries its dedupe marker or the reason code; number shown), `covered-by-plan`
+(code appears in `--plan`, default the wiki `Plan.md`, or in `--audit`, default `deck-audit.md`) or `new`. With
+`--file`, `new` groups with at least `--min-games` (default 3) games get an issue titled
+`Unautomated: <reason> (<n> games)` with labels `gap-report` and `needs-triage`; existing issues get a comment only
+when the game count grew since the last one. `--state-file` (default `triage-state.json`) remembers counts. The
+dedupe key (`<reason>|<card>`) lives in a hidden `<!-- gap-key: ... -->` comment in the issue body, so nothing is filed
+twice. No player names are written to the report or to issues. Needs `gh auth login`.
