@@ -71,6 +71,8 @@ add_library(
   game/effects/fight_handler.cpp
   game/effects/explore_handler.cpp
   game/effects/immediate_trigger_handler.cpp
+  game/effects/venture_handler.cpp
+  game/effects/ring_tempts_handler.cpp
   game/effects/attack_exert_handler.cpp
   game/effects/play_handler.cpp
   game/effects/dig_until_handler.cpp
@@ -89,6 +91,7 @@ add_library(
   game/effects/debuff_handler.cpp
   game/effects/fog_handler.cpp
   game/effects/goad_handler.cpp
+  game/effects/alter_attribute_handler.cpp
   game/effects/must_block_handler.cpp
   game/effects/repeat_expand.cpp
   game/effects/regenerate_handler.cpp
@@ -106,6 +109,7 @@ add_library(
   game/effects/life_end_handler.cpp
   game/effects/discard_sacrifice_arm.cpp
   game/effects/pump_arm.cpp
+  game/effects/deal_damage_arm.cpp
   game/server_abilities.cpp
   game/effects/zone_handler.cpp
   game/effects/zone_all_handler.cpp

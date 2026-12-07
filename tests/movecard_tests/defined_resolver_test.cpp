@@ -807,6 +807,7 @@ TEST_F(DefinedResolverTest, ResolvePlayersReadsEachTriggeredNameFromItsOwnRecord
     record.owner = players[1]->getPlayerId();
     record.defendingPlayer = players[2]->getPlayerId();
     record.attackerController = players[0]->getPlayerId();
+    record.damagedPlayer = players[1]->getPlayerId();
     offer->setOfferedEvent(record);
     EffectPlanContext ctx;
     ctx.game = game;
@@ -824,9 +825,11 @@ TEST_F(DefinedResolverTest, ResolvePlayersReadsEachTriggeredNameFromItsOwnRecord
     EXPECT_EQ(run("TriggeredCardOwner"), QList<int>{players[1]->getPlayerId()});
     EXPECT_EQ(run("TriggeredDefendingPlayer"), QList<int>{players[2]->getPlayerId()});
     EXPECT_EQ(run("TriggeredAttackerController"), QList<int>{players[0]->getPlayerId()});
+    EXPECT_EQ(run("TriggeredTarget"), QList<int>{players[1]->getPlayerId()});
     // A mode that leaves a field unset names nobody (never "every opponent").
     offer->setOfferedEvent(TriggerEventRecord());
     EXPECT_TRUE(run("TriggeredActivator").isEmpty());
+    EXPECT_TRUE(run("TriggeredTarget").isEmpty());
 }
 
 TEST(DefinedSpecSupport, TriggeredPlayerNamesAreGatedByTheFieldsTheModeFills)
@@ -845,6 +848,27 @@ TEST(DefinedSpecSupport, TriggeredPlayerNamesAreGatedByTheFieldsTheModeFills)
     EXPECT_FALSE(ok("TriggeredDefendingPlayer", TriggerSpec::Event::Blocks));
     EXPECT_TRUE(ok("TriggeredAttackerController", TriggerSpec::Event::Blocks));
     EXPECT_FALSE(ok("TriggeredAttackerController", TriggerSpec::Event::Drawn));
+    EXPECT_TRUE(ok("TriggeredTarget", TriggerSpec::Event::DamageDone));
+    EXPECT_FALSE(ok("TriggeredTarget", TriggerSpec::Event::Drawn));
     EXPECT_TRUE(ok("TriggeredPlayer", TriggerSpec::Event::Drawn));
     EXPECT_FALSE(ok("TriggeredPlayer", TriggerSpec::Event::SpellCast));
+}
+
+// DISCARD-TRIGGERED: TriggeredTarget names only a damaged player, so a trigger whose ValidTarget$ also takes permanents
+// (or names none) stays manual, as does DamageDealtOnce (one offer for everything a source hit).
+TEST(DefinedSpecSupport, TriggeredTargetNeedsAPlayerOnlyDamageTarget)
+{
+    auto ok = [](const char *trigger) {
+        const auto scope = rules::triggerScopeFor(rules::ScriptAbility::parse(QString::fromLatin1(trigger)));
+        const auto link =
+            rules::ScriptAbility::parse(QStringLiteral("DB$ DealDamage | Defined$ TriggeredTarget | NumDmg$ 1"));
+        return rules::checkAbilityLink(link, false, nullptr, scope, false).isEmpty();
+    };
+    EXPECT_TRUE(ok("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | Execute$ T"));
+    EXPECT_TRUE(ok("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Opponent | Execute$ T"));
+    EXPECT_TRUE(ok("Mode$ DamageDoneOnce | ValidSource$ Card.Self | ValidTarget$ Player | Execute$ T"));
+    EXPECT_FALSE(ok("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player,Permanent | Execute$ T"));
+    EXPECT_FALSE(ok("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Creature | Execute$ T"));
+    EXPECT_FALSE(ok("Mode$ DamageDone | ValidSource$ Card.Self | Execute$ T"));
+    EXPECT_FALSE(ok("Mode$ DamageDealtOnce | ValidSource$ Card.Self | ValidTarget$ Player | Execute$ T"));
 }
