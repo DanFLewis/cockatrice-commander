@@ -445,6 +445,15 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         const bool triggeredCounterForm =
             isCounterApi(ability.api) && ability.api == QLatin1String("PutCounter") && triggerScope.hasTriggeredCard &&
             (value.trimmed() == QLatin1String("TriggeredCard") || value.trimmed() == QLatin1String("TriggeredCardLKICopy"));
+        // PLAYER-COUNTERS: counters of a player kind (energy, experience, poison, ticket) go on the players Defined$ names.
+        if (key == QLatin1String("Defined") && allowed.contains(key) && ability.api == QLatin1String("PutCounter") &&
+            !playerCounterName(ability.param(QStringLiteral("CounterType"))).isEmpty() &&
+            !DefinedSpec::parse(value).isSupported()) {
+            if (!playerSupported(value.trimmed())) {
+                reasons.append(QStringLiteral("defined:PutCounter.%1").arg(value.trimmed()));
+            }
+            continue;
+        }
         if (key == QLatin1String("Defined") && allowed.contains(key) && takesDefinedCards(ability.api) &&
             !triggeredCounterForm) {
             // DEFINED-S1: the subject is a card the server finds from the form (defined_spec.h).
