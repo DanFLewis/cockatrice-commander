@@ -8,6 +8,7 @@
 #include "server_combat.h"
 #include "server_effect_statics.h"
 #include "server_game.h"
+#include "server_granted_abilities.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 
@@ -264,6 +265,37 @@ void offerTriggers(Server_Game *game,
         }
         watchers.append(watcher);
     }
+    // CONT-ADDTRIGGER: triggers a continuous static grants to a permanent while it is on and the permanent is in its
+    // affected set. Derived from the live board each call (nothing stored, so nothing to undo). One watcher per grant
+    // line, judged like an Animate-granted trigger.
+    {
+        const int printedWatchers = watchers.size();
+        for (int w = 0; w < printedWatchers; ++w) {
+            Server_Card *card = watchers[w].card.data();
+            if (!card || watchers[w].granted || watchers[w].effectId >= 0) {
+                continue;
+            }
+            const GrantedTriggerSet grants = grantedTriggersOf(game, *library, card);
+            for (const GrantedTriggerSet::Line &line : grants.lines) {
+                Watcher watcher{card, -1, card->getName(), card->getProviderId(), card->getActiveFace(),
+                                watchers[w].controller};
+                watcher.granted = true;
+                watcher.grantSvars = line.svars;
+                watcher.grantName = line.grantor->getName();
+                watcher.grantProviderId = line.grantor->getProviderId();
+                watcher.effectPrep.face = line.face;
+                for (const QString &name : line.svars) {
+                    const rules::ScriptAbility trigger = rules::effectTriggerLine(line.face->svars.value(name));
+                    rules::TriggerSpec spec = rules::TriggerSpec::parse(trigger);
+                    if (!rules::checkTriggerLine(*line.face, trigger).isEmpty()) {
+                        spec.unsupported.append(QStringLiteral("chain")); // never matches
+                    }
+                    watcher.effectPrep.specs.append(spec);
+                }
+                watchers.append(watcher);
+            }
+        }
+    }
     // The Effects with triggers still running (FX-S3): each is a watcher whose triggers come from SVars.
     for (const serverrules::EffectTriggerSource &source : serverrules::effectTriggerSources(game, *library)) {
         if (source.controller->getConceded()) {
@@ -296,6 +328,9 @@ void offerTriggers(Server_Game *game,
     QList<Doubler> doublers;
     for (int w = 0; w < tableWatchers; ++w) {
         const Watcher &watcher = watchers[w];
+        if (watcher.granted) {
+            continue; // a granted trigger's host is already a watcher of its own
+        }
         const Prepared &prep = prepare(watcher.name, watcher.activeFace);
         for (const rules::ScriptAbility &ability : prep.face ? prep.face->statics : QList<rules::ScriptAbility>()) {
             const rules::PanharmoniconStatic st = rules::PanharmoniconStatic::parse(ability);
