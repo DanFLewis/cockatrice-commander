@@ -148,18 +148,20 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
                                       const rules::CardScriptLibrary &library,
                                       Server_Card *source,
                                       int abilityIndex,
-                                      GameEventStorage &ges);
+                                      GameEventStorage &ges,
+                                      bool payCost);
 
 AbilityActivation activateAbility(Server_Player *player,
                                   const rules::CardScriptLibrary &library,
                                   Server_Card *source,
                                   int abilityIndex,
-                                  GameEventStorage &ges)
+                                  GameEventStorage &ges,
+                                  bool payCost)
 {
     // GAP-LOG: every refusal of Command_ActivateAbility passes through here.
     gaplog::GapScope scope(player ? player->getGame() : nullptr, source ? source->getName() : QString(),
                            QStringLiteral("A:%1").arg(abilityIndex), {}, player);
-    const AbilityActivation result = activateAbilityImpl(player, library, source, abilityIndex, ges);
+    const AbilityActivation result = activateAbilityImpl(player, library, source, abilityIndex, ges, payCost);
     recordActivationGap(player, library, source, abilityIndex, result);
     return result;
 }
@@ -168,7 +170,8 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
                                       const rules::CardScriptLibrary &library,
                                   Server_Card *source,
                                   int abilityIndex,
-                                  GameEventStorage &ges)
+                                  GameEventStorage &ges,
+                                  bool payCost)
 {
     AbilityActivation result;
     if (source->getFaceDown()) {
@@ -224,6 +227,21 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
                            .arg(restriction.limit),
                        false);
     }
+    rules::Cost loyaltyCost;
+    bool loyaltyOnly = false;
+    if (loyaltyAbility) {
+        loyaltyCost = rules::Cost::parse(ability.param(QStringLiteral("Cost")));
+        loyaltyOnly = loyaltyCost.loyaltyDelta().has_value() && loyaltyCost.mana.isEmpty() && !loyaltyCost.tap &&
+                      !loyaltyCost.untap && loyaltyCost.parts.size() == 1 && loyaltyCost.unknownTokens.isEmpty();
+        // CR 606.6: no loyalty ability whose cost would take loyalty below 0. Refused only where the server pays the
+        // loyalty cost (a loyalty-only cost, or pay_cost); play by hand is untouched.
+        if ((loyaltyOnly || payCost) && loyaltyCost.loyaltyDelta().has_value() && *loyaltyCost.loyaltyDelta() < 0 &&
+            source->getCounters().value(source->counterIdForType(QStringLiteral("loyalty")), 0) +
+                    *loyaltyCost.loyaltyDelta() < 0) {
+            return refused(result, QStringLiteral("%1 does not have enough loyalty counters").arg(source->getName()),
+                           false);
+        }
+    }
     Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
     if (!stack) {
         return refused(result, QStringLiteral("there is no stack to put the ability on"), true);
@@ -234,6 +252,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
                                                  QString(), QString(), AbilityTokenMark{source, abilityIndex, -1});
     token->setActiveFace(source->getActiveFace());
     result.token = token;
+    result.loyaltyOnlyCost = loyaltyOnly;
     if (restriction.limit > 0) {
         source->addActivation(abilityIndex, epoch);
         token->setActivationCounted(true, epoch); // given back if the token is declined (Server_Player::onCardBeingMoved)
