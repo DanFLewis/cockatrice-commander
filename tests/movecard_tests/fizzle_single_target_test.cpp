@@ -161,6 +161,9 @@ protected:
 
     void SetUp() override
     {
+        if (cardsFolder().isEmpty()) {
+            GTEST_SKIP() << "FORGE_CARDSFOLDER not set: these tests play real Forge cards";
+        }
         rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
