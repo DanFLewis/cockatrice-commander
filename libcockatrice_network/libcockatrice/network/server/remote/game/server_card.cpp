@@ -92,6 +92,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     chosenCards.clear(); // CHOSEN-STATE: a new object as far as the rules are concerned
     imprintedCards.clear();
     summoningSick = false;
+    hasteReported = false;
     damage = 0;
     activeFace.clear();
     copyOf.clear();
@@ -194,6 +195,7 @@ void CardRulesState::restore(const CardRulesState &snap)
     // which belongs to the resolver running right now, not to the card's history.
     const QString liveActiveFace = activeFace;
     const bool liveSummoningSick = summoningSick;
+    const bool liveHasteReported = hasteReported;
     const int liveDamage = damage;
     const bool liveResolving = resolving;
     const bool livePhasedOut = phasedOut; // an undo never changes whether a permanent exists
@@ -203,6 +205,7 @@ void CardRulesState::restore(const CardRulesState &snap)
     phasedOutIndirectly = livePhasedOutIndirectly;
     activeFace = liveActiveFace;
     summoningSick = liveSummoningSick;
+    hasteReported = liveHasteReported;
     damage = liveDamage;
     resolving = liveResolving;
 }
@@ -322,6 +325,9 @@ QString Server_Card::setAttribute(CardAttribute attribute, const QString &avalue
         }
         case AttrSummoningSick:
             setSummoningSick(avalue == "1");
+            break;
+        case AttrHasHaste:
+            setHasteReported(avalue == "1");
             break;
         case AttrPhasedOut:
             setPhasedOut(avalue == "1"); // the attached cards follow in Server_AbstractPlayer::setCardAttrHelper

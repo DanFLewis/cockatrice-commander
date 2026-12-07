@@ -7,6 +7,7 @@
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
@@ -120,13 +121,15 @@ const char *kScripts[][2] = {
     {"relic", "Name:Test Relic\nManaCost:1\nTypes:Artifact\n"},
     {"gain", "Name:Test Gain\nManaCost:1\nTypes:Instant\nA:SP$ GainLife | Cost$ 1 | LifeAmount$ 3\n"},
     {"haster", "Name:Test Haster\nManaCost:1\nTypes:Creature Elemental\nPT:1/1\nK:Haste\n"},
+    {"crossroads", "Name:Test Crossroads\nManaCost:G\nTypes:World Enchantment\n"
+                   "S:Mode$ Continuous | Affected$ Creature | AddKeyword$ Haste | Description$ All creatures have haste.\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Haster", "Test Relic", "Test Gain", "Test Gain"}) {
+    for (const char *name : {"Test Bear", "Test Bear", "Test Haster", "Test Relic", "Test Gain", "Test Gain", "Test Crossroads"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -350,4 +353,61 @@ TEST_F(SickStateTest, HasteIsReportedFromTheScriptAndIgnoredForSickness)
     EXPECT_TRUE(infoOf(haster).has_haste());
     EXPECT_TRUE(infoOf(haster).summoning_sick()); // haste is reported separately; the sickness flag ignores it
     EXPECT_FALSE(infoOf(bear).has_haste());
+}
+
+TEST_F(SickStateTest, StaticHasteIsRecomputedLiveWhileTheSickFlagStays)
+{
+    startGame();
+    Server_Card *bear = move(players[0], "Test Bear", ZoneNames::DECK, ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    GameEventStorage ges;
+    game->recomputeStatics(ges);
+    EXPECT_FALSE(bear->getHasteReported());
+    EXPECT_FALSE(infoOf(bear).has_haste());
+    // The enabler arrives (on the other player's side: "all creatures"): the sick creature now has haste.
+    Server_Card *roads = move(players[1], "Test Crossroads", ZoneNames::DECK, ZoneNames::TABLE);
+    ASSERT_NE(roads, nullptr);
+    game->recomputeStatics(ges);
+    EXPECT_TRUE(bear->getHasteReported());
+    EXPECT_TRUE(infoOf(bear).has_haste());
+    EXPECT_TRUE(bear->getSummoningSick());
+    EXPECT_TRUE(infoOf(bear).summoning_sick()); // the real state stays; the client combines the two
+    // It leaves: sick without haste again.
+    ASSERT_NE(move(players[1], "Test Crossroads", ZoneNames::TABLE, ZoneNames::GRAVE), nullptr);
+    game->recomputeStatics(ges);
+    EXPECT_FALSE(bear->getHasteReported());
+    EXPECT_FALSE(infoOf(bear).has_haste());
+    EXPECT_TRUE(bear->getSummoningSick());
+}
+
+TEST_F(SickStateTest, UntilEndOfTurnHasteIsReportedAndExpires)
+{
+    startGame();
+    Server_Card *bear = move(players[0], "Test Bear", ZoneNames::DECK, ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    EndOfTurnBuff buff;
+    buff.targetPlayerId = players[0]->getPlayerId();
+    buff.targetCardId = bear->getId();
+    buff.addKeywords = {QStringLiteral("Haste")};
+    game->addEotBuffs({buff});
+    GameEventStorage ges;
+    game->recomputeStatics(ges);
+    EXPECT_TRUE(bear->getHasteReported());
+    EXPECT_TRUE(infoOf(bear).has_haste());
+    ASSERT_EQ(nextTurn(players[game->getActivePlayer()]), Response::RespOk); // the buffs end with the turn
+    EXPECT_FALSE(bear->getHasteReported());
+    EXPECT_FALSE(infoOf(bear).has_haste());
+}
+
+TEST_F(SickStateTest, PrintedHasteAndAZoneChangeStartFromAFreshReport)
+{
+    startGame();
+    Server_Card *haster = move(players[0], "Test Haster", ZoneNames::DECK, ZoneNames::TABLE);
+    ASSERT_NE(haster, nullptr);
+    GameEventStorage ges;
+    game->recomputeStatics(ges);
+    EXPECT_TRUE(haster->getHasteReported());
+    haster = move(players[0], "Test Haster", ZoneNames::TABLE, ZoneNames::HAND);
+    ASSERT_NE(haster, nullptr);
+    EXPECT_FALSE(haster->getHasteReported()); // cleared on the zone change
 }
