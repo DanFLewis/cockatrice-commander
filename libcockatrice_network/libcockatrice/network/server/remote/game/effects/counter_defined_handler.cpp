@@ -1,22 +1,22 @@
-// PutCounter with Adapt$, Monstrosity$, a list of counter kinds or a Choices$ permanent (COUNTERS-DEFINED): the resolve
-// side. The support side is libcockatrice/rules/effects/counter_defined.cpp. The subject comes from the link's
-// arrows or from Defined$ (through the Defined resolver; Self when absent). A kind list and a Choices$ permanent are
-// asked of the caster before anything changes. The counters are recorded as the resolver's own CardCounter undo steps;
-// only the monstrous mark needs a Handler step of its own. Generic over every card: it never reads a card name.
+// PutCounter with Adapt$, Monstrosity$, Bolster$, a list of counter kinds or a Choices$ permanent (COUNTERS-DEFINED):
+// the resolve side. The support side is libcockatrice/rules/effects/counter_defined.cpp. The subject comes from the
+// link's arrows or from Defined$ (through the Defined resolver; Self when absent). A kind list and a Choices$ permanent
+// are asked of the caster before anything changes. The counters are recorded as the resolver's own CardCounter undo
+// steps; only the monstrous mark needs a Handler step of its own. Generic over every card: it never reads a card name.
 
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_card.h"
+#include "../server_card_effects.h"
 #include "../server_cardzone.h"
+#include "../server_counter.h"
 #include "../server_game.h"
 #include "../server_player.h"
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
-
+#include "../server_sba.h"
 #include "server_response_containers.h"
-
-#include "../server_counter.h"
 
 #include <libcockatrice/protocol/pb/command_create_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
@@ -204,7 +204,8 @@ public:
     bool handles(const rules::ScriptAbility &link) const override
     {
         return putsOnPlayers(link) || link.has(QStringLiteral("Adapt")) || link.has(QStringLiteral("Monstrosity")) ||
-               link.has(QStringLiteral("Choices")) || link.param(QStringLiteral("CounterType")).contains(QLatin1Char(','));
+               link.has(QStringLiteral("Bolster")) || link.has(QStringLiteral("Choices")) ||
+               link.param(QStringLiteral("CounterType")).contains(QLatin1Char(','));
     }
 
     bool multipleTargets() const override
@@ -242,6 +243,103 @@ public:
         return {};
     }
 
+    /// The toughness the server's own checks (zero toughness, lethal damage) use: the P/T recomputeStatics keeps on the
+    /// card (base, statics, counters, until-end-of-turn changes). Before the first recompute it is the base toughness
+    /// plus the net +1/+1 and -1/-1 counters. A permanent whose P/T a static changes in a way the server can't work out
+    /// refuses, since its real toughness might be the least.
+    static QString effectiveToughness(const EffectPlanContext &ctx, const Server_Card *permanent, int &toughness)
+    {
+        if (ctx.game && ctx.game->getSbaState().ptUncertain.contains(permanent)) {
+            return QStringLiteral("an effect on the toughness of %1 is not worked out by the server; bolster by hand")
+                .arg(nameOf(permanent));
+        }
+        if (!permanent->getPT().isEmpty()) {
+            int power = 0;
+            if (!rules::parsePT(permanent->getPT(), power, toughness)) {
+                return QStringLiteral("can't read the toughness of %1; bolster by hand").arg(nameOf(permanent));
+            }
+            return {};
+        }
+        if (!creaturedamage::toughnessOf(*ctx.library, permanent, toughness)) {
+            return QStringLiteral("can't read the toughness of %1; bolster by hand").arg(nameOf(permanent));
+        }
+        for (auto it = permanent->getCounters().cbegin(); it != permanent->getCounters().cend(); ++it) {
+            const QString type = permanent->getCounterType(it.key());
+            if (type == QLatin1String("+1/+1")) {
+                toughness += it.value();
+            } else if (type == QLatin1String("-1/-1")) {
+                toughness -= it.value();
+            }
+        }
+        return {};
+    }
+
+    /// BOLSTER (CR 701.39): the creature the caster controls with the least toughness, chosen at resolution. Ties are
+    /// asked of the caster. A creature whose toughness can't be read refuses, since it might be the least.
+    static QString planBolster(const EffectPlanContext &ctx, QList<Subject> &subjects)
+    {
+        const rules::ValidSelector creature = rules::ValidSelector::parse(QStringLiteral("Creature.YouCtrl"));
+        Server_CardZone *table = ctx.library ? ctx.caster->getZones().value(ZoneNames::TABLE) : nullptr;
+        if (!table) {
+            return QStringLiteral("bolster is not resolved by the server here; put the counters on by hand");
+        }
+        QList<Server_Card *> least;
+        int lowest = 0;
+        for (Server_Card *permanent : table->getCards()) {
+            const rules::Match m = creature.matches(serverrules::factsOf(
+                *ctx.library, permanent, true, ctx.sourcePermanent && permanent == ctx.sourcePermanent,
+                ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent));
+            if (m == rules::Match::Unknown) {
+                return QStringLiteral("can't tell whether %1 is a creature; bolster by hand").arg(nameOf(permanent));
+            }
+            if (m != rules::Match::Yes || (ctx.isLeaving && ctx.isLeaving(permanent))) {
+                continue;
+            }
+            int toughness = 0;
+            if (const QString reason = effectiveToughness(ctx, permanent, toughness); !reason.isEmpty()) {
+                return reason;
+            }
+            if (least.isEmpty() || toughness < lowest) {
+                least = {permanent};
+                lowest = toughness;
+            } else if (toughness == lowest) {
+                least.append(permanent);
+            }
+        }
+        if (least.size() > kMaxChoices) {
+            return QStringLiteral("too many creatures tie for the least toughness; bolster by hand");
+        }
+        if (least.size() <= 1) {
+            if (!least.isEmpty()) {
+                subjects.append({least.first(), ctx.caster});
+            }
+            return {};
+        }
+        PromptSpec prompt;
+        prompt.kind = PromptSpec::PickCards;
+        prompt.responderId = ctx.caster->getPlayerId();
+        prompt.text = QStringLiteral("Bolster: choose a creature with the least toughness (%1)").arg(lowest);
+        for (Server_Card *permanent : least) {
+            PromptOption o;
+            o.key = QStringLiteral("c%1:%2").arg(ctx.caster->getPlayerId()).arg(permanent->getId());
+            o.label = nameOf(permanent);
+            o.playerId = ctx.caster->getPlayerId();
+            o.zoneName = ZoneNames::TABLE;
+            o.cardId = permanent->getId();
+            prompt.options.append(o);
+        }
+        QStringList keys;
+        if (!ctx.ask || !ctx.ask(prompt, keys)) {
+            return {}; // asked: the resolver reports the question
+        }
+        for (int i = 0; i < least.size(); ++i) {
+            if (prompt.options.at(i).key == keys.value(0)) {
+                subjects.append({least.at(i), ctx.caster});
+            }
+        }
+        return {};
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         if (putsOnPlayers(link)) {
@@ -249,16 +347,29 @@ public:
         }
         const bool adapt = link.has(QStringLiteral("Adapt"));
         const bool monstrosity = link.has(QStringLiteral("Monstrosity"));
-        const QString amountKey = adapt ? QStringLiteral("Adapt")
-                                        : (monstrosity ? QStringLiteral("Monstrosity") : QStringLiteral("CounterNum"));
+        const bool bolster = link.has(QStringLiteral("Bolster"));
+        const QString amountKey = adapt         ? QStringLiteral("Adapt")
+                                  : monstrosity ? QStringLiteral("Monstrosity")
+                                  : bolster     ? QStringLiteral("Bolster")
+                                                : QStringLiteral("CounterNum");
         int count = 0;
-        if (!effectsupport::amountOf(link, amountKey, ctx, &count, QStringLiteral("1")) || count <= 0) {
+        if (!effectsupport::amountOf(link, amountKey, ctx, &count, QStringLiteral("1"))) {
+            return QStringLiteral("this effect has no counter amount the server can read");
+        }
+        if (count <= 0) {
+            if (bolster) {
+                return {}; // bolster 0 (an X that is 0): nothing to put on
+            }
             return QStringLiteral("this effect has no counter amount the server can read");
         }
 
         // The subject: a picked permanent, the arrows' permanents, or Defined$ (Self when absent).
         QList<Subject> subjects;
-        if (link.has(QStringLiteral("Choices"))) {
+        if (bolster) {
+            if (const QString reason = planBolster(ctx, subjects); !reason.isEmpty() || subjects.isEmpty()) {
+                return reason; // a refusal, a question asked, or no creature to bolster
+            }
+        } else if (link.has(QStringLiteral("Choices"))) {
             const QString valid = link.param(QStringLiteral("Choices"));
             const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
             if (!ctx.library || !selector.unsupported.isEmpty()) {
@@ -333,7 +444,7 @@ public:
 
         // The kind: fixed for Adapt and Monstrosity, else the one CounterType$ names or the caster picks from the list.
         QString type = kPlusCounter;
-        if (!adapt && !monstrosity) {
+        if (!adapt && !monstrosity && !bolster) {
             QStringList kinds;
             for (const QString &kind : link.param(QStringLiteral("CounterType")).split(QLatin1Char(','))) {
                 kinds.append(kind.trimmed());

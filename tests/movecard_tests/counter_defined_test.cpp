@@ -12,6 +12,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_sba.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -23,15 +24,15 @@
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -133,16 +134,28 @@ const char *kScripts[][2] = {
     {"venom", "Name:Test Venom\nManaCost:B\nTypes:Sorcery\n"
               "A:SP$ PutCounter | Defined$ Player.Opponent | CounterType$ POISON | CounterNum$ 3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"bolsterer", "Name:Test Bolsterer\nManaCost:1 W\nTypes:Instant\nA:SP$ PutCounter | Bolster$ 2\n"},
+    {"rallier", "Name:Test Rallier\nManaCost:1 W\nTypes:Instant\nA:SP$ PutCounter | Bolster$ X\n"
+                "SVar:X:Count$Valid Creature.YouCtrl+tapped\n"},
+    {"squire", "Name:Test Squire\nManaCost:W\nTypes:Creature Human\nPT:1/1\n"},
+    {"wall", "Name:Test Wall\nManaCost:W\nTypes:Creature Wall\nPT:0/4\n"},
 };
 
-std::string makeDeck()
+std::string makeDeck(const QStringList &extra = {})
 {
     DeckList deck;
+    for (const QString &name : extra) {
+        deck.addCard(name, "main");
+    }
     for (const char *name : {"Test Adapter", "Test Monster", "Test Chooser", "Test Chooser", "Test Twokind", "Test Linker", "Test Remover", "Test Scales", "Test Doubler", "Test Poisoner", "Test Lifehydra", "Test Energizer", "Test Energizer", "Test Venom"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Test Bear", "main");
+    }
+    for (const char *name :
+         {"Test Bolsterer", "Test Bolsterer", "Test Rallier", "Test Rallier", "Test Squire", "Test Wall"}) {
+        deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -183,6 +196,7 @@ protected:
     Server_Game *game = nullptr;
     Server_Player *players[3] = {};
     bool commanderGame = false;
+    QStringList extraCards; ///< real cards read from FORGE_CARDSFOLDER, added to every deck
 
     void SetUp() override
     {
@@ -235,7 +249,7 @@ protected:
             players[i] = qobject_cast<Server_Player *>(all.value(i));
             ASSERT_NE(players[i], nullptr);
             Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck());
+            cmd.set_deck(makeDeck(extraCards));
             GameEventStorage ges;
             ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
             players[i]->setReadyStart(true);
@@ -437,8 +451,10 @@ TEST_F(CounterDefinedTest, SupportCheck)
                     .contains(QStringLiteral("counter:PutCounter.type")));
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Choices$ Creature.YouCtrl | Defined$ Self | CounterType$ P1P1"))
                     .contains(QStringLiteral("param:PutCounter.Choices-with-subject")));
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Choices$ Creature.YouCtrl | CounterType$ P1P1 | ConditionDefined$ Targeted"))
-                    .contains(QStringLiteral("param:PutCounter.ConditionDefined")));
+    EXPECT_TRUE(checkAbilityLink(
+                    ScriptAbility::parse(
+                        "DB$ PutCounter | Choices$ Creature.YouCtrl | CounterType$ P1P1 | ConditionDefined$ Targeted"))
+                    .contains(QStringLiteral("param:PutCounter.ConditionPresent")));
     // A plain PutCounter stays with the built-in effect.
     EXPECT_FALSE(EffectHandlerRegistry::instance().find(QStringLiteral("PutCounter"))->handles(
         ScriptAbility::parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1")));
@@ -766,5 +782,139 @@ TEST_F(CounterDefinedTest, RealScriptsAreSupportedWhenTheCardsFolderIsSet)
     EXPECT_TRUE(support.abilities.first().supported) << support.abilities.first().reasons.join(", ").toStdString();
 }
 
-} // namespace
+TEST_F(CounterDefinedTest, BolsterSupportCheck)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ PutCounter | Bolster$ 2")), QStringList{});
+    const QMap<QString, QString> svars = {{"X", "Count$Valid Creature.YouCtrl+tapped"}};
+    EXPECT_EQ(rules::checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Bolster$ X"), false, &svars),
+              QStringList{});
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ PutCounter | Bolster$ 2 | ValidTgts$ Creature"))
+                    .contains(QStringLiteral("param:PutCounter.Bolster-with-subject")));
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ PutCounter | Bolster$ 2 | CounterType$ P1P1"))
+                    .contains(QStringLiteral("param:PutCounter.Bolster-with-CounterType")));
+}
 
+TEST_F(CounterDefinedTest, BolsterPicksTheLeastToughnessCreatureItsControllerControls)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *wall = put(players[0], "Test Wall", ZoneNames::TABLE); // least power, not least toughness
+    Server_Card *squire = put(players[0], "Test Squire", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Squire", ZoneNames::TABLE); // not the caster's
+    Server_Card *spell = put(players[0], "Test Bolsterer", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(pendingId(), 0u) << "one creature has the least toughness: nothing to ask";
+    EXPECT_EQ(countOf(squire, "+1/+1"), 2);
+    EXPECT_EQ(countOf(bear, "+1/+1"), 0);
+    EXPECT_EQ(countOf(wall, "+1/+1"), 0);
+    EXPECT_EQ(countOf(theirs, "+1/+1"), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countOf(squire, "+1/+1"), 0);
+}
+
+TEST_F(CounterDefinedTest, BolsterWithNoCreatureDoesNothing)
+{
+    startGame();
+    put(players[1], "Test Squire", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Bolsterer", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_TRUE(refusalOf(ges).isEmpty()) << refusalOf(ges).toStdString();
+    EXPECT_EQ(pendingId(), 0u);
+}
+
+TEST_F(CounterDefinedTest, BolsterXOfZeroDoesNothingAndCountsAtResolution)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *squire = put(players[0], "Test Squire", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Rallier", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_TRUE(refusalOf(ges).isEmpty()) << "bolster 0 is not a refusal: " << refusalOf(ges).toStdString();
+    EXPECT_EQ(countOf(squire, "+1/+1"), 0);
+    bear->setTapped(true);
+    squire->setTapped(true);
+    Server_Card *second = put(players[0], "Test Rallier", ZoneNames::STACK);
+    GameEventStorage again;
+    ASSERT_EQ(resolve(players[0], second, again), Response::RespOk) << refusalOf(again).toStdString();
+    EXPECT_EQ(countOf(squire, "+1/+1"), 2); // two tapped creatures
+    EXPECT_EQ(countOf(bear, "+1/+1"), 0);
+}
+
+TEST_F(CounterDefinedTest, BolsterRefusesWhenAStaticTheServerCantWorkOutTouchesACandidate)
+{
+    startGame();
+    Server_Card *squire = put(players[0], "Test Squire", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    game->getSbaState().ptUncertain.insert(bear);
+    Server_Card *spell = put(players[0], "Test Bolsterer", ZoneNames::STACK);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    EXPECT_FALSE(refusalOf(ges).isEmpty());
+    EXPECT_EQ(countOf(squire, "+1/+1"), 0);
+    EXPECT_EQ(countOf(bear, "+1/+1"), 0);
+}
+
+/// Real cards: Dromoka's Gift (bolster 4) and Honor's Reward (gain 4 life, bolster 2) with Sandsteppe Scavenger and
+/// Abzan Skycaptain (both 2/2, a tie the caster settles) and Dragonscale General (2/3).
+TEST_F(CounterDefinedTest, RealBolsterCardsAskOnATieAndCountTheNewToughness)
+{
+    const QByteArray folder = qgetenv("FORGE_CARDSFOLDER");
+    if (folder.isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER is not set";
+    }
+    for (const char *path : {"d/dromokas_gift.txt", "h/honors_reward.txt", "s/sandsteppe_scavenger.txt",
+                             "a/abzan_skycaptain.txt", "d/dragonscale_general.txt"}) {
+        QFile file(QString::fromLocal8Bit(folder) + QLatin1Char('/') + QLatin1String(path));
+        ASSERT_TRUE(file.open(QIODevice::ReadOnly)) << path;
+        server.library.addScript(QString::fromLatin1(path), QString::fromUtf8(file.readAll()));
+    }
+    // Dragonscale General's "bolster X, the number of tapped creatures you control" link is supported too.
+    const auto general = server.library.find(QStringLiteral("Dragonscale General")).script;
+    ASSERT_NE(general, nullptr);
+    const rules::CardFace &generalFace = general->faces.first();
+    EXPECT_EQ(
+        rules::checkAbilityLink(rules::ScriptAbility::parse(generalFace.svars.value(QStringLiteral("TrigPutCounter"))),
+                                false, &generalFace.svars),
+        QStringList{});
+
+    extraCards = {"Dromoka's Gift", "Honor's Reward", "Sandsteppe Scavenger", "Abzan Skycaptain",
+                  "Dragonscale General"};
+    startGame();
+    Server_Card *generalCard = put(players[0], "Dragonscale General", ZoneNames::TABLE);
+    Server_Card *scavenger = put(players[0], "Sandsteppe Scavenger", ZoneNames::TABLE);
+    Server_Card *skycaptain = put(players[0], "Abzan Skycaptain", ZoneNames::TABLE);
+    put(players[1], "Test Squire", ZoneNames::TABLE); // the opponent's 1/1 is never a choice
+
+    Server_Card *gift = put(players[0], "Dromoka's Gift", ZoneNames::STACK);
+    GameEventStorage asked;
+    ASSERT_EQ(resolve(players[0], gift, asked), Response::RespOk) << refusalOf(asked).toStdString();
+    const Event_PromptRequest ask = requestOf(asked);
+    EXPECT_EQ(ask.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    ASSERT_EQ(ask.prompt().options_size(), 2); // the two 2/2s, not the 2/3 or the opponent's 1/1
+    EXPECT_EQ(countOf(scavenger, "+1/+1") + countOf(skycaptain, "+1/+1"), 0); // nothing until answered
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], ask.prompt().prompt_id(), {1}, done), Response::RespOk);
+    Server_Card *picked = countOf(scavenger, "+1/+1") == 4 ? scavenger : skycaptain;
+    Server_Card *other = picked == scavenger ? skycaptain : scavenger;
+    EXPECT_EQ(countOf(picked, "+1/+1"), 4);
+    EXPECT_EQ(countOf(other, "+1/+1"), 0);
+    EXPECT_EQ(countOf(generalCard, "+1/+1"), 0);
+
+    // The picked creature is 6/6 now, so Honor's Reward's bolster 2 goes on the other 2/2 without asking.
+    Server_Card *reward = put(players[0], "Honor's Reward", ZoneNames::STACK);
+    GameEventStorage second;
+    ASSERT_EQ(resolve(players[0], reward, second), Response::RespOk) << refusalOf(second).toStdString();
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_EQ(countOf(other, "+1/+1"), 2);
+    EXPECT_EQ(countOf(picked, "+1/+1"), 4);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countOf(other, "+1/+1"), 0);
+    EXPECT_EQ(countOf(picked, "+1/+1"), 4);
+}
+
+} // namespace
