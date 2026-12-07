@@ -1207,7 +1207,7 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         }
     }
     if ((record.xRecorded || record.evokeRecorded || record.kickRecorded || record.paidRecorded ||
-         record.giftRecorded) &&
+         record.giftRecorded || record.manaSpentRecorded) &&
         record.kind == ManaRecord::PayCost) {
         if (Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr)) {
             if (Server_Card *spell = stack->getCard(record.cardId)) {
@@ -1216,6 +1216,9 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
                 }
                 if (record.xRecorded) {
                     spell->setXPaid(-1);
+                }
+                if (record.manaSpentRecorded) {
+                    spell->setManaSpent({});
                 }
                 if (record.evokeRecorded) {
                     spell->setEvoked(false);
@@ -2432,6 +2435,15 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (result.xCharged) {
         spell->setXPaid(result.xValue);
         record.xRecorded = true;
+    }
+    if (spell->getZone() && spell->getZone()->getName() == QLatin1String(ZoneNames::STACK)) {
+        // K-TAIL: the mana spent to cast it (Converge, Adamant, CastTotalManaSpent).
+        QList<int> spent;
+        for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+            spent << result.spend.spend.at(i);
+        }
+        spell->setManaSpent(spent);
+        record.manaSpentRecorded = true;
     }
     if (result.giftCharged) {
         spell->setGiftPromisedTo(result.giftValue);

@@ -43,6 +43,8 @@ struct CountExpr::Node
         YourLife,
         XPaid,
         TimesKicked,
+        ManaSpentColors,
+        ManaSpentTotal,
         PromisedGift,
         Kicked,
         TriggerRememberedCmc,
@@ -54,29 +56,32 @@ struct CountExpr::Node
         SourceCounters,
         PlayerCount,
         HighestGraveyard, ///< PlayerCountPlayers$HighestValidGraveyard Card.YouOwn: the biggest graveyard
-        HighestDiscarded, ///< PlayerCountPlayers$HighestValid<zones> Card.IsRemembered+YouOwn after a RememberDiscarded Discard
+        HighestDiscarded, ///< PlayerCountPlayers$HighestValid<zones> Card.IsRemembered+YouOwn after a RememberDiscarded
+                          ///< Discard
         OpponentCount,
         TargetHand,
         YourHand,
-        HistoryLifeGained,    ///< Count$LifeYouGainedThisTurn
-        HistoryOppLifeLost,   ///< Count$LifeOppsLostThisTurn
-        HistoryDrew,          ///< Count$YouDrewThisTurn
-        HistoryAttackers,     ///< Count$AttackersDeclared
-        HistoryAttackersAll,  ///< PlayerCountPlayers$AttackersDeclared: creatures declared as attackers by every player
-        Party,                ///< Count$Party: how many of Cleric, Rogue, Warrior, Wizard your creatures can fill, one creature each
-        CastFromHand,         ///< Count$wasCastFromYourHandByYou.A.B
-        HistoryRevolt,        ///< Count$Revolt.A.B: a permanent you controlled left the battlefield this turn
-        HistoryVoid,          ///< Count$Void.A.B: a nonland permanent left the battlefield or a spell was warped this turn
-        HistoryLeftGrave,     ///< Count$LeftGraveyardThisTurn <valid>: cards that left a graveyard this turn
-        HistoryLifeLost,      ///< Count$LifeYouLostThisTurn
-        HistoryMorbid,        ///< Count$Morbid.A.B: a creature died this turn
-        HistoryEntered,       ///< Count$ThisTurnEntered_<To>[_from_<From>]_<Valid>
-        HistoryCast,          ///< Count$ThisTurnCast_<Valid>
-        HistorySacrificed,    ///< PlayerCount*$SacrificedThisTurn <Valid>
-        HighestOppControlled, ///< PlayerCountOpponents$HighestValid <Valid>: most matching permanents one opponent controls
+        HistoryLifeGained,   ///< Count$LifeYouGainedThisTurn
+        HistoryOppLifeLost,  ///< Count$LifeOppsLostThisTurn
+        HistoryDrew,         ///< Count$YouDrewThisTurn
+        HistoryAttackers,    ///< Count$AttackersDeclared
+        HistoryAttackersAll, ///< PlayerCountPlayers$AttackersDeclared: creatures declared as attackers by every player
+        Party, ///< Count$Party: how many of Cleric, Rogue, Warrior, Wizard your creatures can fill, one creature each
+        CastFromHand,      ///< Count$wasCastFromYourHandByYou.A.B
+        HistoryRevolt,     ///< Count$Revolt.A.B: a permanent you controlled left the battlefield this turn
+        HistoryVoid,       ///< Count$Void.A.B: a nonland permanent left the battlefield or a spell was warped this turn
+        HistoryLeftGrave,  ///< Count$LeftGraveyardThisTurn <valid>: cards that left a graveyard this turn
+        HistoryLifeLost,   ///< Count$LifeYouLostThisTurn
+        HistoryMorbid,     ///< Count$Morbid.A.B: a creature died this turn
+        HistoryEntered,    ///< Count$ThisTurnEntered_<To>[_from_<From>]_<Valid>
+        HistoryCast,       ///< Count$ThisTurnCast_<Valid>
+        HistorySacrificed, ///< PlayerCount*$SacrificedThisTurn <Valid>
+        HighestOppControlled, ///< PlayerCountOpponents$HighestValid <Valid>: most matching permanents one opponent
+                              ///< controls
         HighestOppLifeLost,   ///< PlayerCount*Opponents$HighestLifeLostThisTurn
         HandCards,            ///< Count$ValidHand <sel>: the cards of your hand matching the selector
-        PlayersMoreLands,     ///< PlayerCountPropertywithAtLeastNMoreLandsThanYou$Amount: players with N+ more lands than you
+        PlayersMoreLands, ///< PlayerCountPropertywithAtLeastNMoreLandsThanYou$Amount: players with N+ more lands than
+                          ///< you
     };
     struct Op
     {
@@ -648,6 +653,18 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::TimesKicked:
             value = board.timesKicked;
             break;
+        case Node::ManaSpentColors:
+        case Node::ManaSpentTotal:
+            if (board.manaSpent) {
+                int n = 0;
+                for (int i = 0; i < board.manaSpent->size(); ++i) {
+                    const int spent = board.manaSpent->at(i);
+                    // Converge counts the colours (W U B R G, the first five), the total counts every mana.
+                    n += node.kind == Node::ManaSpentTotal ? spent : (i < 5 && spent > 0 ? 1 : 0);
+                }
+                value = n;
+            }
+            break;
         case Node::Kicked:
             if (board.timesKicked) {
                 value = *board.timesKicked > 0 ? node.number : node.number2;
@@ -1008,6 +1025,11 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (keyword == QLatin1String("TimesKicked") && arg.isEmpty()) {
         node->kind = Node::TimesKicked;
+        return node;
+    }
+    if ((keyword == QLatin1String("Converge") || keyword == QLatin1String("CastTotalManaSpent")) && arg.isEmpty()) {
+        // K-TAIL: the colours of mana / the mana spent to cast it, as CostPayer recorded; unknown for a manual cast.
+        node->kind = keyword == QLatin1String("Converge") ? Node::ManaSpentColors : Node::ManaSpentTotal;
         return node;
     }
     if (keyword.startsWith(QLatin1String("PromisedGift.")) && arg.isEmpty()) {

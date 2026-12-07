@@ -137,6 +137,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     // set by Server_Player once the commander tax is known; any other destination clears it.)
     if (toStack && fromZone != ZoneNames::STACK) {
         xPaid = -1;
+        manaSpent.clear();
         timesKicked = -1;
         giftPromisedTo = -2;
         buybackPaid = false;
@@ -153,6 +154,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     }
     if (!toTable && !toStack) {
         xPaid = -1; // the X it was cast with is only read while it is on the stack or the battlefield
+        manaSpent.clear();
         timesKicked = -1;
         giftPromisedTo = -2;
         buybackPaid = false;
