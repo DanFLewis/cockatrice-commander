@@ -18,7 +18,8 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.event = TriggerSpec::Event::Phase;
     bool ready = true;
     static const QSet<QString> knownPhase = {"Phase", "ValidPlayer", "Execute", "TriggerZones", "OptionalDecider",
-                                           "CheckSVar", "SVarCompare", "IsPresent", "PresentCompare", "PresentZone", "Condition"};
+                                           "CheckSVar", "SVarCompare", "IsPresent", "PresentCompare", "PresentZone", "Condition",
+                                           "WerewolfTransformCondition", "WerewolfUntransformCondition"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary")) {
@@ -31,9 +32,10 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
             ready = false;
         }
     }
+    // Forge spells the end step "End of Turn" and "End Of Turn".
     static const QHash<QString, int> phases = {{"Upkeep", 1},      {"Draw", 2},      {"Main1", 3},
                                                {"BeginCombat", 4}, {"EndCombat", 8}, {"Main2", 9},
-                                               {"End of Turn", 10}};
+                                               {"End of Turn", 10}, {"End Of Turn", 10}};
     spec.phase = phases.value(trigger.param(QStringLiteral("Phase")).trimmed(), -1);
     if (spec.phase < 0) {
         spec.unsupported.append(QStringLiteral("trigger-param:Phase.Phase"));
@@ -44,17 +46,30 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
         spec.player = TriggerSpec::PlayerFilter::Any;
     } else if (who == QLatin1String("You")) {
         spec.player = TriggerSpec::PlayerFilter::You;
-    } else if (who == QLatin1String("Opponent")) {
+    } else if (who == QLatin1String("Opponent") || who == QLatin1String("Player.Opponent")) {
         spec.player = TriggerSpec::PlayerFilter::Opponent;
     } else {
         spec.unsupported.append(QStringLiteral("trigger-param:Phase.ValidPlayer"));
         ready = false;
     }
     const QString zones = trigger.param(QStringLiteral("TriggerZones")).trimmed();
-    // KW-SUSPEND: a card in exile watches too (the offer loop walks exile for TriggerZones$ Exile).
-    if (!zones.isEmpty() && zones != QLatin1String("Battlefield") && zones != QLatin1String("Exile")) {
-        spec.unsupported.append(QStringLiteral("trigger-param:Phase.TriggerZones"));
-        ready = false;
+    // A card in its owner's graveyard, exile or the command zone watches too (the offer loop walks those zones for the
+    // zones a trigger names; TriggerSpec::watchZones carries them). A zone list may mix them with the battlefield.
+    for (const QString &raw : zones.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString zone = raw.trimmed();
+        if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Graveyard") && zone != QLatin1String("Exile") &&
+            zone != QLatin1String("Command")) {
+            spec.unsupported.append(QStringLiteral("trigger-param:Phase.TriggerZones"));
+            ready = false;
+            break;
+        }
+    }
+    // Werewolf: "if no spells were cast last turn" / "if a player cast two or more spells last turn"; the server
+    // judges it from the spells the previous turn recorded.
+    if (trigger.param(QStringLiteral("WerewolfTransformCondition")).trimmed() == QLatin1String("True")) {
+        spec.werewolf = TriggerSpec::WerewolfCondition::NoSpellsLastTurn;
+    } else if (trigger.param(QStringLiteral("WerewolfUntransformCondition")).trimmed() == QLatin1String("True")) {
+        spec.werewolf = TriggerSpec::WerewolfCondition::TwoSpellsLastTurn;
     }
     spec.phaseReady = ready;
 }
