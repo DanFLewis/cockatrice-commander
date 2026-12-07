@@ -164,7 +164,7 @@ protected:
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
         }
-        for (const char *file : {"a/akromas_will.txt", "a/archdruids_charm.txt"}) {
+        for (const char *file : {"f/family_reunion.txt", "a/archdruids_charm.txt"}) {
             QFile f(QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER") + "/" + file);
             if (f.open(QIODevice::ReadOnly)) {
                 server.library.addScript(file, QString::fromUtf8(f.readAll()));
