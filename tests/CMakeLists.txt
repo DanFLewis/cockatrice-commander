@@ -289,8 +289,14 @@ cockatrice_add_test(
   submission_queue_test
   SOURCES
   ${CMAKE_SOURCE_DIR}/servatrice/src/submission_queue.cpp
+  ${CMAKE_SOURCE_DIR}/servatrice/src/submission_store.cpp
+  ${CMAKE_SOURCE_DIR}/servatrice/src/submission_store_sql.cpp
   ${CMAKE_SOURCE_DIR}/servatrice/src/ratelimiter.cpp
   submission_queue_test.cpp
+  LIBS
+  libcockatrice_protocol
+  EXTRA_LIBS
+  Qt6::Sql
   INCLUDE_DIRS
   ${CMAKE_SOURCE_DIR}/servatrice/src
   LABELS

@@ -403,6 +403,8 @@ Response::ResponseCode AbstractServerSocketInterface::processExtendedSessionComm
             return cmdSubmitPriorityDeck(cmd.GetExtension(Command_SubmitPriorityDeck::ext), rc);
         case SessionCommand::SUBMIT_ISSUE_REPORT:
             return cmdSubmitIssueReport(cmd.GetExtension(Command_SubmitIssueReport::ext), rc);
+        case SessionCommand::LIST_SUBMISSIONS:
+            return cmdListSubmissions(cmd.GetExtension(Command_ListSubmissions::ext), rc);
         case SessionCommand::REPLAY_LIST:
             return cmdReplayList(cmd.GetExtension(Command_ReplayList::ext), rc);
         case SessionCommand::REPLAY_DOWNLOAD:
@@ -525,6 +527,8 @@ Response::ResponseCode AbstractServerSocketInterface::processExtendedModeratorCo
             return cmdRemoveUserBanner(cmd.GetExtension(Command_RemoveUserBanner::ext), rc);
         case ModeratorCommand::CLEAR_BLACKLISTED_BANNERS:
             return cmdClearBlacklistedBanners(cmd.GetExtension(Command_ClearBlacklistedBanners::ext), rc);
+        case ModeratorCommand::ACK_SUBMISSIONS:
+            return cmdAckSubmissions(cmd.GetExtension(Command_AckSubmissions::ext), rc);
         default:
             return Response::RespFunctionNotAllowed;
     }
@@ -544,10 +548,6 @@ AbstractServerSocketInterface::processExtendedAdminCommand(int cmdType, const Ad
             return cmdAdjustMod(cmd.GetExtension(Command_AdjustMod::ext), rc);
         case AdminCommand::RESET_USER_PASSWORD:
             return cmdResetUserPassword(cmd.GetExtension(Command_ResetUserPassword::ext), rc);
-        case AdminCommand::LIST_SUBMISSIONS:
-            return cmdListSubmissions(cmd.GetExtension(Command_ListSubmissions::ext), rc);
-        case AdminCommand::ACK_SUBMISSIONS:
-            return cmdAckSubmissions(cmd.GetExtension(Command_AckSubmissions::ext), rc);
         default:
             return Response::RespFunctionNotAllowed;
     }
@@ -1111,17 +1111,46 @@ Response::ResponseCode AbstractServerSocketInterface::cmdSubmitIssueReport(const
 Response::ResponseCode AbstractServerSocketInterface::cmdListSubmissions(const Command_ListSubmissions &cmd,
                                                                          ResponseContainer &rc)
 {
-    // The admin command container already requires IsAdmin; check again so a future caller cannot skip it.
-    if (!userInfo || !(userInfo->user_level() & ServerInfo_User::IsAdmin)) {
-        return Response::RespFunctionNotAllowed;
+    // Open to every logged-in user, guests included: the data is only what submitters sent. Only moderators and
+    // admins also see who handled an item.
+    if (!userInfo) {
+        return Response::RespLoginNeeded;
     }
     SubmissionQueue *queue = servatrice->getSubmissionQueue();
     if (!queue) {
         return Response::RespInternalError;
     }
-    const SubmissionList list =
-        queue->list(cmd.has_limit() ? static_cast<int>(qMin<uint32_t>(cmd.limit(), SubmissionQueue::maxListLimit))
-                                    : SubmissionQueue::maxListLimit);
+    if (!queue->isEnabled()) {
+        return Response::RespFunctionNotAllowed; // NOT_CONFIGURED
+    }
+    const bool manager = SubmissionQueue::canManage(userInfo->user_level());
+    // One allowance per connection (this object lives as long as the session).
+    if (!queue->allowList(QString::number(reinterpret_cast<quintptr>(this), 16))) {
+        return Response::RespTooManyRequests;
+    }
+
+    SubmissionFilter filter;
+    filter.limit = cmd.has_limit() ? static_cast<int>(qMin<uint32_t>(cmd.limit(), SubmissionQueue::maxListLimit))
+                                   : SubmissionQueue::maxListLimit;
+    filter.offset = static_cast<int>(qMin<uint32_t>(cmd.offset(), 100000000));
+    filter.since = static_cast<qint64>(qMin<uint64_t>(cmd.since(), 4000000000ULL));
+    if (cmd.has_kind()) {
+        filter.kind = cmd.kind() == Response_ListSubmissions::ISSUE_REPORT  ? SubmissionKind::IssueReport
+                      : cmd.kind() == Response_ListSubmissions::GAP_REPORT ? SubmissionKind::GapReport
+                                                                           : SubmissionKind::PriorityDeck;
+    }
+    switch (cmd.status()) {
+        case Command_ListSubmissions::HANDLED:
+            filter.status = SubmissionFilter::Status::Handled;
+            break;
+        case Command_ListSubmissions::ANY:
+            filter.status = SubmissionFilter::Status::Any;
+            break;
+        default:
+            filter.status = SubmissionFilter::Status::Pending;
+            break;
+    }
+    const SubmissionList list = queue->list(filter);
     auto *re = new Response_ListSubmissions;
     for (const SubmissionItem &item : list.items) {
         auto *out = re->add_items();
@@ -1130,10 +1159,21 @@ Response::ResponseCode AbstractServerSocketInterface::cmdListSubmissions(const C
                       : item.kind == SubmissionKind::GapReport ? Response_ListSubmissions::GAP_REPORT
                                                                : Response_ListSubmissions::PRIORITY_DECK);
         out->set_created(static_cast<uint64_t>(item.created));
-        out->set_submitter(item.submitter.toStdString());
-        out->set_payload_json(item.payloadJson.toStdString());
+        // Only moderators see who submitted; everyone else gets the body with that scrubbed out.
+        if (manager) {
+            out->set_submitter(item.submitter.toStdString());
+            out->set_payload_json(item.payloadJson.toStdString());
+        } else {
+            out->set_payload_json(SubmissionQueue::publicPayload(item.payloadJson).toStdString());
+        }
+        out->set_status(item.handled ? Response_ListSubmissions::HANDLED : Response_ListSubmissions::PENDING);
+        if (item.handled && manager) {
+            out->set_handled_by(item.handledBy.toStdString());
+            out->set_handled_at(static_cast<uint64_t>(item.handledAt));
+        }
     }
     re->set_more(static_cast<uint32_t>(list.more));
+    re->set_total(static_cast<uint32_t>(list.total));
     rc.setResponseExtension(re);
     return Response::RespOk;
 }
@@ -1141,19 +1181,23 @@ Response::ResponseCode AbstractServerSocketInterface::cmdListSubmissions(const C
 Response::ResponseCode AbstractServerSocketInterface::cmdAckSubmissions(const Command_AckSubmissions &cmd,
                                                                         ResponseContainer &rc)
 {
-    // The admin command container already requires IsAdmin; check again so a future caller cannot skip it.
-    if (!userInfo || !(userInfo->user_level() & ServerInfo_User::IsAdmin)) {
+    // The moderator command container already requires IsModerator; check again (admins count) so a future
+    // caller cannot skip it. This is the only privileged submission action.
+    if (!userInfo || !SubmissionQueue::canManage(userInfo->user_level())) {
         return Response::RespFunctionNotAllowed;
     }
     SubmissionQueue *queue = servatrice->getSubmissionQueue();
     if (!queue) {
         return Response::RespInternalError;
     }
+    if (!queue->isEnabled()) {
+        return Response::RespFunctionNotAllowed; // NOT_CONFIGURED
+    }
     QStringList ids;
     for (const std::string &id : cmd.ids()) {
         ids.append(QString::fromStdString(id));
     }
-    const SubmissionAckResult result = queue->acknowledge(ids);
+    const SubmissionAckResult result = queue->acknowledge(ids, QString::fromStdString(userInfo->name()));
     auto *re = new Response_AckSubmissions;
     re->set_acked(static_cast<uint32_t>(result.acked));
     re->set_ignored(static_cast<uint32_t>(result.ignored));

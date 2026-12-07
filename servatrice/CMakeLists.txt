@@ -22,6 +22,8 @@ set(servatrice_SOURCES
     src/issue_reporter.cpp
     src/submission_queue.cpp
     src/external_deck_fetcher.cpp
+    src/submission_store.cpp
+    src/submission_store_sql.cpp
     src/signalhandler.cpp
     src/trusted_sources.cpp
     ${VERSION_STRING_CPP}

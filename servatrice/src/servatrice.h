@@ -25,6 +25,7 @@
 #include "queue_gap_sink.h"
 #include "submission_queue.h"
 #include "external_deck_fetcher.h"
+#include "submission_store_sql.h"
 #include "ratelimiter.h"
 #include "smtpclient.h"
 
