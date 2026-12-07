@@ -78,6 +78,7 @@ struct TriggerScope
     bool hasTriggeredDefendingPlayer = false;   ///< Defined$ TriggeredDefendingPlayer: the attacked player
     bool hasTriggeredAttackerController = false; ///< Defined$ TriggeredAttackerController: the attacker's controller
     bool hasTriggeredActivator = false;      ///< UnlessPayer$ TriggeredActivator: the player who cast the spell
+    bool hasTriggeredSpell = false;          ///< TriggeredSpellAbility$CardManaCostLKI: the trigger is a SpellCast
     bool hasTriggeredCardFacts = false;      ///< TriggeredCard$CardPower and kin: the event card's last-known facts (kept after it leaves)
     bool hasLifeAmount = false;              ///< TriggerCount$LifeAmount
     bool hasDamageAmount = false;            ///< TriggerCount$DamageAmount

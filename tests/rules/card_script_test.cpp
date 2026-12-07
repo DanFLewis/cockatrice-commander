@@ -674,7 +674,22 @@ TEST(ScriptSupport, TriggerScopeGatesDamageAmountAndTriggeredCardProps)
 
     CardFace counters;
     counters.svars.insert("X", "TriggeredCard$CardCounters.P1P1");
-    EXPECT_FALSE(CountExpr::parseAmount("X", counters.svars).isSupported());
+    EXPECT_TRUE(CountExpr::parseAmount("X", counters.svars).isSupported()); // EXPR-AMOUNTS: read from the event card's counters
+    counters.svars.insert("Y", "TriggeredCard$Bogus");
+    EXPECT_FALSE(CountExpr::parseAmount("Y", counters.svars).isSupported());
+
+    // EXPR-AMOUNTS: TriggeredSpellAbility$CardManaCostLKI only where a spell set the trigger off (Bounteous Kirin).
+    CardFace kirin;
+    kirin.triggers.append(ScriptAbility::parse(
+        "Mode$ SpellCast | ValidCard$ Spirit,Arcane | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigGain"));
+    kirin.svars.insert("TrigGain", "DB$ GainLife | Defined$ You | LifeAmount$ X");
+    kirin.svars.insert("X", "TriggeredSpellAbility$CardManaCostLKI");
+    EXPECT_TRUE(checkSupport(kirin).abilities[0].supported);
+    CardFace notSpell = kirin;
+    notSpell.triggers.clear();
+    notSpell.triggers.append(ScriptAbility::parse(
+        "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigGain"));
+    EXPECT_FALSE(checkSupport(notSpell).abilities[0].supported);
 
     const CountExpr power = CountExpr::parseAmount("X", {{"X", "TriggeredCard$CardPower"}});
     ASSERT_TRUE(power.isSupported());

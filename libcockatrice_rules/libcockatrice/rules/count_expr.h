@@ -86,6 +86,10 @@ struct BoardView
     std::optional<int> highestGraveyard;
     /// The hand size of the effect's targeted player (`TargetedPlayer$CardsInHand`); unset without a player target.
     std::optional<int> targetPlayerHand;
+    /// The library and graveyard sizes of the effect's targeted player (`TargetedPlayer$CardsInLibrary`,
+    /// `TargetedPlayer$CardsInGraveyard`); unset without a player target.
+    std::optional<int> targetPlayerLibrary;
+    std::optional<int> targetPlayerGraveyard;
     /// What happened this turn (`Count$LifeYouGainedThisTurn`, `Count$Morbid`, `Count$ThisTurnEntered_...`, ...), seen
     /// from viewerId with opponentIds as the opposing players; unset when the server does not track it, so those
     /// amounts stay manual.
@@ -135,6 +139,8 @@ public:
     [[nodiscard]] bool usesTriggerDamageAmount() const;
     /// The expression reads the permanent that set the trigger off (`TriggeredCard$CardPower`).
     [[nodiscard]] bool usesTriggeredCard() const;
+    /// The expression reads the spell that set a SpellCast trigger off (`TriggeredSpellAbility$CardManaCostLKI`).
+    [[nodiscard]] bool usesTriggeredSpell() const;
     /// The expression reads permanents sacrificed this turn (`PlayerCount*$SacrificedThisTurn`).
     [[nodiscard]] bool usesSacrificedThisTurn() const;
 

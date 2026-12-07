@@ -261,6 +261,12 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
         if (hand) {
             board.targetPlayerHand = static_cast<int>(hand->getCards().size());
         }
+        if (const Server_CardZone *library = ctx.targetPlayer->getZones().value(ZoneNames::DECK)) {
+            board.targetPlayerLibrary = static_cast<int>(library->getCards().size());
+        }
+        if (const Server_CardZone *grave = ctx.targetPlayer->getZones().value(ZoneNames::GRAVE)) {
+            board.targetPlayerGraveyard = static_cast<int>(grave->getCards().size());
+        }
     }
     if (ctx.remembered && ctx.remembered->highestDiscarded >= 0) {
         board.highestDiscarded = ctx.remembered->highestDiscarded;
