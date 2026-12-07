@@ -166,3 +166,63 @@ TEST(AbilityGrant, ManaGrantsRunAndNothingElseDoes)
                             "SVar:Inner:Mode$ Continuous | Affected$ Card.Self | AddPower$ 1\n");
     EXPECT_EQ(checkStaticLine(s, s.statics.value(0)), QStringList({"static-param:Continuous.AddStaticAbility"}));
 }
+
+TEST(AbilityGrant, SacrificeAndDiscardCostsRunOnTheActivatePath)
+{
+    // CONT-GRANTS-2: one Sac/Discard/Return part the ability-cost picker reads, the rest a cost v1 pays.
+    const CardFace sac = lord("S:Mode$ Continuous | Affected$ Sliver | AddAbility$ L\n"
+                              "SVar:L:AB$ GainLife | Cost$ Sac<1/CARDNAME> | LifeAmount$ 3 | Defined$ You\n");
+    EXPECT_TRUE(grantOf(sac).activatedOnly);
+    EXPECT_TRUE(checkStaticLine(sac, sac.statics.value(0)).isEmpty());
+    const CardFace discard = lord("S:Mode$ Continuous | Affected$ Sliver | AddAbility$ R\n"
+                                  "SVar:R:AB$ Draw | Cost$ T Discard<1/Card> | NumCards$ 1\n");
+    EXPECT_TRUE(grantOf(discard).activatedOnly);
+    EXPECT_TRUE(grantedCostPayable("2 Sac<1/Creature>"));
+    EXPECT_TRUE(grantedCostPayable("T"));
+    // Not read: the grantor as the sacrifice, two picks, untap symbol, counters.
+    EXPECT_FALSE(grantedCostPayable("T Sac<1/OriginalHost/Blazing Torch>"));
+    EXPECT_FALSE(grantedCostPayable("Sac<1/CARDNAME> Discard<1/Card>"));
+    EXPECT_FALSE(grantedCostPayable("3 Q"));
+    EXPECT_FALSE(grantedCostPayable("1 AddCounter<1/M1M1>"));
+    const CardFace torch = lord("S:Mode$ Continuous | Affected$ Creature.EquippedBy | AddAbility$ D\n"
+                                "SVar:D:AB$ Draw | Cost$ T Sac<1/OriginalHost/Torch> | NumCards$ 1\n");
+    EXPECT_FALSE(grantOf(torch).activatedOnly);
+    EXPECT_FALSE(checkStaticLine(torch, torch.statics.value(0)).isEmpty());
+}
+
+TEST(AbilityGrant, HintSvarsAloneChangeNothing)
+{
+    const CardFace hint = lord("S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddSVar$ AE\n"
+                               "SVar:AE:SVar:HasAttackEffect:TRUE\n");
+    EXPECT_TRUE(grantOf(hint).hintOnly);
+    EXPECT_FALSE(grantOf(hint).runs);
+    EXPECT_TRUE(checkStaticLine(hint, hint.statics.value(0)).isEmpty());
+    // A name that is no SVar on the face, or an SVar that is not an AI hint, stays manual.
+    const CardFace missing = lord("S:Mode$ Continuous | Affected$ Creature | AddSVar$ Nope\n");
+    EXPECT_FALSE(grantOf(missing).hintOnly);
+    EXPECT_FALSE(checkStaticLine(missing, missing.statics.value(0)).isEmpty());
+    const CardFace count = lord("S:Mode$ Continuous | Affected$ Creature | AddSVar$ X\n"
+                                "SVar:X:Count$CardPower\n");
+    EXPECT_FALSE(grantOf(count).hintOnly);
+    EXPECT_FALSE(checkStaticLine(count, count.statics.value(0)).isEmpty());
+}
+
+TEST(AbilityGrant, AddSvarBesideTheGrantedLinesAndMixedGrantsRun)
+{
+    const CardFace cover =
+        lord("S:Mode$ Continuous | Affected$ Creature.EnchantedBy | AddAbility$ ABDraw | AddSVar$ D\n"
+             "SVar:ABDraw:AB$ Draw | Cost$ T | NumCards$ 1 | SubAbility$ D\n"
+             "SVar:D:DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose\n");
+    EXPECT_TRUE(grantOf(cover).activatedOnly);
+    EXPECT_TRUE(checkStaticLine(cover, cover.statics.value(0)).isEmpty());
+    const CardFace mixed = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ Mana & Dr\n"
+                                "SVar:Mana:AB$ Mana | Cost$ T | Produced$ G\n"
+                                "SVar:Dr:AB$ Draw | Cost$ 1 | NumCards$ 1\n");
+    const AbilityGrant g = grantOf(mixed);
+    EXPECT_FALSE(g.manaOnly);
+    EXPECT_FALSE(g.activatedOnly);
+    EXPECT_TRUE(g.runs);
+    EXPECT_EQ(g.manaAbilities, QStringList({"Mana"}));
+    EXPECT_EQ(g.activatedAbilities, QStringList({"Dr"}));
+    EXPECT_TRUE(checkStaticLine(mixed, mixed.statics.value(0)).isEmpty());
+}
