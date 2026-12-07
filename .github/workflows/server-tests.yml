@@ -97,3 +97,13 @@ jobs:
       - name: "Run tests"
         shell: bash
         run: ctest --test-dir build --output-on-failure -LE bench -j "$(nproc)"
+
+      - name: "Sim gate (sim_runner Tier A)"
+        shell: bash
+        run: |
+          # Tier A = the synthetic 4-player pod (clean-room scripts in tests/sim/fixtures), 8 turns x 3
+          # fixed seeds. Run it as its own step so a 4P runtime regression is named in the job log, with
+          # per-game telemetry and wall time. Tier B needs FORGE_CARDSFOLDER and stays out of CI.
+          start=$(date +%s)
+          build/tests/sim/sim_runner --gtest_filter='*TierASyntheticPod*'
+          echo "sim_runner Tier A wall time: $(( $(date +%s) - start )) s"
