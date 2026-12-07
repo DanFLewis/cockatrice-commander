@@ -40,17 +40,22 @@ struct AbilityActivation
     QString advisory;
     /// The source card's name, empty for a face-down card.
     QString cardName;
+    /// PW-LOYALTY-COST: the whole cost is one loyalty part (`AddCounter<N/LOYALTY>` / `SubCounter<N/LOYALTY>`), so there is
+    /// nothing to choose and it is paid as the ability is activated (CR 606.4, 602.2b), without a Command_PayCost.
+    bool loyaltyOnlyCost = false;
 };
 
 /// Puts an ability token for ability @p abilityIndex (an index into the face's `A:` lines) of @p source on
 /// @p player's stack. Refuses only what cannot run: a face-down or script-less card, an index that is not an
 /// activated ability, a mana ability (those stay on TapForMana) or a chain the server does not automate.
-/// Costs are never checked here; the token's own Cost$ is offered through Command_PayCost.
+/// A loyalty cost the server pays (loyalty-only, or @p payCost) that would take loyalty below 0 is refused (CR 606.6).
+/// Costs are otherwise never checked here; the token's own Cost$ is offered through Command_PayCost.
 AbilityActivation activateAbility(Server_Player *player,
                                   const rules::CardScriptLibrary &library,
                                   Server_Card *source,
                                   int abilityIndex,
-                                  GameEventStorage &ges);
+                                  GameEventStorage &ges,
+                                  bool payCost = false);
 
 /// What Command_ActivateAbility with `cycle` found on a card in hand.
 struct CyclingCheck
