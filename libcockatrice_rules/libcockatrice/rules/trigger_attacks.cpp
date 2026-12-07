@@ -1,6 +1,7 @@
 #include "trigger_attacks.h"
 
 #include "script_support.h"
+#include "triggers/event_params.h"
 
 #include <QRegularExpression>
 #include <QSet>
@@ -116,7 +117,7 @@ AttacksSpec AttacksSpec::parse(const ScriptAbility &trigger)
         }
     }
     const QString zones = trigger.param(QStringLiteral("TriggerZones")).trimmed();
-    if (!zones.isEmpty() && zones != QLatin1String("Battlefield")) {
+    if (!eventparams::watchZonesSupported(zones)) {
         spec.unsupported.append(QStringLiteral("trigger-zone:TriggerZones.") + zones);
     }
     spec.execute = trigger.param(QStringLiteral("Execute")).trimmed();
