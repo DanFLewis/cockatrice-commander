@@ -88,6 +88,9 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeGoadHandler());
     add(effecthandlers::makeAlterAttributeHandler());
     add(effecthandlers::makeMustBlockHandler());
+    add(effecthandlers::makeLearnHandler());
+    add(effecthandlers::makeEachDamageHandler());
+    add(effecthandlers::makeRemoveFromCombatHandler());
 }
 
 EffectHandlerRegistry &EffectHandlerRegistry::instance()
