@@ -160,7 +160,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Tithe", "Test Toll", "Test Tax", "Test Hard", "Test Leak", "Test Sink", "Test Tariff", "Test Pick", "Test Insight", "Test Energy", "Test Bear",
-                             "Abandon Attachments", "Blood Funnel"}) {
+                             "Abandon Attachments", "Crypt Lurker"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -187,7 +187,7 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        for (const char *rel : {"a/abandon_attachments.txt", "b/blood_funnel.txt"}) { // UNLESS-COSTS real cards
+        for (const char *rel : {"a/abandon_attachments.txt", "c/crypt_lurker.txt"}) { // UNLESS-COSTS real cards
             QFile file(cardsFolder() + QStringLiteral("/") + QString::fromLatin1(rel));
             if (!cardsFolder().isEmpty() && file.open(QIODevice::ReadOnly)) {
                 server.library.addScript(rel, QString::fromUtf8(file.readAll()));
@@ -931,6 +931,7 @@ TEST_F(UnlessPaysTest, AbandonAttachmentsDiscardsThenDrawsTwo)
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
     }
     startGame();
+    ASSERT_EQ(drawCmd(players[0], 3), Response::RespOk);
     Server_Card *spell = place(players[0], "Abandon Attachments", ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);
     const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
@@ -952,6 +953,7 @@ TEST_F(UnlessPaysTest, AbandonAttachmentsDeclinedDrawsNothing)
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
     }
     startGame();
+    ASSERT_EQ(drawCmd(players[0], 3), Response::RespOk);
     Server_Card *spell = place(players[0], "Abandon Attachments", ZoneNames::STACK);
     const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
     ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
@@ -966,72 +968,64 @@ TEST_F(UnlessPaysTest, AbandonAttachmentsWithAnEmptyHandAsksNothing)
     }
     startGame();
     Server_Card *spell = place(players[0], "Abandon Attachments", ZoneNames::STACK);
-    ASSERT_EQ(moveCmd(players[0], zone(players[0], ZoneNames::HAND)->getCards(), ZoneNames::HAND, ZoneNames::GRAVE),
-              Response::RespOk);
     ASSERT_TRUE(zone(players[0], ZoneNames::HAND)->getCards().isEmpty());
     resolveCmd(players[0], spell);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_TRUE(zone(players[0], ZoneNames::HAND)->getCards().isEmpty()) << "can't discard: declined, no draw";
 }
 
-class BloodFunnelTest : public UnlessPaysTest
+class CryptLurkerTest : public UnlessPaysTest
 {
 protected:
-    Server_Card *bear = nullptr;
-    Server_Card *spell = nullptr;
-
-    /// Blood Funnel and (optionally) a creature in play, then a noncreature spell cast from hand; resolves the trigger.
-    void castUnderFunnel(bool withCreature)
+    /// Crypt Lurker enters (cast from hand onto the table) and its trigger resolves to "sacrifice a creature".
+    void enterAndChooseSacrifice(bool withBear)
     {
         startGame();
-        ASSERT_NE(place(players[0], "Blood Funnel", ZoneNames::TABLE), nullptr);
-        if (withCreature) {
-            bear = place(players[0], "Test Bear", ZoneNames::TABLE);
-            ASSERT_NE(bear, nullptr);
+        if (withBear) {
+            ASSERT_NE(place(players[0], "Test Bear", ZoneNames::TABLE), nullptr);
         }
-        Server_Card *inHand = place(players[0], "Test Insight", ZoneNames::HAND);
-        ASSERT_NE(inHand, nullptr);
-        ASSERT_EQ(moveCmd(players[0], {inHand}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
-        ASSERT_EQ(countIn(players[0], ZoneNames::STACK, "Test Insight"), 1);
+        Server_Card *lurker = place(players[0], "Crypt Lurker", ZoneNames::HAND);
+        ASSERT_NE(lurker, nullptr);
+        ASSERT_EQ(moveCmd(players[0], {lurker}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
         const QList<Server_Card *> trigger = offers(players[0]);
         ASSERT_EQ(trigger.size(), 1);
         ASSERT_EQ(resolveCmd(players[0], trigger[0]), Response::RespOk);
+        for (int guard = 0; guard < 3 && game->getPendingResolve() &&
+                            game->getPendingResolve()->spec.kind != PromptSpec::UnlessPay;
+             ++guard) {
+            answer(); // the optional trigger and the generic choice: the first option, "sacrifice a creature"
+        }
+        ASSERT_NE(game->getPendingResolve(), nullptr);
+        ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
     }
+
+    int creaturesInPlay() { return countIn(players[0], ZoneNames::TABLE, "Test Bear") + countIn(players[0], ZoneNames::TABLE, "Crypt Lurker"); }
 };
 
-TEST_F(BloodFunnelTest, PayingSacrificesTheCreatureAndKeepsTheSpell)
+TEST_F(CryptLurkerTest, PayingSacrificesACreatureThenDraws)
 {
     if (cardsFolder().isEmpty()) {
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
     }
-    castUnderFunnel(true);
-    ASSERT_NE(game->getPendingResolve(), nullptr);
-    EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId());
+    enterAndChooseSacrifice(true);
+    const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
     payOrDecline(0);
-    EXPECT_EQ(countIn(players[0], ZoneNames::TABLE, "Test Bear"), 0) << "the creature was sacrificed";
-    EXPECT_EQ(countIn(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
-    EXPECT_EQ(countIn(players[0], ZoneNames::STACK, "Test Insight"), 1) << "paid: the spell is not countered";
-    EXPECT_EQ(undo(players[0]), Response::RespOk);
-    EXPECT_EQ(countIn(players[0], ZoneNames::TABLE, "Test Bear"), 1) << "undo returns the creature";
-}
-
-TEST_F(BloodFunnelTest, DecliningCountersTheSpell)
-{
-    if (cardsFolder().isEmpty()) {
-        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
-    }
-    castUnderFunnel(true);
-    payOrDecline(1);
-    EXPECT_EQ(countIn(players[0], ZoneNames::TABLE, "Test Bear"), 1);
-    EXPECT_EQ(countIn(players[0], ZoneNames::STACK, "Test Insight"), 0) << "countered";
-}
-
-TEST_F(BloodFunnelTest, NoCreatureMeansNoQuestionAndTheSpellIsCountered)
-{
-    if (cardsFolder().isEmpty()) {
-        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
-    }
-    castUnderFunnel(false);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
-    EXPECT_EQ(countIn(players[0], ZoneNames::STACK, "Test Insight"), 0);
+    EXPECT_EQ(creaturesInPlay(), 1) << "one creature was sacrificed";
+    EXPECT_EQ(countIn(players[0], ZoneNames::GRAVE, "Test Bear") + countIn(players[0], ZoneNames::GRAVE, "Crypt Lurker"), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand + 1) << "then drew a card";
+    EXPECT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(creaturesInPlay(), 2) << "undo returns the sacrificed creature";
+}
+
+TEST_F(CryptLurkerTest, DecliningSacrificesNothingAndDrawsNothing)
+{
+    if (cardsFolder().isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    enterAndChooseSacrifice(true);
+    const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    payOrDecline(1);
+    EXPECT_EQ(creaturesInPlay(), 2);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand);
 }
