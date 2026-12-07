@@ -179,6 +179,9 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     facts.isSource = isSource;
     facts.onStackZone = card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::STACK); // I-009
     facts.sourceAttachedTo = sourceAttachedTo;
+    for (const Server_Card *attached : card->getAttachedCards()) {
+        facts.attachedBy.append(reinterpret_cast<quintptr>(attached)); // identity only, safe after the card is gone
+    }
     facts.attacking = card->getAttacking();
     facts.kickedKnown = card->getTimesKicked() >= 0; // recorded by CostPayer when the kicker was paid or declined
     facts.kicked = card->getTimesKicked() > 0;

@@ -437,6 +437,11 @@ void offerTriggers(Server_Game *game,
             if (!prep.face) {
                 continue;
             }
+            // `Card.AttachedBy`, `.EquippedBy`, `.EnchantedBy`: the card judged has this watcher attached to it. The
+            // attachers were recorded with the facts, so a card that already left still answers.
+            const auto attachedToWatcher = [&watcher](const rules::CardFacts &judged) {
+                return watcher.card && judged.attachedBy.contains(reinterpret_cast<quintptr>(watcher.card.data()));
+            };
             if (rule->subjectIsSpell) {
                 context.casterIsController = event.controllerId == watcher.controller->getPlayerId();
                 context.spell.card.youControl = context.casterIsController;
@@ -458,6 +463,7 @@ void offerTriggers(Server_Game *game,
                     facts.youControl = entry.controllerId == watcherId;
                     facts.ownerKnown = entry.ownerId >= 0;
                     facts.youOwn = entry.ownerId == watcherId;
+                    facts.sourceAttachedTo = attachedToWatcher(facts);
                     facts.isSource = watcher.card ? (entry.card && entry.card.data() == watcher.card.data())
                                                   : (watcher.leaverEvent == e && watcher.leaverCard == b);
                     context.batch.append(facts);
@@ -479,6 +485,7 @@ void offerTriggers(Server_Game *game,
                 context.facts = subjectFacts;
                 context.facts.youControl = subjectController == watcher.controller->getPlayerId();
                 context.facts.isSource = isSource;
+                context.facts.sourceAttachedTo = attachedToWatcher(subjectFacts);
                 if (event.ownerId >= 0) {
                     context.facts.ownerKnown = true;
                     context.facts.youOwn = event.ownerId == watcher.controller->getPlayerId();
@@ -496,6 +503,7 @@ void offerTriggers(Server_Game *game,
                     context.damageTargetYours = event.damagedPlayerId == watcherId;
                     context.damageTarget = event.damagedFacts;
                     context.damageTarget.youControl = context.damageTargetYours;
+                    context.damageTarget.sourceAttachedTo = attachedToWatcher(event.damagedFacts);
                     context.damageTarget.isSource = watcher.card && watcher.card.data() == event.damagedCard.data();
                     context.controllerIsTurnPlayer = watcherId == game->getActivePlayer();
                 }
@@ -511,6 +519,7 @@ void offerTriggers(Server_Game *game,
                 if (rule->subjectHasBlocker) {
                     context.blocker = event.blockerFacts;
                     context.blocker.youControl = event.blockerControllerId == watcher.controller->getPlayerId();
+                    context.blocker.sourceAttachedTo = attachedToWatcher(event.blockerFacts);
                     context.blocker.isSource = watcher.card && watcher.card.data() == event.blockerCard.data();
                 }
             }

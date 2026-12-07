@@ -62,9 +62,8 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
     spec.selfOnly = valid == QLatin1String("Card.Self");
     spec.validCard = ValidSelector::parse(valid);
-    // The attachment props are about the source of an effect, not the card that moved, so they mean nothing here.
-    static const QRegularExpression attachment(QStringLiteral("EquippedBy|EnchantedBy|AttachedBy"));
-    if (valid.isEmpty() || !spec.validCard.isSupported() || attachment.match(valid).hasMatch()) {
+    // EquippedBy / EnchantedBy / AttachedBy: the watcher is attached to the card that moved (CardFacts::attachedBy).
+    if (valid.isEmpty() || !spec.validCard.isSupported()) {
         spec.unsupported.append(QStringLiteral("trigger-valid:") + (valid.isEmpty() ? QStringLiteral("(none)") : valid));
     }
     // Watchers sit on the battlefield. A card's own trigger names no zone; any other zone is for a later slice.
