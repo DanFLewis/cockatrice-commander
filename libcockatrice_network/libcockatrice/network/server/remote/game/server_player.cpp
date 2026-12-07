@@ -21,6 +21,7 @@
 #include "server_cardzone.h"
 #include "server_counter.h"
 #include "effect_support.h"
+#include "libcockatrice/protocol/pb/card_attributes.pb.h"
 #include "server_card_effects.h"
 #include "server_combat.h"
 #include "server_enter_copy.h"
@@ -650,6 +651,24 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
 
     Server_Card *card = cardStruct.card;
 
+    // KW-FORETELL (CR 702.143): a card with `K:Foretell` that its owner puts from their hand into exile face down
+    // during their own turn (CR 702.143a) is foretold; cast from exile on a later turn it is priced with its foretell
+    // cost (CostPayer). The {2} that foretelling costs is not charged here: pay it by hand. Any other move of the card
+    // ends it (CardRulesState::resetOnZoneChange).
+    if (game->getAutomateCardEffects() && game->getActivePlayer() == playerId &&
+        startzone->getName() == ZoneNames::HAND && targetzone->getName() == ZoneNames::EXILE &&
+        startzone->getPlayer() == this && targetzone->getPlayer() == this && card->getFaceDown() &&
+        !card->getDestroyOnZoneChange() && !card->isOfferedTrigger()) {
+        if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
+            const serverrules::FaceChoice choice = serverrules::chooseFace(*library, card);
+            if (choice && rules::AltCastSpec::firstSupported(choice.script->faces[choice.face],
+                                                             rules::AltCastSpec::Foretell)
+                                  .kind != rules::AltCastSpec::None) {
+                card->setForetoldEpoch(game->getTurnEpoch());
+            }
+        }
+    }
+
     // Automated card effects: remember cards that enter this player's own battlefield by their own move, so
     // the command handler can offer their enters-the-battlefield triggers once the whole move is done.
     if (game->getAutomateCardEffects() && targetzone->getName() == ZoneNames::TABLE &&
@@ -691,6 +710,7 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                     ges.enqueueGameEvent(notice, playerId);
                 }
                 if (origin == ZoneNames::HAND || origin == ZoneNames::COMMAND) {
+                    game->noteCastForChoice(getPlayerId(), card->getId()); // MODES-AT-CAST: asked once the command is done
                     TriggerEvent event;
                     event.kind = rules::TriggerSpec::Event::SpellCast;
                     event.subject = card;
@@ -702,6 +722,12 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                     event.spell = serverrules::spellFactsOf(*library, card, true);
                     event.eventCmc = event.spell.card.cmcKnown ? event.spell.card.cmc : -1;
                     event.castHistory = game->recordSpellCast(getPlayerId(), event.spell);
+                    // KW-STORM (CR 702.40a): every player's spells cast this turn before this one, counted now,
+                    // before anything is cast in response (TriggerCount$CurrentStormCount). Unknown once the
+                    // history dropped some.
+                    if (const auto history = game->getTurnHistory(); history && !history->castsTruncated) {
+                        event.eventAmount = int(history->casts.size());
+                    }
                     game->noteTriggerEvent(event);
                 }
             }
@@ -926,22 +952,15 @@ Server_Player::cmdMulligan(const Command_Mulligan &cmd, ResponseContainer & /*rc
     return Response::RespOk;
 }
 
-Response::ResponseCode
-Server_Player::cmdDrawCards(const Command_DrawCards &cmd, ResponseContainer & /*rc*/, GameEventStorage &ges)
+void Server_Player::noteDrawEvents(int drawn)
 {
-    if (!game->getGameStarted()) {
-        return Response::RespGameNotStarted;
-    }
-    if (conceded) {
-        return Response::RespContextError;
-    }
-
-    const int before = zones.value(ZoneNames::HAND)->getCards().size();
-    const Response::ResponseCode response = drawCards(ges, cmd.number());
-    // Automated card effects: each card drawn by hand may set off "whenever you draw a card". The card is not named.
-    const int drawn = zones.value(ZoneNames::HAND)->getCards().size() - before;
+    // Automated card effects: each card drawn may set off "whenever you draw a card". The card is not named.
+    // Each event carries which card of the turn it was (`Number$ 2`: the second card drawn this turn), counted from the
+    // per-player draw count the turn history keeps; the history is off (and the triggers too) with automation.
+    const auto history = game->getTurnHistory();
+    const int drawnThisTurn = history ? history->drawn.value(playerId, 0) : 0;
     for (int i = 0; i < drawn && i < 25; ++i) {
-        game->notePlayerEvent(rules::TriggerSpec::Event::Drawn, playerId);
+        game->notePlayerEvent(rules::TriggerSpec::Event::Drawn, playerId, drawnThisTurn - drawn + i + 1);
     }
     // The cards drawn are one batch from the library to the hand; hidden, so only who drew is known.
     if (drawn > 0 && game->getAutomateCardEffects()) {
@@ -958,6 +977,21 @@ Server_Player::cmdDrawCards(const Command_DrawCards &cmd, ResponseContainer & /*
         }
         game->noteZoneBatch(batch);
     }
+}
+
+Response::ResponseCode
+Server_Player::cmdDrawCards(const Command_DrawCards &cmd, ResponseContainer & /*rc*/, GameEventStorage &ges)
+{
+    if (!game->getGameStarted()) {
+        return Response::RespGameNotStarted;
+    }
+    if (conceded) {
+        return Response::RespContextError;
+    }
+
+    const int before = zones.value(ZoneNames::HAND)->getCards().size();
+    const Response::ResponseCode response = drawCards(ges, cmd.number());
+    noteDrawEvents(zones.value(ZoneNames::HAND)->getCards().size() - before);
     return response;
 }
 
@@ -1283,6 +1317,15 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
     }
 
     if (const PendingResolve *pending = game->getPendingResolve()) {
+        if (pending->crewNeeded >= 0) {
+            // KW-CREW-COST: a Crew ability whose cost is not paid yet is not on the stack to resolve; answer or cancel it.
+            Event_GameLogNotice event;
+            event.set_card_name(card->getFaceDown() ? std::string() : card->getName().toStdString());
+            event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+            event.set_reason("choose the crew for the Crew cost first (or cancel the activation)");
+            ges.enqueueGameEvent(event, playerId);
+            return Response::RespContextError;
+        }
         if (pending->casterId != playerId) {
             Event_GameLogNotice event;
             event.set_card_name(card->getFaceDown() ? std::string() : card->getName().toStdString());
@@ -1292,9 +1335,76 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
             ges.enqueueGameEvent(event, playerId);
             return Response::RespContextError;
         }
+        if (pending->castChoice != PendingResolve::NoCastChoice && pending->cardId == card->getId()) {
+            // MODES-AT-CAST: the spell's modes are chosen as it is cast, before anything can resolve it.
+            Event_GameLogNotice event;
+            event.set_card_name(card->getFaceDown() ? std::string() : card->getName().toStdString());
+            event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+            event.set_reason("choose the spell's modes first");
+            ges.enqueueGameEvent(event, playerId);
+            return Response::RespContextError;
+        }
         game->closePrompt(Event_PromptClosed::SUPERSEDED, QStringLiteral("replaced by a new resolve"), ges);
     }
     return advanceResolve(card, stack, {}, ges, nameFromStdString(cmd.face_name()));
+}
+
+void Server_Player::openCastChoice(Server_Card *spell, GameEventStorage &ges)
+{
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    Server_CardZone *stack = zones.value(ZoneNames::STACK);
+    if (!library || !stack || conceded || !game->getAutomateCardEffects() || game->getPendingResolve() ||
+        spell->getFaceDown() || spell->getCastModesChosen() || spell->isOfferedAbility() || spell->isOfferedTrigger()) {
+        return; // a question is already open, or nothing to ask: modes are asked when the spell resolves, as before
+    }
+    ResolveRecord record;
+    PromptCursor cursor;
+    cursor.castProbe = true;
+    const QString reason = CardEffectResolver(game, this, *library).resolve(spell, stack, ges, &record, nullptr, &cursor);
+    if (!reason.isEmpty() || !cursor.needed.valid || !cursor.needed.charmMode) {
+        return;
+    }
+    PendingResolve pending;
+    pending.promptId = game->newPromptId();
+    pending.casterId = playerId;
+    pending.responderId = playerId;
+    pending.cardId = spell->getId();
+    pending.cardName = spell->getName();
+    pending.spec = cursor.needed;
+    pending.deadline = game->promptDeadline();
+    pending.castChoice = PendingResolve::CastModes;
+    game->openPrompt(pending, ges);
+}
+
+Response::ResponseCode
+Server_Player::answerCastChoice(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges)
+{
+    Server_CardZone *stack = zones.value(ZoneNames::STACK);
+    Server_Card *spell = stack ? stack->getCard(pending.cardId) : nullptr;
+    if (!spell || conceded) {
+        game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the spell is no longer on the stack"), ges);
+        return Response::RespContextError;
+    }
+    QStringList texts;
+    for (const PromptOption &option : pending.spec.options) {
+        if (keys.contains(option.key)) {
+            texts.append(option.label);
+        }
+    }
+    game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+    spell->setCastModes(keys);
+    // The chosen modes are shown to everyone through the card's annotation (cleared with the card's other state when
+    // it leaves the stack).
+    static const QString prefix = QStringLiteral("Chosen mode: ");
+    QStringList lines;
+    for (const QString &line : spell->getAnnotation().split(QLatin1Char('\n'))) {
+        if (!line.isEmpty() && !line.startsWith(prefix)) {
+            lines.append(line);
+        }
+    }
+    lines.append(prefix + (texts.isEmpty() ? QStringLiteral("(none)") : texts.join(QStringLiteral(" / "))));
+    setCardAttrHelper(ges, playerId, ZoneNames::STACK, spell->getId(), AttrAnnotation, lines.join(QLatin1Char('\n')));
+    return Response::RespOk;
 }
 
 void Server_Player::drawThenManual(const PendingResolve &pending, const QString &why, GameEventStorage &ges)
@@ -1496,6 +1606,12 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
 
     if (pending.altCostRequest) {
         return answerAltCostPay(pending, keys, ges);
+    }
+    if (pending.crewNeeded >= 0) {
+        return answerCrewCost(pending, keys, ges);
+    }
+    if (pending.castChoice != PendingResolve::NoCastChoice) {
+        return answerCastChoice(pending, keys, ges);
     }
     if (pending.enterCopy) {
         return answerEnterCopy(game, pending, keys, ges); // a card entering as a copy, not a spell on the stack
@@ -1813,7 +1929,11 @@ Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseCo
         return Response::RespNameNotFound;
     }
 
-    const AbilityActivation result = activateAbility(this, *library, card, static_cast<int>(cmd.ability_index()), ges);
+    const AbilityActivation result = cmd.has_ability_key() && !cmd.ability_key().empty()
+                                         ? activateGrantedAbility(this, *library, card,
+                                                                  QString::fromStdString(cmd.ability_key()), ges)
+                                         : activateAbility(this, *library, card, static_cast<int>(cmd.ability_index()), ges,
+                                                           cmd.pay_cost());
     Event_GameLogNotice event;
     event.set_card_name(result.cardName.toStdString());
     if (!result.token) {
@@ -1828,8 +1948,9 @@ Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseCo
     if (!result.advisory.isEmpty()) {
         issues << result.advisory;
     }
-    if (cmd.pay_cost()) {
-        // The same automatic payment as Command_PayCost with no choices: paid only when there is one way to.
+    if (cmd.pay_cost() || result.loyaltyOnlyCost) {
+        // The same automatic payment as Command_PayCost with no choices: paid only when there is one way to. A loyalty
+        // cost has nothing to choose, so it is always paid here (CR 606.4); the client sends no pay_cost for it.
         CostPayRequest payRequest;
         payRequest.hasX = cmd.has_x();
         payRequest.x = cmd.x();
@@ -1851,6 +1972,14 @@ Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseCo
     event.set_value(static_cast<int>(cmd.ability_index()));
     event.set_reason(issues.join(QStringLiteral("; ")).toStdString());
     ges.enqueueGameEvent(event, playerId);
+    if (result.crewNeeded >= 0 && !openCrewPrompt(card, result.token, result.crewNeeded, result.crewOptions, ges)) {
+        // The cost cannot be asked for, so it cannot be paid: the activation does not happen.
+        CardToMove move;
+        move.set_card_id(result.token->getId());
+        Server_CardZone *grave = zones.value(ZoneNames::GRAVE);
+        mutators::moveCard(this, ges, zones.value(ZoneNames::STACK), {&move}, grave, 0, 0);
+        return Response::RespContextError;
+    }
     return Response::RespOk;
 }
 
@@ -2052,9 +2181,11 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
         const QString &castFrom = spell->getCastFromZone();
         const bool alreadyCounted =
             !spell->getFaceDown() && (castFrom == ZoneNames::HAND || castFrom == ZoneNames::COMMAND);
-        if (const QString why =
-                serverrules::castRestriction(game, *library, getPlayerId(), spell, castFrom, alreadyCounted);
-            !why.isEmpty()) {
+        QString why = serverrules::castRestriction(game, *library, getPlayerId(), spell, castFrom, alreadyCounted);
+        if (why.isEmpty()) {
+            why = serverrules::castTimingRefusal(game, *library, getPlayerId(), spell); // FLASH-TIMING
+        }
+        if (!why.isEmpty()) {
             Event_GameLogNotice refusal;
             refusal.set_notice_type(Event_GameLogNotice::CAST_RESTRICTED);
             refusal.set_card_id(spell->getId());
@@ -2150,35 +2281,156 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
         recordPayment(spell, result, ges);
     }
     if (result.altPick.needed && !cmd.preview() && result.outcome == CostPayResult::NotPaid) {
-        if (game->getPendingResolve()) {
+        if (!openCostPrompt(spell, result, request, ges)) {
             re->add_issues("another question is waiting for an answer; answer it, then pay again");
-        } else {
-            PendingResolve pending;
-            pending.promptId = game->newPromptId();
-            pending.casterId = playerId;
-            pending.responderId = playerId;
-            pending.cardId = spell->getId();
-            pending.cardName = result.cardName;
-            pending.spec.kind = result.altPick.players ? PromptSpec::PickMode : PromptSpec::PickCards;
-            pending.spec.min = result.altPick.count;
-            pending.spec.max = result.altPick.count;
-            pending.spec.text = result.altPick.text;
-            for (const CostPayResult::AltPickOption &option : result.altPick.options) {
-                PromptOption o;
-                o.key = QStringLiteral("%1%2").arg(result.altPick.players ? 'p' : 'c').arg(option.id);
-                o.label = option.label;
-                if (!result.altPick.players) {
-                    o.playerId = option.playerId;
-                    o.zoneName = option.zone;
-                    o.cardId = option.id;
-                }
-                pending.spec.options.append(o);
-            }
-            pending.deadline = game->promptDeadline();
-            pending.altCostRequest = std::make_shared<CostPayRequest>(request);
-            game->openPrompt(pending, ges);
         }
     }
+    return Response::RespOk;
+}
+
+bool Server_Player::openCostPrompt(Server_Card *spell, const CostPayResult &result, CostPayRequest request, GameEventStorage &ges)
+{
+    if (game->getPendingResolve()) {
+        return false;
+    }
+    PendingResolve pending;
+    pending.promptId = game->newPromptId();
+    pending.casterId = playerId;
+    pending.responderId = playerId;
+    pending.cardId = spell->getId();
+    pending.cardName = result.cardName;
+    pending.spec.kind = result.altPick.players ? PromptSpec::PickMode : PromptSpec::PickCards;
+    pending.spec.min = result.altPick.convoke ? 0 : result.altPick.count; // convoke: any number, none included
+    pending.spec.max = result.altPick.count;
+    pending.spec.text = result.altPick.text;
+    for (const CostPayResult::AltPickOption &option : result.altPick.options) {
+        PromptOption o;
+        o.key = QStringLiteral("%1%2").arg(result.altPick.players ? 'p' : 'c').arg(option.id);
+        o.label = option.label;
+        if (!result.altPick.players) {
+            o.playerId = option.playerId;
+            o.zoneName = option.zone;
+            o.cardId = option.id;
+        }
+        pending.spec.options.append(o);
+    }
+    pending.deadline = game->promptDeadline();
+    request.convokePrompt = result.altPick.convoke;
+    pending.altCostRequest = std::make_shared<CostPayRequest>(request);
+    game->openPrompt(pending, ges);
+    return true;
+}
+
+bool Server_Player::openCrewPrompt(Server_Card *vehicle,
+                                   Server_Card *token,
+                                   int needed,
+                                   const QList<CrewCandidate> &options,
+                                   GameEventStorage &ges)
+{
+    if (game->getPendingResolve()) {
+        return false;
+    }
+    PendingResolve pending;
+    pending.promptId = game->newPromptId();
+    pending.casterId = playerId;
+    pending.responderId = playerId;
+    pending.cardId = token->getId();
+    pending.cardName = vehicle->getName();
+    pending.crewNeeded = needed;
+    pending.crewVehicleId = vehicle->getId();
+    pending.spec.kind = PromptSpec::PickCards;
+    pending.spec.min = needed > 0 ? 1 : 0;
+    pending.spec.max = int(options.size());
+    pending.spec.text = QStringLiteral("Crew %1: tap untapped creatures with total power %1 or greater").arg(needed);
+    for (const CrewCandidate &candidate : options) {
+        PromptOption o;
+        o.key = QStringLiteral("c%1").arg(candidate.card->getId());
+        o.label = QStringLiteral("%1 (power %2)").arg(candidate.card->getName()).arg(candidate.power);
+        o.playerId = playerId;
+        o.zoneName = ZoneNames::TABLE;
+        o.cardId = candidate.card->getId();
+        pending.spec.options.append(o);
+    }
+    pending.deadline = game->promptDeadline();
+    game->openPrompt(pending, ges);
+    return true;
+}
+
+Response::ResponseCode
+Server_Player::answerCrewCost(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges)
+{
+    Server_CardZone *stack = zones.value(ZoneNames::STACK);
+    Server_CardZone *table = zones.value(ZoneNames::TABLE);
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    Server_Card *token = stack ? stack->getCard(pending.cardId) : nullptr;
+    Server_Card *vehicle = table ? table->getCard(pending.crewVehicleId) : nullptr;
+    if (!token || !vehicle || conceded || !library || vehicle->getName() != pending.cardName) {
+        game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the Vehicle is no longer on the battlefield"), ges);
+        return Response::RespContextError;
+    }
+    // Judge the answer against the board as it is now; nothing changes until it is a complete payment.
+    QList<CrewCandidate> candidates;
+    const QString problem = crewCandidates(this, *library, vehicle, pending.crewNeeded, candidates);
+    QList<Server_Card *> crew;
+    qint64 total = 0;
+    QString refusal = problem;
+    if (refusal.isEmpty()) {
+        for (const QString &key : keys) {
+            bool found = false;
+            for (const CrewCandidate &candidate : candidates) {
+                if (candidate.card->getId() == key.mid(1).toInt() && !crew.contains(candidate.card)) {
+                    crew.append(candidate.card);
+                    total += candidate.power;
+                    found = true;
+                }
+            }
+            if (!found) {
+                refusal = QStringLiteral("a chosen creature can no longer crew");
+            }
+        }
+        if (refusal.isEmpty() && total < pending.crewNeeded) {
+            refusal = QStringLiteral("the chosen creatures have total power %1; crewing needs %2")
+                          .arg(total)
+                          .arg(pending.crewNeeded);
+        }
+    }
+    if (!refusal.isEmpty()) {
+        // The question stays open: choose again, or cancel to drop the activation. Nothing was tapped.
+        Event_GameLogNotice notice;
+        notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+        notice.set_card_id(vehicle->getId());
+        notice.set_card_name(vehicle->getName().toStdString());
+        notice.set_reason(refusal.toStdString());
+        ges.enqueueGameEvent(notice, playerId);
+        return Response::RespContextError;
+    }
+    game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+    // CR 702.122a / 602.2b: tapping the crew is the cost, paid now, before the ability can be responded to.
+    ManaRecord record;
+    record.kind = ManaRecord::PayCost;
+    record.cardId = token->getId();
+    record.cardName = token->getName();
+    record.crewRecorded = true;
+    QStringList names;
+    for (Server_Card *member : crew) {
+        mutators::setCardTapped(this, ges, member, true, true);
+        record.tappedIds.append(member->getId());
+        record.tappedNames.append(member->getName());
+        names << member->getName();
+    }
+    manaHistory.append(record);
+    ++manaActionsRecorded;
+    while (manaHistory.size() > MAX_MANA_HISTORY) {
+        manaHistory.removeFirst();
+    }
+    Event_GameLogNotice event;
+    event.set_notice_type(Event_GameLogNotice::COST_PAID);
+    event.set_card_id(token->getId());
+    event.set_card_name(vehicle->getName().toStdString());
+    event.set_zone_name(ZoneNames::STACK);
+    event.set_value(int(total));
+    event.set_reason(QStringLiteral("crewed with %1").arg(names.join(QStringLiteral(", "))).toStdString());
+    ges.enqueueGameEvent(event, playerId);
     return Response::RespOk;
 }
 
@@ -2227,16 +2479,29 @@ Server_Player::answerAltCostPay(const PendingResolve &pending, const QStringList
         return Response::RespContextError;
     }
     CostPayRequest request = *pending.altCostRequest;
-    request.hasAltPicks = true;
-    request.altPicks.clear();
-    for (const QString &key : keys) {
-        request.altPicks.append(key.mid(1).toInt());
+    if (request.convokePrompt) {
+        // KW-CONVOKE: the answer is the creatures to tap (none is fine); the alternative-cost picks, if any, stay.
+        request.convokePrompt = false;
+        request.convokeAnswered = true;
+        request.convokePicks.clear();
+        for (const QString &key : keys) {
+            request.convokePicks.append(key.mid(1).toInt());
+        }
+    } else {
+        request.hasAltPicks = true;
+        request.altPicks.clear();
+        for (const QString &key : keys) {
+            request.altPicks.append(key.mid(1).toInt());
+        }
     }
     game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
     const CostPayResult result = CostPayer(game, this, library).pay(spell, request, manaHistory, &ges);
     if (result.outcome == CostPayResult::Paid) {
         recordPayment(spell, result, ges);
         return Response::RespOk;
+    }
+    if (result.outcome == CostPayResult::NotPaid && result.altPick.needed && openCostPrompt(spell, result, request, ges)) {
+        return Response::RespOk; // the next question of the same payment (an alternative-cost pick, then the convoke creatures)
     }
     Event_GameLogNotice notice;
     notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);

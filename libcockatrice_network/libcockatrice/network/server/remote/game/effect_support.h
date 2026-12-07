@@ -45,6 +45,8 @@ struct TokenPlan
     rules::TokenEffect::Attacking attacking = rules::TokenEffect::Attacking::None; ///< TokenAttacking$
     int attackPlayerId = -1;
     bool attackPlaneswalkers = false;
+    rules::TokenEffect::EndStep atEot = rules::TokenEffect::EndStep::None; ///< AtEOT$
+    bool rememberTokens = false;                                           ///< RememberTokens$ True
     int total = 0;
 };
 
@@ -122,7 +124,8 @@ const Server_Card *blockingReplacer(const rules::CardScriptLibrary &library,
                                     const Server_Card *affected = nullptr,
                                     const QString &origin = {},
                                     const QString &destination = {},
-                                    bool appliesPrevention = false);
+                                    bool appliesPrevention = false,
+                                    bool appliesDamageAmount = false);
 
 /// COUNTER-REPLACE: how many counters of @p counterType really land when @p count are put on @p target (a permanent
 /// @p targetController controls) by an effect the server automates, after every face-up battlefield line the layer
@@ -164,7 +167,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
 /// REPL-S4: damage of @p amount is about to be dealt to @p card on @p controller's battlefield. Uses up the card's
 /// prevention shields (PreventDamage) against it, records one undo step per shield touched in @p record, tells the
 /// players (DAMAGE_PREVENTED, sent to @p noticePlayerId's view) and returns how much is prevented. Manual damage
-/// never calls this.
+/// never calls this. A null @p card is the shield on the player himself (card id -1).
 int usePreventShields(Server_Game *game,
                       Server_Player *controller,
                       const Server_Card *card,
@@ -188,6 +191,24 @@ bool effectPreventsDamage(Server_Game *game,
                           int amount,
                           bool combat,
                           QString *effectName);
+
+/// DAMAGE-AMOUNT: the damage that really lands when @p amount from @p source (controlled by @p sourceControllerId) is
+/// dealt to @p victim, or to @p victimCard on its battlefield, after every face-up permanent's DamageAmountLine
+/// (doubling, "prevent N of that damage"). Prevent-N comes off first (the affected player orders the lines, so the
+/// server takes the order that deals least), then every doubling line doubles what is left. @p prevented gets how much
+/// was stopped and @p preventedBy the name of a preventing card. Nothing is changed on the board, so there is no undo
+/// step; manual damage never calls this. Callers that don't apply it must pass `appliesDamageAmount = false` to
+/// blockingReplacer so the line still refuses automation. Call after effectPreventsDamage said no.
+int replacedDamageAmount(Server_Game *game,
+                         const rules::CardScriptLibrary &library,
+                         const Server_Card *source,
+                         int sourceControllerId,
+                         const Server_Player *victim,
+                         const Server_Card *victimCard,
+                         int amount,
+                         bool combat,
+                         int *prevented = nullptr,
+                         QString *preventedBy = nullptr);
 
 /// REPL-UNTAP: the tapped permanents (player id, card id) of @p activePlayerId that a face-up permanent's supported
 /// `Event$ Untap | Layer$ CantHappen` line (rules::ReplacementSpec::UntapPrevention) keeps from untapping in that

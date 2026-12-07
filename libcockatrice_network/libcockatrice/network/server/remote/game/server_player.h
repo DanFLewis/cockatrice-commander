@@ -10,6 +10,7 @@
 #include <qtmetamacros.h>
 
 struct PendingResolve;
+struct CrewCandidate;
 
 class GameEventStorage;
 class ServerInfo_User;
@@ -114,6 +115,9 @@ public:
     QString getPlayerName() const;
 
     Response::ResponseCode drawCards(GameEventStorage &ges, int number);
+    /// Notes the trigger events of @p drawn cards this player just drew (one Drawn per card, numbered by the turn's
+    /// draw count, and the library-to-hand batch). A hand-made draw and a resolved Draw effect both call it.
+    void noteDrawEvents(int drawn);
     /// Command_ActivateAbility with `cycle`: pay a plain Cycling cost, discard the card from hand, draw.
     Response::ResponseCode cycleFromHand(const Command_ActivateAbility &cmd, GameEventStorage &ges);
     /// Command_ActivateAbility with `unearth` (ALT-S2): pay the Unearth cost, return the card from the graveyard to the
@@ -197,8 +201,15 @@ public:
     cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     /// Records a made payment in the mana history and logs it.
     void recordPayment(Server_Card *spell, const CostPayResult &result, GameEventStorage &ges);
+    /// Opens the prompt a PayCost result asks for (an alternative-cost pick, or the convoke creatures); false when another question is open.
+    bool openCostPrompt(Server_Card *spell, const CostPayResult &result, CostPayRequest request, GameEventStorage &ges);
     /// ALT-COST-PICK: the answer to the pick prompt of a spell's alternative cost: pays the cost with it.
     Response::ResponseCode answerAltCostPay(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
+    /// KW-CREW-COST: opens the question that pays a Crew ability's cost, on the ability @p token of @p vehicle.
+    bool openCrewPrompt(Server_Card *vehicle, Server_Card *token, int needed, const QList<CrewCandidate> &options,
+                        GameEventStorage &ges);
+    /// KW-CREW-COST: the answer to that question: taps the chosen creatures as the cost (one undo unit, Command_UndoMana).
+    Response::ResponseCode answerCrewCost(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
     Response::ResponseCode
     cmdDeclareAttacker(const Command_DeclareAttacker &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     Response::ResponseCode
@@ -217,6 +228,10 @@ public:
                                           const QString &faceName = {});
     /// PROMPT-AFTER: @p pending (already closed unanswered) listed cards an earlier Draw link would draw. Performs the
     /// links up to and including that draw as one undoable resolve and leaves the spell on the stack for the rest.
+    /// MODES-AT-CAST: asks the caster of @p spell (just put on the stack) for the modes a Charm spell takes, as part of
+    /// casting it (CR 601.2b). Opens nothing unless the spell is a Charm that needs the choice and no other prompt is open.
+    void openCastChoice(Server_Card *spell, GameEventStorage &ges);
+    Response::ResponseCode answerCastChoice(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
     void drawThenManual(const PendingResolve &pending, const QString &why, GameEventStorage &ges);
     Response::ResponseCode cmdChangeZoneProperties(const Command_ChangeZoneProperties &cmd,
                                                    ResponseContainer &rc,

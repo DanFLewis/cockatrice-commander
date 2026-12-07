@@ -97,11 +97,32 @@ struct CardRulesState
     /// Not continuously controlled since its controller's turn began (rule 302.6). Z: any reset; R: summoning_sick
     /// on the battlefield; U: no, kept live (restoreCardState re-sends it as an attribute event).
     bool summoningSick = false;
+    /// HASTE-SICKNESS: the effective Haste last reported to clients (AttrHasHaste / has_haste), so a change is sent once.
+    /// Z: any reset; R: has_haste (recomputed from the board); U: no, kept live (recomputed after the undo).
+    bool hasteReported = false;
     /// Damage marked this turn. Z: any reset; R: damage; U: no, kept live (restoreCardState re-sends it as an attribute event).
     int damage = 0;
     /// Name of the card this permanent is a copy of (COPY-S1b), empty when it is not a copy. Z: any reset;
     /// R: copy_of; U: yes.
     QString copyOf;
+    /// ETB-CLONE-MODS: the exceptions an enters-as-a-copy replacement applied (CR 707.9), part of the copiable values:
+    /// types and keywords added, and set power/toughness. Empty when there are none. Z: any reset (with copyOf);
+    /// R: through the granted keywords, the "Copy of:" annotation and the copied P/T the server computes; U: yes
+    /// (restore() copies the struct; the Copy undo step puts the before value back).
+    struct CopyMods
+    {
+        QStringList addTypes;
+        QStringList addKeywords;
+        bool setsPower = false;
+        bool setsToughness = false;
+        int power = 0;
+        int toughness = 0;
+        [[nodiscard]] bool isEmpty() const
+        {
+            return addTypes.isEmpty() && addKeywords.isEmpty() && !setsPower && !setsToughness;
+        }
+    };
+    CopyMods copyMods;
     /// ETB-COPY: the server dealt with this card's "enters as a copy" replacement. Z: any reset; R: no; U: yes.
     bool etbReplacementApplied = false;
     /// The card's `etbCounter` keywords were applied for this entry. Z: any reset; R: no; U: yes.
@@ -120,6 +141,22 @@ struct CardRulesState
     /// Z: on any move to a zone other than the stack; R: no; U: yes.
     QString castFromZone;
     int castTaxOwed = 0;
+    /// KW-FORETELL, server-only: the game's turn epoch in which this card was foretold (CR 702.143: put face down in
+    /// exile from its owner's hand), -1 when it was not. Read when the card is cast from exile, which prices it with
+    /// its foretell cost on a later turn. Z: cleared on any zone change except exile -> stack (the spell stays foretold
+    /// while it is cast); R: no (server-only; the face-down card is all a client sees); U: yes (whole-struct snapshot).
+    int foretoldEpoch = -1;
+    /// KW-ETBCOUNTER, server-only: the zone the permanent was cast from, kept while it is on the battlefield after
+    /// resolving from the stack (empty: it was not cast, e.g. put onto the battlefield). Z: set on stack -> battlefield
+    /// from castFromZone, cleared on any other zone change; R: no (server-only); U: yes (whole-struct snapshot).
+    QString enteredCastFrom;
+    /// MODES-AT-CAST: the modes (Charm `Choices$` SVar names) the caster chose when casting this spell (CR 601.2b) and
+    /// whether a choice was made (an empty list can be a real "no mode" choice). Fixed while the spell is on the stack;
+    /// the resolver reads them instead of asking. Z: on a move onto a stack from elsewhere and on any move to a zone
+    /// other than the stack; R: no (the chosen-mode text is in the annotation, which is sent, and an unanswered
+    /// prompt is re-sent with the pending prompt); U: yes (the whole rules state is snapshotted).
+    QStringList castModes;
+    bool castModesChosen = false;
     /// ALT-S2, server-only: the permanent came back with Unearth. Z: on any move off the battlefield; R: no; U: yes.
     bool unearthed = false;
     /// X-PAID, server-only: the X CostPayer charged (-1: none). Z: on a move onto a stack from elsewhere and on a move
@@ -131,7 +168,18 @@ struct CardRulesState
     /// GIFT, server-only: who the caster promised the gift to when CostPayer asked (-2: unknown, a manual cast; -1: no
     /// gift; otherwise the opponent's player id). Z, R, U as timesKicked; copied by a copied spell (707.10).
     int giftPromisedTo = -2;
+    /// DICE-AND-COINS, server-only, on the resolving spell or ability: the results the planner already rolled for it, by roll
+    /// number, so planning again after a prompt answer keeps them instead of re-rolling. Z: any zone change; R: no (server-only,
+    /// the roll is announced when the effect runs); U: nothing to undo (undo never rolls, and the spell has left the stack).
+    QMap<int, int> rolledResults;
+    /// FIZZLE-SINGLE-TARGET: targets of this stack object that were legal when their arrows were drawn and then left
+    /// their zone (the arrow is deleted with them). Server-side only; reset on any zone change.
+    int vanishedTargets = 0;
     bool buybackPaid = false;
+    /// KW-EVOKE, server-only: CostPayer charged the card's evoke cost (CR 702.74), so its enters trigger sacrifices it.
+    /// Z, R, U as buybackPaid (set by the payment, cleared by its undo); read while the card is on the stack or
+    /// battlefield.
+    bool evoked = false;
     /// COST-PAID-LKI, server-only, on an ability token: the permanents its cost sacrificed and the cards it discarded,
     /// as they were when the cost was paid (`Sacrificed$CardPower`, `Discarded$CardManaCost`). Empty/unset: the server
     /// did not pay that part. Z: same as xPaid (a new stack entry, or a move to any zone but the stack and the
@@ -157,6 +205,16 @@ struct CardRulesState
     /// never changes whether a permanent exists; the Phases handler's own undo clears what it set).
     bool phasedOut = false;
     bool phasedOutIndirectly = false;
+    /// PUMP-HIDDEN-KW, server-only: the card's `doesntUntap` mark was put there by "doesn't untap during its controller's
+    /// next untap step", so the controller's next untap-all clears it instead of keeping it. A manual doesn't-untap
+    /// toggle leaves this false. Z: any reset (resetState also clears doesntUntap itself); R: through the doesnt_untap
+    /// attribute (the mark is on the card, this only says it is one-shot); U: yes (restore() with the snapshot; the
+    /// Pump step's own undo puts the attribute back).
+    bool doesntUntapOnce = false;
+    /// OPT-ATTACK-COST: the permanent was exerted (an OptionalAttackCost offer was resolved) and has not yet skipped its
+    /// controller's next untap step; that step clears it. Z: any reset and any move off the battlefield; R: exerted;
+    /// U: yes.
+    bool exerted = false;
     /// TRIGGERED-CARD-DEFINED: how many times this object changed zone (rule 400.7: each move makes a new object). An
     /// event record remembers the count to tell whether the card it names is still the same object. Z: counts the
     /// move, never cleared; R: no (server-only); U: yes (restore() brings the count back with the zone).
@@ -329,6 +387,14 @@ public:
     {
         return rules.phasedOut;
     }
+    bool getExerted() const
+    {
+        return rules.exerted;
+    }
+    void setExerted(bool value)
+    {
+        rules.exerted = value;
+    }
     /// PHASING: phased out because the permanent it is attached to did; it phases in with that permanent only.
     bool getPhasedOutIndirectly() const
     {
@@ -338,6 +404,14 @@ public:
     {
         return doesntUntap;
     }
+    bool getDoesntUntapOnce() const
+    {
+        return rules.doesntUntapOnce;
+    }
+    void setDoesntUntapOnce(bool once)
+    {
+        rules.doesntUntapOnce = once;
+    }
     bool getDestroyOnZoneChange() const
     {
         return destroyOnZoneChange;
@@ -346,6 +420,32 @@ public:
     {
         rules.castFromZone = fromZone;
         rules.castTaxOwed = taxOwed;
+    }
+    const QString &getEnteredCastFrom() const
+    {
+        return rules.enteredCastFrom;
+    }
+    /// MODES-AT-CAST: the modes chosen at cast (valid when getCastModesChosen()).
+    bool getCastModesChosen() const
+    {
+        return rules.castModesChosen;
+    }
+    const QStringList &getCastModes() const
+    {
+        return rules.castModes;
+    }
+    void setCastModes(const QStringList &modes)
+    {
+        rules.castModes = modes;
+        rules.castModesChosen = true;
+    }
+    int getForetoldEpoch() const
+    {
+        return rules.foretoldEpoch;
+    }
+    void setForetoldEpoch(int epoch)
+    {
+        rules.foretoldEpoch = epoch;
     }
     int getXPaid() const
     {
@@ -414,6 +514,14 @@ public:
     {
         return rules.buybackPaid;
     }
+    bool isEvoked() const
+    {
+        return rules.evoked;
+    }
+    void setEvoked(bool value)
+    {
+        rules.evoked = value;
+    }
     const std::optional<QList<rules::CardFacts>> &getPaidSacrificed() const
     {
         return rules.paidSacrificed;
@@ -426,6 +534,22 @@ public:
     {
         rules.paidSacrificed = std::move(sacrificed);
         rules.paidDiscarded = std::move(discarded);
+    }
+    std::optional<int> getRolledResult(int rollNumber) const
+    {
+        return rules.rolledResults.contains(rollNumber) ? std::optional<int>(rules.rolledResults.value(rollNumber)) : std::nullopt;
+    }
+    void setRolledResult(int rollNumber, int value)
+    {
+        rules.rolledResults.insert(rollNumber, value);
+    }
+    int getVanishedTargets() const
+    {
+        return rules.vanishedTargets;
+    }
+    void setVanishedTargets(int count)
+    {
+        rules.vanishedTargets = count;
     }
     int getGiftPromisedTo() const
     {
@@ -607,6 +731,14 @@ public:
     {
         rules.copyOf = value;
     }
+    const CardRulesState::CopyMods &getCopyMods() const
+    {
+        return rules.copyMods;
+    }
+    void setCopyMods(const CardRulesState::CopyMods &mods)
+    {
+        rules.copyMods = mods;
+    }
     bool getEtbReplacementApplied() const
     {
         return rules.etbReplacementApplied;
@@ -757,6 +889,14 @@ public:
     void setActiveFace(const QString &_activeFace)
     {
         rules.activeFace = _activeFace;
+    }
+    bool getHasteReported() const
+    {
+        return rules.hasteReported;
+    }
+    void setHasteReported(bool haste)
+    {
+        rules.hasteReported = haste;
     }
     void setSummoningSick(bool sick)
     {

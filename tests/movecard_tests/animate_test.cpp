@@ -20,6 +20,9 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <QFile>
+#include <QProcessEnvironment>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -28,6 +31,7 @@
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/animate_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
@@ -99,10 +103,23 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
+/// The real script of @p file ("a/azorius_keyrune.txt"), or an empty string when FORGE_CARDSFOLDER is unset.
+QString realScript(const QString &file)
+{
+    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    QFile f(folder + "/" + file);
+    return !folder.isEmpty() && f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+}
+
+const char *kRealScripts[][2] = {
+    {"a/azorius_keyrune.txt", "keyrune"},
+    {"a/amoeboid_changeling.txt", "changeling"},
+};
+
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Awaken", "Test Awaken", "Test Bless", "Test Forever", "Test Rally", "Test Rally Forever", "Test Hostly", "Test Stay"}) {
+    for (const char *name : {"Test Awaken", "Test Awaken", "Test Bless", "Test Forever", "Test Rally", "Test Rally Forever", "Test Hostly", "Test Stay", "Azorius Keyrune", "Amoeboid Changeling"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -127,6 +144,12 @@ protected:
         rng = &testRng;
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
+        }
+        for (const auto &[file, name] : kRealScripts) {
+            const QString text = realScript(file);
+            if (!text.isEmpty()) {
+                server.library.addScript(name, text);
+            }
         }
         for (int i = 0; i < 2; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -253,6 +276,20 @@ protected:
         return {};
     }
 
+    /// Activates ability @p index of @p card and resolves the token it puts on the stack.
+    Response::ResponseCode activateAndResolve(Server_Player *player, Server_Card *card, int index, GameEventStorage &ges)
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_ability_index(index);
+        ResponseContainer rc(0);
+        const Response::ResponseCode code = player->cmdActivateAbility(cmd, rc, ges);
+        if (code != Response::RespOk) {
+            return code;
+        }
+        return resolve(player, player->getZones().value(ZoneNames::STACK)->getCards().last(), ges);
+    }
+
     static Response::ResponseCode undoResolve(Server_Player *player)
     {
         Command_UndoResolve cmd;
@@ -273,9 +310,12 @@ TEST_F(AnimateTest, SupportCheck)
     EXPECT_TRUE(reasons("SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Duration$ Permanent").isEmpty());
     EXPECT_FALSE(reasons("SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Duration$ UntilHostLeavesPlay").isEmpty());
     EXPECT_TRUE(reasons("SP$ AnimateAll | ValidCards$ Land | Power$ 3 | Toughness$ 3").isEmpty());
-    EXPECT_FALSE(reasons("SP$ Animate | Defined$ Self | Power$ 3 | Toughness$ 3 | Colors$ Red").isEmpty());
+    EXPECT_TRUE(reasons("SP$ Animate | Defined$ Self | Power$ 3 | Toughness$ 3 | Colors$ Red").isEmpty());
+    EXPECT_FALSE(reasons("SP$ Animate | Defined$ Self | Power$ 3 | Toughness$ 3 | Colors$ ChosenColor").isEmpty());
+    EXPECT_FALSE(reasons("SP$ Animate | Defined$ Self | RemoveAllAbilities$ True").isEmpty());
     EXPECT_FALSE(reasons("SP$ Animate | Defined$ Self | Power$ 3 | Toughness$ 3 | Abilities$ Foo").isEmpty());
-    EXPECT_FALSE(reasons("SP$ Animate | Defined$ Self | Power$ 3 | Toughness$ 3 | RemoveCreatureTypes$ True").isEmpty());
+    EXPECT_TRUE(reasons("SP$ Animate | Defined$ Self | Power$ 3 | Toughness$ 3 | RemoveCreatureTypes$ True").isEmpty());
+    EXPECT_TRUE(reasons("SP$ Animate | Defined$ Self | Types$ Artifact | RemoveCardTypes$ True").isEmpty());
 }
 
 TEST_F(AnimateTest, AnimatesALandUntilTheTurnEndsAndUndoTakesItBack)
@@ -422,3 +462,120 @@ TEST_F(AnimateTest, AnimateAllPermanentCoversEveryBattlefieldAndKeepsPastTheTurn
 }
 
 } // namespace
+
+TEST_F(AnimateTest, RealCardTurnsAnArtifactIntoAColouredCreatureUntilTheTurnEndsAndUndoTakesItBack)
+{
+    if (realScript("a/azorius_keyrune.txt").isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    Server_Card *pit = put(players[0], "Azorius Keyrune", ZoneNames::TABLE);
+    ASSERT_NE(pit, nullptr);
+    EXPECT_FALSE(serverrules::factsOf(server.library, pit, true).types.contains("Creature"));
+    EXPECT_TRUE(serverrules::factsOf(server.library, pit, true).colors.isEmpty());
+    GameEventStorage ges;
+    ASSERT_EQ(activateAndResolve(players[0], pit, 1, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    game->recomputeStatics(ges);
+    rules::CardFacts facts = serverrules::factsOf(server.library, pit, true);
+    EXPECT_TRUE(facts.types.contains("Creature"));
+    EXPECT_TRUE(facts.types.contains("Artifact")); // layer 4 added Creature and Bird; it is still an artifact
+    EXPECT_TRUE(facts.types.contains("Bird"));
+    EXPECT_TRUE(facts.colorsKnown);
+    EXPECT_EQ(facts.colors, (QStringList{"White", "Blue"})); // layer 5 set the colours
+    EXPECT_NE(game->eotSummaryOf(0, pit->getId()).indexOf("White Blue"), -1);
+    ServerInfo_Card info;
+    pit->getInfo(&info);
+    EXPECT_NE(QString::fromStdString(info.eot_buffs()).indexOf("becomes White Blue"), -1);
+    EXPECT_EQ(pit->getPT(), QString("2/2"));
+
+    // The effect ends with the turn.
+    game->setActivePlayer(1);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    facts = serverrules::factsOf(server.library, pit, true);
+    EXPECT_FALSE(facts.types.contains("Creature"));
+    EXPECT_TRUE(facts.colors.isEmpty());
+    EXPECT_TRUE(QString::fromStdString([&] { ServerInfo_Card i; pit->getInfo(&i); return i.eot_buffs(); }()).isEmpty());
+
+    // Undo takes a fresh resolve back.
+    game->setActivePlayer(0);
+    GameEventStorage ges2;
+    ASSERT_EQ(activateAndResolve(players[0], pit, 1, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    facts = serverrules::factsOf(server.library, pit, true);
+    EXPECT_FALSE(facts.types.contains("Creature"));
+    EXPECT_TRUE(facts.colors.isEmpty());
+}
+
+TEST_F(AnimateTest, RealCardTargetCreatureLosesItsCreatureTypesUntilTheTurnEnds)
+{
+    if (realScript("a/amoeboid_changeling.txt").isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    Server_Card *changeling = put(players[0], "Amoeboid Changeling", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(changeling, nullptr);
+    ASSERT_NE(bear, nullptr);
+    EXPECT_TRUE(serverrules::factsOf(server.library, bear, false).types.contains("Bear"));
+
+    // Ability 1: "Target creature loses all creature types" (RemoveCreatureTypes$, Types$ Creature).
+    const auto run = [&](GameEventStorage &ges) {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(changeling->getId());
+        cmd.set_ability_index(1);
+        ResponseContainer rc(0);
+        EXPECT_EQ(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk) << refusalOf(ges).toStdString();
+        Server_Card *token = players[0]->getZones().value(ZoneNames::STACK)->getCards().last();
+        EXPECT_EQ(arrow(players[0], token, bear), Response::RespOk);
+        return resolve(players[0], token, ges);
+    };
+    GameEventStorage ges;
+    ASSERT_EQ(run(ges), Response::RespOk) << refusalOf(ges).toStdString();
+    rules::CardFacts facts = serverrules::factsOf(server.library, bear, false);
+    EXPECT_TRUE(facts.types.contains("Creature"));
+    EXPECT_FALSE(facts.types.contains("Bear")); // layer 4: the creature subtype is gone
+    ServerInfo_Card info;
+    bear->getInfo(&info);
+    EXPECT_NE(QString::fromStdString(info.eot_buffs()).indexOf("loses its subtypes"), -1);
+
+    // It ends with the turn.
+    game->setActivePlayer(1);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(serverrules::factsOf(server.library, bear, false).types.contains("Bear"));
+
+    // Undo takes a fresh resolve back.
+    game->setActivePlayer(0);
+    changeling->setTapped(false);
+    GameEventStorage ges2;
+    ASSERT_EQ(run(ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    EXPECT_FALSE(serverrules::factsOf(server.library, bear, false).types.contains("Bear"));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(serverrules::factsOf(server.library, bear, false).types.contains("Bear"));
+
+    // The permanent leaving the battlefield sheds the change.
+    changeling->setTapped(false);
+    GameEventStorage ges3;
+    ASSERT_EQ(run(ges3), Response::RespOk);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    Server_CardZone *table = players[1]->getZones().value(ZoneNames::TABLE);
+    CardToMove move;
+    move.set_card_id(bear->getId());
+    GameEventStorage ges4;
+    ASSERT_EQ(players[1]->moveCard(ges4, table, {&move}, players[1]->getZones().value(ZoneNames::HAND), 0, 0), Response::RespOk);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(AnimateTest, ApplyTypeChangeKeepsSupertypesAndDropsSubtypesOfRemovedTypes)
+{
+    QStringList types{"Legendary", "Creature", "Elf", "Land", "Forest"};
+    rules::applyTypeChange(types, true, false, false, {"Artifact", "Golem"});
+    EXPECT_EQ(types, (QStringList{"Legendary", "Artifact", "Golem"}));
+    types = {"Creature", "Elf", "Land", "Forest"};
+    rules::applyTypeChange(types, false, false, true, {}); // RemoveCreatureTypes: the land type stays
+    EXPECT_EQ(types, (QStringList{"Creature", "Land", "Forest"}));
+    types = {"Creature", "Elf", "Land", "Forest"};
+    rules::applyTypeChange(types, false, true, false, {});
+    EXPECT_EQ(types, (QStringList{"Creature", "Land"}));
+}

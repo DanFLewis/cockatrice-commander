@@ -163,6 +163,11 @@ const char *kScripts[][2] = {
     {"mantle", "Name:Test Mantle\nManaCost:2 W\nTypes:Enchantment\n"
                "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player | Prevent$ True | PlayerTurn$ True\n"},
     {"churn", "Name:Test Churn\nManaCost:1 U\nTypes:Sorcery\nA:SP$ Mill | ValidTgts$ Player | NumCards$ 2\n"},
+    {"inspiration",
+     "Name:Test Inspiration\nManaCost:3 U\nTypes:Instant\n"
+     "A:SP$ Draw | NumCards$ 2 | ValidTgts$ Player | SpellDescription$ Target player draws two cards.\n"},
+    {"halfmill", "Name:Test Half Mill\nManaCost:4 U U\nTypes:Instant\n"
+                 "A:SP$ Mill | ValidTgts$ Opponent | NumCards$ X\nSVar:X:TargetedPlayer$CardsInLibrary/HalfUp\n"},
     {"grind", "Name:Test Grind\nManaCost:U\nTypes:Sorcery\nA:SP$ Mill | NumCards$ 3 | Defined$ You\n"},
     {"crown", "Name:Test Crown\nManaCost:2 W\nTypes:Sorcery\nA:SP$ BecomeMonarch | Defined$ You\n"},
     {"dare", "Name:Test Dare\nManaCost:2 B\nTypes:Sorcery\nA:SP$ TakeInitiative | Defined$ You\n"},
@@ -465,7 +470,7 @@ std::string makeDeck()
                              "Test Golem", "Test Sword", "Mystery Card", "Test Smite", "Test Banish", "Test Recall",
                              "Test Bury", "Test Tuck", "Test Jab", "Test Ward Bear", "Test Mantle", "Test Maybe",
                              "Test Shroud Bear", "Test Pro Bear", "Test Warded Bear", "Test Cheap Smite", "Test Modal",
-                             "Test Twice", "Test Ember // Test Frost", "Test Churn", "Test Grind", "Test Crown",
+                             "Test Twice", "Test Ember // Test Frost", "Test Churn", "Test Half Mill", "Test Grind", "Test Crown",
                              "Test Dare", "Test Rival", "Test Chill", "Test Thaw", "Test Boon", "Test Pick",
                              "Test Twin Mode", "Test Favor", "Test Bad Favor", "Test Hollow", "Test Blast",
                              "Test Titan", "Test Phoenix", "Test Wisp", "Test Walker", "Test Siege", "Test Leech",
@@ -488,7 +493,7 @@ std::string makeDeck()
                              "Test Mind Rot", "Test Rummage", "Test Loot", "Test Sneer", "Test Cull", "Test Churner",
                              "Test Edict", "Test Mandate", "Test Counterspell", "Test Negate", "Test Denial",
                              "Test Lapse", "Test Decay", "Test Sequester", "Test Volley", "Test Lash", "Test Siphon",
-                             "Test Plowshares", "Test Offer", "Test GiftRock", "Test Kinbearer", "Test Hulk", "Test Elfling"}) {
+                             "Test Plowshares", "Test Offer", "Test GiftRock", "Test Kinbearer", "Test Hulk", "Test Elfling", "Test Inspiration"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -2384,6 +2389,49 @@ TEST_F(CardEffectsTest, MillTargetedPlayerMovesTheTopCardsToTheGraveyard)
     EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Churn"), 1);
 }
 
+TEST_F(CardEffectsTest, DrawTargetedPlayerDrawsAndUndoPutsTheCardsBack)
+{
+    startGame();
+    const int handBefore = count(players[1], ZoneNames::HAND);
+    const int deckBefore = count(players[1], ZoneNames::DECK);
+    const int myHand = count(players[0], ZoneNames::HAND);
+    Server_Card *spell = put(players[0], "Test Inspiration", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::HAND), handBefore + 2);
+    EXPECT_EQ(count(players[1], ZoneNames::DECK), deckBefore - 2);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), myHand); // the caster draws nothing
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::HAND), handBefore);
+    EXPECT_EQ(count(players[1], ZoneNames::DECK), deckBefore);
+}
+
+TEST_F(CardEffectsTest, MillHalfTheTargetedPlayersLibraryRoundedUpAndUndo)
+{
+    // EXPR-AMOUNTS: TargetedPlayer$CardsInLibrary/HalfUp (Kitsune's Technique).
+    startGame();
+    const QList<Server_Card *> deckBefore = zone(players[1], ZoneNames::DECK)->getCards();
+    const int size = deckBefore.size();
+    ASSERT_GE(size, 3);
+    const QString top0 = deckBefore[0]->getName();
+    Server_Card *spell = put(players[0], "Test Half Mill", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE), (size + 1) / 2);
+    EXPECT_EQ(count(players[1], ZoneNames::DECK), size - (size + 1) / 2);
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    ASSERT_EQ(zone(players[1], ZoneNames::DECK)->getCards().size(), size);
+    EXPECT_EQ(zone(players[1], ZoneNames::DECK)->getCards()[0]->getName(), top0);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Half Mill"), 1);
+}
+
 TEST_F(CardEffectsTest, MillTakesTheTopCardsEvenWhenTheirIdsAreNotZero)
 {
     startGame();
@@ -2572,13 +2620,28 @@ TEST_F(CardEffectsTest, PutCounterAllMarksEveryMatchingPermanentAndUndoClearsThe
     EXPECT_TRUE(golem->getCounters().isEmpty());
 }
 
-TEST_F(CardEffectsTest, PlayerCountersAreNotResolvedByTheServer)
+TEST_F(CardEffectsTest, PlayerPoisonCounterIsPutByTheServer)
+{
+    startGame(true, true); // the poison counter is a commander-rules counter
+    const int poisonId = players[0]->getPoisonCounterId();
+    ASSERT_NE(poisonId, -1);
+    Server_Card *toxin = put(players[0], "Test Toxin", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], toxin, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(players[0]->getCounters().value(poisonId)->getCount(), 1);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(players[0]->getCounters().value(poisonId)->getCount(), 0);
+}
+
+TEST_F(CardEffectsTest, PlayerPoisonCounterIsRefusedWithoutCommanderRules)
 {
     startGame();
+    ASSERT_EQ(players[0]->getPoisonCounterId(), -1);
     Server_Card *toxin = put(players[0], "Test Toxin", ZoneNames::STACK);
     GameEventStorage ges;
     EXPECT_EQ(resolve(players[0], toxin, ges), Response::RespContextError);
-    EXPECT_TRUE(refusalOf(ges).contains("defined:PutCounter.You")) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(refusalOf(ges).contains("has no poison counter")) << refusalOf(ges).toStdString();
 }
 
 TEST_F(CardEffectsTest, TapWithoutAnArrowIsRefused)
@@ -3294,7 +3357,7 @@ TEST_F(TokenEffectsTest, CreatesTypedFaceUpTokensAndSpellGoesToGraveyard)
         EXPECT_FALSE(token->getFaceDown());
         EXPECT_FALSE(token->getTapped());
         EXPECT_TRUE(token->getDestroyOnZoneChange());
-        EXPECT_EQ(token->getY(), 2);
+        EXPECT_EQ(token->getY(), 0); // creature grid row (TOKEN-PLACEMENT)
         EXPECT_EQ(token->getTokenScript(), "w_1_1_test");
     }
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Muster"), 1);
@@ -3362,8 +3425,8 @@ TEST_F(TokenEffectsTest, ScriptListMakesEachAmountTappedInTheRightRows)
     for (const Server_Card *token : soldiers + rocks) {
         EXPECT_TRUE(token->getTapped());
     }
-    EXPECT_EQ(soldiers.first()->getY(), 2);
-    EXPECT_EQ(rocks.first()->getY(), 1);
+    EXPECT_EQ(soldiers.first()->getY(), 0); // creatures: grid row 0
+    EXPECT_EQ(rocks.first()->getY(), 1);    // noncreature, nonland: grid row 1
     EXPECT_TRUE(rocks.first()->getColor().isEmpty());
     EXPECT_EQ(rocks.first()->getAnnotation(), "A plain rock.");
 }
@@ -5963,8 +6026,9 @@ TEST_F(CardEffectsTest, QueryAppliesShroudHexproofProtectionAndWard)
     EXPECT_TRUE(hasCard(r.legal_cards(), players[0], ownHexproof));
     EXPECT_FALSE(hasCard(r.legal_cards(), players[0], ownShroud));
     EXPECT_FALSE(hasCard(r.unknown_cards(), players[0], ownShroud));
-    EXPECT_FALSE(hasCard(r.legal_cards(), players[1], protection));
-    EXPECT_TRUE(hasCard(r.unknown_cards(), players[1], protection));
+    // KW-PROTECTION: protection from red doesn't stop a black spell, so the bear is a legal target.
+    EXPECT_TRUE(hasCard(r.legal_cards(), players[1], protection));
+    EXPECT_FALSE(hasCard(r.unknown_cards(), players[1], protection));
     // Ward is a trigger, not a restriction: the target is legal and the Ward offer follows (target_keywords_test).
     EXPECT_TRUE(hasCard(r.legal_cards(), players[1], ward));
 }

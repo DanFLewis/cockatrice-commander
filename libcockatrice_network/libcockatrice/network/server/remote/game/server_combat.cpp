@@ -20,6 +20,7 @@
 #include "server_trigger_offers.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
@@ -721,9 +722,16 @@ QString declareBlocker(Server_Game *game,
         if (typesOf(library, card, types) && !types.contains(QStringLiteral("Creature"))) {
             return QStringLiteral("%1 is not a creature").arg(name);
         }
+        // PUMP-HIDDEN-KW: a Pump (`KW$ HIDDEN CARDNAME can't block.`) until end of turn.
+        if (hasKeyword(library, card, QString::fromLatin1(rules::kPumpCantBlock))) {
+            return QStringLiteral("%1 can't block this turn").arg(name);
+        }
         Server_Player *attackerOwner = findLivePlayer(game, attack->attackerPlayerId);
         Server_CardZone *attackerTable = attackerOwner ? attackerOwner->getZones().value(ZoneNames::TABLE) : nullptr;
         const Server_Card *attacker = attackerTable ? attackerTable->getCard(attack->attackerCardId) : nullptr;
+        if (attacker && protectedFrom(library, attacker, card) == rules::Match::Yes) {
+            return QStringLiteral("%1 has protection from %2 and can't be blocked by it").arg(nameOf(attacker), name);
+        }
         if (attacker && hasKeyword(library, attacker, QStringLiteral("Flying")) &&
             !hasKeyword(library, card, QStringLiteral("Flying")) && !hasKeyword(library, card, QStringLiteral("Reach"))) {
             return QStringLiteral("%1 has flying; %2 needs flying or reach to block it").arg(nameOf(attacker), name);
@@ -816,6 +824,7 @@ static void offerAttackTriggers(Server_Game *game,
     }
     QList<QPair<int, int>> created;
     offerTriggers(game, events, ges, &created);
+    offerAttackCosts(game, events, ges, &created); // OPT-ATTACK-COST: the optional exert, offered with the attack triggers
     state.setAttackOffers(created);
 }
 
@@ -1094,16 +1103,6 @@ QString describe(Server_Game *game, const Plan &plan)
     return parts.isEmpty() ? QStringLiteral("no damage") : parts.join(QStringLiteral("; "));
 }
 
-bool hasProtection(const QStringList &keywords)
-{
-    for (const QString &keyword : keywords) {
-        if (keyword.startsWith(QLatin1String("Protection"))) {
-            return true;
-        }
-    }
-    return false;
-}
-
 /// Whether the card is an attacker or a blocker in the combat.
 bool inCombat(const CombatState &state, int playerId, int cardId)
 {
@@ -1218,8 +1217,10 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                 return false;
             }
         }
-        if (hasProtection(combatKeywordsOf(library, target))) {
-            refuse(QStringLiteral("%1 has protection, which isn't checked; send the damage to it by hand")
+        // KW-PROTECTION: damage from a source the creature has protection from is prevented when it is applied; a
+        // protection quality the server can't decide is left to the players.
+        if (protectedFrom(library, target, source) == rules::Match::Unknown) {
+            refuse(QStringLiteral("%1 has protection that isn't checked; send the damage to it by hand")
                        .arg(nameOf(target)),
                    targetPid, target->getId());
             return false;
@@ -1507,7 +1508,8 @@ QString CombatResolver::deal(Server_Player *dealer,
         if (!victim || !controller || !source) {
             continue;
         }
-        int dealtAmount = a.amount();
+        int amount = a.amount();
+        int dealtAmount = amount;
         {
             // FX-PREVENT: a resolved Effect that prevents this damage (all of it).
             Server_Card *victimCard = a.target_card_id() != -1 ? tableCard(game, a.target_player_id(), a.target_card_id()) : nullptr;
@@ -1521,6 +1523,18 @@ QString CombatResolver::deal(Server_Player *dealer,
                 preventedTotal += a.amount();
                 continue;
             }
+            // DAMAGE-AMOUNT: face-up permanents' doubling and "prevent N" lines change the amount before shields.
+            int stoppedByLines = 0;
+            QString linesBy;
+            amount = effectsupport::replacedDamageAmount(game, library, source, controller->getPlayerId(), victim, victimCard,
+                                                         a.amount(), true, &stoppedByLines, &linesBy);
+            if (stoppedByLines > 0) {
+                effectsupport::noticeEffectPrevented(ges, game->getActivePlayer(), victimCard, stoppedByLines, linesBy);
+                preventedTotal += stoppedByLines;
+            }
+            if (amount <= 0) {
+                continue;
+            }
         }
         if (a.target_card_id() != -1) {
             Server_Card *target = tableCard(game, a.target_player_id(), a.target_card_id());
@@ -1528,23 +1542,33 @@ QString CombatResolver::deal(Server_Player *dealer,
                 continue;
             }
             // REPL-S4: prevention shields on the creature stop what they can; nothing is dealt for what is stopped.
-            const int prevented = effectsupport::usePreventShields(game, victim, target, a.amount(), record, ges,
+            const int prevented = effectsupport::usePreventShields(game, victim, target, amount, record, ges,
                                                                    game->getActivePlayer());
             if (prevented > 0) {
                 preventedTotal += prevented;
             }
-            if (prevented >= a.amount()) {
+            if (prevented >= amount) {
                 continue;
             }
-            dealtAmount = a.amount() - prevented;
+            dealtAmount = amount - prevented;
             const int before = target->getDamage();
-            mutators::setCardDamage(victim, ges, target->getId(), before + a.amount() - prevented);
+            mutators::setCardDamage(victim, ges, target->getId(), before + amount - prevented);
             damaged.append({target, victim, target->getDamage() - before, a.deathtouch()});
             damagedNames.insert({victim->getPlayerId(), target->getId()}, nameOf(target));
             if (target->getDamage() > before) {
                 noteDamage(source, controller, victim, target, target->getDamage() - before);
             }
         } else {
+            // A prevention shield on the player stops what it can; nothing is dealt for what is stopped.
+            const int shielded = effectsupport::usePreventShields(game, victim, nullptr, amount, record, ges,
+                                                                  game->getActivePlayer());
+            if (shielded > 0) {
+                preventedTotal += shielded;
+            }
+            if (shielded >= amount) {
+                continue;
+            }
+            dealtAmount = amount - shielded;
             ResolveUndoStep undoStep;
             undoStep.playerId = victim->getPlayerId();
             if (a.poison() || a.commander()) {
@@ -1552,15 +1576,15 @@ QString CombatResolver::deal(Server_Player *dealer,
                 undoStep.kind = ResolveUndoStep::Counter;
                 undoStep.counterId =
                     a.poison() ? victim->getPoisonCounterId() : victim->getCommanderDamageCounterId(source);
-                undoStep.delta = a.amount();
-                if (!victim->changeCounter(undoStep.counterId, a.amount(), ges)) {
+                undoStep.delta = dealtAmount;
+                if (!victim->changeCounter(undoStep.counterId, dealtAmount, ges)) {
                     continue;
                 }
             } else {
-                mutators::changeLife(victim, ges, -a.amount(), &undoStep);
+                mutators::changeLife(victim, ges, -dealtAmount, &undoStep);
             }
             record.steps.append(undoStep);
-            noteDamage(source, controller, victim, nullptr, a.amount());
+            noteDamage(source, controller, victim, nullptr, dealtAmount);
         }
         if (a.lifelink()) {
             ResolveUndoStep gain;

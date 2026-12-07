@@ -54,9 +54,8 @@ bool parseParty(const QString &text, DamageParty &out)
         const QString joined = cardTerms.join(QLatin1Char(','));
         out.selfOnly = joined == QLatin1String("Card.Self");
         out.card = ValidSelector::parse(joined);
-        // The attachment props are about the trigger's source, not the damage; a Forge source expression using
-        // them is not something the server can judge yet. Emblems are not cards on the battlefield.
-        static const QRegularExpression unjudged(QStringLiteral("EquippedBy|EnchantedBy|AttachedBy|Emblem"));
+        // Emblems are not cards on the battlefield.
+        static const QRegularExpression unjudged(QStringLiteral("Emblem"));
         if (!out.card.isSupported() || unjudged.match(joined).hasMatch()) {
             ok = false;
         }
@@ -111,7 +110,7 @@ DamageDoneSpec DamageDoneSpec::parse(const ScriptAbility &trigger)
         }
     }
     const QString zones = trigger.param(QStringLiteral("TriggerZones")).trimmed();
-    if (!zones.isEmpty() && zones != QLatin1String("Battlefield")) {
+    if (!eventparams::watchZonesSupported(zones)) {
         spec.unsupported.append(QStringLiteral("trigger-zone:TriggerZones.") + zones);
     }
     spec.execute = trigger.param(QStringLiteral("Execute")).trimmed();

@@ -6,6 +6,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_keyword_statics.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 
@@ -53,7 +54,7 @@ public:
 
         CardToMove move;
         move.set_card_id(auraId);
-        if (mutators::moveCard(caster, ges, stack, {&move}, table, 0, 0) != Response::RespOk) {
+        if (mutators::moveCard(caster, ges, stack, {&move}, table, 0, kAutoTableRow) != Response::RespOk) {
             return;
         }
         ResolveUndoStep undoStep;
@@ -153,6 +154,21 @@ private:
     Server_Player *hostController;
 };
 
+/// KW-PROTECTION: protection from the attaching Aura or Equipment stops it enchanting or equipping the permanent.
+QString protectionRefusal(const rules::CardScriptLibrary &library, const Server_Card *host, const Server_Card *attacher)
+{
+    switch (protectedFrom(library, host, attacher)) {
+        case rules::Match::Yes:
+            return QStringLiteral("%1 has protection from %2 and can't be enchanted or equipped by it")
+                .arg(nameOf(host), nameOf(attacher));
+        case rules::Match::Unknown:
+            return QStringLiteral("%1 has protection that isn't checked; attach %2 by hand").arg(nameOf(host), nameOf(attacher));
+        case rules::Match::No:
+            break;
+    }
+    return {};
+}
+
 class AttachHandler : public EffectHandler
 {
 public:
@@ -186,6 +202,9 @@ public:
                 return QStringLiteral("%1 can't be attached to by the server; attach it by hand")
                     .arg(nameOf(ctx.targetCard));
             }
+            if (const QString protection = protectionRefusal(*ctx.library, ctx.targetCard, source); !protection.isEmpty()) {
+                return protection;
+            }
             out.effects.append(std::make_shared<EquipEffect>(ctx.caster, source, ctx.targetCard, ctx.targetController));
             Q_UNUSED(link);
             return {};
@@ -211,6 +230,9 @@ public:
         }
         if (ctx.targetCard == aura || ctx.targetCard->getParentCard()) {
             return QStringLiteral("%1 can't be enchanted by the server; attach it by hand").arg(nameOf(ctx.targetCard));
+        }
+        if (const QString protection = protectionRefusal(*ctx.library, ctx.targetCard, aura); !protection.isEmpty()) {
+            return protection;
         }
         out.effects.append(std::make_shared<AttachEffect>(ctx.game, ctx.caster, aura, ctx.targetCard, ctx.targetController));
         out.placesSpell = true;

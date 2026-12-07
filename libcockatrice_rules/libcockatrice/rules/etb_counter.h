@@ -12,7 +12,7 @@ namespace rules
  * A card's own `K:etbCounter:TYPE:COUNT[:CONDITION:DESCRIPTION]` keyword: it enters the battlefield with COUNT
  * counters of TYPE (a replacement effect, applied by the server as the card enters). COUNT is an integer or an
  * amount the face's SVars name (`X` with `SVar:X:Count$...`, anything CountExpr::parseAmount reads). CONDITION is
- * empty / `no Condition`, or `CheckSVar$ <SVar>` with an optional `| SVarCompare$ <GE|GT|LE|LT|EQ|NE><n>` (the
+ * empty / `no Condition`, `Revolt$ True`, `IsPresent$ <selector>` (+ `PresentCompare$`), `ValidCard$ Card.Self+<cast props>`, or `CheckSVar$ <SVar>` with an optional `| SVarCompare$ <GE|GT|LE|LT|EQ|NE><n>` (the
  * SVar is a CountExpr; the default test is "at least 1"). Anything else (other condition kinds, `EACH` lists, an
  * amount or SVar CountExpr can't read) is listed in `unsupported` as a `keyword:etbCounter.*` reason and the
  * keyword stays manual.
@@ -25,6 +25,9 @@ struct EtbCounter
     QString checkSvar; ///< the SVar a `CheckSVar$` condition reads; empty for an unconditional keyword
     QString compareOp = QStringLiteral("GE"); ///< EQ NE GE GT LE LT
     int compareValue = 1;
+    /// `ValidCard$ Card.Self+<props>`: the entering card's own cast-history props, `!` negating. Understood: `wasCastByYou`,
+    /// `wasCastFromYourHandByYou`, `escaped`. The server judges them from where the card was cast from.
+    QStringList selfProps;
     QStringList unsupported;
 
     bool isValid() const

@@ -1,0 +1,109 @@
+// AttackExert: the resolve side. The support side is libcockatrice/rules/effects/attack_exert.cpp. The link is the one
+// an OptionalAttackCost offer resolves (rules::OptionalAttackCost::resolveLink): pay the exert cost by marking the
+// attacker exerted, so it skips its controller's next untap step (Server_Game::holdUntapRestricted reads the mark).
+
+#include "../defined_resolver.h"
+#include "../effect_handler.h"
+#include "../server_card.h"
+#include "../server_cardzone.h"
+#include "../server_game.h"
+#include "../server_player.h"
+
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/utility/zone_names.h>
+
+using effecthandlers::findLivePlayer;
+using effecthandlers::nameOf;
+
+namespace
+{
+
+const QString kFamily = QStringLiteral("AttackExert");
+
+class ExertEffect : public PlannedEffect
+{
+public:
+    ExertEffect(Server_Card *_card, Server_Player *_controller) : card(_card), controller(_controller)
+    {
+    }
+
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    {
+        if (card->getExerted()) {
+            return; // already exerted: nothing to change or undo
+        }
+        card->setExerted(true);
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::Handler;
+        undoStep.handler = kFamily;
+        undoStep.playerId = controller->getPlayerId();
+        undoStep.cardId = card->getId();
+        undoSteps.append(undoStep);
+    }
+
+private:
+    Server_Card *card;
+    Server_Player *controller;
+};
+
+class AttackExertHandler : public EffectHandler
+{
+public:
+    QString family() const override
+    {
+        return kFamily;
+    }
+
+    QStringList apis() const override
+    {
+        return {QStringLiteral("AttackExert")};
+    }
+
+    QString plan(const rules::ScriptAbility &, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        QList<EffectTarget> subjects;
+        if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(QStringLiteral("Self")), ctx,
+                                                                 ZoneNames::TABLE, subjects);
+            !reason.isEmpty()) {
+            return reason;
+        }
+        if (subjects.isEmpty()) {
+            return QStringLiteral("the creature is no longer on the battlefield, so it can't be exerted");
+        }
+        for (const EffectTarget &each : subjects) {
+            out.effects.append(std::make_shared<ExertEffect>(each.card, each.controller));
+        }
+        return {};
+    }
+
+    QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
+    {
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+        const Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr;
+        if (!permanent) {
+            return QStringLiteral("an exerted permanent is no longer on the battlefield");
+        }
+        if (!permanent->getExerted()) {
+            return QStringLiteral("%1 is no longer exerted").arg(nameOf(permanent));
+        }
+        return {};
+    }
+
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
+    {
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+        if (Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr) {
+            permanent->setExerted(false);
+        }
+    }
+};
+
+} // namespace
+
+std::shared_ptr<const EffectHandler> effecthandlers::makeAttackExertHandler()
+{
+    return std::make_shared<AttackExertHandler>();
+}

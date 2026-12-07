@@ -29,4 +29,7 @@ message Command_ActivateAbility {
     optional bool unearth = 6 [default = false];
     // The X to pay when `pay_cost` is set and the ability's cost has X (see Command_PayCost.x).
     optional sint32 x = 7;
+    // CONT-ADDABILITY: an ability a static grants the card is addressed by its key (`G:<controllerId>:<grantorCardId>:<SVar>`),
+    // which wins over `ability_index`. Refused when no static gives the card that ability any more.
+    optional string ability_key = 8;
 }

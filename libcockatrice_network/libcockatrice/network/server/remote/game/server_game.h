@@ -62,6 +62,8 @@ class GameEventContainer;
 class GameReplay;
 class Server_Room;
 class Server_AbstractPlayer;
+class Server_Card;
+class Server_ArrowTarget;
 class ServerInfo_Prompt;
 class Server_AbstractParticipant;
 class ServerInfo_User;
@@ -90,6 +92,17 @@ struct StackRef
     {
         return playerId == other.playerId && cardId == other.cardId;
     }
+};
+
+/// TOKEN-ATEOT: `AtEOT$ Exile|Sacrifice|Destroy` on a Token link. Kept by Server_Game by id and object, never in the card.
+struct EndStepDuty
+{
+    int playerId = -1;             ///< whose battlefield the token is on
+    int cardId = -1;
+    const Server_Card *card = nullptr; ///< the token's identity; a token that left is not this object any more
+    int action = 0;                ///< a rules::TokenEffect::EndStep value
+    bool madeInEndStep = false;    ///< made during an end step: it waits for the next one
+    QString source;                ///< the name of the card that made the token, for the game state
 };
 
 class Server_Game : public QObject
@@ -146,6 +159,7 @@ private:
     /// Events of the command being processed that may trigger cards; offerTriggers() turns them into trigger
     /// offers once the command is finished.
     QList<TriggerEvent> pendingTriggerEvents;
+    QList<QPair<int, int>> pendingCastChoices; ///< (player id, card id) of spells cast by the command being processed
     bool resolveEntered = false;
     /// Per-player spells cast this turn, in cast order, for `ActivatorThisTurnCast$` triggers. Reset in setActivePlayer.
     QHash<int, QList<rules::SpellFacts>> spellsCastThisTurn;
@@ -179,6 +193,7 @@ private:
     // Set once this turn's end-step hooks ran, so phase toggling or skipping the end step can't repeat them.
     bool endStepHandled = false;
     void runEndStepHooks();
+    QList<EndStepDuty> endStepDuties; ///< TOKEN-ATEOT: see EndStepDuty
     /// Bit n set once phase n's triggers were offered this turn, so going back to a phase doesn't offer it again.
     /// Reset in setActivePlayer, like endStepHandled. Which permanents trigger is read from the board each time.
     int offeredPhasesThisTurn = 0;
@@ -431,6 +446,13 @@ public:
     /// ZoneChanged moves of hidden cards and cards without a script stay blank.
     void captureEventCardFacts(TriggerEvent &event) const;
     /// Automated card effects: remembers an event of the command being processed.
+    /// MODES-AT-CAST: a spell was cast (put on a stack from hand or command zone) in the command being processed.
+    void noteCastForChoice(int playerId, int cardId)
+    {
+        pendingCastChoices.append({playerId, cardId});
+    }
+    /// MODES-AT-CAST: asks each spell cast by this command for its cast-time choices; call once the command is done.
+    void openCastChoices(GameEventStorage &ges);
     void noteTriggerEvent(const TriggerEvent &event)
     {
         pendingTriggerEvents.append(event);
@@ -522,6 +544,9 @@ public:
         return sagaLoreWatchOpen;
     }
     /// Remembers @p card, which just entered its mover's battlefield from another zone.
+    /// A target was chosen for @p spell (an arrow from it to @p target, @p priorTargets already chosen): the point at
+    /// which "whenever you cast a spell that targets ..." (TargetsValid$) triggers are judged and offered.
+    void noteSpellTargeted(Server_Card *spell, Server_ArrowTarget *target, const QList<Server_ArrowTarget *> &priorTargets);
     void noteEntered(QObject *card);
     /// Remembers an event about @p card (a Server_Card) as it is now, e.g. it became tapped or targeted.
     void noteCardEvent(rules::TriggerSpec::Event kind, QObject *card, int sourceControllerId = -1,
@@ -604,6 +629,16 @@ public:
     }
     /// Until-end-of-turn buffs from automated Pump/PumpAll (see EndOfTurnBuff). Cleared when the turn changes,
     /// and a card's buffs are dropped when it leaves the battlefield.
+    /// TOKEN-ATEOT: what the next end step does to tokens a Token link made (`AtEOT$`). Bookkeeping only: a duty whose
+    /// token has left the battlefield does nothing and is dropped when the end step comes.
+    const QList<EndStepDuty> &getEndStepDuties() const
+    {
+        return endStepDuties;
+    }
+    void addEndStepDuty(EndStepDuty duty);
+    void removeEndStepDuty(int playerId, int cardId);
+    /// The duties due at this end step (not ones made during it), removed from the list.
+    QList<EndStepDuty> takeDueEndStepDuties();
     const QList<EndOfTurnBuff> &getEotBuffs() const
     {
         return eotBuffs;
@@ -657,12 +692,19 @@ public:
     /// is what combat math should merge into the card's own keywords.
     void eotDeltaOf(int playerId, int cardId, int &power, int &toughness) const;
     QStringList eotKeywordsOf(int playerId, int cardId) const;
+    /// PUMP-HIDDEN-KW: how many "power and toughness switched" buffs sit on the permanent (odd: switched, layer 7d).
+    int eotPtSwitchesOf(int playerId, int cardId) const;
     /// ANIM-S1b: the base power and toughness the latest Animate buff on the card sets; false when none does.
     bool eotSetPtOf(int playerId, int cardId, int &power, int &toughness) const;
     /// ANIM-S1b: the types Animate buffs add to the card.
     QStringList eotTypesOf(int playerId, int cardId) const;
     /// "+3/+3, Trample" for the card, or an empty string when no buff applies (ServerInfo_Card.eot_buffs).
     QString eotSummaryOf(int playerId, int cardId) const;
+    /// ANIM-POLISH: runs the card's Animate type changes over @p types in the order they were made (layer 4: removals,
+    /// then additions). Returns true when any buff changed the types.
+    bool eotApplyTypes(int playerId, int cardId, QStringList &types) const;
+    /// ANIM-POLISH: runs the card's Animate colour changes over @p colors in order (layer 5). Returns true when any did.
+    bool eotApplyColors(int playerId, int cardId, QStringList &colors, bool *overwrote = nullptr) const;
     /// Regeneration shields (EndOfTurnBuff::regenShield) on the card. A shield is consumed through
     /// effectsupport-style helpers in server_card_effects.cpp, and cleared with the other EOT buffs.
     int regenShieldsOf(int playerId, int cardId) const;

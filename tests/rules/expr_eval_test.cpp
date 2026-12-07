@@ -371,3 +371,131 @@ TEST(ExprEval, RealScriptGreatestPowerSVars)
     ASSERT_TRUE(abundance.contains("Z"));
     EXPECT_EQ(eval("Z", abundance, board), 7);
 }
+
+TEST(ExprEval, TriggeredCardCountersAndColors)
+{
+    // Real shape: Bloodtracker-style `TriggeredCard$CardCounters.P1P1`.
+    const QMap<QString, QString> svars = {{"X", "TriggeredCard$CardCounters.P1P1"},
+                                          {"A", "TriggeredCard$CardCounters.ALL"},
+                                          {"N", "TriggeredCard$CardNumColors"}};
+    BoardView board;
+    EXPECT_EQ(eval("X", svars, board), std::nullopt); // no triggered card: manual
+    CardFacts card;
+    card.countersKnown = true;
+    card.counters = {{"P1P1", 3}, {"LORE", 2}};
+    card.colorsKnown = true;
+    card.colors = {"White", "Blue"};
+    board.triggeredCard = card;
+    EXPECT_EQ(eval("X", svars, board), 3);
+    EXPECT_EQ(eval("A", svars, board), 5);
+    EXPECT_EQ(eval("N", svars, board), 2);
+    EXPECT_TRUE(CountExpr::parseAmount("X", svars).usesTriggeredCard());
+    board.triggeredCard->countersKnown = false; // an unnamed counter may be any kind
+    EXPECT_EQ(eval("X", svars, board), std::nullopt);
+}
+
+TEST(ExprEval, TriggeredSpellManaValueAndTargetedPlayerZones)
+{
+    // Bounteous Kirin: X = TriggeredSpellAbility$CardManaCostLKI. Kitsune's Technique: TargetedPlayer$CardsInLibrary/HalfUp.
+    const QMap<QString, QString> svars = {{"X", "TriggeredSpellAbility$CardManaCostLKI"},
+                                          {"L", "TargetedPlayer$CardsInLibrary/HalfUp"},
+                                          {"G", "TargetedPlayer$CardsInGraveyard"}};
+    BoardView board;
+    const CountExpr spell = CountExpr::parseAmount("X", svars);
+    ASSERT_TRUE(spell.isSupported());
+    EXPECT_TRUE(spell.usesTriggeredSpell());
+    EXPECT_EQ(eval("X", svars, board), std::nullopt);
+    CardFacts card;
+    card.cmcKnown = true;
+    card.cmc = 4;
+    board.triggeredCard = card;
+    EXPECT_EQ(eval("X", svars, board), 4);
+    EXPECT_EQ(eval("L", svars, board), std::nullopt);
+    board.targetPlayerLibrary = 33;
+    board.targetPlayerGraveyard = 6;
+    EXPECT_EQ(eval("L", svars, board), 17);
+    EXPECT_EQ(eval("G", svars, board), 6);
+}
+
+TEST(ExprEval, DifferentPowersVoidLeftGraveyardAndLifeLost)
+{
+    auto creature = [](int power) {
+        CardFacts c;
+        c.typesKnown = true;
+        c.types = {"Creature"};
+        c.youControl = true;
+        c.powerKnown = true;
+        c.power = power;
+        c.toughness = 1;
+        return c;
+    };
+    BoardView board;
+    board.battlefield = {creature(2), creature(2), creature(3), creature(5)};
+    const QMap<QString, QString> svars = {{"D", "Count$Valid Creature.YouCtrl$DifferentCardPower"},
+                                          {"V", "Count$Void.1.0"},
+                                          {"G", "Count$LeftGraveyardThisTurn Card.YouOwn"},
+                                          {"L", "Count$LifeYouLostThisTurn"}};
+    EXPECT_EQ(eval("D", svars, board), 3);
+    board.battlefield[0].powerKnown = false;
+    EXPECT_EQ(eval("D", svars, board), std::nullopt);
+
+    auto history = std::make_shared<TurnHistory>();
+    board.turnHistory = history;
+    board.viewerId = 1;
+    EXPECT_EQ(eval("V", svars, board), 0);
+    EXPECT_EQ(eval("G", svars, board), 0);
+    history->lifeLost[1] = 4;
+    EXPECT_EQ(eval("L", svars, board), 4);
+
+    TurnMove move;
+    move.from = "grave";
+    move.to = "rfg";
+    move.ownerId = 1;
+    move.controllerId = 1;
+    move.facts.typesKnown = true;
+    move.facts.types = {"Creature"};
+    history->addMove(move);
+    EXPECT_EQ(eval("G", svars, board), 1);
+    EXPECT_EQ(eval("V", svars, board), 0); // a graveyard move is not a battlefield exit
+
+    move.from = "table";
+    move.to = "grave";
+    history->addMove(move);
+    EXPECT_EQ(eval("V", svars, board), 1);
+
+    // A spell cast whose keywords are unknown might have been warped, so "no void" can't be said.
+    auto fresh = std::make_shared<TurnHistory>();
+    TurnCast cast;
+    cast.casterId = 1;
+    fresh->addCast(cast);
+    board.turnHistory = fresh;
+    EXPECT_EQ(eval("V", svars, board), std::nullopt);
+    fresh->casts[0].spell.card.keywordsKnown = true;
+    EXPECT_EQ(eval("V", svars, board), 0);
+}
+
+TEST(ExprEval, WasCastFromHand)
+{
+    auto history = std::make_shared<TurnHistory>();
+    auto cast = [](int caster, const QString &from, bool known = true) {
+        TurnCast c;
+        c.casterId = caster;
+        c.spell.card.typesKnown = true;
+        c.spell.card.types = {"Creature"};
+        c.spell.card.castFromKnown = known;
+        c.spell.card.castFromZone = from;
+        return c;
+    };
+    history->addCast(cast(1, "hand"));
+    history->addCast(cast(1, "command"));
+    history->addCast(cast(2, "hand"));
+    BoardView board;
+    board.turnHistory = history;
+    board.viewerId = 1;
+    const QMap<QString, QString> svars = {{"A", "Count$ThisTurnCast_Card.wasCastFromHand"},
+                                          {"B", "Count$ThisTurnCast_Card.wasCastFromYourHandByYou"}};
+    EXPECT_EQ(eval("A", svars, board), 2);
+    EXPECT_EQ(eval("B", svars, board), 1);
+    history->addCast(cast(1, QString(), false));
+    EXPECT_EQ(eval("A", svars, board), std::nullopt);
+}

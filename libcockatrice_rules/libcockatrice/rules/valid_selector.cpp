@@ -76,6 +76,22 @@ Match hasType(const CardFacts &card, const QString &word)
     return Match::No;
 }
 
+/// Yes when the card has a permanent type (Creature, Artifact, Enchantment, Land, Planeswalker, Battle).
+Match hasPermanentType(const CardFacts &card)
+{
+    Match result = Match::No;
+    for (const char *word : {"Creature", "Artifact", "Enchantment", "Land", "Planeswalker", "Battle"}) {
+        const Match m = hasType(card, QLatin1String(word));
+        if (m == Match::Yes) {
+            return Match::Yes;
+        }
+        if (m == Match::Unknown) {
+            result = Match::Unknown;
+        }
+    }
+    return result;
+}
+
 /// Type words that may follow a dot as a property (`Land.Snow`, `Creature.Legendary`). Colours and
 /// anything the server doesn't know (Token, Historic, Colorless, subtypes) stay unsupported.
 const QSet<QString> &typeProps()
@@ -96,7 +112,7 @@ const QSet<QString> &subtypeProps()
         "Elemental", "Bird",  "Wizard",  "Snake",   "Dragon", "Angel",    "Demon",   "Beast",    "Cat",      "Rogue",
         "Cleric",  "Dwarf",   "Skeleton", "Rat",    "Insect", "Hydra",    "Horror",  "Giant",    "Eldrazi",  "Faerie",
         "Pirate",  "Dog",     "Fish",    "Illusion", "Ogre",  "Orc",      "Phyrexian", "Plant",  "Treefolk", "Vedalken",
-        "Wall",    "Equipment", "Aura",  "Vehicle", "Treasure", "Food",   "Clue",    "Saga",     "Shapeshifter",
+        "Coward",  "Glimmer", "Ox",      "Scion",   "Wall",    "Equipment", "Aura",  "Vehicle", "Treasure", "Food",   "Clue",    "Saga",     "Shapeshifter",
         "Druid",   "Shaman",  "Warlock", "Monk",    "Peasant", "Noble",   "Scout",   "Advisor",  "Assassin", "Archer",
         "Bear",    "Boar",    "Elephant", "Frog",   "Lizard", "Rhino",    "Turtle",  "Hound",    "Devil",    "Gnome"};
     return words;
@@ -116,16 +132,16 @@ bool parseCounterProp(const QString &prop, QString &op, int &value, QString &kin
     return true;
 }
 
-/// `powerGE3`, `toughnessLE2`, `cmcGE4`, or (when @p allowX) `cmcLEX`, `powerGEX`.
-bool parseNumeric(const QString &prop, QString &stat, QString &op, int &value, bool &isX, bool allowX)
+/// `powerGE3`, `toughnessLE2`, `cmcGE4`, or (when @p allowX) `cmcLEX`, `powerGEX`; `powerLTY` also needs @p allowY.
+bool parseNumeric(const QString &prop, QString &stat, QString &op, int &value, bool &isX, bool allowX, bool allowY = true)
 {
-    static const QRegularExpression shape(QStringLiteral("^(power|toughness|cmc)(GE|LE|EQ)([0-9]+|X)$"));
+    static const QRegularExpression shape(QStringLiteral("^(power|toughness|cmc)(GE|LE|EQ|LT|GT)([0-9]+|X|Y)$"));
     const QRegularExpressionMatch m = shape.match(prop);
     if (!m.hasMatch()) {
         return false;
     }
-    isX = m.captured(3) == QLatin1String("X");
-    if (isX && !allowX) {
+    isX = m.captured(3) == QLatin1String("X") || m.captured(3) == QLatin1String("Y");
+    if (isX && (!allowX || (!allowY && m.captured(3) == QLatin1String("Y")))) {
         return false;
     }
     stat = m.captured(1);
@@ -197,6 +213,16 @@ Match colorPropMatch(const QString &prop, const CardFacts &card)
 
 } // namespace
 
+bool keywordsHaveDevoid(const QStringList &keywords)
+{
+    for (const QString &k : keywords) {
+        if (k.trimmed() == QLatin1String("Devoid")) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool faceColors(const QString &colorsLine, const QString &manaCost, QStringList &out)
 {
     static const QList<QPair<QChar, QString>> order = {{QLatin1Char('W'), QStringLiteral("White")},
@@ -250,14 +276,18 @@ ValidSelector::PlayerWord ValidSelector::parsePlayerWord(const QString &text)
     return PlayerWord::None;
 }
 
-ValidSelector ValidSelector::parse(const QString &text, bool allowX)
+ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY)
 {
     static const QSet<QString> props = {"YouCtrl", "OppCtrl", "YouDontCtrl", "Other",
                                         "Self",    "tapped",  "untapped", "EquippedBy",
-                                        "EnchantedBy", "AttachedBy", "YouOwn", "OppOwn", "attacking", "blocking",
-                                        "nonToken", "!token", "token", "kicked",
+                                        "EnchantedBy", "AttachedBy", "!EquippedBy", "!EnchantedBy", "!AttachedBy", "YouOwn", "OppOwn", "attacking", "blocking",
+                                        "nonToken", "!token", "token", "kicked", "evoked",
+                                        "wasCastFromHand", "wasCastFromYourHand",
+                                        "wasCastFromYourHandByYou",
                                         "IsCommander", "IsNotCommander", "ChosenType", "ChosenColor", "IsRemembered", "!IsRemembered", "StrictlyOther",
                                         "inZoneStack", "TargetedPlayerCtrl"};
+    // VALID-SELECTOR-EXT: card-state properties the server reads from the card's facts.
+    static const QSet<QString> stateProps = {"wasDealtDamageThisTurn", "equipped", "Attached", "!equipped", "!Attached"};
     ValidSelector selector;
     selector.source = text.trimmed();
     for (const QString &alternative : text.trimmed().split(QLatin1Char(','))) {
@@ -279,11 +309,16 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX)
             bool isX = false;
             int number = 0;
             QString numOp;
-            const bool numeric = parseNumeric(prop, stat, numOp, number, isX, allowX);
+            const bool numeric = parseNumeric(prop, stat, numOp, number, isX, allowX, allowY);
             if (numeric && isX) {
                 selector.hasX = true;
+                if (selector.xVar.isEmpty()) {
+                    selector.xVar = prop.right(1); // `powerLTX` reads SVar X, `powerLTY` SVar Y
+                } else if (selector.xVar != prop.right(1)) {
+                    selector.unsupported.append(prop); // X and Y in one selector: only one value is read
+                }
             }
-            if (!props.contains(prop) && !negatedType && !isColorProp(prop) && !typeProps().contains(prop) && !subtypeProps().contains(prop) &&
+            if (!props.contains(prop) && !stateProps.contains(prop) && !negatedType && !isColorProp(prop) && !typeProps().contains(prop) && !subtypeProps().contains(prop) &&
                 !parseCounterProp(prop, counterOp, number, counterKind) && !numeric &&
                 !parseKeywordProp(prop, keyword, flag)) {
                 selector.unsupported.append(prop);
@@ -297,9 +332,10 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX)
 Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
 {
     // On the battlefield every card is a permanent, so Card and Permanent match anything.
-    Match result = (term.base == QLatin1String("Card") || term.base == QLatin1String("Permanent"))
+    // A spell on the stack is a permanent spell only with a permanent type (an instant or sorcery spell is not).
+    Match result = (term.base == QLatin1String("Card") || (term.base == QLatin1String("Permanent") && !card.onStackZone))
                        ? Match::Yes
-                       : hasType(card, term.base);
+                       : term.base == QLatin1String("Permanent") ? hasPermanentType(card) : hasType(card, term.base);
     for (const QString &prop : term.props) {
         Match m = Match::Yes;
         if (prop == QLatin1String("YouCtrl")) {
@@ -322,6 +358,16 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
         } else if (prop == QLatin1String("EquippedBy") || prop == QLatin1String("EnchantedBy") ||
                    prop == QLatin1String("AttachedBy")) {
             m = card.sourceAttachedTo ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("wasDealtDamageThisTurn")) {
+            m = !card.dealtDamageKnown ? Match::Unknown : card.dealtDamage ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("equipped") || prop == QLatin1String("!equipped")) {
+            m = !card.equippedKnown ? Match::Unknown : (card.equipped == (prop == QLatin1String("equipped"))) ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("Attached") || prop == QLatin1String("!Attached")) {
+            m = !card.attachedKnown ? Match::Unknown : (card.attached == (prop == QLatin1String("Attached"))) ? Match::Yes : Match::No;
+
+        } else if (prop == QLatin1String("!EquippedBy") || prop == QLatin1String("!EnchantedBy") ||
+                   prop == QLatin1String("!AttachedBy")) {
+            m = card.sourceAttachedTo ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("tapped")) {
             m = card.tapped ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("untapped")) {
@@ -354,6 +400,14 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
             m = !card.tokenKnown ? Match::Unknown : card.isToken ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("kicked")) {
             m = !card.kickedKnown ? Match::Unknown : card.kicked ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("evoked")) {
+            m = !card.evokedKnown ? Match::Unknown : card.evoked ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("wasCastFromHand")) {
+            m = !card.castFromKnown ? Match::Unknown : card.castFromZone == QLatin1String("hand") ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("wasCastFromYourHand") || prop == QLatin1String("wasCastFromYourHandByYou")) {
+            // A spell comes out of the caster's own hand, so "your hand" and "by you" are the one test: you cast it from hand.
+            m = !card.castFromKnown ? Match::Unknown
+                : card.castFromZone == QLatin1String("hand") && card.youControl ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("token")) {
             m = !card.tokenKnown ? Match::Unknown : card.isToken ? Match::Yes : Match::No;
         } else if (QString stat, keyword; true) {
@@ -373,7 +427,11 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
                     m = Match::Unknown;
                 } else {
                     const int rhs = isX ? *card.xValue : number;
-                    const bool holds = numOp == QLatin1String("GE") ? have >= rhs : numOp == QLatin1String("LE") ? have <= rhs : have == rhs;
+                    const bool holds = numOp == QLatin1String("GE")   ? have >= rhs
+                                   : numOp == QLatin1String("LE") ? have <= rhs
+                                   : numOp == QLatin1String("LT") ? have < rhs
+                                   : numOp == QLatin1String("GT") ? have > rhs
+                                                                  : have == rhs;
                     m = holds ? Match::Yes : Match::No;
                 }
             } else if (parseKeywordProp(prop, keyword, flag)) {

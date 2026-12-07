@@ -44,6 +44,7 @@ struct AltCastSpec
         Kicker,      ///< `Kicker:<cost>[:<cost>]`: optional additional cost(s)
         Multikicker, ///< `Multikicker:<cost>`: optional additional cost, any number of times
         Buyback,     ///< `Buyback:<cost>`: optional additional cost; returns to hand
+        Foretell,    ///< `Foretell:<cost>`: exiled face down from hand; cast from exile on a later turn for this cost
     };
 
     Kind kind = None;
@@ -82,6 +83,9 @@ struct AltCastSpec
 /// ALT-S3: `Condition$ Kicked` on an ability link ("if this spell was kicked"). Other Condition$ values and
 /// `Condition$ Kicked <n>` are not this.
 [[nodiscard]] bool hasKickedCondition(const ScriptAbility &link);
+/// KW-EVOKE: `Condition$ Evoked` on an ability link ("if this permanent was cast for its evoke cost"). The server reads
+/// the gate from the card; withoutKickedCondition strips it too.
+[[nodiscard]] bool hasEvokedCondition(const ScriptAbility &link);
 
 /// GIFT (CR 702.174): a face with `K:Gift` and a `GiftAbility` SVar lets the caster promise an opponent a gift.
 [[nodiscard]] bool hasGiftKeyword(const CardFace &face);
@@ -139,6 +143,8 @@ struct AlternativeCostStatic
     QList<AltCostPick> picks;   ///< the parts of the cost that need a pick; at most one, `cost` has no such part
     Cost cost;                  ///< what is paid instead of the mana cost; empty for `Cost$ 0`
     bool free = false;          ///< `Cost$ 0`
+    /// `Evoke$ True`: made by CardScript::parse from `K:Evoke:<cost>`; paying it marks the spell evoked
+    bool evoke = false;
     QString effectZone = QStringLiteral("All"); ///< `EffectZone$`: where the card can be cast from this way
     StaticCondition condition;  ///< the gate; not conditional when the static has none
     QStringList reasons;        ///< why the server can't use it (`cost:Sac`, `param:ManaRestriction`, `validSA:Activated.Unearth`)

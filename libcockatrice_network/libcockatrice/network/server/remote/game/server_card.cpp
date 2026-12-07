@@ -92,22 +92,38 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     chosenCards.clear(); // CHOSEN-STATE: a new object as far as the rules are concerned
     imprintedCards.clear();
     summoningSick = false;
+    hasteReported = false;
+    doesntUntapOnce = false;
     damage = 0;
     activeFace.clear();
     copyOf.clear();
+    copyMods = {};
     etbReplacementApplied = false;
     etbCountersApplied = false;
     monstrous = false;
     phasedOut = false;
     phasedOutIndirectly = false;
+    exerted = false;
 }
 
 void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &toZone)
 {
+    rolledResults.clear();
     const bool toStack = toZone == ZoneNames::STACK;
     const bool toTable = toZone == ZoneNames::TABLE;
     if (fromZone != toZone) {
         ++zoneChanges; // a new object (rule 400.7)
+        vanishedTargets = 0;
+    }
+    // KW-FORETELL: a foretold card stays foretold in exile and while it is cast from there; any other move ends it.
+    if (fromZone != toZone && !(fromZone == ZoneNames::EXILE && toStack)) {
+        foretoldEpoch = -1;
+    }
+    // KW-ETBCOUNTER: what a permanent was cast from survives the resolve (castFromZone is cleared just below).
+    if (toTable && fromZone == ZoneNames::STACK) {
+        enteredCastFrom = castFromZone;
+    } else if (fromZone != toZone) {
+        enteredCastFrom.clear();
     }
     // A card put on a stack from elsewhere is a new cast: X and the kicker are paid again. (The cast info itself is
     // set by Server_Player once the commander tax is known; any other destination clears it.)
@@ -116,9 +132,14 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         timesKicked = -1;
         giftPromisedTo = -2;
         buybackPaid = false;
+        evoked = false;
         paidSacrificed.reset();
         paidDiscarded.reset();
+        castModes.clear();
+        castModesChosen = false;
     } else if (!toStack) {
+        castModes.clear();
+        castModesChosen = false;
         castFromZone.clear();
         castTaxOwed = 0;
     }
@@ -127,6 +148,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         timesKicked = -1;
         giftPromisedTo = -2;
         buybackPaid = false;
+        evoked = false;
         paidSacrificed.reset();
         paidDiscarded.reset();
     }
@@ -134,6 +156,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         unearthed = false;
         phasedOut = false; // PHASING: leaving the battlefield ends it
         phasedOutIndirectly = false;
+        exerted = false; // OPT-ATTACK-COST: a new object is not exerted
     }
     // ACTIVATION-LIMIT: the caller has already handed the count back to the source (if it was owed).
     if (activationCounted && !resolving && fromZone == ZoneNames::STACK && !toStack) {
@@ -182,6 +205,9 @@ void CardRulesState::fillInfo(ServerInfo_Card *info, bool faceDown, bool onBattl
     if (phasedOut && onBattlefield) {
         info->set_phased_out(true);
     }
+    if (exerted && onBattlefield) {
+        info->set_exerted(true);
+    }
     if (!faceDown && !activeFace.isEmpty()) {
         info->set_active_face(activeFace.toStdString());
     }
@@ -194,6 +220,7 @@ void CardRulesState::restore(const CardRulesState &snap)
     // which belongs to the resolver running right now, not to the card's history.
     const QString liveActiveFace = activeFace;
     const bool liveSummoningSick = summoningSick;
+    const bool liveHasteReported = hasteReported;
     const int liveDamage = damage;
     const bool liveResolving = resolving;
     const bool livePhasedOut = phasedOut; // an undo never changes whether a permanent exists
@@ -203,6 +230,7 @@ void CardRulesState::restore(const CardRulesState &snap)
     phasedOutIndirectly = livePhasedOutIndirectly;
     activeFace = liveActiveFace;
     summoningSick = liveSummoningSick;
+    hasteReported = liveHasteReported;
     damage = liveDamage;
     resolving = liveResolving;
 }
@@ -310,6 +338,7 @@ QString Server_Card::setAttribute(CardAttribute attribute, const QString &avalue
             break;
         case AttrDoesntUntap:
             setDoesntUntap(avalue == "1");
+            setDoesntUntapOnce(false); // a hand-made toggle, either way, is not the one-shot Pump mark
             break;
         case AttrDamage: {
             bool ok = false;
@@ -322,6 +351,9 @@ QString Server_Card::setAttribute(CardAttribute attribute, const QString &avalue
         }
         case AttrSummoningSick:
             setSummoningSick(avalue == "1");
+            break;
+        case AttrHasHaste:
+            setHasteReported(avalue == "1");
             break;
         case AttrPhasedOut:
             setPhasedOut(avalue == "1"); // the attached cards follow in Server_AbstractPlayer::setCardAttrHelper

@@ -48,6 +48,7 @@ struct CountExpr::Node
         TriggerRememberedCmc,
         TriggerLifeAmount,
         TriggerDamageAmount,
+        TriggerStormCount, ///< TriggerCount$CurrentStormCount
         Compare,
         ListProp,
         SourceCounters,
@@ -63,6 +64,11 @@ struct CountExpr::Node
         HistoryAttackers,     ///< Count$AttackersDeclared
         HistoryAttackersAll,  ///< PlayerCountPlayers$AttackersDeclared: creatures declared as attackers by every player
         Party,                ///< Count$Party: how many of Cleric, Rogue, Warrior, Wizard your creatures can fill, one creature each
+        CastFromHand,         ///< Count$wasCastFromYourHandByYou.A.B
+        HistoryRevolt,        ///< Count$Revolt.A.B: a permanent you controlled left the battlefield this turn
+        HistoryVoid,          ///< Count$Void.A.B: a nonland permanent left the battlefield or a spell was warped this turn
+        HistoryLeftGrave,     ///< Count$LeftGraveyardThisTurn <valid>: cards that left a graveyard this turn
+        HistoryLifeLost,      ///< Count$LifeYouLostThisTurn
         HistoryMorbid,        ///< Count$Morbid.A.B: a creature died this turn
         HistoryEntered,       ///< Count$ThisTurnEntered_<To>[_from_<From>]_<Valid>
         HistoryCast,          ///< Count$ThisTurnCast_<Valid>
@@ -98,10 +104,13 @@ struct CountExpr::Node
     /// `CardToughness`, `CardManaCost`, or `Valid` with `selector`).
     QString listName;
     QString listProp;
+    bool triggeredSpell = false; ///< ListProp over TriggeredCard written `TriggeredSpellAbility$`: only a SpellCast trigger has it
     /// Cards: `$GreatestCardPower`, `$GreatestCardToughness`, `$GreatestCardManaCost`: the largest value instead of the count.
     QString greatest;
     /// Cards: `$CardPower`, `$CardToughness`, `$CardManaCost`: the sum of that value over the matching cards.
     QString sumProp;
+    /// Cards: `$DifferentCardPower`, ...: how many different values of that stat the matching cards have.
+    QString distinctProp;
     QString toZone;   ///< HistoryEntered: zone name entered
     QString fromZone; ///< HistoryEntered: zone name left, empty for any
     SpellFilter spellFilter; ///< HistoryCast
@@ -132,6 +141,28 @@ std::optional<int> listProp(const QList<CardFacts> &cards, const Node &node)
             total += m == Match::Yes ? 1 : 0;
             continue;
         }
+        if (node.listProp.startsWith(QLatin1String("CardCounters."))) {
+            // `TriggeredCard$CardCounters.P1P1`, `...ALL`: the counters of that type on the card, as last known.
+            if (!card.countersKnown) {
+                return std::nullopt;
+            }
+            const QString type = node.listProp.mid(13);
+            if (type == QLatin1String("ALL")) {
+                for (int n : card.counters) {
+                    total += n;
+                }
+            } else {
+                total += card.counters.value(type, 0);
+            }
+            continue;
+        }
+        if (node.listProp == QLatin1String("CardNumColors")) {
+            if (!card.colorsKnown) {
+                return std::nullopt;
+            }
+            total += static_cast<int>(card.colors.size());
+            continue;
+        }
         const bool cmc = node.listProp == QLatin1String("CardManaCost");
         if (cmc ? !card.cmcKnown : !card.powerKnown) {
             return std::nullopt;
@@ -145,6 +176,7 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
 {
     int total = 0;
     QSet<QString> colorsSeen;
+    QSet<int> distinctSeen;
     const auto scan = [&](const QList<CardFacts> &cards) {
         for (const CardFacts &card : cards) {
             const Match m = node.selector.matches(card);
@@ -163,7 +195,15 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
                 }
                 continue;
             }
-            if (!node.sumProp.isEmpty()) {
+            if (!node.distinctProp.isEmpty()) {
+                const bool cmc = node.distinctProp == QLatin1String("CardManaCost");
+                if (cmc ? !card.cmcKnown : !card.powerKnown) {
+                    return false;
+                }
+                distinctSeen.insert(cmc                                                      ? card.cmc
+                                    : node.distinctProp == QLatin1String("CardPower") ? card.power
+                                                                                         : card.toughness);
+            } else if (!node.sumProp.isEmpty()) {
                 const bool cmc = node.sumProp == QLatin1String("CardManaCost");
                 if (cmc ? !card.cmcKnown : !card.powerKnown) {
                     return false;
@@ -193,6 +233,9 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
     if ((node.battlefield && !scan(board.battlefield)) || (node.graveyard && !scan(board.yourGraveyard)) ||
         (node.graveyard && !scan(board.oppGraveyards))) {
         return std::nullopt;
+    }
+    if (!node.distinctProp.isEmpty()) {
+        return static_cast<int>(distinctSeen.size());
     }
     return node.colors ? static_cast<int>(colorsSeen.size()) : total;
 }
@@ -472,7 +515,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             value = board.opponentCount;
             break;
         case Node::TargetHand:
-            value = board.targetPlayerHand;
+            value = node.listProp == QLatin1String("Library")     ? board.targetPlayerLibrary
+                    : node.listProp == QLatin1String("Graveyard") ? board.targetPlayerGraveyard
+                                                                  : board.targetPlayerHand;
             break;
         case Node::YourHand:
             value = board.yourHandSize;
@@ -518,6 +563,42 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::Party:
             value = partySize(board);
+            break;
+        case Node::CastFromHand:
+            if (board.castFromHand) {
+                value = *board.castFromHand ? node.number : node.number2;
+            }
+            break;
+        case Node::HistoryRevolt:
+            if (board.turnHistory) {
+                const std::optional<bool> left =
+                    board.turnHistory->anyMove(QString(), QStringLiteral("table"), node.selector, board.viewerId);
+                if (left) {
+                    value = *left ? node.number : node.number2;
+                }
+            }
+            break;
+        case Node::HistoryLifeLost:
+            if (board.turnHistory) {
+                value = board.turnHistory->lifeLost.value(board.viewerId, 0);
+            }
+            break;
+        case Node::HistoryLeftGrave:
+            if (board.turnHistory) {
+                value = board.turnHistory->countMoves(QString(), QStringLiteral("grave"), node.selector, board.viewerId);
+            }
+            break;
+        case Node::HistoryVoid:
+            if (board.turnHistory) {
+                // Any move out of the battlefield, whatever the destination, of a nonland permanent.
+                const std::optional<bool> left = board.turnHistory->anyMove(
+                    QString(), QStringLiteral("table"), node.selector, board.viewerId);
+                if (left && *left) {
+                    value = node.number;
+                } else if (left && board.turnHistory->noWarpCast()) {
+                    value = node.number2;
+                }
+            }
             break;
         case Node::HistoryMorbid:
             if (board.turnHistory) {
@@ -585,6 +666,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::TriggerDamageAmount:
             value = board.triggerDamageAmount;
+            break;
+        case Node::TriggerStormCount:
+            value = board.triggerStormCount;
             break;
         case Node::Compare: {
             const std::optional<int> tested = evaluateNode(*node.ref, board);
@@ -683,11 +767,9 @@ bool parseCountSelector(const QString &arg, bool offBattlefield, Node &node, QSt
         for (const QString &word : words) {
             // These need the card's relationship to the source, which counts don't carry; a graveyard card
             // has no tapped state and isn't a permanent for `Permanent`.
-            const bool relational = word == QLatin1String("EquippedBy") || word == QLatin1String("EnchantedBy") ||
-                                    word == QLatin1String("AttachedBy");
             const bool offOnly = word == QLatin1String("Permanent") || word == QLatin1String("tapped") ||
                                  word == QLatin1String("untapped");
-            if (relational || (offBattlefield && offOnly)) {
+            if (offBattlefield && offOnly) {
                 reasons.append(QStringLiteral("valid:") + word);
                 ok = false;
             }
@@ -735,10 +817,20 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::TriggerDamageAmount;
         return node;
     }
+    if (head == QLatin1String("TriggerCount$CurrentStormCount")) {
+        node->kind = Node::TriggerStormCount;
+        return node;
+    }
     if (head.startsWith(QLatin1String("TriggeredCard$"))) {
         // TRIG-CTX-b: one value read from the permanent that set the trigger off (`TriggeredCard$CardPower`).
         const QString prop = head.mid(14).trimmed();
-        static const QStringList known = {"CardPower", "CardToughness", "CardManaCost"};
+        static const QStringList known = {"CardPower", "CardToughness", "CardManaCost", "CardNumColors"};
+        if (prop.startsWith(QLatin1String("CardCounters.")) && prop.size() > 13) {
+            node->kind = Node::ListProp;
+            node->listName = QStringLiteral("TriggeredCard");
+            node->listProp = prop.left(13) + prop.mid(13).toUpper();
+            return node;
+        }
         if (!known.contains(prop)) {
             reasons.append(QStringLiteral("count:TriggeredCard$%1").arg(prop.section(QLatin1Char('.'), 0, 0)));
             return nullptr;
@@ -746,6 +838,14 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::ListProp;
         node->listName = QStringLiteral("TriggeredCard");
         node->listProp = prop;
+        return node;
+    }
+    if (head == QLatin1String("TriggeredSpellAbility$CardManaCostLKI") || head == QLatin1String("TriggeredSpellAbility$CardManaCost")) {
+        // The spell that set a SpellCast trigger off, read as its last-known mana value.
+        node->kind = Node::ListProp;
+        node->listName = QStringLiteral("TriggeredCard");
+        node->listProp = QStringLiteral("CardManaCost");
+        node->triggeredSpell = true;
         return node;
     }
     if (head.startsWith(QLatin1String("Count$Sacrificed$")) || head.startsWith(QLatin1String("Count$Discarded$"))) {
@@ -852,8 +952,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
                                                                            : TurnHistory::SacrificeScope::AnyPlayer;
         return node;
     }
-    if (head == QLatin1String("TargetedPlayer$CardsInHand")) {
+    if (head == QLatin1String("TargetedPlayer$CardsInHand") || head == QLatin1String("TargetedPlayer$CardsInLibrary") ||
+        head == QLatin1String("TargetedPlayer$CardsInGraveyard")) {
         node->kind = Node::TargetHand;
+        node->listProp = head.mid(head.indexOf(QLatin1String("CardsIn")) + 7);
         return node;
     }
     if (head.startsWith(QLatin1String("SVar$"))) {
@@ -952,6 +1054,35 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::HistoryOppLifeLost;
         return node;
     }
+    if (keyword == QLatin1String("LifeYouLostThisTurn") && arg.isEmpty()) {
+        node->kind = Node::HistoryLifeLost;
+        return node;
+    }
+    if (keyword == QLatin1String("LeftGraveyardThisTurn") && !arg.isEmpty()) {
+        // `Count$LeftGraveyardThisTurn Card.YouOwn`: every card that moved out of a graveyard this turn.
+        node->kind = Node::HistoryLeftGrave;
+        if (!parseCountSelector(arg, true, *node, reasons)) {
+            return nullptr;
+        }
+        return node;
+    }
+    if (keyword.startsWith(QLatin1String("Void.")) && arg.isEmpty()) {
+        // Count$Void.<if void>.<if not>: void is a nonland permanent leaving the battlefield or a spell being warped.
+        const QStringList amounts = keyword.mid(5).split(QLatin1Char('.'));
+        bool okA = false;
+        bool okB = false;
+        const int a = amounts.size() == 2 ? amounts[0].toInt(&okA) : 0;
+        const int b = amounts.size() == 2 ? amounts[1].toInt(&okB) : 0;
+        if (!okA || !okB) {
+            reasons.append(QStringLiteral("count:Void"));
+            return nullptr;
+        }
+        node->kind = Node::HistoryVoid;
+        node->number = a;
+        node->number2 = b;
+        node->selector = ValidSelector::parse(QStringLiteral("Permanent.nonLand"));
+        return node;
+    }
     if (keyword == QLatin1String("YouDrewThisTurn") && arg.isEmpty()) {
         node->kind = Node::HistoryDrew;
         return node;
@@ -963,6 +1094,29 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     if (keyword == QLatin1String("Party") && arg.isEmpty()) {
         node->kind = Node::Party;
         return node;
+    }
+    for (const char *name : {"wasCastFromYourHandByYou.", "Revolt."}) {
+        const QString prefix = QLatin1String(name);
+        if (keyword.startsWith(prefix) && arg.isEmpty()) {
+            // Count$<name>.<if so>.<if not>
+            const QStringList amounts = keyword.mid(prefix.size()).split(QLatin1Char('.'));
+            bool okA = false;
+            bool okB = false;
+            const int a = amounts.size() == 2 ? amounts[0].toInt(&okA) : 0;
+            const int b = amounts.size() == 2 ? amounts[1].toInt(&okB) : 0;
+            if (!okA || !okB) {
+                reasons.append(QStringLiteral("count:") + prefix.chopped(1));
+                return nullptr;
+            }
+            const bool revolt = prefix == QLatin1String("Revolt.");
+            node->kind = revolt ? Node::HistoryRevolt : Node::CastFromHand;
+            node->number = a;
+            node->number2 = b;
+            if (revolt) {
+                node->selector = ValidSelector::parse(QStringLiteral("Card.YouCtrl"));
+            }
+            return node;
+        }
     }
     if (keyword.startsWith(QLatin1String("Morbid.")) && arg.isEmpty()) {
         // Count$Morbid.<if a creature died this turn>.<if not>
@@ -1110,6 +1264,21 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         }
         return node;
     }
+    // `Count$Valid Creature.YouCtrl$DifferentCardPower`: how many different powers (or toughnesses, mana values) there are.
+    for (const char *prop : {"CardPower", "CardToughness", "CardManaCost"}) {
+        const QString suffix = QStringLiteral("$Different") + QLatin1String(prop);
+        if (arg.endsWith(suffix) && plain) {
+            selectorText = arg.left(arg.size() - suffix.size()).trimmed();
+            node->distinctProp = QLatin1String(prop);
+            if (selectorText.isEmpty() || !parseCountSelector(selectorText, false, *node, reasons)) {
+                if (selectorText.isEmpty()) {
+                    reasons.append(QStringLiteral("valid:") + arg);
+                }
+                return nullptr;
+            }
+            return node;
+        }
+    }
     // `Count$Valid Creature.YouCtrl$CardPower`: the total power, toughness or mana value of the matching permanents.
     for (const char *prop : {"CardPower", "CardToughness", "CardManaCost"}) {
         const QString suffix = QLatin1Char('$') + QLatin1String(prop);
@@ -1196,6 +1365,7 @@ CountExpr CountExpr::parseAmount(const QString &text, const QMap<QString, QStrin
                             trimmed.startsWith(QLatin1String("TriggerRemembered$")) ||
                             trimmed.startsWith(QLatin1String("TriggerCount$")) ||
                             trimmed.startsWith(QLatin1String("TriggeredCard$")) ||
+                            trimmed.startsWith(QLatin1String("TriggeredSpellAbility$")) ||
                             trimmed.startsWith(QLatin1String("Number$")) || trimmed.startsWith(QLatin1String("SVar$")) ||
                             trimmed.startsWith(QLatin1String("Remembered$")) || trimmed.startsWith(QLatin1String("PlayerCount")) ||
                             trimmed.startsWith(QLatin1String("Sacrificed$")) || trimmed.startsWith(QLatin1String("Discarded$")) ||
@@ -1295,6 +1465,21 @@ bool nodeUsesTriggerDamageAmount(const Node &node)
     }
     return false;
 }
+bool nodeUsesTriggerStormCount(const Node &node)
+{
+    if (node.kind == Node::TriggerStormCount) {
+        return true;
+    }
+    if (node.ref && nodeUsesTriggerStormCount(*node.ref)) {
+        return true;
+    }
+    for (const Node::Op &op : node.ops) {
+        if (op.operand && nodeUsesTriggerStormCount(*op.operand)) {
+            return true;
+        }
+    }
+    return false;
+}
 bool nodeUsesTriggeredCard(const Node &node)
 {
     if (node.kind == Node::ListProp && node.listName == QLatin1String("TriggeredCard")) {
@@ -1305,6 +1490,21 @@ bool nodeUsesTriggeredCard(const Node &node)
     }
     for (const Node::Op &op : node.ops) {
         if (op.operand && nodeUsesTriggeredCard(*op.operand)) {
+            return true;
+        }
+    }
+    return false;
+}
+bool nodeUsesTriggeredSpell(const Node &node)
+{
+    if (node.kind == Node::ListProp && node.triggeredSpell) {
+        return true;
+    }
+    if (node.ref && nodeUsesTriggeredSpell(*node.ref)) {
+        return true;
+    }
+    for (const Node::Op &op : node.ops) {
+        if (op.operand && nodeUsesTriggeredSpell(*op.operand)) {
             return true;
         }
     }
@@ -1352,9 +1552,19 @@ bool CountExpr::usesTriggerDamageAmount() const
     return root && nodeUsesTriggerDamageAmount(*root);
 }
 
+bool CountExpr::usesTriggerStormCount() const
+{
+    return root && nodeUsesTriggerStormCount(*root);
+}
+
 bool CountExpr::usesTriggeredCard() const
 {
     return root && nodeUsesTriggeredCard(*root);
+}
+
+bool CountExpr::usesTriggeredSpell() const
+{
+    return root && nodeUsesTriggeredSpell(*root);
 }
 
 bool CountExpr::usesSacrificedThisTurn() const

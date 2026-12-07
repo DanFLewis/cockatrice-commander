@@ -65,12 +65,20 @@ struct Step
     /** CreateTokens: token script names and how many of each, and whether they enter tapped */
     QList<std::pair<QString, int>> tokens = {};
     bool tapped = false;
+    /// CreateTokens: TOKEN-ATEOT: what happens to the tokens at the beginning of the next end step (a
+    /// rules::TokenEffect::EndStep value, 0 for nothing).
+    int endStepAction = 0;
+    /// CreateTokens / NamedCounter: TOKEN-ATEOT: `RememberTokens$`. A CreateTokens step with a group id files the tokens it
+    /// made under it; a NamedCounter step with the same id (no card) puts its counters on each of them.
+    int tokenGroup = -1;
     /// CreateTokens: TOKEN-ATTACKING: the tokens join the combat attacking this player (and planeswalker/battle, or -1)
     bool attackIn = false;
     int attackPlayerId = -1;
     int attackCardId = -1;
     /// Pump: the until-end-of-turn buffs to add
     QList<EndOfTurnBuff> buffs = {};
+    /// Pump: (player id, card id) of the permanents marked to skip their controller's next untap step (PUMP-HIDDEN-KW)
+    QList<std::pair<int, int>> noUntap = {};
     /// Handler: an effect planned by a registered EffectHandler
     std::shared_ptr<PlannedEffect> effect = {};
     /// Damage, CardCounter (loyalty), Life: the step is damage dealt by a DealDamage / DamageAll link, so
@@ -138,8 +146,8 @@ QString planPumpArm(PlanArmContext &arm,
                     bool targeted,
                     ArmOutcome &outcome);
 /// The Step::Pump execute case and the ResolveUndoStep::EotBuff undo case.
-void executePumpStep(Server_Game *game, const Step &step, QList<ResolveUndoStep> &recordSteps);
-void undoPumpStep(Server_Game *game, const ResolveUndoStep &step);
+void executePumpStep(Server_Game *game, const Step &step, QList<ResolveUndoStep> &recordSteps, GameEventStorage &ges);
+void undoPumpStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges);
 
 } // namespace resolvearms
 

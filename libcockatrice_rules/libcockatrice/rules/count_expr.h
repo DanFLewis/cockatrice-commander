@@ -40,6 +40,9 @@ struct BoardView
     /// How many times the spell being resolved was kicked (`Count$Kicked.A.B`, `Count$TimesKicked`); unset when the
     /// server did not record it (a manual cast), so the amount stays manual.
     std::optional<int> timesKicked;
+    /// Whether the spell or permanent being resolved was cast from its owner's hand (`Count$wasCastFromYourHandByYou.A.B`:
+    /// A if so, else B); unset when the server doesn't know (a stack object it has no cast record for).
+    std::optional<bool> castFromHand;
     /// Whether the gift was promised for the spell being resolved (`Count$PromisedGift.A.B`: A if promised, else B).
     std::optional<bool> giftPromised;
     /// Mana value of the triggering spell/card carried by an ImmediateTrigger (`TriggerRemembered$CardManaCost`).
@@ -50,6 +53,9 @@ struct BoardView
     std::optional<int> triggerLifeAmount;
     /// The damage a DamageDone trigger's event dealt (`TriggerCount$DamageAmount`); unset outside those triggers.
     std::optional<int> triggerDamageAmount;
+    /// KW-STORM: the spells cast this turn, by every player, before the spell a SpellCast trigger is about, counted
+    /// when that spell was cast (`TriggerCount$CurrentStormCount`); unset outside those triggers.
+    std::optional<int> triggerStormCount;
     /// The permanent that set an Entered trigger off, while it is on a battlefield (`TriggeredCard$CardPower`,
     /// `CardToughness`, `CardManaCost`); unset when the trigger has none or it has since left.
     std::optional<CardFacts> triggeredCard;
@@ -83,6 +89,10 @@ struct BoardView
     std::optional<int> highestGraveyard;
     /// The hand size of the effect's targeted player (`TargetedPlayer$CardsInHand`); unset without a player target.
     std::optional<int> targetPlayerHand;
+    /// The library and graveyard sizes of the effect's targeted player (`TargetedPlayer$CardsInLibrary`,
+    /// `TargetedPlayer$CardsInGraveyard`); unset without a player target.
+    std::optional<int> targetPlayerLibrary;
+    std::optional<int> targetPlayerGraveyard;
     /// What happened this turn (`Count$LifeYouGainedThisTurn`, `Count$Morbid`, `Count$ThisTurnEntered_...`, ...), seen
     /// from viewerId with opponentIds as the opposing players; unset when the server does not track it, so those
     /// amounts stay manual.
@@ -130,8 +140,12 @@ public:
     [[nodiscard]] bool usesTriggerLifeAmount() const;
     /// The expression reads the damage dealt in a DamageDone trigger event (`TriggerCount$DamageAmount`).
     [[nodiscard]] bool usesTriggerDamageAmount() const;
+    /// The expression reads the spells cast before a SpellCast trigger's spell (`TriggerCount$CurrentStormCount`).
+    [[nodiscard]] bool usesTriggerStormCount() const;
     /// The expression reads the permanent that set the trigger off (`TriggeredCard$CardPower`).
     [[nodiscard]] bool usesTriggeredCard() const;
+    /// The expression reads the spell that set a SpellCast trigger off (`TriggeredSpellAbility$CardManaCostLKI`).
+    [[nodiscard]] bool usesTriggeredSpell() const;
     /// The expression reads permanents sacrificed this turn (`PlayerCount*$SacrificedThisTurn`).
     [[nodiscard]] bool usesSacrificedThisTurn() const;
 

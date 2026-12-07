@@ -1,6 +1,7 @@
 #ifndef SERVER_ABILITIES_H
 #define SERVER_ABILITIES_H
 
+#include <QList>
 #include <QString>
 #include <libcockatrice/rules/cost.h>
 
@@ -27,6 +28,23 @@ struct AbilityRefusal
 /// Response_CardSupport so both always agree on indices.
 AbilityRefusal checkAbility(const rules::CardFace &face, int abilityIndex);
 
+/// An untapped creature that can crew a Vehicle and the power it adds.
+struct CrewCandidate
+{
+    Server_Card *card = nullptr;
+    int power = 0;
+};
+
+/// KW-CREW-COST: the untapped creatures @p player controls that can pay `Crew @p needed` of @p vehicle (CR 702.122: any
+/// untapped creature, summoning-sick ones too, never the Vehicle itself) with the power each adds, as the P/T compute
+/// left it. Returns why the server cannot offer the crew (a creature it cannot read, total power below @p needed, too
+/// many to list), empty when @p out is a complete choice list.
+QString crewCandidates(Server_Player *player,
+                       const rules::CardScriptLibrary &library,
+                       const Server_Card *vehicle,
+                       int needed,
+                       QList<CrewCandidate> &out);
+
 /// What Command_ActivateAbility did (plan-stack-effects-and-abilities.md B).
 struct AbilityActivation
 {
@@ -40,17 +58,37 @@ struct AbilityActivation
     QString advisory;
     /// The source card's name, empty for a face-down card.
     QString cardName;
+    /// PW-LOYALTY-COST: the whole cost is one loyalty part (`AddCounter<N/LOYALTY>` / `SubCounter<N/LOYALTY>`), so there is
+    /// nothing to choose and it is paid as the ability is activated (CR 606.4, 602.2b), without a Command_PayCost.
+    bool loyaltyOnlyCost = false;
+    /// KW-CREW-COST (CR 702.122, 602.2b): the ability is a Vehicle's Crew N. Tapping the crew is its cost, so the caller
+    /// asks which untapped creatures to tap (@c crewOptions, together at least @c crewNeeded power) as it is activated.
+    /// -1 for any other ability.
+    int crewNeeded = -1;
+    QList<CrewCandidate> crewOptions;
 };
 
 /// Puts an ability token for ability @p abilityIndex (an index into the face's `A:` lines) of @p source on
 /// @p player's stack. Refuses only what cannot run: a face-down or script-less card, an index that is not an
 /// activated ability, a mana ability (those stay on TapForMana) or a chain the server does not automate.
-/// Costs are never checked here; the token's own Cost$ is offered through Command_PayCost.
+/// A loyalty cost the server pays (loyalty-only, or @p payCost) that would take loyalty below 0 is refused (CR 606.6).
+/// Costs are otherwise never checked here; the token's own Cost$ is offered through Command_PayCost.
 AbilityActivation activateAbility(Server_Player *player,
                                   const rules::CardScriptLibrary &library,
                                   Server_Card *source,
                                   int abilityIndex,
-                                  GameEventStorage &ges);
+                                  GameEventStorage &ges,
+                                  bool payCost = false);
+
+/// CONT-ADDABILITY: the same for an ability a static grants @p source right now, addressed by its key
+/// (`G:<controllerId>:<grantorCardId>:<SVar>`, see grantedAbilitiesOf). Refused when no static gives it any more. The token is named
+/// after @p source, marked as an ability of it, and carries the grantor's face name and SVar so it resolves from the
+/// grantor's script even if the grant has ended by then.
+AbilityActivation activateGrantedAbility(Server_Player *player,
+                                         const rules::CardScriptLibrary &library,
+                                         Server_Card *source,
+                                         const QString &key,
+                                         GameEventStorage &ges);
 
 /// What Command_ActivateAbility with `cycle` found on a card in hand.
 struct CyclingCheck

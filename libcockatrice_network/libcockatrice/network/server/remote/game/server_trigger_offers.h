@@ -26,6 +26,16 @@ struct ZoneBatchCard
     int ownerId = -1;             ///< whose zone it went to or came from when that is not a battlefield; -1 unknown
 };
 
+/// One target of a spell on a stack, captured when its arrow was drawn (SpellCast target events).
+struct SpellTargetRecord
+{
+    rules::CardFacts facts;  ///< a permanent: its facts when targeted
+    QPointer<QObject> card;  ///< the permanent (a Server_Card), to tell a watcher it is its own target
+    int controllerId = -1;   ///< the permanent's controller
+    bool isPlayer = false;   ///< a player is targeted (playerId)
+    int playerId = -1;
+};
+
 /// Something that happened during one gated command and may trigger cards. The subject is held weakly (a token
 /// is destroyed on the way to the graveyard); everything a trigger needs about it is captured at event time.
 struct TriggerEvent
@@ -40,9 +50,13 @@ struct TriggerEvent
     bool token = false;      ///< destroyed instead of moved (a created token)
     int controllerId = -1;   ///< the battlefield the card entered or left; for Drawn, LifeGained, LifeLost, the player
     int ownerId = -1;        ///< the owner of the card when known (ChangesZone, Dies, Discarded, Cycled); -1 unknown
-    int eventAmount = -1;    ///< LifeGained / LifeLost: positive amount of life changed; -1 when not applicable
+    int eventAmount = -1;    ///< LifeGained / LifeLost: positive amount of life changed; Drawn: which card this turn it was (1 = first); -1 when not applicable
+    ///< SpellCast: the spells every player cast this turn before this one (TriggerCount$CurrentStormCount); -1 unknown
     rules::CardFacts facts;  ///< last-known facts (for watchers, later slices)
     rules::SpellFacts spell; ///< SpellCast events: the spell as cast; controllerId is the caster
+    bool spellTargetEvent = false;            ///< SpellCast events: a target was chosen for the spell (`target`); not a cast
+    SpellTargetRecord target;                 ///< SpellCast target events: the target just chosen
+    QList<SpellTargetRecord> priorTargets;    ///< SpellCast target events: the spell's earlier targets
     int eventCmc = -1;       ///< SpellCast events: the cast spell's mana value (TriggerRemembered$CardManaCost)
     QList<rules::SpellFacts> castHistory; ///< SpellCast events: caster's spells cast this turn up to and including this one
     int phase = -1;          ///< Phase events: the Cockatrice phase number that began
@@ -81,5 +95,13 @@ void offerTriggers(Server_Game *game,
                    const QList<TriggerEvent> &events,
                    GameEventStorage &ges,
                    QList<QPair<int, int>> *created = nullptr);
+
+/// OPT-ATTACK-COST: for each Attacks event whose attacker has a supported `Mode$ OptionalAttackCost` static, puts an offer
+/// on its controller's stack. Resolving it exerts the attacker and runs the static's Trigger$ chain; moving it away
+/// declines. The (player id, card id) of every offer is appended to @p created when given.
+void offerAttackCosts(Server_Game *game,
+                      const QList<TriggerEvent> &attackEvents,
+                      GameEventStorage &ges,
+                      QList<QPair<int, int>> *created = nullptr);
 
 #endif

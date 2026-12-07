@@ -61,18 +61,32 @@ struct TriggerSpec
     PlayerFilter player = PlayerFilter::Any; ///< Phase triggers: `ValidPlayer$`, whose phase it is
     /// Phase triggers: every parameter is one the server can judge (the Execute$ chain is checked separately).
     bool phaseReady = false;
+    int drawNumber = 0; ///< Drawn triggers: only the Nth card its drawer drew this turn (`Number$ N`); 0 for every draw
     /// Every mode: the intervening-if gate (CR 603.4), parsed once in TriggerSpec::parse from `CheckSVar$` /
     /// `SVarCompare$`, `IsPresent$` / `PresentCompare$` / `PresentZone$` and `Condition$`. `gate.conditional` is false
     /// for an ungated trigger. The server tests it when the offer is made; an unsupported gate adds
     /// `trigger-param:<Mode>.<Key>` reasons. Whether the face's SVars can be read is judged where they are known
     /// (checkSupport).
     StaticCondition gate;
+    /// Every mode: `TriggerZones$` as the server's zone names ("table", "grave", "command"); empty when absent, which
+    /// means the battlefield only. A card in one of these zones is a watcher for this trigger.
+    QStringList watchZones;
+    /// Every mode: `NoResolvingCheck$ True`, the intervening-if is judged when the trigger is put on the stack only
+    /// and not again as it resolves.
+    bool noResolvingCheck = false;
+    /// True when a card sitting in @p zone (a server zone name) can set this trigger off.
+    bool watchesFrom(const QString &zone) const
+    {
+        return watchZones.isEmpty() ? zone == QLatin1String("table") : watchZones.contains(zone);
+    }
     bool selfOnly = false; ///< `ValidCard$ Card.Self` exactly: only the card itself can set it off
     ValidSelector validCard; ///< `ValidCard$`, judged against the card that entered or died
     ValidSelector validBlocker; ///< AttackerBlocked / AttackerBlockedByCreature: `ValidBlocker$`, judged against the blocker
     ValidSelector validBlocked; ///< Blocks: `ValidBlocked$`, judged against the attacker the creature blocks
     bool staticMana = false; ///< TapsForMana: `Static$ True`, a triggered mana ability the mana path resolves at once (never offered)
     QString produced; ///< TapsForMana: `Produced$` mana letters (WUBRGC) the tap must have added; empty for any
+    TargetsFilter targetsValid; ///< SpellCast triggers: `TargetsValid$`, judged against each target as it is chosen
+    bool hasTargetsValid = false;
     SpellFilter spellFilter; ///< SpellCast triggers: `ValidCard$`, judged against the spell (colours included)
     PlayerFilter activator = PlayerFilter::Any; ///< SpellCast triggers: `ValidActivatingPlayer$`, who cast it
     /// SpellCast triggers: `PlayerTurn$ True` (only on your turn) or `OpponentTurn$ True`; the server compares with activePlayer.

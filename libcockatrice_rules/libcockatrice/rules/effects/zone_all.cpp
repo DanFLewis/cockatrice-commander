@@ -1,6 +1,7 @@
 // ChangeZoneAll and SacrificeAll: the support side. The resolve side is game/effects/zone_all_handler.cpp in the
 // network library.
 
+#include "../count_expr.h"
 #include "../effect_registry.h"
 #include "../valid_selector.h"
 #include "../zone_move_spec.h"
@@ -11,10 +12,17 @@ namespace rules
 namespace
 {
 
+/// VALID-SELECTOR-EXT: `cmcLEX` style tests read SVar X; the resolver evaluates it, so they are supported when the
+/// script's X is an expression the server can compute.
+bool selectorXReadable(const QMap<QString, QString> *svars)
+{
+    return svars && svars->contains(QStringLiteral("X")) && CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported();
+}
+
 /// ChangeZoneAll from the battlefield or one graveyard to the battlefield, a graveyard, exile or hand, chosen
 /// by ChangeType$ at resolve. Hand and library origins, library destinations (hidden, ordered), Tapped$,
 /// GainControl$, Defined$ and ChangeNum$ keep the link manual.
-QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen)
+QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"ChangeType", "Origin", "Destination", "GainControl"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
@@ -36,7 +44,7 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen)
     if (!ability.has(QStringLiteral("ChangeType"))) {
         reasons.append(QStringLiteral("valid:ChangeZoneAll.nothing-valid"));
     } else {
-        for (const QString &part : ValidSelector::parse(spec.changeType).unsupported) {
+        for (const QString &part : ValidSelector::parse(spec.changeType, selectorXReadable(svars)).unsupported) {
             reasons.append(QStringLiteral("valid:") + part);
         }
     }
@@ -81,7 +89,8 @@ QStringList checkSacrificeAll(const ScriptAbility &ability, bool playerChosen)
 void registerZoneAllChecks(EffectRegistry &registry)
 {
     EffectCheck change;
-    change.check = checkChangeZoneAll;
+    change.check = [](const ScriptAbility &ability, bool playerChosen) { return checkChangeZoneAll(ability, playerChosen, nullptr); };
+    change.checkWithSvars = checkChangeZoneAll;
     change.changesHand = true;
     change.changesBoard = true;
     registry.add(QStringLiteral("ChangeZoneAll"), change);

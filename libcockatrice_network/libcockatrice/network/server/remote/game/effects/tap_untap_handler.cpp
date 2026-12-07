@@ -13,6 +13,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/link_condition.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -115,11 +116,135 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("Tap"), QStringLiteral("Untap")};
+        return {QStringLiteral("Tap"), QStringLiteral("Untap"), QStringLiteral("Crew"), QStringLiteral("Station")};
+    }
+
+    /// KW-CREW (CR 702.122): "Tap any number of untapped creatures you control with total power N or greater: this
+    /// Vehicle becomes an artifact creature until end of turn." Tapping the creatures is the COST of activating Crew, so
+    /// it was paid when the ability was activated (Server_Player::answerCrewCost, KW-CREW-COST); resolving only runs the
+    /// same Animate the card scripts use, even if the crew has since left or untapped. Undo drops the animation; the
+    /// payment is undone separately (Command_UndoMana untaps the crew while the ability is still on the stack).
+    QString planCrew(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
+    {
+        Server_Card *vehicle = ctx.sourcePermanent;
+        Server_CardZone *vehicleZone = vehicle ? vehicle->getZone() : nullptr;
+        if (!vehicle || !vehicleZone || vehicleZone->getName() != QLatin1String(ZoneNames::TABLE) ||
+            vehicleZone->getPlayer() != ctx.caster || !ctx.library) {
+            return QStringLiteral("only a Vehicle on your battlefield can be crewed by the server");
+        }
+        if (vehicle->getFaceDown()) {
+            return QStringLiteral("a face-down permanent is crewed by hand");
+        }
+        bool numeric = false;
+        const int needed = link.param(QStringLiteral("CrewPower")).trimmed().toInt(&numeric);
+        if (!numeric || needed < 0) {
+            return QStringLiteral("this Crew number is not one the server reads; crew by hand");
+        }
+        const EffectHandler *animate = EffectHandlerRegistry::instance().find(QStringLiteral("Animate"));
+        if (!animate) {
+            return QStringLiteral("Animate is not available; crew by hand");
+        }
+        return animate->plan(rules::ScriptAbility::parse(QStringLiteral(
+                                 "DB$ Animate | Defined$ Self | Types$ Creature,Artifact | Duration$ UntilEndOfTurn")),
+                             ctx, out);
+    }
+
+    /// KW-STATION (CR 702.184): "Tap another untapped creature you control: put charge counters equal to its power on
+    /// this permanent. Station only as a sorcery." The controller picks the creature (summoning-sick ones too, never
+    /// the permanent itself); it is tapped and its current power becomes charge counters through the ordinary
+    /// PutCounter. The `Station$ N` threshold statics are not read here; they stay manual.
+    QString planStation(const EffectPlanContext &ctx, EffectPlan &out) const
+    {
+        Server_Card *spacecraft = ctx.sourcePermanent;
+        Server_CardZone *zone = spacecraft ? spacecraft->getZone() : nullptr;
+        if (!spacecraft || !zone || zone->getName() != QLatin1String(ZoneNames::TABLE) ||
+            zone->getPlayer() != ctx.caster || !ctx.library) {
+            return QStringLiteral("only a permanent on your battlefield can be stationed by the server");
+        }
+        if (spacecraft->getFaceDown()) {
+            return QStringLiteral("a face-down permanent is stationed by hand");
+        }
+        static const rules::ValidSelector creature = rules::ValidSelector::parse(QStringLiteral("Creature.untapped+Other"));
+        Server_CardZone *table = ctx.caster->getZones().value(ZoneNames::TABLE);
+        QList<Server_Card *> candidates;
+        QMap<int, int> powerOf;
+        for (Server_Card *c : table ? table->getCards() : QList<Server_Card *>()) {
+            if (c == spacecraft || c->getTapped() || c->getFaceDown() || (ctx.isLeaving && ctx.isLeaving(c)) ||
+                !serverrules::exists(c)) {
+                continue;
+            }
+            const rules::CardFacts facts = serverrules::factsOf(*ctx.library, c, true, false);
+            const rules::Match m = creature.matches(facts);
+            if (m == rules::Match::Unknown) {
+                return QStringLiteral("can't tell whether %1 is an untapped creature; station by hand").arg(nameOf(c));
+            }
+            if (m != rules::Match::Yes) {
+                continue;
+            }
+            if (!facts.powerKnown) {
+                return QStringLiteral("can't tell %1's power; station by hand").arg(nameOf(c));
+            }
+            candidates.append(c);
+            powerOf.insert(c->getId(), qMax(0, facts.power));
+        }
+        if (candidates.isEmpty()) {
+            return QStringLiteral("you control no other untapped creature to station with");
+        }
+        if (candidates.size() > 100) {
+            return QStringLiteral("too many creatures to list; station by hand");
+        }
+        PromptSpec prompt;
+        prompt.kind = PromptSpec::PickCards;
+        prompt.responderId = ctx.caster->getPlayerId();
+        prompt.min = 1;
+        prompt.max = 1;
+        prompt.text = QStringLiteral("Station: tap another untapped creature you control");
+        for (Server_Card *c : candidates) {
+            PromptOption o;
+            o.key = QStringLiteral("c%1").arg(c->getId());
+            o.label = QStringLiteral("%1 (power %2)").arg(nameOf(c)).arg(powerOf.value(c->getId()));
+            o.playerId = ctx.caster->getPlayerId();
+            o.zoneName = ZoneNames::TABLE;
+            o.cardId = c->getId();
+            prompt.options.append(o);
+        }
+        QStringList keys;
+        if (!ctx.ask(prompt, keys)) {
+            return {}; // the resolver reports the question, or why the stored answer no longer fits
+        }
+        Server_Card *chosen = nullptr;
+        for (const QString &key : keys) {
+            for (Server_Card *c : candidates) {
+                if (!chosen && c->getId() == key.mid(1).toInt()) {
+                    chosen = c;
+                }
+            }
+        }
+        if (!chosen) {
+            return QStringLiteral("no creature was chosen to station with");
+        }
+        out.effects.append(std::make_shared<TapEffect>(chosen, ctx.caster, true));
+        const int power = powerOf.value(chosen->getId());
+        if (power <= 0) {
+            return {}; // tapped for nothing: zero charge counters
+        }
+        const EffectHandler *counter = EffectHandlerRegistry::instance().find(QStringLiteral("PutCounter"));
+        if (!counter) {
+            return QStringLiteral("PutCounter is not available; station by hand");
+        }
+        return counter->plan(rules::ScriptAbility::parse(QStringLiteral(
+                                 "DB$ PutCounter | Defined$ Self | CounterType$ CHARGE | CounterNum$ %1").arg(power)),
+                             ctx, out);
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        if (link.api == QLatin1String("Station")) {
+            return planStation(ctx, out);
+        }
+        if (link.api == QLatin1String("Crew")) {
+            return planCrew(link, ctx, out);
+        }
         if (!ctx.targeted && link.api == QLatin1String("Untap") &&
             link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered")) {
             const rules::LinkCondition condition = rules::LinkCondition::parse(link);

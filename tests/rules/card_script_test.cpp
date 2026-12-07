@@ -166,7 +166,8 @@ TEST(ScriptSupport, KeywordLinesAreReportedAndNeverVeto)
     EXPECT_TRUE(s.keywordLines[5].parsed);
     EXPECT_TRUE(s.keywordLines[6].recognised);
     EXPECT_FALSE(s.keywordLines[6].parsed);
-    EXPECT_EQ(s.keywordLines[7].family, QStringLiteral("Protection from black"));
+    EXPECT_EQ(s.keywordLines[7].family, QStringLiteral("Protection"));
+    EXPECT_TRUE(s.keywordLines[7].recognised);
 }
 
 TEST(ScriptSupport, SimpleSpellIsSupportedIgnoringAiAndText)
@@ -674,7 +675,22 @@ TEST(ScriptSupport, TriggerScopeGatesDamageAmountAndTriggeredCardProps)
 
     CardFace counters;
     counters.svars.insert("X", "TriggeredCard$CardCounters.P1P1");
-    EXPECT_FALSE(CountExpr::parseAmount("X", counters.svars).isSupported());
+    EXPECT_TRUE(CountExpr::parseAmount("X", counters.svars).isSupported()); // EXPR-AMOUNTS: read from the event card's counters
+    counters.svars.insert("Y", "TriggeredCard$Bogus");
+    EXPECT_FALSE(CountExpr::parseAmount("Y", counters.svars).isSupported());
+
+    // EXPR-AMOUNTS: TriggeredSpellAbility$CardManaCostLKI only where a spell set the trigger off (Bounteous Kirin).
+    CardFace kirin;
+    kirin.triggers.append(ScriptAbility::parse(
+        "Mode$ SpellCast | ValidCard$ Spirit,Arcane | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigGain"));
+    kirin.svars.insert("TrigGain", "DB$ GainLife | Defined$ You | LifeAmount$ X");
+    kirin.svars.insert("X", "TriggeredSpellAbility$CardManaCostLKI");
+    EXPECT_TRUE(checkSupport(kirin).abilities[0].supported);
+    CardFace notSpell = kirin;
+    notSpell.triggers.clear();
+    notSpell.triggers.append(ScriptAbility::parse(
+        "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigGain"));
+    EXPECT_FALSE(checkSupport(notSpell).abilities[0].supported);
 
     const CountExpr power = CountExpr::parseAmount("X", {{"X", "TriggeredCard$CardPower"}});
     ASSERT_TRUE(power.isSupported());
@@ -1017,10 +1033,30 @@ TEST(TokenEffectParse, ListAmountAndTapped)
     EXPECT_TRUE(effect.tapped);
 }
 
+TEST(TokenEffectParse, EndStepAndRememberedTokens)
+{
+    const QMap<QString, QString> svars = {
+        {"Counter", "DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 3 | SubAbility$ Clean"},
+        {"Clean", "DB$ Cleanup | ClearRemembered$ True"},
+        {"Attach", "DB$ Attach | Defined$ Remembered | SubAbility$ Clean"},
+    };
+    auto parse = [&](const char *text) { return TokenEffect::parse(ScriptAbility::parse(text), &svars); };
+    EXPECT_EQ(parse("SP$ Token | TokenScript$ a | AtEOT$ Sacrifice").atEot, TokenEffect::EndStep::Sacrifice);
+    EXPECT_EQ(parse("SP$ Token | TokenScript$ a | AtEOT$ Exile").atEot, TokenEffect::EndStep::Exile);
+    EXPECT_EQ(parse("SP$ Token | TokenScript$ a | AtEOT$ Destroy").atEot, TokenEffect::EndStep::Destroy);
+    EXPECT_TRUE(parse("SP$ Token | TokenScript$ a | AtEOT$ Exile").unsupported.isEmpty());
+    const TokenEffect counted = parse("DB$ Token | TokenScript$ a | RememberTokens$ True | SubAbility$ Counter");
+    EXPECT_TRUE(counted.rememberTokens);
+    EXPECT_TRUE(counted.unsupported.isEmpty());
+    EXPECT_EQ(parse("DB$ Token | TokenScript$ a | RememberTokens$ True | SubAbility$ Attach").unsupported,
+              QStringList{"token-param:RememberTokens"});
+}
+
 TEST(TokenEffectParse, UnsupportedPartsAreNamed)
 {
     auto reasons = [](const char *text) { return TokenEffect::parse(ScriptAbility::parse(text)).unsupported; };
-    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | RememberTokens$ True"), QStringList{"token-param:RememberTokens"});
+    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | RememberTokens$ True | SubAbility$ X"), QStringList{"token-param:RememberTokens"});
+    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | AtEOT$ ExileCombat"), QStringList{"token-param:AtEOT"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenOwner$ BogusOwner"), QStringList{"token-owner:BogusOwner"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenAmount$ X"), QStringList{"expr:Token.TokenAmount"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenAmount$ 0"), QStringList{"expr:Token.TokenAmount"});
@@ -1099,7 +1135,7 @@ TEST(TokenAppearance, ColorsPtAnnotationAndRow)
     EXPECT_EQ(look.color, "w");
     EXPECT_EQ(look.pt, "1/1");
     EXPECT_TRUE(look.annotation.isEmpty());
-    EXPECT_EQ(look.row, 2);
+    EXPECT_EQ(look.row, 0);
 
     look = tokenAppearance(CardScript::parse(kRainbow).faces[0]);
     EXPECT_EQ(look.color, "m");
@@ -1111,7 +1147,7 @@ TEST(TokenAppearance, ColorsPtAnnotationAndRow)
     EXPECT_EQ(look.row, 1);
     EXPECT_EQ(look.annotation, "Just a rock.");
 
-    EXPECT_EQ(tokenAppearance(CardScript::parse(kHamlet).faces[0]).row, 0);
+    EXPECT_EQ(tokenAppearance(CardScript::parse(kHamlet).faces[0]).row, 2);
 }
 
 TEST(CardScriptLibrary, FindsTokensByFileNameNotName)
@@ -1411,7 +1447,8 @@ TEST(CountExpr, ReportsWhatItCannotCount)
     EXPECT_TRUE(reasonsFor("Count$Valid Creature.YouCtrl/Bogus").contains("count-math:Bogus"));
     EXPECT_TRUE(reasonsFor("Count$Valid Creature.YouCtrl/Plus").contains("count-math:Plus"));
     EXPECT_TRUE(reasonsFor("Count$ValidGraveyard Permanent.YouOwn").contains("valid:Permanent"));
-    EXPECT_TRUE(reasonsFor("Count$Valid Creature.EquippedBy").contains("valid:EquippedBy"));
+    // ATTACHED-BY-STATIC (#376): attachment selectors are countable now.
+    EXPECT_TRUE(reasonsFor("Count$Valid Creature.EquippedBy").isEmpty());
     EXPECT_TRUE(reasonsFor("SVar$Nope").contains("svar-missing:Nope"));
     EXPECT_TRUE(reasonsFor("Count$Valid Land.YouCtrl/Plus.Nope").contains("svar-missing:Nope"));
     EXPECT_TRUE(reasonsFor("SVar$A", {{"A", "SVar$B"}, {"B", "SVar$A"}}).contains("count:svar-depth"));
@@ -1725,7 +1762,9 @@ TEST(ScriptSupport, CounterEffectsAcceptIntegerCountsAndRefuseThePlayerAndExpres
     EXPECT_TRUE(reasons("AB$ PutCounter | Defined$ Self | CounterType$ LORE").isEmpty());
     EXPECT_TRUE(reasons("SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1").isEmpty());
     EXPECT_TRUE(reasons("SP$ PutCounterAll | ValidCards$ Creature.YouCtrl | CounterType$ P1P1").isEmpty());
-    EXPECT_TRUE(reasons("SP$ PutCounter | Defined$ You | CounterType$ POISON").contains("defined:PutCounter.You"));
+    // DEFINED-GAPS (#378): player counter kinds go on the players Defined$ names; card kinds still need a card.
+    EXPECT_TRUE(reasons("SP$ PutCounter | Defined$ You | CounterType$ POISON").isEmpty());
+    EXPECT_TRUE(reasons("SP$ PutCounter | Defined$ You | CounterType$ P1P1").contains("defined:PutCounter.You"));
     EXPECT_TRUE(reasons("SP$ PutCounter | ValidTgts$ Any | CounterType$ P1P1").contains("valid:Player"));
     EXPECT_TRUE(reasons("SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ X")
                     .contains("expr:PutCounter.CounterNum"));
@@ -1761,8 +1800,29 @@ TEST(EtbCounter, ReadsSVarCountsAndCheckSVarConditions)
     EXPECT_TRUE(rules::EtbCounter::parse("etbCounter:P1P1:Q", svars).unsupported.contains("keyword:etbCounter.count"));
     EXPECT_TRUE(rules::EtbCounter::parse("etbCounter:P1P1:1:CheckSVar$ Missing:x", svars)
                     .unsupported.contains("keyword:etbCounter.condition"));
-    EXPECT_TRUE(rules::EtbCounter::parse("etbCounter:P1P1:1:Revolt$ True:x", svars)
+    EXPECT_TRUE(rules::EtbCounter::parse("etbCounter:P1P1:1:Adamant$ Red:x", svars)
                     .unsupported.contains("keyword:etbCounter.condition"));
+    EXPECT_TRUE(rules::EtbCounter::parse("etbCounter:P1P1:1:ValidCard$ Card.Self+foo:x", svars)
+                    .unsupported.contains("keyword:etbCounter.condition"));
+}
+
+TEST(EtbCounter, ReadsRevoltIsPresentAndCastHistoryConditions)
+{
+    const rules::EtbCounter revolt = rules::EtbCounter::parse("etbCounter:P1P1:1:Revolt$ True:x");
+    EXPECT_TRUE(revolt.isValid());
+    EXPECT_EQ(revolt.checkSvar, QString("Count$Revolt.1.0"));
+    const rules::EtbCounter present =
+        rules::EtbCounter::parse("etbCounter:P1P1:1:IsPresent$ Permanent.YouCtrl+cmcGE4 | PresentCompare$ GE2:x");
+    EXPECT_TRUE(present.isValid());
+    EXPECT_EQ(present.checkSvar, QString("Count$Valid Permanent.YouCtrl+cmcGE4"));
+    EXPECT_FALSE(present.compareHolds(1));
+    EXPECT_TRUE(present.compareHolds(2));
+    const rules::EtbCounter cast =
+        rules::EtbCounter::parse("etbCounter:P1P1:2:ValidCard$ Card.Self+escaped+!wasCastFromYourHandByYou:x");
+    EXPECT_TRUE(cast.isValid());
+    EXPECT_EQ(cast.selfProps, QStringList({"escaped", "!wasCastFromYourHandByYou"}));
+    const QMap<QString, QString> svars{{"H", "Count$wasCastFromYourHandByYou.1.0"}};
+    EXPECT_TRUE(rules::EtbCounter::parse("etbCounter:P1P1:2:CheckSVar$ H:x", svars).isValid());
 }
 
 TEST(EtbCounter, ParsesOnlyTheUnconditionalFixedCountForm)
@@ -1832,11 +1892,19 @@ TEST(PanharmoniconStaticTest, ReadsOnlyTheEnteringForm)
         "Mode$ Panharmonicon | ValidMode$ ChangesZone,ChangesZoneAll | ValidCard$ Permanent.YouCtrl | "
         "ValidCause$ Artifact,Creature | Destination$ Battlefield | Description$ x"));
     EXPECT_TRUE(st.isSupported());
-    // Other modes, a leaving form and conditions stay manual.
-    for (const char *line : {"Mode$ Panharmonicon | ValidMode$ Attacks | ValidCard$ Permanent.YouCtrl | ValidCause$ Creature",
+    // Dying, attacking, drawing and the no-ValidMode form are read too.
+    for (const char *line : {"Mode$ Panharmonicon | ValidMode$ Attacks,AttackersDeclared | ValidCard$ Permanent.YouCtrl | ValidCause$ Creature",
                              "Mode$ Panharmonicon | ValidMode$ ChangesZone | ValidCard$ Permanent.YouCtrl | ValidCause$ Creature | "
                              "Origin$ Battlefield | Destination$ Graveyard",
-                             "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl",
+                             "Mode$ Panharmonicon | ValidMode$ Drawn | ValidCard$ Permanent.YouCtrl",
+                             "Mode$ Panharmonicon | ValidCard$ Creature.YouCtrl+powerLE2"}) {
+        EXPECT_TRUE(PanharmoniconStatic::parse(ScriptAbility::parse(line)).isSupported()) << line;
+    }
+    // Other modes, conditions, Secondary$ and a stray ValidCause stay manual.
+    for (const char *line : {"Mode$ Panharmonicon | ValidMode$ LifeGained | ValidPlayer$ You | ValidCard$ Permanent.YouCtrl",
+                             "Mode$ Panharmonicon | ValidMode$ Attacks | ValidCard$ Permanent.YouCtrl | ValidCause$ Creature | Secondary$ True",
+                             "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidCause$ Land",
+                             "Mode$ Panharmonicon | ValidCard$ Dwarf.YouCtrl | Condition$ EnduringStory",
                              "Mode$ Panharmonicon | ValidMode$ ChangesZone | ValidCard$ Permanent.YouCtrl | ValidCause$ Land | "
                              "Destination$ Battlefield | Condition$ EnduringStory"}) {
         EXPECT_FALSE(PanharmoniconStatic::parse(ScriptAbility::parse(line)).isSupported()) << line;

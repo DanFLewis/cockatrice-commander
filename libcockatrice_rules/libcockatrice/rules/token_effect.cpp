@@ -76,6 +76,48 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
             } else if (value != QLatin1String("False")) {
                 refuse(QStringLiteral("token-param:") + key);
             }
+        } else if (key == QLatin1String("AtEOT")) {
+            if (value == QLatin1String("Exile")) {
+                effect.atEot = TokenEffect::EndStep::Exile;
+            } else if (value == QLatin1String("Sacrifice")) {
+                effect.atEot = TokenEffect::EndStep::Sacrifice;
+            } else if (value == QLatin1String("Destroy")) {
+                effect.atEot = TokenEffect::EndStep::Destroy;
+            } else {
+                refuse(QStringLiteral("token-param:") + key); // ExileCombat, YourSacrifice, ...
+            }
+        } else if (key == QLatin1String("RememberTokens")) {
+            if (value == QLatin1String("True")) {
+                effect.rememberTokens = true;
+                // Walk the chain: only PutCounter on Remembered (and the Cleanup that clears it) may read the tokens.
+                QString next = ability.param(QStringLiteral("SubAbility")).trimmed();
+                QSet<QString> visited;
+                while (!next.isEmpty() && !visited.contains(next)) {
+                    visited.insert(next);
+                    const QString text = svars ? svars->value(next) : QString();
+                    if (text.isEmpty()) {
+                        refuse(QStringLiteral("token-param:") + key); // a chain the parser can't read
+                        break;
+                    }
+                    const ScriptAbility link = ScriptAbility::parse(text);
+                    bool reads = false;
+                    for (const auto &[k, v] : link.params) {
+                        reads = reads || v.contains(QLatin1String("Remembered"));
+                    }
+                    const bool counterOnTokens = link.api == QLatin1String("PutCounter") &&
+                                                 link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") &&
+                                                 !link.has(QStringLiteral("ValidTgts"));
+                    const bool cleanup = link.api == QLatin1String("Cleanup") &&
+                                         link.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True");
+                    if (reads && !counterOnTokens && !cleanup) {
+                        refuse(QStringLiteral("token-param:") + key);
+                        break;
+                    }
+                    next = link.param(QStringLiteral("SubAbility")).trimmed();
+                }
+            } else if (value != QLatin1String("False")) {
+                refuse(QStringLiteral("token-param:") + key);
+            }
         } else if (key == QLatin1String("TokenAttacking")) {
             QString mode = value;
             if (const qsizetype amp = mode.indexOf(QLatin1String(" & Valid Planeswalker")); amp >= 0) {
@@ -141,8 +183,16 @@ TokenAppearance tokenAppearance(const CardFace &face)
     look.annotation = parts.join(QLatin1Char('\n')).left(kMaxAnnotation);
 
     const QStringList types = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-    look.row = types.contains(QStringLiteral("Creature")) ? 2 : (types.contains(QStringLiteral("Land")) ? 0 : 1);
+    look.row = tableGridRow(types);
     return look;
+}
+
+int tableGridRow(const QStringList &types)
+{
+    if (types.contains(QStringLiteral("Creature"))) {
+        return 0;
+    }
+    return types.contains(QStringLiteral("Land")) ? 2 : 1;
 }
 
 } // namespace rules

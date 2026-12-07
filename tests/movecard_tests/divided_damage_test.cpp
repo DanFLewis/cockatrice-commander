@@ -17,6 +17,8 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
+#include <QProcessEnvironment>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
@@ -87,6 +89,18 @@ public:
     }
 };
 
+QString realScript(const QString &file)
+{
+    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    QFile f(folder + "/" + file);
+    return !folder.isEmpty() && f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+}
+
+const char *kRealScripts[][2] = {
+    {"a/arc_lightning.txt", "arc"},
+    {"h/hungry_flames.txt", "flames"},
+};
+
 const char *kScripts[][2] = {
     {"split", "Name:Test Split\nManaCost:2 R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | TargetMin$ 1 | TargetMax$ 3 | NumDmg$ 5 | DividedAsYouChoose$ 5\n"},
     {"badsplit", "Name:Test Bad Split\nManaCost:2 R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | TargetMax$ 2 | NumDmg$ 2 | DividedAsYouChoose$ Z\n"},
@@ -97,7 +111,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Split", "Test Bad Split"}) {
+    for (const char *name : {"Test Split", "Test Bad Split", "Arc Lightning", "Hungry Flames"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -123,6 +137,12 @@ protected:
         rng = &testRng;
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
+        }
+        for (const auto &script : kRealScripts) {
+            const QString text = realScript(QString::fromLatin1(script[0]));
+            if (!text.isEmpty()) {
+                server.library.addScript(script[1], text);
+            }
         }
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -361,3 +381,61 @@ TEST_F(DividedDamageTest, SupportCheck)
 }
 
 } // namespace
+
+#define NEED_SCRIPTS()                                                                                                     if (realScript("a/arc_lightning.txt").isEmpty()) {                                                                         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";                                                                       }
+
+TEST_F(DividedDamageTest, ArcLightningSplitRefusedThenAcceptedThenUndo)
+{
+    NEED_SCRIPTS();
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Arc Lightning", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, players[2]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const unsigned id = pendingId();
+    ASSERT_NE(id, 0u);
+    EXPECT_EQ(game->getPendingResolve()->spec.total, 3);
+    EXPECT_EQ(divide(players[0], id, {2, 2}), Response::RespContextError); // 4 is not 3
+    EXPECT_EQ(divide(players[0], id, {3, 0}), Response::RespContextError); // every target takes at least 1
+    EXPECT_EQ(life(players[2]), 40);
+    EXPECT_EQ(divide(players[0], id, {2, 1}), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(life(players[2]), 39);
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(life(players[2]), 40);
+}
+
+TEST_F(DividedDamageTest, DamageMapChainHungryFlamesThenUndo)
+{
+    NEED_SCRIPTS();
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Hungry Flames", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, players[2]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1); // 3 damage to the creature
+    EXPECT_EQ(life(players[2]), 38);                                 // 2 damage to the player
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(life(players[2]), 40);
+}
+
+TEST_F(DividedDamageTest, DamageMapSupportCheck)
+{
+    NEED_SCRIPTS();
+    for (const char *name : {"Arc Lightning", "Hungry Flames"}) {
+        const auto found = server.library.find(QString::fromLatin1(name));
+        ASSERT_NE(found.script, nullptr);
+        for (const rules::CardFace &face : found.script->faces) {
+            for (const auto &ability : rules::checkSupport(face).abilities) {
+                EXPECT_TRUE(ability.reasons.isEmpty()) << name << ": " << ability.reasons.join(",").toStdString();
+            }
+        }
+    }
+}

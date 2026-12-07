@@ -54,6 +54,8 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         spec.kind = Multikicker;
     } else if (name == QLatin1String("Buyback")) {
         spec.kind = Buyback;
+    } else if (name == QLatin1String("Foretell")) {
+        spec.kind = Foretell; // KW-FORETELL
     } else {
         return spec;
     }
@@ -124,6 +126,11 @@ ScriptAbility AltCastSpec::typeCyclingLink() const
 bool hasKickedCondition(const ScriptAbility &link)
 {
     return link.isValid() && link.param(QStringLiteral("Condition")).trimmed() == QLatin1String("Kicked");
+}
+
+bool hasEvokedCondition(const ScriptAbility &link)
+{
+    return link.isValid() && link.param(QStringLiteral("Condition")).trimmed() == QLatin1String("Evoked");
 }
 
 bool hasGiftKeyword(const CardFace &face)
@@ -269,9 +276,11 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
         return out;
     }
     out.valid = true;
+    out.evoke = line.param(QStringLiteral("Evoke")).trimmed() == QLatin1String("True");
     static const QStringList known = {"Mode",      "ValidSA",   "ValidCard",  "ValidPlayer",   "Cost",
                                       "EffectZone", "Description", "IsPresent", "PresentCompare", "PresentZone",
-                                      "Condition", "CheckSVar", "SVarCompare", "CheckSecondSVar", "SecondSVarCompare"};
+                                      "Condition", "CheckSVar", "SVarCompare", "CheckSecondSVar", "SecondSVarCompare",
+                                      "Evoke"};
     for (const auto &pair : line.params) {
         if (!known.contains(pair.first)) {
             out.reasons.append(QStringLiteral("param:") + pair.first);

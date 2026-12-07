@@ -45,6 +45,7 @@ struct ZoneMoveSpec
     bool rememberChanged = false; ///< `RememberChanged$ True`: later links of the resolve read the moved cards.
     bool rememberTargets = false; ///< `RememberTargets$ True` (ChangeZone only): the targeted cards are remembered, as `RememberChanged$`.
     bool imprint = false;         ///< `Imprint$ True` (ChangeZone only): the moved cards are imprinted on the source (CHOSEN-STATE).
+    bool untilHostLeaves = false; ///< `Duration$ UntilHostLeavesPlay` (ChangeZone only): exiled until the source leaves the battlefield.
     bool hidden = false;          ///< `Hidden$ True`: moved without targeting, chosen by a player.
     int libraryPosition = 0;      ///< `LibraryPosition$`: 0 top, -1 bottom, n from the top.
     bool hasLibraryPosition = false;

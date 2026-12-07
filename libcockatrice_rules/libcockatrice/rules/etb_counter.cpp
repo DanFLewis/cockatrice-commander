@@ -57,6 +57,7 @@ EtbCounter EtbCounter::parse(const QString &keyword, const QMap<QString, QString
     // Anything after the count is `CONDITION:DESCRIPTION`; "no Condition" means always.
     const QString condition = parts.value(3).trimmed();
     QString checkSvar;
+    QStringList selfProps;
     QString op = QStringLiteral("GE");
     int value = 1;
     if (!condition.isEmpty() && condition.compare(QLatin1String("no Condition"), Qt::CaseInsensitive) != 0) {
@@ -68,7 +69,24 @@ EtbCounter EtbCounter::parse(const QString &keyword, const QMap<QString, QString
             const QString arg = dollar < 0 ? QString() : part.mid(dollar + 1).trimmed();
             if (key == QLatin1String("CheckSVar") && checkSvar.isEmpty() && !arg.isEmpty()) {
                 checkSvar = arg;
-            } else if (key == QLatin1String("SVarCompare")) {
+            } else if (key == QLatin1String("Revolt") && checkSvar.isEmpty() && arg == QLatin1String("True")) {
+                checkSvar = QStringLiteral("Count$Revolt.1.0");
+            } else if (key == QLatin1String("IsPresent") && checkSvar.isEmpty() && !arg.isEmpty()) {
+                checkSvar = QStringLiteral("Count$Valid ") + arg; // PresentCompare$ defaults to "at least 1"
+            } else if (key == QLatin1String("ValidCard") && arg.startsWith(QLatin1String("Card.Self"))) {
+                const QStringList props = arg.mid(9).split(QLatin1Char('+'), Qt::SkipEmptyParts);
+                for (const QString &prop : props) {
+                    const QString name = prop.startsWith(QLatin1Char('!')) ? prop.mid(1) : prop;
+                    if (name != QLatin1String("wasCastByYou") && name != QLatin1String("wasCastFromYourHandByYou") &&
+                        name != QLatin1String("escaped")) {
+                        understood = false;
+                    }
+                    selfProps.append(prop);
+                }
+                if (!understood) {
+                    break;
+                }
+            } else if (key == QLatin1String("SVarCompare") || key == QLatin1String("PresentCompare")) {
                 static const QRegularExpression compare(QStringLiteral("^(EQ|NE|GE|GT|LE|LT)(-?\\d+)$"));
                 const QRegularExpressionMatch m = compare.match(arg);
                 if (!m.hasMatch()) {
@@ -82,7 +100,8 @@ EtbCounter EtbCounter::parse(const QString &keyword, const QMap<QString, QString
                 break;
             }
         }
-        if (!understood || checkSvar.isEmpty() || !CountExpr::parseAmount(checkSvar, svars).isSupported()) {
+        if (!understood || (checkSvar.isEmpty() && selfProps.isEmpty()) ||
+            (!checkSvar.isEmpty() && !CountExpr::parseAmount(checkSvar, svars).isSupported())) {
             result.unsupported.append(QStringLiteral("keyword:etbCounter.condition"));
             return result;
         }
@@ -91,6 +110,7 @@ EtbCounter EtbCounter::parse(const QString &keyword, const QMap<QString, QString
     result.count = ok ? count : 0;
     result.countExpr = countExpr;
     result.checkSvar = checkSvar;
+    result.selfProps = selfProps;
     result.compareOp = op;
     result.compareValue = value;
     return result;

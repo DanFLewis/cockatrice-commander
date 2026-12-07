@@ -247,7 +247,7 @@ protected:
 
     static QString keyOf(const Server_Card *grantor, const char *svar)
     {
-        return QStringLiteral("G:%1:%2").arg(grantor->getId()).arg(QLatin1String(svar));
+        return QStringLiteral("G:%1:%2:%3").arg(grantor->getZone()->getPlayer()->getPlayerId()).arg(grantor->getId()).arg(QLatin1String(svar));
     }
 
     static int pool(Server_Player *player, const QString &counterName)

@@ -2,11 +2,13 @@
 #define COCKATRICE_SERVER_KEYWORD_STATICS_H
 
 #include <QString>
+#include <libcockatrice/rules/valid_selector.h>
 #include <QStringList>
 
 class Server_Card;
 class Server_Player;
 class Server_Game;
+class GameEventStorage;
 
 namespace rules
 {
@@ -26,6 +28,14 @@ struct GrantedKeywords
  * adds nothing and sets `unknown`. Face-down permanents neither grant nor receive.
  */
 GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
+
+/**
+ * HASTE-SICKNESS: for every face-up battlefield permanent, works out whether it has Haste now (script, until-end-of-turn
+ * grants, continuous statics: combatKeywordsOf) and sends AttrHasHaste to the game for each one that differs from what
+ * clients were last told. Run from Server_Game::recomputeStatics, so it follows statics coming and going, Pump grants
+ * expiring, control changes and undo. Nothing is sent when nothing changed.
+ */
+void syncHasteStatics(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges);
 
 /// What a permanent's keywords, printed or granted, say about being targeted.
 enum class TargetKeywordVerdict
@@ -47,5 +57,14 @@ TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &librar
                                           const Server_Player *caster,
                                           const Server_Card *targeting,
                                           QString &reason);
+
+/**
+ * KW-PROTECTION: whether @p protectedCard (a battlefield permanent) has protection, printed or granted, from @p source
+ * (the card dealing damage, targeting, blocking or being attached: a creature, a spell on the stack, an Aura or an
+ * Equipment). Yes when some Protection quality matches, Unknown when none matches but one can't be decided (a quality the
+ * ValidSelector doesn't read, or a source whose colours are unknown), No otherwise. A null @p source is Unknown if the
+ * permanent has any protection. Always No in a game with automation off.
+ */
+rules::Match protectedFrom(const rules::CardScriptLibrary &library, const Server_Card *protectedCard, const Server_Card *source);
 
 #endif

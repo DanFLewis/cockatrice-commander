@@ -1,5 +1,7 @@
 #include "card_script.h"
 
+#include "class_spec.h"
+
 namespace rules
 {
 
@@ -276,6 +278,125 @@ CardScript CardScript::parse(const QString &text)
             script.alternateMode = value;
         } else if (!ignoredKeys().contains(key)) {
             face.unknownKeys.append(key);
+        }
+    }
+    // KW-EVOKE: `K:Evoke:<cost>` (CR 702.74) is a way to cast the spell for <cost> instead of its mana cost, plus a
+    // triggered ability that sacrifices the permanent when it enters, but only if it was cast that way. The trigger is
+    // offered only for an evoked card (`Card.Self+evoked`) and rechecks on resolution (`Condition$ Evoked`), both read
+    // from the card. The alternative cost is the generic AlternativeCost static the payer picks with alt_cost.
+    for (CardFace &face : script.faces) {
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (!keyword.startsWith(QLatin1String("Evoke:"))) {
+                continue;
+            }
+            face.statics.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Self | ValidPlayer$ You | "
+                               "Cost$ %1 | EffectZone$ All | Evoke$ True")
+                    .arg(keyword.mid(6).trimmed())));
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
+                               "ValidCard$ Card.Self+evoked | Execute$ EvokeSac | TriggerDescription$ Evoke (When this "
+                               "enters, sacrifice it if its evoke cost was paid.)")));
+            face.svars.insert(QStringLiteral("EvokeSac"), QStringLiteral("DB$ Sacrifice | Condition$ Evoked"));
+            break;
+        }
+    }
+    // KW-CUMULATIVE-UPKEEP (CR 702.24): `K:Cumulative upkeep:<cost>[:<description>]` is "at the beginning of your upkeep,
+    // put an age counter on this permanent, then sacrifice it unless you pay its upkeep cost for each age counter on it".
+    // Expanded into an Upkeep trigger: PutCounter AGE, then a Sacrifice of the card gated by UnlessCost$ with the
+    // synthetic UnlessPerCounter$ AGE (the server multiplies the cost by the age counters, the new one included).
+    // Non-mana costs fail UnlessSpec's mana-only check and show up as `unless:cost:<cost>`.
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            static const QLatin1String prefix("Cumulative upkeep:");
+            if (!keyword.startsWith(prefix)) {
+                continue;
+            }
+            QString cost = keyword.mid(prefix.size());
+            if (const int colon = cost.indexOf(QLatin1Char(':')); colon >= 0) {
+                cost = cost.left(colon); // the trailing text is Forge's description of a non-mana cost
+            }
+            cost = cost.trimmed();
+            if (cost.isEmpty() || cost.contains(QLatin1Char('|')) || cost.contains(QLatin1Char('$'))) {
+                continue;
+            }
+            const QString suffix = instance == 0 ? QString() : QString::number(instance);
+            const QString putSvar = QStringLiteral("CumUpkeepTrig") + suffix;
+            const QString paySvar = QStringLiteral("CumUpkeepPay") + suffix;
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
+                               "Execute$ %1 | TriggerDescription$ Cumulative upkeep (At the beginning of your upkeep, put "
+                               "an age counter on this permanent, then sacrifice it unless you pay its upkeep cost for "
+                               "each age counter on it.)")
+                    .arg(putSvar)));
+            face.svars.insert(putSvar, QStringLiteral("DB$ PutCounter | Defined$ Self | CounterType$ AGE | CounterNum$ 1 | "
+                                                      "SubAbility$ %1")
+                                           .arg(paySvar));
+            face.svars.insert(paySvar, QStringLiteral("DB$ Sacrifice | Defined$ Self | UnlessCost$ %1 | UnlessPayer$ You | "
+                                                      "UnlessPerCounter$ AGE")
+                                           .arg(cost));
+            ++instance;
+        }
+    }
+    // KW-STORM (CR 702.40a): `K:Storm` is "when you cast this spell, copy it for each other spell cast before it this
+    // turn", by any player. A SpellCast trigger the spell has while on the stack (the same shape SPELLCAST-SELF
+    // offers). The count is taken when the spell is cast (TriggerCount$CurrentStormCount), so spells cast in response
+    // to the trigger don't add copies.
+    for (CardFace &face : script.faces) {
+        if (!face.keywords.contains(QLatin1String("Storm")) || face.svars.contains(QStringLiteral("StormCopy"))) {
+            continue;
+        }
+        face.svars.insert(QStringLiteral("StormCopy"),
+                          QStringLiteral("DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | Amount$ StormCount | "
+                                         "MayChooseTarget$ True"));
+        face.svars.insert(QStringLiteral("StormCount"), QStringLiteral("TriggerCount$CurrentStormCount"));
+        face.triggers.append(ScriptAbility::parse(
+            QStringLiteral("Mode$ SpellCast | ValidCard$ Card.Self | Execute$ StormCopy | "
+                           "TriggerDescription$ Storm")));
+    }
+    // KW-CLASS: each Class face's levels become a gated level-up ability and gated triggers and statics (class_spec.h).
+    for (CardFace &face : script.faces) {
+        ClassSpec::synthesize(face);
+    }
+
+    // KW-PROWESS: each plain `K:Prowess` line is the triggered ability it stands for (CR 702.108), written the way
+    // Forge scripts it: a noncreature spell cast by this card's controller pumps the card +1/+1 until end of turn.
+    // Several instances are separate triggers, each with its own SVar. The generic trigger and Pump paths run it.
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (keyword.trimmed() != QLatin1String("Prowess")) {
+                continue;
+            }
+            const QString svar = instance == 0 ? QStringLiteral("ProwessTrig") : QStringLiteral("ProwessTrig%1").arg(instance);
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ SpellCast | ValidCard$ Card.nonCreature | ValidActivatingPlayer$ You | "
+                               "TriggerZones$ Battlefield | Execute$ %1 | TriggerDescription$ Prowess (Whenever you cast "
+                               "a noncreature spell, this creature gets +1/+1 until end of turn.)")
+                    .arg(svar)));
+            face.svars.insert(svar, QStringLiteral("DB$ Pump | Defined$ Self | NumAtt$ +1 | NumDef$ +1"));
+            ++instance;
+        }
+    }
+    // KW-CASCADE: each plain `K:Cascade` line is the triggered ability it stands for (CR 702.85): when this spell is
+    // cast, its controller exiles from the top of their library until a nonland card with a lesser mana value, may cast
+    // it for free, and puts the rest on the bottom at random. Several instances are separate triggers.
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (keyword.trimmed() != QLatin1String("Cascade")) {
+                continue;
+            }
+            const QString svar = instance == 0 ? QStringLiteral("CascadeTrig") : QStringLiteral("CascadeTrig%1").arg(instance);
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ SpellCast | ValidCard$ Card.Self | Execute$ %1 | TriggerDescription$ Cascade (When "
+                               "you cast this spell, exile cards from the top of your library until you exile a nonland "
+                               "card that costs less. You may cast it without paying its mana cost. Put the exiled cards "
+                               "on the bottom in a random order.)")
+                    .arg(svar)));
+            face.svars.insert(svar, QStringLiteral("DB$ Cascade"));
+            ++instance;
         }
     }
     return script;

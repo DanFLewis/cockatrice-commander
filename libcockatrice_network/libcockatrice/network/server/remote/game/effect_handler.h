@@ -27,6 +27,7 @@ namespace rules
 class CardScriptLibrary;
 struct ScriptAbility;
 struct ZoneMoveSpec;
+struct CopySpec;
 } // namespace rules
 
 /**
@@ -78,6 +79,10 @@ struct RememberedCards
     /// CHOSEN-STATE: cards an earlier link of this resolve imprints on the source permanent (`Imprint$ True`,
     /// `ImprintChosen$`); they join the source's imprinted cards once the plan runs, and `Defined$ Imprinted` reads both.
     QList<Server_Card *> imprinted;
+    /// TOKEN-ATEOT: `RememberTokens$`. Groups of tokens an earlier Token link of this resolve makes (Step::tokenGroup).
+    /// They do not exist while the chain is planned, so only a link that names the group (PutCounter) reads them;
+    /// every other `Defined$ Remembered` refuses while any are pending.
+    QList<int> pendingTokenGroups;
 };
 
 struct EffectPlanContext
@@ -275,12 +280,14 @@ QString entersBattlefieldReason(const EffectPlanContext &ctx, const Server_Card 
 /// string (effects/copy_permanent_handler.cpp).
 QString copyBlockReason(const rules::CardScriptLibrary &library, const Server_Card *card);
 /// Makes @p card, on @p controller's battlefield, a copy of the card named @p copiedName and appends the undo step
-/// (the Clone effect, and a card entering as a copy).
+/// (the Clone effect, and a card entering as a copy). @p exceptions (ETB-CLONE-MODS) makes its AddTypes, AddKeywords and
+/// SetPower/SetToughness part of the copiable values (CR 707.9); the undo step restores the previous ones.
 void applyCloneCopy(Server_Card *card,
                     Server_Player *controller,
                     const QString &copiedName,
                     GameEventStorage &ges,
-                    QList<ResolveUndoStep> &undoSteps);
+                    QList<ResolveUndoStep> &undoSteps,
+                    const rules::CopySpec *exceptions = nullptr);
 
 /// Stores a ChooseType / ChooseColor answer on @p card (a permanent on @p controller's battlefield) and appends the undo
 /// step (the Choose effect, and a card entering with a choice).
@@ -304,6 +311,8 @@ std::shared_ptr<const EffectHandler> makeTapUntapHandler();
 std::shared_ptr<const EffectHandler> makeTapUntapAllHandler();
 std::shared_ptr<const EffectHandler> makePhasesHandler();
 std::shared_ptr<const EffectHandler> makeProliferateHandler();
+/// DICE-AND-COINS (effects/dice_handler.cpp): RollDice and FlipCoin announce their roll.
+std::shared_ptr<const EffectHandler> makeDiceHandler();
 std::shared_ptr<const EffectHandler> makeAmassHandler();
 std::shared_ptr<const EffectHandler> makeProtectionHandler();
 std::shared_ptr<const EffectHandler> makeAttachHandler();
@@ -316,6 +325,7 @@ std::shared_ptr<PlannedEffect> makeImprintEffect(Server_Card *source, const QLis
 std::shared_ptr<const EffectHandler> makeLibraryLookHandler();
 std::shared_ptr<const EffectHandler> makeDigUntilHandler();
 std::shared_ptr<const EffectHandler> makeDiscoverHandler();
+std::shared_ptr<const EffectHandler> makeCascadeHandler();
 std::shared_ptr<const EffectHandler> makeSetStateHandler();
 std::shared_ptr<const EffectHandler> makeCounterPickHandler();
 std::shared_ptr<const EffectHandler> makeCounterDefinedHandler();
@@ -342,6 +352,8 @@ std::shared_ptr<const EffectHandler> makeCopySpellHandler();
 std::shared_ptr<const EffectHandler> makeChangeTargetsHandler();
 std::shared_ptr<const EffectHandler> makeManaHandler();
 std::shared_ptr<const EffectHandler> makeImmediateTriggerHandler();
+/// OPT-ATTACK-COST (effects/attack_exert_handler.cpp): the synthetic AttackExert link of an OptionalAttackCost offer.
+std::shared_ptr<const EffectHandler> makeAttackExertHandler();
 std::shared_ptr<const EffectHandler> makePlayHandler();
 /// LIFE-END (effects/life_end_handler.cpp): LosesGame, WinsGame, SetLife and Poison.
 std::shared_ptr<const EffectHandler> makeLifeEndHandler();

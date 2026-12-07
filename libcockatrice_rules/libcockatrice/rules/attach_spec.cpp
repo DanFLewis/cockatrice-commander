@@ -72,6 +72,47 @@ bool AttachSpec::parseEquip(const QString &keyword, Equip &out)
     return true;
 }
 
+bool AttachSpec::parseCrew(const QString &keyword, int &power, int &activationLimit)
+{
+    const QStringList f = keyword.split(QLatin1Char(':'));
+    if (f.size() < 2 || f.first().trimmed() != QLatin1String("Crew")) {
+        return false;
+    }
+    bool numeric = false;
+    const int n = f.at(1).trimmed().toInt(&numeric);
+    if (!numeric || n < 0) {
+        return false;
+    }
+    power = n;
+    activationLimit = 0;
+    for (const QString &pair : f.value(2).split(QStringLiteral(" | "), Qt::SkipEmptyParts)) {
+        const qsizetype dollar = pair.indexOf(QLatin1Char('$'));
+        if (dollar > 0 && pair.left(dollar).trimmed() == QLatin1String("ActivationLimit")) {
+            activationLimit = pair.mid(dollar + 1).trimmed().toInt();
+        }
+    }
+    return true;
+}
+
+bool AttachSpec::isStation(const QString &keyword)
+{
+    return keyword.trimmed() == QLatin1String("Station");
+}
+
+ScriptAbility AttachSpec::stationAsAbility()
+{
+    return ScriptAbility::parse(QStringLiteral("AB$ Station | Cost$ 0 | SorcerySpeed$ True | SpellDescription$ Station"));
+}
+
+ScriptAbility AttachSpec::crewAsAbility(int power, int activationLimit)
+{
+    QString line = QStringLiteral("AB$ Crew | Cost$ 0 | CrewPower$ %1 | SpellDescription$ Crew %1").arg(power);
+    if (activationLimit > 0) {
+        line += QStringLiteral(" | ActivationLimit$ %1").arg(activationLimit);
+    }
+    return ScriptAbility::parse(line);
+}
+
 bool AttachSpec::parseAbility(const CardFace *face, const ScriptAbility &line, Ability &out)
 {
     if (!line.isValid() || line.api != QLatin1String("Attach")) {
@@ -134,6 +175,22 @@ bool AttachSpec::activatedAbility(const CardFace &face, int index, ScriptAbility
             return true;
         }
     }
+    // KW-CREW: the Crew keywords follow the Equip ones.
+    for (const QString &keyword : face.keywords) {
+        int power = 0;
+        int limit = 0;
+        if (parseCrew(keyword, power, limit) && n-- == 0) {
+            out = crewAsAbility(power, limit);
+            return true;
+        }
+    }
+    // KW-STATION: the Station keywords follow the Crew ones.
+    for (const QString &keyword : face.keywords) {
+        if (isStation(keyword) && n-- == 0) {
+            out = stationAsAbility();
+            return true;
+        }
+    }
     return false;
 }
 
@@ -143,6 +200,14 @@ int AttachSpec::activatedAbilityCount(const CardFace &face)
     for (const QString &keyword : face.keywords) {
         Equip e;
         count += parseEquip(keyword, e) ? 1 : 0;
+    }
+    for (const QString &keyword : face.keywords) {
+        int power = 0;
+        int limit = 0;
+        count += parseCrew(keyword, power, limit) ? 1 : 0;
+    }
+    for (const QString &keyword : face.keywords) {
+        count += isStation(keyword) ? 1 : 0;
     }
     return count;
 }

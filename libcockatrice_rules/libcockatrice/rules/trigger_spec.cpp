@@ -2,6 +2,8 @@
 
 #include "trigger_mode.h"
 
+#include <QHash>
+
 namespace rules
 {
 
@@ -20,19 +22,63 @@ const QStringList &gateKeys()
     return keys;
 }
 
+/// Drops the `trigger-param:<Mode>.<key>` reasons a mode listed for parameters that are judged centrally.
+void removeUnsupported(TriggerSpec &spec, const QStringList &keys)
+{
+    const QString prefix = QStringLiteral("trigger-param:");
+    for (const QString &key : keys) {
+        const QString suffix = QLatin1Char('.') + key;
+        for (int i = spec.unsupported.size() - 1; i >= 0; --i) {
+            if (spec.unsupported[i].startsWith(prefix) && spec.unsupported[i].endsWith(suffix)) {
+                spec.unsupported.removeAt(i);
+            }
+        }
+    }
+}
+
+/// `TriggerZones$` (the zones a watcher may sit in) and `NoResolvingCheck$`, read for every mode.
+void parseZonesAndResolve(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    static const QHash<QString, QString> zones = {{"Battlefield", "table"}, {"Graveyard", "grave"}, {"Hand", "hand"},
+                                                  {"Library", "deck"},      {"Exile", "rfg"},        {"Stack", "stack"},
+                                                  {"Command", "command"}};
+    for (const QString &raw : trigger.param(QStringLiteral("TriggerZones")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString zone = zones.value(raw.trimmed(), QStringLiteral("?"));
+        if (!spec.watchZones.contains(zone)) {
+            spec.watchZones.append(zone);
+        }
+    }
+    if (trigger.has(QStringLiteral("NoResolvingCheck")) &&
+        trigger.param(QStringLiteral("NoResolvingCheck")).trimmed() == QLatin1String("True")) {
+        spec.noResolvingCheck = true;
+        removeUnsupported(spec, {QStringLiteral("NoResolvingCheck")});
+    }
+}
+
 void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     ScriptAbility copy;
     copy.kind = QStringLiteral("Mode");
     copy.api = QStringLiteral("Continuous");
     QStringList present;
+    // A source that waits in the command zone (an Eminence ability) asks `IsPresent$ Card.StrictlySelf` /
+    // `PresentZone$ Command`: the watcher is a card in that zone, so the test is already met.
+    const bool selfInCommand = trigger.param(QStringLiteral("IsPresent")).trimmed() == QLatin1String("Card.StrictlySelf") &&
+                               trigger.param(QStringLiteral("PresentZone")).trimmed() == QLatin1String("Command") &&
+                               !trigger.has(QStringLiteral("PresentCompare")) && spec.watchZones.contains(QStringLiteral("command"));
     for (const auto &param : trigger.params) {
+        if (selfInCommand && (param.first == QLatin1String("IsPresent") || param.first == QLatin1String("PresentZone"))) {
+            continue;
+        }
         if (gateKeys().contains(param.first)) {
             copy.params.append(param);
             present.append(param.first);
         }
     }
     if (present.isEmpty()) {
+        if (selfInCommand) {
+            removeUnsupported(spec, {QStringLiteral("IsPresent"), QStringLiteral("PresentZone")});
+        }
         return;
     }
     spec.gate = StaticCondition::parseParams(copy);
@@ -73,6 +119,7 @@ TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
     // Each Mode$ lives in its own file under triggers/ (see TriggerModeRegistry); an unknown one stays manual.
     if (const TriggerMode *mode = TriggerModeRegistry::instance().find(trigger.api)) {
         mode->parse(trigger, spec);
+        parseZonesAndResolve(trigger, spec);
         parseGate(trigger, spec);
     } else {
         spec.unsupported.append(QStringLiteral("trigger:") + trigger.api);

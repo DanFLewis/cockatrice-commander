@@ -17,6 +17,7 @@
 #include "libcockatrice/utility/card_ref.h"
 #include "libcockatrice/utility/playmat_params.h"
 #include "server_arrow.h"
+#include "server_card_effects.h"
 #include "server_card.h"
 #include "server_phasing.h"
 #include "server_cardzone.h"
@@ -24,6 +25,7 @@
 #include "server_move_card_struct.h"
 #include "server_mutators.h"
 #include "server_rules_support.h"
+#include <libcockatrice/rules/token_effect.h>
 #include "server_response_containers.h"
 
 #include <QList>
@@ -311,6 +313,27 @@ static bool shouldBeFromTheBottom(const Server_CardZone *startZone, const std::s
  * A card attached to a host on the table must move together with that host, and a card that
  * itself has attachments must not be stacked onto another card.
  */
+/// The grid row an automated move (y == kAutoTableRow) puts @p card in on the battlefield: by its types, the way the
+/// client does for a card it plays. A y the caller chose is kept.
+static int resolveTableRow(Server_Game *game, const Server_Card *card, const Server_CardZone *targetZone, int yCoord)
+{
+    if (yCoord != kAutoTableRow) {
+        return yCoord;
+    }
+    if (!targetZone->hasCoords()) {
+        return 0;
+    }
+    const rules::CardScriptLibrary *library =
+        game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+    if (library) {
+        const rules::CardFacts facts = serverrules::factsOf(*library, card, true);
+        if (facts.typesKnown || !facts.types.isEmpty()) {
+            return rules::tableGridRow(facts.types);
+        }
+    }
+    return card->getPT().isEmpty() ? 1 : 0;
+}
+
 static bool violatesAttachmentRules(const Server_Card *card, const Server_CardZone *targetZone, int xCoord, int yCoord)
 {
     // do not allow attached cards to move around on the table
@@ -415,7 +438,7 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
             return Response::RespNameNotFound;
         }
 
-        if (violatesAttachmentRules(card, targetzone, xCoord, yCoord)) {
+        if (violatesAttachmentRules(card, targetzone, xCoord, resolveTableRow(game, card, targetzone, yCoord))) {
             continue;
         }
         // An ability on the stack is never a permanent: it stays put (resolve it, or move it away to decline). A
@@ -499,6 +522,7 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
 {
     Server_Card *card = cardStruct.card;
     int originalPosition = cardStruct.position;
+    yCoord = resolveTableRow(game, card, targetzone, yCoord);
 
     // Automated card effects: a permanent going from a battlefield to any other zone leaves it (to a graveyard it
     // dies); the trigger's own Destination$ picks which. Noted before the card is removed, while it is still what it
@@ -589,6 +613,13 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
             for (Server_Arrow *arrow : player->getArrows()) {
                 if ((arrow->getStartCard() == card) || (arrow->getTargetItem() == card)) {
                     arrowsToDelete.append(arrow->getId());
+                    // FIZZLE-SINGLE-TARGET: a target that was legal and has now left; its spell remembers it had one.
+                    if (arrow->getTargetItem() == card && arrow->getStartCard() != card &&
+                        arrow->getDrawnLegality() == Server_Arrow::DrawnLegality::Legal && arrow->getStartCard() &&
+                        arrow->getStartCard()->getZone() &&
+                        arrow->getStartCard()->getZone()->getName() == ZoneNames::STACK) {
+                        arrow->getStartCard()->setVanishedTargets(arrow->getStartCard()->getVanishedTargets() + 1);
+                    }
                 }
             }
             for (int j : arrowsToDelete) {
@@ -872,8 +903,10 @@ Response::ResponseCode Server_AbstractPlayer::setCardAttrHelper(GameEventStorage
     if (!zone) {
         return Response::RespNameNotFound;
     }
-    // The stack has no coordinates, but a spell on it can be a split half or an MDFC's back.
-    if (!zone->hasCoords() && !(attribute == AttrActiveFace && zone->getName() == ZoneNames::STACK)) {
+    // The stack has no coordinates, but a spell on it can be a split half or an MDFC's back, and it carries the modes
+    // its caster chose (MODES-AT-CAST) as an annotation.
+    if (!zone->hasCoords() && !((attribute == AttrActiveFace || attribute == AttrAnnotation) &&
+                                zone->getName() == ZoneNames::STACK)) {
         return Response::RespContextError;
     }
 
@@ -896,6 +929,7 @@ Response::ResponseCode Server_AbstractPlayer::setCardAttrHelper(GameEventStorage
 
     QString result;
     QList<Server_Card *> keptTapped; // PHASING: phased-out cards an untap-all left tapped
+    QList<Server_Card *> usedMarks; // PUMP-HIDDEN-KW: cards whose one-shot doesn't-untap mark this untap-all used up
     if (cardId == -1) {
         QListIterator<Server_Card *> CardIterator(zone->getCards());
         while (CardIterator.hasNext()) {
@@ -903,6 +937,18 @@ Response::ResponseCode Server_AbstractPlayer::setCardAttrHelper(GameEventStorage
             // A phased-out permanent does not untap (automated games; by hand the player decides).
             if (attribute == AttrTapped && attrValue != QLatin1String("1") && game->getAutomateCardEffects() &&
                 each->getPhasedOut()) {
+                if (each->getTapped()) {
+                    keptTapped.append(each);
+                }
+                continue;
+            }
+            // PUMP-HIDDEN-KW: "doesn't untap during its controller's next untap step" uses up this untap-all: the
+            // permanent stays as it is and the mark is gone.
+            if (attribute == AttrTapped && attrValue != QLatin1String("1") && game->getAutomateCardEffects() &&
+                each->getDoesntUntap() && each->getDoesntUntapOnce()) {
+                each->setDoesntUntap(false);
+                each->setDoesntUntapOnce(false);
+                usedMarks.append(each);
                 if (each->getTapped()) {
                     keptTapped.append(each);
                 }
@@ -935,6 +981,14 @@ Response::ResponseCode Server_AbstractPlayer::setCardAttrHelper(GameEventStorage
     event.set_attribute(attribute);
     event.set_attr_value(result.toStdString());
     ges.enqueueGameEvent(event, targetPlayerId);
+    for (const Server_Card *used : usedMarks) {
+        Event_SetCardAttr markEvent;
+        markEvent.set_zone_name(zone->getName().toStdString());
+        markEvent.set_card_id(used->getId());
+        markEvent.set_attribute(AttrDoesntUntap);
+        markEvent.set_attr_value("0");
+        ges.enqueueGameEvent(markEvent, targetPlayerId);
+    }
     for (const Server_Card *kept : keptTapped) { // tell clients the untap-all skipped these
         Event_SetCardAttr keptEvent;
         keptEvent.set_zone_name(zone->getName().toStdString());
@@ -1447,6 +1501,12 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
     nextTokenMark = AbilityTokenMark();
 
     const bool isTransformInto = targetCard && cmd.target_mode() == Command_CreateToken::TRANSFORM_INTO;
+    // MANUAL-TOKEN-TRIGGERS: a token made by hand enters the battlefield like one an effect creates, so the command
+    // handler offers the watchers' enters triggers (noteEntered does nothing when automation is off). A token that
+    // replaces another card in place, an ability token on the stack and a face-down one are not noted.
+    if (game->getAutomateCardEffects() && zone->getName() == ZoneNames::TABLE && !isTransformInto && !cmd.face_down()) {
+        game->noteEntered(card);
+    }
     if (!cmd.face_down() && !isTransformInto) {
         const rules::CardScriptLibrary *library =
             game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
@@ -1717,16 +1777,34 @@ Server_AbstractPlayer::cmdCreateArrow(const Command_CreateArrow &cmd, ResponseCo
         }
     }
 
+    // Automated card effects: the spell's earlier targets, for "whenever you cast a spell that targets ..." (once per spell).
+    QList<Server_ArrowTarget *> priorSpellTargets;
+    for (Server_Arrow *temp : arrows) {
+        if (temp->getStartCard() == startCard) {
+            priorSpellTargets.append(temp->getTargetItem());
+        }
+    }
+
     int currentPhase = game->getActivePhase();
     int deletionPhase = cmd.has_delete_in_phase() ? cmd.delete_in_phase() : currentPhase;
     auto arrow = new Server_Arrow(game->generateArrowId(), startCard, targetItem, cmd.arrow_color(), currentPhase,
                                   deletionPhase);
     addArrow(arrow);
+    // FIZZLE-SINGLE-TARGET: note whether the target is legal as the arrow is drawn, so resolution can tell a target
+    // that became illegal (fizzle) from one that never was legal (refuse).
+    if (game->getAutomateCardEffects() && startZone->getName() == ZoneNames::STACK) {
+        arrow->setDrawnLegality(arrowLegalityAtDraw(game, startPlayer, startCard, targetItem));
+    }
     // Automated card effects: an arrow from a spell or ability on a stack to a permanent is that permanent becoming
     // a target; offered once the command is done. Arrows from permanents are just pointers and note nothing.
     if (game->getAutomateCardEffects() && !playerTarget && startZone->getName() == ZoneNames::STACK &&
         targetZone->getName() == ZoneNames::TABLE && !startCard->isOfferedTrigger() && !targetCard->isOfferedTrigger()) {
         game->noteCardEvent(rules::TriggerSpec::Event::BecomesTarget, targetCard, startPlayer->getPlayerId(), startCard);
+    }
+
+    // Only the caster choosing targets for their own spell counts; an arrow another player draws from it does not.
+    if (game->getAutomateCardEffects() && startZone->getName() == ZoneNames::STACK && startPlayer == this) {
+        game->noteSpellTargeted(startCard, targetItem, priorSpellTargets);
     }
 
     Event_CreateArrow event;

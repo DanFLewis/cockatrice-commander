@@ -27,6 +27,9 @@ struct CardFacts
     bool targetPlayerKnown = false;  ///< controlledByTarget is meaningful (the effect has a player target)
     bool controlledByTarget = false; ///< controlled by the effect's targeted player (`TargetedPlayerCtrl`)
     bool sourceAttachedTo = false; ///< the source is attached to this card (EquippedBy, EnchantedBy)
+    /// Identities (opaque, compared only) of the cards attached to this card when the facts were taken. A trigger
+    /// watcher is attached to the card it judges when its identity is in this list (`Card.AttachedBy` and kin).
+    QList<quintptr> attachedBy;
     bool changeling = false;       ///< K:Changeling: is every creature type
     bool typesMutable = false;     ///< a static on the battlefield may change types, so type tests can't be answered
     bool powerKnown = false;       ///< power and toughness are meaningful (not `*`, and the card has a P/T)
@@ -45,6 +48,14 @@ struct CardFacts
     /// not see paid (manual play), which makes the property unanswerable.
     bool kickedKnown = false;
     bool kicked = false;
+    /// KW-EVOKE: `evoked`: the spell was cast for its evoke cost (CR 702.74). evokedKnown is false where the server's
+    /// card state is not read; on the server a card it never saw evoked is not evoked.
+    bool evokedKnown = false;
+    bool evoked = false;
+    /// `wasCastFromHand`, `wasCastFromYourHand[ByYou]`: the zone the spell was cast from (`hand`, `command`, ...). castFromKnown
+    /// is false for a card the server did not see cast (manual play, or a permanent: the info is dropped when it leaves the stack).
+    bool castFromKnown = false;
+    QString castFromZone;
     bool commanderKnown = false; ///< isCommander is meaningful (the server knows the card's commander flag)
     bool isCommander = false;
     /// The source's chosen type and colour (ChooseType / ChooseColor), for `ChosenType` and `ChosenColor`;
@@ -65,12 +76,26 @@ struct CardFacts
     /// Value of `X` for dynamic numeric selectors (`cmcLEX`, `powerGEX`), when supplied by the resolving spell.
     std::optional<int> xValue;
     bool countersKnown = false; ///< every counter on the card appears in counters (none unnamed)
+    /// VALID-SELECTOR-EXT: `wasDealtDamageThisTurn`: damage is marked on the card (the server keeps no separate "was dealt
+    /// damage" record; marked damage clears at cleanup and on a zone change, which is when Forge forgets it too).
+    bool dealtDamageKnown = false;
+    bool dealtDamage = false;
+    /// `equipped`: an Equipment is attached to the card. equippedKnown is false when an attached card's types are unknown.
+    bool equippedKnown = false;
+    bool equipped = false;
+    /// `Attached`: the card is attached to another permanent (an Equipment, Aura or Fortification that is on something).
+    bool attachedKnown = false;
+    bool attached = false;
 };
 
 /// CHOSEN-STATE: a face's colours as full names in WUBRG order, from its `Colors:` line (`red`, `white,blue`) when it
 /// has one, else from the coloured symbols of its mana cost (hybrid and Phyrexian symbols included). False when the
 /// mana cost can't be read.
 bool faceColors(const QString &colorsLine, const QString &manaCost, QStringList &out);
+
+/// KW-DEVOID (CR 702.114): true when one of the keyword lines is `Devoid`, a characteristic-defining ability that
+/// makes the card colourless in every zone. Callers drop the colours faceColors derived.
+bool keywordsHaveDevoid(const QStringList &keywords);
 
 enum class Match
 {
@@ -88,7 +113,8 @@ enum class Match
 class ValidSelector
 {
 public:
-    static ValidSelector parse(const QString &text, bool allowX = false);
+    /// @p allowY also accepts `powerLTY`-style tests (CANT-BLOCK-BY); other X readers compute SVar X only.
+    static ValidSelector parse(const QString &text, bool allowX = false, bool allowY = false);
 
     /// A selector that names players rather than cards: a bare `You`, `Player` or `Opponent` (Forge's Affected$ of a
     /// static that changes what a player may do). Anything with properties, or any other word, is None.
@@ -110,6 +136,8 @@ public:
     {
         return hasX;
     }
+    /// CANT-BLOCK-BY: the SVar the `X`/`Y` of a dynamic numeric test names ("X" or "Y"; empty without one).
+    QString xVar;
     /// Parts the server can't evaluate, e.g. `cmcLE3`.
     QStringList unsupported;
     /// The selector text as parsed (GAP-LOG: names the selector when matches() answers Unknown).

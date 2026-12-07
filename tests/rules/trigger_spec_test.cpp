@@ -79,15 +79,23 @@ TEST(TriggerSpec, WatcherShapesTheServerCannotJudgeNameTheirReason)
     EXPECT_EQ(specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.nonPurple | Execute$ X")
                   .unsupported,
               QStringList{"trigger-valid:Creature.nonPurple"});
-    EXPECT_EQ(specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.EnchantedBy | Execute$ X")
-                  .unsupported,
-              QStringList{"trigger-valid:Creature.EnchantedBy"});
+    // ATTACHED-BY-VALID: EnchantedBy is judged now.
+    EXPECT_TRUE(specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.EnchantedBy | Execute$ X")
+                    .unsupported.isEmpty());
     EXPECT_EQ(specOf("Mode$ ChangesZone | Destination$ Battlefield | Execute$ X").unsupported,
               QStringList{"trigger-valid:(none)"});
     EXPECT_EQ(specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature | "
-                     "TriggerZones$ Graveyard | Execute$ X")
+                     "TriggerZones$ Exile | Execute$ X")
                   .unsupported,
-              QStringList{"trigger-zone:TriggerZones.Graveyard"});
+              QStringList{"trigger-zone:TriggerZones.Exile"});
+    // A graveyard or command-zone watcher is judged (TRIGGER-PARAMS-REST); the zone list says where it may sit.
+    const TriggerSpec grave = specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature | "
+                                     "TriggerZones$ Graveyard | NoResolvingCheck$ True | Execute$ X");
+    EXPECT_TRUE(grave.unsupported.isEmpty());
+    EXPECT_TRUE(grave.watchesFrom("grave"));
+    EXPECT_FALSE(grave.watchesFrom("table"));
+    EXPECT_TRUE(grave.noResolvingCheck);
+    EXPECT_TRUE(specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature | Execute$ X").watchesFrom("table"));
 }
 
 TEST(TriggerSpec, UnknownTypesAreNotAYes)

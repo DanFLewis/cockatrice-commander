@@ -10,9 +10,11 @@
 #include "server_rules_support.h"
 
 #include <optional>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/protection_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -22,6 +24,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     if (!game || !card || card->getFaceDown()) {
         return result;
     }
+    result.keywords = card->getCopyMods().addKeywords; // ETB-CLONE-MODS: a copy's "except it has haste"
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
         const rules::KeywordGrant grant = rules::KeywordGrant::parse(*line.ability, line.face->svars);
@@ -55,6 +58,31 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         }
     });
     return result;
+}
+
+void syncHasteStatics(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges)
+{
+    for (Server_Player *player : serverrules::livePlayers(game)) {
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        if (!table) {
+            continue;
+        }
+        for (Server_Card *card : table->getCards()) {
+            bool haste = false;
+            if (!card->getFaceDown() && serverrules::exists(card)) {
+                for (const QString &keyword : combatKeywordsOf(library, card, nullptr)) {
+                    if (keyword.compare(QStringLiteral("Haste"), Qt::CaseInsensitive) == 0) {
+                        haste = true;
+                        break;
+                    }
+                }
+            }
+            if (haste != card->getHasteReported()) {
+                player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrHasHaste,
+                                          haste ? QStringLiteral("1") : QStringLiteral("0"));
+            }
+        }
+    }
 }
 
 TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &library,
@@ -99,10 +127,51 @@ TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &librar
                              .arg(card->getName(), keyword);
                 unknown = true;
             }
-        } else if (name.startsWith(QLatin1String("Protection"))) {
-            reason = QStringLiteral("%1 has %2; resolve it by hand").arg(card->getName(), name);
-            unknown = true;
         }
     }
+    // KW-PROTECTION: protection from a quality the targeting object has stops it targeting this permanent.
+    switch (protectedFrom(library, card, targeting)) {
+        case rules::Match::Yes:
+            reason = QStringLiteral("%1 has protection from %2 and can't be targeted by it")
+                         .arg(card->getName(), targeting ? targeting->getName() : QStringLiteral("this source"));
+            return TargetKeywordVerdict::Blocked;
+        case rules::Match::Unknown:
+            reason = QStringLiteral("%1 has protection; whether it can be targeted is not checked (resolve it by hand)")
+                         .arg(card->getName());
+            unknown = true;
+            break;
+        case rules::Match::No:
+            break;
+    }
     return unknown ? TargetKeywordVerdict::Unknown : TargetKeywordVerdict::Allowed;
+}
+
+rules::Match protectedFrom(const rules::CardScriptLibrary &library, const Server_Card *protectedCard, const Server_Card *source)
+{
+    const Server_CardZone *zone = protectedCard ? protectedCard->getZone() : nullptr;
+    Server_Game *game = zone && zone->getPlayer() ? zone->getPlayer()->getGame() : nullptr;
+    if (!game || !game->getAutomateCardEffects() || protectedCard->getFaceDown()) {
+        return rules::Match::No;
+    }
+    const QList<rules::ProtectionSpec> specs = rules::ProtectionSpec::allIn(combatKeywordsOf(library, protectedCard));
+    if (specs.isEmpty()) {
+        return rules::Match::No;
+    }
+    if (!source) {
+        return rules::Match::Unknown;
+    }
+    const Server_CardZone *sourceZone = source->getZone();
+    const bool youControl = sourceZone && sourceZone->getPlayer() == zone->getPlayer();
+    const rules::CardFacts facts = serverrules::factsOf(library, source, youControl, false);
+    rules::Match result = rules::Match::No;
+    for (const rules::ProtectionSpec &spec : specs) {
+        const rules::Match m = spec.matches(facts);
+        if (m == rules::Match::Yes) {
+            return rules::Match::Yes;
+        }
+        if (m == rules::Match::Unknown) {
+            result = rules::Match::Unknown;
+        }
+    }
+    return result;
 }

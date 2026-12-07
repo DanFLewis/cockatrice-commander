@@ -5,6 +5,7 @@
 #include <QMap>
 #include <QPair>
 #include <QSet>
+#include "server_arrow.h"
 #include "server_card.h"
 #include "server_prompt.h"
 
@@ -95,6 +96,15 @@ struct EndOfTurnBuff
     int setPower = 0;
     int setToughness = 0;
     QStringList addTypes; ///< card types and subtypes the animation adds ("Creature", "Elemental")
+    /// ANIM-POLISH: layer 4 removals (`RemoveCardTypes$`, `RemoveSubTypes$`, `RemoveCreatureTypes$`), applied before this
+    /// buff's `addTypes`, and layer 5 colours: `colors` replaces the permanent's colours when `overwriteColors`, else is
+    /// added to them. `changesColors` is true when the Animate had `Colors$` (an empty `colors` then means colourless).
+    bool removeCardTypes = false;
+    bool removeSubTypes = false;
+    bool removeCreatureTypes = false;
+    bool changesColors = false;
+    bool overwriteColors = false;
+    QStringList colors;
     /// ANIM-S2: an Animate with `Duration$ Permanent`: survives the end of the turn and lasts until the permanent
     /// leaves the battlefield.
     bool permanent = false;
@@ -110,7 +120,10 @@ struct EndOfTurnBuff
                addToughness == o.addToughness && addKeywords == o.addKeywords && sourceName == o.sourceName &&
                regenShield == o.regenShield && preventAmount == o.preventAmount && setsPT == o.setsPT && setPower == o.setPower &&
                setToughness == o.setToughness && addTypes == o.addTypes && permanent == o.permanent &&
-               untilControllerId == o.untilControllerId && addTriggers == o.addTriggers && grantProviderId == o.grantProviderId;
+               untilControllerId == o.untilControllerId && addTriggers == o.addTriggers && grantProviderId == o.grantProviderId &&
+               removeCardTypes == o.removeCardTypes && removeSubTypes == o.removeSubTypes &&
+               removeCreatureTypes == o.removeCreatureTypes && changesColors == o.changesColors &&
+               overwriteColors == o.overwriteColors && colors == o.colors;
     }
 };
 
@@ -180,6 +193,7 @@ struct ResolveArrowSnapshot
     color arrowColor;
     int phaseCreated = 0;
     int phaseDeleted = 0;
+    int drawnLegality = 0; ///< Server_Arrow::DrawnLegality, as an int (FIZZLE-SINGLE-TARGET)
 };
 
 /// Where a permanent sat on a battlefield. Cards that stay on the battlefield slide to fill the gap a leaving card
@@ -225,6 +239,7 @@ struct ResolveRecord
     int globalStackIndex = -1; ///< slot in the game-wide stack order, bottom to top; -1 if unknown
     ResolveSnapshotCard spellSnapshot;
     QList<ResolveTableSlot> tableSlots; ///< every battlefield slot before the command, put back by undo
+    int spellVanishedTargets = 0; ///< targets that left while the spell waited (FIZZLE-SINGLE-TARGET), put back by undo
     QList<ResolveArrowSnapshot> spellArrows; ///< the targeting arrows the spell had on the stack, drawn again by undo
     QList<ResolveUndoStep> steps;
     /// DamageDone trigger offers (player id, card id of the stack token) this deal or resolve made; undo removes
@@ -308,6 +323,16 @@ private:
     const rules::CardScriptLibrary &library;
 };
 
+class Server_AbstractPlayer;
+
+/// FIZZLE-SINGLE-TARGET: whether pointing the arrow @p startCard -> @p target would be a legal target for the spell or
+/// ability on the stack, read from its script, as of now (the arrow is being drawn). Unknown for anything the server
+/// can't read here (triggers, modal spells, split cards, unsupported links).
+Server_Arrow::DrawnLegality arrowLegalityAtDraw(Server_Game *game,
+                                                Server_AbstractPlayer *startPlayer,
+                                                Server_Card *startCard,
+                                                Server_ArrowTarget *target);
+
 namespace undoslots
 {
 /// The slot of every permanent on every battlefield.
@@ -372,5 +397,9 @@ QMap<QPair<int, int>, int> undoLeaveStep(Server_Game *game, const ResolveUndoSte
 /// Takes a Damage step's damage back off the card; damage that is gone already is skipped.
 void undoDamageStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges);
 } // namespace creaturedamage
+
+/// TOKEN-ATEOT: the beginning of an end step. Exiles, sacrifices or destroys the tokens the Token links with `AtEOT$` made,
+/// the ones still on the battlefield. Called by Server_Game when automation is on.
+void runEndStepDuties(Server_Game *game, GameEventStorage &ges);
 
 #endif

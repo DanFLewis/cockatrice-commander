@@ -179,11 +179,33 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     facts.isSource = isSource;
     facts.onStackZone = card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::STACK); // I-009
     facts.sourceAttachedTo = sourceAttachedTo;
+    for (const Server_Card *attached : card->getAttachedCards()) {
+        facts.attachedBy.append(reinterpret_cast<quintptr>(attached)); // identity only, safe after the card is gone
+    }
     facts.attacking = card->getAttacking();
     facts.kickedKnown = card->getTimesKicked() >= 0; // recorded by CostPayer when the kicker was paid or declined
     facts.kicked = card->getTimesKicked() > 0;
+    facts.evokedKnown = true; // set by CostPayer when the evoke cost was paid; unpaid means not evoked
+    facts.evoked = card->isEvoked();
+    facts.castFromKnown = !card->getCastFromZone().isEmpty();
+    facts.castFromZone = card->getCastFromZone();
     facts.commanderKnown = true;
     facts.isCommander = card->isCommander();
+    // VALID-SELECTOR-EXT: `wasDealtDamageThisTurn` reads the marked damage; `equipped` / `Attached` read the attachments.
+    facts.dealtDamageKnown = true;
+    facts.dealtDamage = card->getDamage() > 0;
+    facts.attachedKnown = true;
+    facts.attached = card->getParentCard() != nullptr;
+    bool attachmentsKnown = true;
+    for (const Server_Card *attachment : card->getAttachedCards()) {
+        const rules::CardFace *attachedFace = faceOf(library, attachment);
+        if (!attachedFace) {
+            attachmentsKnown = false;
+        } else if (attachedFace->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QStringLiteral("Equipment"))) {
+            facts.equipped = true;
+        }
+    }
+    facts.equippedKnown = facts.equipped || attachmentsKnown; // a found Equipment is certain; otherwise every attachment must be known
     facts.countersKnown = true;
     for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {
         const QString type = card->getCounterType(it.key()); // only counters registered by name
@@ -245,14 +267,24 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
         facts.typesKnown = true;
         // CHOSEN-STATE: printed colours, for `ChosenColor`.
         facts.colorsKnown = rules::faceColors(face->colors, face->manaCost, facts.colors);
+        if (rules::keywordsHaveDevoid(face->keywords)) {
+            facts.colorsKnown = true; // KW-DEVOID: a characteristic-defining ability, colourless in every zone
+            facts.colors.clear();
+        }
         facts.cmcKnown = true;
         facts.cmc = rules::ManaCost::parse(face->manaCost).manaValue();
         facts.keywordsKnown = true;
         facts.keywords = face->keywords;
+        for (const QString &keyword : card->getCopyMods().addKeywords) { // ETB-CLONE-MODS
+            if (!facts.keywords.contains(keyword)) {
+                facts.keywords.append(keyword);
+            }
+        }
         if (!facts.powerKnown && card->getPT().isEmpty()) {
             int p = 0;
             int t = 0;
             if (face->basePowerToughness(p, t)) {
+                applyCopyPt(card, p, t);
                 facts.powerKnown = true;
                 facts.power = p;
                 facts.toughness = t;
@@ -262,6 +294,13 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
             facts.tokenKnown = true; // a scripted card that isn't from a token script is a real card
         }
         facts.types = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        for (const QString &type : card->getCopyMods().addTypes) { // ETB-CLONE-MODS: "except it's also an X"
+            for (const QString &word : type.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+                if (!facts.types.contains(word)) {
+                    facts.types.append(word);
+                }
+            }
+        }
         const bool creature = facts.types.contains(QStringLiteral("Creature")) ||
                               facts.types.contains(QStringLiteral("Kindred")) ||
                               facts.types.contains(QStringLiteral("Tribal"));
@@ -298,14 +337,16 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
             }
         }
     }
-    // ANIM-S1b: types an Animate gave the permanent until end of turn.
+    // ANIM-S1b / ANIM-POLISH: types an Animate changed on the permanent (layer 4), then its colours (layer 5).
     if (const Server_CardZone *zone = card->getZone(); zone && zone->getPlayer() && zone->getName() == ZoneNames::TABLE) {
         if (const Server_Game *game = zone->getPlayer()->getGame()) {
-            for (const QString &type : game->eotTypesOf(zone->getPlayer()->getPlayerId(), card->getId())) {
-                if (!facts.types.contains(type)) {
-                    facts.types.append(type);
-                }
+            const int playerId = zone->getPlayer()->getPlayerId();
+            if (game->eotApplyTypes(playerId, card->getId(), facts.types)) {
                 facts.typesKnown = facts.typesKnown || !card->getFaceDown();
+            }
+            bool overwrote = false;
+            if (!card->getFaceDown() && game->eotApplyColors(playerId, card->getId(), facts.colors, &overwrote)) {
+                facts.colorsKnown = facts.colorsKnown || overwrote; // a set colour is known; an added one adds to a known list
             }
         }
     }
@@ -362,6 +403,10 @@ rules::SpellFacts spellFactsOf(const rules::CardScriptLibrary &library, const Se
             }
         }
     }
+    if (rules::keywordsHaveDevoid(face->keywords)) {
+        found.clear(); // KW-DEVOID
+        spell.colorsKnown = true;
+    }
     for (const QChar letter : order) {
         if (found.contains(colorName(letter))) {
             spell.colors.append(colorName(letter));
@@ -370,10 +415,25 @@ rules::SpellFacts spellFactsOf(const rules::CardScriptLibrary &library, const Se
     return spell;
 }
 
+void applyCopyPt(const Server_Card *card, int &power, int &toughness)
+{
+    const auto &mods = card->getCopyMods();
+    if (mods.setsPower) {
+        power = mods.power;
+    }
+    if (mods.setsToughness) {
+        toughness = mods.toughness;
+    }
+}
+
 bool basePtOf(const rules::CardScriptLibrary &library, const Server_Card *card, int &power, int &toughness)
 {
     if (const rules::CardFace *face = faceOf(library, card)) {
-        return face->basePowerToughness(power, toughness); // the script wins over the client's value
+        if (!face->basePowerToughness(power, toughness)) { // the script wins over the client's value
+            return false;
+        }
+        applyCopyPt(card, power, toughness);
+        return true;
     }
     return rules::parsePT(card->getBasePT(), power, toughness);
 }
@@ -409,7 +469,8 @@ rules::BoardView buildBoard(const QList<Server_Player *> &players,
                 if (!serverrules::exists(card)) {
                     continue; // PHASING: a phased-out permanent is not counted or matched
                 }
-                rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == source);
+                rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == source,
+                                                              source && source->getParentCard() == card);
                 if (card->getFaceDown()) {
                     facts.typesKnown = false;
                     facts.types.clear();

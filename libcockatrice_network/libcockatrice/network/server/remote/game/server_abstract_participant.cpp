@@ -640,7 +640,8 @@ bool commandOffersZoneBatches(GameCommand::GameCommandType type)
 {
     return type == GameCommand::RESOLVE_CARD || type == GameCommand::ACTIVATE_ABILITY ||
            type == GameCommand::PROMPT_RESPONSE || type == GameCommand::PAY_COST ||
-           type == GameCommand::TAP_FOR_MANA || type == GameCommand::DEAL_COMBAT_DAMAGE;
+           type == GameCommand::TAP_FOR_MANA || type == GameCommand::DEAL_COMBAT_DAMAGE ||
+           type == GameCommand::CREATE_TOKEN;
 }
 
 /// The ability token (an activated ability or a trigger offer, ServerInfo_Card.ability_token) that @p command plays
@@ -694,6 +695,9 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &original, Resp
     }
     if (response == Response::RespOk && type != GameCommand::UNDO_RESOLVE) {
         offerEnterCopies(g, ges); // a card entering as a copy becomes one before its replacements and triggers
+    }
+    if (response == Response::RespOk) {
+        g->openCastChoices(ges); // MODES-AT-CAST: the modes of a Charm spell cast by this command
     }
     if (commandOffersTriggers(type) && response == Response::RespOk) {
         g->applyEnterReplacements(ges); // the card is tapped before any trigger is offered

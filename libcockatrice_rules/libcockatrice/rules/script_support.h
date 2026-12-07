@@ -78,9 +78,11 @@ struct TriggerScope
     bool hasTriggeredDefendingPlayer = false;   ///< Defined$ TriggeredDefendingPlayer: the attacked player
     bool hasTriggeredAttackerController = false; ///< Defined$ TriggeredAttackerController: the attacker's controller
     bool hasTriggeredActivator = false;      ///< UnlessPayer$ TriggeredActivator: the player who cast the spell
+    bool hasTriggeredSpell = false;          ///< TriggeredSpellAbility$CardManaCostLKI: the trigger is a SpellCast
     bool hasTriggeredCardFacts = false;      ///< TriggeredCard$CardPower and kin: the event card's last-known facts (kept after it leaves)
     bool hasLifeAmount = false;              ///< TriggerCount$LifeAmount
     bool hasDamageAmount = false;            ///< TriggerCount$DamageAmount
+    bool hasStormCount = false;              ///< TriggerCount$CurrentStormCount: the trigger is a SpellCast
     bool hasGift = false;                    ///< the face has `K:Gift`: `Promised`, Count$PromisedGift and the gift gate are readable
 };
 
@@ -101,6 +103,13 @@ QStringList checkAbilityLink(const ScriptAbility &ability, bool playerChosen = f
 /// True for a Continuous static that adds, removes or sets types (AddType$, RemoveType$, SetType$,
 /// RemoveCardTypes$, AddAllCreatureTypes$ and the like).
 bool changesTypes(const ScriptAbility &ability);
+
+/// PUMP-HIDDEN-KW: the normalised names `pumpKeywords` gives the three hidden keywords a Pump grants.
+inline constexpr const char *kPumpCantBlock = "can't block";
+inline constexpr const char *kPumpNoUntap = "doesn't untap during its controller's next untap step";
+inline constexpr const char *kPumpSwitchPT = "power and toughness switched";
+/// The normalised name of a `HIDDEN ...` Pump keyword the server models, or empty for any other keyword.
+QString hiddenPumpKeyword(const QString &keyword);
 
 /// The simple keywords of a Pump$/PumpAll$ `KW$` list (`Flying & Trample`), in order. Anything else
 /// (protection, `Hexproof:Card.Red`, unknown words) is appended to @p unsupported when given.

@@ -23,6 +23,7 @@
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/copy_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -38,6 +39,50 @@ const QString kBeforeCopy = QStringLiteral("beforeCopy");
 const QString kBeforeNote = QStringLiteral("beforeNote");
 const QString kAfterCopy = QStringLiteral("afterCopy");
 const QString kNotePrefix = QStringLiteral("Copy of: ");
+const QString kBeforeAddTypes = QStringLiteral("beforeAddTypes");
+const QString kBeforeAddKeywords = QStringLiteral("beforeAddKeywords");
+const QString kBeforePower = QStringLiteral("beforePower");
+const QString kBeforeToughness = QStringLiteral("beforeToughness");
+
+/// "Name (also Artifact; has Haste; 7/7)": what the copy exceptions say, for the note clients see.
+QString copyNoteText(const QString &name, const CardRulesState::CopyMods &mods)
+{
+    QStringList extras;
+    if (!mods.addTypes.isEmpty()) {
+        extras.append(QStringLiteral("also ") + mods.addTypes.join(QStringLiteral(" ")));
+    }
+    if (!mods.addKeywords.isEmpty()) {
+        extras.append(QStringLiteral("has ") + mods.addKeywords.join(QStringLiteral(", ")));
+    }
+    if (mods.setsPower || mods.setsToughness) {
+        extras.append((mods.setsPower ? QString::number(mods.power) : QStringLiteral("*")) + QLatin1Char('/') +
+                      (mods.setsToughness ? QString::number(mods.toughness) : QStringLiteral("*")));
+    }
+    return extras.isEmpty() ? name : QStringLiteral("%1 (%2)").arg(name, extras.join(QStringLiteral("; ")));
+}
+
+/// Stores @p mods as the undo step's "before" values.
+void saveMods(ResolveUndoStep &step, const CardRulesState::CopyMods &mods)
+{
+    step.data.insert(kBeforeAddTypes, mods.addTypes);
+    step.data.insert(kBeforeAddKeywords, mods.addKeywords);
+    step.data.insert(kBeforePower, mods.setsPower ? QVariant(mods.power) : QVariant());
+    step.data.insert(kBeforeToughness, mods.setsToughness ? QVariant(mods.toughness) : QVariant());
+}
+
+CardRulesState::CopyMods loadMods(const ResolveUndoStep &step)
+{
+    CardRulesState::CopyMods mods;
+    mods.addTypes = step.data.value(kBeforeAddTypes).toStringList();
+    mods.addKeywords = step.data.value(kBeforeAddKeywords).toStringList();
+    const QVariant power = step.data.value(kBeforePower);
+    const QVariant toughness = step.data.value(kBeforeToughness);
+    mods.setsPower = power.isValid() && !power.isNull();
+    mods.setsToughness = toughness.isValid() && !toughness.isNull();
+    mods.power = mods.setsPower ? power.toInt() : 0;
+    mods.toughness = mods.setsToughness ? toughness.toInt() : 0;
+    return mods;
+}
 
 /// Why @p card can't be copied by the server, or an empty string.
 QString copyBlock(const rules::CardScriptLibrary &library, const Server_Card *card)
@@ -77,9 +122,9 @@ class CopyTokensEffect : public PlannedEffect
 {
 public:
     CopyTokensEffect(Server_Player *_caster, QString _name, QString _providerId, QString _color, QString _pt,
-                     int _amount, bool _tapped)
+                     int _amount, bool _tapped, int _row)
         : caster(_caster), name(std::move(_name)), providerId(std::move(_providerId)), color(std::move(_color)),
-          pt(std::move(_pt)), amount(_amount), tapped(_tapped)
+          pt(std::move(_pt)), amount(_amount), tapped(_tapped), row(_row)
     {
     }
 
@@ -90,8 +135,8 @@ public:
         undoStep.kind = ResolveUndoStep::CreateTokens;
         undoStep.playerId = caster->getPlayerId();
         for (int i = 0; i < amount; ++i) {
-            const int x = qMax(0, table->getFreeGridColumn(-1, 0, name, false));
-            Server_Card *token = caster->createTokenCard(table, {name, providerId}, x, 0, QString(), true, ges, false,
+            const int x = qMax(0, table->getFreeGridColumn(-1, row, name, false));
+            Server_Card *token = caster->createTokenCard(table, {name, providerId}, x, row, QString(), true, ges, false,
                                                          color, pt);
             token->setCopyOf(name);
             if (tapped) {
@@ -110,6 +155,7 @@ private:
     QString pt;
     int amount;
     bool tapped;
+    int row; ///< battlefield grid row of the copied card's types
 };
 
 class CloneEffect : public PlannedEffect
@@ -142,7 +188,8 @@ void effecthandlers::applyCloneCopy(Server_Card *card,
                                     Server_Player *controller,
                                     const QString &copiedName,
                                     GameEventStorage &ges,
-                                    QList<ResolveUndoStep> &undoSteps)
+                                    QList<ResolveUndoStep> &undoSteps,
+                                    const rules::CopySpec *exceptions)
 {
     const QString beforeNote = card->getAnnotation();
     ResolveUndoStep step;
@@ -152,9 +199,20 @@ void effecthandlers::applyCloneCopy(Server_Card *card,
     step.cardId = card->getId();
     step.data.insert(kBeforeCopy, card->getCopyOf());
     step.data.insert(kBeforeNote, beforeNote);
+    saveMods(step, card->getCopyMods());
+    CardRulesState::CopyMods mods;
+    if (exceptions) {
+        mods.addTypes = exceptions->addTypes;
+        mods.addKeywords = exceptions->addKeywords;
+        mods.setsPower = exceptions->setsPower;
+        mods.setsToughness = exceptions->setsToughness;
+        mods.power = exceptions->setPower;
+        mods.toughness = exceptions->setToughness;
+    }
     card->setCopyOf(copiedName);
+    card->setCopyMods(mods);
     controller->setCardAttrHelper(ges, controller->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrAnnotation,
-                                  annotationWithCopy(beforeNote, copiedName));
+                                  annotationWithCopy(beforeNote, copyNoteText(copiedName, mods)));
     step.data.insert(kAfterCopy, copiedName);
     undoSteps.append(step);
 }
@@ -183,8 +241,8 @@ public:
         rules::CopySpec spec;
         if (!rules::CopySpec::parse(link, svars ? *svars : none, spec) || !spec.isSupported() ||
             spec.api == rules::CopySpec::Api::CopySpellAbility || spec.duration != rules::CopySpec::Duration::Permanent ||
-            spec.numCopiesIsExpr || !spec.cloneTarget.isEmpty() || !spec.addTypes.isEmpty() || spec.setsPower ||
-            spec.setsToughness || !spec.pumpKeywords.isEmpty() || spec.attacking) {
+            spec.numCopiesIsExpr || !spec.cloneTarget.isEmpty() || !spec.addTypes.isEmpty() || !spec.addKeywords.isEmpty() ||
+            spec.setsPower || spec.setsToughness || !spec.pumpKeywords.isEmpty() || spec.attacking) {
             return QStringLiteral("this %1 is done by hand").arg(link.api);
         }
         const bool targeted = !spec.validTgts.isEmpty();
@@ -238,7 +296,8 @@ public:
             int t = 0;
             const QString pt = face && rules::parsePT(face->pt, p, t) ? face->pt : QString();
             out.effects.append(std::make_shared<CopyTokensEffect>(ctx.caster, copied->getName(), copied->getProviderId(),
-                                                                  copied->getColor(), pt, numCopies, spec.tapped));
+                                                                  copied->getColor(), pt, numCopies, spec.tapped,
+                                                                  rules::tableGridRow(serverrules::factsOf(*ctx.library, copied, true).types)));
             return {};
         }
 
@@ -324,6 +383,7 @@ public:
         Server_Player *p = findLivePlayer(game, step.playerId);
         Server_Card *card = p->getZones().value(ZoneNames::TABLE)->getCard(step.cardId);
         card->setCopyOf(step.data.value(kBeforeCopy).toString());
+        card->setCopyMods(loadMods(step));
         card->setEtbReplacementApplied(false); // an enters-as-a-copy taken back is a by-hand case again
         p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrAnnotation,
                              step.data.value(kBeforeNote).toString());

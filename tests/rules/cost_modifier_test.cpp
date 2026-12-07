@@ -56,7 +56,7 @@ TEST(CostModifierParse, CheckSVarAndValidTargetAreReadable)
         mod("Mode$ RaiseCost | ValidTarget$ Card.Self | Activator$ Opponent | Type$ Spell | Amount$ 2");
     EXPECT_TRUE(target.isSupported());
     EXPECT_TRUE(target.hasValidTarget);
-    const CostModifier odd = mod("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | ValidTarget$ Creature.wasDealtDamageThisTurn");
+    const CostModifier odd = mod("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | ValidTarget$ Creature.wasCastFromExile");
     EXPECT_FALSE(odd.isSupported());
 }
 
@@ -188,4 +188,35 @@ TEST(CostModifierApply, MinManaAndUntouchedShards)
     none.mana.noCost = true;
     EXPECT_TRUE(applyCostModifiers(none, {any}).mana.noCost);
     EXPECT_TRUE(applyCostModifiers(none, {any}).mana.isEmpty());
+}
+
+TEST(CostModifierAffinity, ReadsTheTypeGenerically)
+{
+    bool is = false;
+    CostModifier art = CostModifier::fromAffinityKeyword("Affinity:Artifact", &is);
+    EXPECT_TRUE(is);
+    EXPECT_TRUE(art.isSupported());
+    EXPECT_TRUE(art.counted);
+    EXPECT_EQ(art.kind, CostModifier::Kind::Reduce);
+    EXPECT_TRUE(CostModifier::fromAffinityKeyword("Affinity:Plains").isSupported());
+    EXPECT_TRUE(CostModifier::fromAffinityKeyword("Affinity:Creature.Artifact:artifact creature").isSupported());
+    EXPECT_TRUE(CostModifier::fromAffinityKeyword("Affinity:Land.Snow:snow land").isSupported());
+    EXPECT_FALSE(CostModifier::fromAffinityKeyword("Affinity").isSupported());
+    CostModifier other = CostModifier::fromAffinityKeyword("Flying", &is);
+    EXPECT_FALSE(is);
+    EXPECT_FALSE(other.isSupported());
+}
+
+TEST(CostModifierAffinity, ReducesGenericOnly)
+{
+    CostModifier m = CostModifier::fromAffinityKeyword("Affinity:Artifact");
+    m.amount = 3;
+    m.counted = false;
+    const Cost r = applyCostModifiers(cost("4 U"), {m});
+    EXPECT_EQ(r.mana.genericAmount(), 1);
+    EXPECT_EQ(r.mana.manaValue(), 2);
+    m.amount = 9;
+    const Cost floor = applyCostModifiers(cost("4 U"), {m});
+    EXPECT_EQ(floor.mana.genericAmount(), 0);
+    EXPECT_EQ(floor.mana.manaValue(), 1);
 }

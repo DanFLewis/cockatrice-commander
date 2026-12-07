@@ -209,3 +209,57 @@ TEST(ValidSelectorNumeric, EqualsX)
     EXPECT_EQ(s.matches(c), Match::No);
     EXPECT_EQ(test("Creature.cmcEQ3", c), Match::Yes);
 }
+
+// VALID-SELECTOR-EXT: card-state properties. Real-card shapes: Creature.wasDealtDamageThisTurn (Fatal Blow style
+// removal), Creature.YouCtrl+equipped (Armed Assailant style attack triggers), Equipment.Attached (Kor Spiritdancer).
+TEST(ValidSelectorState, WasDealtDamageThisTurn)
+{
+    CardFacts c = creature(2, 2, 2);
+    const ValidSelector s = ValidSelector::parse("Creature.YouDontCtrl+wasDealtDamageThisTurn");
+    EXPECT_TRUE(s.isSupported());
+    c.youControl = false;
+    EXPECT_EQ(s.matches(c), Match::Unknown); // damage not known
+    c.dealtDamageKnown = true;
+    EXPECT_EQ(s.matches(c), Match::No);
+    c.dealtDamage = true;
+    EXPECT_EQ(s.matches(c), Match::Yes);
+    c.youControl = true;
+    EXPECT_EQ(s.matches(c), Match::No);
+}
+
+TEST(ValidSelectorState, EquippedAndAttached)
+{
+    CardFacts c = creature(2, 2, 2);
+    c.youControl = true;
+    const ValidSelector equipped = ValidSelector::parse("Creature.YouCtrl+equipped");
+    EXPECT_TRUE(equipped.isSupported());
+    EXPECT_EQ(equipped.matches(c), Match::Unknown);
+    c.equippedKnown = true;
+    EXPECT_EQ(equipped.matches(c), Match::No);
+    c.equipped = true;
+    EXPECT_EQ(equipped.matches(c), Match::Yes);
+
+    const ValidSelector attached = ValidSelector::parse("Equipment.Attached,Aura.Attached");
+    EXPECT_TRUE(attached.isSupported());
+    CardFacts e;
+    e.typesKnown = true;
+    e.types = {"Artifact", "Equipment"};
+    e.attachedKnown = true;
+    EXPECT_EQ(attached.matches(e), Match::No);
+    e.attached = true;
+    EXPECT_EQ(attached.matches(e), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Equipment.!Attached").matches(e), Match::No);
+}
+
+
+TEST(ValidSelector, VariableYOnlyWhenAllowed)
+{
+    // Most X readers compute SVar X, so `powerLTY` stays unsupported unless the caller reads Y too (CANT-BLOCK-BY).
+    EXPECT_FALSE(ValidSelector::parse(QStringLiteral("Creature.powerLTY"), true).unsupported.isEmpty());
+    const ValidSelector y = ValidSelector::parse(QStringLiteral("Creature.powerLTY"), true, true);
+    EXPECT_TRUE(y.unsupported.isEmpty());
+    EXPECT_EQ(y.xVar, QStringLiteral("Y"));
+    // X and Y in one selector: only one value is read.
+    EXPECT_FALSE(ValidSelector::parse(QStringLiteral("Creature.powerLTX+toughnessGTY"), true, true).unsupported.isEmpty());
+    EXPECT_TRUE(ValidSelector::parse(QStringLiteral("Creature.cmcLT3"), false).unsupported.isEmpty());
+}

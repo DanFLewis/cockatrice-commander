@@ -98,4 +98,8 @@ message ServerInfo_Card {
     // PHASING: true for a phased-out permanent (including an Aura or Equipment that phased out with its host); omitted
     // otherwise. Reported even when card effects are not automated.
     optional bool phased_out = 42;
+
+    // OPT-ATTACK-COST: true for a permanent that was exerted and has not yet skipped its controller's next untap step;
+    // omitted otherwise. Reported even when card effects are not automated.
+    optional bool exerted = 43;
 }

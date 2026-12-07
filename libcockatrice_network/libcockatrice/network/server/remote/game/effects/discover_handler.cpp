@@ -89,7 +89,7 @@ bool moveFromLibrary(Server_Player *player, GameEventStorage &ges, int cardId, S
     }
     CardToMove move;
     move.set_card_id(pos); // the library addresses cards by position
-    return mutators::moveCard(player, ges, deck, {&move}, target, x, 0) == Response::RespOk;
+    return mutators::moveCard(player, ges, deck, {&move}, target, x, target->getName() == QLatin1String(ZoneNames::TABLE) ? kAutoTableRow : 0) == Response::RespOk;
 }
 
 bool moveToLibrary(Server_Player *player, GameEventStorage &ges, Server_CardZone *from, int cardId, int x)

@@ -16,6 +16,9 @@
 
 #include "server_response_containers.h"
 
+#include "../server_counter.h"
+
+#include <libcockatrice/protocol/pb/command_create_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -112,6 +115,79 @@ private:
     bool monstrosity;
 };
 
+/// PLAYER-COUNTERS: counters of a player kind (energy, experience, poison, ticket; rules::playerCounterName) on each
+/// player Defined$ names. A player's counter is found by name; the first time one is needed it is created at 0 (so a
+/// reconnect sends it with the rest of the player's counters). Each change is the resolver's own Counter undo step, which
+/// lowers the counter by what was added; the counter itself stays.
+class PlayerCounterEffect : public PlannedEffect
+{
+public:
+    PlayerCounterEffect(QList<Server_Player *> _players, QString _name, int _amount)
+        : players(std::move(_players)), name(std::move(_name)), amount(_amount)
+    {
+    }
+
+    static int idByName(const Server_Player *p, const QString &name)
+    {
+        for (const Server_Counter *counter : p->getCounters()) {
+            if (counter->getName().compare(name, Qt::CaseInsensitive) == 0) {
+                return counter->getId();
+            }
+        }
+        return -1;
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        for (Server_Player *p : players) {
+            int id = name == QLatin1String("poison") ? p->getPoisonCounterId() : idByName(p, name);
+            if (id < 0 && name != QLatin1String("poison")) {
+                Command_CreateCounter create;
+                QString shown = name;
+                shown[0] = shown.at(0).toUpper();
+                create.set_counter_name(shown.toStdString());
+                create.mutable_counter_color()->set_r(190);
+                create.mutable_counter_color()->set_g(190);
+                create.mutable_counter_color()->set_b(190);
+                create.set_radius(20);
+                ResponseContainer rc(0);
+                p->cmdCreateCounter(create, rc, ges);
+                id = idByName(p, name);
+            }
+            const Server_Counter *counter = p->getCounters().value(id, nullptr);
+            if (!counter) {
+                continue;
+            }
+            const int before = counter->getCount();
+            p->changeCounter(id, amount, ges);
+            const int change = counter->getCount() - before;
+            if (change != 0) {
+                ResolveUndoStep step;
+                step.kind = ResolveUndoStep::Counter;
+                step.playerId = p->getPlayerId();
+                step.counterId = id;
+                step.delta = change;
+                undoSteps.append(step);
+            }
+        }
+    }
+
+private:
+    QList<Server_Player *> players;
+    QString name;
+    int amount;
+};
+
+/// A PutCounter of a player counter kind whose Defined$ is a player form rather than a card form.
+bool putsOnPlayers(const rules::ScriptAbility &link)
+{
+    if (rules::playerCounterName(link.param(QStringLiteral("CounterType"))).isEmpty()) {
+        return false;
+    }
+    const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+    return !defined.isEmpty() && !rules::DefinedSpec::parse(defined).isSupported();
+}
+
 class CounterDefinedHandler : public EffectHandler
 {
 public:
@@ -127,7 +203,7 @@ public:
 
     bool handles(const rules::ScriptAbility &link) const override
     {
-        return link.has(QStringLiteral("Adapt")) || link.has(QStringLiteral("Monstrosity")) ||
+        return putsOnPlayers(link) || link.has(QStringLiteral("Adapt")) || link.has(QStringLiteral("Monstrosity")) ||
                link.has(QStringLiteral("Choices")) || link.param(QStringLiteral("CounterType")).contains(QLatin1Char(','));
     }
 
@@ -136,8 +212,41 @@ public:
         return true;
     }
 
+    QString planPlayers(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
+    {
+        int count = 0;
+        if (!effectsupport::amountOf(link, QStringLiteral("CounterNum"), ctx, &count, QStringLiteral("1")) || count <= 0) {
+            return QStringLiteral("this effect has no counter amount the server can read");
+        }
+        if (!ctx.definedPlayers) {
+            return QStringLiteral("this effect can't name its players here; put the counters on by hand");
+        }
+        const QList<Server_Player *> who = ctx.definedPlayers(link.param(QStringLiteral("Defined")).trimmed());
+        if (who.isEmpty()) {
+            return {}; // nobody to put them on
+        }
+        if (ctx.library) {
+            if (const Server_Card *replacer =
+                    effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+                return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
+            }
+        }
+        const QString kind = rules::playerCounterName(link.param(QStringLiteral("CounterType")));
+        for (const Server_Player *p : who) {
+            if (kind == QLatin1String("poison") && p->getPoisonCounterId() < 0) {
+                return QStringLiteral("%1 has no poison counter").arg(p->getPlayerName());
+            }
+        }
+        out.effects.append(std::make_shared<PlayerCounterEffect>(
+            who, rules::playerCounterName(link.param(QStringLiteral("CounterType"))), count));
+        return {};
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        if (putsOnPlayers(link)) {
+            return planPlayers(link, ctx, out);
+        }
         const bool adapt = link.has(QStringLiteral("Adapt"));
         const bool monstrosity = link.has(QStringLiteral("Monstrosity"));
         const QString amountKey = adapt ? QStringLiteral("Adapt")
@@ -164,7 +273,8 @@ public:
                 Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
                 for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
                     const rules::Match m = selector.matches(serverrules::factsOf(
-                        *ctx.library, permanent, p == ctx.caster, ctx.sourcePermanent && permanent == ctx.sourcePermanent));
+                        *ctx.library, permanent, p == ctx.caster, ctx.sourcePermanent && permanent == ctx.sourcePermanent,
+                        ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent));
                     if (m == rules::Match::Unknown) {
                         return QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(nameOf(permanent), valid);
                     }

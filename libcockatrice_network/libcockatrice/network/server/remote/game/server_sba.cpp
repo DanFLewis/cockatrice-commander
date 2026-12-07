@@ -3,6 +3,7 @@
 #include <libcockatrice/rules/etb_counter.h>
 
 #include "server_card.h"
+#include "server_exile_links.h"
 #include "server_cardzone.h"
 #include "server_card_effects.h"
 #include "server_game.h"
@@ -328,6 +329,8 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
         return;
     }
     SbaState &state = game->getSbaState();
+    // CHANGEZONE-DURATION: cards exiled "until this leaves the battlefield" return once their host has gone.
+    exilelinks::returnOrphaned(game, ges);
 
     // Zero toughness the server can trust moves first; moving one can change what the others see, so go again.
     ResolveRecord record;

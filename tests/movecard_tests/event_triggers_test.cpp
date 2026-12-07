@@ -39,6 +39,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_draw.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -205,6 +206,11 @@ const char *kScripts[][2] = {
     {"panha", "Name:Test Panha\nManaCost:4\nTypes:Artifact\n"
               "S:Mode$ Panharmonicon | ValidMode$ ChangesZone,ChangesZoneAll | ValidCard$ Permanent.YouCtrl | "
               "ValidCause$ Artifact,Creature | Destination$ Battlefield | Description$ doubles ETB\n"},
+    {"panha_any", "Name:Test Panha Any\nManaCost:4\nTypes:Artifact\n"
+                  "S:Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | Description$ doubles every trigger\n"},
+    {"panha_dies", "Name:Test Panha Dies\nManaCost:4\nTypes:Artifact\n"
+                   "S:Mode$ Panharmonicon | ValidMode$ ChangesZone,ChangesZoneAll | ValidCard$ Permanent.YouCtrl | "
+                   "ValidCause$ Creature | Origin$ Battlefield | Destination$ Graveyard | Description$ doubles dies\n"},
     {"etb_creature", "Name:Test Etb Creature\nManaCost:2\nTypes:Artifact\n"
                      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | "
                      "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
@@ -233,9 +239,12 @@ const char *kScripts[][2] = {
 
 /// TRIG-RECHECK: real Forge scripts (FORGE_CARDSFOLDER), by file; the tests skip when it is unset.
 const char *kRealCards[] = {"l/lagonna_band_elder.txt", "s/settlement_blacksmith.txt", "s/saruli_gatekeepers.txt",
-                            "p/pacifism.txt", "s/short_sword.txt", "a/azorius_guildgate.txt"};
+                            "p/pacifism.txt", "s/short_sword.txt", "a/azorius_guildgate.txt", "f/faerie_mastermind.txt",
+                            "a/alandra_sky_dreamer.txt", "h/hero_of_iroas.txt", "c/colleen_wing_street_samurai.txt",
+                            "d/divination.txt"};
 const char *kRealNames[] = {"Lagonna-Band Elder", "Settlement Blacksmith", "Saruli Gatekeepers",
-                            "Pacifism", "Short Sword", "Azorius Guildgate"};
+                            "Pacifism", "Short Sword", "Azorius Guildgate", "Faerie Mastermind",
+                            "Alandra, Sky Dreamer", "Hero of Iroas", "Colleen Wing, Street Samurai", "Divination"};
 
 QString realScript(const QString &file)
 {
@@ -253,7 +262,7 @@ std::string makeDeck()
                              "Test Zall Draw Any", "Test Zall Draw Land", "Test Zall Exile", "Test Bear",
                              "Test Untap Mill", "Test Life Lost Mill", "Test Life Lost Your Turn", "Test Magecraft",
                              "Test Mill Watcher", "Test Leave Gy", "Test Leave Table", "Test Grave Effect",
-                             "Test Hurt", "Test Mill Spell", "Test Sting", "Test Panha", "Test Etb Creature", "Test Etb Land", "Test Bear", "Test Dies Power Gain", "Test Etb Power Gain", "Test Etb Counter", "Test Dies Token"}) {
+                             "Test Hurt", "Test Mill Spell", "Test Sting", "Test Panha", "Test Panha", "Test Panha Any", "Test Panha Dies", "Test Etb Creature", "Test Etb Land", "Test Bear", "Test Dies Power Gain", "Test Etb Power Gain", "Test Etb Counter", "Test Dies Token"}) {
         deck.addCard(name, "main");
     }
     if (!realScript(kRealCards[0]).isEmpty()) {
@@ -452,7 +461,9 @@ protected:
         return send(player, command);
     }
 
-    Response::ResponseCode arrowCmd(Server_Player *from, Server_Card *source, Server_Player *to, Server_Card *target)
+    /// `sender` (default `from`) is the player who draws the arrow; `from` owns the stack the source sits on.
+    Response::ResponseCode
+    arrowCmd(Server_Player *from, Server_Card *source, Server_Player *to, Server_Card *target, Server_Player *sender = nullptr)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_CreateArrow::ext);
@@ -462,7 +473,7 @@ protected:
         cmd->set_target_player_id(to->getPlayerId());
         cmd->set_target_zone(ZoneNames::TABLE);
         cmd->set_target_card_id(target->getId());
-        return send(from, command);
+        return send(sender ? sender : from, command);
     }
 
     static QList<Server_Card *> offers(Server_Player *player)
@@ -485,15 +496,17 @@ TEST_F(EventTriggersTest, DrawnOffersWatchersByWhoDrew)
     place(players[1], "Test Draw Any", ZoneNames::TABLE);
 
     ASSERT_EQ(drawCmd(players[0], 2), Response::RespOk);
-    EXPECT_EQ(offers(players[0]).size(), 2) << "one offer per card drawn; Number$ stays manual";
+    EXPECT_EQ(offers(players[0]).size(), 3) << "one offer per card drawn, plus Number$ 2 on the second card only";
     EXPECT_EQ(offers(players[1]).size(), 2) << "the any-player watcher sees both";
+    int second = 0;
     for (Server_Card *offer : offers(players[0])) {
-        EXPECT_EQ(offer->getName(), "Test Draw Mine");
+        second += offer->getName() == "Test Draw Second" ? 1 : 0;
         EXPECT_FALSE(offer->getAnnotation().contains("Forest")) << "the drawn card is never named";
     }
+    EXPECT_EQ(second, 1);
 
     ASSERT_EQ(drawCmd(players[1], 1), Response::RespOk);
-    EXPECT_EQ(offers(players[0]).size(), 2) << "an opponent's draw is not 'you draw'";
+    EXPECT_EQ(offers(players[0]).size(), 3) << "an opponent's draw is not 'you draw'";
     EXPECT_EQ(offers(players[1]).size(), 3);
 }
 
@@ -825,6 +838,71 @@ TEST_F(EventTriggersTest, SpellCastOrCopyOffersOnMatchingCast)
     EXPECT_EQ(offers(players[0])[0]->getName(), "Test Magecraft");
 }
 
+/// SPELLCAST-TARGETS-VALID: a TargetsValid$ trigger is judged when the spell's arrow is drawn, not when it is cast.
+TEST_F(EventTriggersTest, SpellCastTargetsValidSelfOffersWhenTheSpellTargetsTheWatcher)
+{
+    if (realScript("h/hero_of_iroas.txt").isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    Server_Card *hero = place(players[0], "Hero of Iroas", ZoneNames::TABLE);
+    Server_Card *other = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "no target chosen yet: the cast alone offers nothing";
+
+    ASSERT_EQ(arrowCmd(players[0], bolt, players[0], other), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "Card.Self: the spell targets another creature";
+
+    ASSERT_EQ(arrowCmd(players[0], bolt, players[0], hero, players[1]), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "an arrow another player draws from the spell is not a target choice";
+
+    ASSERT_EQ(arrowCmd(players[0], bolt, players[0], hero), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[0])[0]->getName(), "Hero of Iroas");
+    EXPECT_EQ(offers(players[0])[0]->getOfferedTriggerSource(), hero);
+
+    // An opponent's spell at the hero is not "a spell you cast".
+    Server_Card *theirs = place(players[1], "Test Bolt", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[1], {theirs}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowCmd(players[1], theirs, players[0], hero), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(EventTriggersTest, SpellCastTargetsValidCreatureYouCtrlOfferedOncePerSpell)
+{
+    if (realScript("c/colleen_wing_street_samurai.txt").isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    place(players[0], "Colleen Wing, Street Samurai", ZoneNames::TABLE);
+    Server_Card *mine = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *mine2 = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = place(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+
+    ASSERT_EQ(arrowCmd(players[0], bolt, players[1], theirs), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "a creature an opponent controls is not 'you control'";
+    ASSERT_EQ(arrowCmd(players[0], bolt, players[0], mine), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(arrowCmd(players[0], bolt, players[0], mine2), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "a second matching target is the same spell: no second offer";
+}
+
+TEST_F(EventTriggersTest, SpellCastTargetsValidStaysManualWithoutAutomation)
+{
+    if (realScript("h/hero_of_iroas.txt").isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame(false);
+    Server_Card *hero = place(players[0], "Hero of Iroas", ZoneNames::TABLE);
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowCmd(players[0], bolt, players[0], hero), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
 TEST_F(EventTriggersTest, TriggeredActivatorTakesDamageFromTheCasterOnly)
 {
     startGame();
@@ -930,6 +1008,60 @@ TEST_F(EventTriggersTest, PanharmoniconOffersAnEntersTriggerOneExtraTime)
     const int beforeLand = offers(players[0]).size();
     ASSERT_EQ(moveCmd(players[0], {forest}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), beforeLand + 1);
+}
+
+TEST_F(EventTriggersTest, TwoPanharmoniconsStackToThreeOffersAndUndoWithdrawsThem)
+{
+    startGame();
+    place(players[0], "Test Panha", ZoneNames::TABLE);
+    place(players[0], "Test Panha", ZoneNames::TABLE);
+    place(players[0], "Test Etb Creature", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {bear}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 3) << "1 + 2 doublers";
+    const int life = players[0]->getCounters().value(0)->getCount();
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life + 1);
+    EXPECT_EQ(offers(players[0]).size(), 2) << "the other two offers stay";
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life) << "undo takes the life back";
+    EXPECT_EQ(offers(players[0]).size(), 3) << "undo restores the resolved offer";
+}
+
+TEST_F(EventTriggersTest, PanharmoniconWithoutValidModeDoublesEveryModeOfItsPermanentsButNotOthers)
+{
+    startGame();
+    place(players[0], "Test Panha Any", ZoneNames::TABLE);
+    place(players[0], "Test Dies Power Gain", ZoneNames::TABLE); // a dies trigger, not an enters trigger
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(moveCmd(players[0], {bear}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 2) << "a dies trigger of a permanent they control triggers twice";
+    const int life = players[0]->getCounters().value(0)->getCount();
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life);
+    EXPECT_EQ(offers(players[0]).size(), 2) << "undo restores the resolved offer";
+
+    place(players[1], "Test Dies Power Gain", ZoneNames::TABLE); // opponent's permanent: not covered
+    Server_Card *theirs = place(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(moveCmd(players[1], {theirs}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    EXPECT_EQ(offers(players[1]).size(), 1);
+}
+
+TEST_F(EventTriggersTest, PanharmoniconDyingFormDoublesDiesTriggersOnlyForADyingCreature)
+{
+    startGame();
+    place(players[0], "Test Panha Dies", ZoneNames::TABLE);
+    place(players[0], "Test Dies Power Gain", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(moveCmd(players[0], {bear}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 2);
+    // An entering creature is not a death: an enters trigger stays single.
+    place(players[0], "Test Etb Creature", ZoneNames::TABLE);
+    const int before = offers(players[0]).size();
+    Server_Card *bear2 = place(players[0], "Test Bear", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {bear2}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), before + 1);
 }
 
 TEST_F(EventTriggersTest, PanharmoniconOnlyCoversItsControllersPermanents)
@@ -1092,3 +1224,133 @@ TEST_F(EventTriggersTest, RealTriggeredCardDefinedScriptsNoLongerReportTheirCode
 }
 
 } // namespace
+
+// TRIGGER-PARAMS-2: Number$ N is the Nth card its drawer drew this turn.
+TEST_F(EventTriggersTest, DrawnNumberCountsPerPlayerThisTurnAndStartsOverNextTurn)
+{
+    startGame();
+    place(players[0], "Test Draw Second", ZoneNames::TABLE);
+    auto secondOffers = [&]() {
+        int n = 0;
+        for (Server_Card *offer : offers(players[0])) {
+            n += offer->getName() == "Test Draw Second" ? 1 : 0;
+        }
+        return n;
+    };
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    EXPECT_EQ(secondOffers(), 0) << "the first card is not the second";
+    ASSERT_EQ(drawCmd(players[1], 3), Response::RespOk);
+    EXPECT_EQ(secondOffers(), 0) << "an opponent's draws are not counted for you";
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    EXPECT_EQ(secondOffers(), 1) << "your second card this turn";
+    ASSERT_EQ(drawCmd(players[0], 2), Response::RespOk);
+    EXPECT_EQ(secondOffers(), 1) << "the third and fourth cards are not the second";
+}
+
+TEST_F(EventTriggersTest, DrawnNumberUndoDrawGivesBackTheOrdinal)
+{
+    startGame();
+    place(players[0], "Test Draw Second", ZoneNames::TABLE);
+    auto secondOffers = [&]() {
+        int n = 0;
+        for (Server_Card *offer : offers(players[0])) {
+            n += offer->getName() == "Test Draw Second" ? 1 : 0;
+        }
+        return n;
+    };
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoDraw::ext);
+    ASSERT_EQ(send(players[0], undo), Response::RespOk);
+    EXPECT_EQ(game->getTurnHistory()->drawn.value(players[0]->getPlayerId(), 0), 0) << "the undone draw is uncounted";
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    EXPECT_EQ(secondOffers(), 0) << "the redrawn card is the first again";
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    EXPECT_EQ(secondOffers(), 1);
+}
+
+TEST_F(EventTriggersTest, FaerieMastermindOffersOnTheOpponentsSecondDrawAndUndoRestoresTheCount)
+{
+    NEED_FORGE();
+    startGame();
+    place(players[0], "Faerie Mastermind", ZoneNames::TABLE);
+    ASSERT_EQ(drawCmd(players[1], 1), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "their first card";
+    ASSERT_EQ(drawCmd(players[0], 2), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "your own draws are not an opponent's";
+    ASSERT_EQ(drawCmd(players[1], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1) << "their second card this turn";
+    ASSERT_EQ(drawCmd(players[1], 1), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "their third is not the second";
+
+    const int ownDrawn = game->getTurnHistory()->drawn.value(players[0]->getPlayerId(), 0);
+    const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand + 1) << "you draw a card";
+    EXPECT_EQ(game->getTurnHistory()->drawn.value(players[0]->getPlayerId(), 0), ownDrawn + 1);
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand);
+    EXPECT_EQ(game->getTurnHistory()->drawn.value(players[0]->getPlayerId(), 0), ownDrawn) << "undo restores the draw count";
+}
+
+TEST_F(EventTriggersTest, AlandraOffersTheDrakeOnYourSecondDrawOnly)
+{
+    NEED_FORGE();
+    startGame();
+    place(players[0], "Alandra, Sky Dreamer", ZoneNames::TABLE);
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    ASSERT_EQ(drawCmd(players[1], 2), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "an opponent's draws are not yours";
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[0])[0]->getName(), "Alandra, Sky Dreamer");
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "the third card is not the second";
+}
+
+// EFFECT-DRAW-EVENTS: cards a resolved Draw effect draws raise the same Drawn events a hand-made draw does.
+TEST_F(EventTriggersTest, DrawSpellOffersDrawnWatchersPerCardAndUndoWithdrawsThem)
+{
+    NEED_FORGE();
+    startGame();
+    place(players[0], "Test Draw Mine", ZoneNames::TABLE);
+    place(players[0], "Test Draw Second", ZoneNames::TABLE);
+    Server_Card *spell = place(players[0], "Divination", ZoneNames::STACK);
+    const int pid = players[0]->getPlayerId();
+    const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    auto count = [&](const char *name) {
+        int n = 0;
+        for (Server_Card *offer : offers(players[0])) {
+            n += offer->getName() == name ? 1 : 0;
+        }
+        return n;
+    };
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand + 2);
+    EXPECT_EQ(game->getTurnHistory()->drawn.value(pid, 0), 2) << "the draws are in the turn history";
+    EXPECT_EQ(count("Test Draw Mine"), 2) << "'whenever you draw a card' fires once per card";
+    EXPECT_EQ(count("Test Draw Second"), 1) << "Number$ 2 fires on the second card only";
+
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand);
+    EXPECT_EQ(game->getTurnHistory()->drawn.value(pid, 0), 0) << "undo takes the draws out of the turn history";
+    EXPECT_EQ(count("Test Draw Mine"), 0) << "the offers go with the resolve";
+    EXPECT_EQ(count("Test Draw Second"), 0);
+}
+
+TEST_F(EventTriggersTest, DrawSpellContinuesTheTurnsDrawOrdinal)
+{
+    NEED_FORGE();
+    startGame();
+    place(players[0], "Test Draw Second", ZoneNames::TABLE);
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    Server_Card *spell = place(players[0], "Divination", ZoneNames::STACK);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    int n = 0;
+    for (Server_Card *offer : offers(players[0])) {
+        n += offer->getName() == "Test Draw Second" ? 1 : 0;
+    }
+    EXPECT_EQ(n, 1) << "the spell's first card is the turn's second";
+    EXPECT_EQ(game->getTurnHistory()->drawn.value(players[0]->getPlayerId(), 0), 3);
+}

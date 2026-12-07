@@ -11,12 +11,15 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
 #include <QList>
+#include <QProcessEnvironment>
 #include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
@@ -50,6 +53,7 @@
 #include <libcockatrice/utility/zone_names.h>
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/valid_selector.h>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -157,6 +161,7 @@ const char *kScripts[][2] = {
     {"rock", "Name:Test Rock\nManaCost:2\nTypes:Artifact\n"},
     {"gold", "Name:Test Gold\nManaCost:R G\nTypes:Creature Elemental\nPT:2/2\n"},
     {"devoid", "Name:Test Devoid\nManaCost:3 U\nColors:colorless\nTypes:Creature Eldrazi\nPT:3/3\n"},
+    {"growth", "Name:Test Growth\nManaCost:G\nTypes:Instant\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"second", "Name:Test Second Bell\nManaCost:2\nTypes:Artifact\n"
                "T:Mode$ SpellCast | ValidCard$ Card.YouCtrl | ValidActivatingPlayer$ You | ActivatorThisTurnCast$ EQ2 | "
@@ -180,9 +185,10 @@ std::string makeDeck()
          {"Test Prowess Bell", "Test Any Watcher", "Test Red Watcher", "Test Colorless Watcher", "Test Multi Watcher",
           "Test Turn Watcher", "Test Odd Watcher", "Test Bad Chain Watcher", "Test Storm Spell", "Test Swarm Watcher",
           "Test Second Bell", "Test Tax Bell", "Test First Instant Bell", "Test Extra Instant Bell",
-          "Test Mystery Spell", "Test Bolt", "Test Ritual", "Test Bear", "Test Rock", "Test Gold", "Test Devoid"}) {
+          "Test Mystery Spell", "Test Bolt", "Test Ritual", "Test Bear", "Test Rock", "Test Gold", "Test Devoid", "Barrage Tyrant", "Fungal Plots", "Test Growth", "Defiler of Vigor"}) {
         deck.addCard(name, "main");
     }
+    deck.addCard("Decimator of the Provinces", "main"); // SPELLCAST-SELF: a real "when you cast this spell" card
     for (int i = 0; i < 3; ++i) {
         deck.addCard("Test Rock", "main");
         deck.addCard("Test Bear", "main");
@@ -205,12 +211,35 @@ protected:
     Server_Game *game = nullptr;
     Server_Player *players[3] = {};
     ResponseContainer rc{0};
+    bool haveDefiler = false;
+    bool haveTyrant = false;
+    bool haveDecimator = false;
 
     void SetUp() override
     {
         rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
+        }
+        const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+        QFile defiler(folder + "/d/defiler_of_vigor.txt");
+        if (!folder.isEmpty() && defiler.open(QIODevice::ReadOnly)) {
+            server.library.addScript("defiler", QString::fromUtf8(defiler.readAll()));
+            QFile plots(folder + "/f/fungal_plots.txt");
+            if (plots.open(QIODevice::ReadOnly)) {
+                server.library.addScript("plots", QString::fromUtf8(plots.readAll()));
+            }
+            haveDefiler = true;
+        }
+        QFile tyrant(folder + "/b/barrage_tyrant.txt"); // KW-DEVOID: a real K:Devoid card with no Colors: line
+        if (!folder.isEmpty() && tyrant.open(QIODevice::ReadOnly)) {
+            server.library.addScript("tyrant", QString::fromUtf8(tyrant.readAll()));
+            haveTyrant = true;
+        }
+        QFile decimator(folder + "/d/decimator_of_the_provinces.txt");
+        if (!folder.isEmpty() && decimator.open(QIODevice::ReadOnly)) {
+            server.library.addScript("decimator", QString::fromUtf8(decimator.readAll()));
+            haveDecimator = true;
         }
         server.library.addScript("swarm", QString::fromStdString(kSwarm));
         for (int i = 0; i < 3; ++i) {
@@ -460,11 +489,47 @@ TEST_F(SpellCastTriggersTest, NoOfferWithoutTheFlag)
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 
-TEST_F(SpellCastTriggersTest, TheSpellsOwnTriggerFromTheStackStaysManual)
+TEST_F(SpellCastTriggersTest, TheSpellsOwnTriggerIsOfferedFromTheStack)
 {
     startGame();
     ASSERT_EQ(cast(players[0], "Test Storm Spell"), Response::RespOk);
-    EXPECT_TRUE(offers(players[0]).isEmpty()) << "Card.Self triggers fire from the stack, which is not a watcher zone";
+    // SPELLCAST-SELF: the spell on the stack watches for its own "when you cast this spell" trigger.
+    const QList<Server_Card *> mine = offers(players[0]);
+    ASSERT_EQ(mine.size(), 1);
+    EXPECT_EQ(mine[0]->getName(), "Test Storm Spell");
+    EXPECT_TRUE(offers(players[1]).isEmpty()) << "only the caster is offered it";
+    ASSERT_EQ(cast(players[1], "Test Bolt"), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "another spell's cast does not set it off again";
+}
+
+TEST_F(SpellCastTriggersTest, TheSpellsOwnTriggerNeedsAutomation)
+{
+    startGame(false);
+    ASSERT_EQ(cast(players[0], "Test Storm Spell"), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+TEST_F(SpellCastTriggersTest, RealWhenYouCastThisSpellCardOffersItsTriggerAndResolves)
+{
+    startGame();
+    if (!haveDecimator) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_EQ(cast(players[0], "Decimator of the Provinces"), Response::RespOk);
+    const QList<Server_Card *> mine = offers(players[0]);
+    ASSERT_EQ(mine.size(), 1);
+    EXPECT_EQ(mine[0]->getName(), "Decimator of the Provinces");
+    Command_ResolveCard cmd;
+    cmd.set_card_id(mine[0]->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    Command_UndoResolve undo;
+    GameEventStorage undoGes;
+    EXPECT_EQ(players[0]->cmdUndoResolve(undo, rc, undoGes), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "undo brings the offer back";
 }
 
 TEST_F(SpellCastTriggersTest, FloodCapLimitsOneCast)
@@ -586,3 +651,108 @@ TEST_F(SpellCastTriggersTest, UnknownEarlierSpellStaysManualForTypedTurnCastFilt
 }
 
 } // namespace
+
+// Defiler of Vigor's real script: "Whenever you cast a green permanent spell, put a +1/+1 counter on each creature you
+// control." The optional-cost static is unsupported and does not matter: abilities are judged one at a time.
+TEST_F(SpellCastTriggersTest, GreenPermanentCastWatcherPutsCountersOnEachCreature)
+{
+    startGame();
+    if (!haveDefiler) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    Server_Card *defiler = place(players[0], "Defiler of Vigor", ZoneNames::TABLE);
+    Server_Card *rock = place(players[0], "Test Devoid", ZoneNames::TABLE);
+    Server_Card *oppBear = place(players[1], "Test Gold", ZoneNames::TABLE);
+    ASSERT_TRUE(defiler && rock && oppBear);
+    const int id = defiler->counterIdForType(QStringLiteral("+1/+1"));
+    auto counters = [&](Server_Card *card) { return card->getCounter(id); };
+
+    auto resolveOffer = [&](Server_Player *player) {
+        const QList<Server_Card *> mine = offers(player);
+        EXPECT_EQ(mine.size(), 1);
+        if (mine.isEmpty()) {
+            return;
+        }
+        Command_ResolveCard cmd;
+        cmd.set_card_id(mine[0]->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(player->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    };
+
+    // A green creature spell: Defiler and the other creature get a counter; the spell on the stack does not.
+    ASSERT_EQ(cast(players[0], "Test Bear"), Response::RespOk);
+    Server_Card *bear = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (card->getName() == "Test Bear") {
+            bear = card;
+        }
+    }
+    ASSERT_NE(bear, nullptr);
+    resolveOffer(players[0]);
+    EXPECT_EQ(counters(defiler), 1);
+    EXPECT_EQ(counters(rock), 1);
+    EXPECT_EQ(counters(bear), 0) << "still on the stack";
+    EXPECT_EQ(counters(oppBear), 0) << "only creatures you control";
+
+    // Undo removes the counters.
+    Command_UndoResolve undo;
+    GameEventStorage undoGes;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, undoGes), Response::RespOk);
+    EXPECT_EQ(counters(defiler), 0);
+    EXPECT_EQ(counters(rock), 0);
+    ASSERT_EQ(offers(players[0]).size(), 1) << "the offer is back";
+
+    // Declining (moving the offer off) leaves the board alone; a green enchantment also triggers.
+    ASSERT_EQ(cast(players[0], "Fungal Plots"), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 2);
+}
+
+TEST_F(SpellCastTriggersTest, GreenPermanentCastWatcherIgnoresInstantsNonGreenAndOpponents)
+{
+    startGame();
+    if (!haveDefiler) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    place(players[0], "Defiler of Vigor", ZoneNames::TABLE);
+    ASSERT_EQ(cast(players[0], "Test Growth"), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "green instant is not a permanent spell";
+    ASSERT_EQ(cast(players[0], "Test Devoid"), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "colourless creature";
+    ASSERT_EQ(cast(players[1], "Test Bear"), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "an opponent's green spell";
+    ASSERT_EQ(cast(players[0], "Fungal Plots"), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "green enchantment";
+}
+
+// KW-DEVOID (CR 702.114): K:Devoid makes the card colourless in every zone, so its mana cost's red does not count.
+TEST_F(SpellCastTriggersTest, DevoidKeywordMakesRealCardColourless)
+{
+    startGame();
+    if (!haveTyrant) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    place(players[0], "Test Red Watcher", ZoneNames::TABLE);
+    place(players[1], "Test Colorless Watcher", ZoneNames::TABLE);
+    Server_Card *tyrant = place(players[2], "Barrage Tyrant", ZoneNames::TABLE);
+    ASSERT_NE(tyrant, nullptr);
+
+    const rules::CardFacts facts = serverrules::factsOf(server.library, tyrant, true);
+    EXPECT_TRUE(facts.colorsKnown);
+    EXPECT_TRUE(facts.colors.isEmpty());
+    EXPECT_EQ(rules::ValidSelector::parse("Creature.Colorless").matches(facts), rules::Match::Yes);
+    EXPECT_EQ(rules::ValidSelector::parse("Creature.Red").matches(facts), rules::Match::No);
+    EXPECT_EQ(rules::ValidSelector::parse("Creature.nonRed").matches(facts), rules::Match::Yes);
+    const rules::SpellFacts spell = serverrules::spellFactsOf(server.library, tyrant, true);
+    EXPECT_TRUE(spell.colorsKnown);
+    EXPECT_TRUE(spell.colors.isEmpty());
+
+    ASSERT_EQ(cast(players[1], "Barrage Tyrant"), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "not red";
+    EXPECT_EQ(offers(players[1]).size(), 1) << "colourless";
+}
+
+TEST(DevoidKeyword, FindsTheKeywordLine)
+{
+    EXPECT_TRUE(rules::keywordsHaveDevoid({"Flying", "Devoid"}));
+    EXPECT_FALSE(rules::keywordsHaveDevoid({"Flying", "Protection:Card.Red"}));
+}

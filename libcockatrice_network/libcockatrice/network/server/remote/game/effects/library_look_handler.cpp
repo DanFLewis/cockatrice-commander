@@ -92,7 +92,7 @@ bool moveFromLibrary(Server_Player *player, GameEventStorage &ges, int cardId, S
     }
     CardToMove move;
     move.set_card_id(pos);
-    return mutators::moveCard(player, ges, deck, {&move}, target, x, 0) == Response::RespOk;
+    return mutators::moveCard(player, ges, deck, {&move}, target, x, target->getName() == QLatin1String(ZoneNames::TABLE) ? kAutoTableRow : 0) == Response::RespOk;
 }
 
 /// Moves a card from a graveyard or hand back into the library at @p x.
@@ -323,9 +323,18 @@ public:
             }
         }
         const QString changeValid = link.param(QStringLiteral("ChangeValid")).trimmed();
-        const rules::ValidSelector selector = rules::ValidSelector::parse(changeValid.isEmpty() ? QStringLiteral("Card") : changeValid);
+        const rules::ValidSelector selector = rules::ValidSelector::parse(changeValid.isEmpty() ? QStringLiteral("Card") : changeValid, true);
         if (!selector.isSupported()) {
             return QStringLiteral("Dig can't check %1; resolve it by hand").arg(changeValid);
+        }
+        // VALID-SELECTOR-EXT: cmcLEX style tests read X from the ability's SVar.
+        std::optional<int> selectorX;
+        if (selector.usesX()) {
+            int xv = 0;
+            if (!effectsupport::evalAmount(QStringLiteral("X"), ctx, &xv)) {
+                return QStringLiteral("Dig can't work out X for %1; resolve it by hand").arg(changeValid);
+            }
+            selectorX = xv;
         }
         const bool noReveal = link.param(QStringLiteral("NoReveal")).trimmed() == QLatin1String("True");
         const QString pickedZone = zoneOfForge(link.param(QStringLiteral("DestinationZone"), QStringLiteral("Hand")).trimmed());
@@ -411,6 +420,7 @@ public:
                     rules::CardFacts facts = serverrules::factsOf(*ctx.library, c, true, false);
                     facts.ownerKnown = true; // a library is its owner's
                     facts.youOwn = true;
+                    facts.xValue = selectorX;
                     const rules::Match m = selector.matches(facts);
                     if (m == rules::Match::Unknown) {
                         unchecked.insert(c); // the player is looking at it anyway; the label says it wasn't checked

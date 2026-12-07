@@ -1,10 +1,9 @@
 // PreventDamage: the support side. The resolve side is game/effects/prevent_damage_handler.cpp in the network
 // library. A prevention shield ("prevent the next N damage that would be dealt to target creature this turn") on the
-// ability's own permanent or on one targeted permanent. Players, Divided shields, sub-abilities and computed amounts
+// ability's own permanent, one targeted permanent or one targeted player (keyed with card id -1). Divided shields, sub-abilities and computed amounts
 // stay manual.
 
 #include "../effect_registry.h"
-#include "../target_spec.h"
 
 namespace rules
 {
@@ -27,8 +26,6 @@ QStringList checkPreventDamage(const ScriptAbility &ability, bool playerChosen)
     if (ability.has(QStringLiteral("ValidTgts"))) {
         if (ability.has(QStringLiteral("Defined"))) {
             reasons.append(QStringLiteral("targets:PreventDamage.defined"));
-        } else if (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
-            reasons.append(QStringLiteral("valid:Player"));
         }
     } else if (ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self")) {
         reasons.append(QStringLiteral("defined:PreventDamage"));

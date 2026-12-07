@@ -36,7 +36,7 @@ std::optional<int> TurnHistory::countMoves(const QString &to, const QString &fro
     int total = 0;
     bool unknown = false;
     for (const TurnMove &move : moves) {
-        if (move.to != to || (!from.isEmpty() && move.from != from)) {
+        if ((!to.isEmpty() && move.to != to) || (!from.isEmpty() && move.from != from)) {
             continue;
         }
         CardFacts facts = move.facts;
@@ -62,7 +62,7 @@ std::optional<bool> TurnHistory::anyMove(const QString &to, const QString &from,
 {
     bool unknown = movesTruncated;
     for (const TurnMove &move : moves) {
-        if (move.to != to || (!from.isEmpty() && move.from != from)) {
+        if ((!to.isEmpty() && move.to != to) || (!from.isEmpty() && move.from != from)) {
             continue;
         }
         CardFacts facts = move.facts;
@@ -97,6 +97,24 @@ std::optional<int> TurnHistory::countCasts(const SpellFilter &filter, int viewer
         return std::nullopt;
     }
     return total;
+}
+
+bool TurnHistory::noWarpCast() const
+{
+    if (castsTruncated) {
+        return false;
+    }
+    for (const TurnCast &cast : casts) {
+        if (!cast.spell.card.keywordsKnown) {
+            return false;
+        }
+        for (const QString &keyword : cast.spell.card.keywords) {
+            if (keyword.startsWith(QLatin1String("Warp"))) {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 std::optional<int> TurnHistory::countSacrifices(const ValidSelector &selector,

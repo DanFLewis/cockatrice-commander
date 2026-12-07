@@ -98,8 +98,8 @@ TEST(TriggerDamageDone, NonCombatAndOptionalAndZones)
     EXPECT_TRUE(spec.damageDone.optional);
     EXPECT_TRUE(spec.optional);
 
-    EXPECT_EQ(specOf("Mode$ DamageDone | ValidTarget$ Player | TriggerZones$ Graveyard | Execute$ X").unsupported,
-              (QStringList{"trigger-zone:TriggerZones.Graveyard"}));
+    EXPECT_EQ(specOf("Mode$ DamageDone | ValidTarget$ Player | TriggerZones$ Hand | Execute$ X").unsupported,
+              (QStringList{"trigger-zone:TriggerZones.Hand"}));
 }
 
 TEST(TriggerDamageDone, OnceVariantIsMarkedAndKeepsItsOwnGate)
@@ -128,9 +128,9 @@ TEST(TriggerDamageDone, DealtOnceIsMarkedReadsTurnAndRefusesUnknownParams)
 
 TEST(TriggerDamageDone, ShapesTheServerCannotJudgeNameTheirReason)
 {
-    EXPECT_EQ(specOf("Mode$ DamageDone | ValidSource$ Creature.EquippedBy | ValidTarget$ Player | Execute$ X")
-                  .unsupported,
-              (QStringList{"trigger-valid:Creature.EquippedBy"}));
+    // ATTACHED-BY-VALID: EquippedBy is judged now.
+    EXPECT_TRUE(specOf("Mode$ DamageDone | ValidSource$ Creature.EquippedBy | ValidTarget$ Player | Execute$ X")
+                    .unsupported.isEmpty());
     EXPECT_EQ(specOf("Mode$ DamageDone | ValidSource$ Card.YouCtrl,Emblem.YouCtrl | ValidTarget$ Player | Execute$ X")
                   .unsupported,
               (QStringList{"trigger-valid:Card.YouCtrl,Emblem.YouCtrl"}));

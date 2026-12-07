@@ -2,15 +2,19 @@
 
 #include "server_card.h"
 #include "server_cast_restrictions.h"
+#include "server_granted_abilities.h"
 #include "server_gap_recorder.h"
 #include "server_game.h"
 #include "server_cardzone.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 
+#include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/static_condition.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -148,18 +152,59 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
                                       const rules::CardScriptLibrary &library,
                                       Server_Card *source,
                                       int abilityIndex,
-                                      GameEventStorage &ges);
+                                      GameEventStorage &ges,
+                                      bool payCost);
+
+QString crewCandidates(Server_Player *player,
+                       const rules::CardScriptLibrary &library,
+                       const Server_Card *vehicle,
+                       int needed,
+                       QList<CrewCandidate> &out)
+{
+    static const rules::ValidSelector creature = rules::ValidSelector::parse(QStringLiteral("Creature.untapped+Other"));
+    out.clear();
+    Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+    qint64 available = 0;
+    for (Server_Card *c : table ? table->getCards() : QList<Server_Card *>()) {
+        if (c == vehicle || c->getTapped() || c->getFaceDown() || !serverrules::exists(c)) {
+            continue;
+        }
+        const rules::CardFacts facts = serverrules::factsOf(library, c, true, false);
+        // A creature that is not one yet (an unanimated Vehicle) is not a candidate; a Vehicle animated earlier this
+        // turn reads as one through factsOf (EOT types), so it can crew another.
+        const rules::Match m = creature.matches(facts);
+        if (m == rules::Match::Unknown) {
+            return QStringLiteral("can't tell whether %1 is an untapped creature; crew by hand").arg(c->getName());
+        }
+        if (m != rules::Match::Yes) {
+            continue;
+        }
+        if (!facts.powerKnown) {
+            return QStringLiteral("can't tell %1's power; crew by hand").arg(c->getName());
+        }
+        out.append({c, qMax(0, facts.power)});
+        available += qMax(0, facts.power);
+    }
+    if (available < needed) {
+        return QStringLiteral("your untapped creatures have total power %1; crewing needs %2").arg(available).arg(needed);
+    }
+    if (out.size() > 100) {
+        return QStringLiteral("too many creatures to list; crew by hand");
+    }
+    return {};
+}
 
 AbilityActivation activateAbility(Server_Player *player,
                                   const rules::CardScriptLibrary &library,
                                   Server_Card *source,
                                   int abilityIndex,
-                                  GameEventStorage &ges)
+                                  GameEventStorage &ges,
+                                  bool payCost)
 {
     // GAP-LOG: every refusal of Command_ActivateAbility passes through here.
     gaplog::GapScope scope(player ? player->getGame() : nullptr, source ? source->getName() : QString(),
                            QStringLiteral("A:%1").arg(abilityIndex), {}, player);
-    const AbilityActivation result = activateAbilityImpl(player, library, source, abilityIndex, ges);
+    const AbilityActivation result = activateAbilityImpl(player, library, source, abilityIndex, ges, payCost);
     recordActivationGap(player, library, source, abilityIndex, result);
     return result;
 }
@@ -168,7 +213,8 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
                                       const rules::CardScriptLibrary &library,
                                   Server_Card *source,
                                   int abilityIndex,
-                                  GameEventStorage &ges)
+                                  GameEventStorage &ges,
+                                  bool payCost)
 {
     AbilityActivation result;
     if (source->getFaceDown()) {
@@ -208,6 +254,25 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         // CAST-RESTRICT: CantBeActivated. Manual play still works; only the automated activation is refused.
         return refused(result, forbidden, false);
     }
+    {
+        // KW-CLASS: an activation condition (IsPresent$ / CheckSVar$), e.g. the level a Class must be at to gain the
+        // next one, is judged when the ability is activated. Manual play still works; only the automated activation is
+        // refused.
+        const rules::StaticCondition gate = rules::StaticCondition::parseParams(ability);
+        if (gate.conditional && gate.isSupported()) {
+            const QList<Server_Player *> players = serverrules::livePlayers(player->getGame());
+            rules::BoardView board = serverrules::buildBoard(players, library, player, source,
+                                                             serverrules::anyTypeChangingStatic(players, library));
+            const rules::CardFacts own = serverrules::factsOf(library, source, true, true);
+            if (own.countersKnown) {
+                board.sourceCounters = own.counters;
+            }
+            if (gate.evaluate(gate.measure(board, face.svars)) == rules::Match::No) {
+                return refused(result, QStringLiteral("%1 can't be activated now (its condition is not met)").arg(source->getName()),
+                               false);
+            }
+        }
+    }
     const bool loyaltyAbility =
         ability.param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
     if (loyaltyAbility && source->getLoyaltyPaidEpoch() == player->getGame()->getTurnEpoch()) {
@@ -224,6 +289,40 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
                            .arg(restriction.limit),
                        false);
     }
+    rules::Cost loyaltyCost;
+    bool loyaltyOnly = false;
+    if (loyaltyAbility) {
+        loyaltyCost = rules::Cost::parse(ability.param(QStringLiteral("Cost")));
+        loyaltyOnly = loyaltyCost.loyaltyDelta().has_value() && loyaltyCost.mana.isEmpty() && !loyaltyCost.tap &&
+                      !loyaltyCost.untap && loyaltyCost.parts.size() == 1 && loyaltyCost.unknownTokens.isEmpty();
+        // CR 606.6: no loyalty ability whose cost would take loyalty below 0. Refused only where the server pays the
+        // loyalty cost (a loyalty-only cost, or pay_cost); play by hand is untouched.
+        if ((loyaltyOnly || payCost) && loyaltyCost.loyaltyDelta().has_value() && *loyaltyCost.loyaltyDelta() < 0 &&
+            source->getCounters().value(source->counterIdForType(QStringLiteral("loyalty")), 0) +
+                    *loyaltyCost.loyaltyDelta() < 0) {
+            return refused(result, QStringLiteral("%1 does not have enough loyalty counters").arg(source->getName()),
+                           false);
+        }
+    }
+    if (ability.api == QLatin1String("Crew")) {
+        // KW-CREW-COST (CR 702.122, 602.2b): tapping the crew is the cost, so it is chosen as the ability is activated
+        // and an activation that cannot be paid never reaches the stack. Manual play (tapping by hand) is untouched.
+        bool numeric = false;
+        const int needed = ability.param(QStringLiteral("CrewPower")).trimmed().toInt(&numeric);
+        if (!numeric || needed < 0 || sourceZone != QLatin1String(ZoneNames::TABLE)) {
+            return refused(result, QStringLiteral("this Crew is not one the server reads; crew by hand"), true);
+        }
+        if (player->getGame()->getPendingResolve()) {
+            return refused(result, QStringLiteral("another question is waiting for an answer; answer it, then crew"),
+                           false);
+        }
+        const QString why = crewCandidates(player, library, source, needed, result.crewOptions);
+        if (!why.isEmpty()) {
+            result.crewOptions.clear();
+            return refused(result, why, false);
+        }
+        result.crewNeeded = needed;
+    }
     Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
     if (!stack) {
         return refused(result, QStringLiteral("there is no stack to put the ability on"), true);
@@ -234,6 +333,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
                                                  QString(), QString(), AbilityTokenMark{source, abilityIndex, -1});
     token->setActiveFace(source->getActiveFace());
     result.token = token;
+    result.loyaltyOnlyCost = loyaltyOnly;
     if (restriction.limit > 0) {
         source->addActivation(abilityIndex, epoch);
         token->setActivationCounted(true, epoch); // given back if the token is declined (Server_Player::onCardBeingMoved)
@@ -250,6 +350,67 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
                                                                                     player->getPlayerId(), source);
         if (!instantSpeed &&
             (game->getActivePlayer() != player->getPlayerId() || (phase != 3 && phase != 9) || otherOnStack)) {
+            result.advisory = QStringLiteral("sorcery speed: normally only in your main phase with an empty stack");
+        }
+    }
+    return result;
+}
+
+AbilityActivation activateGrantedAbility(Server_Player *player,
+                                         const rules::CardScriptLibrary &library,
+                                         Server_Card *source,
+                                         const QString &key,
+                                         GameEventStorage &ges)
+{
+    gaplog::GapScope scope(player ? player->getGame() : nullptr, source ? source->getName() : QString(), key, {}, player);
+    AbilityActivation result;
+    if (source->getFaceDown()) {
+        return refused(result, QStringLiteral("face-down permanents are activated by hand"), true);
+    }
+    result.cardName = source->getName();
+    if (!serverrules::exists(source)) {
+        return refused(result, QStringLiteral("%1 is phased out").arg(source->getName()), false);
+    }
+    if (!source->getZone() || source->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+        return refused(result, QStringLiteral("%1 can only be activated from the battlefield").arg(source->getName()),
+                       false);
+    }
+    Server_Game *game = player->getGame();
+    GrantedActivatedAbility granted;
+    bool found = false;
+    for (const GrantedActivatedAbility &candidate : grantedAbilitiesOf(game, library, source)) {
+        if (candidate.key == key) {
+            granted = candidate;
+            found = true;
+            break;
+        }
+    }
+    if (!found) {
+        return refused(result, QStringLiteral("%1 does not have that ability right now").arg(source->getName()), false);
+    }
+    if (const QString forbidden = serverrules::activationRefusal(game, library, player->getPlayerId(), source, &granted.line);
+        !forbidden.isEmpty()) {
+        return refused(result, forbidden, false);
+    }
+    Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
+    if (!stack) {
+        return refused(result, QStringLiteral("there is no stack to put the ability on"), true);
+    }
+    Server_Card *token = player->createTokenCard(stack, {source->getName(), source->getProviderId()},
+                                                 stack->getCards().size(), 0,
+                                                 annotationFor(granted.line, source->getName()), true, ges, false,
+                                                 QString(), QString(),
+                                                 AbilityTokenMark{source, rules::kGrantedAbilityOffer, -1});
+    token->setActiveFace(source->getActiveFace());
+    token->setOfferedTriggerSvar(grantedAbilityToken(*granted.face, granted.svar));
+    result.token = token;
+    if (rules::ActivationRestriction::parse(granted.line).sorcerySpeed) {
+        const int phase = game->getActivePhase();
+        bool otherOnStack = false;
+        for (const StackRef &ref : game->getStackOrder()) {
+            otherOnStack |= !(ref.playerId == player->getPlayerId() && ref.cardId == token->getId());
+        }
+        if (game->getActivePlayer() != player->getPlayerId() || (phase != 3 && phase != 9) || otherOnStack) {
             result.advisory = QStringLiteral("sorcery speed: normally only in your main phase with an empty stack");
         }
     }

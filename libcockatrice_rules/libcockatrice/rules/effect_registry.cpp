@@ -11,6 +11,7 @@ EffectRegistry::EffectRegistry()
     registerPhasesChecks(*this);
     registerManaChecks(*this);
     registerProliferateChecks(*this);
+    registerDiceChecks(*this);
     registerAmassChecks(*this);
     registerProtectionChecks(*this);
     registerZoneAllChecks(*this);
@@ -20,6 +21,7 @@ EffectRegistry::EffectRegistry()
     registerLibraryLookChecks(*this);
     registerDigUntilChecks(*this);
     registerDiscoverChecks(*this);
+    registerCascadeChecks(*this);
     registerSetStateChecks(*this);
     registerZoneChecks(*this);
     registerFixedTokensChecks(*this);
@@ -38,6 +40,7 @@ EffectRegistry::EffectRegistry()
     registerCopySpellChecks(*this);
     registerChangeTargetsChecks(*this);
     registerImmediateTriggerChecks(*this);
+    registerAttackExertChecks(*this);
     registerPlayChecks(*this);
     registerRepeatEachChecks(*this);
     registerBranchChecks(*this);

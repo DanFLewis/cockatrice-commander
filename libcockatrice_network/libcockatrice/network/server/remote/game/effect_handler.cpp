@@ -31,6 +31,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makePhasesHandler());
     add(effecthandlers::makeManaHandler());
     add(effecthandlers::makeProliferateHandler());
+    add(effecthandlers::makeDiceHandler());
     add(effecthandlers::makeAmassHandler());
     add(effecthandlers::makeProtectionHandler());
     add(effecthandlers::makeSetStateHandler());
@@ -43,6 +44,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeLibraryLookHandler());
     add(effecthandlers::makeDigUntilHandler());
     add(effecthandlers::makeDiscoverHandler());
+    add(effecthandlers::makeCascadeHandler());
     add(effecthandlers::makeZoneAllHandler());
     add(effecthandlers::makeFixedTokensHandler());
     add(effecthandlers::makeGainControlHandler());
@@ -58,6 +60,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeCopySpellHandler());
     add(effecthandlers::makeChangeTargetsHandler());
     add(effecthandlers::makeImmediateTriggerHandler());
+    add(effecthandlers::makeAttackExertHandler());
     add(effecthandlers::makePlayHandler());
     add(effecthandlers::makePeekRevealHandler());
     add(effecthandlers::makeLifeEndHandler());

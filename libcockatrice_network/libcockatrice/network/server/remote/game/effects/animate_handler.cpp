@@ -6,8 +6,8 @@
 // keywords). Server_Game keeps it with the other buffs, so the turn-ended hook clears it, a card leaving the
 // battlefield drops it, and undoing the resolve removes it. The P/T compute reads the set P/T as the base (layer 7b),
 // factsOf adds the types, and combat reads the keywords. Generic over every card: the numbers and types come from the
-// link and no card name is looked at. Colours, removed types, UntilHostLeavesPlay, abilities and triggers stay
-// manual (rules::AnimateSpec lists them in `unsupported`).
+// link and no card name is looked at. Colours (layer 5) and removed types (layer 4) ride the same buff; UntilHostLeavesPlay and abilities
+// stay manual (rules::AnimateSpec lists them in `unsupported`).
 
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
@@ -77,7 +77,6 @@ public:
         static const QMap<QString, QString> none;
         const rules::AnimateSpec spec = rules::AnimateSpec::parse(link, svars ? *svars : none);
         if (!spec.isSupported() || spec.duration == rules::AnimateSpec::UntilHostLeavesPlay ||
-            !spec.colors.isEmpty() || spec.overwriteColors || spec.removeCardTypes || spec.removeSubTypes ||
             (spec.powerIsExpr && spec.powerExpr.usesTarget()) ||
             (spec.toughnessIsExpr && spec.toughnessExpr.usesTarget()) || spec.hasPower != spec.hasToughness) {
             return QStringLiteral("this Animate is applied by hand");
@@ -95,7 +94,8 @@ public:
                         continue;
                     }
                     const rules::Match m = spec.validCards.matches(serverrules::factsOf(
-                        *ctx.library, permanent, p == ctx.caster, ctx.sourcePermanent && permanent == ctx.sourcePermanent));
+                        *ctx.library, permanent, p == ctx.caster, ctx.sourcePermanent && permanent == ctx.sourcePermanent,
+                        ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent));
                     if (m == rules::Match::Unknown) {
                         return QStringLiteral("can't tell whether %1 matches; animate by hand").arg(nameOf(permanent));
                     }
@@ -149,6 +149,16 @@ public:
         buff.addKeywords = spec.keywords;
         buff.addTypes = spec.types + spec.subTypes;
         buff.permanent = spec.duration == rules::AnimateSpec::Permanent;
+        buff.removeCardTypes = spec.removeCardTypes;
+        buff.removeSubTypes = spec.removeSubTypes;
+        buff.removeCreatureTypes = spec.removeCreatureTypes;
+        buff.changesColors = !spec.colors.isEmpty() || spec.overwriteColors;
+        buff.overwriteColors = spec.overwriteColors;
+        for (const QString &color : spec.colors) {
+            if (color != QLatin1String("Colorless") && !buff.colors.contains(color)) {
+                buff.colors.append(color);
+            }
+        }
         if (spec.duration == rules::AnimateSpec::UntilYourNextTurn) {
             if (!ctx.caster) {
                 return QStringLiteral("nobody controls this animation; apply it by hand");

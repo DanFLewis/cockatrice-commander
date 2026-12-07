@@ -93,6 +93,10 @@ struct CombatRestriction
         return kind != None && reasons.isEmpty();
     }
 
+    /// CANT-BLOCK-BY: reasons for a `powerLTX` style selector whose SVar @p svars doesn't define as `Count$CardPower`
+    /// (the source's own power, the only variable the server reads). Empty when there is no such selector or it is fine.
+    [[nodiscard]] QStringList unreadableX(const QMap<QString, QString> &svars) const;
+
     /// Parses a `Mode$` static; None for any other line. A `Mode$ Continuous` static whose only effect is
     /// `AddHiddenKeyword$ CARDNAME can't block.` (also `can't attack.` / `can't attack or block.`) reads as the
     /// matching CantBlock / CantAttack restriction on its `Affected$` creatures (HIDDEN-KW).
