@@ -96,6 +96,9 @@ struct CardFacts
     /// `equipped`: an Equipment is attached to the card. equippedKnown is false when an attached card's types are unknown.
     bool equippedKnown = false;
     bool equipped = false;
+    /// `enchanted`: an Aura is attached to the card. enchantedKnown is false when an attached card's types are unknown.
+    bool enchantedKnown = false;
+    bool enchanted = false;
     /// `Attached`: the card is attached to another permanent (an Equipment, Aura or Fortification that is on something).
     bool attachedKnown = false;
     bool attached = false;
@@ -163,6 +166,13 @@ public:
 
     [[nodiscard]] Match matches(const CardFacts &card) const;
 
+    /// VALID-TAIL: the value of `X` for `cmcLEX` style tests, worked out by the resolver from the ability's SVar. Used
+    /// when the card's own facts carry no xValue; without either, an X test answers Unknown.
+    void bindX(int value)
+    {
+        boundX = value;
+    }
+
 private:
     struct Term
     {
@@ -171,8 +181,9 @@ private:
     };
     QList<Term> alternatives;
     bool hasX = false;
+    std::optional<int> boundX;
 
-    static Match matchTerm(const Term &term, const CardFacts &card);
+    static Match matchTerm(const Term &term, const CardFacts &card, const std::optional<int> &boundX);
 };
 
 } // namespace rules

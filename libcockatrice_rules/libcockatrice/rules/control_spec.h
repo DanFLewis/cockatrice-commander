@@ -93,7 +93,8 @@ struct ControlSpec
     }
 
     /// One ability or static line. api is None when the line is not one of the control APIs.
-    static ControlSpec parse(const ScriptAbility &line);
+    /// @p allowX accepts `cmcLEX` style tests in ValidTgts$ (the target legality check reads SVar X).
+    static ControlSpec parse(const ScriptAbility &line, bool allowX = false);
 
     /// Every control line of a face: `A:` abilities, `S:` statics and ability SVars (sub-abilities).
     static QList<ControlSpec> parseFace(const CardFace &face);
