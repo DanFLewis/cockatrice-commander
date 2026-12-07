@@ -1,7 +1,7 @@
-// Mode$ RingTemptsYou: the Ring tempted a player (CR 701.54) and they chose a creature as their Ring-bearer. The event's
-// subject is the chosen bearer. ValidCard$ is judged against the bearer; ValidPlayer$ (the tempted player) is judged
-// through the bearer's controller, which is the tempted player. When the player controls no creature the Ring still
-// tempts them, but no bearer is chosen and the server offers no trigger for it (that stays manual).
+// Mode$ RingTemptsYou: the Ring tempted a player (CR 701.54) and they chose a creature as their Ring-bearer. The
+// event's subject is the chosen bearer. ValidCard$ is judged against the bearer; ValidPlayer$ (the tempted player) is
+// judged through the bearer's controller, which is the tempted player. When the player controls no creature the Ring
+// still tempts them, but no bearer is chosen and the server offers no trigger for it (that stays manual).
 
 #include "../trigger_mode.h"
 #include "event_params.h"
@@ -18,8 +18,8 @@ void parseRingTempts(const ScriptAbility &trigger, TriggerSpec &spec)
     eventparams::checkParams(trigger, spec, QStringLiteral("RingTemptsYou"),
                              {"ValidCard", "ValidPlayer", "Execute", "TriggerZones", "OptionalDecider"});
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
-    spec.validCard = eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec,
-                                               QStringLiteral("ValidCard"));
+    spec.validCard =
+        eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
     if (trigger.has(QStringLiteral("ValidPlayer")) &&
         !eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
         spec.unsupported.append(QStringLiteral("trigger-param:RingTemptsYou.ValidPlayer"));

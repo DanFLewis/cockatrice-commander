@@ -90,18 +90,17 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"ring", "Name:Test Ring\nManaCost:1 W\nTypes:Sorcery\nA:SP$ RingTemptsYou | SpellDescription$ The Ring tempts you.\n"},
+    {"ring",
+     "Name:Test Ring\nManaCost:1 W\nTypes:Sorcery\nA:SP$ RingTemptsYou | SpellDescription$ The Ring tempts you.\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    {"watcher",
-     "Name:Test Watcher\nManaCost:1 W\nTypes:Enchantment\n"
-     "T:Mode$ RingTemptsYou | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigLife | "
-     "TriggerDescription$ Whenever you choose a creature as your Ring-bearer, gain 1 life.\n"
-     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
-    {"playerwatcher",
-     "Name:Test Player Watcher\nManaCost:1 W\nTypes:Enchantment\n"
-     "T:Mode$ RingTemptsYou | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigLife | "
-     "TriggerDescription$ Whenever the Ring tempts you, gain 1 life.\n"
-     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"watcher", "Name:Test Watcher\nManaCost:1 W\nTypes:Enchantment\n"
+                "T:Mode$ RingTemptsYou | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigLife | "
+                "TriggerDescription$ Whenever you choose a creature as your Ring-bearer, gain 1 life.\n"
+                "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"playerwatcher", "Name:Test Player Watcher\nManaCost:1 W\nTypes:Enchantment\n"
+                      "T:Mode$ RingTemptsYou | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigLife | "
+                      "TriggerDescription$ Whenever the Ring tempts you, gain 1 life.\n"
+                      "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
@@ -337,11 +336,13 @@ TEST_F(RingTemptsTest, TriggerLinesParseAsSupported)
 {
     using rules::ScriptAbility;
     using rules::TriggerSpec;
-    for (const char *line : {"Mode$ RingTemptsYou | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ T",
-                             "Mode$ RingTemptsYou | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ T",
-                             "Mode$ RingTemptsYou | ValidCard$ Creature.YouCtrl+Other | Execute$ T"}) {
+    for (const char *line :
+         {"Mode$ RingTemptsYou | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ T",
+          "Mode$ RingTemptsYou | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ T",
+          "Mode$ RingTemptsYou | ValidCard$ Creature.YouCtrl+Other | Execute$ T"}) {
         const TriggerSpec spec = TriggerSpec::parse(ScriptAbility::parse(line));
-        EXPECT_TRUE(spec.matches(TriggerSpec::Event::RingTempts)) << line << " " << spec.unsupported.join(",").toStdString();
+        EXPECT_TRUE(spec.matches(TriggerSpec::Event::RingTempts))
+            << line << " " << spec.unsupported.join(",").toStdString();
     }
 }
 

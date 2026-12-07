@@ -3,12 +3,12 @@
 // The Ring is a per-player emblem token named "The Ring" in the player's command zone, made the first time it tempts
 // them (the same pattern as the Venture dungeon). Its "level" counter is the Ring level, 1 to 4; its annotation names
 // the Ring-bearer and lists the abilities the level grants. Each tempt raises the level by one (up to 4) and has the
-// player choose a creature they control as Ring-bearer: that permanent's `ringBearer` rules flag is set and the previous
-// bearer's is cleared (the flag is cleared by any zone change, so a bearer that left is no longer the bearer). Then a
-// RingTempts trigger event is noted with the bearer as subject, so "whenever the Ring tempts you" and "whenever you choose
-// a creature as your Ring-bearer" triggers are offered. With no creature the level still rises and nothing triggers.
-// What the levels do to the bearer (legendary, evasion, the loot / sacrifice / drain abilities) stays manual: the
-// annotation spells them out for the players.
+// player choose a creature they control as Ring-bearer: that permanent's `ringBearer` rules flag is set and the
+// previous bearer's is cleared (the flag is cleared by any zone change, so a bearer that left is no longer the bearer).
+// Then a RingTempts trigger event is noted with the bearer as subject, so "whenever the Ring tempts you" and "whenever
+// you choose a creature as your Ring-bearer" triggers are offered. With no creature the level still rises and nothing
+// triggers. What the levels do to the bearer (legendary, evasion, the loot / sacrifice / drain abilities) stays manual:
+// the annotation spells them out for the players.
 
 #include "../../server_response_containers.h"
 #include "../effect_handler.h"
@@ -49,7 +49,8 @@ QString ringAnnotation(int level, const QString &bearerName)
                                "sacrifices it at end of combat.");
     }
     if (level >= 4) {
-        text += QStringLiteral(" Whenever your Ring-bearer deals combat damage to a player, each opponent loses 3 life.");
+        text +=
+            QStringLiteral(" Whenever your Ring-bearer deals combat damage to a player, each opponent loses 3 life.");
     }
     return text;
 }
