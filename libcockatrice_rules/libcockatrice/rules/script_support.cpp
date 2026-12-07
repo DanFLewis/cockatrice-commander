@@ -1284,6 +1284,13 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             if (!AttachSpec::parseCrew(line, crewPower, crewLimit)) {
                 entry.reasons.append(QStringLiteral("keyword:Crew.power"));
             }
+        } else if (entry.family == QLatin1String("Station")) {
+            // KW-STATION: the activated ability `AB$ Station`. The `Station$ N` threshold statics stay manual.
+            entry.recognised = true;
+            if (!AttachSpec::isStation(line)) {
+                entry.reasons.append(QStringLiteral("keyword:Station.shape"));
+            }
+            entry.reasons.append(QStringLiteral("keyword:Station-threshold"));
         } else if (entry.family == QLatin1String("Devour")) {
             entry.recognised = true;
             const EtbDevour devour = EtbDevour::parse(line);
