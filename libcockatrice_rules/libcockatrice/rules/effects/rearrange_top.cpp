@@ -26,7 +26,7 @@ constexpr int kMaxRearrange = 20;
 QStringList checkRearrange(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"NumCards", "Defined", "ValidTgts", "MayShuffle"};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     bool ok = false;
     const int n = ability.param(QStringLiteral("NumCards")).trimmed().toInt(&ok);
     // A count the server works out when the effect resolves (`X`, `Count$...`) is checked against the cap then.
@@ -80,7 +80,7 @@ QStringList checkReveal(const ScriptAbility &ability, bool playerChosen, const Q
 {
     static const QSet<QString> allowed = {"Defined",   "ValidTgts",        "RevealValid", "NumCards", "AnyNumber",
                                           "RevealAll", "RememberRevealed", "Optional",    "IsCurse"};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     if (!ability.has(QStringLiteral("RevealValid"))) {
         reasons.append(QStringLiteral("param:Reveal.RevealValid"));
     }

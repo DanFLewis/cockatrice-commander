@@ -235,6 +235,7 @@ private:
     QStringList names;
     QString spellName;
 };
+
 class RevealLookHandler : public EffectHandler
 {
 public:

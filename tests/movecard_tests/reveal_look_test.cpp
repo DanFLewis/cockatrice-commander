@@ -109,6 +109,9 @@ const char *kScripts[][2] = {
                    "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 2 | ConditionCheckSVar$ X | SubAbility$ DBCleanup\n"
                    "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
                    "SVar:X:Remembered$Amount\n"},
+    {"revealzero", "Name:Test Revealzero\nManaCost:U\nTypes:Sorcery\n"
+                   "A:SP$ Reveal | Defined$ You | RevealValid$ Creature | NumCards$ X\n"
+                   "SVar:X:Count$Valid Artifact.YouCtrl\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -116,7 +119,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Rearrange", "Test Ponder", "Test Lookhand", "Test Showhand", "Test Revealone",
-                             "Test Revealany", "Test Revealland"}) {
+                             "Test Revealany", "Test Revealland", "Test Revealzero"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -445,6 +448,10 @@ TEST_F(RevealLookTest, RevealSupportCheck)
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("DB$ Reveal | ValidTgts$ Player | RevealAllValid$ Card")).isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Reveal")), nullptr);
+    const QMap<QString, QString> zeroSvars = {{QStringLiteral("X"), QStringLiteral("Count$Valid Artifact.YouCtrl")}};
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Reveal | RevealValid$ Creature | NumCards$ X"), false,
+                               &zeroSvars),
+              QStringList{});
 }
 
 TEST_F(RevealLookTest, RevealPicksOneMatchingCardTellsEveryoneAndRemembersIt)
@@ -482,6 +489,7 @@ TEST_F(RevealLookTest, RevealAnyNumberMayPickNoneAndDoesNothingWithoutAValidCard
     startGame();
     Server_Card *spell = cast(players[0], "Test Revealany");
     Server_Card *landSpell = cast(players[1], "Test Revealland");
+    Server_Card *zeroSpell = cast(players[2], "Test Revealzero");
     fillHands(10);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
@@ -502,5 +510,14 @@ TEST_F(RevealLookTest, RevealAnyNumberMayPickNoneAndDoesNothingWithoutAValidCard
     EXPECT_EQ(pendingId(), 0u);
     EXPECT_TRUE(noticesOf(ges2, Event_GameLogNotice::LIBRARY_LOOKED).isEmpty());
     EXPECT_EQ(players[1]->getZones().value(ZoneNames::HAND)->getCards().size(), handSize);
+
+    // NumCards$ X evaluates to 0 (no artifacts controlled): nothing is asked or revealed even with creatures in hand.
+    GameEventStorage ges3;
+    const auto rc3 = resolve(players[2], zeroSpell, ges3);
+    const auto refused3 = noticesOf(ges3, Event_GameLogNotice::RESOLVE_REFUSED);
+    ASSERT_EQ(rc3, Response::RespOk) << (refused3.isEmpty() ? std::string() : refused3[0].reason());
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_TRUE(noticesOf(ges3, Event_GameLogNotice::LIBRARY_LOOKED).isEmpty());
 }
+
 } // namespace
