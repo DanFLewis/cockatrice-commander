@@ -480,3 +480,5 @@ TEST_F(MadnessTest, WithAutomationOffNothingIsExiled)
     EXPECT_EQ(count(ZoneNames::GRAVE, "Test Madman"), 1);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
 }
+
+} // namespace
