@@ -32,8 +32,9 @@ TEST(DefinedSpecTest, ReadsTriggeredAndCombinedForms)
 {
     EXPECT_EQ(DefinedSpec::parse("TriggeredCard").kind, DefinedSpec::Triggered);
     EXPECT_EQ(DefinedSpec::parse("TriggeredCardLKICopy").kind, DefinedSpec::Triggered);
-    EXPECT_EQ(DefinedSpec::parse("TriggeredNewCard").kind, DefinedSpec::Triggered);
-    EXPECT_EQ(DefinedSpec::parse("TriggeredNewCardLKICopy").kind, DefinedSpec::Triggered);
+    EXPECT_EQ(DefinedSpec::parse("TriggeredNewCard").kind, DefinedSpec::TriggeredNew);
+    EXPECT_EQ(DefinedSpec::parse("TriggeredNewCardLKICopy").kind, DefinedSpec::TriggeredNew);
+    EXPECT_EQ(DefinedSpec::parse("TriggeredAttackerLKICopy").kind, DefinedSpec::TriggeredAttacker);
     EXPECT_TRUE(DefinedSpec::parse("TriggeredCard").usesTriggered());
     const DefinedSpec both = DefinedSpec::parse("Self & TriggeredCard");
     EXPECT_EQ(both.kind, DefinedSpec::Combined);
