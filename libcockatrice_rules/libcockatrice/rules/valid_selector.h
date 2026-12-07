@@ -40,6 +40,10 @@ struct CardFacts
     bool keywordsKnown = false; ///< keywords lists the card's printed K: lines (granted keywords are not included)
     QStringList keywords;       ///< keyword names as written after `K:`, e.g. "Flying", "Protection:Card.Red"
     bool attacking = false;
+    /// COMBAT-REQS-2: `DefenderCtrl`: controlled by the player the attack is aimed at. defenderKnown is false except
+    /// when a combat restriction is judged for one attack, which makes the property unanswerable.
+    bool defenderKnown = false;
+    bool defenderCtrl = false;
     bool blockingKnown = false; ///< blocking is meaningful; the server's combat state is not visible to factsOf
     bool blocking = false;
     bool unblockedKnown = false; ///< KW-NINJUTSU: unblocked is meaningful (set from the server's combat state)
@@ -144,6 +148,11 @@ public:
     QStringList unsupported;
     /// The selector text as parsed (GAP-LOG: names the selector when matches() answers Unknown).
     QString source;
+    /// The selector reads the defending player (`DefenderCtrl`), so it can only be answered per attack.
+    [[nodiscard]] bool usesDefender() const
+    {
+        return source.contains(QLatin1String("DefenderCtrl"));
+    }
 
     [[nodiscard]] Match matches(const CardFacts &card) const;
 
