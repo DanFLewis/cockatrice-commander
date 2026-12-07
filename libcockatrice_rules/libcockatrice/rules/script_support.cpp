@@ -81,7 +81,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // UnlessCost$ (COUNTER-UNLESS) is read by UnlessSpec, not here.
         {"Counter", {"ValidTgts", "TargetType", "Destination", "LibraryPosition", "TargetMin", "TargetMax"}},
         // Named counters on cards (Server_Card::counterIdForType); the player counters (poison, energy) are not.
-        {"PutCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
+        {"PutCounter",
+         {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax", "DividedAsYouChoose"}},
         {"RemoveCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         {"PutCounterAll", {"CounterType", "CounterNum", "ValidCards"}},
         // Until-end-of-turn buffs with fixed amounts and plain keywords; the server keeps them in EndOfTurnBuff.
@@ -188,6 +189,8 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
             return scope.hasTriggeredDefendingPlayer;
         case PlayerSpec::Kind::TriggeredAttackerController:
             return scope.hasTriggeredAttackerController;
+        case PlayerSpec::Kind::TriggeredTarget:
+            return scope.hasTriggeredTarget;
         default:
             return false;
     }
@@ -226,6 +229,9 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredPlayer = true;
             scope.hasLifeAmount = true;
             break;
+        case TriggerSpec::Event::RingTemptsPlayer:
+            scope.hasTriggeredPlayer = true;
+            break;
         case TriggerSpec::Event::Discarded:
         case TriggerSpec::Event::Cycled:
             scope.hasTriggeredCardFacts = true;
@@ -258,7 +264,14 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredCardFacts = true;
             scope.hasTriggeredCardController = true;
             break;
+        case TriggerSpec::Event::Scry:
+        case TriggerSpec::Event::Surveil:
+            scope.hasTriggeredPlayer = true;
+            break;
+        case TriggerSpec::Event::LandPlayed:
+        case TriggerSpec::Event::CounterAddedOnce:
         case TriggerSpec::Event::BecomeMonstrous:
+        case TriggerSpec::Event::RingTempts:
             scope.hasTriggeredCardFacts = true;
             scope.hasTriggeredCardController = true;
             break;
@@ -268,6 +281,8 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::DamageDone:
             scope.hasDamageAmount = true;
             scope.hasTriggeredCardController = true;
+            scope.hasTriggeredTarget = true;
+            scope.hasTriggeredTargetCard = true;
             break;
         case TriggerSpec::Event::Dies:
         case TriggerSpec::Event::Sacrificed:
@@ -297,6 +312,18 @@ TriggerScope triggerScopeForSpec(const TriggerSpec &spec)
     // DamageDealtOnce adds up what its one source dealt, so DamageAmount is known.
     if (spec.event == TriggerSpec::Event::DamageDone && spec.damageDone.once) {
         scope.hasDamageAmount = false;
+    }
+    // TriggeredTarget names a player only (the record is -1 for a permanent), so it is supported only when ValidTarget$
+    // accepts nothing but players; DamageDealtOnce folds every thing one source hit into one offer.
+    if (spec.event == TriggerSpec::Event::DamageDone) {
+        const DamageParty &target = spec.damageDone.target;
+        if (target.any || target.cards || spec.damageDone.dealtOnce) {
+            scope.hasTriggeredTarget = false;
+        }
+        // TRIGGERED-TARGET-2: the card-valued form names the permanent hit; a player hit refuses it at resolve.
+        if (!(target.any || target.cards) || spec.damageDone.dealtOnce) {
+            scope.hasTriggeredTargetCard = false;
+        }
     }
     return scope;
 }
@@ -385,7 +412,10 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
     const bool targetAvailable = hasTarget || ability.has(QStringLiteral("ValidTgts"));
     auto playerSupported = [&](const QString &who) {
         return definedPlayerSupported(who, triggerScope) ||
-               (who == QLatin1String("TargetedController") && targetAvailable);
+               (who == QLatin1String("TargetedController") && targetAvailable) ||
+               (who == QLatin1String("Targeted") && hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
+                (ability.api == QLatin1String("LoseLife") || ability.api == QLatin1String("GainLife") ||
+                 ability.api == QLatin1String("DealDamage")));
     };
     const bool playerProtection = isPlayerProtectionPump(ability);
     for (const auto &[key, value] : ability.params) {
@@ -1237,7 +1267,8 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen,
         const DefinedSpec named = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
         if ((named.usesTriggered() && !triggerScope.hasTriggeredCard) ||
             (named.usesTriggeredNew() && !triggerScope.hasTriggeredNewCard) ||
-            (named.usesTriggeredAttacker() && !triggerScope.hasTriggeredAttacker)) {
+            (named.usesTriggeredAttacker() && !triggerScope.hasTriggeredAttacker) ||
+            (named.usesTriggeredTargetCard() && !triggerScope.hasTriggeredTargetCard)) {
             triggeredReasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, named.form));
         }
     }
@@ -1407,7 +1438,10 @@ bool isIgnoredParam(const QString &key)
                                           "Planeswalker", "Ultimate",
                                           // ACTIVATION-LIMIT: timing restrictions, enforced where the ability is
                                           // activated (server_abilities.cpp); values judged by ActivationRestriction
-                                          "ActivationLimit", "SorcerySpeed"};
+                                          "ActivationLimit", "SorcerySpeed",
+                                          // RING-VENTURE: a dungeon room's name and the rooms it leads to,
+                                          // read by the Venture handler from the dungeon token script
+                                          "RoomName", "NextRoom"};
     return key.startsWith(QLatin1String("AI")) || key.endsWith(QLatin1String("Description")) ||
            key.endsWith(QLatin1String("Desc")) ||
            ignored.contains(key);

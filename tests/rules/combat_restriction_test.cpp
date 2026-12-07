@@ -42,6 +42,15 @@ TEST(CombatRestriction, CantBlockByWithPresenceConditionIsSupported)
     EXPECT_TRUE(r.condition.hasPresence);
 }
 
+TEST(CombatRestriction, CantBlockByDefenderCtrlPresenceIsSupported)
+{
+    const CombatRestriction r =
+        parse("Mode$ CantBlockBy | ValidAttacker$ Card.Self | IsPresent$ Artifact.DefenderCtrl | "
+              "PresentCompare$ GE3 | Description$ x");
+    EXPECT_TRUE(r.isSupported());
+    EXPECT_TRUE(r.condition.presentSelector.usesDefender());
+}
+
 TEST(CombatRestriction, CantBlockByCheckSVarIsSupported)
 {
     const CombatRestriction r = parse("Mode$ CantBlockBy | ValidAttacker$ Card.Self | CheckSVar$ JoinedParty | "
@@ -210,7 +219,7 @@ TEST(CombatRestriction, CanAttackDefender)
 TEST(CombatRestriction, OtherLinesAreNone)
 {
     EXPECT_EQ(parse("Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1").kind, CombatRestriction::None);
-    EXPECT_EQ(parse("Mode$ MustBlock | ValidCard$ Card.Self").kind, CombatRestriction::None);
+    EXPECT_EQ(parse("Mode$ CantTarget | ValidCard$ Card.Self").kind, CombatRestriction::None);
     EXPECT_EQ(parse("AB$ Draw | Cost$ T").kind, CombatRestriction::None);
     EXPECT_EQ(parse("Count$Valid Creature.YouCtrl").kind, CombatRestriction::None);
     EXPECT_FALSE(CombatRestriction().isSupported());
