@@ -13,6 +13,9 @@ void registerCharmMemoryChecks(EffectRegistry &registry);    // CHARM-CHOICE-TAI
 void registerAlterAttributeChecks(EffectRegistry &registry); // ALTER-ATTRIBUTE
 void registerMustBlockChecks(EffectRegistry &registry);
 void registerLearnChecks(EffectRegistry &registry);
+void registerConniveChecks(EffectRegistry &registry);       // API-SMALL-3
+void registerEndureChecks(EffectRegistry &registry);        // API-SMALL-3
+void registerProtectionAllChecks(EffectRegistry &registry); // API-SMALL-3
 void registerEachDamageChecks(EffectRegistry &registry);
 void registerRemoveFromCombatChecks(EffectRegistry &registry);
 void registerRepeatChecks(EffectRegistry &registry); // ALTER-REPEAT
@@ -74,6 +77,9 @@ EffectRegistry::EffectRegistry()
     registerExtraTurnChecks(*this);
     registerAlterAttributeChecks(*this); // ALTER-ATTRIBUTE
     registerMustBlockChecks(*this);
+    registerConniveChecks(*this);       // API-SMALL-3
+    registerEndureChecks(*this);        // API-SMALL-3
+    registerProtectionAllChecks(*this); // API-SMALL-3
     registerLearnChecks(*this);
     registerEachDamageChecks(*this);
     registerRemoveFromCombatChecks(*this);

@@ -36,6 +36,7 @@ add_library(
                              libcockatrice/rules/effects/debuff.cpp libcockatrice/rules/effects/fog.cpp libcockatrice/rules/effects/goad.cpp libcockatrice/rules/effects/charm_memory.cpp
                              libcockatrice/rules/effects/must_block.cpp
                              libcockatrice/rules/effects/learn.cpp
+                             libcockatrice/rules/effects/connive.cpp libcockatrice/rules/effects/endure.cpp libcockatrice/rules/effects/protection_all.cpp
                              libcockatrice/rules/effects/each_damage.cpp
                              libcockatrice/rules/effects/remove_from_combat.cpp
                              libcockatrice/rules/etb_counter.cpp libcockatrice/rules/flow_spec.cpp libcockatrice/rules/hand_size_static.cpp libcockatrice/rules/land_play_static.cpp libcockatrice/rules/play_permission_static.cpp libcockatrice/rules/untap_other_static.cpp libcockatrice/rules/panharmonicon_static.cpp libcockatrice/rules/keyword_grant.cpp libcockatrice/rules/protection_spec.cpp libcockatrice/rules/ability_grant.cpp
