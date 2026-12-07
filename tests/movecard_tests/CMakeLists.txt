@@ -1396,6 +1396,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  cascade_test
+  SOURCES
+  cascade_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   mana_sub_test
   SOURCES
   mana_sub_test.cpp
