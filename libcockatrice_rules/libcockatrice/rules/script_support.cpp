@@ -404,6 +404,14 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
                    !definedPlayerSupported(token.owner.form, triggerScope)) {
             reasons.append(QStringLiteral("token-owner:") + token.owner.form);
         }
+        if (!token.attachedTo.isEmpty()) {
+            // TOKEN-ATTACHED: the host must exist when the token is made.
+            const DefinedSpec host = DefinedSpec::parse(token.attachedTo);
+            if ((host.kind == DefinedSpec::Targeted && !ability.has(QStringLiteral("ValidTgts")) && !hasTarget) ||
+                (host.usesTriggered() && !triggerScope.hasTriggeredCard)) {
+                reasons.append(QStringLiteral("token-param:AttachedTo"));
+            }
+        }
         if (!token.amountExpr.isEmpty() && svars &&
             !triggerValuesAvailable(CountExpr::parseAmount(token.amountExpr, *svars), triggerScope)) {
             reasons.append(QStringLiteral("expr:Token.TokenAmount"));
