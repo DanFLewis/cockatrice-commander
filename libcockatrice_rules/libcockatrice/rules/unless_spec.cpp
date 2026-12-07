@@ -1,5 +1,7 @@
 #include "unless_spec.h"
 
+#include <QRegularExpression>
+
 namespace rules
 {
 
@@ -12,7 +14,7 @@ bool isUnlessKey(const QString &key)
 }
 } // namespace
 
-UnlessSpec UnlessSpec::parse(const ScriptAbility &link)
+UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QString> *svars)
 {
     UnlessSpec spec;
     if (!link.isValid() || !link.has(QStringLiteral("UnlessCost"))) {
@@ -20,10 +22,23 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link)
     }
     spec.present = true;
     const QString costText = link.param(QStringLiteral("UnlessCost")).trimmed();
-    spec.cost = Cost::parse(costText);
+    static const QRegularExpression nameRegex{QStringLiteral("^[A-Za-z][A-Za-z0-9_]*$")};
+    if (svars && nameRegex.match(costText).hasMatch() && svars->contains(costText)) {
+        // UNLESS-VARIABLE-MANA: the amount is a count of generic mana, worked out when the unless is planned.
+        const CountExpr expr = CountExpr::parseAmount(costText, *svars);
+        if (expr.isSupported()) {
+            spec.variable = true;
+            spec.amountText = costText;
+        } else {
+            spec.unsupported.append(QStringLiteral("unless:cost:") + costText + QLatin1Char(':') +
+                                    (expr.unsupported.isEmpty() ? QStringLiteral("count") : expr.unsupported.first()));
+        }
+    } else {
+        spec.cost = Cost::parse(costText);
+    }
     // Mana only: no tap, no life, sacrifice or discard parts, no X.
-    if (spec.cost.empty || spec.cost.mana.isEmpty() || spec.cost.mana.noCost || spec.cost.tap || spec.cost.untap ||
-        !spec.cost.parts.isEmpty() || !spec.cost.unknownTokens.isEmpty() || !spec.cost.isSupported()) {
+    if (!spec.variable && spec.unsupported.isEmpty() && (spec.cost.empty || spec.cost.mana.isEmpty() || spec.cost.mana.noCost || spec.cost.tap || spec.cost.untap ||
+        !spec.cost.parts.isEmpty() || !spec.cost.unknownTokens.isEmpty() || !spec.cost.isSupported())) {
         spec.unsupported.append(QStringLiteral("unless:cost:") + costText);
     }
     // "Counter target spell unless its controller pays": Forge's Counter defaults the payer to the target's controller.

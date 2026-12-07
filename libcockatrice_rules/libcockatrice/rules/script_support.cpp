@@ -955,7 +955,7 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen,
         return checkAbilityLink(stripped, playerChosen, svars, triggerScope, hasTarget);
     }
     // UnlessCost$ (PROMPT-S6) is a prompt in front of the effect: the effect is judged without it.
-    const UnlessSpec unless = UnlessSpec::parse(withUnless);
+    const UnlessSpec unless = UnlessSpec::parse(withUnless, svars);
     if (unless.present && !unless.isSupported()) {
         reasons.append(unless.unsupported);
         return reasons;
