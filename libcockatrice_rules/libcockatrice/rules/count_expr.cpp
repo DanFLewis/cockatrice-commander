@@ -131,6 +131,7 @@ using Node = CountExpr::Node;
 using NodePtr = std::shared_ptr<Node>;
 
 std::optional<int> evaluateNode(const Node &node, const BoardView &board);
+const QStringList &cardTypeWords();
 
 /// One value of a card, summed over a list the way Forge adds up `Remembered$CardPower` and its kin.
 std::optional<int> listProp(const QList<CardFacts> &cards, const Node &node)
@@ -138,8 +139,40 @@ std::optional<int> listProp(const QList<CardFacts> &cards, const Node &node)
     if (node.listProp == QLatin1String("Amount")) {
         return static_cast<int>(cards.size());
     }
+    if (node.listProp == QLatin1String("CardTypes")) {
+        // EXPR-AMOUNTS-4 `Remembered$CardTypes`: how many different card types the cards of the list have between them.
+        QSet<QString> typesSeen;
+        for (const CardFacts &card : cards) {
+            if (!card.typesKnown || card.typesMutable) {
+                return std::nullopt; // the type line can't be trusted, so the count would be a guess
+            }
+            for (const QString &word : cardTypeWords()) {
+                if (card.types.contains(word)) {
+                    typesSeen.insert(word);
+                }
+            }
+        }
+        return static_cast<int>(typesSeen.size());
+    }
     int total = 0;
     for (const CardFacts &card : cards) {
+        if (node.listProp.startsWith(QLatin1String("GreatestCard"))) {
+            // `Remembered$GreatestCardManaCost`: the largest value in the list (0 for an empty list).
+            const QString stat = node.listProp.mid(8);
+            const bool cmc = stat == QLatin1String("CardManaCost");
+            if (cmc ? !card.cmcKnown : !card.powerKnown) {
+                return std::nullopt;
+            }
+            total = qMax(total, cmc ? card.cmc : stat == QLatin1String("CardPower") ? card.power : card.toughness);
+            continue;
+        }
+        if (node.listProp == QLatin1String("CardSumPT")) {
+            if (!card.powerKnown) {
+                return std::nullopt;
+            }
+            total += card.power + card.toughness;
+            continue;
+        }
         if (node.listProp == QLatin1String("Valid")) {
             const Match m = node.selector.matches(card);
             if (m == Match::Unknown) {
@@ -224,6 +257,25 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
                 }
                 continue;
             }
+            if (node.distinctProp == QLatin1String("CreatureType")) {
+                // EXPR-AMOUNTS-4 `$CreatureType`: the different creature types the matching creatures have. A changeling
+                // has every type, which the count can't list, and a mutable type line can't be trusted.
+                if (!card.typesKnown || card.typesMutable || card.changeling) {
+                    return false;
+                }
+                static const QStringList notCreatureTypes = {
+                    "Legendary", "Basic", "Snow", "World", "Ongoing", "Elite", "Host", "Equipment", "Vehicle", "Aura",
+                    "Fortification", "Clue", "Food", "Treasure", "Blood", "Gold", "Map", "Powerstone", "Shard", "Incubator"};
+                if (!card.types.contains(QLatin1String("Creature"))) {
+                    continue;
+                }
+                for (const QString &word : card.types) {
+                    if (!cardTypeWords().contains(word) && !notCreatureTypes.contains(word)) {
+                        typesSeen.insert(word);
+                    }
+                }
+                continue;
+            }
             if (!node.distinctProp.isEmpty()) {
                 const bool cmc = node.distinctProp == QLatin1String("CardManaCost");
                 if (cmc ? !card.cmcKnown : !card.powerKnown) {
@@ -262,6 +314,9 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
     if ((node.battlefield && !scan(board.battlefield)) || (node.graveyard && !scan(board.yourGraveyard, true)) ||
         (node.graveyard && !scan(board.oppGraveyards, true))) {
         return std::nullopt;
+    }
+    if (node.distinctProp == QLatin1String("CreatureType")) {
+        return static_cast<int>(typesSeen.size());
     }
     if (!node.distinctProp.isEmpty()) {
         return static_cast<int>(distinctSeen.size());
@@ -930,6 +985,18 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             node->listProp = prop.left(13) + prop.mid(13).toUpper();
             return node;
         }
+        if (prop.startsWith(QLatin1String("Valid "))) {
+            // EXPR-AMOUNTS-4 `TriggeredCard$Valid Mountain`: 1 when the triggering permanent matches, else 0.
+            node->kind = Node::ListProp;
+            node->listName = QStringLiteral("TriggeredCard");
+            node->listProp = QStringLiteral("Valid");
+            QStringList sub;
+            if (!parseCountSelector(prop.mid(6).trimmed(), false, *node, sub)) {
+                reasons.append(sub);
+                return nullptr;
+            }
+            return node;
+        }
         if (!known.contains(prop)) {
             reasons.append(QStringLiteral("count:TriggeredCard$%1").arg(prop.section(QLatin1Char('.'), 0, 0)));
             return nullptr;
@@ -961,9 +1028,16 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::ListProp;
         node->listName = head.section(QLatin1Char('$'), 0, 0);
         const QString prop = head.section(QLatin1Char('$'), 1).trimmed();
-        static const QStringList known = {"Amount", "CardPower", "CardToughness", "CardManaCost"};
+        static const QStringList known = {"Amount",        "CardPower",        "CardToughness",
+                                          "CardManaCost",  "CardNumColors",    "CardSumPT",
+                                          "CardTypes",     "GreatestCardPower", "GreatestCardToughness",
+                                          "GreatestCardManaCost"};
         if (known.contains(prop)) {
             node->listProp = prop;
+            return node;
+        }
+        if (prop.startsWith(QLatin1String("CardCounters.")) && prop.size() > 13) {
+            node->listProp = prop.left(13) + prop.mid(13).toUpper(); // EXPR-AMOUNTS-4 `Targeted$CardCounters.ALL`
             return node;
         }
         if (prop.startsWith(QLatin1String("Valid "))) {
@@ -1392,10 +1466,11 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     // `Count$Valid Creature.YouCtrl$DifferentCardPower`: how many different powers (or toughnesses, mana values) there are.
     for (const char *prop : {"CardPower", "CardToughness", "CardManaCost"}) {
         const QString suffix = QStringLiteral("$Different") + QLatin1String(prop);
-        if (arg.endsWith(suffix) && plain) {
+        if (arg.endsWith(suffix)) {
             selectorText = arg.left(arg.size() - suffix.size()).trimmed();
             node->distinctProp = QLatin1String(prop);
-            if (selectorText.isEmpty() || !parseCountSelector(selectorText, false, *node, reasons)) {
+            // EXPR-AMOUNTS-4: a graveyard count (`Count$ValidGraveyard Card.YouOwn$DifferentCardManaCost`) reads the same way.
+            if (selectorText.isEmpty() || !parseCountSelector(selectorText, node->graveyard && !node->battlefield, *node, reasons)) {
                 if (selectorText.isEmpty()) {
                     reasons.append(QStringLiteral("valid:") + arg);
                 }
@@ -1403,6 +1478,18 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             }
             return node;
         }
+    }
+    // `Count$Valid Creature.nonBorg+YouCtrl$CreatureType`: how many different creature types the matching creatures have.
+    if (arg.endsWith(QLatin1String("$CreatureType")) && plain) {
+        selectorText = arg.left(arg.size() - 13).trimmed();
+        node->distinctProp = QStringLiteral("CreatureType");
+        if (selectorText.isEmpty() || !parseCountSelector(selectorText, false, *node, reasons)) {
+            if (selectorText.isEmpty()) {
+                reasons.append(QStringLiteral("valid:") + arg);
+            }
+            return nullptr;
+        }
+        return node;
     }
     // `Count$Valid Creature.YouCtrl$CardPower`: the total power, toughness or mana value of the matching permanents.
     for (const char *prop : {"CardPower", "CardToughness", "CardManaCost"}) {
