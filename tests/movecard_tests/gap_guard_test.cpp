@@ -6,6 +6,7 @@
 
 #include "game/effect_handler.h"
 #include "game/effect_support.h"
+#include "game/server_gap_recorder.h"
 
 #include <QDir>
 #include <QDirIterator>
@@ -42,8 +43,26 @@ TEST(GapGuardTest, UnreadableAmountIsReportedWithItsOwnCode)
     EXPECT_EQ(out, 3);
     EXPECT_TRUE(codes.isEmpty());
     EXPECT_FALSE(effectsupport::evalAmount(QStringLiteral("X"), ctx, &out));
-    ASSERT_FALSE(codes.isEmpty());
+    ASSERT_EQ(codes.size(), 1); // a real failure records exactly one entry
     EXPECT_TRUE(codes[0].startsWith(QLatin1String("amount:"))) << codes[0].toStdString();
+}
+
+// GAP-LOG-3: a probe that tolerates failure records nothing; the same failure outside the probe still does.
+TEST(GapGuardTest, ToleratedProbeRecordsNothing)
+{
+    const QMap<QString, QString> svars{{QStringLiteral("X"), QStringLiteral("Count$NoSuchThing")}};
+    EffectPlanContext ctx;
+    ctx.svars = &svars;
+    QStringList codes;
+    rules::GapHandlerScope scope(&collectGap, &codes);
+    int out = -1;
+    {
+        gaplog::QuietProbe probe;
+        EXPECT_FALSE(effectsupport::evalAmount(QStringLiteral("X"), ctx, &out)); // still fails, quietly
+    }
+    EXPECT_TRUE(codes.isEmpty());
+    EXPECT_FALSE(effectsupport::evalAmount(QStringLiteral("X"), ctx, &out));
+    EXPECT_EQ(codes.size(), 1);
 }
 
 // GAP-LOG-2: the guard. A new refusal / fallback construct must route through the recorder or be listed here with a
@@ -107,15 +126,11 @@ TEST(GapGuardTest, ManualPlayNotesRouteThroughTheRecorder)
         // Rules outcomes, not automation gaps (the engine did what the rules say):
         {QStringLiteral("server_card_effects.cpp|dropNotice.set_reason("), QStringLiteral("fizzle / illegal-target notice is a rules outcome")},
         // Refusals of a player command (cast, pay, undo, unearth...). The activate/resolve wrappers and the cast checks
-        // record the unsupported-shape cases; the rest are rules or permission refusals. TODO(GAP-LOG-3): audit each.
-        {QStringLiteral("server_game.cpp|notice.set_reason(why.toStdString());"), QStringLiteral("generic notice helper; TODO audit callers")},
-        {QStringLiteral("server_player.cpp|event.set_reason(reason.toStdString());"), QStringLiteral("command refusal; TODO audit")},
+        // record the unsupported-shape cases; the rest are rules or permission refusals. GAP-LOG-3 hooked the generic ones with reason codes.
         {QStringLiteral("server_player.cpp|event.set_reason(partialWarning.toStdString());"), QStringLiteral("partial resolve warning already recorded by resolve wrapper codes")},
         {QStringLiteral("server_player.cpp|event.set_reason(check.reason.toStdString());"), QStringLiteral("checkAbility reason, recorded as code by activate wrapper")},
-        {QStringLiteral("server_player.cpp|event.set_reason(why.join(QStringLiteral(\"; \")).toStdString());"), QStringLiteral("cost/legality issues; TODO audit")},
         {QStringLiteral("server_player.cpp|event.set_reason(result.reason.toStdString());"), QStringLiteral("activate result, recorded by activate wrapper")},
         {QStringLiteral("server_player.cpp|notice.set_reason(QStringLiteral(\"the alternative cost was not paid: %1\")"), QStringLiteral("player declined to pay; not a gap")},
-        {QStringLiteral("server_sba.cpp|more.set_reason(QStringLiteral(\"%1 more state-based action%2 to take by hand\").arg(left).arg(left == 1 ? QString() : QStringLiteral(\"s\")).toStdString());"), QStringLiteral("SBA loop cap; TODO(GAP-LOG-3) hook")},
     };
     QStringList bad;
     for (const QString &path : guard::sourcesUnder(guard::kGameDir)) {

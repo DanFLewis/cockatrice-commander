@@ -70,6 +70,16 @@ class Grouping(Base):
         self.assertEqual((len(foo["games"]), len(foo["decks"]), len(foo["players"])), (2, 2, 2))
         self.assertEqual(len(g[("x:2", "Foo")]["games"]), 1)
 
+    def test_per_entry_deck_and_player_keys(self):
+        rep = {"version": 1, "game_key": "k1", "players": 3, "gaps": [
+            {"code": "x:1", "card": "Foo", "count": 2, "deck_key": "dA", "player_key": "pA"},
+            {"code": "x:1", "card": "Foo", "count": 1, "deck_key": "dB", "player_key": "pA"},
+            {"code": "x:1", "card": "Foo", "count": 1, "deck_key": "", "player_key": ""}]}
+        with open(os.path.join(self.gaps, "k1.json"), "w", encoding="utf-8") as f:
+            json.dump(rep, f)
+        foo = tg.load_groups(self.gaps)[("x:1", "Foo")]
+        self.assertEqual((len(foo["decks"]), len(foo["players"]), foo["count"]), (2, 1, 4))
+
     def test_no_player_names_in_output(self):
         write_game(self.gaps, "a", [("x:1", "Foo")], players=["Zorblax"])
         gh = FakeGh()

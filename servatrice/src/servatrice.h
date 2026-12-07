@@ -224,7 +224,7 @@ private:
     IssueReporter *issueReporter = nullptr; ///< lives in the main thread; created by initServer()
     std::unique_ptr<SubmissionQueue> submissionQueue; ///< thread-safe; created by initServer()
     ExternalDeckFetcher *deckFetcher = nullptr; ///< lives in the main thread; created by initServer()
-
+    QByteArray gapSalt; ///< GAP-LOG: random per-server salt, kept in a file beside the gaps folder
     std::unique_ptr<gaplog::GapSink> gapSink; ///< (after submissionQueue, which it uses) GAP-LOG: a queue item (and optionally a file) per finished game, null when off
 
     mutable QMutex serverListMutex;
@@ -349,6 +349,10 @@ public:
     int getMaxCommandCountPerInterval() const override;
     int getMaxUserTotal() const override;
     bool permitCreateGameAsJudge() const override;
+    QByteArray getGapSalt() const override
+    {
+        return gapSalt;
+    }
     gaplog::GapSink *getGapSink() const override
     {
         return gapSink.get();
