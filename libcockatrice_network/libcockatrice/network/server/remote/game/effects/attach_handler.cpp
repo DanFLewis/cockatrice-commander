@@ -967,11 +967,6 @@ std::shared_ptr<const EffectHandler> effecthandlers::makeAttachHandler()
     return std::make_shared<AttachHandler>();
 }
 
-namespace effecthandlers
-{
-std::shared_ptr<const EffectHandler> makeTokenAttachedHandler(); // registered in effect_handler.cpp
-}
-
 std::shared_ptr<const EffectHandler> effecthandlers::makeTokenAttachedHandler()
 {
     return std::make_shared<TokenAttachedHandler>();

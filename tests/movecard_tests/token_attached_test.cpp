@@ -387,6 +387,12 @@ TEST_F(TokenAttachedTest, TheAttachmentIsWhatAReconnectingClientIsTold)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(roles(players[0]).isEmpty());
     EXPECT_TRUE(bear->getAttachedCards().isEmpty());
+    // Undo puts the spell back on the stack with its arrow to the bear, so resolving it again makes the Role again.
+    const QList<Server_Card *> stack = players[0]->getZones().value(ZoneNames::STACK)->getCards();
+    ASSERT_EQ(stack.size(), 1);
+    ASSERT_EQ(resolve(players[0], stack.first()), Response::RespOk);
+    EXPECT_EQ(roles(players[0]).size(), 1) << "undo leaves no stale Role that blocks making it again";
+    EXPECT_EQ(roles(players[0]).first()->getParentCard(), bear);
 }
 
 TEST_F(TokenAttachedTest, AnEntersTriggerAttachesTheRoleToItsOwnSource)
