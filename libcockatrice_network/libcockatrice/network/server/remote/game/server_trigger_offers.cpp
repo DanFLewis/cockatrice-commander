@@ -525,6 +525,7 @@ void offerTriggers(Server_Game *game,
                         continue;
                     }
                     int dealtAmount = -1;
+                    QString dealtKey;
                     if (event.kind == rules::TriggerSpec::Event::DamageDone && spec.damageDone.once) {
                         const QString key = QStringLiteral("%1/%2/%3/%4/%5")
                                                 .arg(w)
@@ -549,7 +550,7 @@ void offerTriggers(Server_Game *game,
                             candidates[*seen].amount += event.eventAmount;
                             continue;
                         }
-                        dealtOnceCandidate.insert(key, int(candidates.size()));
+                        dealtKey = key; // recorded only once the candidate is appended below
                         dealtAmount = event.eventAmount;
                     }
                     if (rule->once != rules::TriggerEventRule::Once::Never) {
@@ -564,6 +565,9 @@ void offerTriggers(Server_Game *game,
                             continue;
                         }
                         offeredOnce.insert(key);
+                    }
+                    if (!dealtKey.isEmpty()) {
+                        dealtOnceCandidate.insert(dealtKey, int(candidates.size()));
                     }
                     candidates.append({e, w, i, rankOf(watcher.controller->getPlayerId()), -1, dealtAmount});
                     // Panharmonicon: the entering card caused this ability to trigger, so it triggers once more.
