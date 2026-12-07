@@ -1,7 +1,8 @@
 /** @file storm_test.cpp
- *  @brief KW-STORM: `K:Storm` copies the spell once per other spell its controller cast earlier this turn. Made-up cards
- *         and a real Forge storm script (Grapeshot); zero prior spells, several, copies and their targets, undo,
- *         opponents' spells, and automation off.
+ *  @brief KW-STORM (CR 702.40a): `K:Storm` copies the spell once per other spell cast earlier this turn by any player,
+ *         counted when the storm spell is cast. Made-up cards and a real Forge storm script (Grapeshot); zero prior
+ *         spells, several, copies and their targets, undo, opponents' spells, a spell cast in response to the trigger,
+ *         and automation off.
  *  @ingroup Tests
  */
 
@@ -117,7 +118,8 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"stormbolt", "Name:Test Storm Bolt\nManaCost:R\nTypes:Sorcery\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\nK:Storm\n"},
+    {"stormbolt",
+     "Name:Test Storm Bolt\nManaCost:R\nTypes:Sorcery\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\nK:Storm\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -477,14 +479,25 @@ TEST_F(StormTest, ACopyMayBeAimedAtANewTarget)
     EXPECT_EQ(life(players[1]), 40) << "and the original target did not";
 }
 
-TEST_F(StormTest, OnlyTheControllersOwnEarlierSpellsCount)
+TEST_F(StormTest, OpponentsEarlierSpellsCountToo)
 {
     startGame();
     CAST_BOLTS(players[1], 2);
     CAST_BOLTS(players[0], 1);
     CAST_STORM(storm, "Test Storm Bolt");
     ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
-    EXPECT_EQ(copiesOn(players[0]).size(), 1) << "an opponent's spells are not 'cast before it' by you";
+    EXPECT_EQ(copiesOn(players[0]).size(), 3) << "storm counts every player's spells cast before it";
+}
+
+TEST_F(StormTest, ASpellCastInResponseToTheTriggerAddsNoCopy)
+{
+    startGame();
+    CAST_BOLTS(players[0], 1);
+    CAST_STORM(storm, "Test Storm Bolt");
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    CAST_BOLTS(players[1], 1); // an opponent responds to the storm trigger
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_EQ(copiesOn(players[0]).size(), 1) << "only the spell cast before the storm spell counts";
 }
 
 TEST_F(StormTest, UndoTakesTheCopiesBackAndTheOfferComesBack)

@@ -339,9 +339,10 @@ CardScript CardScript::parse(const QString &text)
             ++instance;
         }
     }
-    // KW-STORM: `K:Storm` is "when you cast this spell, copy it for each other spell you cast before it this turn", a
-    // SpellCast trigger the spell has while on the stack (the same shape SPELLCAST-SELF offers). The spell is already
-    // in this turn's cast history when the trigger resolves, so the count is one less than the spells cast.
+    // KW-STORM (CR 702.40a): `K:Storm` is "when you cast this spell, copy it for each other spell cast before it this
+    // turn", by any player. A SpellCast trigger the spell has while on the stack (the same shape SPELLCAST-SELF
+    // offers). The count is taken when the spell is cast (TriggerCount$CurrentStormCount), so spells cast in response
+    // to the trigger don't add copies.
     for (CardFace &face : script.faces) {
         if (!face.keywords.contains(QLatin1String("Storm")) || face.svars.contains(QStringLiteral("StormCopy"))) {
             continue;
@@ -349,7 +350,7 @@ CardScript CardScript::parse(const QString &text)
         face.svars.insert(QStringLiteral("StormCopy"),
                           QStringLiteral("DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | Amount$ StormCount | "
                                          "MayChooseTarget$ True"));
-        face.svars.insert(QStringLiteral("StormCount"), QStringLiteral("Count$ThisTurnCast_Card.YouCtrl/Minus.1"));
+        face.svars.insert(QStringLiteral("StormCount"), QStringLiteral("TriggerCount$CurrentStormCount"));
         face.triggers.append(ScriptAbility::parse(
             QStringLiteral("Mode$ SpellCast | ValidCard$ Card.Self | Execute$ StormCopy | "
                            "TriggerDescription$ Storm")));
