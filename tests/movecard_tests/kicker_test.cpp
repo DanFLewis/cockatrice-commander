@@ -94,15 +94,15 @@ public:
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"bolt", "Name:Test Bolt\nManaCost:U\nTypes:Sorcery\nK:Kicker:1\nA:SP$ Draw | NumCards$ X\nSVar:X:Count$Kicked.3.1\n"},
-    {"many", "Name:Test Many\nManaCost:G\nTypes:Sorcery\nK:Multikicker:1\nA:SP$ Draw | NumCards$ X\nSVar:X:Count$TimesKicked\n"},
+    {"many", "Name:Test Many\nManaCost:G\nTypes:Instant\nK:Multikicker:1\nA:SP$ Draw | NumCards$ X\nSVar:X:Count$TimesKicked\n"},
     {"buy", "Name:Test Buy\nManaCost:G\nTypes:Sorcery\nK:Buyback:2\nA:SP$ Draw | NumCards$ 1\n"},
     {"cond", "Name:Test Cond\nManaCost:U\nTypes:Sorcery\nK:Kicker:1\nA:SP$ Draw | NumCards$ 1 | SubAbility$ DBMore\nSVar:DBMore:DB$ Draw | NumCards$ 2 | Condition$ Kicked\n"},
     {"sac", "Name:Test Sac\nManaCost:U\nTypes:Sorcery\nK:Kicker:Sac<1/Land>\nA:SP$ Draw | NumCards$ 1\n"},
-    {"kcre", "Name:Test Kicked Creature\nManaCost:G\nTypes:Creature Elf\nPT:1/1\nK:Kicker:1\n"
+    {"kcre", "Name:Test Kicked Creature\nManaCost:G\nTypes:Creature Elf\nPT:1/1\nK:Kicker:1\nK:Flash\n"
              "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self+kicked | Execute$ TrigDraw | TriggerDescription$ When this enters, if it was kicked, draw.\n"
              "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
     {"exi", "Name:Test Exile\nManaCost:G\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1 | SubAbility$ DBExile\nSVar:DBExile:DB$ ChangeZone | Origin$ Stack | Destination$ Exile\n\n"},
-    {"two", "Name:Test Two\nManaCost:U\nTypes:Sorcery\nK:Kicker:1:G\nA:SP$ Draw | NumCards$ 1\n"},
+    {"two", "Name:Test Two\nManaCost:U\nTypes:Instant\nK:Kicker:1:G\nA:SP$ Draw | NumCards$ 1\n"},
 };
 
 std::string makeDeck()
@@ -214,6 +214,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        game->setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)

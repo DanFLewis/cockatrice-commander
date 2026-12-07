@@ -115,8 +115,10 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
         }
     }
 
-    // Spell-timing flash is not enforced (the server has no spell-timing check); only ability timing is.
-    if (out.kind == CastWithFlash && out.sa != SaKind::Equip && out.sa != SaKind::Loyalty) {
+    // FLASH-TIMING: spell-timing flash (ValidSA$ Spell, or none) is read by castTimingRefusal; only ValidSA$ forms for
+    // other kinds of ability (Activated, ActivatedNoMana) stay manual.
+    if (out.kind == CastWithFlash && out.sa != SaKind::Equip && out.sa != SaKind::Loyalty && out.sa != SaKind::Spell &&
+        out.sa != SaKind::Any) {
         out.reasons.append(QStringLiteral("flash:spell-timing"));
     }
     if (out.kind == CantBeCast && out.sa != SaKind::Any && out.sa != SaKind::Spell) {
