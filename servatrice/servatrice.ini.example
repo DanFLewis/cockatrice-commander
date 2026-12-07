@@ -393,9 +393,10 @@ forge_cardsfolder=
 
 ; The server records, per finished game (and per live game at shutdown), the places card automation fell back to
 ; manual because the rules engine does not implement them. Only games with "Automate card effects" produce one.
-; With the [submissions] queue on, each record is queued as a gap_report item for an admin tool to pull
-; (scripts/pull_submissions.py), keeping at most [submissions] max_pending_gaps of them. If gaps_dir is set,
-; a JSON file per game is also written there. With the queue off, files go to a "gaps" folder beside this file
+; With a SQL database, each record is stored as a gap_report row of the submissions table (shown on the web page),
+; keeping at most [submissions]
+; max_pending_gaps of them. If gaps_dir is set, a JSON file per game is also written there. Without a SQL
+; database, files go to a "gaps" folder beside this file
 ; (or gaps_dir). Set gaps_dir empty to turn the gap log off entirely.
 ;gaps_dir=
 
@@ -682,14 +683,12 @@ max_body_length=20000
 
 [submissions]
 
-; Players can send the server Commander decks they play and issue reports. The server keeps them in a
-; queue of files (one JSON file per item); it needs no database change. An admin tool on another machine
-; logs in as a server admin, pulls the pending items and acknowledges the ones it has handled (they move
-; to a handled/ subdirectory). The queue is ON by default, in a "submissions" directory next to this
-; config file. Keep that directory on persistent storage (for Docker, a volume).
-; Set queue_path to an empty value to turn the feature off; the commands are then refused.
-; Default: a "submissions" directory beside servatrice.ini
-;queue_path=/path/to/submissions
+; Players can send the server Commander decks they play. The server stores them as rows of the database
+; table <prefix>_submissions (cockatrice_submissions). The table is created automatically at startup
+; (CREATE TABLE IF NOT EXISTS; the schema version is not changed). If that fails, the server logs it once and
+; submissions answer "not configured"; the same SQL is in docs/priority-decks/submissions.sql. Anyone logged in
+; can read the list (the submitter's name is shown to moderators only; 50 items a page, 30 list requests a minute
+; per session, tunable with max_lists_per_minute, 0 = off); only moderators and admins can acknowledge items. There is no path setting any more.
 
 ; How many items one account may submit per day, counted separately for decks and reports. The count is
 ; kept in memory, so a server restart resets it. A value of 0 disables the limit.

@@ -366,16 +366,12 @@ bool Servatrice::initServer()
         qWarning() << "[issues] is enabled but needs a repo (owner/name) and a token; issue filing stays off";
     }
 
-    // On by default: the queue lives in a "submissions" directory beside the config file. An explicit empty
-    // [submissions] queue_path turns it off.
+    // Submissions are rows in the `<prefix>_submissions` table. The queue exists now; its database store is
+    // attached once the database is open (see below). Without a SQL database the queue answers NOT_CONFIGURED.
     submissionQueue = std::make_unique<SubmissionQueue>(
         SubmissionsConfig::fromSettings(
-            [this](const QString &key, const QVariant &fallback) { return settingsCache->value(key, fallback); },
-            QFileInfo(settingsCache->fileName()).absoluteDir().filePath(QStringLiteral("submissions"))),
+            [this](const QString &key, const QVariant &fallback) { return settingsCache->value(key, fallback); }),
         QString::fromUtf8(VERSION_STRING));
-    if (submissionQueue->config().isEnabled()) {
-        qInfo() << "Submission queue directory:" << submissionQueue->config().queuePath;
-    }
 
     deckFetcher = new ExternalDeckFetcher(ExternalDeckConfig::fromSettings([this](const QString &key, const QVariant &fallback) {
                                               return settingsCache->value(key, fallback);
@@ -383,19 +379,19 @@ bool Servatrice::initServer()
                                           {}, this);
 
     // GAP-LOG: a record of what the rules engine could not automate, one report per game with automation on.
-    // With the submission queue on, each report is a `gap_report` item there (an admin tool pulls them). A
+    // With a SQL database, each report is a `gap_report` item in the submissions table (read on the web page). A
     // game/gaps_dir that is set also keeps a local JSON file per game. With the queue off, files go to a `gaps`
     // folder beside servatrice.ini unless game/gaps_dir is set. An explicitly empty game/gaps_dir turns it all off.
     {
         const bool dirSet = settingsCache->contains("game/gaps_dir");
         const QString setDir = dirSet ? settingsCache->value("game/gaps_dir").toString().trimmed() : QString();
         if (!dirSet || !setDir.isEmpty()) {
-            if (submissionQueue->config().isEnabled()) {
+            if (getDBTypeString() == "mysql") {
                 gapSink = std::make_unique<gaplog::QueueGapSink>(submissionQueue.get(), setDir);
                 gapSalt = gaplog::loadOrCreateSalt(
                     setDir.isEmpty() ? QFileInfo(settingsCache->fileName()).absoluteDir().filePath(QStringLiteral("gap_salt"))
                                      : QDir::cleanPath(QDir(setDir).absoluteFilePath(QStringLiteral("../gap_salt"))));
-                qDebug() << "Gap records go to the submission queue" << (setDir.isEmpty() ? QString() : "and " + setDir);
+                qDebug() << "Gap records go to the submissions table" << (setDir.isEmpty() ? QString() : "and " + setDir);
             } else {
                 const QString gapsDir =
                     dirSet ? setDir : QFileInfo(settingsCache->fileName()).absoluteDir().filePath(QStringLiteral("gaps"));
@@ -501,6 +497,18 @@ bool Servatrice::initServer()
         if (!dbOpened) {
             qCCritical(ServatriceLog) << "Failed to open the database; refusing to start.";
             return false;
+        }
+        // Submissions: create the table if missing (no schema version bump, no migration). On failure this logs
+        // once and the queue answers NOT_CONFIGURED.
+        {
+            auto sqlStore = std::make_shared<SqlSubmissionStore>(
+                SqlSubmissionStore::perThreadProvider("QMYSQL", getDBHostNameString(), getDBDatabaseNameString(),
+                                                      getDBUserNameString(), getDBPasswordString()),
+                dbPrefix);
+            if (sqlStore->ensureSchema()) {
+                submissionQueue->setStore(sqlStore);
+                qInfo() << "Submissions are stored in the database";
+            }
         }
         updateServerList();
         qDebug() << "Clearing previous sessions...";

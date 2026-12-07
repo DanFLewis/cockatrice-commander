@@ -6,8 +6,6 @@ message AdminCommand {
         RELOAD_CONFIG = 1002;
         ADJUST_MOD = 1003;
         RESET_USER_PASSWORD = 1016;
-        LIST_SUBMISSIONS = 1017;
-        ACK_SUBMISSIONS = 1018;
     }
     extensions 100 to max;
 }
