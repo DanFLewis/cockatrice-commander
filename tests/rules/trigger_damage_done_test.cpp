@@ -128,9 +128,9 @@ TEST(TriggerDamageDone, DealtOnceIsMarkedReadsTurnAndRefusesUnknownParams)
 
 TEST(TriggerDamageDone, ShapesTheServerCannotJudgeNameTheirReason)
 {
-    EXPECT_EQ(specOf("Mode$ DamageDone | ValidSource$ Creature.EquippedBy | ValidTarget$ Player | Execute$ X")
-                  .unsupported,
-              (QStringList{"trigger-valid:Creature.EquippedBy"}));
+    // ATTACHED-BY-VALID: EquippedBy is judged now.
+    EXPECT_TRUE(specOf("Mode$ DamageDone | ValidSource$ Creature.EquippedBy | ValidTarget$ Player | Execute$ X")
+                    .unsupported.isEmpty());
     EXPECT_EQ(specOf("Mode$ DamageDone | ValidSource$ Card.YouCtrl,Emblem.YouCtrl | ValidTarget$ Player | Execute$ X")
                   .unsupported,
               (QStringList{"trigger-valid:Card.YouCtrl,Emblem.YouCtrl"}));
