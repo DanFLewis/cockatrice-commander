@@ -36,6 +36,9 @@ struct UnlessSpec
     Payer payer = Payer::You;
     bool activator = false;      ///< UnlessPayer$ TriggeredActivator: only a SpellCast trigger knows the caster
     bool switched = false;       ///< UnlessSwitched$ True: the effect happens only when the payer pays
+    /// KW-CUMULATIVE-UPKEEP: `UnlessPerCounter$ AGE`, only synthesised by the keyword expansion. The mana cost is owed
+    /// once for each counter of that type on the source (including PutCounter links earlier in the same resolve).
+    QString perCounter;
     QStringList unsupported;     ///< why the server does not automate it, as `unless:...` reasons
 
     [[nodiscard]] bool isSupported() const

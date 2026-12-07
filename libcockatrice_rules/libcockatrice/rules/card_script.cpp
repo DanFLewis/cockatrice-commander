@@ -280,6 +280,44 @@ CardScript CardScript::parse(const QString &text)
             face.unknownKeys.append(key);
         }
     }
+    // KW-CUMULATIVE-UPKEEP (CR 702.24): `K:Cumulative upkeep:<cost>[:<description>]` is "at the beginning of your upkeep,
+    // put an age counter on this permanent, then sacrifice it unless you pay its upkeep cost for each age counter on it".
+    // Expanded into an Upkeep trigger: PutCounter AGE, then a Sacrifice of the card gated by UnlessCost$ with the
+    // synthetic UnlessPerCounter$ AGE (the server multiplies the cost by the age counters, the new one included).
+    // Non-mana costs fail UnlessSpec's mana-only check and show up as `unless:cost:<cost>`.
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            static const QLatin1String prefix("Cumulative upkeep:");
+            if (!keyword.startsWith(prefix)) {
+                continue;
+            }
+            QString cost = keyword.mid(prefix.size());
+            if (const int colon = cost.indexOf(QLatin1Char(':')); colon >= 0) {
+                cost = cost.left(colon); // the trailing text is Forge's description of a non-mana cost
+            }
+            cost = cost.trimmed();
+            if (cost.isEmpty() || cost.contains(QLatin1Char('|')) || cost.contains(QLatin1Char('$'))) {
+                continue;
+            }
+            const QString suffix = instance == 0 ? QString() : QString::number(instance);
+            const QString putSvar = QStringLiteral("CumUpkeepTrig") + suffix;
+            const QString paySvar = QStringLiteral("CumUpkeepPay") + suffix;
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
+                               "Execute$ %1 | TriggerDescription$ Cumulative upkeep (At the beginning of your upkeep, put "
+                               "an age counter on this permanent, then sacrifice it unless you pay its upkeep cost for "
+                               "each age counter on it.)")
+                    .arg(putSvar)));
+            face.svars.insert(putSvar, QStringLiteral("DB$ PutCounter | Defined$ Self | CounterType$ AGE | CounterNum$ 1 | "
+                                                      "SubAbility$ %1")
+                                           .arg(paySvar));
+            face.svars.insert(paySvar, QStringLiteral("DB$ Sacrifice | Defined$ Self | UnlessCost$ %1 | UnlessPayer$ You | "
+                                                      "UnlessPerCounter$ AGE")
+                                           .arg(cost));
+            ++instance;
+        }
+    }
     // KW-CLASS: each Class face's levels become a gated level-up ability and gated triggers and statics (class_spec.h).
     for (CardFace &face : script.faces) {
         ClassSpec::synthesize(face);

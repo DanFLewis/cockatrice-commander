@@ -10,7 +10,7 @@ namespace
 bool isUnlessKey(const QString &key)
 {
     return key == QLatin1String("UnlessCost") || key == QLatin1String("UnlessPayer") ||
-           key == QLatin1String("UnlessSwitched");
+           key == QLatin1String("UnlessSwitched") || key == QLatin1String("UnlessPerCounter");
 }
 } // namespace
 
@@ -63,6 +63,12 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
             spec.switched = true;
         } else if (switched != QLatin1String("False")) {
             spec.unsupported.append(QStringLiteral("unless:switched:") + switched);
+        }
+    }
+    if (link.has(QStringLiteral("UnlessPerCounter"))) {
+        spec.perCounter = link.param(QStringLiteral("UnlessPerCounter")).trimmed();
+        if (spec.perCounter.isEmpty() || spec.variable || spec.payer != Payer::You || spec.switched) {
+            spec.unsupported.append(QStringLiteral("unless:per-counter"));
         }
     }
     return spec;

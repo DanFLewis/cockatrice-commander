@@ -1019,6 +1019,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  cumulative_upkeep_test
+  SOURCES
+  cumulative_upkeep_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   unless_pays_test
   SOURCES
   unless_pays_test.cpp
