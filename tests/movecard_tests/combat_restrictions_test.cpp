@@ -111,42 +111,69 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"defwall", "Name:Test Defwall\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantBlockBy | ValidAttacker$ Creature.YouCtrl | IsPresent$ Enchantment.DefenderCtrl\n"},
+    {"defwall", "Name:Test Defwall\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantBlockBy | ValidAttacker$ "
+                "Creature.YouCtrl | IsPresent$ Enchantment.DefenderCtrl\n"},
     {"plainench", "Name:Test Plain Ench\nManaCost:1 W\nTypes:Enchantment\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"moat", "Name:Test Moat\nManaCost:2 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature.OppCtrl\n"},
     {"fog", "Name:Test Fog Bank\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantBlock | ValidCard$ Creature.Other\n"},
-    {"veil", "Name:Test Veil\nManaCost:1 U\nTypes:Enchantment\nS:Mode$ CantBlockBy | ValidAttacker$ Creature.YouCtrl | ValidBlocker$ Creature.OppCtrl\n"},
-    {"horde", "Name:Test Horde\nManaCost:1 R\nTypes:Enchantment\nS:Mode$ MinMaxBlocker | ValidCard$ Creature.YouCtrl | Min$ 2 | Max$ 3\n"},
+    {"veil", "Name:Test Veil\nManaCost:1 U\nTypes:Enchantment\nS:Mode$ CantBlockBy | ValidAttacker$ Creature.YouCtrl | "
+             "ValidBlocker$ Creature.OppCtrl\n"},
+    {"horde", "Name:Test Horde\nManaCost:1 R\nTypes:Enchantment\nS:Mode$ MinMaxBlocker | ValidCard$ Creature.YouCtrl | "
+              "Min$ 2 | Max$ 3\n"},
     {"rage", "Name:Test Rage\nManaCost:1 R\nTypes:Enchantment\nS:Mode$ MustAttack | ValidCreature$ Creature.YouCtrl\n"},
-    {"tax", "Name:Test Tax\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttackUnless | ValidCard$ Creature | Cost$ 2\n"},
-    {"reach", "Name:Test Reach\nManaCost:1 G\nTypes:Enchantment\nS:Mode$ CanAttackDefender | ValidCard$ Creature.YouCtrl\n"},
-    {"cond", "Name:Test Cond\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature | IsPresent$ Creature.YouCtrl\n"},
-    {"condx", "Name:Test Condx\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature | IsPresent2$ Creature.YouCtrl\n"},
-    {"swamphold", "Name:Test Swamphold\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature | UnlessDefender$ controlsForest\n"},
-    {"turnwall", "Name:Test Turnwall\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantBlockBy | ValidAttacker$ Creature.YouCtrl | ValidBlocker$ Creature.OppCtrl | Condition$ PlayerTurn\n"},
-    {"negswamp", "Name:Test NegSwamp\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature | UnlessDefender$ !controlsForest\n"},
-    {"crown", "Name:Test Crown\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature | UnlessDefender$ isMonarch,IsPoisoned\n"},
-    {"swarm", "Name:Test Swarm\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature | UnlessDefender$ hasFewerCreaturesInPlayThanYou\n"},
-    {"condreach", "Name:Test CondReach\nManaCost:1 G\nTypes:Enchantment\nS:Mode$ CanAttackDefender | ValidCard$ Creature.YouCtrl | IsPresent$ Artifact.YouCtrl\n"},
+    {"tax",
+     "Name:Test Tax\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttackUnless | ValidCard$ Creature | Cost$ 2\n"},
+    {"reach",
+     "Name:Test Reach\nManaCost:1 G\nTypes:Enchantment\nS:Mode$ CanAttackDefender | ValidCard$ Creature.YouCtrl\n"},
+    {"cond", "Name:Test Cond\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature | IsPresent$ "
+             "Creature.YouCtrl\n"},
+    {"condx", "Name:Test Condx\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature | "
+              "IsPresent2$ Creature.YouCtrl\n"},
+    {"swamphold", "Name:Test Swamphold\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature | "
+                  "UnlessDefender$ controlsForest\n"},
+    {"turnwall", "Name:Test Turnwall\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantBlockBy | ValidAttacker$ "
+                 "Creature.YouCtrl | ValidBlocker$ Creature.OppCtrl | Condition$ PlayerTurn\n"},
+    {"negswamp", "Name:Test NegSwamp\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature | "
+                 "UnlessDefender$ !controlsForest\n"},
+    {"crown", "Name:Test Crown\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature | "
+              "UnlessDefender$ isMonarch,IsPoisoned\n"},
+    {"swarm", "Name:Test Swarm\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature | "
+              "UnlessDefender$ hasFewerCreaturesInPlayThanYou\n"},
+    {"condreach", "Name:Test CondReach\nManaCost:1 G\nTypes:Enchantment\nS:Mode$ CanAttackDefender | ValidCard$ "
+                  "Creature.YouCtrl | IsPresent$ Artifact.YouCtrl\n"},
     {"glimmer", "Name:Test Glimmer\nManaCost:1 W\nTypes:Creature Glimmer\nPT:1/1\n"},
     {"wall", "Name:Test Wall\nManaCost:1\nTypes:Creature Wall\nPT:0/4\nK:Defender\n"},
-    {"gift", "Name:Test Gift\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | Condition$ Blessing\n"},
-    {"prison", "Name:Test Prison\nManaCost:2 W\nTypes:Enchantment\nS:Mode$ CantAttackUnless | ValidCard$ Creature | Target$ You | Cost$ 2\n"},
-    {"annex", "Name:Test Annex\nManaCost:3 W\nTypes:Enchantment\nS:Mode$ CantAttackUnless | ValidCard$ Creature | Target$ You,Planeswalker.YouCtrl | Cost$ 2\n"},
-    {"archon", "Name:Test Archon\nManaCost:6 W W W\nTypes:Creature Archon\nPT:5/6\nS:Mode$ CantAttack | ValidCard$ Creature | Target$ You\n"},
+    {"gift", "Name:Test Gift\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Creature.YouCtrl | "
+             "AddKeyword$ Flying | Condition$ Blessing\n"},
+    {"prison", "Name:Test Prison\nManaCost:2 W\nTypes:Enchantment\nS:Mode$ CantAttackUnless | ValidCard$ Creature | "
+               "Target$ You | Cost$ 2\n"},
+    {"annex", "Name:Test Annex\nManaCost:3 W\nTypes:Enchantment\nS:Mode$ CantAttackUnless | ValidCard$ Creature | "
+              "Target$ You,Planeswalker.YouCtrl | Cost$ 2\n"},
+    {"archon", "Name:Test Archon\nManaCost:6 W W W\nTypes:Creature Archon\nPT:5/6\nS:Mode$ CantAttack | ValidCard$ "
+               "Creature | Target$ You\n"},
     {"walker", "Name:Test Walker\nManaCost:3 U\nTypes:Legendary Planeswalker Test\nLoyalty:3\n"},
-    {"tower", "Name:Test Tower\nManaCost:no cost\nTypes:Land\nS:Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited\nA:AB$ Mana | Cost$ T | Produced$ C\n"},
-    {"globallib", "Name:Test Global Library\nManaCost:4 U\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Player | SetMaxHandSize$ Unlimited\n"},
-    {"smallhand", "Name:Test Small Hand\nManaCost:2 B\nTypes:Artifact\nS:Mode$ Continuous | Affected$ You | SetMaxHandSize$ 5\n"},
-    {"shrink", "Name:Test Shrink\nManaCost:3 B\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Opponent | RaiseMaxHandSize$ -3\n"},
-    {"muse", "Name:Test Muse\nManaCost:3\nTypes:Artifact Creature Elf\nPT:3/3\nS:Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl | Description$ Untap all creatures you control during each other player's untap step.\n"},
-    {"selfrock", "Name:Test Self Rock\nManaCost:2\nTypes:Artifact\nS:Mode$ UntapOtherPlayer | ValidCard$ Card.Self | Description$ Untap during each other player's untap step.\n"},
-    {"gatedmuse", "Name:Test Gated Muse\nManaCost:2\nTypes:Enchantment\nS:Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl | IsPresent$ Card.Self+counters_GE4_QUEST\n"},
+    {"tower", "Name:Test Tower\nManaCost:no cost\nTypes:Land\nS:Mode$ Continuous | Affected$ You | SetMaxHandSize$ "
+              "Unlimited\nA:AB$ Mana | Cost$ T | Produced$ C\n"},
+    {"globallib", "Name:Test Global Library\nManaCost:4 U\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Player | "
+                  "SetMaxHandSize$ Unlimited\n"},
+    {"smallhand",
+     "Name:Test Small Hand\nManaCost:2 B\nTypes:Artifact\nS:Mode$ Continuous | Affected$ You | SetMaxHandSize$ 5\n"},
+    {"shrink", "Name:Test Shrink\nManaCost:3 B\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Opponent | "
+               "RaiseMaxHandSize$ -3\n"},
+    {"muse",
+     "Name:Test Muse\nManaCost:3\nTypes:Artifact Creature Elf\nPT:3/3\nS:Mode$ UntapOtherPlayer | ValidCard$ "
+     "Creature.YouCtrl | Description$ Untap all creatures you control during each other player's untap step.\n"},
+    {"selfrock", "Name:Test Self Rock\nManaCost:2\nTypes:Artifact\nS:Mode$ UntapOtherPlayer | ValidCard$ Card.Self | "
+                 "Description$ Untap during each other player's untap step.\n"},
+    {"gatedmuse", "Name:Test Gated Muse\nManaCost:2\nTypes:Enchantment\nS:Mode$ UntapOtherPlayer | ValidCard$ "
+                  "Creature.YouCtrl | IsPresent$ Card.Self+counters_GE4_QUEST\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     // COMBAT-RESTRICT-2: combined modes
-    {"stasis", "Name:Test Stasis\nManaCost:2 W\nTypes:Enchantment\nS:Mode$ CantAttack,CantBlock | ValidCard$ Creature.OppCtrl\n"},
-    {"shackle", "Name:Test Shackle\nManaCost:2 W\nTypes:Enchantment\nS:Mode$ CantAttack,CantBlock,CantBeActivated | ValidCard$ Creature.OppCtrl | ValidSA$ Activated.!ManaAbility\n"},
+    {"stasis",
+     "Name:Test Stasis\nManaCost:2 W\nTypes:Enchantment\nS:Mode$ CantAttack,CantBlock | ValidCard$ Creature.OppCtrl\n"},
+    {"shackle", "Name:Test Shackle\nManaCost:2 W\nTypes:Enchantment\nS:Mode$ CantAttack,CantBlock,CantBeActivated | "
+                "ValidCard$ Creature.OppCtrl | ValidSA$ Activated.!ManaAbility\n"},
 };
 
 std::string makeDeck()
@@ -155,9 +182,15 @@ std::string makeDeck()
     for (int i = 0; i < 4; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Defwall", "Test Plain Ench", "Test Moat", "Test Fog Bank", "Test Veil", "Test Horde", "Test Rage", "Test Tax",
-                              "Test Wall", "Test Wall", "Test Condx", "Test Swamphold", "Test Turnwall", "Test NegSwamp", "Test Crown", "Test Swarm", "Test CondReach", "Armored Galleon", "Test Reach", "Test Cond", "Test Gift", "Test Prison", "Test Annex", "Test Archon",
-                              "Test Walker", "Test Tower", "Test Global Library", "Test Small Hand", "Test Shrink", "Test Muse", "Test Self Rock", "Test Gated Muse", "Battering Wurm", "Aura Gnarlid", "Cynical Loner", "Test Glimmer"}) {
+    for (const char *name :
+         {"Test Defwall",   "Test Plain Ench",     "Test Moat",       "Test Fog Bank", "Test Veil",
+          "Test Horde",     "Test Rage",           "Test Tax",        "Test Wall",     "Test Wall",
+          "Test Condx",     "Test Swamphold",      "Test Turnwall",   "Test NegSwamp", "Test Crown",
+          "Test Swarm",     "Test CondReach",      "Armored Galleon", "Test Reach",    "Test Cond",
+          "Test Gift",      "Test Prison",         "Test Annex",      "Test Archon",   "Test Walker",
+          "Test Tower",     "Test Global Library", "Test Small Hand", "Test Shrink",   "Test Muse",
+          "Test Self Rock", "Test Gated Muse",     "Battering Wurm",  "Aura Gnarlid",  "Cynical Loner",
+          "Test Glimmer"}) {
         deck.addCard(name, "main");
     }
     for (const char *name : {"Test Stasis", "Test Shackle"}) {

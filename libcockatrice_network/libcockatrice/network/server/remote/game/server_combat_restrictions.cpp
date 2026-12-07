@@ -375,7 +375,8 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                                     board, gateFace ? gateFace->svars : QMap<QString, QString>()));
                                 if (gate == rules::Match::Unknown && !holder.fromEffect) {
                                     ctx.add(controllerId, source->getId(),
-                                            QStringLiteral("%1 has a %2 static whose condition can't be evaluated now; apply it by hand")
+                                            QStringLiteral("%1 has a %2 static whose condition can't be evaluated now; "
+                                                           "apply it by hand")
                                                 .arg(nameOf(source), ability.api));
                                 }
                                 if (gate != rules::Match::Yes) {

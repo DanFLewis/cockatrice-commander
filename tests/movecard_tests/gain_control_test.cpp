@@ -92,10 +92,11 @@ const char *kScripts[][2] = {
                "A:SP$ GainControl | ValidTgts$ Creature | LoseControl$ EOT\n"},
     {"aurasteal", "Name:Test Aura Steal\nManaCost:3 U\nTypes:Sorcery\n"
                   "A:SP$ GainControl | ValidTgts$ Creature | LoseControl$ LeavesPlay\n"},
-    {"giver", "Name:Test Giver\nManaCost:3 U\nTypes:Sorcery\nA:SP$ GainControl | ValidTgts$ Opponent | Defined$ Self\n"},
+    {"giver",
+     "Name:Test Giver\nManaCost:3 U\nTypes:Sorcery\nA:SP$ GainControl | ValidTgts$ Opponent | Defined$ Self\n"},
     {"chainsteal", "Name:Test Chain Steal\nManaCost:3 U\nTypes:Sorcery\n"
-        "A:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ DBSteal\n"
-        "SVar:DBSteal:DB$ GainControl | Defined$ Targeted\n"},
+                   "A:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ DBSteal\n"
+                   "SVar:DBSteal:DB$ GainControl | Defined$ Targeted\n"},
     {"swap", "Name:Test Swap\nManaCost:3 U\nTypes:Sorcery\n"
              "A:SP$ ExchangeControl | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -104,7 +105,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Threaten", "Test Steal", "Test Borrow", "Test Aura Steal", "Test Giver", "Test Chain Steal", "Test Swap", "Test Bear"}) {
+    for (const char *name : {"Test Threaten", "Test Steal", "Test Borrow", "Test Aura Steal", "Test Giver",
+                             "Test Chain Steal", "Test Swap", "Test Bear"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -305,7 +307,9 @@ TEST_F(GainControlTest, SupportCheck)
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ GainControl")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | NewController$ Opponent")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | Bogus$ 1")).isEmpty());
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ExchangeControl | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(
+                  ScriptAbility::parse("SP$ ExchangeControl | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2")),
+              QStringList{});
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("GainControl")), nullptr);
 }
 

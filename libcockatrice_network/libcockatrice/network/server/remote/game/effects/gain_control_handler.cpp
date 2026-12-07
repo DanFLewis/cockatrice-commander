@@ -14,16 +14,18 @@
 // Generic over every card: it reads the script's GainControl link and never a card name. Anything the spec does not
 // model (player targets, Defined$ cards, other durations, exchanges, control statics) stays manual.
 
+#include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_card.h"
-#include "../defined_resolver.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
-#include "../server_player.h"
 #include "../server_mutators.h"
+#include "../server_player.h"
 #include "../server_rules_support.h"
 
+#include <QVariantList>
+#include <QVariantMap>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script.h>
@@ -31,9 +33,6 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/utility/zone_names.h>
-
-#include <QVariantList>
-#include <QVariantMap>
 
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
@@ -243,7 +242,7 @@ public:
         QList<EffectTarget> subjects;
         if (!spec.defined.isEmpty()) {
             if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(spec.defined), ctx,
-                                                                      ZoneNames::TABLE, subjects);
+                                                                     ZoneNames::TABLE, subjects);
                 !reason.isEmpty()) {
                 return reason;
             }
