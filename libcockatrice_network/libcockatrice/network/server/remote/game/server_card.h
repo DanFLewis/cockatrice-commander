@@ -69,6 +69,11 @@ struct TriggerEventRecord
     int attackerController = -1;
     /// The player a DamageDone trigger's damage went to; -1 when it damaged a permanent (Defined$ TriggeredTarget).
     int damagedPlayer = -1;
+    /// TRIGGERED-TARGET-2: the permanent a DamageDone trigger's damage went to, and its zone count then (Defined$
+    /// TriggeredTarget as a card); null/-1 when it damaged a player. Z: n/a (on the offer token); R: no; U: yes (whole
+    /// record).
+    QPointer<Server_ArrowTarget> damagedCard;
+    int damagedCardZoneChanges = -1;
     /// EVENT-CARD-AMOUNTS: the event card's last-known facts (power, toughness, mana value, colours, types) as they were
     /// when the event happened, for `TriggeredCard$CardPower` and kin; unset when the mode supplies none or the card
     /// was hidden. Survives the card leaving its zone. Z: n/a (lives on the offer token, which is destroyed on resolve
@@ -95,6 +100,7 @@ struct TriggerEventRecord
     [[nodiscard]] Server_Card *spellPtr() const;
     [[nodiscard]] Server_Card *newCardPtr() const;
     [[nodiscard]] Server_Card *attackerPtr() const;
+    [[nodiscard]] Server_Card *damagedCardPtr() const;
 };
 
 /// Per-card rules state: everything the rules engine tracks on a Server_Card beyond its board attributes (tapped,
@@ -1059,6 +1065,12 @@ inline Server_Card *TriggerEventRecord::attackerPtr() const
 {
     auto *seen = static_cast<Server_Card *>(attacker.data());
     return seen && attackerZoneChanges >= 0 && seen->getZoneChanges() == attackerZoneChanges ? seen : nullptr;
+}
+
+inline Server_Card *TriggerEventRecord::damagedCardPtr() const
+{
+    auto *seen = static_cast<Server_Card *>(damagedCard.data());
+    return seen && damagedCardZoneChanges >= 0 && seen->getZoneChanges() == damagedCardZoneChanges ? seen : nullptr;
 }
 
 inline Server_Card *TriggerEventRecord::spellPtr() const

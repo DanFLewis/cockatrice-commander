@@ -154,6 +154,17 @@ const char *kScripts[][2] = {
                 "TriggerZones$ Battlefield | TriggerDescription$ Whenever CARDNAME deals damage to an opponent, that "
                 "player discards a card at random.\n"
                 "SVar:TrigDiscard:DB$ Discard | Defined$ TriggeredTarget | NumCards$ 1 | Mode$ Random\n"},
+    {"basilisk",
+     "Name:Test Basilisk\nManaCost:2 G\nTypes:Creature Basilisk\nPT:1/1\n"
+     "T:Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Creature | TriggerZones$ Battlefield | "
+     "Execute$ TrigDestroy | TriggerDescription$ Whenever CARDNAME deals damage to a creature, destroy it.\n"
+     "SVar:TrigDestroy:DB$ Destroy | Defined$ TriggeredTargetLKICopy\n"},
+    {"ruiner", "Name:Test Ruiner\nManaCost:2 R\nTypes:Creature Dragon\nPT:2/2\n"
+               "T:Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | TriggerZones$ Battlefield | "
+               "Execute$ TrigDestroy | TriggerDescription$ Whenever CARDNAME deals damage to a player, destroy target "
+               "artifact that player controls.\n"
+               "SVar:TrigDestroy:DB$ Destroy | ValidTgts$ Artifact.ControlledBy TriggeredTarget\n"},
+    {"rock", "Name:Test Rock\nManaCost:1\nTypes:Artifact\n"},
     {"ogre", "Name:Test Ogre\nManaCost:4 G\nTypes:Creature Ogre\nPT:4/4\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -162,9 +173,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Scout", "Test Brawler", "Test Guard Dog", "Test Watcher", "Test Pack Banner", "Test Lightning Rod",
-          "Test Zap", "Test Odd Scout", "Test Specter", "Test Ogre", "Test Bear", "Test Biter"}) {
+    for (const char *name : {"Test Scout", "Test Brawler", "Test Guard Dog", "Test Watcher", "Test Pack Banner",
+                             "Test Lightning Rod", "Test Zap", "Test Odd Scout", "Test Specter", "Test Ogre",
+                             "Test Bear", "Test Biter", "Test Basilisk", "Test Ruiner", "Test Rock"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 3; ++i) {
@@ -276,7 +287,8 @@ protected:
                         static const QMap<QString, QString> pts = {{"Test Bear", "2/2"},      {"Test Scout", "2/2"},
                                                                    {"Test Brawler", "2/2"},   {"Test Odd Scout", "2/2"},
                                                                    {"Test Guard Dog", "1/4"}, {"Test Ogre", "4/4"},
-                                                                   {"Test Biter", "3/3"},     {"Test Specter", "2/2"}};
+                                                                   {"Test Biter", "3/3"},     {"Test Specter", "2/2"},
+                                                                   {"Test Basilisk", "1/1"},  {"Test Ruiner", "2/2"}};
                         card->setPT(pts.value(name));
                         return card;
                     }
@@ -597,6 +609,98 @@ TEST_F(DamageDoneOffersTest, TriggeredTargetDiscardHitsTheThirdPlayerItDamaged)
     ASSERT_EQ(zone(players[2], ZoneNames::GRAVE)->getCards().size(), 1);
     EXPECT_EQ(zone(players[2], ZoneNames::GRAVE)->getCards().first()->getName(), "Test Bear");
     EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), 1) << "the other opponent discards nothing";
+}
+
+// TRIGGERED-TARGET-2: Defined$ TriggeredTargetLKICopy names the permanent the damage went to.
+TEST_F(DamageDoneOffersTest, TriggeredTargetCardIsTheDamagedCreature)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    Server_Card *basilisk = attack("Test Basilisk");
+    Server_Card *ogre = place(players[1], "Test Ogre", ZoneNames::TABLE);
+    toDamage(basilisk, ogre);
+    ASSERT_EQ(deal(), Response::RespOk);
+    const QList<Server_Card *> mine = offers(players[0]);
+    ASSERT_EQ(mine.size(), 1);
+    Command_ResolveCard cmd;
+    cmd.set_card_id(mine[0]->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    ASSERT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().first()->getName(), "Test Ogre");
+}
+
+// TRIGGERED-TARGET-2: ControlledBy TriggeredTarget in a ValidTgts filter: only the damaged player's artifact is legal.
+TEST_F(DamageDoneOffersTest, ControlledByTriggeredTargetLimitsTheTargets)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    Server_Card *mine = place(players[0], "Test Rock", ZoneNames::TABLE);
+    Server_Card *theirs = place(players[1], "Test Rock", ZoneNames::TABLE);
+    attack("Test Ruiner");
+    toDamage();
+    ASSERT_EQ(deal(), Response::RespOk);
+    const QList<Server_Card *> found = offers(players[0]);
+    ASSERT_EQ(found.size(), 1);
+    ASSERT_NE(mine, nullptr);
+    ASSERT_NE(theirs, nullptr);
+    auto aim = [&](const Server_Card *target) {
+        Command_CreateArrow arrow;
+        arrow.set_start_player_id(0);
+        arrow.set_start_zone(ZoneNames::STACK);
+        arrow.set_start_card_id(found[0]->getId());
+        arrow.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        arrow.set_target_zone(target->getZone()->getName().toStdString());
+        arrow.set_target_card_id(target->getId());
+        GameEventStorage ges;
+        EXPECT_EQ(players[0]->cmdCreateArrow(arrow, rc, ges), Response::RespOk);
+    };
+    Command_ResolveCard cmd;
+    cmd.set_card_id(found[0]->getId());
+    aim(mine);
+    {
+        GameEventStorage ges;
+        players[0]->cmdResolveCard(cmd, rc, ges);
+    }
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 2)
+        << "the controller's own artifact is not a legal target";
+    EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().isEmpty());
+}
+
+// TRIGGERED-TARGET-2: the damaged player's artifact is a legal target and is destroyed.
+TEST_F(DamageDoneOffersTest, ControlledByTriggeredTargetAllowsTheDamagedPlayersArtifact)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    Server_Card *mine = place(players[0], "Test Rock", ZoneNames::TABLE);
+    Server_Card *theirs = place(players[1], "Test Rock", ZoneNames::TABLE);
+    attack("Test Ruiner");
+    toDamage();
+    ASSERT_EQ(deal(), Response::RespOk);
+    const QList<Server_Card *> found = offers(players[0]);
+    ASSERT_EQ(found.size(), 1);
+    ASSERT_NE(mine, nullptr);
+    ASSERT_NE(theirs, nullptr);
+    auto aim = [&](const Server_Card *target) {
+        Command_CreateArrow arrow;
+        arrow.set_start_player_id(0);
+        arrow.set_start_zone(ZoneNames::STACK);
+        arrow.set_start_card_id(found[0]->getId());
+        arrow.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        arrow.set_target_zone(target->getZone()->getName().toStdString());
+        arrow.set_target_card_id(target->getId());
+        GameEventStorage ges;
+        EXPECT_EQ(players[0]->cmdCreateArrow(arrow, rc, ges), Response::RespOk);
+    };
+    Command_ResolveCard cmd;
+    cmd.set_card_id(found[0]->getId());
+    aim(theirs);
+    {
+        GameEventStorage ges;
+        players[0]->cmdResolveCard(cmd, rc, ges);
+    }
+    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1);
+    EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().isEmpty());
 }
 
 TEST_F(DamageDoneOffersTest, CombatDamageIsNotNoncombatDamage)
