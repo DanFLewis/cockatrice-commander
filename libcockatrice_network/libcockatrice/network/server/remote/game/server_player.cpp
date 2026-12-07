@@ -1821,7 +1821,11 @@ Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseCo
         return Response::RespNameNotFound;
     }
 
-    const AbilityActivation result = activateAbility(this, *library, card, static_cast<int>(cmd.ability_index()), ges, cmd.pay_cost());
+    const AbilityActivation result = cmd.has_ability_key() && !cmd.ability_key().empty()
+                                         ? activateGrantedAbility(this, *library, card,
+                                                                  QString::fromStdString(cmd.ability_key()), ges)
+                                         : activateAbility(this, *library, card, static_cast<int>(cmd.ability_index()), ges,
+                                                           cmd.pay_cost());
     Event_GameLogNotice event;
     event.set_card_name(result.cardName.toStdString());
     if (!result.token) {

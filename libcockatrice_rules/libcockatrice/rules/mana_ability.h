@@ -64,7 +64,7 @@ struct ManaAbility
 /// @p extraTypes are types a static gave the permanent (MANA-S7): a granted basic land type adds its intrinsic ability.
 QList<ManaAbility> manaAbilities(const CardFace &face, const QStringList &extraTypes = {});
 
-/// GRANTED-ABILITIES S2: one `AB$ Mana` line a static grants. @c key is `G:<grantorCardId>:<SVar>` (stable while the
+/// GRANTED-ABILITIES S2: one `AB$ Mana` line a static grants. @c key is `G:<controllerId>:<grantorCardId>:<SVar>` (stable while the
 /// grant lasts), @c grantor the grantor's face (the line's SVars live there).
 struct GrantedManaLine
 {

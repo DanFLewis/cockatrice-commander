@@ -3,6 +3,7 @@
 #include "effect_registry.h"
 #include "keyword_grant.h"
 #include "mana_ability.h"
+#include "cost.h"
 #include "script_support.h"
 
 #include <QSet>
@@ -125,6 +126,20 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
         }
         result.manaOnly = parseGrantedMana(grantorFace, ScriptAbility::parse(grantorFace.svars.value(name)), name)
                               .unsupported.isEmpty();
+    }
+    result.activatedOnly = result.present && !result.abilities.isEmpty() && result.triggers.isEmpty() &&
+                           result.statics.isEmpty() && result.addSvars.isEmpty() && !result.manaOnly;
+    for (const QString &name : result.abilities) {
+        if (!result.activatedOnly) {
+            break;
+        }
+        const ScriptAbility line = ScriptAbility::parse(grantorFace.svars.value(name));
+        result.activatedOnly = line.isValid() && line.kind == QLatin1String("AB") &&
+                               line.api != QLatin1String("Mana") && line.api != QLatin1String("ManaReflected") &&
+                               !line.has(QStringLiteral("ActivationZone")) &&
+                               !line.has(QStringLiteral("Planeswalker")) &&
+                               ActivationRestriction::parse(line).limit == 0 &&
+                               Cost::parse(line.param(QStringLiteral("Cost"))).isSupported();
     }
     return result;
 }

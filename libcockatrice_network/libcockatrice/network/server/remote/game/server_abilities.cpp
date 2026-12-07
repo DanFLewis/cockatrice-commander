@@ -2,12 +2,14 @@
 
 #include "server_card.h"
 #include "server_cast_restrictions.h"
+#include "server_granted_abilities.h"
 #include "server_gap_recorder.h"
 #include "server_game.h"
 #include "server_cardzone.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 
+#include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -289,6 +291,67 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
                                                                                     player->getPlayerId(), source);
         if (!instantSpeed &&
             (game->getActivePlayer() != player->getPlayerId() || (phase != 3 && phase != 9) || otherOnStack)) {
+            result.advisory = QStringLiteral("sorcery speed: normally only in your main phase with an empty stack");
+        }
+    }
+    return result;
+}
+
+AbilityActivation activateGrantedAbility(Server_Player *player,
+                                         const rules::CardScriptLibrary &library,
+                                         Server_Card *source,
+                                         const QString &key,
+                                         GameEventStorage &ges)
+{
+    gaplog::GapScope scope(player ? player->getGame() : nullptr, source ? source->getName() : QString(), key, {}, player);
+    AbilityActivation result;
+    if (source->getFaceDown()) {
+        return refused(result, QStringLiteral("face-down permanents are activated by hand"), true);
+    }
+    result.cardName = source->getName();
+    if (!serverrules::exists(source)) {
+        return refused(result, QStringLiteral("%1 is phased out").arg(source->getName()), false);
+    }
+    if (!source->getZone() || source->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+        return refused(result, QStringLiteral("%1 can only be activated from the battlefield").arg(source->getName()),
+                       false);
+    }
+    Server_Game *game = player->getGame();
+    GrantedActivatedAbility granted;
+    bool found = false;
+    for (const GrantedActivatedAbility &candidate : grantedAbilitiesOf(game, library, source)) {
+        if (candidate.key == key) {
+            granted = candidate;
+            found = true;
+            break;
+        }
+    }
+    if (!found) {
+        return refused(result, QStringLiteral("%1 does not have that ability right now").arg(source->getName()), false);
+    }
+    if (const QString forbidden = serverrules::activationRefusal(game, library, player->getPlayerId(), source, &granted.line);
+        !forbidden.isEmpty()) {
+        return refused(result, forbidden, false);
+    }
+    Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
+    if (!stack) {
+        return refused(result, QStringLiteral("there is no stack to put the ability on"), true);
+    }
+    Server_Card *token = player->createTokenCard(stack, {source->getName(), source->getProviderId()},
+                                                 stack->getCards().size(), 0,
+                                                 annotationFor(granted.line, source->getName()), true, ges, false,
+                                                 QString(), QString(),
+                                                 AbilityTokenMark{source, rules::kGrantedAbilityOffer, -1});
+    token->setActiveFace(source->getActiveFace());
+    token->setOfferedTriggerSvar(grantedAbilityToken(*granted.face, granted.svar));
+    result.token = token;
+    if (rules::ActivationRestriction::parse(granted.line).sorcerySpeed) {
+        const int phase = game->getActivePhase();
+        bool otherOnStack = false;
+        for (const StackRef &ref : game->getStackOrder()) {
+            otherOnStack |= !(ref.playerId == player->getPlayerId() && ref.cardId == token->getId());
+        }
+        if (game->getActivePlayer() != player->getPlayerId() || (phase != 3 && phase != 9) || otherOnStack) {
             result.advisory = QStringLiteral("sorcery speed: normally only in your main phase with an empty stack");
         }
     }

@@ -84,7 +84,7 @@ struct ManaRecord
 struct ManaChoiceOption
 {
     int abilityIndex = 0;
-    QString abilityKey; ///< `G:<grantorId>:<SVar>` for a granted ability (it wins over abilityIndex), else empty
+    QString abilityKey; ///< `G:<controllerId>:<grantorId>:<SVar>` for a granted ability (it wins over abilityIndex), else empty
     QString mana;
     int amount = 1;
     int selfDamage = 0;

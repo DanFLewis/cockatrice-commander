@@ -144,7 +144,7 @@ TEST(AbilityGrant, ManaGrantsRunAndNothingElseDoes)
     ASSERT_TRUE(grantOf(f).supported());
     EXPECT_TRUE(grantOf(f).manaOnly);
     EXPECT_TRUE(checkStaticLine(f, f.statics.value(0)).isEmpty());
-    // A granted mana ability with a rider, or a granted ability that is not mana, stays manual.
+    // A granted mana ability with a rider stays manual.
     const CardFace rider = lord("S:Mode$ Continuous | Affected$ Land.YouCtrl | AddAbility$ Mana\n"
                                 "SVar:Mana:AB$ Mana | Cost$ T | Produced$ G | SubAbility$ D\n"
                                 "SVar:D:DB$ Draw | Defined$ You | NumCards$ 1\n");
@@ -153,7 +153,9 @@ TEST(AbilityGrant, ManaGrantsRunAndNothingElseDoes)
     const CardFace draw = lord("S:Mode$ Continuous | Affected$ Land.YouCtrl | AddAbility$ Dr\n"
                                "SVar:Dr:AB$ Draw | Cost$ T | NumCards$ 1\n");
     EXPECT_FALSE(grantOf(draw).manaOnly);
-    EXPECT_EQ(checkStaticLine(draw, draw.statics.value(0)), QStringList({"static-param:Continuous.AddAbility.Draw"}));
+    // CONT-ADDABILITY: a granted activated ability that is not mana runs through the activate path now.
+    EXPECT_TRUE(grantOf(draw).activatedOnly);
+    EXPECT_TRUE(checkStaticLine(draw, draw.statics.value(0)).isEmpty());
     EXPECT_EQ(parseGrantedMana(f, ScriptAbility::parse(f.svars.value("Mana")), "G:7:Mana").source, "G:7:Mana");
     const CardFace t = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddTrigger$ Trig\n"
                             "SVar:Trig:Mode$ Taps | ValidCard$ Card.Self | Execute$ D\n"

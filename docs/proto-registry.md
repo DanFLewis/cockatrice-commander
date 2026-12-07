@@ -130,3 +130,4 @@ extendee, so the same number may appear under different extendees.
 - CAST-RESTRICT (cast-restrict, 2026-12-06): NoticeType 72 `CAST_RESTRICTED`. No others.
 - SUBMIT-DB (branch submit-db, 2026-12-06, supersedes the admin part of SUBMIT-QUEUE): SessionCommand ext 1041 Command_ListSubmissions (LIST_SUBMISSIONS = 1041, any user); ModeratorCommand ext 1020 Command_AckSubmissions (ACK_SUBMISSIONS = 1020); Response ext 1114 Response_ListSubmissions, 1115 Response_AckSubmissions. AdminCommand 1017/1018 and Response 1112/1113 removed. Message-local: Command_ListSubmissions fields 2-5 (kind, status, since, offset), Response_ListSubmissions Item fields 6-8 and field 3 total.
 - HASTE-SICKNESS (HASTE-SICKNESS, 2026-12-06): CardAttribute AttrHasHaste = 13. No others.
+- CONT-ADDABILITY (branch cont-addability, 2026-12-06): message-local only: Command_ActivateAbility field 8 `ability_key`. No global numbers.
