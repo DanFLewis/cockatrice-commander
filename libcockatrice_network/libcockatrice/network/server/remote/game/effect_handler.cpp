@@ -40,6 +40,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeShuffleHandler());
     add(effecthandlers::makeTapUntapAllHandler());
     add(effecthandlers::makePhasesHandler());
+    add(effecthandlers::makeExtraTurnHandler());
     add(effecthandlers::makeManaHandler());
     add(effecthandlers::makeProliferateHandler());
     add(effecthandlers::makeDiceHandler());

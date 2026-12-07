@@ -76,6 +76,7 @@ set(MOVECARD_STANDARD_TESTS
   evoke_test
   explore_test
   expr_count_2_test
+  extra_turn_test
   fight_divided_test
   fight_test
   fixed_tokens_test

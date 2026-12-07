@@ -226,6 +226,15 @@ private:
     int startTimeOfThisGame, secondsElapsed;
     bool firstGameStarted;
     bool turnOrderReversed;
+    /// EXTRA-TURNS (CR 500.7): player ids of the extra turns still to take, the most recently added last. The next
+    /// one taken is the back; each is popped as its turn starts.
+    QList<int> extraTurnQueue;
+    /// EXTRA-TURNS (CR 500.11): player id -> how many of their next turns they skip.
+    QMap<int, int> turnsToSkip;
+    /// The player whose regular (non-extra) turn came last; the seat order resumes after them once the extra turns
+    /// are done. -1 before the first turn.
+    int lastRegularTurnPlayer = -1;
+    bool startingExtraTurn = false; ///< set while nextTurn() hands the turn to an extra-turn player
     QDateTime startTime;
     QTimer *pingClock;
     QList<GameReplay *> replayList;
@@ -782,6 +791,8 @@ public:
     /// Returns true when it halted.
     bool passTurn();
     void nextTurn();
+    /// Uses up one skipped turn of @p playerId; true when there was one (the turn is not taken).
+    bool takeSkippedTurn(int playerId);
     /// Commander rules: every player rolls a d20 at game start, ties among the highest reroll, and the
     /// winner takes the first turn (#145). Each roll is an ordinary Event_RollDie under the roller's id.
     /// Returns the winner's id; after MAX_FIRST_PLAYER_ROLLS tied rounds the earliest seat of the tie wins.
@@ -790,6 +801,23 @@ public:
     int getSecondsElapsed() const
     {
         return secondsElapsed;
+    }
+    /// EXTRA-TURNS: queue @p count extra turns for @p playerId, taken after the current turn, most recent first.
+    void addExtraTurns(int playerId, int count);
+    /// Removes the @p count most recently queued extra turns of @p playerId (undo). False, changing nothing, when
+    /// fewer are still queued (one of them already started).
+    bool removeExtraTurns(int playerId, int count);
+    /// Makes @p playerId skip their next @p count turns (extra turns included).
+    void addTurnsToSkip(int playerId, int count);
+    /// Undo of addTurnsToSkip; false, changing nothing, when fewer than @p count are left to skip.
+    bool removeTurnsToSkip(int playerId, int count);
+    const QList<int> &getExtraTurnQueue() const
+    {
+        return extraTurnQueue;
+    }
+    int getTurnsToSkip(int playerId) const
+    {
+        return turnsToSkip.value(playerId, 0);
     }
     bool reverseTurnOrder()
     {
