@@ -96,10 +96,8 @@ public:
     }
 };
 
-    {"forest", "Name:Forest
-Types:Basic Land Forest
-"},
 const char *kScripts[][2] = {
+    {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"rock", "Name:Test Rock\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ C\n"},
     {"signet", "Name:Test Signet\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ W U\n"},
     {"dork", "Name:Test Dork\nManaCost:G\nTypes:Creature Elf\nPT:1/1\nA:AB$ Mana | Cost$ T | Produced$ G\n"},
