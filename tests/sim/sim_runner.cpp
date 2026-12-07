@@ -265,6 +265,16 @@ CardFacts parseFacts(const QString &name, const QString &script)
             const auto m = produced.match(line);
             if (m.hasMatch() && f.produces.isEmpty()) {
                 f.produces = m.captured(1);
+                if (f.produces == QLatin1String("Combo")) {
+                    // `Combo G W`: one of the listed colours, chosen on tap. Other Combo forms (ColorIdentity,
+                    // Chosen, ...) need board knowledge the sim does not keep, so the source is left untapped.
+                    static const QRegularExpression combo(QStringLiteral("Produced\\$ Combo ((?:[WUBRG] ?)+)(?:\\||$)"));
+                    const auto c = combo.match(line);
+                    f.produces = c.hasMatch() ? c.captured(1).remove(QLatin1Char(' ')) : QString();
+                    if (f.produces == QLatin1String("WUBRG")) {
+                        f.produces = QStringLiteral("Any");
+                    }
+                }
             }
         } else if (line.startsWith("A:SP$") && line.contains("ValidTgts$")) {
             f.hasTargets = true;
@@ -1309,7 +1319,7 @@ private:
     struct Source
     {
         int id;
-        QString produces; ///< "Any" or one letter
+        QString produces; ///< "Any", one letter, or a Combo source's colour letters (chosen on tap)
     };
 
     QList<Source> sourcesOf(int me) const
@@ -1348,6 +1358,11 @@ private:
                 }
             }
             for (int i = 0; i < sources.size() && pick < 0; ++i) {
+                if (sources[i].produces.size() > 1 && sources[i].produces != "Any" && sources[i].produces.contains(sym)) {
+                    pick = i; // a Combo source that can add this colour
+                }
+            }
+            for (int i = 0; i < sources.size() && pick < 0; ++i) {
                 if (sources[i].produces == "Any") {
                     pick = i;
                 }
@@ -1364,7 +1379,7 @@ private:
         }
         for (int i = 0; i < f.generic; ++i) {
             plan.taps << sources[i];
-            plan.letters << (sources[i].produces == "Any" ? QString("G") : sources[i].produces);
+            plan.letters << (sources[i].produces == "Any" ? QString("G") : sources[i].produces.left(1));
         }
         return true;
     }
@@ -1583,7 +1598,7 @@ private:
             auto *t = tap.MutableExtension(Command_TapForMana::ext);
             t->set_card_id(plan.taps[i].id);
             t->set_ability_index(0);
-            if (plan.taps[i].produces == "Any") {
+            if (plan.taps[i].produces == "Any" || plan.taps[i].produces.size() > 1) { // Any or Combo: say which colour
                 t->add_choice(plan.letters[i].toStdString());
             }
             ++result.manaTaps;
