@@ -28,17 +28,21 @@ struct TriggerSpec
         Phase,       ///< a turn phase or step began
         Attacks,     ///< a creature was declared as an attacker (Mode$ Attacks)
         AttackersDeclared, ///< the attackers were confirmed (once per declaration; triggers/attackers_declared.cpp)
-        AttackerBlocked,   ///< an attacker became blocked (once per attacker; triggers/attacker_blocked.cpp)
-        AttackerBlockedByCreature, ///< one blocker was declared for an attacker
-                                   ///< (triggers/attacker_blocked_by_creature.cpp)
-        AttackerUnblocked,         ///< an attacker was left unblocked (triggers/attacker_unblocked.cpp)
-        SpellCast,                 ///< a card was cast from a hand or command zone (trigger_spellcast.h)
-        DamageDone,                ///< a card dealt damage to a player or a permanent (triggers/damage_done.h)
-        Drawn,                     ///< a player drew a card (the card is never named; triggers/drawn.cpp)
-        Taps,                      ///< a permanent became tapped (triggers/taps.cpp)
-        Untaps,                    ///< a permanent became untapped (triggers/untaps.cpp)
-        LifeGained,                ///< a player's life total went up (triggers/life_gained.cpp)
-        LifeLost,                  ///< a player's life total went down (triggers/life_lost.cpp)
+        DoorUnlocked,      ///< a Room's door was unlocked: it entered cast as that half, or was switched to it
+                           ///< (triggers/unlock_door.cpp)
+        AttackersDeclaredOneTarget, ///< the attackers were confirmed, once per attacked player or planeswalker
+                                    ///< (triggers/attackers_declared.cpp)
+        AttackerBlocked,            ///< an attacker became blocked (once per attacker; triggers/attacker_blocked.cpp)
+        AttackerBlockedByCreature,  ///< one blocker was declared for an attacker
+                                    ///< (triggers/attacker_blocked_by_creature.cpp)
+        AttackerUnblocked,          ///< an attacker was left unblocked (triggers/attacker_unblocked.cpp)
+        SpellCast,                  ///< a card was cast from a hand or command zone (trigger_spellcast.h)
+        DamageDone,                 ///< a card dealt damage to a player or a permanent (triggers/damage_done.h)
+        Drawn,                      ///< a player drew a card (the card is never named; triggers/drawn.cpp)
+        Taps,                       ///< a permanent became tapped (triggers/taps.cpp)
+        Untaps,                     ///< a permanent became untapped (triggers/untaps.cpp)
+        LifeGained,                 ///< a player's life total went up (triggers/life_gained.cpp)
+        LifeLost,                   ///< a player's life total went down (triggers/life_lost.cpp)
         BecomesTarget, ///< a permanent became the target of a spell or ability on a stack (triggers/becomes_target.cpp)
         ChapterResolved,  ///< a Saga's final chapter ability resolved (Mode$ AbilityResolves;
                           ///< triggers/final_chapter.cpp)

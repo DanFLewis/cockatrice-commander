@@ -31,11 +31,16 @@ TEST(PlayerSpecTest, RememberedPlayerCarriesTheIterationId)
 
 TEST(PlayerSpecTest, UnknownFormsAreUnsupportedAndKeepTheirName)
 {
-    for (const char *form : {"Player.Other", "Targeted", "TargetedOwner", "Targeted & You", "", "Opponents", "you"}) {
+    for (const char *form : {"Player.Active", "Targeted", "TargetedOwner", "Targeted & You", "", "Opponents", "you"}) {
         const PlayerSpec spec = PlayerSpec::parse(form);
         EXPECT_EQ(spec.kind, Kind::Unsupported) << form;
         EXPECT_EQ(spec.form, QString(form)) << form;
     }
+}
+
+TEST(PlayerSpecTest, PlayerOtherIsEveryPlayerButTheCaster)
+{
+    EXPECT_EQ(PlayerSpec::parse("Player.Other").kind, Kind::Opponents); // CHANGEZONE-V5
 }
 
 TEST(PlayerSpecTest, OnlyTheTriggeredKindsReadTheOffer)

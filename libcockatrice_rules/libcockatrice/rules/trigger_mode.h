@@ -36,6 +36,9 @@ struct TriggerContext
     bool attackedIsPlaneswalker = false;    ///< a planeswalker, otherwise a player
     bool attackedYours = false;             ///< the attacked player is the watcher's controller, or controls the planeswalker
     bool attackAlone = false;               ///< the attacker is the only creature declared
+    /// AttackersDeclared / AttackersDeclaredOneTarget: every attacker of the same declaration (OneTarget: of the same
+    /// attacked target), as the watcher sees them. ValidAttackersAmount$ counts the ones passing ValidAttackers$.
+    QList<CardFacts> declared;
     // AttackerBlocked / AttackerBlockedByCreature events: `facts` is the attacker; this is the blocker.
     CardFacts blocker;                      ///< the blocker, with youControl / isSource set for the watcher
     // Blocks events: `facts` is the blocker and `blocker` holds the attacker it blocks (the other party of the pair).
@@ -61,7 +64,8 @@ struct TriggerEventRule
     {
         Never,      ///< once per event
         PerWatcher, ///< once however many events match (one declaration, many attackers)
-        PerSubject  ///< once per subject card (an attacker blocked by several creatures)
+        PerSubject, ///< once per subject card (an attacker blocked by several creatures)
+        PerDefender ///< once per (attacking player, attacked player or planeswalker) however many attackers match
     };
     Once once = Once::Never;
     bool subjectIsBlocker = false;  ///< the subject is a declared blocker (live); the event's blocker slot holds the attacker it blocks
@@ -134,6 +138,7 @@ void registerBlocksTrigger(TriggerModeRegistry &registry);
 void registerSacrificedTrigger(TriggerModeRegistry &registry);
 void registerTapsForManaTrigger(TriggerModeRegistry &registry);
 void registerTurnFaceUpTrigger(TriggerModeRegistry &registry);
+void registerUnlockDoorTrigger(TriggerModeRegistry &registry);
 void registerBecomeMonstrousTrigger(TriggerModeRegistry &registry);
 void registerLibraryLookTriggers(TriggerModeRegistry &registry);
 void registerLandPlayedTrigger(TriggerModeRegistry &registry);

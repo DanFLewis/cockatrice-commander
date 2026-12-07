@@ -321,6 +321,8 @@ std::shared_ptr<const EffectHandler> makeManifestHandler();
 std::shared_ptr<const EffectHandler> makeIncubateHandler();
 std::shared_ptr<const EffectHandler> makeProtectionHandler();
 std::shared_ptr<const EffectHandler> makeAttachHandler();
+// TOKEN-ATTACHED: `DB$ Token | AttachedTo$` links (defined in effects/attach_handler.cpp)
+std::shared_ptr<const EffectHandler> makeTokenAttachedHandler();
 std::shared_ptr<const EffectHandler> makePermanentEntersHandler();
 std::shared_ptr<const EffectHandler> makeChooseHandler();
 /// CHOSEN-STATE: ChooseCard of permanents; its family also undoes the chosen / imprinted cards kept on a permanent.
