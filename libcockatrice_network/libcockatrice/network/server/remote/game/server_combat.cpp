@@ -729,6 +729,9 @@ QString declareBlocker(Server_Game *game,
         Server_Player *attackerOwner = findLivePlayer(game, attack->attackerPlayerId);
         Server_CardZone *attackerTable = attackerOwner ? attackerOwner->getZones().value(ZoneNames::TABLE) : nullptr;
         const Server_Card *attacker = attackerTable ? attackerTable->getCard(attack->attackerCardId) : nullptr;
+        if (attacker && protectedFrom(library, attacker, card) == rules::Match::Yes) {
+            return QStringLiteral("%1 has protection from %2 and can't be blocked by it").arg(nameOf(attacker), name);
+        }
         if (attacker && hasKeyword(library, attacker, QStringLiteral("Flying")) &&
             !hasKeyword(library, card, QStringLiteral("Flying")) && !hasKeyword(library, card, QStringLiteral("Reach"))) {
             return QStringLiteral("%1 has flying; %2 needs flying or reach to block it").arg(nameOf(attacker), name);
@@ -1099,16 +1102,6 @@ QString describe(Server_Game *game, const Plan &plan)
     return parts.isEmpty() ? QStringLiteral("no damage") : parts.join(QStringLiteral("; "));
 }
 
-bool hasProtection(const QStringList &keywords)
-{
-    for (const QString &keyword : keywords) {
-        if (keyword.startsWith(QLatin1String("Protection"))) {
-            return true;
-        }
-    }
-    return false;
-}
-
 /// Whether the card is an attacker or a blocker in the combat.
 bool inCombat(const CombatState &state, int playerId, int cardId)
 {
@@ -1223,8 +1216,10 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                 return false;
             }
         }
-        if (hasProtection(combatKeywordsOf(library, target))) {
-            refuse(QStringLiteral("%1 has protection, which isn't checked; send the damage to it by hand")
+        // KW-PROTECTION: damage from a source the creature has protection from is prevented when it is applied; a
+        // protection quality the server can't decide is left to the players.
+        if (protectedFrom(library, target, source) == rules::Match::Unknown) {
+            refuse(QStringLiteral("%1 has protection that isn't checked; send the damage to it by hand")
                        .arg(nameOf(target)),
                    targetPid, target->getId());
             return false;

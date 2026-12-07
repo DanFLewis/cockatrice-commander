@@ -6026,8 +6026,9 @@ TEST_F(CardEffectsTest, QueryAppliesShroudHexproofProtectionAndWard)
     EXPECT_TRUE(hasCard(r.legal_cards(), players[0], ownHexproof));
     EXPECT_FALSE(hasCard(r.legal_cards(), players[0], ownShroud));
     EXPECT_FALSE(hasCard(r.unknown_cards(), players[0], ownShroud));
-    EXPECT_FALSE(hasCard(r.legal_cards(), players[1], protection));
-    EXPECT_TRUE(hasCard(r.unknown_cards(), players[1], protection));
+    // KW-PROTECTION: protection from red doesn't stop a black spell, so the bear is a legal target.
+    EXPECT_TRUE(hasCard(r.legal_cards(), players[1], protection));
+    EXPECT_FALSE(hasCard(r.unknown_cards(), players[1], protection));
     // Ward is a trigger, not a restriction: the target is legal and the Ward offer follows (target_keywords_test).
     EXPECT_TRUE(hasCard(r.legal_cards(), players[1], ward));
 }

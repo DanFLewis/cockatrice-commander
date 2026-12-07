@@ -166,7 +166,8 @@ TEST(ScriptSupport, KeywordLinesAreReportedAndNeverVeto)
     EXPECT_TRUE(s.keywordLines[5].parsed);
     EXPECT_TRUE(s.keywordLines[6].recognised);
     EXPECT_FALSE(s.keywordLines[6].parsed);
-    EXPECT_EQ(s.keywordLines[7].family, QStringLiteral("Protection from black"));
+    EXPECT_EQ(s.keywordLines[7].family, QStringLiteral("Protection"));
+    EXPECT_TRUE(s.keywordLines[7].recognised);
 }
 
 TEST(ScriptSupport, SimpleSpellIsSupportedIgnoringAiAndText)

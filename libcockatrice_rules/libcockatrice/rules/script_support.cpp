@@ -20,6 +20,7 @@
 #include "untap_other_static.h"
 #include "panharmonicon_static.h"
 #include "keyword_grant.h"
+#include "protection_spec.h"
 #include "player_spec.h"
 #include "pt_static.h"
 #include "repeat_each.h"
@@ -1295,6 +1296,13 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             entry.recognised = true;
             const EtbDevour devour = EtbDevour::parse(line);
             prefixed(devour.unsupported);
+        } else if (const ProtectionSpec protection = ProtectionSpec::parse(line); protection.present) {
+            // KW-PROTECTION: `Protection from <colour|everything|each color>` and `Protection:<ValidCard>[:<text>]`.
+            entry.family = QStringLiteral("Protection");
+            entry.recognised = true;
+            if (!protection.everything && !protection.eachColor && !protection.selector.isSupported()) {
+                entry.reasons.append(QStringLiteral("keyword:Protection.selector"));
+            }
         } else if (entry.family == QLatin1String("etbCounter")) {
             entry.recognised = true;
             prefixed(etb.unsupported);
