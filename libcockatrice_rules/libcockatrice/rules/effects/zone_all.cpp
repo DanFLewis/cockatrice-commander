@@ -96,8 +96,8 @@ QStringList checkSacrificeAll(const ScriptAbility &ability, bool playerChosen)
     }
     if (hasDefined && !hasValid) {
         const DefinedSpec spec = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
-        const bool readable = spec.kind == DefinedSpec::Self || spec.kind == DefinedSpec::Enchanted ||
-                              spec.kind == DefinedSpec::Equipped;
+        const bool readable =
+            spec.kind == DefinedSpec::Self || spec.kind == DefinedSpec::Enchanted || spec.kind == DefinedSpec::Equipped;
         if (!readable) {
             // checkLinkParams may already have named it as defined:SacrificeAll.<form>.
             const QString reason = QStringLiteral("defined:SacrificeAll.") + spec.form;

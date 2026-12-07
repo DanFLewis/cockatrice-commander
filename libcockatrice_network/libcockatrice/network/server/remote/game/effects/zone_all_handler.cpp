@@ -2,31 +2,30 @@
 // Moves every card matching a selector from the battlefield or the graveyards to the battlefield, a graveyard,
 // exile or a hand, chosen from the live zones when the spell resolves. Nothing is asked of the caster.
 
-#include "../effect_handler.h"
-#include <libcockatrice/rules/gap_report.h>
+#include "../../server_response_containers.h"
 #include "../defined_resolver.h"
+#include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_card_effects.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
-#include "../../server_response_containers.h"
-#include "../server_mutators.h"
 
+#include <QMap>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/rules/zone_move_spec.h>
 #include <libcockatrice/utility/zone_names.h>
-
-#include <QMap>
 
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
@@ -303,7 +302,8 @@ public:
             gainControl = spec.gainControl;
             valid = spec.changeType;
         }
-        const rules::ValidSelector selector = rules::ValidSelector::parse(valid.isEmpty() ? QStringLiteral("Card") : valid, true);
+        const rules::ValidSelector selector =
+            rules::ValidSelector::parse(valid.isEmpty() ? QStringLiteral("Card") : valid, true);
         // VALID-SELECTOR-EXT: cmcLEX style tests read X from the ability's SVar.
         std::optional<int> selectorX;
         if (selector.usesX()) {

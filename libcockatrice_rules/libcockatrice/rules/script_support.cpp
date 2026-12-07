@@ -138,10 +138,11 @@ bool takesSeveralTargets(const QString &api)
 bool takesDefinedCards(const QString &api)
 {
     return api == QLatin1String("Pump") || api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone") ||
-           api == QLatin1String("Animate") || api == QLatin1String("Fight") ||
-           api == QLatin1String("GainControl") || api == QLatin1String("SetState") || api == QLatin1String("Tap") ||
-           api == QLatin1String("Untap") || api == QLatin1String("PutCounter") || api == QLatin1String("SacrificeAll") ||
-           api == QLatin1String("MultiplyCounter") || api == QLatin1String("RemoveCounter") || api == QLatin1String("Phases");
+           api == QLatin1String("Animate") || api == QLatin1String("Fight") || api == QLatin1String("GainControl") ||
+           api == QLatin1String("SetState") || api == QLatin1String("Tap") || api == QLatin1String("Untap") ||
+           api == QLatin1String("PutCounter") || api == QLatin1String("SacrificeAll") ||
+           api == QLatin1String("MultiplyCounter") || api == QLatin1String("RemoveCounter") ||
+           api == QLatin1String("Phases");
 }
 
 /// `Valid <selector>` forms of Defined$ for the effects that act on any number of permanents.
@@ -1283,12 +1284,12 @@ ActivationRestriction ActivationRestriction::parse(const ScriptAbility &ability)
 bool isIgnoredParam(const QString &key)
 {
     static const QSet<QString> ignored = {"TgtPrompt", "SacMessage", "PrecostDesc", "CostDesc", "IsCurse", "DeckHints",
-                                                  // PW-LOYALTY: marks a loyalty ability; the loyalty cost and the once-per-turn
-                                                  // limit are enforced where the ability is activated and paid
-                                                  "Planeswalker", "Ultimate",
-                                                  // ACTIVATION-LIMIT: timing restrictions, enforced where the ability is
-                                                  // activated (server_abilities.cpp); values judged by ActivationRestriction
-                                                  "ActivationLimit", "SorcerySpeed"};
+                                          // PW-LOYALTY: marks a loyalty ability; the loyalty cost and the once-per-turn
+                                          // limit are enforced where the ability is activated and paid
+                                          "Planeswalker", "Ultimate",
+                                          // ACTIVATION-LIMIT: timing restrictions, enforced where the ability is
+                                          // activated (server_abilities.cpp); values judged by ActivationRestriction
+                                          "ActivationLimit", "SorcerySpeed"};
     return key.startsWith(QLatin1String("AI")) || key.endsWith(QLatin1String("Description")) ||
            key.endsWith(QLatin1String("Desc")) ||
            ignored.contains(key);

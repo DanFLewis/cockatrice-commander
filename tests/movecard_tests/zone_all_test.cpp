@@ -84,13 +84,18 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"replenish", "Name:Test Replenish\nManaCost:3 W\nTypes:Sorcery\nA:SP$ ChangeZoneAll | ChangeType$ Enchantment.YouOwn | Origin$ Graveyard | Destination$ Battlefield\n"},
-    {"bury", "Name:Test Exile Graves\nManaCost:3 W\nTypes:Sorcery\nA:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Graveyard | Destination$ Exile\n"},
-    {"bounce", "Name:Test Bounce All\nManaCost:3 U\nTypes:Sorcery\nA:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Battlefield | Destination$ Hand\n"},
+    {"replenish", "Name:Test Replenish\nManaCost:3 W\nTypes:Sorcery\nA:SP$ ChangeZoneAll | ChangeType$ "
+                  "Enchantment.YouOwn | Origin$ Graveyard | Destination$ Battlefield\n"},
+    {"bury", "Name:Test Exile Graves\nManaCost:3 W\nTypes:Sorcery\nA:SP$ ChangeZoneAll | ChangeType$ Creature | "
+             "Origin$ Graveyard | Destination$ Exile\n"},
+    {"bounce", "Name:Test Bounce All\nManaCost:3 U\nTypes:Sorcery\nA:SP$ ChangeZoneAll | ChangeType$ Creature | "
+               "Origin$ Battlefield | Destination$ Hand\n"},
     {"sac", "Name:Test Sacrifice All\nManaCost:3 B\nTypes:Sorcery\nA:SP$ SacrificeAll | ValidCards$ Creature\n"},
-    {"sacyou", "Name:Test Sacrifice Yours\nManaCost:3 B\nTypes:Sorcery\nA:SP$ SacrificeAll | ValidCards$ Creature | Controller$ You\n"},
-    {"rise", "Name:Test Rise\nManaCost:7 B B\nTypes:Sorcery\n"
-             "A:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Graveyard | Destination$ Battlefield | GainControl$ True\n"},
+    {"sacyou", "Name:Test Sacrifice Yours\nManaCost:3 B\nTypes:Sorcery\nA:SP$ SacrificeAll | ValidCards$ Creature | "
+               "Controller$ You\n"},
+    {"rise",
+     "Name:Test Rise\nManaCost:7 B B\nTypes:Sorcery\n"
+     "A:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Graveyard | Destination$ Battlefield | GainControl$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"ench", "Name:Test Enchantment\nManaCost:1 W\nTypes:Enchantment\n"},
     {"aura", "Name:Test Aura\nManaCost:1 W\nTypes:Enchantment Aura\nK:Enchant creature\n"},
@@ -99,8 +104,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Replenish", "Test Exile Graves", "Test Bounce All", "Test Sacrifice All", "Test Sacrifice Yours", "Test Rise",
-                             "Test Aura", "Mystery Card"}) {
+    for (const char *name : {"Test Replenish", "Test Exile Graves", "Test Bounce All", "Test Sacrifice All",
+                             "Test Sacrifice Yours", "Test Rise", "Test Aura", "Mystery Card"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 3; ++i) {
@@ -246,11 +251,12 @@ TEST_F(ZoneAllTest, SupportCheck)
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ SacrificeAll | ValidCards$ Creature.OppCtrl")), QStringList{});
     // SACRIFICE-PARAMS: Defined$ Self / Enchanted / Equipped and Controller$ You are read.
-    for (const char *ok : {"SP$ SacrificeAll | Defined$ Self", "SP$ SacrificeAll | Defined$ Self | Controller$ You",
-                           "SP$ SacrificeAll | Defined$ Enchanted", "SP$ SacrificeAll | ValidCards$ Creature | Controller$ You",
-                           "SP$ SacrificeAll | ValidCards$ Creature | SacMessage$ a creature",
-                           "DB$ Sacrifice | SacValid$ Creature | SacMessage$ a creature",
-                           "DB$ Sacrifice | SacValid$ Creature | ConditionPresent$ Card.cmcLE3 | ConditionCompare$ GE1"}) {
+    for (const char *ok :
+         {"SP$ SacrificeAll | Defined$ Self", "SP$ SacrificeAll | Defined$ Self | Controller$ You",
+          "SP$ SacrificeAll | Defined$ Enchanted", "SP$ SacrificeAll | ValidCards$ Creature | Controller$ You",
+          "SP$ SacrificeAll | ValidCards$ Creature | SacMessage$ a creature",
+          "DB$ Sacrifice | SacValid$ Creature | SacMessage$ a creature",
+          "DB$ Sacrifice | SacValid$ Creature | ConditionPresent$ Card.cmcLE3 | ConditionCompare$ GE1"}) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(ok)), QStringList{}) << ok;
     }
     // Hand and library origins, library destinations and the other parameters stay manual.
