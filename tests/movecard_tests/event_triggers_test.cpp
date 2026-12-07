@@ -219,6 +219,14 @@ const char *kScripts[][2] = {
                        "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | "
                        "TriggerZones$ Battlefield | Execute$ TrigGain\nSVar:TrigGain:DB$ GainLife | LifeAmount$ X\n"
                        "SVar:X:TriggeredCard$CardPower\n"},
+    {"etb_counter", "Name:Test Etb Counter\nManaCost:2\nTypes:Artifact\n"
+                    "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | "
+                    "TriggerZones$ Battlefield | Execute$ TrigPut\nSVar:TrigPut:DB$ PutCounter | Defined$ TriggeredCard | "
+                    "CounterType$ P1P1 | CounterNum$ 1\n"},
+    {"dies_token", "Name:Test Dies Token\nManaCost:2\nTypes:Artifact\n"
+                   "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | "
+                   "TriggerZones$ Battlefield | Execute$ TrigTok\nSVar:TrigTok:DB$ Token | TokenScript$ w_1_1_test | "
+                   "TokenAmount$ 1 | TokenOwner$ TriggeredCardController\n"},
     {"hurt", "Name:Test Hurt\nManaCost:B\nTypes:Sorcery\nA:SP$ LoseLife | Defined$ Opponent | LifeAmount$ 3\n"},
     {"mill_spell", "Name:Test Mill Spell\nManaCost:U\nTypes:Sorcery\nA:SP$ Mill | Defined$ Opponent | NumCards$ 2\n"},
 };
@@ -245,7 +253,7 @@ std::string makeDeck()
                              "Test Zall Draw Any", "Test Zall Draw Land", "Test Zall Exile", "Test Bear",
                              "Test Untap Mill", "Test Life Lost Mill", "Test Life Lost Your Turn", "Test Magecraft",
                              "Test Mill Watcher", "Test Leave Gy", "Test Leave Table", "Test Grave Effect",
-                             "Test Hurt", "Test Mill Spell", "Test Sting", "Test Panha", "Test Etb Creature", "Test Etb Land", "Test Bear", "Test Dies Power Gain", "Test Etb Power Gain"}) {
+                             "Test Hurt", "Test Mill Spell", "Test Sting", "Test Panha", "Test Etb Creature", "Test Etb Land", "Test Bear", "Test Dies Power Gain", "Test Etb Power Gain", "Test Etb Counter", "Test Dies Token"}) {
         deck.addCard(name, "main");
     }
     if (!realScript(kRealCards[0]).isEmpty()) {
@@ -944,8 +952,6 @@ TEST_F(EventTriggersTest, PanharmoniconDoublesNothingWithAutomationOff)
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 
-} // namespace
-
 /// EVENT-CARD-AMOUNTS: a Triggered* amount reads the event card's last-known facts, also after the card left.
 TEST_F(EventTriggersTest, TriggeredCardAmountReadsTheDiedCreatureLastKnownPowerAndUndoes)
 {
@@ -1011,3 +1017,78 @@ TEST_F(EventTriggersTest, RealTriggeredCardPowerScriptsNoLongerReportTheirAmount
         }
     }
 }
+
+/// TRIGGERED-CARD-DEFINED: Defined$ TriggeredCard acts on the event card only while it is still the same object.
+TEST_F(EventTriggersTest, TriggeredCardCounterLandsOnTheEnteredCreatureAndUndoes)
+{
+    startGame();
+    place(players[0], "Test Etb Counter", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::HAND);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_EQ(moveCmd(players[0], {bear}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_EQ(bear->getCounter(Server_Card::canonicalCounterId(Server_Card::normalizeCounterType(QStringLiteral("P1P1")))), 1);
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(bear->getCounter(Server_Card::canonicalCounterId(Server_Card::normalizeCounterType(QStringLiteral("P1P1")))), 0);
+}
+
+TEST_F(EventTriggersTest, TriggeredCardCounterFizzlesWhenTheCardLeftAndCameBack)
+{
+    startGame();
+    place(players[0], "Test Etb Counter", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::HAND);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_EQ(moveCmd(players[0], {bear}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    ASSERT_GE(offers(players[0]).size(), 1);
+    Server_Card *first = offers(players[0]).first();
+    ASSERT_EQ(moveCmd(players[0], {bear}, ZoneNames::TABLE, ZoneNames::HAND), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {bear}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], first), Response::RespOk);
+    EXPECT_EQ(bear->getCounter(Server_Card::canonicalCounterId(Server_Card::normalizeCounterType(QStringLiteral("P1P1")))), 0) << "the bear that came back is a new object (rule 400.7)";
+}
+
+TEST_F(EventTriggersTest, TriggeredCardControllerOwnsTheTokensEvenAfterTheCardLeft)
+{
+    startGame();
+    server.library.addTokenScript("w_1_1_test", "Name:Test Soldier Token\nColors:white\nTypes:Creature Soldier\nPT:1/1\nOracle:\n");
+    place(players[0], "Test Dies Token", ZoneNames::TABLE);
+    Server_Card *bear = place(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_EQ(moveCmd(players[1], {bear}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1) << "the dead creature's controller gets the token";
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1) << "only the watcher itself on the resolver's side";
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 0);
+}
+
+TEST_F(EventTriggersTest, RealTriggeredCardDefinedScriptsNoLongerReportTheirCodes)
+{
+    const QByteArray folder = qgetenv("FORGE_CARDSFOLDER");
+    if (folder.isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER is not set";
+    }
+    for (const char *path : {"e/experiment_twelve.txt", "g/goldvein_hydra.txt", "a/aerid_konstrari.txt",
+                             "g/grakmaw_skyclave_ravager.txt", "h/hooded_hydra.txt"}) {
+        QFile file(QString::fromLocal8Bit(folder) + QLatin1Char('/') + QLatin1String(path));
+        ASSERT_TRUE(file.open(QIODevice::ReadOnly)) << path;
+        server.library.addScript(QString::fromLatin1(path), QString::fromUtf8(file.readAll()));
+    }
+    for (const char *name : {"Experiment Twelve", "Goldvein Hydra", "Aerid Konstrari", "Grakmaw, Skyclave Ravager", "Hooded Hydra"}) {
+        const auto script = server.library.find(QString::fromLatin1(name)).script;
+        ASSERT_NE(script, nullptr) << name;
+        for (const auto &face : script->faces) {
+            const rules::FaceSupport support = rules::checkSupport(face);
+            for (const rules::AbilitySupport &ab : support.abilities) {
+                for (const QString &reason : ab.reasons) {
+                    EXPECT_NE(reason, QLatin1String("defined:PutCounter.TriggeredCard")) << name;
+                    EXPECT_NE(reason, QLatin1String("token-owner:TriggeredCardController")) << name;
+                }
+            }
+        }
+    }
+}
+
+} // namespace

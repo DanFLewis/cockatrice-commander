@@ -1433,6 +1433,51 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
                                         nextTokenMark);
     nextTokenMark = AbilityTokenMark();
 
+    const bool isTransformInto = targetCard && cmd.target_mode() == Command_CreateToken::TRANSFORM_INTO;
+    if (!cmd.face_down() && !isTransformInto) {
+        const rules::CardScriptLibrary *library =
+            game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+        const QStringList explicitTypes =
+            cmd.has_types() ? rules::parseTypeLine(nameFromStdString(cmd.types())) : QStringList();
+        if (!explicitTypes.isEmpty()) {
+            const rules::CardScriptLibrary::ManualTokenMatch match =
+                library ? library->matchManualToken(cardName, card->getColor(), card->getPT(), explicitTypes)
+                        : rules::CardScriptLibrary::ManualTokenMatch{};
+            if (!match.scriptKey.isEmpty()) {
+                card->setTokenScript(match.scriptKey);
+            } else {
+                card->setManualTypes(explicitTypes);
+            }
+        } else if (library) {
+            bool realCardTakesPrecedence = false;
+            if (const auto realCard = library->find(cardName); realCard && realCard.face >= 0) {
+                const rules::CardFace &face = realCard.script->faces[realCard.face];
+                static const QSet<QString> permanentTypes = {
+                    QStringLiteral("Artifact"),    QStringLiteral("Battle"), QStringLiteral("Creature"),
+                    QStringLiteral("Enchantment"), QStringLiteral("Land"),   QStringLiteral("Planeswalker"),
+                };
+                const QStringList faceTypes = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+                const bool isPermanent =
+                    std::any_of(faceTypes.cbegin(), faceTypes.cend(),
+                                [](const QString &type) { return permanentTypes.contains(type); });
+                const QString cardPt = card->getPT().simplified().remove(QLatin1Char(' '));
+                const QString facePt = face.pt.simplified().remove(QLatin1Char(' '));
+                const bool ptMatches = (cardPt.isEmpty() && facePt.isEmpty()) ||
+                                       (!cardPt.isEmpty() && cardPt.compare(facePt, Qt::CaseInsensitive) == 0);
+                realCardTakesPrecedence = isPermanent && ptMatches;
+            }
+            if (!realCardTakesPrecedence) {
+                const rules::CardScriptLibrary::ManualTokenMatch match =
+                    library->matchManualToken(cardName, card->getColor(), card->getPT());
+                if (!match.scriptKey.isEmpty()) {
+                    card->setTokenScript(match.scriptKey);
+                } else if (!match.agreedTypes.isEmpty()) {
+                    card->setManualTypes(match.agreedTypes);
+                }
+            }
+        }
+    }
+
     // check if the token is a replacement for an existing card
     if (!targetCard) {
         return Response::RespOk;

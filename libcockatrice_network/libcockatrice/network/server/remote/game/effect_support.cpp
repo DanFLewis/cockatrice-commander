@@ -86,6 +86,7 @@ QString planTokens(const rules::CardScriptLibrary &library,
     plan.attackPlayerId = effect.attackPlayerId;
     plan.attackPlaneswalkers = effect.attackPlaneswalkers;
     plan.ownerIsTargetedController = effect.ownerIsTargetedController;
+    plan.ownerIsTriggeredCardController = effect.ownerIsTriggeredCardController;
     if (!effect.amountExpr.isEmpty()) {
         int computed = 0;
         if (!ctx || !amountOf(link, QStringLiteral("TokenAmount"), *ctx, &computed)) {
@@ -272,7 +273,15 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
         }
         board.targetedCard = target;
         if (target.powerKnown) {
-            board.targetPower = target.power;
+            board.targetPower = target.power + (ctx.plannedPowerDelta ? ctx.plannedPowerDelta(ctx.targetCard) : 0);
+        }
+    }
+    if (ctx.parentTargetCard) {
+        rules::CardFacts parent =
+            serverrules::factsOf(library, ctx.parentTargetCard, ctx.parentTargetController == ctx.caster);
+        if (!ctx.parentTargetCard->getFaceDown() && parent.powerKnown) {
+            board.parentTargetPower =
+                parent.power + (ctx.plannedPowerDelta ? ctx.plannedPowerDelta(ctx.parentTargetCard) : 0);
         }
     }
     return board;
