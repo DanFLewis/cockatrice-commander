@@ -11,10 +11,10 @@ namespace
 {
 
 /// Parses the selector in @p key (or Card when absent) and records why it can't be used.
-ValidSelector selectorParam(const ScriptAbility &ability, const QString &key, QStringList &reasons)
+ValidSelector selectorParam(const ScriptAbility &ability, const QString &key, QStringList &reasons, bool allowX = false)
 {
     const ValidSelector selector =
-        ValidSelector::parse(ability.has(key) ? ability.param(key).trimmed() : QStringLiteral("Card"));
+        ValidSelector::parse(ability.has(key) ? ability.param(key).trimmed() : QStringLiteral("Card"), allowX);
     for (const QString &part : selector.unsupported) {
         reasons.append(QStringLiteral("selector:") + part);
     }
@@ -55,6 +55,17 @@ CombatRestriction CombatRestriction::fromHiddenKeyword(const QString &keywordTex
         result.reasons.append(QStringLiteral("selector:") + part);
     }
     return result;
+}
+
+QStringList CombatRestriction::unreadableX(const QMap<QString, QString> &svars) const
+{
+    QStringList out;
+    for (const ValidSelector *selector : {&attacker, &blocker}) {
+        if (selector->usesX() && svars.value(selector->xVar).trimmed() != QLatin1String("Count$CardPower")) {
+            out.append(QStringLiteral("x:") + selector->xVar);
+        }
+    }
+    return out;
 }
 
 CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
@@ -217,10 +228,10 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
     }
 
     if (!attackerKey.isEmpty()) {
-        result.attacker = selectorParam(ability, attackerKey, result.reasons);
+        result.attacker = selectorParam(ability, attackerKey, result.reasons, result.kind == CantBeBlocked);
     }
     if (!blockerKey.isEmpty()) {
-        result.blocker = selectorParam(ability, blockerKey, result.reasons);
+        result.blocker = selectorParam(ability, blockerKey, result.reasons, result.kind == CantBeBlocked);
     }
     if (ability.has(QStringLiteral("Target"))) {
         result.defender = ability.param(QStringLiteral("Target")).trimmed();

@@ -112,7 +112,8 @@ const QSet<QString> &subtypeProps()
         "Elemental", "Bird",  "Wizard",  "Snake",   "Dragon", "Angel",    "Demon",   "Beast",    "Cat",      "Rogue",
         "Cleric",  "Dwarf",   "Skeleton", "Rat",    "Insect", "Hydra",    "Horror",  "Giant",    "Eldrazi",  "Faerie",
         "Pirate",  "Dog",     "Fish",    "Illusion", "Ogre",  "Orc",      "Phyrexian", "Plant",  "Treefolk", "Vedalken",
-        "Wall",    "Equipment", "Aura",  "Vehicle", "Treasure", "Food",   "Clue",    "Saga",     "Shapeshifter",
+        "Coward",  "Glimmer", "Ox",   "Scion",
+        "Coward", "Glimmer", "Ox", "Scion", "Wall",    "Equipment", "Aura",  "Vehicle", "Treasure", "Food",   "Clue",    "Saga",     "Shapeshifter",
         "Druid",   "Shaman",  "Warlock", "Monk",    "Peasant", "Noble",   "Scout",   "Advisor",  "Assassin", "Archer",
         "Bear",    "Boar",    "Elephant", "Frog",   "Lizard", "Rhino",    "Turtle",  "Hound",    "Devil",    "Gnome"};
     return words;
@@ -135,12 +136,12 @@ bool parseCounterProp(const QString &prop, QString &op, int &value, QString &kin
 /// `powerGE3`, `toughnessLE2`, `cmcGE4`, or (when @p allowX) `cmcLEX`, `powerGEX`.
 bool parseNumeric(const QString &prop, QString &stat, QString &op, int &value, bool &isX, bool allowX)
 {
-    static const QRegularExpression shape(QStringLiteral("^(power|toughness|cmc)(GE|LE|EQ)([0-9]+|X)$"));
+    static const QRegularExpression shape(QStringLiteral("^(power|toughness|cmc)(GE|LE|EQ|LT|GT)([0-9]+|X|Y)$"));
     const QRegularExpressionMatch m = shape.match(prop);
     if (!m.hasMatch()) {
         return false;
     }
-    isX = m.captured(3) == QLatin1String("X");
+    isX = m.captured(3) == QLatin1String("X") || m.captured(3) == QLatin1String("Y");
     if (isX && !allowX) {
         return false;
     }
@@ -298,6 +299,9 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX)
             const bool numeric = parseNumeric(prop, stat, numOp, number, isX, allowX);
             if (numeric && isX) {
                 selector.hasX = true;
+                if (selector.xVar.isEmpty()) {
+                    selector.xVar = prop.right(1); // `powerLTX` reads SVar X, `powerLTY` SVar Y
+                }
             }
             if (!props.contains(prop) && !negatedType && !isColorProp(prop) && !typeProps().contains(prop) && !subtypeProps().contains(prop) &&
                 !parseCounterProp(prop, counterOp, number, counterKind) && !numeric &&
@@ -393,7 +397,11 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
                     m = Match::Unknown;
                 } else {
                     const int rhs = isX ? *card.xValue : number;
-                    const bool holds = numOp == QLatin1String("GE") ? have >= rhs : numOp == QLatin1String("LE") ? have <= rhs : have == rhs;
+                    const bool holds = numOp == QLatin1String("GE")   ? have >= rhs
+                                   : numOp == QLatin1String("LE") ? have <= rhs
+                                   : numOp == QLatin1String("LT") ? have < rhs
+                                   : numOp == QLatin1String("GT") ? have > rhs
+                                                                  : have == rhs;
                     m = holds ? Match::Yes : Match::No;
                 }
             } else if (parseKeywordProp(prop, keyword, flag)) {

@@ -113,6 +113,8 @@ public:
     {
         return hasX;
     }
+    /// CANT-BLOCK-BY: the SVar the `X`/`Y` of a dynamic numeric test names ("X" or "Y"; empty without one).
+    QString xVar;
     /// Parts the server can't evaluate, e.g. `cmcLE3`.
     QStringList unsupported;
     /// The selector text as parsed (GAP-LOG: names the selector when matches() answers Unknown).

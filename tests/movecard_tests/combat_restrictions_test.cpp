@@ -127,6 +127,7 @@ const char *kScripts[][2] = {
     {"crown", "Name:Test Crown\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature | UnlessDefender$ isMonarch,IsPoisoned\n"},
     {"swarm", "Name:Test Swarm\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature | UnlessDefender$ hasFewerCreaturesInPlayThanYou\n"},
     {"condreach", "Name:Test CondReach\nManaCost:1 G\nTypes:Enchantment\nS:Mode$ CanAttackDefender | ValidCard$ Creature.YouCtrl | IsPresent$ Artifact.YouCtrl\n"},
+    {"glimmer", "Name:Test Glimmer\nManaCost:1 W\nTypes:Creature Glimmer\nPT:1/1\n"},
     {"wall", "Name:Test Wall\nManaCost:1\nTypes:Creature Wall\nPT:0/4\nK:Defender\n"},
     {"gift", "Name:Test Gift\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | Condition$ Blessing\n"},
     {"prison", "Name:Test Prison\nManaCost:2 W\nTypes:Enchantment\nS:Mode$ CantAttackUnless | ValidCard$ Creature | Target$ You | Cost$ 2\n"},
@@ -154,7 +155,7 @@ std::string makeDeck()
     }
     for (const char *name : {"Test Moat", "Test Fog Bank", "Test Veil", "Test Horde", "Test Rage", "Test Tax",
                               "Test Wall", "Test Wall", "Test Condx", "Test Swamphold", "Test Turnwall", "Test NegSwamp", "Test Crown", "Test Swarm", "Test CondReach", "Armored Galleon", "Test Reach", "Test Cond", "Test Gift", "Test Prison", "Test Annex", "Test Archon",
-                              "Test Walker", "Test Tower", "Test Global Library", "Test Small Hand", "Test Shrink", "Test Muse", "Test Self Rock", "Test Gated Muse"}) {
+                              "Test Walker", "Test Tower", "Test Global Library", "Test Small Hand", "Test Shrink", "Test Muse", "Test Self Rock", "Test Gated Muse", "Battering Wurm", "Aura Gnarlid", "Cynical Loner", "Test Glimmer"}) {
         deck.addCard(name, "main");
     }
     for (const char *name : {"Test Stasis", "Test Shackle"}) {
@@ -723,6 +724,65 @@ bool addReal(rules::CardScriptLibrary &library, const QString &key, const QStrin
     return true;
 }
 } // namespace
+
+// CANT-BLOCK-BY: real Forge scripts. `powerLTX` reads the attacker's own current power (SVar X = Count$CardPower).
+TEST_F(RestrictionTest, RealCantBlockByPowerLessThanOwnPower)
+{
+    if (!addReal(server.library, "wurm", "b/battering_wurm.txt")) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    Server_Card *wurm = put(players[0], "Battering Wurm"); // 4/3
+    Server_Card *bear = put(players[1], "Test Bear");      // 2/2: power 2 < 4, can't block
+    Server_Card *archon = put(players[1], "Test Archon");  // 5/6: can block
+    ASSERT_NE(wurm, nullptr);
+    const auto result = issues({attack(wurm, 0, 2, {{1, bear}})});
+    ASSERT_EQ(result.size(), 1);
+    EXPECT_EQ(result[0].cardId, bear->getId());
+    EXPECT_EQ(result[0].reason, "Test Bear can't block Battering Wurm because of Battering Wurm");
+    EXPECT_TRUE(issues({attack(wurm, 0, 2, {{1, archon}})}).isEmpty());
+    EXPECT_TRUE(issues({attack(wurm, 0, 2)}).isEmpty());
+}
+
+TEST_F(RestrictionTest, RealCantBlockByPowerLessThanOwnPowerAutomationOffIsSilent)
+{
+    if (!addReal(server.library, "wurm", "b/battering_wurm.txt")) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame(false);
+    Server_Card *wurm = put(players[0], "Battering Wurm");
+    Server_Card *bear = put(players[1], "Test Bear");
+    EXPECT_TRUE(issues({attack(wurm, 0, 1, {{1, bear}})}).isEmpty());
+}
+
+TEST_F(RestrictionTest, RealCantBlockByUsesTheYVariableToo)
+{
+    if (!addReal(server.library, "gnarlid", "a/aura_gnarlid.txt")) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    Server_Card *gnarlid = put(players[0], "Aura Gnarlid"); // 2/2
+    Server_Card *glimmer = put(players[1], "Test Glimmer"); // 1/1 < 2
+    Server_Card *bear = put(players[1], "Test Bear");       // 2/2 not less
+    ASSERT_NE(gnarlid, nullptr);
+    const auto result = issues({attack(gnarlid, 0, 1, {{1, glimmer}, {1, bear}})});
+    ASSERT_EQ(result.size(), 1);
+    EXPECT_EQ(result[0].cardId, glimmer->getId());
+}
+
+TEST_F(RestrictionTest, RealCantBlockBySubtypeBlocker)
+{
+    if (!addReal(server.library, "loner", "c/cynical_loner.txt")) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    Server_Card *loner = put(players[0], "Cynical Loner");
+    Server_Card *glimmer = put(players[1], "Test Glimmer");
+    Server_Card *bear = put(players[1], "Test Bear");
+    const auto result = issues({attack(loner, 0, 1, {{1, glimmer}, {1, bear}})});
+    ASSERT_EQ(result.size(), 1);
+    EXPECT_EQ(result[0].cardId, glimmer->getId());
+}
 
 TEST_F(RestrictionTest, RealUnlessDefenderCardFollowsTheDefendersIsland)
 {
