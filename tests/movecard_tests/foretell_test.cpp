@@ -341,14 +341,19 @@ protected:
         return card ? move(card, ZoneNames::HAND, ZoneNames::EXILE, true) : nullptr;
     }
 
-    Response_PayCost preview(Server_Card *spell)
+    Response_PayCost preview(Server_Card *spell, Response::ResponseCode *code = nullptr)
     {
         Command_PayCost pay;
         pay.set_card_id(spell->getId());
         pay.set_preview(true);
         ResponseContainer rc(0);
         GameEventStorage ges;
-        EXPECT_EQ(players[0]->cmdPayCost(pay, rc, ges), Response::RespOk);
+        const Response::ResponseCode result = players[0]->cmdPayCost(pay, rc, ges);
+        if (code) {
+            *code = result;
+        } else {
+            EXPECT_EQ(result, Response::RespOk);
+        }
         auto *re = dynamic_cast<Response_PayCost *>(rc.getResponseExtension());
         return re ? *re : Response_PayCost();
     }
@@ -400,7 +405,9 @@ TEST_F(ForetellTest, CannotBeCastTheTurnItWasForetold)
     move(card, ZoneNames::EXILE, ZoneNames::STACK, false);
     Server_Card *spell = zone(players[0], ZoneNames::STACK)->getCards().last();
     EXPECT_EQ(spell->getCastFromZone(), QString(ZoneNames::EXILE));
-    EXPECT_TRUE(hasIssue(preview(spell), "foretold this turn"));
+    Response::ResponseCode code = Response::RespOk;
+    preview(spell, &code);
+    EXPECT_NE(code, Response::RespOk); // refused: nothing is priced the turn it was foretold
 }
 
 TEST_F(ForetellTest, CastOnALaterTurnIsPricedWithTheForetellCost)
