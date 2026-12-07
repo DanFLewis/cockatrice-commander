@@ -118,21 +118,24 @@ public:
     }
 };
 
+// clang-format off
 const char *kScripts[][2] = {
     // Forge-syntax shapes of Eldrazi Monument / Scapeshift / God-Eternal Bontu / Windfall (made-up names).
     {"mon", "Name:Test Monument\nManaCost:1\nTypes:Sorcery\nA:SP$ Sacrifice | Defined$ You | SacValid$ Creature | RememberSacrificed$ True | SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ X | SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\nSVar:X:Remembered$CardPower\n"},
     {"shift", "Name:Test Shift\nManaCost:1\nTypes:Sorcery\nA:SP$ Sacrifice | Defined$ You | Amount$ 2 | SacValid$ Creature | RememberSacrificed$ True | Optional$ True | SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ X | SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\nSVar:X:Remembered$Amount\n"},
+    {"slide", "Name:Test Slide\nManaCost:1\nTypes:Sorcery\nA:SP$ Sacrifice | Defined$ You | Amount$ SacX | SacValid$ Creature | RememberSacrificed$ True | Optional$ True | SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ X | SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\nSVar:X:Remembered$Amount\nSVar:SacX:Count$Valid Creature.YouCtrl\n"},
     {"wind", "Name:Test Wind\nManaCost:1\nTypes:Sorcery\nA:SP$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose | DiscardValid$ Creature | RememberDiscarded$ True | SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ X | SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\nSVar:X:Remembered$CardManaCost\n"},
     {"rean", "Name:Test Reanimate\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | GainControl$ True | ValidTgts$ Creature | ChangeNum$ 1 | RememberLKI$ True | SubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ X | SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\nSVar:X:RememberedLKI$CardManaCost\n"},
     {"colossus", "Name:Test Colossus\nManaCost:3 G G\nTypes:Creature Golem\nPT:5/5\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:3/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
+// clang-format on
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Monument", "Test Shift", "Test Wind", "Test Reanimate", "Test Colossus"}) {
+    for (const char *name : {"Test Monument", "Test Shift", "Test Slide", "Test Wind", "Test Reanimate", "Test Colossus"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -440,6 +443,40 @@ TEST_F(LkiPaidTest, OptionalSacrificeIsUpToAmountAndRemembersTheCount)
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
     EXPECT_EQ(handSize(players[0]), hand + 1) << "Remembered$Amount is the one card sacrificed";
+}
+
+// EXPR-AMOUNTS-3: Amount$ is a count worked out when the spell resolves (Landslide, Last-Ditch Effort).
+TEST_F(LkiPaidTest, SacrificeAmountCountsTheCreaturesYouControl)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Slide", ZoneNames::HAND);
+    ASSERT_NE(spell, nullptr);
+    for (int i = 0; i < 3; ++i) {
+        ASSERT_NE(place(players[0], "Test Bear", ZoneNames::TABLE), nullptr);
+    }
+    ASSERT_EQ(moveCmd(players[0], {spell}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    const int hand = handSize(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    EXPECT_EQ(pending->spec.kind, PromptSpec::PickCards);
+    EXPECT_EQ(pending->spec.min, 0);
+    EXPECT_EQ(pending->spec.max, 3) << "any number of the three creatures";
+    Command_PromptResponse answer;
+    answer.set_prompt_id(pending->promptId);
+    answer.add_option(0);
+    answer.add_option(1);
+    GameEventStorage ges;
+    ResponseContainer rc2(0);
+    ASSERT_EQ(players[0]->cmdPromptResponse(answer, rc2, ges), Response::RespOk);
+    ges.sendToGame(game);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 2);
+    EXPECT_EQ(handSize(players[0]), hand + 2);
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoResolve::ext);
+    ASSERT_EQ(send(players[0], undo), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 3);
+    EXPECT_EQ(handSize(players[0]), hand);
 }
 
 TEST_F(LkiPaidTest, DecliningTheOptionalSacrificeRemembersNothing)
