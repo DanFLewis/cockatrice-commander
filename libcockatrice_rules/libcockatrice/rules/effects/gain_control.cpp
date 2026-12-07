@@ -49,6 +49,22 @@ QStringList checkGainControl(const ScriptAbility &ability, bool)
     return reasons;
 }
 
+/// EXCHANGE-CONTROL: two permanents swap controllers: `Defined$` (the source) and one target, or two targets. Reads
+/// the same ControlSpec; the swap itself reuses the GainControl move on each permanent.
+QStringList checkExchangeControl(const ScriptAbility &ability, bool)
+{
+    const ControlSpec spec = ControlSpec::parse(ability);
+    if (spec.api != ControlSpec::Api::ExchangeControl) {
+        return {QStringLiteral("unparsed")};
+    }
+    QStringList reasons = spec.reasons;
+    if (!spec.defined.isEmpty()) {
+        reasons.append(DefinedSpec::parse(spec.defined).reasons(QStringLiteral("ExchangeControl"), false));
+    }
+    reasons.removeDuplicates();
+    return reasons;
+}
+
 } // namespace
 
 void registerGainControlChecks(EffectRegistry &registry)
@@ -57,6 +73,10 @@ void registerGainControlChecks(EffectRegistry &registry)
     check.check = checkGainControl;
     check.changesBoard = true;
     registry.add(QStringLiteral("GainControl"), check);
+    EffectCheck exchange;
+    exchange.check = checkExchangeControl;
+    exchange.changesBoard = true;
+    registry.add(QStringLiteral("ExchangeControl"), exchange);
 }
 
 } // namespace rules

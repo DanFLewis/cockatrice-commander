@@ -118,10 +118,11 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"scout", "Name:Test Scout\nManaCost:G\nTypes:Creature Elf\nPT:2/2\n"
-              "T:Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | CombatDamage$ True | "
-              "Execute$ TrigLife | TriggerDescription$ Whenever CARDNAME deals combat damage to a player, gain 1 life.\n"
-              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"scout",
+     "Name:Test Scout\nManaCost:G\nTypes:Creature Elf\nPT:2/2\n"
+     "T:Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | CombatDamage$ True | "
+     "Execute$ TrigLife | TriggerDescription$ Whenever CARDNAME deals combat damage to a player, gain 1 life.\n"
+     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"brawler", "Name:Test Brawler\nManaCost:G\nTypes:Creature Elf\nPT:2/2\n"
                 "T:Mode$ DamageDone | ValidSource$ Card.Self | CombatDamage$ True | Execute$ TrigLife\n"
                 "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
@@ -148,6 +149,11 @@ const char *kScripts[][2] = {
               "many tokens.\n"
               "SVar:TrigToken:DB$ Token | TokenAmount$ X | TokenScript$ g_1_1_saproling | TokenOwner$ You\n"
               "SVar:X:TriggerCount$DamageAmount\n"},
+    {"specter", "Name:Test Specter\nManaCost:1 B B\nTypes:Creature Specter\nPT:2/2\n"
+                "T:Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Opponent | Execute$ TrigDiscard | "
+                "TriggerZones$ Battlefield | TriggerDescription$ Whenever CARDNAME deals damage to an opponent, that "
+                "player discards a card at random.\n"
+                "SVar:TrigDiscard:DB$ Discard | Defined$ TriggeredTarget | NumCards$ 1 | Mode$ Random\n"},
     {"ogre", "Name:Test Ogre\nManaCost:4 G\nTypes:Creature Ogre\nPT:4/4\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -156,8 +162,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Scout", "Test Brawler", "Test Guard Dog", "Test Watcher", "Test Pack Banner",
-                             "Test Lightning Rod", "Test Zap", "Test Odd Scout", "Test Ogre", "Test Bear", "Test Biter"}) {
+    for (const char *name :
+         {"Test Scout", "Test Brawler", "Test Guard Dog", "Test Watcher", "Test Pack Banner", "Test Lightning Rod",
+          "Test Zap", "Test Odd Scout", "Test Specter", "Test Ogre", "Test Bear", "Test Biter"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 3; ++i) {
@@ -269,7 +276,7 @@ protected:
                         static const QMap<QString, QString> pts = {{"Test Bear", "2/2"},      {"Test Scout", "2/2"},
                                                                    {"Test Brawler", "2/2"},   {"Test Odd Scout", "2/2"},
                                                                    {"Test Guard Dog", "1/4"}, {"Test Ogre", "4/4"},
-                                                                   {"Test Biter", "3/3"}};
+                                                                   {"Test Biter", "3/3"},     {"Test Specter", "2/2"}};
                         card->setPT(pts.value(name));
                         return card;
                     }
@@ -329,13 +336,13 @@ protected:
     static constexpr int kDeclareAttackers = 5;
     static constexpr int kDeclareBlockers = 6;
 
-    /// Puts @p name on player 0's battlefield and declares it against player 1.
-    Server_Card *attack(const QString &name)
+    /// Puts @p name on player 0's battlefield and declares it against player @p defender.
+    Server_Card *attack(const QString &name, int defender = 1)
     {
         Server_Card *card = place(players[0], name, ZoneNames::TABLE);
         Command_DeclareAttacker cmd;
         cmd.set_card_id(card->getId());
-        cmd.set_defender_player_id(1);
+        cmd.set_defender_player_id(players[defender]->getPlayerId());
         cmd.set_defender_card_id(-1);
         GameEventStorage ges;
         EXPECT_EQ(players[0]->cmdDeclareAttacker(cmd, rc, ges), Response::RespOk);
@@ -343,7 +350,7 @@ protected:
     }
 
     /// Confirms the attackers, optionally blocks @p attacker with @p blocker, confirms the blockers.
-    void toDamage(Server_Card *attacker = nullptr, Server_Card *blocker = nullptr)
+    void toDamage(Server_Card *attacker = nullptr, Server_Card *blocker = nullptr, int defender = 1)
     {
         Command_ConfirmCombat confirm;
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
@@ -361,7 +368,7 @@ protected:
         Command_ConfirmCombat blocks;
         blocks.set_step(Command_ConfirmCombat::BLOCKERS);
         GameEventStorage g3;
-        ASSERT_EQ(players[1]->cmdConfirmCombat(blocks, rc, g3), Response::RespOk);
+        ASSERT_EQ(players[defender]->cmdConfirmCombat(blocks, rc, g3), Response::RespOk);
     }
 
     Response::ResponseCode deal()
@@ -546,6 +553,50 @@ TEST_F(DamageDoneOffersTest, DamageFromASpellIsOfferedAndUndoRemovesIt)
     ASSERT_EQ(undo(), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty());
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
+}
+
+// DISCARD-TRIGGERED: Defined$ TriggeredTarget names the player the damage went to, not the trigger's controller.
+TEST_F(DamageDoneOffersTest, TriggeredTargetDiscardHitsTheDamagedPlayer)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    place(players[0], "Test Ogre", ZoneNames::HAND);
+    place(players[1], "Test Bear", ZoneNames::HAND);
+    attack("Test Specter");
+    toDamage();
+    ASSERT_EQ(deal(), Response::RespOk);
+    const QList<Server_Card *> mine = offers(players[0]);
+    ASSERT_EQ(mine.size(), 1);
+    Command_ResolveCard cmd;
+    cmd.set_card_id(mine[0]->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), 0);
+    ASSERT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().first()->getName(), "Test Bear");
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), 1) << "the controller discards nothing";
+}
+
+// DISCARD-TRIGGERED: with three players, TriggeredTarget is the player the damage went to, not the first opponent.
+TEST_F(DamageDoneOffersTest, TriggeredTargetDiscardHitsTheThirdPlayerItDamaged)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    place(players[1], "Test Ogre", ZoneNames::HAND);
+    place(players[2], "Test Bear", ZoneNames::HAND);
+    attack("Test Specter", 2);
+    toDamage(nullptr, nullptr, 2);
+    ASSERT_EQ(deal(), Response::RespOk);
+    const QList<Server_Card *> mine = offers(players[0]);
+    ASSERT_EQ(mine.size(), 1);
+    Command_ResolveCard cmd;
+    cmd.set_card_id(mine[0]->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(zone(players[2], ZoneNames::HAND)->getCards().size(), 0);
+    ASSERT_EQ(zone(players[2], ZoneNames::GRAVE)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[2], ZoneNames::GRAVE)->getCards().first()->getName(), "Test Bear");
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), 1) << "the other opponent discards nothing";
 }
 
 TEST_F(DamageDoneOffersTest, CombatDamageIsNotNoncombatDamage)
