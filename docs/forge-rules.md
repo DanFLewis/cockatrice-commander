@@ -475,3 +475,19 @@ Battlefield | Transformed$ True` (with `GainControl$ True`). That is the last ch
 through the ordinary move with the second face of its script up, as a new object (no lore counters), so the Saga sacrifice
 notice never fires for it. One undo unit. Stays manual: a self exile with any other next link, a card with no back face, a
 back face that needs counters or a host, a card the caster does not own, any other chapter shape.
+
+## Dice and coins (DICE-AND-COINS)
+
+`RollDice` and `FlipCoin` are automated for the common shape: one die (`Sides$`, six by default) whose result
+picks a sub-ability from `ResultSubAbilities$ 1-9:Name,10-20:Name,Else:Name`, or a coin flip that picks
+`WinSubAbility$` / `LoseSubAbility$` (heads is the win; the call changes nothing on a fair coin) or, with
+`NoCall$ True`, `HeadsSubAbility$` / `TailsSubAbility$`; a plain `SubAbility$` follows either. The parse is
+`rules::DiceSpec` (`dice_spec.h`), the checks `effects/dice.cpp` (each branch is checked as a chain, like a Charm
+mode), the roll is made while the resolver expands the chain (`server_card_effects.cpp`, because the result picks the
+branch, like a Charm answer), and `game/effects/dice_handler.cpp` announces it with the ordinary `Event_RollDie` (a coin
+is a two-sided die). The roll uses the server `rng`. Results are kept on the resolving spell
+(`CardRulesState::rolledResults`) so planning again after a prompt answer does not re-roll; the field is cleared on
+every zone change. Undo reverts the sub-ability's effects through their own steps and never rolls; the roll stays in
+the log, and resolving again rolls again. Manual (reason `param:<api>.<key>`): `ResultSVar$` / `StoreResults$`,
+`Amount$` above one, `Modifier$`, `Flipper$`, `FlipUntilYouLose$`, `ValidTgts$` on the roll or flip, `ForEachPlayer$`,
+`Defined$` other than `You`, reroll and highest/lowest variants, and unreadable result ranges.

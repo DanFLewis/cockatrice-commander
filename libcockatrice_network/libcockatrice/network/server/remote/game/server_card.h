@@ -138,6 +138,10 @@ struct CardRulesState
     /// GIFT, server-only: who the caster promised the gift to when CostPayer asked (-2: unknown, a manual cast; -1: no
     /// gift; otherwise the opponent's player id). Z, R, U as timesKicked; copied by a copied spell (707.10).
     int giftPromisedTo = -2;
+    /// DICE-AND-COINS, server-only, on the resolving spell or ability: the results the planner already rolled for it, by roll
+    /// number, so planning again after a prompt answer keeps them instead of re-rolling. Z: any zone change; R: no (server-only,
+    /// the roll is announced when the effect runs); U: nothing to undo (undo never rolls, and the spell has left the stack).
+    QMap<int, int> rolledResults;
     bool buybackPaid = false;
     /// COST-PAID-LKI, server-only, on an ability token: the permanents its cost sacrificed and the cards it discarded,
     /// as they were when the cost was paid (`Sacrificed$CardPower`, `Discarded$CardManaCost`). Empty/unset: the server
@@ -437,6 +441,14 @@ public:
     {
         rules.paidSacrificed = std::move(sacrificed);
         rules.paidDiscarded = std::move(discarded);
+    }
+    std::optional<int> getRolledResult(int rollNumber) const
+    {
+        return rules.rolledResults.contains(rollNumber) ? std::optional<int>(rules.rolledResults.value(rollNumber)) : std::nullopt;
+    }
+    void setRolledResult(int rollNumber, int value)
+    {
+        rules.rolledResults.insert(rollNumber, value);
     }
     int getGiftPromisedTo() const
     {

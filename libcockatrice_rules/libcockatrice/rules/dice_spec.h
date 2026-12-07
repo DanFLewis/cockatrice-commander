@@ -1,0 +1,48 @@
+#ifndef COCKATRICE_RULES_DICE_SPEC_H
+#define COCKATRICE_RULES_DICE_SPEC_H
+
+#include "card_script.h"
+
+#include <QList>
+#include <QString>
+#include <QStringList>
+
+namespace rules
+{
+
+/// DICE-AND-COINS: the shapes of `RollDice` and `FlipCoin` the server automates. A roll is one die (`Sides$`, six by
+/// default) whose result picks a sub-ability by `ResultSubAbilities$ 1-9:Name,10-20:Name,Else:Name`; a coin flip picks
+/// `WinSubAbility$` / `LoseSubAbility$` (the caster calls it, which makes no difference to a fair coin) or, with
+/// `NoCall$ True`, `HeadsSubAbility$` / `TailsSubAbility$`. Either may also have a plain `SubAbility$` that follows.
+struct DiceSpec
+{
+    struct Range
+    {
+        int low = 0;
+        int high = 0;
+        QString name; ///< the SVar of the sub-ability that runs for a result in [low, high]
+    };
+
+    bool isCoin = false;
+    int sides = 6; ///< a coin has two: 1 is heads (and a win), 2 is tails (and a loss)
+    QList<Range> ranges;
+    QString elseName;
+    QStringList reasons; ///< why the link isn't automated (`param:RollDice.X`); empty when it is
+
+    /// Reads @p ability (a `RollDice` or `FlipCoin` link).
+    static DiceSpec parse(const ScriptAbility &ability);
+    /// The sub-ability SVar for @p result, or an empty string when none runs.
+    [[nodiscard]] QString branchFor(int result) const;
+    /// Every sub-ability SVar the link can run, for checking them as chains.
+    [[nodiscard]] QStringList branchNames() const;
+};
+
+/// The param the resolver adds to a link once it has rolled, so the handler logs the roll that picked the branch.
+inline QString rolledParam()
+{
+    return QStringLiteral("RolledValue");
+}
+
+} // namespace rules
+
+#endif
