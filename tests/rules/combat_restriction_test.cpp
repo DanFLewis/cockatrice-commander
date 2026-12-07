@@ -332,3 +332,13 @@ TEST(CombatRestriction, EffectWithHiddenKeywordStaticIsSupported)
         ScriptAbility::parse("DB$ Effect | StaticAbilities$ KWPump | AILogic$ Evasion"), svars);
     EXPECT_TRUE(spec.supported()) << spec.reasons.join(",").toStdString();
 }
+
+TEST(CombatRestriction, CantBlockByPowerLessThanVariableIsSupportedWhenItReadsOwnPower)
+{
+    const CombatRestriction r = parse("Mode$ CantBlockBy | ValidAttacker$ Creature.Self | ValidBlocker$ Creature.powerLTX");
+    EXPECT_TRUE(r.isSupported());
+    EXPECT_TRUE(r.blocker.usesX());
+    EXPECT_TRUE(r.unreadableX({{"X", "Count$CardPower"}}).isEmpty());
+    EXPECT_FALSE(r.unreadableX({{"X", "Count$Valid Island.YouCtrl"}}).isEmpty());
+    EXPECT_FALSE(r.unreadableX({}).isEmpty());
+}

@@ -41,6 +41,8 @@ struct Context
     const rules::CardScriptLibrary &library;
     QList<CombatIssue> issues;
     int total = 0;
+    /// CANT-BLOCK-BY: the value of X / Y for the restriction being judged (its source's power, `Count$CardPower`).
+    std::optional<int> xValue;
 
     void add(int playerId, int cardId, const QString &reason)
     {
@@ -73,6 +75,7 @@ bool matches(Context &ctx,
     if (effect) {
         serverrules::markRemembered(facts, *effect, card);
     }
+    facts.xValue = ctx.xValue;
     return selector.matches(facts) == rules::Match::Yes;
 }
 
@@ -294,6 +297,17 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                     }
                 }
                 using R = rules::CombatRestriction;
+                ctx.xValue.reset();
+                if (restriction.attacker.usesX() || restriction.blocker.usesX()) {
+                    const rules::CardFace *xFace = serverrules::faceOf(library, source);
+                    if (!xFace || !restriction.unreadableX(xFace->svars).isEmpty()) {
+                        continue;
+                    }
+                    const rules::CardFacts own = serverrules::factsOf(library, source, true, true, false, source);
+                    if (own.powerKnown) {
+                        ctx.xValue = own.power;
+                    }
+                }
                 for (const CombatAttack &attack : attacks) {
                     const Server_Card *attacker = cardOf(game, attack.attackerPlayerId, attack.attackerCardId);
                     const bool attackerMatches =
