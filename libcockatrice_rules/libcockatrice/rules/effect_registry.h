@@ -92,6 +92,7 @@ QStringList checkChangeZoneRememberedFromLibrary(const ScriptAbility &ability, b
 void registerTapUntapChecks(EffectRegistry &registry);
 void registerTapUntapAllChecks(EffectRegistry &registry);
 void registerPhasesChecks(EffectRegistry &registry);
+void registerExtraTurnChecks(EffectRegistry &registry);
 void registerProliferateChecks(EffectRegistry &registry);
 void registerDiceChecks(EffectRegistry &registry);
 void registerAmassChecks(EffectRegistry &registry);

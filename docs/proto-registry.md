@@ -88,6 +88,8 @@ line there when you reserve one.
 | | 40, 41 | `free_x`, `free_y` (FREEFORM) |
 | `Event_MoveCard` fields | 20, 21 | `free_x`, `free_y` (FREEFORM) |
 | `Event_GameStateChanged` field | 30 | `phase_stops` |
+| `Event_GameStateChanged` field | 32 | `extra_turn_players` |
+| `Event_GameStateChanged` field | 33 | `skip_turn_players` |
 | | 31 | `effect_statics` |
 | `Command_ResolveCard` field | 2 | `face_name` |
 | `Command_FlipCard` field | 5 | `pay_cost` (KW-MORPH) |

@@ -485,6 +485,15 @@ void Server_Game::fillRulesGameState(Event_GameStateChanged &event,
                                      bool omniscient) const
 {
     event.set_turn_order_reversed(turnOrderReversed);
+    // The extra turns still to come, next first, and one entry per turn a player will skip.
+    for (int i = extraTurnQueue.size() - 1; i >= 0; --i) {
+        event.add_extra_turn_players(extraTurnQueue.at(i));
+    }
+    for (auto it = turnsToSkip.constBegin(); it != turnsToSkip.constEnd(); ++it) {
+        for (int n = 0; n < it.value(); ++n) {
+            event.add_skip_turn_players(it.key());
+        }
+    }
     for (const StackRef &ref : stackOrder) {
         StackEntry *entry = event.add_stack_order();
         entry->set_player_id(ref.playerId);
@@ -654,6 +663,9 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
 
     activePlayer = -1;
     rolledFirstPlayer = -1;
+    extraTurnQueue.clear();
+    turnsToSkip.clear();
+    lastRegularTurnPlayer = -1;
     if (commanderRules && players.size() > 1) {
         QList<int> seated;
         for (int id : seatOrder) {
@@ -1327,8 +1339,9 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
             const int startLoyalty = face->loyalty.trimmed().toInt(&loyaltyOk);
             if (loyaltyOk && startLoyalty > 0 && card->getCounters().value(card->counterIdForType(QStringLiteral("loyalty")), 0) == 0) {
                 // COUNTER-REPLACE: starting loyalty is counters put on it as it enters.
-                const int landing = effectsupport::replacedCounterCount(*library, serverrules::livePlayers(this), card,
-                                                                        controller, QStringLiteral("loyalty"), startLoyalty);
+                const int landing =
+                    effectsupport::replacedCounterCount(*library, serverrules::livePlayers(this), card, controller,
+                                                        QStringLiteral("loyalty"), startLoyalty);
                 mutators::setCardCounterByType(ges, controller->getPlayerId(), table, card, QStringLiteral("loyalty"),
                                                landing);
             }
@@ -1956,6 +1969,8 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
                                               gameId, participant->getPlayerId());
     participants.remove(participant->getPlayerId());
     seatOrder.removeAll(participant->getPlayerId());
+    extraTurnQueue.removeAll(participant->getPlayerId());
+    turnsToSkip.remove(participant->getPlayerId());
 
     bool spectator = participant->isSpectator();
     GameEventStorage ges;
@@ -2260,6 +2275,9 @@ void Server_Game::setActivePlayer(int _activePlayer)
 
     releaseUntapHolds();
     activePlayer = _activePlayer;
+    if (!startingExtraTurn) {
+        lastRegularTurnPlayer = _activePlayer;
+    }
     // Rule 302.6: what the new active player controls now has been under their control since their turn began.
     if (Server_AbstractPlayer *active = getPlayers().value(activePlayer, nullptr)) {
         if (Server_CardZone *table = active->getZones().value(ZoneNames::TABLE)) {
@@ -2910,9 +2928,24 @@ void Server_Game::nextTurn()
             keys.append(id);
         }
     }
+    // CR 500.7: extra turns go first, the most recently added one before the others. A turn its player skips
+    // (500.11) is not taken, and the next one in the queue is.
+    while (!extraTurnQueue.isEmpty()) {
+        const int extraPlayer = extraTurnQueue.takeLast();
+        Server_AbstractPlayer *extra = players.value(extraPlayer);
+        if (!extra || extra->getConceded() || takeSkippedTurn(extraPlayer)) {
+            continue;
+        }
+        rolledFirstPlayer = -1;
+        startingExtraTurn = true;
+        setActivePlayer(extraPlayer);
+        startingExtraTurn = false;
+        return;
+    }
     int listPos = -1;
     if (activePlayer != -1) {
-        listPos = keys.indexOf(activePlayer);
+        // The seat order resumes after the last regular turn, not after an extra turn.
+        listPos = keys.indexOf(lastRegularTurnPlayer != -1 ? lastRegularTurnPlayer : activePlayer);
     } else if (keys.contains(rolledFirstPlayer)) {
         // Step from the seat before the roll-off winner so the loop below lands on them.
         listPos = keys.indexOf(rolledFirstPlayer) + (turnOrderReversed ? 1 : -1);
@@ -2930,9 +2963,60 @@ void Server_Game::nextTurn()
                 listPos = 0;
             }
         }
-    } while (players.value(keys[listPos])->getConceded());
+    } while (players.value(keys[listPos])->getConceded() || takeSkippedTurn(keys[listPos]));
 
     setActivePlayer(keys[listPos]);
+}
+
+void Server_Game::addExtraTurns(int playerId, int count)
+{
+    QMutexLocker locker(&gameMutex);
+    for (int i = 0; i < count; ++i) {
+        extraTurnQueue.append(playerId);
+    }
+}
+
+bool Server_Game::removeExtraTurns(int playerId, int count)
+{
+    QMutexLocker locker(&gameMutex);
+    if (extraTurnQueue.count(playerId) < count) {
+        return false;
+    }
+    for (int i = 0; i < count; ++i) {
+        extraTurnQueue.removeAt(extraTurnQueue.lastIndexOf(playerId));
+    }
+    return true;
+}
+
+void Server_Game::addTurnsToSkip(int playerId, int count)
+{
+    QMutexLocker locker(&gameMutex);
+    turnsToSkip[playerId] += count;
+}
+
+bool Server_Game::removeTurnsToSkip(int playerId, int count)
+{
+    QMutexLocker locker(&gameMutex);
+    const int left = turnsToSkip.value(playerId, 0);
+    if (left < count) {
+        return false;
+    }
+    if (left == count) {
+        turnsToSkip.remove(playerId);
+    } else {
+        turnsToSkip[playerId] = left - count;
+    }
+    return true;
+}
+
+bool Server_Game::takeSkippedTurn(int playerId)
+{
+    const int left = turnsToSkip.value(playerId, 0);
+    if (left <= 0) {
+        return false;
+    }
+    removeTurnsToSkip(playerId, 1);
+    return true;
 }
 
 int Server_Game::rollForFirstPlayer(const QList<int> &seatedIds, GameEventStorage &ges)

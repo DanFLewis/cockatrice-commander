@@ -310,6 +310,7 @@ bool enterPermanentSpell(Server_Game *game,
 std::shared_ptr<const EffectHandler> makeTapUntapHandler();
 std::shared_ptr<const EffectHandler> makeTapUntapAllHandler();
 std::shared_ptr<const EffectHandler> makePhasesHandler();
+std::shared_ptr<const EffectHandler> makeExtraTurnHandler();
 std::shared_ptr<const EffectHandler> makeProliferateHandler();
 /// DICE-AND-COINS (effects/dice_handler.cpp): RollDice and FlipCoin announce their roll.
 std::shared_ptr<const EffectHandler> makeDiceHandler();
