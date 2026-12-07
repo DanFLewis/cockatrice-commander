@@ -527,8 +527,8 @@ QList<ManaBonus> manaBonuses(const CardFace &face)
             bonus.unsupported << QStringLiteral("valid:") + part;
         }
         if (reflected) {
-            // MANA-QW: "add one mana of any type that permanent produced", into the tapping player's pool. `Defined$ You`
-            // is that player only when the trigger is limited to its controller's taps.
+            // MANA-QW: "add one mana of any type that permanent produced", into the tapping player's pool. `Defined$
+            // You` is that player only when the trigger is limited to its controller's taps.
             static const QSet<QString> effectAllowed = {"ColorOrType", "ReflectProperty", "Defined"};
             for (const auto &param : effect.params) {
                 if (!isIgnoredParam(param.first) && !effectAllowed.contains(param.first)) {
@@ -536,14 +536,17 @@ QList<ManaBonus> manaBonuses(const CardFace &face)
                 }
             }
             if (effect.param(QStringLiteral("ReflectProperty")).trimmed() != QLatin1String("Produced")) {
-                bonus.unsupported << QStringLiteral("reflect:") + effect.param(QStringLiteral("ReflectProperty")).trimmed();
+                bonus.unsupported << QStringLiteral("reflect:") +
+                                         effect.param(QStringLiteral("ReflectProperty")).trimmed();
             }
             const QString kind = effect.param(QStringLiteral("ColorOrType")).trimmed();
             if (kind != QLatin1String("Type") && kind != QLatin1String("Color")) {
                 bonus.unsupported << QStringLiteral("reflect-kind:") + kind;
             }
-            const QString defined = effect.param(QStringLiteral("Defined"), QStringLiteral("TriggeredActivator")).trimmed();
-            if (defined != QLatin1String("TriggeredActivator") && !(defined == QLatin1String("You") && bonus.activatorYou)) {
+            const QString defined =
+                effect.param(QStringLiteral("Defined"), QStringLiteral("TriggeredActivator")).trimmed();
+            if (defined != QLatin1String("TriggeredActivator") &&
+                !(defined == QLatin1String("You") && bonus.activatorYou)) {
                 bonus.unsupported << QStringLiteral("defined:") + defined;
             }
             bonus.reflectProduced = true;

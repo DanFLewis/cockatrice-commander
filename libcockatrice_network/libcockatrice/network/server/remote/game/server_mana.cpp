@@ -761,8 +761,8 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &choice
             }
         }
         if (kinds.size() > 1) {
-            return refused(QStringLiteral("a mana bonus adds one of the types it produced (%1); tap it by hand").arg(kinds),
-                           true);
+            return refused(
+                QStringLiteral("a mana bonus adds one of the types it produced (%1); tap it by hand").arg(kinds), true);
         }
         bonus += kinds;
     }

@@ -16,9 +16,9 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
 #include <QList>
 #include <QString>
-#include <QFile>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
@@ -326,7 +326,8 @@ TEST(ManaQwParseTest, ReflectedBonusesAndReflectIsParse)
 {
     rules::CardScript nikya = rules::CardScript::parse(
         "Name:N\nTypes:Creature\nT:Mode$ TapsForMana | ValidCard$ Land | Activator$ You | Execute$ TrigMana | "
-        "TriggerZones$ Battlefield | Static$ True\nSVar:TrigMana:DB$ ManaReflected | ColorOrType$ Type | ReflectProperty$ "
+        "TriggerZones$ Battlefield | Static$ True\nSVar:TrigMana:DB$ ManaReflected | ColorOrType$ Type | "
+        "ReflectProperty$ "
         "Produced | Defined$ You\n");
     auto bonuses = rules::manaBonuses(nikya.faces.first());
     ASSERT_EQ(bonuses.size(), 1);
@@ -342,7 +343,8 @@ TEST(ManaQwParseTest, ReflectedBonusesAndReflectIsParse)
     // A rider (Winter's Night's untap lock) stays manual.
     rules::CardScript rider = rules::CardScript::parse(
         "Name:R\nTypes:Enchantment\nT:Mode$ TapsForMana | ValidCard$ Land | Execute$ TrigMana | Static$ True\n"
-        "SVar:TrigMana:DB$ ManaReflected | ColorOrType$ Type | ReflectProperty$ Produced | Defined$ TriggeredActivator | "
+        "SVar:TrigMana:DB$ ManaReflected | ColorOrType$ Type | ReflectProperty$ Produced | Defined$ TriggeredActivator "
+        "| "
         "SubAbility$ DBPump\nSVar:DBPump:DB$ Pump | Defined$ TriggeredCard\n");
     bonuses = rules::manaBonuses(rider.faces.first());
     ASSERT_EQ(bonuses.size(), 1);

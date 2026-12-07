@@ -1019,7 +1019,8 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
     if (spec.event == TriggerSpec::Event::TapsForMana && spec.staticMana) {
         // A triggered mana ability: the mana path adds its mana at once (manaBonuses), so it is judged there, not as a chain.
         const ScriptAbility effect = ScriptAbility::parse(face.svars.value(execute));
-        if (!effect.isValid() || (effect.api != QLatin1String("Mana") && effect.api != QLatin1String("ManaReflected")) ||
+        if (!effect.isValid() ||
+            (effect.api != QLatin1String("Mana") && effect.api != QLatin1String("ManaReflected")) ||
             effect.kind == QLatin1String("Mode")) {
             reasons.append(QStringLiteral("trigger-mana:effect"));
             return;
