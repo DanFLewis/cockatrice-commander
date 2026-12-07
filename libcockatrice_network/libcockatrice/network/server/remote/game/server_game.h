@@ -62,6 +62,8 @@ class GameEventContainer;
 class GameReplay;
 class Server_Room;
 class Server_AbstractPlayer;
+class Server_Card;
+class Server_ArrowTarget;
 class ServerInfo_Prompt;
 class Server_AbstractParticipant;
 class ServerInfo_User;
@@ -534,6 +536,9 @@ public:
         return sagaLoreWatchOpen;
     }
     /// Remembers @p card, which just entered its mover's battlefield from another zone.
+    /// A target was chosen for @p spell (an arrow from it to @p target, @p priorTargets already chosen): the point at
+    /// which "whenever you cast a spell that targets ..." (TargetsValid$) triggers are judged and offered.
+    void noteSpellTargeted(Server_Card *spell, Server_ArrowTarget *target, const QList<Server_ArrowTarget *> &priorTargets);
     void noteEntered(QObject *card);
     /// Remembers an event about @p card (a Server_Card) as it is now, e.g. it became tapped or targeted.
     void noteCardEvent(rules::TriggerSpec::Event kind, QObject *card, int sourceControllerId = -1,

@@ -240,10 +240,10 @@ const char *kScripts[][2] = {
 /// TRIG-RECHECK: real Forge scripts (FORGE_CARDSFOLDER), by file; the tests skip when it is unset.
 const char *kRealCards[] = {"l/lagonna_band_elder.txt", "s/settlement_blacksmith.txt", "s/saruli_gatekeepers.txt",
                             "p/pacifism.txt", "s/short_sword.txt", "a/azorius_guildgate.txt", "f/faerie_mastermind.txt",
-                            "a/alandra_sky_dreamer.txt"};
+                            "a/alandra_sky_dreamer.txt", "h/hero_of_iroas.txt", "c/colleen_wing_street_samurai.txt"};
 const char *kRealNames[] = {"Lagonna-Band Elder", "Settlement Blacksmith", "Saruli Gatekeepers",
                             "Pacifism", "Short Sword", "Azorius Guildgate", "Faerie Mastermind",
-                            "Alandra, Sky Dreamer"};
+                            "Alandra, Sky Dreamer", "Hero of Iroas", "Colleen Wing, Street Samurai"};
 
 QString realScript(const QString &file)
 {
@@ -460,7 +460,9 @@ protected:
         return send(player, command);
     }
 
-    Response::ResponseCode arrowCmd(Server_Player *from, Server_Card *source, Server_Player *to, Server_Card *target)
+    /// `sender` (default `from`) is the player who draws the arrow; `from` owns the stack the source sits on.
+    Response::ResponseCode
+    arrowCmd(Server_Player *from, Server_Card *source, Server_Player *to, Server_Card *target, Server_Player *sender = nullptr)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_CreateArrow::ext);
@@ -470,7 +472,7 @@ protected:
         cmd->set_target_player_id(to->getPlayerId());
         cmd->set_target_zone(ZoneNames::TABLE);
         cmd->set_target_card_id(target->getId());
-        return send(from, command);
+        return send(sender ? sender : from, command);
     }
 
     static QList<Server_Card *> offers(Server_Player *player)
@@ -833,6 +835,71 @@ TEST_F(EventTriggersTest, SpellCastOrCopyOffersOnMatchingCast)
     ASSERT_EQ(moveCmd(players[0], {instant}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1);
     EXPECT_EQ(offers(players[0])[0]->getName(), "Test Magecraft");
+}
+
+/// SPELLCAST-TARGETS-VALID: a TargetsValid$ trigger is judged when the spell's arrow is drawn, not when it is cast.
+TEST_F(EventTriggersTest, SpellCastTargetsValidSelfOffersWhenTheSpellTargetsTheWatcher)
+{
+    if (realScript("h/hero_of_iroas.txt").isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    Server_Card *hero = place(players[0], "Hero of Iroas", ZoneNames::TABLE);
+    Server_Card *other = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "no target chosen yet: the cast alone offers nothing";
+
+    ASSERT_EQ(arrowCmd(players[0], bolt, players[0], other), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "Card.Self: the spell targets another creature";
+
+    ASSERT_EQ(arrowCmd(players[0], bolt, players[0], hero, players[1]), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "an arrow another player draws from the spell is not a target choice";
+
+    ASSERT_EQ(arrowCmd(players[0], bolt, players[0], hero), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[0])[0]->getName(), "Hero of Iroas");
+    EXPECT_EQ(offers(players[0])[0]->getOfferedTriggerSource(), hero);
+
+    // An opponent's spell at the hero is not "a spell you cast".
+    Server_Card *theirs = place(players[1], "Test Bolt", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[1], {theirs}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowCmd(players[1], theirs, players[0], hero), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(EventTriggersTest, SpellCastTargetsValidCreatureYouCtrlOfferedOncePerSpell)
+{
+    if (realScript("c/colleen_wing_street_samurai.txt").isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    place(players[0], "Colleen Wing, Street Samurai", ZoneNames::TABLE);
+    Server_Card *mine = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *mine2 = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = place(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+
+    ASSERT_EQ(arrowCmd(players[0], bolt, players[1], theirs), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "a creature an opponent controls is not 'you control'";
+    ASSERT_EQ(arrowCmd(players[0], bolt, players[0], mine), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(arrowCmd(players[0], bolt, players[0], mine2), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "a second matching target is the same spell: no second offer";
+}
+
+TEST_F(EventTriggersTest, SpellCastTargetsValidStaysManualWithoutAutomation)
+{
+    if (realScript("h/hero_of_iroas.txt").isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame(false);
+    Server_Card *hero = place(players[0], "Hero of Iroas", ZoneNames::TABLE);
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowCmd(players[0], bolt, players[0], hero), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 
 TEST_F(EventTriggersTest, TriggeredActivatorTakesDamageFromTheCasterOnly)

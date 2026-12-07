@@ -26,6 +26,16 @@ struct ZoneBatchCard
     int ownerId = -1;             ///< whose zone it went to or came from when that is not a battlefield; -1 unknown
 };
 
+/// One target of a spell on a stack, captured when its arrow was drawn (SpellCast target events).
+struct SpellTargetRecord
+{
+    rules::CardFacts facts;  ///< a permanent: its facts when targeted
+    QPointer<QObject> card;  ///< the permanent (a Server_Card), to tell a watcher it is its own target
+    int controllerId = -1;   ///< the permanent's controller
+    bool isPlayer = false;   ///< a player is targeted (playerId)
+    int playerId = -1;
+};
+
 /// Something that happened during one gated command and may trigger cards. The subject is held weakly (a token
 /// is destroyed on the way to the graveyard); everything a trigger needs about it is captured at event time.
 struct TriggerEvent
@@ -43,6 +53,9 @@ struct TriggerEvent
     int eventAmount = -1;    ///< LifeGained / LifeLost: positive amount of life changed; Drawn: which card this turn it was (1 = first); -1 when not applicable
     rules::CardFacts facts;  ///< last-known facts (for watchers, later slices)
     rules::SpellFacts spell; ///< SpellCast events: the spell as cast; controllerId is the caster
+    bool spellTargetEvent = false;            ///< SpellCast events: a target was chosen for the spell (`target`); not a cast
+    SpellTargetRecord target;                 ///< SpellCast target events: the target just chosen
+    QList<SpellTargetRecord> priorTargets;    ///< SpellCast target events: the spell's earlier targets
     int eventCmc = -1;       ///< SpellCast events: the cast spell's mana value (TriggerRemembered$CardManaCost)
     QList<rules::SpellFacts> castHistory; ///< SpellCast events: caster's spells cast this turn up to and including this one
     int phase = -1;          ///< Phase events: the Cockatrice phase number that began

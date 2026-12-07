@@ -85,6 +85,8 @@ struct TriggerSpec
     ValidSelector validBlocked; ///< Blocks: `ValidBlocked$`, judged against the attacker the creature blocks
     bool staticMana = false; ///< TapsForMana: `Static$ True`, a triggered mana ability the mana path resolves at once (never offered)
     QString produced; ///< TapsForMana: `Produced$` mana letters (WUBRGC) the tap must have added; empty for any
+    TargetsFilter targetsValid; ///< SpellCast triggers: `TargetsValid$`, judged against each target as it is chosen
+    bool hasTargetsValid = false;
     SpellFilter spellFilter; ///< SpellCast triggers: `ValidCard$`, judged against the spell (colours included)
     PlayerFilter activator = PlayerFilter::Any; ///< SpellCast triggers: `ValidActivatingPlayer$`, who cast it
     /// SpellCast triggers: `PlayerTurn$ True` (only on your turn) or `OpponentTurn$ True`; the server compares with activePlayer.

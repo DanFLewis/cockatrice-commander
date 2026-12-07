@@ -487,6 +487,24 @@ void offerTriggers(Server_Game *game,
                 context.spell.card.youControl = context.casterIsController;
                 context.controllerIsTurnPlayer = watcher.controller->getPlayerId() == event.turnPlayerId;
                 context.castHistory = event.castHistory;
+                if (event.spellTargetEvent) {
+                    const int watcherId = watcher.controller->getPlayerId();
+                    auto toFacts = [&](const SpellTargetRecord &record) {
+                        rules::SpellTargetFacts out;
+                        out.isPlayer = record.isPlayer;
+                        out.playerIsYou = record.isPlayer && record.playerId == watcherId;
+                        out.card = record.facts;
+                        out.card.youControl = record.controllerId == watcherId;
+                        out.card.isSource = watcher.card && record.card && watcher.card.data() == record.card.data();
+                        return out;
+                    };
+                    context.spellTargetEvent = true;
+                    context.spellTarget = toFacts(event.target);
+                    context.priorTargets.clear();
+                    for (const SpellTargetRecord &prior : event.priorTargets) {
+                        context.priorTargets.append(toFacts(prior));
+                    }
+                }
                 for (rules::SpellFacts &past : context.castHistory) {
                     past.card.youControl = context.casterIsController;
                 }
