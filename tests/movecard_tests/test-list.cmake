@@ -109,6 +109,7 @@ set(MOVECARD_STANDARD_TESTS
   phasing_test
   play_permission_test
   player_order_test
+  populate_test
   prevent_damage_test
   proliferate_test
   protection_test

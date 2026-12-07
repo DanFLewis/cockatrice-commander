@@ -2,7 +2,8 @@
 // network library. The parsing is rules::CopySpec (COPY-S1a).
 //
 // Supported: `CopyPermanent` of the ability's own permanent (`Defined$ Self`) or of one targeted permanent, making a
-// plain integer number of token copies (optionally tapped); `Clone` that makes the ability's own permanent a copy of
+// plain integer number of token copies (optionally tapped), or populating (`Populate$ True`: a copy of a creature token
+// the caster controls); `Clone` that makes the ability's own permanent a copy of
 // one permanent, targeted or picked from `Choices$`. Copies with exceptions (`AddTypes$`, `PumpKeywords$`, `SetPower$`,
 // attacking tokens, other durations), computed counts, `CloneTarget$`, triggered-card sources and CopySpellAbility stay
 // manual. The handler also refuses, per resolve, sources that are face down, tokens, copies or not on the battlefield.
@@ -35,7 +36,9 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         reasons.append(QStringLiteral("targets:many"));
     }
     if (spec.api == CopySpec::Api::CopyPermanent) {
-        if (!targeted && spec.defined != QLatin1String("Self")) {
+        if (spec.populate && (targeted || !spec.defined.isEmpty())) {
+            reasons.append(QStringLiteral("param:CopyPermanent.Populate"));
+        } else if (!targeted && spec.defined != QLatin1String("Self") && !spec.populate) {
             reasons.append(QStringLiteral("defined:CopyPermanent.%1").arg(spec.defined));
         }
         if (spec.numCopiesIsExpr || spec.numCopies > 20) {

@@ -121,11 +121,24 @@ QString annotationWithCopy(const QString &annotation, const QString &name)
 class CopyTokensEffect : public PlannedEffect
 {
 public:
-    CopyTokensEffect(Server_Player *_caster, QString _name, QString _providerId, QString _color, QString _pt,
-                     int _amount, bool _tapped, int _row)
+    CopyTokensEffect(Server_Player *_caster,
+                     QString _name,
+                     QString _providerId,
+                     QString _color,
+                     QString _pt,
+                     int _amount,
+                     bool _tapped,
+                     int _row,
+                     QString _tokenScript = QString(),
+                     QString _copyOf = QString(),
+                     QString _annotation = QString())
         : caster(_caster), name(std::move(_name)), providerId(std::move(_providerId)), color(std::move(_color)),
-          pt(std::move(_pt)), amount(_amount), tapped(_tapped), row(_row)
+          pt(std::move(_pt)), amount(_amount), tapped(_tapped), row(_row), tokenScript(std::move(_tokenScript)),
+          copyOf(std::move(_copyOf)), annotation(std::move(_annotation))
     {
+        if (tokenScript.isEmpty() && copyOf.isEmpty()) {
+            copyOf = name; // a copy of a card: faceOf reads the card's own script
+        }
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
@@ -136,9 +149,14 @@ public:
         undoStep.playerId = caster->getPlayerId();
         for (int i = 0; i < amount; ++i) {
             const int x = qMax(0, table->getFreeGridColumn(-1, row, name, false));
-            Server_Card *token = caster->createTokenCard(table, {name, providerId}, x, row, QString(), true, ges, false,
-                                                         color, pt);
-            token->setCopyOf(name);
+            Server_Card *token =
+                caster->createTokenCard(table, {name, providerId}, x, row, annotation, true, ges, false, color, pt);
+            // POPULATE: a copy of a script token is that token again; a copy of a copied card copies the same card.
+            if (!tokenScript.isEmpty()) {
+                token->setTokenScript(tokenScript);
+            } else {
+                token->setCopyOf(copyOf);
+            }
             if (tapped) {
                 mutators::setCardTapped(caster, ges, token->getId(), true, false);
             }
@@ -156,6 +174,9 @@ private:
     int amount;
     bool tapped;
     int row; ///< battlefield grid row of the copied card's types
+    QString tokenScript; ///< set when a script token is copied (POPULATE)
+    QString copyOf;      ///< the card the new tokens are copies of, when no tokenScript
+    QString annotation;
 };
 
 class CloneEffect : public PlannedEffect
@@ -220,6 +241,102 @@ void effecthandlers::applyCloneCopy(Server_Card *card,
 namespace
 {
 
+/// POPULATE (701.36): the caster chooses a creature token they control and creates a token that's a copy of it. No
+/// such token: nothing happens. A creature token the server can't copy (face down, no script, a copy with exceptions,
+/// another face) makes the whole populate manual, so the player's choice is never narrowed.
+QString planPopulate(const rules::CopySpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
+{
+    const Server_CardZone *table = ctx.caster ? ctx.caster->getZones().value(ZoneNames::TABLE) : nullptr;
+    QList<Server_Card *> candidates;
+    for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+        const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true);
+        const bool token = !card->getTokenScript().isEmpty() || (facts.tokenKnown && facts.isToken);
+        if (!token || (ctx.isLeaving && ctx.isLeaving(card))) {
+            continue;
+        }
+        if (!facts.types.isEmpty() && !facts.types.contains(QStringLiteral("Creature"))) {
+            continue; // a known noncreature token
+        }
+        if (card->getFaceDown() || !card->getActiveFace().isEmpty()) {
+            return QStringLiteral("%1 is face down or in another face; populate by hand").arg(nameOf(card));
+        }
+        const rules::CardFace *face = serverrules::faceOf(*ctx.library, card);
+        if (!face || (card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty())) {
+            return QStringLiteral("the server has no script for the token %1; populate by hand").arg(nameOf(card));
+        }
+        const CardRulesState::CopyMods &mods = card->getCopyMods();
+        if (!mods.addTypes.isEmpty() || !mods.addKeywords.isEmpty() || mods.setsPower || mods.setsToughness) {
+            return QStringLiteral("%1 is a copy with exceptions; populate by hand").arg(nameOf(card));
+        }
+        candidates.append(card);
+    }
+    if (candidates.isEmpty()) {
+        return {}; // no creature token: populate does nothing
+    }
+    // A single candidate is a forced choice, so no prompt; two or more always ask.
+    Server_Card *copied = candidates.first();
+    if (candidates.size() > 1) {
+        PromptSpec prompt;
+        prompt.kind = PromptSpec::PickCards;
+        prompt.min = 1;
+        prompt.max = 1;
+        prompt.text = QStringLiteral("Populate: choose a creature token you control to copy");
+        for (const Server_Card *card : candidates) {
+            PromptOption o;
+            o.key = QStringLiteral("c%1").arg(card->getId());
+            o.label = card->getName();
+            o.playerId = ctx.caster->getPlayerId();
+            o.zoneName = ZoneNames::TABLE;
+            o.cardId = card->getId();
+            prompt.options.append(o);
+        }
+        QStringList keys;
+        if (!ctx.ask(prompt, keys)) {
+            return {};
+        }
+        copied = nullptr;
+        for (Server_Card *card : candidates) {
+            if (!keys.isEmpty() && keys.first() == QStringLiteral("c%1").arg(card->getId())) {
+                copied = card;
+            }
+        }
+        if (!copied) {
+            return QStringLiteral("the chosen token can no longer be copied; populate by hand");
+        }
+    }
+    rules::CardFacts copyFacts = serverrules::factsOf(*ctx.library, copied, true);
+    copyFacts.tapped = spec.tapped;
+    int numCopies = spec.numCopies;
+    QString why;
+    if (!effectsupport::replacedTokenCount(*ctx.library, ctx.players, ctx.caster, copyFacts, spec.numCopies, &numCopies,
+                                           &why)) {
+        return why;
+    }
+    const int already = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
+    if (already + numCopies > effectsupport::MAX_TOKENS_PER_RESOLVE) {
+        return QStringLiteral("this would create more than %1 tokens; create them by hand")
+            .arg(effectsupport::MAX_TOKENS_PER_RESOLVE);
+    }
+    if (ctx.tokensPlanned) {
+        *ctx.tokensPlanned = already + numCopies;
+    }
+    const rules::CardFace *face = serverrules::faceOf(*ctx.library, copied);
+    if (!copied->getTokenScript().isEmpty()) {
+        const rules::TokenAppearance look = rules::tokenAppearance(*face);
+        out.effects.append(std::make_shared<CopyTokensEffect>(
+            ctx.caster, copied->getName(), QString(), copied->getColor(), look.pt, numCopies, spec.tapped, look.row,
+            copied->getTokenScript(), QString(), look.annotation));
+    } else {
+        int p = 0;
+        int t = 0;
+        const QString pt = rules::parsePT(face->pt, p, t) ? face->pt : QString();
+        out.effects.append(std::make_shared<CopyTokensEffect>(
+            ctx.caster, copied->getName(), copied->getProviderId(), copied->getColor(), pt, numCopies, spec.tapped,
+            rules::tableGridRow(copyFacts.types), QString(), copied->getCopyOf()));
+    }
+    return {};
+}
+
 class CopyHandler : public EffectHandler
 {
 public:
@@ -244,6 +361,9 @@ public:
             spec.numCopiesIsExpr || !spec.cloneTarget.isEmpty() || !spec.addTypes.isEmpty() || !spec.addKeywords.isEmpty() ||
             spec.setsPower || spec.setsToughness || !spec.pumpKeywords.isEmpty() || spec.attacking) {
             return QStringLiteral("this %1 is done by hand").arg(link.api);
+        }
+        if (spec.populate) {
+            return planPopulate(spec, ctx, out);
         }
         const bool targeted = !spec.validTgts.isEmpty();
         Server_Card *source = ctx.sourcePermanent;

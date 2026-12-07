@@ -117,6 +117,9 @@ TEST(CopyPermanent, ReasonsForEverythingElse)
     EXPECT_EQ(manyTargets.unsupported, (QStringList{"targets:many"}));
     const CopySpec nothing = parseLine("SP$ CopyPermanent | NumCopies$ 2");
     EXPECT_EQ(nothing.unsupported, (QStringList{"source:CopyPermanent"}));
+    const CopySpec populate = parseLine("DB$ CopyPermanent | Populate$ True");
+    EXPECT_TRUE(populate.populate);
+    EXPECT_TRUE(populate.isSupported());
 }
 
 TEST(CopyPermanent, AbilityLevelAndAiParamsAreIgnored)
