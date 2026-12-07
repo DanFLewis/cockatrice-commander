@@ -3,6 +3,11 @@
 namespace rules
 {
 
+// API-SMALL-1: declared here, not in effect_registry.h, which an open PR owns (move them next to their siblings later).
+void registerDebuffChecks(EffectRegistry &registry);
+void registerFogChecks(EffectRegistry &registry);
+void registerGoadChecks(EffectRegistry &registry);
+
 EffectRegistry::EffectRegistry()
 {
     // One line per built-in family; each family's checks live in its own file under effects/.
@@ -47,6 +52,9 @@ EffectRegistry::EffectRegistry()
     registerShuffleChecks(*this);
     registerPeekAndRevealChecks(*this);
     registerLifeEndChecks(*this);
+    registerDebuffChecks(*this);
+    registerFogChecks(*this);
+    registerGoadChecks(*this);
 }
 
 EffectRegistry &EffectRegistry::instance()

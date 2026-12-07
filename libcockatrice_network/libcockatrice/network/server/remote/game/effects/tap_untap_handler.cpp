@@ -116,7 +116,8 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("Tap"), QStringLiteral("Untap"), QStringLiteral("Crew"), QStringLiteral("Station")};
+        return {QStringLiteral("Tap"), QStringLiteral("Untap"), QStringLiteral("TapOrUntap"), QStringLiteral("Crew"),
+                QStringLiteral("Station")};
     }
 
     /// KW-CREW (CR 702.122): "Tap any number of untapped creatures you control with total power N or greater: this
@@ -255,7 +256,36 @@ public:
                 std::make_shared<UntapRememberedEffect>(ctx.caster, ctx.remembered->cards, condition, ctx.library));
             return {};
         }
+        const bool tapOrUntap = link.api == QLatin1String("TapOrUntap");
         const bool tap = link.api == QLatin1String("Tap");
+        // TAP-OR-UNTAP: "tap or untap target permanent": the caster picks the direction for each permanent, in plan
+        // order.
+        const auto addTap = [&](Server_Card *card, Server_Player *controller, QString &refusal) {
+            bool tapIt = tap;
+            if (tapOrUntap) {
+                PromptSpec prompt;
+                prompt.kind = PromptSpec::PickMode;
+                prompt.responderId = ctx.caster->getPlayerId();
+                prompt.min = 1;
+                prompt.max = 1;
+                prompt.text = QStringLiteral("Tap or untap %1").arg(nameOf(card));
+                PromptOption tapOption;
+                tapOption.key = QStringLiteral("tap");
+                tapOption.label = QStringLiteral("Tap %1").arg(nameOf(card));
+                PromptOption untapOption;
+                untapOption.key = QStringLiteral("untap");
+                untapOption.label = QStringLiteral("Untap %1").arg(nameOf(card));
+                prompt.options = {tapOption, untapOption};
+                QStringList keys;
+                if (!ctx.ask(prompt, keys)) {
+                    refusal = QStringLiteral("asked"); // the resolver reports the question
+                    return;
+                }
+                tapIt = keys.value(0) == QLatin1String("tap");
+            }
+            out.effects.append(std::make_shared<TapEffect>(card, controller, tapIt));
+        };
+        QString refusal;
         if (!link.has(QStringLiteral("ValidTgts"))) {
             // TAP-DEFINED: Defined$ names the permanents; a missing Defined$ is Self (Forge's default).
             const QString defined = link.param(QStringLiteral("Defined")).trimmed();
@@ -267,7 +297,10 @@ public:
                 return reason;
             }
             for (const EffectTarget &each : subjects) {
-                out.effects.append(std::make_shared<TapEffect>(each.card, each.controller, tap));
+                addTap(each.card, each.controller, refusal);
+                if (!refusal.isEmpty()) {
+                    return {};
+                }
             }
             return {};
         }
@@ -278,14 +311,17 @@ public:
             return QStringLiteral("this spell targets a card, not a player");
         }
         if (ctx.targets.isEmpty()) {
-            out.effects.append(std::make_shared<TapEffect>(ctx.targetCard, ctx.targetController, tap));
+            addTap(ctx.targetCard, ctx.targetController, refusal);
             return {};
         }
         for (const EffectTarget &each : ctx.targets) {
             if (!each.card) {
                 return QStringLiteral("this spell targets a card, not a player");
             }
-            out.effects.append(std::make_shared<TapEffect>(each.card, each.controller, tap));
+            addTap(each.card, each.controller, refusal);
+            if (!refusal.isEmpty()) {
+                return {};
+            }
         }
         return {};
     }
