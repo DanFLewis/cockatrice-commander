@@ -7,7 +7,11 @@
 #include "server_player.h"
 #include "server_rules_support.h"
 
+#include "server_counter.h"
+
 #include <QSet>
+#include <optional>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/combat_restriction.h>
@@ -102,6 +106,80 @@ bool defenderMatches(Context &ctx,
     return false;
 }
 
+int countOn(Context &ctx, const Server_Player *player, const QString &type)
+{
+    int count = 0;
+    for (const Server_Card *card : serverrules::permanentsOf(player)) {
+        const rules::CardFacts facts = serverrules::factsOf(ctx.library, card, true, false);
+        if (!card->getFaceDown() && facts.typesKnown && facts.types.contains(type)) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+/// Whether one `UnlessDefender$` test holds for @p defender (the player attacked, or the controller of the
+/// planeswalker attacked); a type the server cannot read counts as not matching.
+bool defenderTestHolds(Context &ctx,
+                       const rules::CombatRestriction::DefenderTest &test,
+                       const Server_Player *defender,
+                       const Server_Player *controller,
+                       const Server_Card *source)
+{
+    using T = rules::CombatRestriction::DefenderTest;
+    bool holds = false;
+    switch (test.test) {
+        case T::Controls: {
+            for (const Server_Card *card : serverrules::permanentsOf(defender)) {
+                if (!card->getFaceDown() &&
+                    matches(ctx, test.selector, card, source, defender->getPlayerId(), controller->getPlayerId())) {
+                    holds = true;
+                    break;
+                }
+            }
+            break;
+        }
+        case T::Monarch:
+            holds = ctx.game->getDesignationHolder(Command_SetDesignation::MONARCH) == defender->getPlayerId();
+            break;
+        case T::Poisoned: {
+            const Server_Counter *poison = defender->getCounters().value(defender->getPoisonCounterId(), nullptr);
+            holds = poison && poison->getCount() > 0;
+            break;
+        }
+        case T::FewerCreatures:
+            holds = countOn(ctx, defender, QStringLiteral("Creature")) < countOn(ctx, controller, QStringLiteral("Creature"));
+            break;
+        case T::FewerLands:
+            holds = countOn(ctx, defender, QStringLiteral("Land")) < countOn(ctx, controller, QStringLiteral("Land"));
+            break;
+    }
+    return holds != test.negate;
+}
+
+/// Whether `UnlessDefender$` lets the attacker through for @p attack: any of the tests holds for the defending player.
+bool unlessDefenderAllows(Context &ctx,
+                          const rules::CombatRestriction &restriction,
+                          const CombatAttack &attack,
+                          const Server_Player *controller,
+                          const Server_Card *source)
+{
+    if (restriction.unlessDefender.isEmpty()) {
+        return false;
+    }
+    const auto participants = ctx.game->getPlayers();
+    const auto *defender = qobject_cast<const Server_Player *>(participants.value(attack.defenderPlayerId, nullptr));
+    if (!defender) {
+        return true; // no one to judge against: stay out of the way
+    }
+    for (const auto &test : restriction.unlessDefender) {
+        if (defenderTestHolds(ctx, test, defender, controller, source)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 QString nameOf(const Server_Card *card)
 {
     return card->getName();
@@ -154,7 +232,9 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
         const serverrules::EffectStaticSource *effect = nullptr; ///< FX-S4: what `IsRemembered` reads
     };
     QList<Holder> holders;
-    for (Server_Player *controller : serverrules::livePlayers(game)) {
+    const QList<Server_Player *> livePlayers = serverrules::livePlayers(game);
+    std::optional<bool> typesMutable;
+    for (Server_Player *controller : livePlayers) {
         const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
         if (!table) {
             continue;
@@ -192,6 +272,27 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                 if (!restriction.isSupported()) {
                     continue;
                 }
+                if (restriction.condition.conditional) {
+                    const rules::CardFace *sourceFace = serverrules::faceOf(library, source);
+                    if (!typesMutable) {
+                        typesMutable = serverrules::anyTypeChangingStatic(livePlayers, library);
+                    }
+                    const rules::BoardView board =
+                        serverrules::buildBoard(livePlayers, library, controller, source, *typesMutable);
+                    const rules::Match gate = restriction.condition.evaluate(
+                        restriction.condition.measure(board, sourceFace ? sourceFace->svars : QMap<QString, QString>()));
+                    if (gate == rules::Match::Unknown) {
+                        if (!holder.fromEffect && !attacks.isEmpty()) {
+                            ctx.add(controllerId, source->getId(),
+                                    QStringLiteral("%1 has a %2 static whose condition can't be evaluated now; apply it by hand")
+                                        .arg(nameOf(source), ability.api));
+                        }
+                        continue;
+                    }
+                    if (gate == rules::Match::No) {
+                        continue;
+                    }
+                }
                 using R = rules::CombatRestriction;
                 for (const CombatAttack &attack : attacks) {
                     const Server_Card *attacker = cardOf(game, attack.attackerPlayerId, attack.attackerCardId);
@@ -200,7 +301,8 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                         matches(ctx, restriction.attacker, attacker, source, attack.attackerPlayerId, controllerId, holder.effect);
                     switch (restriction.kind) {
                         case R::CantAttack:
-                            if (attackerMatches && defenderMatches(ctx, restriction, attack, controllerId)) {
+                            if (attackerMatches && defenderMatches(ctx, restriction, attack, controllerId) &&
+                                !unlessDefenderAllows(ctx, restriction, attack, controller, source)) {
                                 ctx.add(attack.attackerPlayerId, attack.attackerCardId,
                                         QStringLiteral("%1 can't attack because of %2")
                                             .arg(nameOf(attacker), nameOf(source)));
@@ -307,4 +409,47 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
         ctx.issues.append({-1, -1, QStringLiteral("%1 more combat restrictions not shown").arg(ctx.total - ctx.issues.size())});
     }
     return ctx.issues;
+}
+
+bool combatIgnoresDefender(Server_Game *game,
+                           const rules::CardScriptLibrary &library,
+                           const Server_Card *attacker,
+                           int attackerPlayerId)
+{
+    if (!game->getAutomateCardEffects()) {
+        return false;
+    }
+    Context ctx{game, library, {}, 0};
+    const QList<Server_Player *> livePlayers = serverrules::livePlayers(game);
+    std::optional<bool> typesMutable;
+    for (Server_Player *controller : livePlayers) {
+        for (const Server_Card *source : serverrules::permanentsOf(controller)) {
+            const rules::CardFace *face = source->getFaceDown() ? nullptr : serverrules::faceOf(library, source);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &ability : face->statics) {
+                const rules::CombatRestriction restriction = rules::CombatRestriction::parse(ability);
+                if (restriction.kind != rules::CombatRestriction::IgnoreDefender || !restriction.isSupported() ||
+                    !restriction.condition.unmeasurable(face->svars).isEmpty()) {
+                    continue;
+                }
+                if (restriction.condition.conditional) {
+                    if (!typesMutable) {
+                        typesMutable = serverrules::anyTypeChangingStatic(livePlayers, library);
+                    }
+                    const rules::BoardView board =
+                        serverrules::buildBoard(livePlayers, library, controller, source, *typesMutable);
+                    if (restriction.condition.evaluate(restriction.condition.measure(board, face->svars)) !=
+                        rules::Match::Yes) {
+                        continue;
+                    }
+                }
+                if (matches(ctx, restriction.attacker, attacker, source, attackerPlayerId, controller->getPlayerId())) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
 }

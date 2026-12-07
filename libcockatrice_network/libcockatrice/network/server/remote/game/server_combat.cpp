@@ -509,7 +509,8 @@ QString declareAttacker(Server_Game *game,
         if (typesOf(library, card, types) && !types.contains(QStringLiteral("Creature"))) {
             return QStringLiteral("%1 is not a creature").arg(name);
         }
-        if (hasKeyword(library, card, QStringLiteral("Defender"))) {
+        if (hasKeyword(library, card, QStringLiteral("Defender")) &&
+            !combatIgnoresDefender(game, library, card, playerId)) {
             return QStringLiteral("%1 has defender").arg(name);
         }
     }
