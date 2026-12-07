@@ -226,6 +226,9 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredPlayer = true;
             scope.hasLifeAmount = true;
             break;
+        case TriggerSpec::Event::RingTemptsPlayer:
+            scope.hasTriggeredPlayer = true;
+            break;
         case TriggerSpec::Event::Discarded:
         case TriggerSpec::Event::Cycled:
             scope.hasTriggeredCardFacts = true;
@@ -259,6 +262,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredCardController = true;
             break;
         case TriggerSpec::Event::BecomeMonstrous:
+        case TriggerSpec::Event::RingTempts:
             scope.hasTriggeredCardFacts = true;
             scope.hasTriggeredCardController = true;
             break;

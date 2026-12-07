@@ -134,6 +134,7 @@ void registerSacrificedTrigger(TriggerModeRegistry &registry);
 void registerTapsForManaTrigger(TriggerModeRegistry &registry);
 void registerTurnFaceUpTrigger(TriggerModeRegistry &registry);
 void registerBecomeMonstrousTrigger(TriggerModeRegistry &registry);
+void registerRingTemptsTrigger(TriggerModeRegistry &registry);
 
 } // namespace rules
 

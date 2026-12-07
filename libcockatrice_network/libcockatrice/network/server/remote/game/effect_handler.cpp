@@ -14,6 +14,8 @@ std::shared_ptr<const EffectHandler> makeSeekHandler();
 std::shared_ptr<const EffectHandler> makeMakeCardHandler();
 // RING-VENTURE
 std::shared_ptr<const EffectHandler> makeVentureHandler();
+// RING-TEMPTS
+std::shared_ptr<const EffectHandler> makeRingTemptsHandler();
 } // namespace effecthandlers
 
 QStringList EffectHandler::targetZones() const
@@ -55,6 +57,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeDiscoverHandler());
     add(effecthandlers::makeSeekHandler());
     add(effecthandlers::makeVentureHandler());
+    add(effecthandlers::makeRingTemptsHandler());
     add(effecthandlers::makeMakeCardHandler());
     add(effecthandlers::makeCascadeHandler());
     add(effecthandlers::makeZoneAllHandler());
