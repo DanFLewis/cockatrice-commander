@@ -653,7 +653,11 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         if ((key == QLatin1String("ValidCards") || key == QLatin1String("DiscardValid") ||
              key == QLatin1String("SacValid")) &&
             allowed.contains(key)) {
-            for (const QString &part : ValidSelector::parse(value).unsupported) {
+            // VALID-TAIL: a DestroyAll reads SVar X for `cmcEQX` style tests when the server can compute it.
+            const bool selectorX = ability.api == QLatin1String("DestroyAll") && svars &&
+                                   svars->contains(QStringLiteral("X")) &&
+                                   CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported();
+            for (const QString &part : ValidSelector::parse(value, selectorX).unsupported) {
                 reasons.append(QStringLiteral("valid:") + part);
             }
             continue;
