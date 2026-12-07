@@ -115,6 +115,12 @@ QString hiddenPumpKeyword(const QString &keyword);
 /// (protection, `Hexproof:Card.Red`, unknown words) is appended to @p unsupported when given.
 QStringList pumpKeywords(const QString &kw, QStringList *unsupported = nullptr);
 
+/// PLAYER-PROTECTION: the keyword a player-subject Pump gives the player.
+inline constexpr const char *kPlayerProtectionKeyword = "Protection from everything";
+/// True for `DB$ Pump | Defined$ You | KW$ Protection from everything`: the caster gains protection from everything
+/// for the duration (damage to the player is prevented). Any other player-subject pump stays manual.
+bool isPlayerProtectionPump(const ScriptAbility &ability);
+
 /// Parameter keys that never change what a card does (AI hints, display text).
 bool isIgnoredParam(const QString &key);
 

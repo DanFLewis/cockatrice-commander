@@ -367,7 +367,11 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         return definedPlayerSupported(who, triggerScope) ||
                (who == QLatin1String("TargetedController") && targetAvailable);
     };
+    const bool playerProtection = isPlayerProtectionPump(ability);
     for (const auto &[key, value] : ability.params) {
+        if (playerProtection && (key == QLatin1String("Defined") || key == QLatin1String("KW"))) {
+            continue; // PLAYER-PROTECTION: read by isPlayerProtectionPump
+        }
         if (ability.kind != QLatin1String("AB") &&
             (key == QLatin1String("ActivationLimit") || key == QLatin1String("SorcerySpeed"))) {
             // ACTIVATION-LIMIT: enforced only where an activated ability is activated
@@ -1199,6 +1203,14 @@ QStringList checkLinkParams(const ScriptAbility &ability, const QSet<QString> &a
     QStringList reasons;
     checkParams(ability, allowed, reasons, playerChosen, svars);
     return reasons;
+}
+
+bool isPlayerProtectionPump(const ScriptAbility &ability)
+{
+    return ability.api == QLatin1String("Pump") && !ability.has(QStringLiteral("ValidTgts")) &&
+           ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("You") &&
+           ability.param(QStringLiteral("KW")).trimmed() == QLatin1String(kPlayerProtectionKeyword) &&
+           !ability.has(QStringLiteral("NumAtt")) && !ability.has(QStringLiteral("NumDef"));
 }
 
 QString hiddenPumpKeyword(const QString &keyword)
