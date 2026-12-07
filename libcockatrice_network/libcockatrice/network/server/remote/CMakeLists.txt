@@ -126,6 +126,7 @@ add_library(
   game/server_mana.cpp
   game/server_morph.cpp
   game/server_granted_abilities.cpp
+  game/server_control_statics.cpp
   game/server_keyword_statics.cpp
   game/server_play_permissions.cpp
   game/server_top_card_statics.cpp

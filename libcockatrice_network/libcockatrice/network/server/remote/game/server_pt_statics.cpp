@@ -1,6 +1,7 @@
 #include "server_pt_statics.h"
 
 #include "server_card.h"
+#include "server_control_statics.h"
 #include "server_cardzone.h"
 #include "server_counter.h"
 #include "server_effect_statics.h"
@@ -69,6 +70,7 @@ void recomputePtStatics(Server_Game *game,
     if (uncertain) {
         uncertain->clear();
     }
+    syncControlStatics(game, library, ges); // layer 2 (control) before layer 7 (P/T)
     const QList<Server_Player *> players = serverrules::livePlayers(game);
     const bool typesMutable = serverrules::anyTypeChangingStatic(players, library);
 

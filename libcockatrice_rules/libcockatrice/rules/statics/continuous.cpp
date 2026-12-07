@@ -2,6 +2,7 @@
 
 #include "../ability_grant.h"
 #include "../card_script.h"
+#include "../control_static.h"
 #include "../keyword_grant.h"
 #include "../mana_ability.h"
 #include "../pt_static.h"
@@ -78,6 +79,8 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
          (kAbilityGrantsRun || (kManaGrantsRun && abilityGrant.manaOnly) ||
           (kTriggerGrantsRun && abilityGrant.triggerOnly) || (kActivatedGrantsRun && abilityGrant.activatedOnly) ||
           (kManaGrantsRun && kTriggerGrantsRun && kActivatedGrantsRun && abilityGrant.runs)));
+    // CONT-GRANTS-3: `AffectedDefined$ Enchanted | GainControl$ You` is run by the server.
+    const bool controlRuns = ability.has(QStringLiteral("GainControl")) && controlStaticRuns(ControlSpec::parse(ability));
     static const QSet<QString> allowed = {"Affected", "AffectedZone", "AddPower", "AddToughness"};
     // The generic AffectedDefined / AddKeyword reasons only stand when nothing more specific explains the refusal:
     // a readable AffectedDefined or a keyword grant that fails for another key is that key's problem.
@@ -103,6 +106,8 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             for (const QString &part : ValidSelector::parse(value).unsupported) {
                 reasons.append(QStringLiteral("valid:") + part);
             }
+        } else if (controlRuns && (key == QLatin1String("GainControl") || key == QLatin1String("AffectedDefined"))) {
+            continue; // CONT-GRANTS-3: the server moves the enchanted permanent (Server_ControlStatics)
         } else if (grantOk && (key == QLatin1String("AddKeyword") || key == QLatin1String("AffectedDefined") ||
                                key == QLatin1String("EffectZone"))) {
             continue; // KeywordGrant has checked these

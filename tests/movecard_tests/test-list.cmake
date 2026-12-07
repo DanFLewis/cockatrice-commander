@@ -39,6 +39,7 @@ set(MOVECARD_STANDARD_TESTS
   cont_addability_test
   cont_addtrigger_test
   cont_grants2_test
+  cont_grants3_test
   convoke_test
   copy_permanent_test
   copy_spell_test
