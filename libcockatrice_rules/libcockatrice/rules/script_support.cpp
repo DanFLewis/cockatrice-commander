@@ -404,7 +404,10 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
     const bool targetAvailable = hasTarget || ability.has(QStringLiteral("ValidTgts"));
     auto playerSupported = [&](const QString &who) {
         return definedPlayerSupported(who, triggerScope) ||
-               (who == QLatin1String("TargetedController") && targetAvailable);
+               (who == QLatin1String("TargetedController") && targetAvailable) ||
+               (who == QLatin1String("Targeted") && hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
+                (ability.api == QLatin1String("LoseLife") || ability.api == QLatin1String("GainLife") ||
+                 ability.api == QLatin1String("DealDamage")));
     };
     const bool playerProtection = isPlayerProtectionPump(ability);
     for (const auto &[key, value] : ability.params) {
