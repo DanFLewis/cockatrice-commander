@@ -17,9 +17,19 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::Phase;
     bool ready = true;
-    static const QSet<QString> knownPhase = {"Phase", "ValidPlayer", "Execute", "TriggerZones", "OptionalDecider",
-                                           "CheckSVar", "SVarCompare", "IsPresent", "PresentCompare", "PresentZone", "Condition",
-                                           "WerewolfTransformCondition", "WerewolfUntransformCondition"};
+    static const QSet<QString> knownPhase = {"Phase",
+                                             "ValidPlayer",
+                                             "Execute",
+                                             "TriggerZones",
+                                             "OptionalDecider",
+                                             "CheckSVar",
+                                             "SVarCompare",
+                                             "IsPresent",
+                                             "PresentCompare",
+                                             "PresentZone",
+                                             "Condition",
+                                             "WerewolfTransformCondition",
+                                             "WerewolfUntransformCondition"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary")) {
@@ -33,8 +43,8 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
         }
     }
     // Forge spells the end step "End of Turn" and "End Of Turn".
-    static const QHash<QString, int> phases = {{"Upkeep", 1},      {"Draw", 2},      {"Main1", 3},
-                                               {"BeginCombat", 4}, {"EndCombat", 8}, {"Main2", 9},
+    static const QHash<QString, int> phases = {{"Upkeep", 1},       {"Draw", 2},        {"Main1", 3},
+                                               {"BeginCombat", 4},  {"EndCombat", 8},   {"Main2", 9},
                                                {"End of Turn", 10}, {"End Of Turn", 10}};
     spec.phase = phases.value(trigger.param(QStringLiteral("Phase")).trimmed(), -1);
     if (spec.phase < 0) {
@@ -57,8 +67,8 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
     // zones a trigger names; TriggerSpec::watchZones carries them). A zone list may mix them with the battlefield.
     for (const QString &raw : zones.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         const QString zone = raw.trimmed();
-        if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Graveyard") && zone != QLatin1String("Exile") &&
-            zone != QLatin1String("Command")) {
+        if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Graveyard") &&
+            zone != QLatin1String("Exile") && zone != QLatin1String("Command")) {
             spec.unsupported.append(QStringLiteral("trigger-param:Phase.TriggerZones"));
             ready = false;
             break;
