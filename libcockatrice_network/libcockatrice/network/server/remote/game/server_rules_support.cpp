@@ -219,6 +219,16 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     facts.dealtDamage = card->getDamage() > 0;
     facts.attachedKnown = true;
     facts.attached = card->getParentCard() != nullptr;
+    // THIS-TURN-ENTERED: read the turn history's record of the card; unknown outside a game or with automation off.
+    if (card->getZone() && card->getZone()->getPlayer() && card->getZone()->getPlayer()->getGame() &&
+        card->getZone()->getPlayer()->getGame()->getAutomateCardEffects()) {
+        const auto history = card->getZone()->getPlayer()->getGame()->getTurnHistory();
+        facts.enteredKnown = true;
+        if (history && history->entered.contains(reinterpret_cast<quintptr>(card))) {
+            facts.enteredThisTurn = true;
+            facts.enteredFromZone = history->entered.value(reinterpret_cast<quintptr>(card));
+        }
+    }
     bool attachmentsKnown = true;
     for (const Server_Card *attachment : card->getAttachedCards()) {
         const rules::CardFace *attachedFace = faceOf(library, attachment);
