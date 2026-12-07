@@ -412,7 +412,8 @@ rules::BoardView buildBoard(const QList<Server_Player *> &players,
                 if (!serverrules::exists(card)) {
                     continue; // PHASING: a phased-out permanent is not counted or matched
                 }
-                rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == source);
+                rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == source,
+                                                              source && source->getParentCard() == card);
                 if (card->getFaceDown()) {
                     facts.typesKnown = false;
                     facts.types.clear();
