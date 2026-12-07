@@ -100,14 +100,16 @@ const char *kLocket = "Name:Test Locket\nManaCost:1\nTypes:Artifact\n"
 const char *kPriceyBlade = "Name:Test Pricey Blade\nManaCost:1\nTypes:Artifact Equipment\nK:Equip:2:Creature.YouCtrl:creature you control:ReduceCost$ Y:Test\n";
 
 // CANTATTACH: real-card scripts, verbatim.
-const char *kNaginata = "Name:O-Naginata\nManaCost:1\nTypes:Artifact Equipment\nK:Equip:2\n"
-                        "S:Mode$ CantAttach | ValidCard$ Card.Self | Target$ Creature.powerLT3 | Description$ CARDNAME can "
-                        "be attached only to a creature with power 3 or greater.\n"
-                        "S:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddPower$ 3 | AddKeyword$ "
-                        "Trample | Description$ Equipped creature gets +3/+0 and has trample.\n";
-const char *kBrawler = "Name:Goblin Brawler\nManaCost:2 R\nTypes:Creature Goblin Warrior\nPT:2/2\nK:First Strike\n"
-                       "S:Mode$ CantAttach | ValidCard$ Card.Equipment | Target$ Card.Self | Description$ CARDNAME can't "
-                       "be equipped.\n";
+const char *kNaginata =
+    "Name:O-Naginata\nManaCost:1\nTypes:Artifact Equipment\nK:Equip:2\n"
+    "S:Mode$ CantAttach | ValidCard$ Card.Self | Target$ Creature.powerLT3 | Description$ CARDNAME can "
+    "be attached only to a creature with power 3 or greater.\n"
+    "S:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddPower$ 3 | AddKeyword$ "
+    "Trample | Description$ Equipped creature gets +3/+0 and has trample.\n";
+const char *kBrawler =
+    "Name:Goblin Brawler\nManaCost:2 R\nTypes:Creature Goblin Warrior\nPT:2/2\nK:First Strike\n"
+    "S:Mode$ CantAttach | ValidCard$ Card.Equipment | Target$ Card.Self | Description$ CARDNAME can't "
+    "be equipped.\n";
 const char *kHillGiant = "Name:Hill Giant\nManaCost:3 R\nTypes:Creature Giant\nPT:3/3\n";
 
 std::string makeDeck()

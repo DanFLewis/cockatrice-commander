@@ -87,25 +87,28 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"mithril", "Name:Mithril Coat\nManaCost:3\nTypes:Legendary Artifact Equipment\nK:Flash\nK:Indestructible\n"
-                "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigAttach | "
-                "TriggerDescription$ When CARDNAME enters, attach it to target legendary creature you control.\n"
-                "SVar:TrigAttach:DB$ Attach | ValidTgts$ Creature.YouCtrl+Legendary | TgtPrompt$ Select target legendary "
-                "creature you control.\n"
-                "S:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddKeyword$ Indestructible | "
-                "Description$ Equipped creature has indestructible.\nK:Equip:3\n"},
-    {"cloak", "Name:Cloak and Dagger\nManaCost:2\nTypes:Kindred Artifact Rogue Equipment\nK:Equip:3\n"
-              "S:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddPower$ 2 | AddKeyword$ Shroud | "
-              "Description$ Equipped creature gets +2/+0 and has shroud.\n"
-              "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.Rogue | TriggerZones$ "
-              "Battlefield | Execute$ TrigAttach | OptionalDecider$ You | TriggerDescription$ Whenever a Rogue creature "
-              "enters, you may attach CARDNAME to it.\n"
-              "SVar:TrigAttach:DB$ Attach | Defined$ TriggeredCardLKICopy\n"},
-    {"battlemaster", "Name:Vulshok Battlemaster\nManaCost:4 R\nTypes:Creature Human Warrior\nPT:2/2\nK:Haste\n"
-                     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ "
-                     "TrigAttachAll | TriggerDescription$ When CARDNAME enters, attach all Equipment on the battlefield "
-                     "to it.\n"
-                     "SVar:TrigAttachAll:DB$ Attach | Object$ Valid Equipment | Defined$ Self\n"},
+    {"mithril",
+     "Name:Mithril Coat\nManaCost:3\nTypes:Legendary Artifact Equipment\nK:Flash\nK:Indestructible\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigAttach | "
+     "TriggerDescription$ When CARDNAME enters, attach it to target legendary creature you control.\n"
+     "SVar:TrigAttach:DB$ Attach | ValidTgts$ Creature.YouCtrl+Legendary | TgtPrompt$ Select target legendary "
+     "creature you control.\n"
+     "S:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddKeyword$ Indestructible | "
+     "Description$ Equipped creature has indestructible.\nK:Equip:3\n"},
+    {"cloak",
+     "Name:Cloak and Dagger\nManaCost:2\nTypes:Kindred Artifact Rogue Equipment\nK:Equip:3\n"
+     "S:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddPower$ 2 | AddKeyword$ Shroud | "
+     "Description$ Equipped creature gets +2/+0 and has shroud.\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.Rogue | TriggerZones$ "
+     "Battlefield | Execute$ TrigAttach | OptionalDecider$ You | TriggerDescription$ Whenever a Rogue creature "
+     "enters, you may attach CARDNAME to it.\n"
+     "SVar:TrigAttach:DB$ Attach | Defined$ TriggeredCardLKICopy\n"},
+    {"battlemaster",
+     "Name:Vulshok Battlemaster\nManaCost:4 R\nTypes:Creature Human Warrior\nPT:2/2\nK:Haste\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ "
+     "TrigAttachAll | TriggerDescription$ When CARDNAME enters, attach all Equipment on the battlefield "
+     "to it.\n"
+     "SVar:TrigAttachAll:DB$ Attach | Object$ Valid Equipment | Defined$ Self\n"},
     {"finesse", "Name:Aura Finesse\nManaCost:U\nTypes:Instant\n"
                 "A:SP$ TargetOnly | ValidTgts$ Aura.YouCtrl | TgtPrompt$ Select target aura you control | SubAbility$ "
                 "FinesseAttach | StackDescription$ None | SpellDescription$ Attach target Aura you control to target "
@@ -126,13 +129,14 @@ const char *kScripts[][2] = {
                    "an additional {G}.\n"
                    "SVar:TrigMana:DB$ ManaReflected | ColorOrType$ Type | Produced$ G | Defined$ TriggeredActivator\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
-    {"consecrate", "Name:Consecrate Land\nManaCost:W\nTypes:Enchantment Aura\nK:Enchant:Land\n"
-                   "SVar:AttachAILogic:Pump\n"
-                   "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Land | AddKeyword$ Indestructible | "
-                   "Description$ Enchanted land has indestructible.\n"
-                   "S:Mode$ CantAttach | ValidCard$ Aura.Other | Target$ Land.EnchantedBy | Description$ Enchanted land "
-                   "can't be enchanted by other Auras.\n"
-                   "SVar:NonStackingAttachEffect:True\n"},
+    {"consecrate",
+     "Name:Consecrate Land\nManaCost:W\nTypes:Enchantment Aura\nK:Enchant:Land\n"
+     "SVar:AttachAILogic:Pump\n"
+     "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Land | AddKeyword$ Indestructible | "
+     "Description$ Enchanted land has indestructible.\n"
+     "S:Mode$ CantAttach | ValidCard$ Aura.Other | Target$ Land.EnchantedBy | Description$ Enchanted land "
+     "can't be enchanted by other Auras.\n"
+     "SVar:NonStackingAttachEffect:True\n"},
     {"bears", "Name:Grizzly Bears\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"brawler", "Name:Goblin Brawler\nManaCost:2 R\nTypes:Creature Goblin Warrior\nPT:2/2\nK:First Strike\n"
                 "S:Mode$ CantAttach | ValidCard$ Card.Equipment | Target$ Card.Self | Description$ CARDNAME can't be "
@@ -142,9 +146,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Mithril Coat", "Cloak and Dagger", "Vulshok Battlemaster", "Aura Finesse", "Holy Strength",
-                             "Bonesplitter", "Isamaru, Hound of Konda", "Amphin Cutthroat", "Wild Growth", "Forest",
-                             "Goblin Brawler", "Consecrate Land"}) {
+    for (const char *name : {"Mithril Coat", "Cloak and Dagger", "Vulshok Battlemaster", "Aura Finesse",
+                             "Holy Strength", "Bonesplitter", "Isamaru, Hound of Konda", "Amphin Cutthroat",
+                             "Wild Growth", "Forest", "Goblin Brawler", "Consecrate Land"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }

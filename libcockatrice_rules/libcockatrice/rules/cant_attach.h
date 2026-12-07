@@ -22,13 +22,13 @@ namespace rules
 struct CantAttachStatic
 {
     bool present = false;
-    ValidSelector card;          ///< ValidCard$: what can't be attached
+    ValidSelector card; ///< ValidCard$: what can't be attached
     bool hasCard = false;
-    ValidSelector target;        ///< Target$: what it can't be attached to
+    ValidSelector target; ///< Target$: what it can't be attached to
     bool hasTarget = false;
-    ValidSelector cardToTarget;  ///< ValidCardToTarget$ (read, never enough on its own: a reason)
+    ValidSelector cardToTarget; ///< ValidCardToTarget$ (read, never enough on its own: a reason)
     bool hasCardToTarget = false;
-    StaticCondition condition;   ///< IsPresent$ / CheckSVar$ gates
+    StaticCondition condition; ///< IsPresent$ / CheckSVar$ gates
     QStringList reasons;
 
     [[nodiscard]] bool isSupported() const

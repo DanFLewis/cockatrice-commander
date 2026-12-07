@@ -14,8 +14,8 @@ CantAttachStatic CantAttachStatic::parse(const ScriptAbility &ability)
     out.present = true;
 
     static const QSet<QString> plain = {"Mode", "Description", "Secondary", "EffectZone", "ValidCard", "Target"};
-    static const QSet<QString> conditionKeys = {"Condition", "CheckSVar", "SVarCompare", "IsPresent", "PresentCompare",
-                                                "PresentZone"};
+    static const QSet<QString> conditionKeys = {"Condition", "CheckSVar",      "SVarCompare",
+                                                "IsPresent", "PresentCompare", "PresentZone"};
     for (const auto &[key, value] : ability.params) {
         Q_UNUSED(value);
         if (!plain.contains(key) && !conditionKeys.contains(key) && key != QLatin1String("ValidCardToTarget")) {

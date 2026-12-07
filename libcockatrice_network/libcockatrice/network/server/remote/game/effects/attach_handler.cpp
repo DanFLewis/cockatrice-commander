@@ -11,11 +11,10 @@
 #include "../server_cardzone.h"
 #include "../server_game.h"
 #include "../server_keyword_statics.h"
+#include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
-
 #include "server_response_containers.h"
-#include "../server_mutators.h"
 
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -261,9 +260,10 @@ QString cantAttachRefusal(Server_Game *game,
                                              subject == card, card->getParentCard() == subject, card);
                     return selector.matches(facts);
                 };
-                QList<rules::Match> parts = {judge(spec.hasCard, spec.card, attacher, attacherController),
-                                             judge(spec.hasTarget, spec.target, host, hostController),
-                                             judge(spec.hasCardToTarget, spec.cardToTarget, attacher, attacherController)};
+                QList<rules::Match> parts = {
+                    judge(spec.hasCard, spec.card, attacher, attacherController),
+                    judge(spec.hasTarget, spec.target, host, hostController),
+                    judge(spec.hasCardToTarget, spec.cardToTarget, attacher, attacherController)};
                 if (spec.condition.conditional) {
                     rules::Match met = rules::Match::Unknown;
                     if (spec.condition.reasons.isEmpty()) {
@@ -281,7 +281,8 @@ QString cantAttachRefusal(Server_Game *game,
                     return QStringLiteral("%1 can't be attached to %2: %3 forbids it")
                         .arg(nameOf(attacher), nameOf(host), nameOf(card));
                 }
-                return QStringLiteral("%1 may stop %2 being attached to %3, which the server can't tell; attach it by hand")
+                return QStringLiteral(
+                           "%1 may stop %2 being attached to %3, which the server can't tell; attach it by hand")
                     .arg(nameOf(card), nameOf(attacher), nameOf(host));
             }
         }
@@ -414,7 +415,8 @@ public:
             if (const QString protection = protectionRefusal(*ctx.library, ctx.targetCard, source); !protection.isEmpty()) {
                 return protection;
             }
-            if (const QString rule = cantAttachRefusal(ctx.game, *ctx.library, source, ctx.targetCard); !rule.isEmpty()) {
+            if (const QString rule = cantAttachRefusal(ctx.game, *ctx.library, source, ctx.targetCard);
+                !rule.isEmpty()) {
                 return rule;
             }
             out.effects.append(std::make_shared<EquipEffect>(ctx.caster, source, ctx.targetCard, ctx.targetController));

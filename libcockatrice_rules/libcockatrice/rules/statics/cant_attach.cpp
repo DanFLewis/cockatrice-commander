@@ -1,6 +1,6 @@
-#include "static_checks.h"
-
 #include "../cant_attach.h"
+
+#include "static_checks.h"
 
 namespace rules
 {
