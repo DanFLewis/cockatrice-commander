@@ -99,6 +99,13 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // run VoteTiedAbility$, or each tied one). Vote counts (StoreVoteNum$), secret, card and player votes stay
         // manual.
         {"Vote", {"Defined", "Choices", "VoteTiedAbility"}},
+        // MINIGAMES-2: Clash with one opponent (the winner's WinSubAbility$ or OtherwiseSubAbility$ runs); TwoPiles
+        // separates the cards an earlier link remembered (`DefinedCards$ Remembered`) and runs ChosenPile$ /
+        // UnchosenPile$ on each pile.
+        {"Clash", {"WinSubAbility", "OtherwiseSubAbility", "ClashMoves", "ClashLog"}},
+        {"TwoPiles",
+         {"Defined", "DefinedCards", "Separator", "Chooser", "ChosenPile", "UnchosenPile", "AILogic",
+          "StackDescription", "PileStep"}},
         // Prompts, slice S2: the affected player picks the cards to discard from their hand (Mode$ TgtChoose
         // only) or the permanents to sacrifice. Sacrifice needs an explicit SacValid$ (Forge's default is Self).
         {"Discard",
@@ -577,6 +584,19 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             }
             continue;
         }
+        if (ability.api == QLatin1String("TwoPiles") && allowed.contains(key)) {
+            // MINIGAMES-2: the player words are You and Opponent; the sub-ability SVars are checked as chains.
+            const QString v = value.trimmed();
+            if (key == QLatin1String("Defined") && v != QLatin1String("You")) {
+                reasons.append(QStringLiteral("defined:TwoPiles.") + v);
+            } else if ((key == QLatin1String("Separator") || key == QLatin1String("Chooser")) &&
+                       v != QLatin1String("You") && v != QLatin1String("Opponent")) {
+                reasons.append(QStringLiteral("defined:TwoPiles.") + v);
+            } else if (key == QLatin1String("DefinedCards") && v != QLatin1String("Remembered")) {
+                reasons.append(QStringLiteral("param:TwoPiles.DefinedCards"));
+            }
+            continue;
+        }
         if (ability.api == QLatin1String("Vote") && key == QLatin1String("Defined")) {
             if (value.trimmed() != QLatin1String("Player")) {
                 reasons.append(QStringLiteral("defined:Vote.") + value.trimmed()); // only "each player votes"
@@ -922,6 +942,46 @@ void checkChain(const CardFace &face,
              api == QLatin1String("Sacrifice") || (registered && registered->changesBoard)) &&
             flow.board.isEmpty()) {
             flow.board = name;
+        }
+    }
+    if (ability.api == QLatin1String("Clash") || ability.api == QLatin1String("TwoPiles")) {
+        // MINIGAMES-2: each sub-ability is checked on its own, like a Vote choice. Clash and TwoPiles expand while the
+        // chain is planned, before any arrow could be drawn, so a targeted sub-ability stays manual.
+        const bool clash = ability.api == QLatin1String("Clash");
+        if (!clash && !ability.has(QStringLiteral("DefinedCards"))) {
+            reasons.append(QStringLiteral("param:TwoPiles.DefinedCards"));
+        }
+        if (!clash && !ability.has(QStringLiteral("Separator"))) {
+            reasons.append(QStringLiteral("param:TwoPiles.Separator"));
+        }
+        if (ability.has(QStringLiteral("ValidTgts"))) {
+            reasons.append(QStringLiteral("param:%1.ValidTgts").arg(ability.api));
+        }
+        const QStringList keys =
+            clash ? QStringList{"WinSubAbility", "OtherwiseSubAbility"} : QStringList{"ChosenPile", "UnchosenPile"};
+        for (const QString &key : keys) {
+            if (!ability.has(key)) {
+                continue;
+            }
+            const QString name = ability.param(key).trimmed();
+            if (!face.svars.contains(name)) {
+                reasons.append(QStringLiteral("svar-missing:") + name);
+                continue;
+            }
+            const ScriptAbility subLink = ScriptAbility::parse(face.svars.value(name));
+            if (subLink.has(QStringLiteral("ValidTgts"))) {
+                reasons.append(QStringLiteral("param:%1.targetedSub").arg(ability.api));
+            }
+            int subTargeted = 0;
+            bool subChosen = playerChosen;
+            ChainFlow subFlow = flow;
+            checkChain(face, subLink, reasons, subTargeted, subChosen, subFlow, depth + 1, triggerScope);
+            if (flow.hand.isEmpty()) {
+                flow.hand = subFlow.hand;
+            }
+            if (flow.board.isEmpty()) {
+                flow.board = subFlow.board;
+            }
         }
     }
     if (ability.api == QLatin1String("Vote")) {

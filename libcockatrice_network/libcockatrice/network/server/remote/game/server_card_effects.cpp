@@ -7,6 +7,7 @@
 #include "effect_support.h"
 #include "effects/earlier_targets.h"
 #include "effects/link_condition_gate.h"
+#include "effects/minigame_expand.h"
 #include "effects/resolve_arms.h"
 #include "effects/token_replace.h"
 #include "effects/vote_expand.h"
@@ -1797,6 +1798,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
                 self(self, branchLink, depth + 1);
             }
+        } else if (linkCheck.isEmpty() &&
+                   minigames::expand(
+                       link, face, library, caster, players, chain, ask,
+                       [&](const auto &b) { self(self, b, depth + 1); }, halted, prompts.refusal)) {
         } else if (voteexpand::splice(
                        link, face, caster, players, ask, [&](const auto &b) { self(self, b, depth + 1); }, halted,
                        prompts.refusal)) {
