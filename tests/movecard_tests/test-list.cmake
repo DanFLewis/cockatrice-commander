@@ -101,6 +101,7 @@ set(MOVECARD_STANDARD_TESTS
   mana_sub_test
   mana_test
   manual_token_trigger_test
+  may_look_at_test
   morph_test
   multi_targets_test
   multiply_counter_test

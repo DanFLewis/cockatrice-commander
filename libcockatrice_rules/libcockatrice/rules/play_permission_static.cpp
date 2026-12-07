@@ -34,7 +34,13 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
                    key == QLatin1String("RaiseCost")) {
             result.reasons.append(QStringLiteral("mayplay:alt-cost"));
         } else if (key == QLatin1String("MayLookAt")) {
-            result.reasons.append(QStringLiteral("mayplay:look-at"));
+            const LookTopStatic look = LookTopStatic::parse(ability);
+            if (!look.isSupported()) {
+                result.reasons.append(QStringLiteral("mayplay:look-at")); // the look part stays manual
+            } else if (look.show != LookTopStatic::Show::Reveal) {
+                // Seen only by its controller: playing from the top needs a public top card (server_play_permissions).
+                result.reasons.append(QStringLiteral("mayplay:look-at-private"));
+            }
         } else if (key == QLatin1String("ValidSA")) {
             result.reasons.append(QStringLiteral("mayplay:valid-sa"));
         } else if (key == QLatin1String("MayPlayLimit")) {
@@ -86,6 +92,70 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
     result.affected = ValidSelector::parse(alternatives.join(QLatin1Char(',')));
     for (const QString &part : result.affected.unsupported) {
         result.reasons.append(QStringLiteral("valid:") + part);
+    }
+    return result;
+}
+
+LookTopStatic LookTopStatic::parse(const ScriptAbility &ability)
+{
+    LookTopStatic result;
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
+        !ability.has(QStringLiteral("MayLookAt"))) {
+        return result;
+    }
+    result.present = true;
+
+    const QString who = ability.param(QStringLiteral("MayLookAt")).trimmed();
+    if (who == QLatin1String("You")) {
+        result.show = Show::Look;
+    } else if (who == QLatin1String("Player")) {
+        result.show = Show::Reveal;
+    } else {
+        result.reasons.append(QStringLiteral("maylookat:who.") + who);
+    }
+
+    // MayPlay$ and its price words belong to PlayPermissionStatic, which judges them on the same line.
+    static const QSet<QString> allowed = {"Affected",  "AffectedZone", "EffectZone",
+                                          "MayLookAt", "Secondary",    "MayPlay"};
+    for (const auto &[key, value] : ability.params) {
+        Q_UNUSED(value);
+        if (isIgnoredParam(key) || allowed.contains(key) || key.startsWith(QLatin1String("MayPlay")) ||
+            key == QLatin1String("RaiseCost") || key == QLatin1String("ValidSA")) {
+            continue;
+        }
+        result.reasons.append(QStringLiteral("maylookat:param.") + key);
+    }
+
+    const QString zone = ability.param(QStringLiteral("AffectedZone")).trimmed();
+    if (zone != QLatin1String("Library")) {
+        result.reasons.append(QStringLiteral("maylookat:zone.") + (zone.isEmpty() ? QStringLiteral("none") : zone));
+    }
+    const QString effectZone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
+    if (effectZone != QLatin1String("Battlefield")) {
+        result.reasons.append(QStringLiteral("maylookat:effect-zone.") + effectZone);
+    }
+
+    // The library properties show the whole top card, so the selector must name the top card and nothing narrower:
+    // `Card.TopLibrary` plus at most one owner word, in either order.
+    const QString selector = ability.param(QStringLiteral("Affected")).trimmed();
+    if (!selector.startsWith(QLatin1String("Card.")) || selector.contains(QLatin1Char(','))) {
+        result.reasons.append(QStringLiteral("maylookat:selector"));
+        return result;
+    }
+    QStringList words = selector.mid(5).split(QLatin1Char('+'));
+    if (!words.removeOne(QStringLiteral("TopLibrary"))) {
+        result.reasons.append(QStringLiteral("maylookat:not-top"));
+        return result;
+    }
+    if (words.isEmpty()) {
+        result.allLibraries = true;
+    } else if (words.size() != 1 ||
+               (words.first() != QLatin1String("YouCtrl") && words.first() != QLatin1String("YouOwn"))) {
+        result.reasons.append(QStringLiteral("maylookat:selector.") + words.join(QLatin1Char('+')));
+    }
+    if (result.allLibraries && result.show == Show::Look) {
+        // "look at the top card of each library" has no per-player library property to stand on
+        result.reasons.append(QStringLiteral("maylookat:look-other-library"));
     }
     return result;
 }
