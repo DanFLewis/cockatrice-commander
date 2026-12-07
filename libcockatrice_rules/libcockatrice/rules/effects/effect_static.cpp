@@ -358,7 +358,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         }
         const CombatRestriction restriction = CombatRestriction::parse(ability);
         if (restriction.kind != CombatRestriction::None) {
-            if (restriction.isSupported() && restriction.kind != CombatRestriction::IgnoreDefender &&
+            if (restriction.isSupported() && !restriction.condition.conditional &&
+                restriction.unlessDefender.isEmpty() && restriction.kind != CombatRestriction::IgnoreDefender &&
                 restriction.manualModes.isEmpty()) {
                 usable = true;
             } else if (!restriction.manualModes.isEmpty()) {
