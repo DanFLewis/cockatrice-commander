@@ -97,13 +97,26 @@ const char *kScripts[][2] = {
                  "True | RememberRevealed$ True | SubAbility$ DBCleanup\n"
                  "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     {"showhand", "Name:Test Showhand\nManaCost:U\nTypes:Sorcery\nA:SP$ RevealHand | Defined$ You\n"},
+    {"revealone", "Name:Test Revealone\nManaCost:U\nTypes:Sorcery\n"
+                  "A:SP$ Reveal | Defined$ You | RevealValid$ Creature | RememberRevealed$ True | SubAbility$ DBDraw\n"
+                  "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ X | SubAbility$ DBCleanup\n"
+                  "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+                  "SVar:X:Remembered$Amount\n"},
+    {"revealany", "Name:Test Revealany\nManaCost:U\nTypes:Sorcery\n"
+                  "A:SP$ Reveal | Defined$ You | RevealValid$ Creature | AnyNumber$ True\n"},
+    {"revealland", "Name:Test Revealland\nManaCost:U\nTypes:Sorcery\n"
+                   "A:SP$ Reveal | Defined$ You | RevealValid$ Land | RememberRevealed$ True | SubAbility$ DBDraw\n"
+                   "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 2 | ConditionCheckSVar$ X | SubAbility$ DBCleanup\n"
+                   "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+                   "SVar:X:Remembered$Amount\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Rearrange", "Test Ponder", "Test Lookhand", "Test Showhand"}) {
+    for (const char *name : {"Test Rearrange", "Test Ponder", "Test Lookhand", "Test Showhand", "Test Revealone",
+                             "Test Revealany", "Test Revealland"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -411,6 +424,84 @@ TEST_F(RevealLookTest, LookAtAnOpponentsHandShowsItOnlyToTheCaster)
         ASSERT_EQ(answer(players[0], requestOf(next).prompt().prompt_id(), {}, last), Response::RespOk);
     }
     EXPECT_EQ(pendingId(), 0u);
+}
+
+TEST_F(RevealLookTest, RevealSupportCheck)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "DB$ Reveal | Defined$ You | RevealValid$ Card.Artifact+YouCtrl | AnyNumber$ True | "
+                  "RememberRevealed$ True | SubAbility$ X")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Reveal | RevealValid$ Dinosaur | Optional$ True")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Reveal | RevealValid$ Creature | NumCards$ 2")),
+              QStringList{});
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ Reveal | RevealValid$ Creature | Random$ True"))
+                    .contains(QStringLiteral("param:Random")) ||
+                !checkAbilityLink(ScriptAbility::parse("DB$ Reveal | RevealValid$ Creature | Random$ True")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Reveal | RevealDefined$ Self")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("DB$ Reveal | ValidTgts$ Player | RevealAllValid$ Card")).isEmpty());
+    EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Reveal")), nullptr);
+}
+
+TEST_F(RevealLookTest, RevealPicksOneMatchingCardTellsEveryoneAndRemembersIt)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Revealone");
+    fillHands(10); // mostly bears
+    Server_CardZone *hand = players[0]->getZones().value(ZoneNames::HAND);
+    const int handSize = hand->getCards().size();
+    const int libSize = players[0]->getZones().value(ZoneNames::DECK)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest full = requestOf(ges);
+    ASSERT_NE(pendingId(), 0u);
+    EXPECT_EQ(full.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    EXPECT_EQ(full.prompt().min(), 1u);
+    EXPECT_EQ(full.prompt().max(), 1u);
+    EXPECT_GE(full.prompt().options_size(), 3);
+    EXPECT_EQ(requestOf(ges, true).prompt().options_size(), 0); // others see no card in the prompt
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], full.prompt().prompt_id(), {0}, done), Response::RespOk);
+    const auto notices = noticesOf(done, Event_GameLogNotice::LIBRARY_LOOKED);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices[0].value(), 1);
+    EXPECT_NE(notices[0].reason().find("Test Bear"), std::string::npos); // everyone is told the name
+    // Remembered$Amount was 1, so one card was drawn; the revealed card never left the hand.
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::DECK)->getCards().size(), libSize - 1);
+    EXPECT_EQ(hand->getCards().size(), handSize + 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(hand->getCards().size(), handSize);
+}
+
+TEST_F(RevealLookTest, RevealAnyNumberMayPickNoneAndDoesNothingWithoutAValidCard)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Revealany");
+    Server_Card *landSpell = cast(players[1], "Test Revealland");
+    fillHands(10);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest full = requestOf(ges);
+    EXPECT_EQ(full.prompt().min(), 0u);
+    EXPECT_GE(full.prompt().max(), 2u);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], full.prompt().prompt_id(), {0, 1}, done), Response::RespOk);
+    const auto notices = noticesOf(done, Event_GameLogNotice::LIBRARY_LOOKED);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices[0].value(), 2);
+    EXPECT_EQ(pendingId(), 0u);
+
+    // No land in hand: nothing is asked or revealed, and the remembered amount is 0 so the Draw is skipped.
+    const int handSize = players[1]->getZones().value(ZoneNames::HAND)->getCards().size();
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[1], landSpell, ges2), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_TRUE(noticesOf(ges2, Event_GameLogNotice::LIBRARY_LOOKED).isEmpty());
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::HAND)->getCards().size(), handSize);
 }
 
 } // namespace

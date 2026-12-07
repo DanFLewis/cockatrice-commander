@@ -5,7 +5,8 @@
 // rechecked when the effect runs; if the library moved on the effect is skipped and a notice says so. Undo restores the
 // first order; a shuffle can't be undone. RevealHand: each named player's hand is shown to everyone in a notice, or
 // (`Look$ True`) to the caster only through a prompt. The cards can be remembered for the links after it. Nothing
-// moves, so there is nothing to undo.
+// moves, so there is nothing to undo. Reveal: the named player picks cards from their hand matching RevealValid$ and
+// every player is told which; they can be remembered for the links after it. Also nothing to undo.
 
 #include "../effect_handler.h"
 #include "../effect_support.h"
@@ -14,6 +15,7 @@
 #include "../server_game.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
+#include "../server_rules_support.h"
 #include "choice_handlers.h"
 
 #include <QHash>
@@ -21,6 +23,7 @@
 #include <libcockatrice/protocol/pb/command_shuffle.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -202,6 +205,35 @@ private:
     QString spellName;
 };
 
+class RevealCardsEffect : public PlannedEffect
+{
+public:
+    RevealCardsEffect(Server_Player *_caster, Server_Player *_owner, QStringList _names, QString _spellName)
+        : caster(_caster), owner(_owner), names(std::move(_names)), spellName(std::move(_spellName))
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &) override
+    {
+        // The cards stay where they are, so the notice is the whole effect and there is nothing to undo.
+        Event_GameLogNotice notice;
+        notice.set_notice_type(Event_GameLogNotice::LIBRARY_LOOKED);
+        notice.set_card_name(spellName.toStdString());
+        notice.set_zone_name(ZoneNames::HAND);
+        notice.set_value(names.size());
+        notice.set_reason(QStringLiteral("%1 revealed from their hand: %2")
+                              .arg(owner->getPlayerName(), names.join(QStringLiteral(", ")))
+                              .toStdString());
+        ges.enqueueGameEvent(notice, caster->getPlayerId());
+    }
+
+private:
+    Server_Player *caster;
+    Server_Player *owner;
+    QStringList names;
+    QString spellName;
+};
+
 class RevealLookHandler : public EffectHandler
 {
 public:
@@ -212,13 +244,16 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("RearrangeTopOfLibrary"), QStringLiteral("RevealHand")};
+        return {QStringLiteral("RearrangeTopOfLibrary"), QStringLiteral("RevealHand"), QStringLiteral("Reveal")};
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         if (link.api == QLatin1String("RevealHand")) {
             return planRevealHand(link, ctx, out);
+        }
+        if (link.api == QLatin1String("Reveal")) {
+            return planReveal(link, ctx, out);
         }
         return planRearrange(link, ctx, out);
     }
@@ -350,6 +385,91 @@ private:
             }
             out.effects.append(
                 std::make_shared<RearrangeEffect>(ctx.caster, p, lookedIds, ordered, shuffle, nameOf(ctx.spell)));
+        }
+        return {};
+    }
+
+    static QString planReveal(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
+    {
+        QList<Server_Player *> players;
+        if (const QString why = namedPlayers(link, ctx, players); !why.isEmpty()) {
+            return why;
+        }
+        const bool remember = isTrue(link, QStringLiteral("RememberRevealed"));
+        if (remember && !ctx.remembered) {
+            return QStringLiteral("this effect remembers cards and has nowhere to keep them; resolve it by hand");
+        }
+        const bool revealAll = isTrue(link, QStringLiteral("RevealAll"));
+        const bool anyNumber = isTrue(link, QStringLiteral("AnyNumber"));
+        const bool optional = isTrue(link, QStringLiteral("Optional"));
+        int amount = 1;
+        if (!revealAll && !anyNumber &&
+            (!effectsupport::amountOf(link, QStringLiteral("NumCards"), ctx, &amount, QStringLiteral("1")) ||
+             amount < 0)) {
+            return QStringLiteral("Reveal needs a number of cards the server can read; resolve it by hand");
+        }
+        const rules::ValidSelector selector = rules::ValidSelector::parse(link.param(QStringLiteral("RevealValid")));
+        if (remember) {
+            ctx.remembered->produced = true; // even a reveal of nothing: Remembered$Amount is then 0
+        }
+        for (Server_Player *p : players) {
+            Server_CardZone *hand = p->getZones().value(ZoneNames::HAND);
+            if (!hand) {
+                return QStringLiteral("%1's hand is unavailable").arg(p->getPlayerName());
+            }
+            QList<Server_Card *> candidates;
+            for (Server_Card *c : hand->getCards()) {
+                const rules::Match m =
+                    selector.matches(serverrules::factsOf(*ctx.library, c, p == ctx.caster, c == ctx.sourcePermanent));
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether a card in %1's hand is %2; resolve it by hand")
+                        .arg(p->getPlayerName(), link.param(QStringLiteral("RevealValid")));
+                }
+                if (m == rules::Match::Yes) {
+                    candidates.append(c);
+                }
+            }
+            if (candidates.isEmpty()) {
+                continue; // no valid card in hand: nothing is revealed
+            }
+            QList<Server_Card *> chosen = candidates;
+            const int most = revealAll || anyNumber ? int(candidates.size()) : qMin(amount, int(candidates.size()));
+            const bool free = !revealAll && (anyNumber || optional || most < candidates.size());
+            if (free && most > 0) {
+                PromptSpec spec;
+                spec.kind = PromptSpec::PickCards;
+                spec.responderId = p->getPlayerId();
+                spec.min = (anyNumber || optional) ? 0 : most;
+                spec.max = most;
+                spec.text = anyNumber ? QStringLiteral("Reveal any number of cards from your hand")
+                                      : QStringLiteral("Reveal %1 card(s) from your hand").arg(most);
+                for (const Server_Card *c : candidates) {
+                    spec.options.append(optionFor(c, p->getPlayerId(), ZoneNames::HAND, c->getId()));
+                }
+                QStringList keys;
+                if (!ctx.ask(spec, keys)) {
+                    return {};
+                }
+                chosen.clear();
+                for (const QString &key : keys) {
+                    for (Server_Card *c : candidates) {
+                        if (c->getId() == key.mid(1).toInt() && !chosen.contains(c)) {
+                            chosen.append(c);
+                        }
+                    }
+                }
+            }
+            if (chosen.isEmpty()) {
+                continue;
+            }
+            QStringList names;
+            for (Server_Card *c : chosen) {
+                names.append(c->getName());
+                if (remember && !ctx.remembered->cards.contains(c)) {
+                    ctx.remembered->cards.append(c);
+                }
+            }
+            out.effects.append(std::make_shared<RevealCardsEffect>(ctx.caster, p, names, nameOf(ctx.spell)));
         }
         return {};
     }
