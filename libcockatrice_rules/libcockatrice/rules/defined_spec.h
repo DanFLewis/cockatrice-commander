@@ -1,6 +1,7 @@
 #ifndef COCKATRICE_RULES_DEFINED_SPEC_H
 #define COCKATRICE_RULES_DEFINED_SPEC_H
 
+#include "player_spec.h"
 #include "valid_selector.h"
 
 #include <QList>
@@ -24,7 +25,8 @@ namespace rules
  *  - `TriggeredCard`, `TriggeredCardLKICopy`, `TriggeredNewCard`, `TriggeredNewCardLKICopy` (TRIG-CTX-b: for an entering
  *    permanent the card in its new zone is the card itself): the permanent whose entering set the trigger off, while it is still on the
  *    battlefield (DEFINED-MORE).
- *  - `A & B`: every card the parts name, in order, without duplicates (DEFINED-MORE).
+ *  - `A & B`: every card the parts name, in order, without duplicates (DEFINED-MORE). A part may be a player
+ *    (`You`, `Player`, `Opponent`) for Pump only: it names no cards, and the server tracks no keyword on a player.
  *
  *  - `ChosenCard`: the cards a `ChooseCard` link of the same resolve chose, else the ones the source permanent keeps
  *    from an earlier resolve (CHOSEN-STATE).
@@ -47,7 +49,8 @@ struct DefinedSpec
         Triggered, ///< TriggeredCard / TriggeredCardLKICopy: the permanent whose entering set the trigger off
         Combined,  ///< `A & B`: the union of the parts (DEFINED-MORE)
         ChosenCard, ///< the cards a ChooseCard chose (CHOSEN-STATE)
-        Imprinted   ///< the cards imprinted on the source permanent (CHOSEN-STATE)
+        Imprinted,  ///< the cards imprinted on the source permanent (CHOSEN-STATE)
+        PlayerPart  ///< `You`, `Player`, `Opponent` as one part of a Combined value: names players, no cards
     };
 
     Kind kind = Unsupported;
@@ -55,6 +58,18 @@ struct DefinedSpec
     ValidSelector selector;     ///< for ValidCards
     QStringList selectorErrors; ///< what ValidSelector could not read, for ValidCards
     QList<DefinedSpec> parts;   ///< for Combined: the supported parts, in order
+    PlayerSpec player;          ///< for PlayerPart
+
+    /// A Combined value that names players as well as cards (`You & Valid Permanent.YouCtrl`).
+    [[nodiscard]] bool hasPlayerPart() const
+    {
+        for (const DefinedSpec &part : parts) {
+            if (part.kind == PlayerPart) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     static DefinedSpec parse(const QString &value);
 
