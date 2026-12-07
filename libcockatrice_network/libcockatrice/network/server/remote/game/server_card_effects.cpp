@@ -11,6 +11,8 @@
 #include "server_arrow.h"
 #include <libcockatrice/protocol/pb/event_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_arrow.pb.h>
+#include "../server.h"
+#include "../server_room.h"
 #include "server_card.h"
 #include "server_gap_recorder.h"
 #include "server_combat.h"
