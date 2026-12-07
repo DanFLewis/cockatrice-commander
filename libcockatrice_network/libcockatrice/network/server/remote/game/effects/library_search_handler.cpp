@@ -429,7 +429,8 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
         return QStringLiteral("this moves cards remembered by another effect, which the server doesn't keep; "
                               "resolve it by hand");
     }
-    if ((spec.destination != Zone::Battlefield && spec.destination != Zone::Hand) || !spec.changeType.isEmpty() ||
+    if ((spec.destination != Zone::Battlefield && spec.destination != Zone::Hand && spec.destination != Zone::Graveyard) ||
+        !spec.changeType.isEmpty() ||
         spec.hasLibraryPosition) {
         return manual;
     }
@@ -462,7 +463,9 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
             return {}; // the condition fails: the link does nothing
         }
     }
-    const QString destination = spec.destination == Zone::Battlefield ? QString(ZoneNames::TABLE) : QString(ZoneNames::HAND);
+    const QString destination = spec.destination == Zone::Battlefield ? QString(ZoneNames::TABLE)
+                                : spec.destination == Zone::Graveyard ? QString(ZoneNames::GRAVE)
+                                                                      : QString(ZoneNames::HAND);
     QList<int> ids;
     QList<Server_Card *> moving;
     for (Server_Card *card : ctx.remembered->cards) {
