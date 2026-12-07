@@ -112,7 +112,8 @@ bool AttachSpec::parseSaddle(const QString &keyword, int &power)
 ScriptAbility AttachSpec::saddleAsAbility(int power)
 {
     return ScriptAbility::parse(
-        QStringLiteral("AB$ Saddle | Cost$ 0 | SorcerySpeed$ True | CrewPower$ %1 | SpellDescription$ Saddle %1").arg(power));
+        QStringLiteral("AB$ Saddle | Cost$ 0 | SorcerySpeed$ True | CrewPower$ %1 | SpellDescription$ Saddle %1")
+            .arg(power));
 }
 
 bool AttachSpec::isStation(const QString &keyword)

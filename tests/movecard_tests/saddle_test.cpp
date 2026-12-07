@@ -1,49 +1,49 @@
 /** @file crew_test.cpp
- *  @brief TRIGGER-VALID-SADDLE: `K:Saddle:N` (CR 702.171) as a synthetic ability that shares the Crew payment, the saddled
- *         state (until end of turn, undo, zone change), and the `IsSaddled` / `wasCastByYou` trigger terms. Made-up
+ *  @brief TRIGGER-VALID-SADDLE: `K:Saddle:N` (CR 702.171) as a synthetic ability that shares the Crew payment, the
+ * saddled state (until end of turn, undo, zone change), and the `IsSaddled` / `wasCastByYou` trigger terms. Made-up
  *         scripts plus real Forge Mounts (FORGE_CARDSFOLDER; those tests are skipped when unset).
  *  @ingroup Tests
  */
 
 #include "game/effect_handler.h"
-#include "game/server_arrow.h"
 #include "game/game_config.h"
+#include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
 #include "server_test_helpers.h"
 
 #include <QFile>
-#include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <QProcessEnvironment>
 #include <gtest/gtest.h>
-#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
-#include <libcockatrice/rules/attach_spec.h>
+#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/trigger_self_state.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
-#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
-#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
-#include "game/server_rules_support.h"
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -102,14 +102,16 @@ public:
 
 const char *kBear = "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n";
 const char *kGiant = "Name:Test Giant\nManaCost:3 G\nTypes:Creature Giant\nPT:3/3\n";
-const char *kMount = "Name:Test Mount\nManaCost:2 G\nTypes:Creature Horse Mount\nPT:3/3\nK:Saddle:2\n"
-                     "T:Mode$ Attacks | ValidCard$ Card.Self+IsSaddled | TriggerZones$ Battlefield | Execute$ TrigLife\n"
-                     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n";
+const char *kMount =
+    "Name:Test Mount\nManaCost:2 G\nTypes:Creature Horse Mount\nPT:3/3\nK:Saddle:2\n"
+    "T:Mode$ Attacks | ValidCard$ Card.Self+IsSaddled | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+    "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n";
 const char *kBadSaddle = "Name:Test Xsaddle\nManaCost:2\nTypes:Creature Horse Mount\nPT:3/3\nK:Saddle:X\n";
-const char *kCastBeast = "Name:Test Cast Beast\nManaCost:2\nTypes:Creature Beast\nPT:2/2\n"
-                         "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self+wasCastByYou | "
-                         "Execute$ TrigLife | TriggerDescription$ When CARDNAME enters, if you cast it, gain 1 life.\n"
-                         "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n";
+const char *kCastBeast =
+    "Name:Test Cast Beast\nManaCost:2\nTypes:Creature Beast\nPT:2/2\n"
+    "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self+wasCastByYou | "
+    "Execute$ TrigLife | TriggerDescription$ When CARDNAME enters, if you cast it, gain 1 life.\n"
+    "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n";
 
 QString realScript(const QString &file)
 {
@@ -121,8 +123,8 @@ QString realScript(const QString &file)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Mount", "Test Mount", "Test Xsaddle", "Test Cast Beast", "Test Cast Beast", "Test Giant",
-                             "Test Bear", "Test Bear"}) {
+    for (const char *name : {"Test Mount", "Test Mount", "Test Xsaddle", "Test Cast Beast", "Test Cast Beast",
+                             "Test Giant", "Test Bear", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -283,8 +285,8 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
-    static Response::ResponseCode answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -341,9 +343,8 @@ protected:
     }
 };
 
-
-
-/// Activates Saddle on @p mount (ability 0) and answers its cost with the first option; returns the ability on the stack.
+/// Activates Saddle on @p mount (ability 0) and answers its cost with the first option; returns the ability on the
+/// stack.
 #define SADDLE_PAID(mount, token)                                                                                      \
     GameEventStorage act;                                                                                              \
     ASSERT_EQ(activate(players[0], mount, 0, act), Response::RespOk);                                                  \
@@ -485,7 +486,8 @@ TEST_F(SaddleTest, TheSaddleEndsWithTheTurn)
     ASSERT_TRUE(mount->isSaddled(game->getTurnEpoch()));
     game->setActivePlayer(1);
     EXPECT_FALSE(mount->isSaddled(game->getTurnEpoch()));
-    EXPECT_FALSE(serverrules::factsOf(server.library, mount, true).keywords.contains(rules::TriggerSelfState::saddledMarker()));
+    EXPECT_FALSE(
+        serverrules::factsOf(server.library, mount, true).keywords.contains(rules::TriggerSelfState::saddledMarker()));
 }
 
 TEST_F(SaddleTest, LeavingTheBattlefieldClearsIt)
@@ -502,8 +504,9 @@ TEST_F(SaddleTest, LeavingTheBattlefieldClearsIt)
     CardToMove move;
     move.set_card_id(id);
     GameEventStorage ges;
-    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::HAND), 0, 0),
-              Response::RespOk);
+    ASSERT_EQ(
+        players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::HAND), 0, 0),
+        Response::RespOk);
     Server_Card *inHand = nullptr;
     for (Server_Card *c : zone(players[0], ZoneNames::HAND)->getCards()) {
         inHand = c->getName() == "Test Mount" && c->getSaddledEpoch() < 0 ? c : inHand;
@@ -546,7 +549,8 @@ TEST_F(SaddleTest, ReconnectingAndSnapshotsKeepTheSaddle)
     const int epoch = game->getTurnEpoch();
     // Saddled is server-only (R: no): a rejoining client is rebuilt from server state and nothing here alters it.
     EXPECT_TRUE(mount->isSaddled(epoch));
-    // Undo captures the whole rules state and puts it back: a snapshot taken now brings the saddle back after it is cleared.
+    // Undo captures the whole rules state and puts it back: a snapshot taken now brings the saddle back after it is
+    // cleared.
     const CardRulesState snapshot = mount->snapshotRules();
     mount->setSaddledEpoch(-1);
     mount->restoreRules(snapshot);
@@ -618,7 +622,8 @@ TEST_F(SaddleTest, RealSaddleMountsParseWithTheirIsSaddledTrigger)
             const rules::TriggerSpec trigger = rules::TriggerSpec::parse(line);
             if (trigger.attacks.selfState.saddled) {
                 saddled = true;
-                EXPECT_TRUE(trigger.unsupported.isEmpty()) << name << ": " << trigger.unsupported.join(",").toStdString();
+                EXPECT_TRUE(trigger.unsupported.isEmpty())
+                    << name << ": " << trigger.unsupported.join(",").toStdString();
             }
         }
         EXPECT_TRUE(saddled) << name;

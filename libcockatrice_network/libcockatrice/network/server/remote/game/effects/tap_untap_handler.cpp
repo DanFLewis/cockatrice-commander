@@ -147,8 +147,8 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("Tap"), QStringLiteral("Untap"), QStringLiteral("TapOrUntap"), QStringLiteral("Crew"),
-                QStringLiteral("Station"), QStringLiteral("Saddle")};
+        return {QStringLiteral("Tap"),  QStringLiteral("Untap"),   QStringLiteral("TapOrUntap"),
+                QStringLiteral("Crew"), QStringLiteral("Station"), QStringLiteral("Saddle")};
     }
 
     /// KW-CREW (CR 702.122): "Tap any number of untapped creatures you control with total power N or greater: this

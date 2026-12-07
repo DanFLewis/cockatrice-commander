@@ -374,7 +374,8 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
         }
     }
     // TRIGGER-VALID-SADDLE: card history the `IsSaddled` / `wasCastByYou` trigger terms read (rules::TriggerSelfState).
-    // The enters event captures its facts while the spell is still on the stack, so a stack spell reads its cast origin.
+    // The enters event captures its facts while the spell is still on the stack, so a stack spell reads its cast
+    // origin.
     if (const Server_CardZone *zone = card->getZone(); zone && zone->getPlayer()) {
         if (zone->getName() == ZoneNames::TABLE) {
             if (const Server_Game *game = zone->getPlayer()->getGame(); game && card->isSaddled(game->getTurnEpoch())) {

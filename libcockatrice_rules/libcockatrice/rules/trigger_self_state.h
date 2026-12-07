@@ -27,8 +27,8 @@ struct TriggerSelfState
         return QStringLiteral("#WasCast");
     }
 
-    bool saddled = false;    ///< `IsSaddled`
-    bool castByYou = false;  ///< `wasCastByYou`
+    bool saddled = false;   ///< `IsSaddled`
+    bool castByYou = false; ///< `wasCastByYou`
 
     [[nodiscard]] bool any() const
     {
@@ -49,7 +49,8 @@ struct TriggerSelfState
         const QString head = dot < 0 ? text : text.left(dot);
         QStringList kept;
         bool stripped = false;
-        for (const QString &prop : (dot < 0 ? QString() : text.mid(dot + 1)).split(QLatin1Char('+'), Qt::SkipEmptyParts)) {
+        for (const QString &prop :
+             (dot < 0 ? QString() : text.mid(dot + 1)).split(QLatin1Char('+'), Qt::SkipEmptyParts)) {
             if (prop == QLatin1String("IsSaddled")) {
                 out.saddled = stripped = true;
             } else if (prop == QLatin1String("wasCastByYou")) {
