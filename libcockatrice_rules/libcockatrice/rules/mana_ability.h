@@ -48,6 +48,8 @@ struct ManaAbility
     /// `reflectValid` could produce. `options` is worked out by the server from the board.
     bool reflected = false;
     bool reflectType = false; ///< `ColorOrType$ Type`: colourless counts
+    /// MANA-QW: `ReflectProperty$ Is`: a colour the matching permanents are (Mox Amber), not one they could produce.
+    bool reflectIs = false;
     ValidSelector reflectValid;
     /// MANA-EACHCOLOR: `Produced$ Special EachColorAmong_Valid <sel>`: one mana of each colour among the permanents
     /// matching `eachColorValid`, read from the board at tap time (colourless does not count).
@@ -110,6 +112,10 @@ struct ManaBonus
     ValidSelector valid;        ///< `ValidCard$`: the permanent tapped
     bool activatorYou = false;  ///< `Activator$ You`: only when the trigger's controller taps
     QString fixed;              ///< letters added, already multiplied by Amount$
+    /// MANA-QW: `DB$ ManaReflected | ReflectProperty$ Produced` (Kinnan, Dictate of Karametra): one more mana of a type
+    /// the tapped permanent just produced, added to the tapping player's pool. `fixed` is then empty.
+    bool reflectProduced = false;
+    bool reflectType = false;   ///< `ColorOrType$ Type`: colourless counts (else colours only)
     QStringList unsupported;    ///< why the server cannot add it
     int triggerIndex = -1;      ///< index of the T: line in CardFace::triggers
 };
