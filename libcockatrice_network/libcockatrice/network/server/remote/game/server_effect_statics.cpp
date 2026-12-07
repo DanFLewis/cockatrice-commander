@@ -55,6 +55,28 @@ void markRemembered(rules::CardFacts &facts, const EffectStaticSource &source, c
     }
 }
 
+void markTriggerRemembered(rules::CardFacts &facts,
+                           Server_Game *game,
+                           int effectId,
+                           const Server_Card *subject,
+                           const QString &originZone)
+{
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        if (entry.id != effectId || !entry.delayed || !entry.remembers) {
+            continue;
+        }
+        facts.rememberedKnown = true;
+        facts.isRemembered = false;
+        for (const RememberedObject &object : entry.remembered) {
+            // One zone change since it was remembered: this move (a token is destroyed before its count moves on).
+            facts.isRemembered =
+                facts.isRemembered || (subject && object.card == subject && object.zone == originZone &&
+                                       (object.zoneChanges < 0 || subject->getZoneChanges() - object.zoneChanges <= 1));
+        }
+        return;
+    }
+}
+
 QList<EffectStaticSource> effectStaticSources(Server_Game *game, const rules::CardScriptLibrary &library)
 {
     QList<EffectStaticSource> sources;
