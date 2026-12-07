@@ -40,6 +40,9 @@ struct AbilityActivation
     QString advisory;
     /// The source card's name, empty for a face-down card.
     QString cardName;
+    /// PW-LOYALTY-COST: the whole cost is one loyalty part (`AddCounter<N/LOYALTY>` / `SubCounter<N/LOYALTY>`), so there is
+    /// nothing to choose and it is paid as the ability is activated (CR 606.4, 602.2b), without a Command_PayCost.
+    bool loyaltyOnlyCost = false;
 };
 
 /// Puts an ability token for ability @p abilityIndex (an index into the face's `A:` lines) of @p source on

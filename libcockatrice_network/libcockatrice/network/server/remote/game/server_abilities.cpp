@@ -234,6 +234,11 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
                                                  QString(), QString(), AbilityTokenMark{source, abilityIndex, -1});
     token->setActiveFace(source->getActiveFace());
     result.token = token;
+    if (loyaltyAbility) {
+        const rules::Cost cost = rules::Cost::parse(ability.param(QStringLiteral("Cost")));
+        result.loyaltyOnlyCost = cost.loyaltyDelta().has_value() && cost.mana.isEmpty() && !cost.tap && !cost.untap &&
+                                 cost.parts.size() == 1 && cost.unknownTokens.isEmpty();
+    }
     if (restriction.limit > 0) {
         source->addActivation(abilityIndex, epoch);
         token->setActivationCounted(true, epoch); // given back if the token is declined (Server_Player::onCardBeingMoved)

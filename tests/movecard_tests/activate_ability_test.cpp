@@ -718,6 +718,27 @@ TEST_F(LoyaltyTest, MinusCostUltimateAndUndo)
     EXPECT_EQ(loyaltyOf(card), 5);
 }
 
+TEST_F(LoyaltyTest, LoyaltyCostIsPaidAtActivationWithoutPayCost)
+{
+    startGame();
+    Server_Card *card = walker();
+    GameEventStorage ges;
+    ASSERT_EQ(activate(card, 0, ges, false), Response::RespOk); // the web client sends no pay_cost
+    EXPECT_EQ(loyaltyOf(card), 5);
+    GameEventStorage ges2;
+    EXPECT_NE(activate(card, 2, ges2, false), Response::RespOk); // one loyalty ability per turn
+    EXPECT_EQ(loyaltyOf(card), 5);
+    GameEventStorage ges3;
+    ASSERT_EQ(undoMana(players[0], ges3), Response::RespOk);
+    EXPECT_EQ(loyaltyOf(card), 4);
+    GameEventStorage ges4;
+    ASSERT_EQ(activate(card, 2, ges4, false), Response::RespOk); // -2
+    EXPECT_EQ(loyaltyOf(card), 2);
+    GameEventStorage ges5;
+    ASSERT_EQ(undoMana(players[0], ges5), Response::RespOk);
+    EXPECT_EQ(loyaltyOf(card), 4);
+}
+
 TEST_F(LoyaltyTest, NotEnoughLoyaltyIsNotPaid)
 {
     startGame();

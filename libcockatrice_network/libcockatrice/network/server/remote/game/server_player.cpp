@@ -1828,8 +1828,9 @@ Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseCo
     if (!result.advisory.isEmpty()) {
         issues << result.advisory;
     }
-    if (cmd.pay_cost()) {
-        // The same automatic payment as Command_PayCost with no choices: paid only when there is one way to.
+    if (cmd.pay_cost() || result.loyaltyOnlyCost) {
+        // The same automatic payment as Command_PayCost with no choices: paid only when there is one way to. A loyalty
+        // cost has nothing to choose, so it is always paid here (CR 606.4); the client sends no pay_cost for it.
         CostPayRequest payRequest;
         payRequest.hasX = cmd.has_x();
         payRequest.x = cmd.x();
