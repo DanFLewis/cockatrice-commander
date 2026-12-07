@@ -87,10 +87,10 @@ GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &
             return; // an Effect-hosted grant would be keyed `E:`; none of those is read yet
         }
         const rules::AbilityGrant grant = rules::AbilityGrant::parse(*line.ability, *line.face);
-        if (!grant.present) {
-            return;
+        if (!grant.present || grant.hintOnly) {
+            return; // CONT-GRANTS-2: AI-hint SVars add no mana ability
         }
-        if (!grant.supported() || !grant.manaOnly) {
+        if (!grant.supported() || !(grant.manaOnly || grant.runs)) {
             result.unknown = true;
             return;
         }
@@ -111,7 +111,7 @@ GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &
         if (match != rules::Match::Yes) {
             return;
         }
-        for (const QString &name : grant.abilities) {
+        for (const QString &name : grant.manaAbilities) {
             rules::GrantedManaLine granted;
             granted.key = grantKey(line, name);
             granted.line = rules::ScriptAbility::parse(line.face->svars.value(name));
@@ -134,7 +134,7 @@ GrantedTriggerSet grantedTriggersOf(Server_Game *game, const rules::CardScriptLi
             return; // cheap test first: most statics grant nothing
         }
         const rules::AbilityGrant grant = rules::AbilityGrant::parse(*line.ability, *line.face);
-        if (!grant.present || !grant.supported() || !grant.triggerOnly) {
+        if (!grant.present || !grant.supported() || !(grant.triggerOnly || grant.runs) || grant.triggers.isEmpty()) {
             return;
         }
         if (grant.condition.conditional && walk.gate(line, grant.condition) != rules::Match::Yes) {
@@ -161,7 +161,7 @@ grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, c
             return; // cheap test first: most statics grant nothing
         }
         const rules::AbilityGrant grant = rules::AbilityGrant::parse(*line.ability, *line.face);
-        if (!grant.present || !grant.supported() || !grant.activatedOnly) {
+        if (!grant.present || !grant.supported() || !(grant.activatedOnly || grant.runs)) {
             return;
         }
         if (grant.condition.conditional && walk.gate(line, grant.condition) != rules::Match::Yes) {
@@ -170,7 +170,7 @@ grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, c
         if (walk.affects(line, grant.affected) != rules::Match::Yes) {
             return;
         }
-        for (const QString &name : grant.abilities) {
+        for (const QString &name : grant.activatedAbilities) {
             result.append({line.source, line.face, name,
                            grantKey(line, name),
                            rules::ScriptAbility::parse(line.face->svars.value(name))});
