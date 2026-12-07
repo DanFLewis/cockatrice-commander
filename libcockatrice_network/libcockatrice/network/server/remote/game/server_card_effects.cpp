@@ -2755,6 +2755,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                            plannedDrawn, tokensPlanned, plannedTokenFacts, steps, supportedEffects,
                                            skippedWarnings};
     bool spellSelfExile = false;     // an `Origin$ Stack | Destination$ Exile` link: the spell is exiled, not binned
+    rules::ZoneMoveSpec exileCounters; // CHANGEZONE-V3: its WithCounters* (Arc Blade)
     bool handChangedByOther = false; // a link other than Draw changed a hand: later hand picks can't be asked
     for (const auto &payment : unlessPayments) {
         Step step{Step::Handler, {}, 0};
@@ -2846,6 +2847,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             if (card->isOfferedTrigger()) {
                 return QStringLiteral("exiling an ability's source is not resolved by the server yet; resolve it by hand");
             }
+            exileCounters = rules::ZoneMoveSpec::parse(link);
             spellSelfExile = true; // applied where the spell leaves the stack
             continue;
         }
@@ -4339,6 +4341,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         } else if (spellToExile) {
             moveCards(ges, caster, stack, {card}, caster->getZones().value(ZoneNames::EXILE), 0);
             record.spellMovedCardId = card->getId();
+            if (exileCounters.withCountersAmount > 0) { // undo moves it back, which clears them
+                Server_CardZone *exile = caster->getZones().value(ZoneNames::EXILE);
+                (void)mutators::setCardCounterByType(ges, caster->getPlayerId(), exile, card, exileCounters.withCountersType,
+                                                     exileCounters.withCountersAmount);
+            }
         } else if (spellVerdict.redirector) {
             // A replacement sends the resolved spell to another zone; undo takes it back from there.
             const QString name = nameOf(card);
@@ -5507,7 +5514,7 @@ QString creaturedamage::checkLeaveStep(Server_Game *game, const ResolveUndoStep 
         if (!snap.wasToken) {
             if (destName == QLatin1String(ZoneNames::DECK)) {
                 const QList<Server_Card *> &deckCards = destZone->getCards();
-                const int idx = snap.destinationX == -1 ? deckCards.size() - 1 : 0;
+                const int idx = effectsupport::libraryIndexOf(snap.destinationX, int(deckCards.size()));
                 if (deckCards.isEmpty() || idx < 0 || deckCards.at(idx)->getName() != snap.name) {
                     return QStringLiteral("%1 is no longer at its expected position in %2's library")
                         .arg(snap.name, owner->getPlayerName());
@@ -5544,7 +5551,7 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
             }
             CardToMove ret;
             if (destName == QLatin1String(ZoneNames::DECK)) {
-                const int idx = snap.destinationX == -1 ? destZone->getCards().size() - 1 : 0;
+                const int idx = effectsupport::libraryIndexOf(snap.destinationX, int(destZone->getCards().size()));
                 ret.set_card_id(idx);
             } else {
                 ret.set_card_id(snap.movedCardId);

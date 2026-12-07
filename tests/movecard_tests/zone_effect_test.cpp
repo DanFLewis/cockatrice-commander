@@ -190,6 +190,19 @@ const char *kAetherGust =
     "or "
     "bottom of their library.\n";
 
+// CHANGEZONE-V3: Arc Blade (a self-exile with counters) and Deem Inferior (second from the top or the bottom).
+const char *kArcBlade =
+    "Name:Arc Blade\nManaCost:2 R R\nTypes:Sorcery\n"
+    "A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2 | SubAbility$ DBExile | SpellDescription$ Arc Blade deals 2 "
+    "damage to target creature. Exile Arc Blade with three time counters on it.\n"
+    "SVar:DBExile:DB$ ChangeZone | Origin$ Stack | Destination$ Exile | WithCountersType$ TIME | WithCountersAmount$ 3\n";
+const char *kDeemInferior =
+    "Name:Deem Inferior\nManaCost:3 U\nTypes:Instant\n"
+    "A:SP$ ChangeZone | ValidTgts$ Permanent.nonLand | TgtPrompt$ Select target nonland permanent | "
+    "AlternativeDecider$ TargetedOwner | Origin$ Battlefield | Destination$ Library | LibraryPosition$ 1 | "
+    "DestinationAlternative$ Library | LibraryPositionAlternative$ -1 | SpellDescription$ Its owner puts it second "
+    "from the top of their library or on the bottom.\n";
+
 std::string makeDeck()
 {
     DeckList deck;
@@ -199,7 +212,7 @@ std::string makeDeck()
           "Test Flicker",      "Test Blink",     "Test Snatch",      "Test Steal",       "Test Millexile",
           "Test Orphan",       "Test Top",       "Test Bottom",      "Test Drop",        "Test Grave Two",
           "Test Grave Forced", "Test Grave X",   "Test Pick Bounce", "Test Pick Forced", "Test Bear",
-          "Test Bear",         "Persist",        "Evil Reawakened",  "Aether Gust"}) {
+          "Test Bear",         "Persist",        "Evil Reawakened",  "Aether Gust",      "Arc Blade",        "Deem Inferior"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -244,6 +257,8 @@ protected:
         server.library.addScript("blink", kBlink);
         server.library.addScript("snatch", kSnatch);
         server.library.addScript("steal", kSteal);
+        server.library.addScript("arcblade", kArcBlade);
+        server.library.addScript("deeminferior", kDeemInferior);
         server.library.addScript("bear", kBear);
         server.library.addScript("slow", kSlow);
         server.library.addScript("aura", kAuraCard);
@@ -1141,13 +1156,92 @@ TEST_F(ZoneEffectTest, ChangeZoneV2SupportCheck)
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Battlefield | Destination$ Hand | "
                                                        "ValidTgts$ Creature | WithCountersType$ P1P1"))
                      .isEmpty());
-    // Deem Inferior: "second from the top or bottom" stays manual (its undo would not find the card).
+    // CHANGEZONE-V3: Deem Inferior (second from the top) and Arc Blade (self-exile with counters) are resolved.
+    for (const char *name : {"Deem Inferior", "Arc Blade"}) {
+        EXPECT_EQ(checkAbilityLink(face(name).abilities.first()), QStringList{}) << name;
+    }
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | ValidTgts$ Permanent.nonLand | AlternativeDecider$ "
                                               "TargetedOwner | Origin$ Battlefield | "
-                                              "Destination$ Library | LibraryPosition$ 1 | DestinationAlternative$ "
+                                              "Destination$ Library | LibraryPosition$ 2 | DestinationAlternative$ "
                                               "Library | LibraryPositionAlternative$ -1"))
-            .isEmpty());
+            .isEmpty()); // only the top and second from the top
+    const QString exile = "DB$ ChangeZone | Origin$ Stack | Destination$ Exile | ";
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(exile + "WithCountersType$ TIME | WithCountersAmount$ 3")).isEmpty());
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(exile + "WithCountersType$ TIME")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(exile + "WithCountersType$ TIME | WithCountersAmount$ X")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(exile + "WithCountersType$ Flying")).isEmpty());
+}
+
+TEST_F(ZoneEffectTest, ArcBladeExilesItselfWithThreeTimeCountersAndUndoes)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Arc Blade", ZoneNames::STACK);
+    ASSERT_TRUE(bear && spell);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    Server_CardZone *exile = zone(players[0], ZoneNames::EXILE);
+    ASSERT_EQ(exile->getCards().size(), 1);
+    Server_Card *blade = exile->getCards().first();
+    EXPECT_EQ(blade->getName(), QStringLiteral("Arc Blade"));
+    EXPECT_EQ(blade->getCounter(blade->counterIdForType("TIME")), 3);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 0);
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(exile->getCards().size(), 0);
+    ASSERT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
+    Server_Card *back = zone(players[0], ZoneNames::STACK)->getCards().first();
+    EXPECT_EQ(back->getCounter(back->counterIdForType("TIME")), 0);
+}
+
+TEST_F(ZoneEffectTest, DeemInferiorOwnerPutsThePermanentSecondFromTheTopAndUndoes)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Deem Inferior", ZoneNames::STACK);
+    ASSERT_TRUE(bear && spell);
+    QStringList before;
+    for (const Server_Card *c : zone(players[1], ZoneNames::DECK)->getCards()) {
+        before.append(c->getName());
+    }
+    ASSERT_GE(before.size(), 3);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveWith(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest request = requestOf(ges);
+    EXPECT_EQ(request.prompt().responder_player_id(), players[1]->getPlayerId());
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[1], request.prompt().prompt_id(), {0}, done), Response::RespOk);
+    const QList<Server_Card *> &deck = zone(players[1], ZoneNames::DECK)->getCards();
+    ASSERT_EQ(deck.size(), before.size() + 1);
+    EXPECT_EQ(deck.at(1)->getName(), QStringLiteral("Test Bear"));
+    EXPECT_EQ(deck.at(0)->getName(), before.at(0));
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    ASSERT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
+    ASSERT_EQ(deck.size(), before.size());
+    for (int i = 0; i < before.size(); ++i) {
+        EXPECT_EQ(deck.at(i)->getName(), before.at(i)) << i; // the library is back in order
+    }
+}
+
+TEST_F(ZoneEffectTest, DeemInferiorOwnerPutsThePermanentOnTheBottomAndUndoes)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Deem Inferior", ZoneNames::STACK);
+    ASSERT_TRUE(bear && spell);
+    const int library = int(zone(players[1], ZoneNames::DECK)->getCards().size());
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveWith(players[0], spell, ges), Response::RespOk);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[1], requestOf(ges).prompt().prompt_id(), {1}, done), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::DECK)->getCards().last()->getName(), QStringLiteral("Test Bear"));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_EQ(int(zone(players[1], ZoneNames::DECK)->getCards().size()), library);
 }
 
 TEST_F(ZoneEffectTest, PersistReturnsWithOneMinusCounterAndUndoes)

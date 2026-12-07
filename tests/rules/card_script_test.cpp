@@ -262,6 +262,8 @@ TEST(ScriptSupport, ExileCardnameFromTheStackIsASelfExileLink)
     face.svars.insert("DBX", "DB$ ChangeZone | Origin$ Stack | Destination$ Exile");
     EXPECT_TRUE(checkSupport(face).abilities[0].reasons.isEmpty());
     face.svars["DBX"] = "DB$ ChangeZone | Origin$ Stack | Destination$ Exile | WithCountersType$ TIME";
+    EXPECT_TRUE(checkSupport(face).abilities[0].reasons.isEmpty()); // CHANGEZONE-V3
+    face.svars["DBX"] = "DB$ ChangeZone | Origin$ Stack | Destination$ Exile | WithCountersType$ Flying";
     EXPECT_FALSE(checkSupport(face).abilities[0].reasons.isEmpty());
 }
 

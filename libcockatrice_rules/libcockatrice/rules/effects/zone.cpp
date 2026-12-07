@@ -38,7 +38,7 @@ QStringList imprintReasons(const ScriptAbility &ability)
 /// in Forge). A comma list, an X amount and keyword counters (the server does not grant the keyword from the counter)
 /// stay manual. The hand shapes (ZONE-COUNTERS) are checked by checkChangeZoneDefined; untargeted graveyard picks stay
 /// manual.
-QStringList graveyardCounterReasons(const ScriptAbility &ability)
+QStringList counterShapeReasons(const ScriptAbility &ability, const QString &origin, const QString &destination)
 {
     if (!ability.has(QStringLiteral("WithCountersType")) && !ability.has(QStringLiteral("WithCountersAmount"))) {
         return {};
@@ -53,17 +53,22 @@ QStringList graveyardCounterReasons(const ScriptAbility &ability)
                            : 1;
     if (type.isEmpty() || type.contains(QLatin1Char(',')) ||
         keywordCounters.contains(type.toLower().remove(QLatin1Char(' '))) || !ok || amount < 1 ||
-        ability.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Graveyard") ||
-        ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield")) {
+        ability.param(QStringLiteral("Origin")).trimmed() != origin ||
+        ability.param(QStringLiteral("Destination")).trimmed() != destination) {
         return {QStringLiteral("param:ChangeZone.WithCounters")};
     }
     return {};
 }
 
+QStringList graveyardCounterReasons(const ScriptAbility &ability)
+{
+    return counterShapeReasons(ability, QStringLiteral("Graveyard"), QStringLiteral("Battlefield"));
+}
+
 /// CHANGEZONE-V2: "its owner puts it on the top or bottom of their library": `AlternativeDecider$ TargetedOwner |
 /// Destination$ Library | DestinationAlternative$ Library | LibraryPositionAlternative$ -1`, on a targeted move. The
-/// target's owner picks. `LibraryPosition$` must be the top (0, or left out): second from the top (1) is not undone at
-/// the right place yet.
+/// target's owner picks. `LibraryPosition$` is the top (0, or left out) or second from the top (1, Deem Inferior;
+/// undone at the recorded index).
 QStringList alternativeReasons(const ScriptAbility &ability)
 {
     if (!ability.has(QStringLiteral("AlternativeDecider")) && !ability.has(QStringLiteral("DestinationAlternative")) &&
@@ -75,7 +80,7 @@ QStringList alternativeReasons(const ScriptAbility &ability)
         ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Library") ||
         ability.param(QStringLiteral("DestinationAlternative")).trimmed() != QLatin1String("Library") ||
         ability.param(QStringLiteral("LibraryPositionAlternative")).trimmed() != QLatin1String("-1") ||
-        position != QLatin1String("0") || !ability.has(QStringLiteral("ValidTgts"))) {
+        (position != QLatin1String("0") && position != QLatin1String("1")) || !ability.has(QStringLiteral("ValidTgts"))) {
         return {QStringLiteral("param:ChangeZone.AlternativeDecider")};
     }
     return {};
@@ -316,10 +321,12 @@ QStringList checkChangeZoneWithSvars(const ScriptAbility &ability, bool playerCh
 QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     if (ability.isSpellSelfExile()) {
-        // TGT-NONE: "Exile CARDNAME": the resolving spell goes to exile instead of the graveyard. Counters put on it
-        // (WithCounters*, suspend-like) and any other parameter stay manual.
-        static const QSet<QString> allowed = {"Origin", "Destination"};
-        return checkLinkParams(ability, allowed, playerChosen);
+        // TGT-NONE: "Exile CARDNAME": the resolving spell goes to exile instead of the graveyard. CHANGEZONE-V3: it may
+        // carry counters (Arc Blade, suspend-like: one type, a literal amount); any other parameter stays manual.
+        static const QSet<QString> allowed = {"Origin", "Destination", "WithCountersType", "WithCountersAmount"};
+        QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+        reasons.append(counterShapeReasons(ability, QStringLiteral("Stack"), QStringLiteral("Exile")));
+        return reasons;
     }
     if (!ability.has(QStringLiteral("ValidTgts")) && ability.has(QStringLiteral("Defined")) &&
         ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Remembered")) {
