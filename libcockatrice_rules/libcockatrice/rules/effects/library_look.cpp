@@ -35,12 +35,14 @@ QStringList checkScry(const ScriptAbility &ability, bool playerChosen, const QMa
 {
     static const QSet<QString> allowed = {"ScryNum", "Defined"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
-    // ScryNum may be an amount the server works out when the Scry resolves (`X`, `Count$...`); it is checked against the cap then.
+    // ScryNum may be an amount the server works out when the Scry resolves (`X`, `Count$...`); it is checked against
+    // the cap then.
     bool isInteger = false;
     ability.param(QStringLiteral("ScryNum")).trimmed().toInt(&isInteger);
-    const CountExpr num = (!isInteger && svars) ? CountExpr::parseAmount(ability.param(QStringLiteral("ScryNum")), *svars) : CountExpr();
-    if (isInteger || !num.isSupported() || num.usesTarget() || num.usesTriggerLifeAmount() || num.usesTriggerDamageAmount() ||
-        num.usesTriggeredCard()) {
+    const CountExpr num =
+        (!isInteger && svars) ? CountExpr::parseAmount(ability.param(QStringLiteral("ScryNum")), *svars) : CountExpr();
+    if (isInteger || !num.isSupported() || num.usesTarget() || num.usesTriggerLifeAmount() ||
+        num.usesTriggerDamageAmount() || num.usesTriggeredCard()) {
         checkCount(ability, QStringLiteral("ScryNum"), reasons);
     }
     return reasons;
@@ -154,7 +156,9 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
 void registerLibraryLookChecks(EffectRegistry &registry)
 {
     EffectCheck scry;
-    scry.check = [](const ScriptAbility &ability, bool playerChosen) { return checkScry(ability, playerChosen, nullptr); };
+    scry.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkScry(ability, playerChosen, nullptr);
+    };
     scry.checkWithSvars = checkScry;
     registry.add(QStringLiteral("Scry"), scry);
     EffectCheck surveil;

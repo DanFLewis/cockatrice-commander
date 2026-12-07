@@ -3021,7 +3021,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             const QString valid = link.param(QStringLiteral("ValidCards"));
             const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
             Step step{Step::LeaveBattlefield, {}, 0};
-            const bool rememberDestroyed = link.param(QStringLiteral("RememberDestroyed")).trimmed() == QLatin1String("True");
+            const bool rememberDestroyed =
+                link.param(QStringLiteral("RememberDestroyed")).trimmed() == QLatin1String("True");
             remembered.produced = remembered.produced || rememberDestroyed;
             for (Server_Player *p : players) {
                 Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
@@ -3051,7 +3052,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         if (!reason.isEmpty()) {
                             return reason;
                         }
-                        if (rememberDestroyed) remembered.cards.append(permanent); // REMEMBER-DESTROYED
+                        if (rememberDestroyed) {
+                            remembered.cards.append(permanent); // REMEMBER-DESTROYED
+                        }
                     }
                 }
             }

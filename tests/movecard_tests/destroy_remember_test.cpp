@@ -96,7 +96,8 @@ const char *kScripts[][2] = {
               "A:SP$ DestroyAll | ValidCards$ Creature | RememberDestroyed$ True | SubAbility$ DBGain\n"
               "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ X | SubAbility$ DBCleanup\n"
               "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\nSVar:X:Remembered$Amount\n"},
-    {"scry", "Name:Test Scry X\nManaCost:U\nTypes:Sorcery\nA:SP$ Scry | ScryNum$ X\nSVar:X:Count$ValidBattlefield Creature.YouCtrl\n"},
+    {"scry", "Name:Test Scry X\nManaCost:U\nTypes:Sorcery\nA:SP$ Scry | ScryNum$ X\nSVar:X:Count$ValidBattlefield "
+             "Creature.YouCtrl\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Artifact Creature Golem\nPT:3/3\nK:Indestructible\n"},
 };
@@ -115,7 +116,6 @@ std::string makeDeck()
     }
     return deck.writeToString_Native().toStdString();
 }
-
 
 Event_PromptRequest requestOf(const GameEventStorage &ges, bool toOthers = false)
 {
@@ -241,10 +241,8 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
-    static Response::ResponseCode answer(Server_Player *player,
-                                         unsigned promptId,
-                                         std::initializer_list<unsigned> options,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -303,8 +301,9 @@ TEST_F(DestroyRememberTest, SupportCheck)
     using rules::ScriptAbility;
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ DestroyAll | ValidCards$ Creature | RememberDestroyed$ True")),
               QStringList{});
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ DestroyAll | ValidCards$ Creature | RememberDestroyed$ Banana"))
-                     .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ DestroyAll | ValidCards$ Creature | RememberDestroyed$ Banana"))
+            .isEmpty());
     const QMap<QString, QString> svars{{"X", "Count$ValidBattlefield Creature.YouCtrl"}};
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Scry | ScryNum$ X"), false, &svars), QStringList{});
     // Without the SVars, or for an amount the server can't read, it stays manual.
