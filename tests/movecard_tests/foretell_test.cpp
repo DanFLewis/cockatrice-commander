@@ -461,3 +461,5 @@ TEST(ForetellSpec, ForetellKeywordIsRecognisedWithItsCost)
     EXPECT_TRUE(spec.isSupported());
     EXPECT_FALSE(rules::AltCastSpec::parse(QStringLiteral("Foretell")).isSupported());
 }
+
+} // namespace
