@@ -173,6 +173,7 @@ TEST(GapGuardTest, RefusalHelpersLiveOnlyWhereTheWrappersRecord)
         {QStringLiteral("server_card_effects.cpp"), QStringLiteral("CardEffectResolver::resolve wrapper records refused:resolve")},
         {QStringLiteral("server_abilities.cpp"), QStringLiteral("activateAbility wrapper records refused:activate")},
         {QStringLiteral("server_player.cpp"), QStringLiteral("unearth refusal records refused:unearth")},
+        {QStringLiteral("server_morph.cpp"), QStringLiteral("turn-face-up refusal records refused:turn-face-up (#439)")},
         {QStringLiteral("zone_handler.cpp"), QStringLiteral("runs inside resolve (the wrapper records); undo refusal is not a gap")},
         {QStringLiteral("server_rules_capabilities.cpp"), QStringLiteral("checkAbility reason codes, recorded by callers via recordGaps")},
     };
