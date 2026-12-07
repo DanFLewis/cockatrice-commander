@@ -128,7 +128,7 @@ const QStringList kRealCards = {"bitterblade_warrior", "ahn_crop_champion", "res
 QString cardsFolder()
 {
     const QString env = qEnvironmentVariable("FORGE_CARDSFOLDER");
-    return env.isEmpty() ? QStringLiteral("C:/Users/Dan/projects/forge-cards/forge-gui/res/cardsfolder") : env;
+    return env; // empty when FORGE_CARDSFOLDER is unset (Linux CI): SetUp skips
 }
 
 std::string makeDeck()
@@ -162,6 +162,9 @@ protected:
 
     void SetUp() override
     {
+        if (cardsFolder().isEmpty()) {
+            GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+        }
         rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
