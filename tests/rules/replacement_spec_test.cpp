@@ -133,13 +133,19 @@ TEST(ReplacementRedirect, OpponentOnlyVariant)
     oppCard.isToken = true;
     EXPECT_EQ(l.redirect.validCard.matches(oppCard), Match::No);
 
-    // An unsupported selector property (colour) keeps the opponent-only redirect manual.
+    // Color properties (DESTROYALL-COLOR) are supported; unknown selector properties stay manual.
     const CardFace colored = face("Event$ Moved | Destination$ Graveyard | ValidCard$ Card.Green+OppOwn | ReplaceWith$ Redir",
                                   "DB$ ChangeZone | Destination$ Exile | Defined$ ReplacedCard");
     const ReplacementSpec c = parse(colored);
-    expectStillManual(c);
     EXPECT_TRUE(c.redirect.ownerFilterOpponent);
-    EXPECT_FALSE(c.redirect.supported());
+    EXPECT_TRUE(c.redirect.supported());
+
+    const CardFace oddProp = face("Event$ Moved | Destination$ Graveyard | ValidCard$ Card.nonPurple+OppOwn | ReplaceWith$ Redir",
+                                  "DB$ ChangeZone | Destination$ Exile | Defined$ ReplacedCard");
+    const ReplacementSpec o = parse(oddProp);
+    expectStillManual(o);
+    EXPECT_TRUE(o.redirect.ownerFilterOpponent);
+    EXPECT_FALSE(o.redirect.supported());
 }
 
 TEST(ReplacementRedirect, ExtrasGoIntoReasons)
@@ -171,8 +177,13 @@ TEST(ReplacementRedirect, ExtrasGoIntoReasons)
 
     const ReplacementSpec colour = parse(face("Event$ Moved | Destination$ Graveyard | ValidCard$ Card.Red | ReplaceWith$ Redir", body));
     EXPECT_TRUE(colour.redirect.present);
-    EXPECT_FALSE(colour.redirect.supported());
-    expectStillManual(colour);
+    EXPECT_TRUE(colour.redirect.supported());
+
+    const ReplacementSpec oddSelector =
+        parse(face("Event$ Moved | Destination$ Graveyard | ValidCard$ Card.nonPurple | ReplaceWith$ Redir", body));
+    EXPECT_TRUE(oddSelector.redirect.present);
+    EXPECT_FALSE(oddSelector.redirect.supported());
+    expectStillManual(oddSelector);
 }
 
 TEST(ReplacementRedirect, OtherLinesHaveNoRedirect)

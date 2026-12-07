@@ -114,11 +114,14 @@ QString realScript(const QString &file)
     return !folder.isEmpty() && f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
 }
 
-std::string makeDeck()
+std::string makeDeck(bool withCarnosaur)
 {
     DeckList deck;
-    for (const char *name : {"Test Discover 3", "Test Discover 0", "Trumpeting Carnosaur"}) {
+    for (const char *name : {"Test Discover 3", "Test Discover 0"}) {
         deck.addCard(name, "main");
+    }
+    if (withCarnosaur) {
+        deck.addCard("Trumpeting Carnosaur", "main");
     }
     for (int i = 0; i < 6; ++i) {
         deck.addCard("Test Forest", "main");
@@ -226,7 +229,7 @@ protected:
             players[i] = qobject_cast<Server_Player *>(all.value(i));
             ASSERT_NE(players[i], nullptr);
             Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck());
+            cmd.set_deck(makeDeck(static_cast<bool>(server.library.find("Trumpeting Carnosaur"))));
             GameEventStorage ges;
             ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
             players[i]->setReadyStart(true);

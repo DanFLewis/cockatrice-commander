@@ -510,8 +510,16 @@ TEST_F(ImmediateTriggerPlayTest, ReflexiveTriggerFullChainAndUndo)
     ASSERT_NE(reflexOffer, nullptr);
     EXPECT_EQ(reflexOffer->getOfferedEventCmc(), 3);
 
+    // Undo of the reflexive trigger restores the arrow reflexOffer -> cheapBolt (UNDO-FIDELITY).
+    bool arrowRestored = false;
+    for (Server_Arrow *a : p0->getArrows()) {
+        if (a->getStartCard() == reflexOffer && a->getTargetItem() == cheapBolt) {
+            arrowRestored = true;
+        }
+    }
+    EXPECT_TRUE(arrowRestored);
+
     // Re-resolve the restored reflexive trigger -> exiles Cheap Bolt and creates the copy on P0's stack again.
-    drawArrow(p0, reflexOffer, p1, ZoneNames::GRAVE, cheapBolt);
     GameEventStorage promptGes2;
     ASSERT_EQ(resolveCard(p0, reflexOffer, promptGes2), Response::RespOk);
     const Event_PromptRequest req2 = promptRequestOf(promptGes2);

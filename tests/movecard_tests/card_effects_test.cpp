@@ -6505,10 +6505,6 @@ TEST_F(PromptTest, RealGreatestPowerNonHumanCharmDrawsThatMany)
     EXPECT_EQ(count(players[0], ZoneNames::HAND), hand);
 }
 
-    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Golem"), 1);
-    EXPECT_EQ(plusCounters(zone(players[0], ZoneNames::TABLE)->getCard(bear->getId())), 0);
-}
-
 TEST_F(CardEffectsTest, ManualTokenTypesResolveDisambiguatedCustomAndCollisionCases)
 {
     server.library.addTokenScript("w_1_1_soldier",

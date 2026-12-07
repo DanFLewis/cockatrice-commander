@@ -1376,7 +1376,7 @@ TEST(CountExpr, HandsAreKnownBySizeOnly)
     EXPECT_EQ(count("Count$ValidHand Card.YouCtrl", board), 3);
     EXPECT_EQ(count("Count$ValidHand Card.OppOwn", board), 6);
     EXPECT_EQ(count("Count$NumInAllHands", board), 9);
-    EXPECT_TRUE(reasonsFor("Count$ValidHand Creature.YouOwn").contains("count:ValidHand"));
+    EXPECT_TRUE(reasonsFor("Count$ValidHand Creature.YouOwn").isEmpty());
     EXPECT_TRUE(reasonsFor("Count$ValidHand Card.OppCtrl").contains("count:ValidHand"));
 }
 

@@ -491,9 +491,14 @@ TEST_F(SbaTest, CounterCancellationReportsMinimumAndChangesNothing)
 TEST_F(SbaTest, UnnamedCountersDoNotCancel)
 {
     Server_Card *bear = put(players[0], "Test Bear");
-    ASSERT_TRUE(bear->setCounter(100, 2)); // plain ids from an old client have no name
-    ASSERT_TRUE(bear->setCounter(101, 2));
+    ASSERT_TRUE(bear->setCounter(200, 2)); // non-canonical plain ids from an old client have no name
+    ASSERT_TRUE(bear->setCounter(201, 2));
     EXPECT_TRUE(sbasOfKind(SbaFinding::CounterCancel).isEmpty());
+
+    // Canonical +1/+1 (100) and -1/-1 (101) ids are named automatically and do cancel.
+    ASSERT_TRUE(bear->setCounter(100, 2));
+    ASSERT_TRUE(bear->setCounter(101, 2));
+    EXPECT_EQ(sbasOfKind(SbaFinding::CounterCancel).size(), 1);
 }
 
 TEST_F(SbaTest, FaceDownCardsAreIgnored)
