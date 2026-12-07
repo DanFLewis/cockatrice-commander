@@ -844,6 +844,18 @@ static void offerAttackTriggers(Server_Game *game,
 {
     CombatState &state = game->getCombat();
     QList<TriggerEvent> events = tapEvents; // attackers that tapped as they were declared (Mode$ Taps)
+    // Every declared attacker, for ValidAttackersAmount$ (AttackersDeclared / OneTarget).
+    QList<TriggerEvent::DeclaredAttacker> declared;
+    for (const CombatAttack &attack : state.getAttacks()) {
+        Server_Player *attacker = attack.enteredAttacking ? nullptr : findLivePlayer(game, attack.attackerPlayerId);
+        Server_CardZone *table = attacker ? attacker->getZones().value(ZoneNames::TABLE) : nullptr;
+        Server_Card *card = table ? table->getCard(attack.attackerCardId) : nullptr;
+        if (!card || card->getFaceDown()) {
+            continue;
+        }
+        declared.append({card, attack.attackerPlayerId, attack.defenderPlayerId, attack.defenderCardId,
+                         serverrules::factsOf(library, card, true)});
+    }
     for (const CombatAttack &attack : state.getAttacks()) {
         if (attack.enteredAttacking) {
             continue; // never declared as an attacker: no "whenever attacks" trigger
@@ -862,6 +874,7 @@ static void offerAttackTriggers(Server_Game *game,
         event.providerId = card->getProviderId();
         event.controllerId = attack.attackerPlayerId;
         event.defenderPlayerId = attack.defenderPlayerId;
+        event.defenderCardId = attack.defenderCardId;
         event.facts = serverrules::factsOf(library, card, true); // EVENT-CARD-AMOUNTS: the attacker as declared
         int declaredAttackers = 0;
         for (const CombatAttack &other : state.getAttacks()) {
@@ -880,7 +893,10 @@ static void offerAttackTriggers(Server_Game *game,
             }
         }
         events.append(event);
+        event.declared = declared;
         event.kind = rules::TriggerSpec::Event::AttackersDeclared; // the batch trigger offers once per watcher
+        events.append(event);
+        event.kind = rules::TriggerSpec::Event::AttackersDeclaredOneTarget; // once per attacked player or planeswalker
         events.append(event);
     }
     QList<QPair<int, int>> created;

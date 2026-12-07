@@ -569,3 +569,100 @@ TEST(ExprEval, PlaneswalkerSubtypeCount)
     board.battlefield.removeFirst();
     EXPECT_EQ(eval("X", svars, board), 3);
 }
+
+// EXPR-AMOUNTS-4: list values beyond power and mana value, creature types, graveyard distinct counts.
+TEST(ExprEval, ListSumPtCountersAndTypes)
+{
+    CardFacts a;
+    a.powerKnown = true;
+    a.power = 3;
+    a.toughness = 4;
+    a.cmcKnown = true;
+    a.cmc = 5;
+    a.colorsKnown = true;
+    a.colors = {"Red", "Green"};
+    a.countersKnown = true;
+    a.counters = {{"LOYALTY", 3}, {"P1P1", 2}};
+    a.typesKnown = true;
+    a.types = {"Artifact", "Creature", "Golem"};
+    CardFacts b = a;
+    b.cmc = 2;
+    b.types = {"Land"};
+    b.counters = {{"LOYALTY", 1}};
+    BoardView board;
+    board.targetedCard = a;
+    board.parentTargetedCard = a;
+    board.remembered = QList<CardFacts>{a, b};
+    const QMap<QString, QString> svars = {{"S", "Targeted$CardSumPT"},
+                                          {"C", "Targeted$CardCounters.ALL"},
+                                          {"L", "ParentTargeted$CardCounters.loyalty"},
+                                          {"N", "Targeted$CardNumColors"},
+                                          {"T", "Remembered$CardTypes"},
+                                          {"G", "Remembered$GreatestCardManaCost"}};
+    EXPECT_EQ(eval("S", svars, board), 7);
+    EXPECT_EQ(eval("C", svars, board), 5);
+    EXPECT_EQ(eval("L", svars, board), 3);
+    EXPECT_EQ(eval("N", svars, board), 2);
+    EXPECT_EQ(eval("T", svars, board), 3); // Artifact, Creature, Land
+    EXPECT_EQ(eval("G", svars, board), 5);
+    board.remembered->append(CardFacts{}); // nothing known about the third card
+    EXPECT_EQ(eval("T", svars, board), std::nullopt);
+    EXPECT_EQ(eval("G", svars, board), std::nullopt);
+    board.targetedCard->powerKnown = false;
+    EXPECT_EQ(eval("S", svars, board), std::nullopt);
+}
+
+TEST(ExprEval, TriggeredCardValid)
+{
+    CardFacts mountain;
+    mountain.typesKnown = true;
+    mountain.types = {"Land", "Mountain"};
+    BoardView board;
+    board.triggeredCard = mountain;
+    const QMap<QString, QString> svars = {{"X", "TriggeredCard$Valid Mountain/Plus.2"}};
+    EXPECT_EQ(eval("X", svars, board), 3);
+    board.triggeredCard->types = {"Land", "Forest"};
+    EXPECT_EQ(eval("X", svars, board), 2);
+    EXPECT_EQ(eval("X", svars), std::nullopt);
+}
+
+TEST(ExprEval, CreatureTypesAndGraveyardDistinct)
+{
+    auto creature = [](QStringList types) {
+        CardFacts c;
+        c.typesKnown = true;
+        c.types = types;
+        c.youControl = true;
+        return c;
+    };
+    BoardView board;
+    board.battlefield = {creature({"Legendary", "Creature", "Elf", "Warrior"}), creature({"Creature", "Elf", "Druid"}),
+                         creature({"Artifact", "Creature", "Golem"})};
+    const QMap<QString, QString> svars = {{"T", "Count$Valid Creature.YouCtrl$CreatureType"},
+                                          {"M", "Count$ValidGraveyard Card.YouOwn$DifferentCardManaCost"}};
+    EXPECT_EQ(eval("T", svars, board), 4); // Elf, Warrior, Druid, Golem
+    board.battlefield.append(creature({"Land", "Creature", "Forest", "Dryad"}));
+    board.battlefield.append(creature({"Artifact", "Creature", "Equipment", "Lizard"}));
+    EXPECT_EQ(eval("T", svars, board), 6); // + Dryad, Lizard; Forest and Equipment aren't creature types
+    board.battlefield[0].changeling = true;
+    EXPECT_EQ(eval("T", svars, board), std::nullopt); // has every type
+    board.battlefield[0].changeling = false;
+    board.battlefield[1].typesMutable = true;
+    EXPECT_EQ(eval("T", svars, board), std::nullopt);
+
+    CardFacts g1, g2, g3;
+    for (CardFacts *g : {&g1, &g2, &g3}) {
+        g->cmcKnown = true;
+        g->ownerKnown = true;
+        g->youOwn = true;
+        g->typesKnown = true;
+        g->types = {"Instant"};
+    }
+    g1.cmc = 2;
+    g2.cmc = 2;
+    g3.cmc = 4;
+    board.yourGraveyard = {g1, g2, g3};
+    EXPECT_EQ(eval("M", svars, board), 2);
+    board.yourGraveyard[2].cmcKnown = false;
+    EXPECT_EQ(eval("M", svars, board), std::nullopt);
+}

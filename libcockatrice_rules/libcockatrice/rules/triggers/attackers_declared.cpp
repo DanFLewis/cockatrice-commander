@@ -1,7 +1,12 @@
 // Mode$ AttackersDeclared: the attackers were confirmed, once per declaration however many creatures attack.
+// Mode$ AttackersDeclaredOneTarget: the same, once per attacked player or planeswalker (per attacking player). The
+// effect reads that target (Defined$ / TokenAttacking$ TriggeredAttackedTarget) and the attacker's controller
+// (TriggeredAttackingPlayer). The server emits one event per declared attacker; Once::PerDefender keeps it to one offer
+// per target, and the event's subject is an attacker that attacks that target.
 // ValidAttackers$ (any attacker passing it), AttackingPlayer$ and AttackedTarget$ are judged; the server emits one
 // AttackersDeclared event per declared attacker and the mode's Once::PerWatcher keeps it to one offer. The
-// ValidAttackersAmount$ keeps the trigger manual; CheckSVar$ / IsPresent$ are the shared gate in trigger_spec.cpp.
+// ValidAttackersAmount$ (EQ/GE/... N literal) counts the declaration's attackers passing ValidAttackers$ (OneTarget:
+// those at the same target); CheckSVar$ / IsPresent$ are the shared gate in trigger_spec.cpp.
 
 #include "../trigger_mode.h"
 
@@ -13,7 +18,9 @@ namespace
 
 void parseAttackersDeclared(const ScriptAbility &trigger, TriggerSpec &spec)
 {
-    spec.event = TriggerSpec::Event::AttackersDeclared;
+    spec.event = trigger.api == QLatin1String("AttackersDeclaredOneTarget")
+                     ? TriggerSpec::Event::AttackersDeclaredOneTarget
+                     : TriggerSpec::Event::AttackersDeclared;
     spec.attacks = AttacksSpec::parse(trigger);
     spec.selfOnly = spec.attacks.selfOnly;
     spec.validCard = spec.attacks.attackers;
@@ -38,7 +45,17 @@ bool declaredMatches(const TriggerSpec &spec, const TriggerContext &context)
             return false;
         }
     }
-    return spec.validCard.matches(context.facts) == Match::Yes;
+    if (spec.validCard.matches(context.facts) != Match::Yes) {
+        return false;
+    }
+    if (attacks.hasAmount) {
+        int count = 0;
+        for (const CardFacts &attacker : context.declared) {
+            count += spec.validCard.matches(attacker) == Match::Yes ? 1 : 0;
+        }
+        return attacks.amountHolds(count);
+    }
+    return true;
 }
 
 } // namespace
@@ -60,6 +77,16 @@ void registerAttackersDeclaredTrigger(TriggerModeRegistry &registry)
     rule.defaultText = QStringLiteral("Whenever creatures attack.");
     mode.events.append(rule);
     registry.add(mode);
+
+    TriggerMode oneTarget = mode;
+    oneTarget.name = QStringLiteral("AttackersDeclaredOneTarget");
+    oneTarget.apis = {QStringLiteral("AttackersDeclaredOneTarget")};
+    oneTarget.events.clear();
+    rule.event = TriggerSpec::Event::AttackersDeclaredOneTarget;
+    rule.once = TriggerEventRule::Once::PerDefender;
+    rule.defaultText = QStringLiteral("Whenever creatures attack one player or planeswalker.");
+    oneTarget.events.append(rule);
+    registry.add(oneTarget);
 }
 
 } // namespace rules
