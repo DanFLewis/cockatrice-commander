@@ -1099,7 +1099,7 @@ TEST(TokenAppearance, ColorsPtAnnotationAndRow)
     EXPECT_EQ(look.color, "w");
     EXPECT_EQ(look.pt, "1/1");
     EXPECT_TRUE(look.annotation.isEmpty());
-    EXPECT_EQ(look.row, 2);
+    EXPECT_EQ(look.row, 0);
 
     look = tokenAppearance(CardScript::parse(kRainbow).faces[0]);
     EXPECT_EQ(look.color, "m");
@@ -1111,7 +1111,7 @@ TEST(TokenAppearance, ColorsPtAnnotationAndRow)
     EXPECT_EQ(look.row, 1);
     EXPECT_EQ(look.annotation, "Just a rock.");
 
-    EXPECT_EQ(tokenAppearance(CardScript::parse(kHamlet).faces[0]).row, 0);
+    EXPECT_EQ(tokenAppearance(CardScript::parse(kHamlet).faces[0]).row, 2);
 }
 
 TEST(CardScriptLibrary, FindsTokensByFileNameNotName)

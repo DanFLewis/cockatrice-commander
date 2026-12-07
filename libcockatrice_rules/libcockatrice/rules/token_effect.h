@@ -50,10 +50,15 @@ struct TokenAppearance
     QString color;      ///< w/u/b/r/g, `m` for two or more colours, empty for colourless.
     QString pt;
     QString annotation; ///< Keywords, then the oracle text.
-    int row = 1;        ///< Table row: 2 creatures, 0 lands, 1 everything else.
+    int row = 1;        ///< Table grid row (the y the client uses): 0 creatures, 2 lands, 1 everything else.
 };
 
 TokenAppearance tokenAppearance(const CardFace &face);
+
+/// The battlefield grid row (the y of Command_MoveCard / Command_CreateToken) a permanent with @p types sits in, the
+/// same one the client picks (TableZoneLogic::tableRowToGridY of the card's table row): 0 creatures, 1 noncreature
+/// non-land permanents, 2 lands. A land creature goes with the creatures.
+int tableGridRow(const QStringList &types);
 
 } // namespace rules
 

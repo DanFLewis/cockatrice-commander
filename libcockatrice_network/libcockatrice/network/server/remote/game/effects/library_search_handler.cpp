@@ -116,7 +116,7 @@ public:
                 CardToMove move;
                 move.set_card_id(pos); // the library addresses cards by position
                 const int x = mode == SearchMode::Position ? libraryX : 0;
-                if (mutators::moveCard(player, ges, deck, {&move}, to, x, 0) != Response::RespOk) {
+                if (mutators::moveCard(player, ges, deck, {&move}, to, x, to->getName() == QLatin1String(ZoneNames::TABLE) ? kAutoTableRow : 0) != Response::RespOk) {
                     continue;
                 }
             }

@@ -32,6 +32,9 @@ class Server_AbstractPlayer;
 class Server_AbstractParticipant;
 class GameEventStorage;
 
+/// y for an automated move onto the battlefield: the server picks the row from the card's types.
+inline constexpr int kAutoTableRow = -2;
+
 class Server_CardZone
 {
 private:
