@@ -1,38 +1,31 @@
 #include "server_card_effects.h"
-#include "server_effect_statics.h"
 
-#include <algorithm>
-
+#include "../server.h"
+#include "../server_room.h"
 #include "defined_resolver.h"
 #include "effect_handler.h"
 #include "effect_support.h"
-#include "effects/token_replace.h"
+#include "effects/earlier_targets.h"
 #include "effects/link_condition_gate.h"
 #include "effects/resolve_arms.h"
-#include "../server.h"
-#include "../server_room.h"
+#include "effects/token_replace.h"
+#include "effects/vote_expand.h"
 #include "server_arrow.h"
-#include <libcockatrice/protocol/pb/event_create_arrow.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_arrow.pb.h>
-#include "../server.h"
-#include "../server_room.h"
-#include "server_card.h"
-#include "server_granted_abilities.h"
-#include "server_gap_recorder.h"
-#include "server_combat.h"
 #include "server_cant_target.h"
-#include "server_keyword_statics.h"
-#include "server_counter.h"
+#include "server_card.h"
 #include "server_cardzone.h"
+#include "server_combat.h"
+#include "server_counter.h"
+#include "server_effect_statics.h"
 #include "server_game.h"
+#include "server_gap_recorder.h"
+#include "server_granted_abilities.h"
+#include "server_keyword_statics.h"
 #include "server_mana.h"
+#include "server_mutators.h"
 #include "server_player.h"
-#include <libcockatrice/rng/rng_abstract.h>
-#include <libcockatrice/rules/dice_spec.h>
-#include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include "server_response_containers.h"
 #include "server_rules_support.h"
-#include "server_mutators.h"
 #include "server_unless_cost.h"
 
 #include <QHash>
@@ -40,36 +33,42 @@
 #include <QPair>
 #include <QRegularExpression>
 #include <QSet>
+#include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
+#include <libcockatrice/protocol/pb/event_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_arrow.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
+#include <libcockatrice/rules/branch_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
-#include <libcockatrice/rules/optional_attack_cost.h>
 #include <libcockatrice/rules/defined_spec.h>
-#include <libcockatrice/rules/effects/effect_static.h>
-#include <libcockatrice/rules/ability_grant.h>
+#include <libcockatrice/rules/dice_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/optional_attack_cost.h>
 #include <libcockatrice/rules/parsed_specs.h>
-#include <libcockatrice/rules/branch_spec.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/repeat_each.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/target_spec.h>
-#include <libcockatrice/rules/triggers/chapter.h>
 #include <libcockatrice/rules/token_effect.h>
+#include <libcockatrice/rules/triggers/chapter.h>
 #include <libcockatrice/rules/unless_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -449,6 +448,7 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
         facts.youOwn = controller == caster;
     }
     facts.xValue = xValue;
+    effectsupport::applyTriggeredTargetFacts(facts, targeting, controller->getPlayerId());
     const rules::Match m = spec.cards.matches(facts);
     if (m == rules::Match::No) {
         reason = QStringLiteral("%1 is not a legal target (%2)").arg(nameOf(card), valid);
@@ -1577,6 +1577,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                 }
             }
+        } else if (link.api == QLatin1String("Repeat") && linkCheck.isEmpty()) { // ALTER-REPEAT
+            effectsupport::repeatPasses(link, {game, caster, &library, card, &face.svars, sourcePermanent}, players,
+                                        &halted, &prompts.refusal,
+                                        [&](const rules::ScriptAbility &pass) { self(self, pass, depth + 1); });
         } else if (link.api == QLatin1String("Branch") && linkCheck.isEmpty()) {
             // BRANCH-SUB: both sides join the chain tagged with the condition; the plan loop below keeps the side that holds.
             for (const rules::ScriptAbility &earlier : chain) {
@@ -1764,7 +1768,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     return;
                 }
             }
-        } else if ((link.api == QLatin1String("RollDice") || link.api == QLatin1String("FlipCoin")) && linkCheck.isEmpty()) {
+        } else if ((link.api == QLatin1String("RollDice") || link.api == QLatin1String("FlipCoin")) &&
+                   linkCheck.isEmpty()) {
             // DICE-AND-COINS: roll now, because the result picks the sub-ability that is spliced in (like a Charm mode). The
             // result is kept on the spell, so planning again after a prompt answer reads the same roll instead of rolling anew.
             const rules::DiceSpec dice = rules::DiceSpec::parse(link);
@@ -1792,6 +1797,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
                 self(self, branchLink, depth + 1);
             }
+        } else if (voteexpand::splice(
+                       link, face, caster, players, ask, [&](const auto &b) { self(self, b, depth + 1); }, halted,
+                       prompts.refusal)) {
         } else if (link.api == QLatin1String("ChoosePlayer") && linkCheck.isEmpty()) {
             PromptSpec spec;
             spec.kind = PromptSpec::PickPlayer;
@@ -2613,6 +2621,44 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         return amount - qMax(stopped, 0);
     };
+    // Divided amounts (damage, counters): the caster splits @p total among the targets, at least 1 each, through a
+    // DIVIDE prompt. One target takes it all without asking. False: the prompt is pending or refused (prompts.refusal).
+    auto divideAmong = [&](const QList<Target> &hit, int total, const QString &what, QList<int> &split) {
+        if (hit.size() == 1) {
+            split.append(total);
+        } else if (hit.size() > 1) {
+            PromptSpec spec;
+            spec.kind = PromptSpec::Divide;
+            spec.min = 1; // the least any one target may get
+            spec.max = total;
+            spec.total = total;
+            spec.text = QStringLiteral("Divide %1 %2 among the targets").arg(total).arg(what);
+            for (int i = 0; i < hit.size(); ++i) {
+                PromptOption o;
+                o.suggested = total / hit.size() + (i < total % hit.size() ? 1 : 0);
+                if (hit[i].card) {
+                    o.key = QStringLiteral("c%1").arg(hit[i].card->getId());
+                    o.label = hit[i].card->getName();
+                    o.playerId = hit[i].controller ? hit[i].controller->getPlayerId() : -1;
+                    o.zoneName = hit[i].zone.isEmpty() ? QString(ZoneNames::TABLE) : hit[i].zone;
+                    o.cardId = hit[i].card->getId();
+                } else {
+                    o.key = QStringLiteral("p%1").arg(hit[i].player->getPlayerId());
+                    o.label = hit[i].player->getPlayerName();
+                    o.playerId = hit[i].player->getPlayerId();
+                }
+                spec.options.append(o);
+            }
+            QStringList amounts;
+            if (!ask(spec, amounts)) {
+                return false;
+            }
+            for (const QString &each : amounts) {
+                split.append(each.toInt());
+            }
+        }
+        return true;
+    };
     auto damageCard = [&](Server_Card *permanent, Server_Player *battlefield, int amount) {
         if (leaving.contains(permanent)) {
             return QStringLiteral("%1 would be damaged after leaving the battlefield; resolve it by hand")
@@ -2991,8 +3037,14 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             if (targeted && !target.player) {
                 return QStringLiteral("this spell targets a player, not a card");
             }
-            const QList<Server_Player *> affected = targeted ? QList<Server_Player *>{target.player}
-                                                             : definedPlayers(defined);
+            QList<Server_Player *> affected = targeted ? QList<Server_Player *>{target.player} : QList<Server_Player *>{};
+            if (!targeted && !earliertargets::names(defined)) {
+                affected = definedPlayers(defined);
+            } else if (!targeted) {
+                if (const QString why = earliertargets::players(handlerContext, affected); !why.isEmpty()) {
+                    return why;
+                }
+            }
             if (const QString reason = blocked(api == QLatin1String("GainLife") ? rules::ReplacementSpec::LifeGainEvent
                                                                                  : rules::ReplacementSpec::LifeLossEvent);
                 !reason.isEmpty()) {
@@ -3284,38 +3336,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         .arg(total);
                 }
                 QList<int> split;
-                if (hit.size() == 1) {
-                    split.append(total);
-                } else if (hit.size() > 1) {
-                    PromptSpec spec;
-                    spec.kind = PromptSpec::Divide;
-                    spec.min = 1; // the least any one target may get
-                    spec.max = total;
-                    spec.total = total;
-                    spec.text = QStringLiteral("Divide %1 damage among the targets").arg(total);
-                    for (int i = 0; i < hit.size(); ++i) {
-                        PromptOption o;
-                        o.suggested = total / hit.size() + (i < total % hit.size() ? 1 : 0);
-                        if (hit[i].card) {
-                            o.key = QStringLiteral("c%1").arg(hit[i].card->getId());
-                            o.label = hit[i].card->getName();
-                            o.playerId = hit[i].controller ? hit[i].controller->getPlayerId() : -1;
-                            o.zoneName = hit[i].zone.isEmpty() ? QString(ZoneNames::TABLE) : hit[i].zone;
-                            o.cardId = hit[i].card->getId();
-                        } else {
-                            o.key = QStringLiteral("p%1").arg(hit[i].player->getPlayerId());
-                            o.label = hit[i].player->getPlayerName();
-                            o.playerId = hit[i].player->getPlayerId();
-                        }
-                        spec.options.append(o);
-                    }
-                    QStringList amounts;
-                    if (!ask(spec, amounts)) {
-                        return prompts.refusal; // empty when cursor->needed holds the question to ask
-                    }
-                    for (const QString &each : amounts) {
-                        split.append(each.toInt());
-                    }
+                if (!divideAmong(hit, total, QStringLiteral("damage"), split)) {
+                    return prompts.refusal; // empty when cursor->needed holds the question to ask
                 }
                 for (int i = 0; i < hit.size() && i < split.size(); ++i) {
                     if (hit[i].card) {
@@ -3343,8 +3365,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         steps.append(hurt);
                     }
                 }
-            } else if (targeted) {
-                // Every arrow's target takes the damage: cards one by one, then the players together.
+            } else if (targeted || earliertargets::names(defined)) {
+                // Every arrow's target takes the damage (Defined$ Targeted: the earlier link's, still in allTargets): cards one by one, then the players together.
                 QList<Server_Player *> hurtPlayers;
                 for (const Target &each : allTargets) {
                     if (each.card) {
@@ -3382,7 +3404,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     return reason;
                 }
             }
-            auto addCounters = [&](Server_Card *permanent, Server_Player *battlefield) {
+            auto addCounters = [&](Server_Card *permanent, Server_Player *battlefield, int share = 0) {
+                const int shareSigned = share > 0 ? share : signedCount; // a divided share replaces the whole amount
                 if (leaving.contains(permanent)) {
                     return QStringLiteral("%1 would get counters after leaving the battlefield; resolve it by hand")
                         .arg(nameOf(permanent));
@@ -3392,10 +3415,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         .arg(nameOf(permanent), type);
                 }
                 // COUNTER-REPLACE: "that many plus one", doubling and the like, per permanent that gets the counters.
-                const int landing = signedCount > 0
+                const int landing = shareSigned > 0
                                         ? effectsupport::replacedCounterCount(library, players, permanent, battlefield,
-                                                                              type, signedCount, caster)
-                                        : signedCount;
+                                                                              type, shareSigned, caster)
+                                        : shareSigned;
                 Step step{Step::NamedCounter, {}, landing};
                 step.card = permanent;
                 step.controller = battlefield;
@@ -3431,11 +3454,38 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 if (!target.card) {
                     return QStringLiteral("this spell targets a card, not a player");
                 }
-                for (const Target &each : allTargets) {
+                // FIGHT-DIVIDED: DividedAsYouChoose$ splits the counters among the targets through the same DIVIDE
+                // prompt as divided damage.
+                const bool divided =
+                    api == QLatin1String("PutCounter") && link.has(QStringLiteral("DividedAsYouChoose"));
+                QList<int> split;
+                if (divided) {
+                    int total = 0;
+                    if (!effectsupport::amountOf(link, QStringLiteral("DividedAsYouChoose"), handlerContext, &total) ||
+                        total <= 0) {
+                        return QStringLiteral("this spell has no divided amount the server can read");
+                    }
+                    if (allTargets.size() > total) {
+                        return QStringLiteral(
+                                   "%1 targets share only %2 counters, but each needs at least 1; resolve it by hand")
+                            .arg(allTargets.size())
+                            .arg(total);
+                    }
+                    for (const Target &each : allTargets) {
+                        if (!each.card) {
+                            return QStringLiteral("this spell targets a card, not a player");
+                        }
+                    }
+                    if (!divideAmong(allTargets, total, QStringLiteral("%1 counters").arg(type), split)) {
+                        return prompts.refusal; // empty when cursor->needed holds the question to ask
+                    }
+                }
+                for (int i = 0; i < allTargets.size(); ++i) {
+                    const Target &each = allTargets[i];
                     if (!each.card) {
                         return QStringLiteral("this spell targets a card, not a player");
                     }
-                    reason = addCounters(each.card, each.controller);
+                    reason = addCounters(each.card, each.controller, divided && i < split.size() ? split[i] : 0);
                     if (!reason.isEmpty()) {
                         break;
                     }
@@ -3681,7 +3731,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             resolvearms::ArmOutcome outcome;
             const QString armReason = resolvearms::planPumpArm(armContext, link, api, targeted, outcome);
             if (outcome == resolvearms::ArmOutcome::Return) {
-                return armReason;
+                return halted ? prompts.refusal : armReason; // PUMP-PARAMS: KWChoice asked a question
             }
             if (outcome == resolvearms::ArmOutcome::Break) {
                 break;

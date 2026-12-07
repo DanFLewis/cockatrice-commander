@@ -60,8 +60,8 @@ Response::ResponseCode moveCard(Server_AbstractPlayer *player,
 
 /// Sets a permanent's counter to @p value (an id, with the type name when it has one). Queues the client event.
 /// Returns whether the counter changed. @p undo, when given, gets a CardCounter step for the change. A rise on a
-/// battlefield permanent notes a CounterAddedOnce trigger event (automation on) unless @p raiseTrigger is false (counters
-/// copied onto a clone are not "put" on it).
+/// battlefield permanent notes a CounterAddedOnce trigger event (automation on) unless @p raiseTrigger is false
+/// (counters copied onto a clone are not "put" on it).
 bool setCardCounter(GameEventStorage &ges,
                     int ownerId,
                     Server_CardZone *zone,

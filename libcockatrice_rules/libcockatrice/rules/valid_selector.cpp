@@ -284,14 +284,44 @@ ValidSelector::PlayerWord ValidSelector::parsePlayerWord(const QString &text)
 
 ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY)
 {
-    static const QSet<QString> props = {"YouCtrl", "OppCtrl", "YouDontCtrl", "Other",
-                                        "Self",    "tapped",  "untapped", "EquippedBy",
-                                        "EnchantedBy", "AttachedBy", "!EquippedBy", "!EnchantedBy", "!AttachedBy", "YouOwn", "OppOwn", "attacking", "blocking", "unblocked",
-                                        "nonToken", "!token", "token", "kicked", "evoked",
-                                        "wasCastFromHand", "wasCastFromYourHand",
+    static const QSet<QString> props = {"YouCtrl",
+                                        "OppCtrl",
+                                        "YouDontCtrl",
+                                        "Other",
+                                        "Self",
+                                        "tapped",
+                                        "untapped",
+                                        "EquippedBy",
+                                        "EnchantedBy",
+                                        "AttachedBy",
+                                        "!EquippedBy",
+                                        "!EnchantedBy",
+                                        "!AttachedBy",
+                                        "YouOwn",
+                                        "OppOwn",
+                                        "attacking",
+                                        "blocking",
+                                        "unblocked",
+                                        "DefenderCtrl",
+                                        "nonToken",
+                                        "!token",
+                                        "token",
+                                        "kicked",
+                                        "evoked",
+                                        "wasCastFromHand",
+                                        "wasCastFromYourHand",
                                         "wasCastFromYourHandByYou",
-                                        "IsCommander", "IsNotCommander", "ChosenType", "ChosenColor", "IsRemembered", "!IsRemembered", "StrictlyOther",
-                                        "inZoneStack", "TargetedPlayerCtrl", "hasABasicLandType"};
+                                        "IsCommander",
+                                        "IsNotCommander",
+                                        "ChosenType",
+                                        "ChosenColor",
+                                        "IsRemembered",
+                                        "!IsRemembered",
+                                        "StrictlyOther",
+                                        "inZoneStack",
+                                        "TargetedPlayerCtrl",
+                                        "hasABasicLandType",
+                                        "ControlledBy TriggeredTarget"};
     // VALID-SELECTOR-EXT: card-state properties the server reads from the card's facts.
     static const QSet<QString> stateProps = {"wasDealtDamageThisTurn", "equipped", "Attached", "!equipped", "!Attached"};
     ValidSelector selector;
@@ -353,6 +383,9 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
         } else if (prop == QLatin1String("TargetedPlayerCtrl")) {
             // Controlled by the player the effect targets; unanswerable when the effect has no player target.
             m = !card.targetPlayerKnown ? Match::Unknown : card.controlledByTarget ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("ControlledBy TriggeredTarget")) {
+            // Controlled by the player a DamageDone trigger's damage went to; unanswerable anywhere else.
+            m = !card.triggeredTargetKnown ? Match::Unknown : card.controlledByTriggeredTarget ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("OppOwn")) {
             m = !card.ownerKnown ? Match::Unknown : card.youOwn ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("Other") || prop == QLatin1String("StrictlyOther")) {
@@ -378,6 +411,8 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
             m = card.tapped ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("untapped")) {
             m = card.tapped ? Match::No : Match::Yes;
+        } else if (prop == QLatin1String("DefenderCtrl")) {
+            m = !card.defenderKnown ? Match::Unknown : card.defenderCtrl ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("attacking")) {
             m = card.attacking ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("unblocked")) {

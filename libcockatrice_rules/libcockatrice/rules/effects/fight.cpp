@@ -27,7 +27,10 @@ QStringList checkFight(const ScriptAbility &ability, bool playerChosen)
     if (hasDefined) {
         const DefinedSpec defined = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
         reasons.append(defined.reasons(QStringLiteral("Fight"), false));
-        if (hasTgts && defined.needsTarget()) {
+        // FIGHT-DIVIDED: `Defined$ ParentTarget` with a target of its own is the earlier link's card fighting this
+        // link's ("... fights up to one target creature"). `Defined$ Targeted` has no second creature to name.
+        const bool parent = ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ParentTarget");
+        if (hasTgts && defined.needsTarget() && !parent) {
             reasons.append(QStringLiteral("targets:Fight.count"));
         }
     }

@@ -84,6 +84,37 @@ QString planPumpArm(PlanArmContext &arm,
             QStringLiteral("this spell has no power or toughness amount the server can work out; resolve it by hand"));
     }
     proto.addKeywords = rules::pumpKeywords(link.param(QStringLiteral("KW")));
+    if (const QString choice = link.param(QStringLiteral("KWChoice")).trimmed(); !choice.isEmpty()) {
+        // PUMP-PARAMS: `KWChoice$ Flying,Deathtouch`: the ability's controller picks one keyword as it resolves, and
+        // every subject gains that one. The answer is part of the plan, so undo and a replayed resolve see the same
+        // pick.
+        const QStringList options = rules::pumpKeywords(QString(choice).replace(QLatin1Char(','), QLatin1Char('&')));
+        if (options.isEmpty() || !handlerContext.ask) {
+            return QStringLiteral("this ability grants a keyword of your choice; choose and apply it by hand");
+        }
+        PromptSpec prompt;
+        prompt.kind = PromptSpec::PickMode;
+        prompt.min = 1;
+        prompt.max = 1;
+        prompt.text = QStringLiteral("Choose a keyword to grant (%1)").arg(nameOf(card));
+        for (const QString &keyword : options) {
+            PromptOption option;
+            option.key = keyword;
+            option.label = keyword;
+            prompt.options.append(option);
+        }
+        QStringList keys;
+        if (!handlerContext.ask(prompt, keys)) {
+            return {}; // the question is pending (or refused); outcome stays Return and nothing has changed
+        }
+        const QString picked = keys.value(0);
+        if (!options.contains(picked)) {
+            return QStringLiteral("no keyword was chosen; apply it by hand");
+        }
+        if (!proto.addKeywords.contains(picked)) {
+            proto.addKeywords.append(picked);
+        }
+    }
     // PUMP-HIDDEN-KW: "doesn't untap during its controller's next untap step" is a mark on the card, not a buff.
     const bool noUntap = proto.addKeywords.removeAll(QString::fromLatin1(rules::kPumpNoUntap)) > 0;
     bool hasBuff = proto.addPower != 0 || proto.addToughness != 0 || !proto.addKeywords.isEmpty();
@@ -151,10 +182,12 @@ QString planPumpArm(PlanArmContext &arm,
         // DEFINED-S1: the card(s) come from Defined$ (Self, Targeted, Enchanted, Equipped, Remembered, Valid ...).
         QList<EffectTarget> subjects;
         const rules::DefinedSpec definedSpec = rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")));
-        if (definedSpec.hasPlayerPart() && proto.addKeywords.contains(QStringLiteral("Hexproof"))) {
+        if (definedSpec.hasPlayerPart() && (proto.addKeywords.contains(QStringLiteral("Hexproof")) ||
+                                            proto.addKeywords.contains(QStringLiteral("Shroud")))) {
             // The server keeps no keywords on players (targeting a player is not checked), so the player's
-            // Hexproof stays a manual note; the permanents among the subjects get theirs.
-            arm.skippedWarnings.append(QStringLiteral("Hexproof for the player part of %1").arg(definedSpec.form));
+            // Hexproof or Shroud stays a manual note; the permanents among the subjects get theirs.
+            arm.skippedWarnings.append(
+                QStringLiteral("Hexproof or Shroud for the player part of %1").arg(definedSpec.form));
         }
         if (const QString reason = definedresolver::resolveCards(
                 definedSpec, handlerContext,

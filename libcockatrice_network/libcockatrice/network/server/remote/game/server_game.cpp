@@ -1625,18 +1625,16 @@ void Server_Game::offerZoneBatches(GameEventStorage &ges, QList<QPair<int, int>>
             event.kind == rules::TriggerSpec::Event::ZoneChanged ||
             // DESTROYALL-DIES: a permanent an effect (a mass destroy or sacrifice, a destroy, a paid sacrifice) put
             // into a graveyard dies exactly as a hand-made move does; the move hook notes the same event for both.
-            event.kind == rules::TriggerSpec::Event::Dies ||
-            event.kind == rules::TriggerSpec::Event::Cycled ||
-            event.kind == rules::TriggerSpec::Event::Discarded ||
-            event.kind == rules::TriggerSpec::Event::Sacrificed ||
-            event.kind == rules::TriggerSpec::Event::TapsForMana ||
-            event.kind == rules::TriggerSpec::Event::LifeLost ||
+            event.kind == rules::TriggerSpec::Event::Dies || event.kind == rules::TriggerSpec::Event::Cycled ||
+            event.kind == rules::TriggerSpec::Event::Discarded || event.kind == rules::TriggerSpec::Event::Sacrificed ||
+            event.kind == rules::TriggerSpec::Event::TapsForMana || event.kind == rules::TriggerSpec::Event::LifeLost ||
             event.kind == rules::TriggerSpec::Event::Drawn || // a Draw effect's cards
-            event.kind == rules::TriggerSpec::Event::Taps ||
-            event.kind == rules::TriggerSpec::Event::Untaps ||
+            event.kind == rules::TriggerSpec::Event::Taps || event.kind == rules::TriggerSpec::Event::Untaps ||
             event.kind == rules::TriggerSpec::Event::BecomeMonstrous ||
             event.kind == rules::TriggerSpec::Event::CounterAddedOnce || // counters an effect or an ability put on
             event.kind == rules::TriggerSpec::Event::Scry || event.kind == rules::TriggerSpec::Event::Surveil ||
+            event.kind == rules::TriggerSpec::Event::RingTempts ||
+            event.kind == rules::TriggerSpec::Event::RingTemptsPlayer ||
             // TOKEN-ETB: a token an effect created entered the battlefield; a card an effect moved there does not
             // offer enters triggers yet.
             (event.kind == rules::TriggerSpec::Event::Entered && event.token)) {
@@ -2286,10 +2284,6 @@ void Server_Game::setActivePlayer(int _activePlayer)
     endStepHandled = false;
     offeredPhasesThisTurn = 0;
     stopsNotifiedThisTurn = 0;
-    spellsCastLastTurn.clear();
-    for (auto it = spellsCastThisTurn.cbegin(); it != spellsCastThisTurn.cend(); ++it) {
-        spellsCastLastTurn.insert(it.key(), it.value().size());
-    }
     spellsCastThisTurn.clear();
     lastTurnHistory = turnHistory;
     turnHistory = std::make_shared<rules::TurnHistory>();

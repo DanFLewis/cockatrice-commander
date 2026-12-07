@@ -13,6 +13,7 @@
 #include "server_enter_copy.h"
 #include "server_game.h"
 #include "server_saga.h"
+#include "server_top_card_statics.h"
 #include "server_rules_capabilities.h"
 #include "server_response_containers.h"
 #include "serverinfo_user_container.h"
@@ -735,6 +736,7 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &original, Resp
     }
     // Leaving removes this participant and may close the game; removeParticipant recomputes and flushes for itself.
     g->recomputeStatics(ges);
+    serverrules::applyTopCardStatics(g, ges, type == GameCommand::CHANGE_ZONE_PROPERTIES);
     g->applyAdvisorySbas(ges, type == GameCommand::UNDO_RESOLVE);
     serverrules::flushPlayState(g, ges);
     g->flushRulesState(ges);
