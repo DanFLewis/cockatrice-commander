@@ -1070,8 +1070,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
             // Rule 603.4: the intervening-if gate (the one the offer tested) is tested again as the trigger resolves;
             // when it has turned false the ability does nothing. Unknown (a condition the server can't read) runs on.
+            // NoResolvingCheck$ True: the gate is a condition of triggering only, so it is not tested again.
             const rules::TriggerSpec offeredSpec = rules::cachedTriggerSpec(face, face.triggers[index]);
-            if (offeredSpec.gate.conditional && offeredSpec.supported()) {
+            if (offeredSpec.gate.conditional && offeredSpec.supported() && !offeredSpec.noResolvingCheck) {
                 const rules::Match gate = serverrules::phaseGateHolds(
                     game, library, offeredSpec, face, qobject_cast<Server_Player *>(card->getZone()->getPlayer()),
                     card->getOfferedTriggerSource());

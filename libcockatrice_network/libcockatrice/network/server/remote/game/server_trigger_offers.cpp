@@ -58,6 +58,8 @@ struct Watcher
     QStringList grantSvars;  ///< the trigger SVars of the granting face, parallel to effectPrep.specs
     QString grantName;       ///< the granting card, whose face holds the SVars
     QString grantProviderId;
+    /// The zone the card sits in. A printed trigger names the zones it watches from (`TriggerZones$`); battlefield by default.
+    QString zone = ZoneNames::TABLE;
 };
 
 struct Candidate
@@ -317,6 +319,44 @@ void offerTriggers(Server_Game *game,
         }
         watchers.append(watcher);
     }
+    // TriggerZones$ Graveyard / Command: a card in its owner's graveyard or command zone is a watcher too, but only for
+    // the triggers that name that zone (the candidate loop checks). Cards whose face names neither zone are skipped
+    // before they are prepared.
+    for (Server_AbstractPlayer *abstractPlayer : game->getPlayers()) {
+        auto *player = qobject_cast<Server_Player *>(abstractPlayer);
+        if (!player || player->getConceded()) {
+            continue;
+        }
+        for (const char *zoneName : {ZoneNames::GRAVE, ZoneNames::COMMAND}) {
+            Server_CardZone *zone = player->getZones().value(zoneName);
+            if (!zone) {
+                continue;
+            }
+            const QString forgeZone = QLatin1String(zoneName) == QLatin1String(ZoneNames::GRAVE) ? QStringLiteral("Graveyard")
+                                                                                                 : QStringLiteral("Command");
+            for (Server_Card *card : zone->getCards()) {
+                if (card->isOfferedTrigger() || !serverrules::exists(card)) {
+                    continue;
+                }
+                const auto lookup = library->find(card->getName());
+                bool names = false;
+                for (int f = 0; lookup && f < lookup.script->faces.size() && !names; ++f) {
+                    for (const rules::ScriptAbility &trigger : lookup.script->faces[f].triggers) {
+                        const QStringList listed = trigger.param(QStringLiteral("TriggerZones")).split(QLatin1Char(','));
+                        for (const QString &raw : listed) {
+                            names = names || raw.trimmed() == forgeZone;
+                        }
+                    }
+                }
+                if (!names) {
+                    continue;
+                }
+                Watcher watcher{card, -1, card->getName(), card->getProviderId(), card->getActiveFace(), player};
+                watcher.zone = QLatin1String(zoneName);
+                watchers.append(watcher);
+            }
+        }
+    }
     const int tableWatchers = watchers.size();
     // Panharmonicon statics on face-up permanents: a trigger of a permanent they cover, caused by a matching card
     // entering, is offered one more time per static.
@@ -329,8 +369,8 @@ void offerTriggers(Server_Game *game,
     QList<Doubler> doublers;
     for (int w = 0; w < tableWatchers; ++w) {
         const Watcher &watcher = watchers[w];
-        if (watcher.granted) {
-            continue; // a granted trigger's host is already a watcher of its own
+        if (watcher.granted || watcher.zone != QLatin1String(ZoneNames::TABLE)) {
+            continue; // a granted trigger's host is already a watcher of its own; statics only work on the battlefield
         }
         const Prepared &prep = prepare(watcher.name, watcher.activeFace);
         for (const rules::ScriptAbility &ability : prep.face ? prep.face->statics : QList<rules::ScriptAbility>()) {
@@ -525,6 +565,11 @@ void offerTriggers(Server_Game *game,
             }
             for (int i = 0; i < prep.specs.size(); ++i) {
                 const rules::TriggerSpec &spec = prep.specs[i];
+                // A printed trigger fires only from the zones it names (TriggerZones$, the battlefield by default; a
+                // card that left it was a battlefield watcher); an effect's or a granted trigger has no zone of its own.
+                if (!watcher.granted && watcher.effectId < 0 && !spec.watchesFrom(watcher.zone)) {
+                    continue;
+                }
                 if (spec.matches(event.kind) && rule->matches(spec, context) &&
                     watcher.controller->getZones().value(ZoneNames::STACK)) {
                     // The intervening-if gate (CheckSVar$, IsPresent$, Condition$) of any mode: when it is false
