@@ -64,6 +64,8 @@ class Command_SubmitPriorityDeck;
 class Command_SubmitIssueReport;
 class Command_ListSubmissions;
 class Command_AckSubmissions;
+class Command_FetchExternalDeck;
+struct ExternalDeckOutcome;
 class Command_ReplayList;
 class Command_ReplayDownload;
 class Command_ReplayModifyMatch;
@@ -180,6 +182,8 @@ private:
     Response::ResponseCode cmdAckSubmissions(const Command_AckSubmissions &cmd, ResponseContainer &rc);
     QString issueGameContext(int gameId) const;
     void sendIssueOutcome(int cmdId, const IssueOutcome &outcome);
+    Response::ResponseCode cmdFetchExternalDeck(const Command_FetchExternalDeck &cmd, ResponseContainer &rc);
+    void sendExternalDeckOutcome(int cmdId, const ExternalDeckOutcome &outcome);
     Response::ResponseCode cmdDeckDownloadPublic(const Command_DeckDownloadPublic &cmd, ResponseContainer &rc);
     Response::ResponseCode cmdDeckShareCreate(const Command_DeckShareCreate &cmd, ResponseContainer &rc);
     Response::ResponseCode cmdDeckShareList(const Command_DeckShareList &cmd, ResponseContainer &rc);

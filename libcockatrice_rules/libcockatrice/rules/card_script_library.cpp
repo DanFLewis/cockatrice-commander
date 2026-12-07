@@ -5,9 +5,156 @@
 #include <QFileInfo>
 #include <QMutexLocker>
 #include <QRegularExpression>
+#include <algorithm>
 
 namespace rules
 {
+
+namespace
+{
+
+QString titleCaseTypeWord(const QString &word)
+{
+    const QStringList segments = word.split(QLatin1Char('-'), Qt::KeepEmptyParts);
+    QStringList out;
+    out.reserve(segments.size());
+    for (const QString &seg : segments) {
+        if (seg.isEmpty()) {
+            out.append(seg);
+            continue;
+        }
+        out.append(seg.left(1).toUpper() + seg.mid(1).toLower());
+    }
+    return out.join(QLatin1Char('-'));
+}
+
+QString normalizeTokenName(const QString &name)
+{
+    QString folded = CardScriptLibrary::foldName(name).trimmed();
+    if (folded.endsWith(QLatin1String(" token"))) {
+        folded.chop(6);
+        folded = folded.trimmed();
+    }
+    return folded;
+}
+
+QString normalizeTokenColor(const QString &raw)
+{
+    const QString trimmed = raw.trimmed().toLower();
+    if (trimmed.isEmpty() || trimmed == QLatin1String("c") || trimmed == QLatin1String("colorless")) {
+        return {};
+    }
+    if (trimmed == QLatin1String("m") || trimmed == QLatin1String("all") || trimmed == QLatin1String("multicolor")) {
+        return QStringLiteral("m");
+    }
+
+    static const QSet<QString> singleCodes = {QStringLiteral("w"), QStringLiteral("u"), QStringLiteral("b"),
+                                              QStringLiteral("r"), QStringLiteral("g")};
+    static const QHash<QString, QString> wordToCode = {
+        {QStringLiteral("w"), QStringLiteral("w")},      {QStringLiteral("white"), QStringLiteral("w")},
+        {QStringLiteral("u"), QStringLiteral("u")},      {QStringLiteral("blue"), QStringLiteral("u")},
+        {QStringLiteral("b"), QStringLiteral("b")},      {QStringLiteral("black"), QStringLiteral("b")},
+        {QStringLiteral("r"), QStringLiteral("r")},      {QStringLiteral("red"), QStringLiteral("r")},
+        {QStringLiteral("g"), QStringLiteral("g")},      {QStringLiteral("green"), QStringLiteral("g")},
+    };
+
+    QSet<QString> colors;
+    static const QRegularExpression sep(QStringLiteral("[,/\\s]+"));
+    for (const QString &token : trimmed.split(sep, Qt::SkipEmptyParts)) {
+        if (token == QLatin1String("m") || token == QLatin1String("all") || token == QLatin1String("multicolor")) {
+            return QStringLiteral("m");
+        }
+        if (token == QLatin1String("c") || token == QLatin1String("colorless")) {
+            continue;
+        }
+        if (const auto it = wordToCode.constFind(token); it != wordToCode.constEnd()) {
+            colors.insert(it.value());
+            continue;
+        }
+        // Compact Cockatrice multi-letter color codes (e.g. "rg", "wu").
+        if (token.size() >= 2) {
+            bool allWubrg = true;
+            for (const QChar ch : token) {
+                const QString single(ch);
+                if (!singleCodes.contains(single)) {
+                    allWubrg = false;
+                    break;
+                }
+            }
+            if (allWubrg) {
+                for (const QChar ch : token) {
+                    colors.insert(QString(ch));
+                }
+            }
+        }
+    }
+    if (colors.size() > 1) {
+        return QStringLiteral("m");
+    }
+    return colors.size() == 1 ? *colors.constBegin() : QString();
+}
+
+QString normalizeTokenPT(const QString &pt)
+{
+    return pt.simplified().remove(QLatin1Char(' ')).toLower();
+}
+
+bool sameTypeSet(const QStringList &a, const QStringList &b)
+{
+    if (a.isEmpty() || b.isEmpty()) {
+        return false;
+    }
+    QSet<QString> setA;
+    setA.reserve(a.size());
+    for (const QString &type : a) {
+        setA.insert(type.toLower());
+    }
+    QSet<QString> setB;
+    setB.reserve(b.size());
+    for (const QString &type : b) {
+        setB.insert(type.toLower());
+    }
+    return setA == setB;
+}
+
+template <typename EntryList>
+bool allAgreeOnTypes(const EntryList &entries)
+{
+    if (entries.isEmpty() || entries[0].types.isEmpty()) {
+        return false;
+    }
+    for (int i = 1; i < entries.size(); ++i) {
+        if (!sameTypeSet(entries[i].types, entries[0].types)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace
+
+QStringList parseTypeLine(const QString &raw)
+{
+    QString normalized = raw;
+    normalized.replace(QChar(0x2014), QLatin1Char(' '));
+    normalized.replace(QChar(0x2013), QLatin1Char(' '));
+
+    QStringList out;
+    QSet<QString> seen;
+    static const QRegularExpression ws(QStringLiteral("\\s+"));
+    for (const QString &word : normalized.split(ws, Qt::SkipEmptyParts)) {
+        if (word == QLatin1String("-") || word == QLatin1String("--") || word.compare(QLatin1String("token"), Qt::CaseInsensitive) == 0) {
+            continue;
+        }
+        const QString cased = titleCaseTypeWord(word);
+        const QString key = cased.toLower();
+        if (!cased.isEmpty() && !seen.contains(key)) {
+            seen.insert(key);
+            out.append(cased);
+        }
+    }
+    return out;
+}
 
 static QString readFile(const QString &path)
 {
@@ -149,8 +296,13 @@ int CardScriptLibrary::indexTokens(const QString &folder)
     QDirIterator it(folder, {QStringLiteral("*.txt")}, QDir::Files, QDirIterator::Subdirectories);
     while (it.hasNext()) {
         const QString path = it.next();
-        QMutexLocker locker(&mutex);
-        tokenPaths.insert(QFileInfo(path).completeBaseName().toLower(), path);
+        const QString key = QFileInfo(path).completeBaseName().toLower();
+        const QString text = readFile(path);
+        {
+            QMutexLocker locker(&mutex);
+            tokenPaths.insert(key, path);
+        }
+        indexTokenText(key, text);
         ++count;
     }
     return count;
@@ -158,10 +310,116 @@ int CardScriptLibrary::indexTokens(const QString &folder)
 
 void CardScriptLibrary::addTokenScript(const QString &key, const QString &text)
 {
-    const QString path = QStringLiteral("token:") + key.toLower();
+    const QString lowerKey = key.toLower();
+    const QString path = QStringLiteral("token:") + lowerKey;
+    {
+        QMutexLocker locker(&mutex);
+        inlineText.insert(path, text);
+        tokenPaths.insert(lowerKey, path);
+    }
+    indexTokenText(lowerKey, text);
+}
+
+void CardScriptLibrary::indexTokenText(const QString &key, const QString &text)
+{
+    QString name;
+    QString color;
+    QString pt;
+    QString typesLine;
+    for (const QString &raw : text.split(QLatin1Char('\n'))) {
+        const QString line = raw.trimmed();
+        if (line == QLatin1String("ALTERNATE") || line.startsWith(QLatin1String("SPECIALIZE:"))) {
+            break;
+        }
+        if (line.startsWith(QLatin1String("Name:"))) {
+            name = line.mid(5).trimmed();
+        } else if (line.startsWith(QLatin1String("Colors:"))) {
+            color = line.mid(7).trimmed();
+        } else if (line.startsWith(QLatin1String("PT:"))) {
+            pt = line.mid(3).trimmed();
+        } else if (line.startsWith(QLatin1String("Types:"))) {
+            typesLine = line.mid(6).trimmed();
+        }
+    }
+    const QString normName = normalizeTokenName(name);
+    if (normName.isEmpty()) {
+        return;
+    }
+    TokenIndexEntry entry{
+        key.toLower(),
+        normalizeTokenColor(color),
+        normalizeTokenPT(pt),
+        typesLine.split(QLatin1Char(' '), Qt::SkipEmptyParts),
+    };
+
     QMutexLocker locker(&mutex);
-    inlineText.insert(path, text);
-    tokenPaths.insert(key.toLower(), path);
+    QList<TokenIndexEntry> &bucket = tokensByFoldedName[normName];
+    bucket.erase(std::remove_if(bucket.begin(), bucket.end(),
+                                [&entry](const TokenIndexEntry &existing) { return existing.key == entry.key; }),
+                 bucket.end());
+    bucket.append(std::move(entry));
+}
+
+CardScriptLibrary::ManualTokenMatch CardScriptLibrary::matchManualToken(const QString &name,
+                                                                        const QString &color,
+                                                                        const QString &pt,
+                                                                        const QStringList &explicitTypes) const
+{
+    const QString normName = normalizeTokenName(name);
+    if (normName.isEmpty()) {
+        return {};
+    }
+
+    QList<TokenIndexEntry> candidates;
+    {
+        QMutexLocker locker(&mutex);
+        candidates = tokensByFoldedName.value(normName);
+    }
+    if (candidates.isEmpty()) {
+        return {};
+    }
+
+    const QString normColor = normalizeTokenColor(color);
+    const QString normPT = normalizeTokenPT(pt);
+
+    QList<TokenIndexEntry> exact;
+    for (const TokenIndexEntry &candidate : candidates) {
+        if (candidate.colorBucket == normColor && candidate.pt == normPT) {
+            exact.append(candidate);
+        }
+    }
+
+    if (!explicitTypes.isEmpty()) {
+        QList<TokenIndexEntry> typedExact;
+        for (const TokenIndexEntry &candidate : exact) {
+            if (sameTypeSet(candidate.types, explicitTypes)) {
+                typedExact.append(candidate);
+            }
+        }
+        if (typedExact.size() == 1) {
+            return {typedExact[0].key, typedExact[0].types};
+        }
+        return {};
+    }
+
+    if (exact.size() == 1) {
+        return {exact[0].key, exact[0].types};
+    }
+    if (exact.size() > 1 && allAgreeOnTypes(exact)) {
+        return {{}, exact[0].types};
+    }
+    if (exact.isEmpty()) {
+        QList<TokenIndexEntry> ptOnly;
+        for (const TokenIndexEntry &candidate : candidates) {
+            if (candidate.pt == normPT) {
+                ptOnly.append(candidate);
+            }
+        }
+        if (allAgreeOnTypes(ptOnly)) {
+            return {{}, ptOnly[0].types};
+        }
+    }
+    return {};
 }
 
 std::shared_ptr<const CardScript> CardScriptLibrary::findToken(const QString &key) const

@@ -82,6 +82,20 @@ struct AltCastSpec
 /// ALT-S3: `Condition$ Kicked` on an ability link ("if this spell was kicked"). Other Condition$ values and
 /// `Condition$ Kicked <n>` are not this.
 [[nodiscard]] bool hasKickedCondition(const ScriptAbility &link);
+
+/// GIFT (CR 702.174): a face with `K:Gift` and a `GiftAbility` SVar lets the caster promise an opponent a gift.
+[[nodiscard]] bool hasGiftKeyword(const CardFace &face);
+/// How a link's `ConditionPresent$ Card[.Self]+PromisedGift` gate reads. Unreadable: any other shape.
+enum class GiftGate
+{
+    None,
+    IfPromised,    ///< ConditionCompare$ EQ1
+    IfNotPromised, ///< ConditionCompare$ EQ0
+    Unreadable
+};
+[[nodiscard]] GiftGate giftGateOf(const ScriptAbility &link);
+/// @p link without its gift gate parameters (ConditionPresent, ConditionCompare, ConditionZone, ConditionDefined$ Self).
+[[nodiscard]] ScriptAbility withoutGiftGate(const ScriptAbility &link);
 /// @p link without its `Condition$ Kicked`; the server reads the gate itself and runs or skips the link.
 [[nodiscard]] ScriptAbility withoutKickedCondition(const ScriptAbility &link);
 

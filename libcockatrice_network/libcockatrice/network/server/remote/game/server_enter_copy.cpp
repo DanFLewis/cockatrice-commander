@@ -366,7 +366,7 @@ void offerEnterCopies(Server_Game *game, GameEventStorage &ges)
         bool devourSeveral = false;
         const rules::EtbDevour devour = devourOf(*face, devourUnreadable, devourSeveral);
         if (devour.isValid() || !devourUnreadable.isEmpty()) {
-            if (rules::checkSupport(*face).vetoed) {
+            if (rules::checkSupport(*face).etbVetoed) {
                 continue;
             }
             if (!devour.isValid() || devourSeveral) {
@@ -385,12 +385,12 @@ void offerEnterCopies(Server_Game *game, GameEventStorage &ges)
         if (!spec.present) {
             // The other enters replacement the server reads: a creature type or color chosen as it enters.
             const rules::EtbChooseSpec choose = rules::EtbChooseSpec::parse(*face);
-            if (choose.present && !rules::checkSupport(*face).vetoed) {
+            if (choose.present && !rules::checkSupport(*face).etbVetoed) {
                 asked = offerEnterChoice(game, *library, choose, controller, card, asked, ges) || asked;
             }
             continue;
         }
-        if (rules::checkSupport(*face).vetoed) {
+        if (rules::checkSupport(*face).etbVetoed) {
             continue;
         }
         if (!spec.isReadable()) {
