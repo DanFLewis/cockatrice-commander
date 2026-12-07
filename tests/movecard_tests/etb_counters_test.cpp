@@ -7,6 +7,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "game/server_sba.h"
@@ -20,25 +21,28 @@
 #include <QProcessEnvironment>
 #include <QString>
 #include <gtest/gtest.h>
-#include <memory>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_game_say.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <memory>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -141,10 +145,28 @@ QString cardsFolder()
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Fixed", "Test Oil", "Test Count", "Test XPaid", "Test Kicker",
-                             "Test Times Kicked", "Test Revolt", "Test Adamant", "Test Revolt Two", "Test CastBy", "Test Hand", "Test NotHand",
-                             "Test Present", "Test FromCount", "Test Big", "Greenwheel Liberator", "Ascendant Packleader",
-                             "Myojin of Blooming Dawn"}) {
+    for (const char *name : {"Test Bear",
+                             "Test Fixed",
+                             "Test Oil",
+                             "Test Count",
+                             "Test XPaid",
+                             "Test Kicker",
+                             "Test Times Kicked",
+                             "Test Revolt",
+                             "Test Adamant",
+                             "Test Revolt Two",
+                             "Test CastBy",
+                             "Test Hand",
+                             "Test NotHand",
+                             "Test Present",
+                             "Test FromCount",
+                             "Test Big",
+                             "Greenwheel Liberator",
+                             "Ascendant Packleader",
+                             "Myojin of Blooming Dawn",
+                             "Ardenvale Paladin",
+                             "Glinting Creeper",
+                             "Freestrider Commando"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -390,6 +412,67 @@ protected:
 
     Server_Card *castFrom(Server_Player *player, Server_Card *card, const char *fromZone);
 
+    /// Sets @p player's mana pool to @p wubrgc (the w, u, b, r, g, c counters).
+    void setPool(Server_Player *player, std::initializer_list<int> wubrgc)
+    {
+        const char *names[] = {"w", "u", "b", "r", "g", "x"};
+        int i = 0;
+        for (int value : wubrgc) {
+            for (Server_Counter *c : player->getCounters()) {
+                if (c->getName() == QLatin1String(names[i])) {
+                    c->setCount(value);
+                }
+            }
+            ++i;
+        }
+    }
+
+    /// Pays the cost of @p spell on the stack with exactly @p wubrgc from the pool (Command_PayCost).
+    Response::ResponseCode payCost(Server_Player *player, const Server_Card *spell, std::initializer_list<int> wubrgc)
+    {
+        game->setActivePhase(3); // first main phase: the automated cast step checks sorcery timing
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_PayCost::ext);
+        cmd->set_card_id(spell->getId());
+        const QList<int> p(wubrgc);
+        auto *m = cmd->mutable_payment();
+        m->set_w(p[0]);
+        m->set_u(p[1]);
+        m->set_b(p[2]);
+        m->set_r(p[3]);
+        m->set_g(p[4]);
+        m->set_c(p[5]);
+        return send(player, command);
+    }
+
+    Response::ResponseCode undoMana(Server_Player *player)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_UndoMana::ext);
+        return send(player, command);
+    }
+
+    /// Hand -> stack, paid from @p wubrgc, then -> battlefield.
+    Server_Card *castPaid(Server_Player *player, Server_Card *card, std::initializer_list<int> wubrgc)
+    {
+        Server_Card *inHand =
+            card->getZone()->getName() == QLatin1String(ZoneNames::HAND) ? card : move(player, card, ZoneNames::HAND);
+        Server_Card *onStack = inHand ? move(player, inHand, ZoneNames::STACK) : nullptr;
+        if (!onStack) {
+            return nullptr;
+        }
+        setPool(player, wubrgc);
+        const Response::ResponseCode paid = payCost(player, onStack, wubrgc);
+        EXPECT_EQ(paid, Response::RespOk);
+        auto *re = dynamic_cast<Response_PayCost *>(rc.getResponseExtension());
+        if (paid != Response::RespOk && re) {
+            for (const std::string &issue : re->issues()) {
+                ADD_FAILURE() << issue;
+            }
+        }
+        return move(player, onStack, ZoneNames::TABLE);
+    }
+
     /// Adds a real Forge script (relative to the cardsfolder) to the library; skips the test when unset.
     void loadReal(const char *rel)
     {
@@ -492,11 +575,19 @@ TEST_F(EtbCountersTest, TimesKickedCountsEachKick)
     EXPECT_EQ(kicked->getCounter(kicked->counterIdForType("P1P1")), 3);
 }
 
-TEST_F(EtbCountersTest, UnreadableConditionStaysManual)
+TEST_F(EtbCountersTest, AdamantNeedsThreeOfTheColourAndAManualCastStaysManual)
 {
-    Server_Card *elf = put(players[0], "Test Adamant");
+    Server_Card *elf = put(players[0], "Test Adamant"); // not cast: nothing was spent
     ASSERT_NE(elf, nullptr);
     EXPECT_EQ(elf->getCounter(elf->counterIdForType("P1P1")), 0);
+    Server_Card *manual = castFrom(players[0], elf, ZoneNames::HAND); // cast without the server charging it
+    ASSERT_NE(manual, nullptr);
+    EXPECT_TRUE(manual->getManaSpent().isEmpty());
+    EXPECT_EQ(manual->getCounter(manual->counterIdForType("P1P1")), 0);
+    Server_Card *red = castPaid(players[0], manual, {0, 0, 0, 2, 0, 0});
+    ASSERT_NE(red, nullptr);
+    EXPECT_EQ(red->getManaSpent(), QList<int>({0, 0, 0, 2, 0, 0}));
+    EXPECT_EQ(red->getCounter(red->counterIdForType("P1P1")), 0) << "two red is not three";
 }
 
 /// Hand -> stack -> battlefield, as a cast that resolves.
@@ -638,6 +729,74 @@ TEST_F(EtbCountersTest, AutomationOffAutomatesNothing)
     Server_Card *golem = put(players[0], "Test Fixed");
     ASSERT_NE(golem, nullptr);
     EXPECT_EQ(golem->getCounter(golem->counterIdForType("P1P1")), 0);
+}
+
+TEST_F(EtbCountersTest, RealAdamantCardPaidAndUndone)
+{
+    loadReal("a/ardenvale_paladin.txt");
+    if (IsSkipped()) {
+        return;
+    }
+    Server_Card *direct = put(players[0], "Ardenvale Paladin"); // put onto the battlefield: not cast
+    ASSERT_NE(direct, nullptr);
+    EXPECT_EQ(direct->getCounter(direct->counterIdForType("P1P1")), 0);
+    Server_Card *inHand = move(players[0], direct, ZoneNames::HAND);
+    ASSERT_NE(inHand, nullptr);
+    Server_Card *onStack = move(players[0], inHand, ZoneNames::STACK);
+    ASSERT_NE(onStack, nullptr);
+    setPool(players[0], {4, 0, 0, 0, 0, 0});
+    ASSERT_EQ(payCost(players[0], onStack, {4, 0, 0, 0, 0, 0}), Response::RespOk);
+    EXPECT_EQ(onStack->getManaSpent(), QList<int>({4, 0, 0, 0, 0, 0}));
+    // Undoing the payment forgets what was spent: resolving now is a manual cast and stays manual.
+    ASSERT_EQ(undoMana(players[0]), Response::RespOk);
+    EXPECT_TRUE(onStack->getManaSpent().isEmpty());
+    Server_Card *unpaid = move(players[0], onStack, ZoneNames::TABLE);
+    ASSERT_NE(unpaid, nullptr);
+    EXPECT_EQ(unpaid->getCounter(unpaid->counterIdForType("P1P1")), 0);
+    // Paid with four white: Adamant holds.
+    Server_Card *adamant = castPaid(players[0], unpaid, {4, 0, 0, 0, 0, 0});
+    ASSERT_NE(adamant, nullptr);
+    EXPECT_EQ(adamant->getCounter(adamant->counterIdForType("P1P1")), 1);
+    // Paid with one white and three colourless: it does not.
+    Server_Card *plain = castPaid(players[0], adamant, {1, 0, 0, 0, 0, 3});
+    ASSERT_NE(plain, nullptr);
+    EXPECT_EQ(plain->getCounter(plain->counterIdForType("P1P1")), 0);
+    // Leaving the battlefield forgets the mana spent.
+    Server_Card *gone = move(players[0], plain, ZoneNames::GRAVE);
+    ASSERT_NE(gone, nullptr);
+    EXPECT_TRUE(gone->getManaSpent().isEmpty());
+}
+
+TEST_F(EtbCountersTest, RealConvergeCardCountsColoursSpent)
+{
+    loadReal("g/glinting_creeper.txt");
+    if (IsSkipped()) {
+        return;
+    }
+    Server_Card *direct = put(players[0], "Glinting Creeper"); // not cast: no colours were spent
+    ASSERT_NE(direct, nullptr);
+    EXPECT_EQ(direct->getCounter(direct->counterIdForType("P1P1")), 0);
+    Server_Card *cast = castPaid(players[0], direct, {1, 1, 0, 0, 1, 2}); // white, blue, green
+    ASSERT_NE(cast, nullptr);
+    EXPECT_EQ(cast->getManaSpent(), QList<int>({1, 1, 0, 0, 1, 2}));
+    EXPECT_EQ(cast->getCounter(cast->counterIdForType("P1P1")), 6);
+}
+
+TEST_F(EtbCountersTest, RealNoManaSpentCard)
+{
+    loadReal("f/freestrider_commando.txt");
+    if (IsSkipped()) {
+        return;
+    }
+    Server_Card *direct = put(players[0], "Freestrider Commando"); // it wasn't cast
+    ASSERT_NE(direct, nullptr);
+    EXPECT_EQ(direct->getCounter(direct->counterIdForType("P1P1")), 2);
+    Server_Card *manual = castFrom(players[0], direct, ZoneNames::HAND); // spent is unknown: manual
+    ASSERT_NE(manual, nullptr);
+    EXPECT_EQ(manual->getCounter(manual->counterIdForType("P1P1")), 0);
+    Server_Card *paid = castPaid(players[0], manual, {0, 0, 0, 0, 1, 2}); // mana was spent
+    ASSERT_NE(paid, nullptr);
+    EXPECT_EQ(paid->getCounter(paid->counterIdForType("P1P1")), 0);
 }
 
 } // namespace

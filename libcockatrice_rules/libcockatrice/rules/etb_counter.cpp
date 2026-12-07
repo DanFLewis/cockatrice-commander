@@ -58,6 +58,7 @@ EtbCounter EtbCounter::parse(const QString &keyword, const QMap<QString, QString
     const QString condition = parts.value(3).trimmed();
     QString checkSvar;
     QStringList selfProps;
+    QString adamant;
     QString op = QStringLiteral("GE");
     int value = 1;
     if (!condition.isEmpty() && condition.compare(QLatin1String("no Condition"), Qt::CaseInsensitive) != 0) {
@@ -86,6 +87,14 @@ EtbCounter EtbCounter::parse(const QString &keyword, const QMap<QString, QString
                 if (!understood) {
                     break;
                 }
+            } else if (key == QLatin1String("Adamant") && adamant.isEmpty()) {
+                static const QMap<QString, QString> letters = {{"White", "W"}, {"Blue", "U"},  {"Black", "B"},
+                                                               {"Red", "R"},   {"Green", "G"}, {"Any", "*"}};
+                adamant = letters.value(arg);
+                if (adamant.isEmpty()) {
+                    understood = false;
+                    break;
+                }
             } else if (key == QLatin1String("SVarCompare") || key == QLatin1String("PresentCompare")) {
                 static const QRegularExpression compare(QStringLiteral("^(EQ|NE|GE|GT|LE|LT)(-?\\d+)$"));
                 const QRegularExpressionMatch m = compare.match(arg);
@@ -100,7 +109,7 @@ EtbCounter EtbCounter::parse(const QString &keyword, const QMap<QString, QString
                 break;
             }
         }
-        if (!understood || (checkSvar.isEmpty() && selfProps.isEmpty()) ||
+        if (!understood || (checkSvar.isEmpty() && selfProps.isEmpty() && adamant.isEmpty()) ||
             (!checkSvar.isEmpty() && !CountExpr::parseAmount(checkSvar, svars).isSupported())) {
             result.unsupported.append(QStringLiteral("keyword:etbCounter.condition"));
             return result;
@@ -111,6 +120,7 @@ EtbCounter EtbCounter::parse(const QString &keyword, const QMap<QString, QString
     result.countExpr = countExpr;
     result.checkSvar = checkSvar;
     result.selfProps = selfProps;
+    result.adamant = adamant;
     result.compareOp = op;
     result.compareValue = value;
     return result;
