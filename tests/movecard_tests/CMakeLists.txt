@@ -1618,6 +1618,7 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+<<<<<<< HEAD
   token_row_test
   SOURCES
   token_row_test.cpp
@@ -1634,6 +1635,11 @@ cockatrice_add_test(
   token_ateot_test
   SOURCES
   token_ateot_test.cpp
+=======
+  class_test
+  SOURCES
+  class_test.cpp
+>>>>>>> 85790027e (KW-CLASS: WIP tests)
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng
