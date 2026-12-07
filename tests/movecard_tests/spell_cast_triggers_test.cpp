@@ -188,6 +188,7 @@ std::string makeDeck()
           "Test Mystery Spell", "Test Bolt", "Test Ritual", "Test Bear", "Test Rock", "Test Gold", "Test Devoid", "Barrage Tyrant", "Fungal Plots", "Test Growth", "Defiler of Vigor"}) {
         deck.addCard(name, "main");
     }
+    deck.addCard("Decimator of the Provinces", "main"); // SPELLCAST-SELF: a real "when you cast this spell" card
     for (int i = 0; i < 3; ++i) {
         deck.addCard("Test Rock", "main");
         deck.addCard("Test Bear", "main");
@@ -212,6 +213,7 @@ protected:
     ResponseContainer rc{0};
     bool haveDefiler = false;
     bool haveTyrant = false;
+    bool haveDecimator = false;
 
     void SetUp() override
     {
@@ -233,6 +235,11 @@ protected:
         if (!folder.isEmpty() && tyrant.open(QIODevice::ReadOnly)) {
             server.library.addScript("tyrant", QString::fromUtf8(tyrant.readAll()));
             haveTyrant = true;
+        }
+        QFile decimator(folder + "/d/decimator_of_the_provinces.txt");
+        if (!folder.isEmpty() && decimator.open(QIODevice::ReadOnly)) {
+            server.library.addScript("decimator", QString::fromUtf8(decimator.readAll()));
+            haveDecimator = true;
         }
         server.library.addScript("swarm", QString::fromStdString(kSwarm));
         for (int i = 0; i < 3; ++i) {
@@ -482,11 +489,47 @@ TEST_F(SpellCastTriggersTest, NoOfferWithoutTheFlag)
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 
-TEST_F(SpellCastTriggersTest, TheSpellsOwnTriggerFromTheStackStaysManual)
+TEST_F(SpellCastTriggersTest, TheSpellsOwnTriggerIsOfferedFromTheStack)
 {
     startGame();
     ASSERT_EQ(cast(players[0], "Test Storm Spell"), Response::RespOk);
-    EXPECT_TRUE(offers(players[0]).isEmpty()) << "Card.Self triggers fire from the stack, which is not a watcher zone";
+    // SPELLCAST-SELF: the spell on the stack watches for its own "when you cast this spell" trigger.
+    const QList<Server_Card *> mine = offers(players[0]);
+    ASSERT_EQ(mine.size(), 1);
+    EXPECT_EQ(mine[0]->getName(), "Test Storm Spell");
+    EXPECT_TRUE(offers(players[1]).isEmpty()) << "only the caster is offered it";
+    ASSERT_EQ(cast(players[1], "Test Bolt"), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "another spell's cast does not set it off again";
+}
+
+TEST_F(SpellCastTriggersTest, TheSpellsOwnTriggerNeedsAutomation)
+{
+    startGame(false);
+    ASSERT_EQ(cast(players[0], "Test Storm Spell"), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+TEST_F(SpellCastTriggersTest, RealWhenYouCastThisSpellCardOffersItsTriggerAndResolves)
+{
+    startGame();
+    if (!haveDecimator) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_EQ(cast(players[0], "Decimator of the Provinces"), Response::RespOk);
+    const QList<Server_Card *> mine = offers(players[0]);
+    ASSERT_EQ(mine.size(), 1);
+    EXPECT_EQ(mine[0]->getName(), "Decimator of the Provinces");
+    Command_ResolveCard cmd;
+    cmd.set_card_id(mine[0]->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    Command_UndoResolve undo;
+    GameEventStorage undoGes;
+    EXPECT_EQ(players[0]->cmdUndoResolve(undo, rc, undoGes), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "undo brings the offer back";
 }
 
 TEST_F(SpellCastTriggersTest, FloodCapLimitsOneCast)
