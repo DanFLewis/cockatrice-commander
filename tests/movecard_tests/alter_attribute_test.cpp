@@ -101,32 +101,11 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"forest", "Name:Forest
-Types:Basic Land Forest
-"},
-    {"bear", "Name:Test Bear
-ManaCost:1 G
-Types:Creature Bear
-PT:2/2
-"},
-    {"suspectall", "Name:Test Suspect All
-ManaCost:B
-Types:Sorcery
-A:SP$ AlterAttribute | Defined$ Valid "
-                   "Creature.YouCtrl | Attributes$ Suspected
-"},
-    {"saddle", "Name:Test Saddle
-ManaCost:B
-Types:Sorcery
-A:SP$ AlterAttribute | Defined$ Valid "
-               "Creature.YouCtrl | Attributes$ Saddled
-"},
-    {"unsuspect", "Name:Test Unsuspect
-ManaCost:B
-Types:Sorcery
-A:SP$ AlterAttribute | Defined$ Valid "
-                  "Creature.YouCtrl | Attributes$ Suspected | Activate$ False
-"},
+    {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"suspectall", "Name:Test Suspect All\nManaCost:B\nTypes:Sorcery\nA:SP$ AlterAttribute | Defined$ Valid Creature.YouCtrl | Attributes$ Suspected\n"},
+    {"saddle", "Name:Test Saddle\nManaCost:B\nTypes:Sorcery\nA:SP$ AlterAttribute | Defined$ Valid Creature.YouCtrl | Attributes$ Saddled\n"},
+    {"unsuspect", "Name:Test Unsuspect\nManaCost:B\nTypes:Sorcery\nA:SP$ AlterAttribute | Defined$ Valid Creature.YouCtrl | Attributes$ Suspected | Activate$ False\n"},
 };
 
 std::string makeDeck()
