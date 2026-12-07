@@ -11,6 +11,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -52,6 +53,7 @@
 #include <libcockatrice/utility/zone_names.h>
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/valid_selector.h>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -183,7 +185,7 @@ std::string makeDeck()
          {"Test Prowess Bell", "Test Any Watcher", "Test Red Watcher", "Test Colorless Watcher", "Test Multi Watcher",
           "Test Turn Watcher", "Test Odd Watcher", "Test Bad Chain Watcher", "Test Storm Spell", "Test Swarm Watcher",
           "Test Second Bell", "Test Tax Bell", "Test First Instant Bell", "Test Extra Instant Bell",
-          "Test Mystery Spell", "Test Bolt", "Test Ritual", "Test Bear", "Test Rock", "Test Gold", "Test Devoid", "Fungal Plots", "Test Growth", "Defiler of Vigor"}) {
+          "Test Mystery Spell", "Test Bolt", "Test Ritual", "Test Bear", "Test Rock", "Test Gold", "Test Devoid", "Barrage Tyrant", "Fungal Plots", "Test Growth", "Defiler of Vigor"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 3; ++i) {
@@ -209,6 +211,7 @@ protected:
     Server_Player *players[3] = {};
     ResponseContainer rc{0};
     bool haveDefiler = false;
+    bool haveTyrant = false;
 
     void SetUp() override
     {
@@ -225,6 +228,11 @@ protected:
                 server.library.addScript("plots", QString::fromUtf8(plots.readAll()));
             }
             haveDefiler = true;
+        }
+        QFile tyrant(folder + "/b/barrage_tyrant.txt"); // KW-DEVOID: a real K:Devoid card with no Colors: line
+        if (!folder.isEmpty() && tyrant.open(QIODevice::ReadOnly)) {
+            server.library.addScript("tyrant", QString::fromUtf8(tyrant.readAll()));
+            haveTyrant = true;
         }
         server.library.addScript("swarm", QString::fromStdString(kSwarm));
         for (int i = 0; i < 3; ++i) {
@@ -671,4 +679,37 @@ TEST_F(SpellCastTriggersTest, GreenPermanentCastWatcherIgnoresInstantsNonGreenAn
     EXPECT_TRUE(offers(players[0]).isEmpty()) << "an opponent's green spell";
     ASSERT_EQ(cast(players[0], "Fungal Plots"), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 1) << "green enchantment";
+}
+
+// KW-DEVOID (CR 702.114): K:Devoid makes the card colourless in every zone, so its mana cost's red does not count.
+TEST_F(SpellCastTriggersTest, DevoidKeywordMakesRealCardColourless)
+{
+    startGame();
+    if (!haveTyrant) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    place(players[0], "Test Red Watcher", ZoneNames::TABLE);
+    place(players[1], "Test Colorless Watcher", ZoneNames::TABLE);
+    Server_Card *tyrant = place(players[2], "Barrage Tyrant", ZoneNames::TABLE);
+    ASSERT_NE(tyrant, nullptr);
+
+    const rules::CardFacts facts = serverrules::factsOf(server.library, tyrant, true);
+    EXPECT_TRUE(facts.colorsKnown);
+    EXPECT_TRUE(facts.colors.isEmpty());
+    EXPECT_EQ(rules::ValidSelector::parse("Creature.Colorless").matches(facts), rules::Match::Yes);
+    EXPECT_EQ(rules::ValidSelector::parse("Creature.Red").matches(facts), rules::Match::No);
+    EXPECT_EQ(rules::ValidSelector::parse("Creature.nonRed").matches(facts), rules::Match::Yes);
+    const rules::SpellFacts spell = serverrules::spellFactsOf(server.library, tyrant, true);
+    EXPECT_TRUE(spell.colorsKnown);
+    EXPECT_TRUE(spell.colors.isEmpty());
+
+    ASSERT_EQ(cast(players[1], "Barrage Tyrant"), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "not red";
+    EXPECT_EQ(offers(players[1]).size(), 1) << "colourless";
+}
+
+TEST(DevoidKeyword, FindsTheKeywordLine)
+{
+    EXPECT_TRUE(rules::keywordsHaveDevoid({"Flying", "Devoid"}));
+    EXPECT_FALSE(rules::keywordsHaveDevoid({"Flying", "Protection:Card.Red"}));
 }

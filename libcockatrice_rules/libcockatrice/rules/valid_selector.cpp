@@ -213,6 +213,16 @@ Match colorPropMatch(const QString &prop, const CardFacts &card)
 
 } // namespace
 
+bool keywordsHaveDevoid(const QStringList &keywords)
+{
+    for (const QString &k : keywords) {
+        if (k.trimmed() == QLatin1String("Devoid")) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool faceColors(const QString &colorsLine, const QString &manaCost, QStringList &out)
 {
     static const QList<QPair<QChar, QString>> order = {{QLatin1Char('W'), QStringLiteral("White")},
