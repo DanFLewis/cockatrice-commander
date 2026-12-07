@@ -1,6 +1,6 @@
 #include "trigger_spellcast.h"
-#include "gap_report.h"
 
+#include "gap_report.h"
 #include "script_support.h"
 #include "trigger_spec.h"
 #include "triggers/event_params.h"

@@ -1,7 +1,7 @@
 #include "server_abstract_player.h"
+
 #include "../server.h"
 #include "../server_room.h"
-
 #include "dump_zone_range.h"
 #include "game/server_abstract_participant.h"
 #include "game/server_arrowtarget.h"
@@ -17,17 +17,15 @@
 #include "libcockatrice/utility/card_ref.h"
 #include "libcockatrice/utility/playmat_params.h"
 #include "server_arrow.h"
-#include "server_card_effects.h"
 #include "server_card.h"
-#include "server_phasing.h"
+#include "server_card_effects.h"
 #include "server_cardzone.h"
 #include "server_game.h"
 #include "server_move_card_struct.h"
 #include "server_mutators.h"
-#include "server_rules_support.h"
-#include <libcockatrice/rules/token_effect.h>
-#include <libcockatrice/rules/trigger_spec.h>
+#include "server_phasing.h"
 #include "server_response_containers.h"
+#include "server_rules_support.h"
 
 #include <QList>
 #include <QListIterator>
@@ -77,10 +75,12 @@
 #include <libcockatrice/protocol/pb/serverinfo_player.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
-#include <libcockatrice/utility/dice_limits.h>
-#include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/token_effect.h>
+#include <libcockatrice/rules/trigger_spec.h>
+#include <libcockatrice/utility/dice_limits.h>
+#include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <ranges>
 #include <set>
